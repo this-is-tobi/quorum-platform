@@ -5,12 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -67,7 +65,7 @@ type cspReportsInput struct {
 // address's scheme and host, never a sample of the page; the whole server takes
 // ten requests a second, and a body over 64 KiB is refused.
 func RegisterCSPReports(a huma.API, reg *routes.Registry, metrics *obs.Metrics, now func() time.Time) {
-	limiter := newBucket(reportsPerSecond, now)
+	limiter := NewBucket(reportsPerSecond, reportsPerSecond, now)
 	op := huma.Operation{
 		OperationID: "post-csp-reports",
 		Method:      http.MethodPost,
@@ -90,7 +88,7 @@ func RegisterCSPReports(a huma.API, reg *routes.Registry, metrics *obs.Metrics, 
 		},
 	}
 	Register(a, reg, op, routes.Public, func(ctx context.Context, in *cspReportsInput) (*struct{}, error) {
-		if !limiter.allow() {
+		if !limiter.Allow() {
 			return nil, huma.ErrorWithHeaders(
 				problem.New(http.StatusTooManyRequests, "request.throttled", "Too many reports: try again in a second."),
 				http.Header{"Retry-After": {"1"}})
@@ -197,32 +195,4 @@ func blockedOf(raw string) string {
 		return "other"
 	}
 	return u.Scheme + "://" + u.Host
-}
-
-// bucket allows a number of requests a second, with the same number as the most
-// it allows at once, refilled by the clock it is given.
-type bucket struct {
-	mu     sync.Mutex
-	now    func() time.Time
-	rate   float64
-	tokens float64
-	last   time.Time
-}
-
-func newBucket(perSecond int, now func() time.Time) *bucket {
-	return &bucket{now: now, rate: float64(perSecond), tokens: float64(perSecond), last: now()}
-}
-
-func (b *bucket) allow() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if t := b.now(); t.After(b.last) {
-		b.tokens = math.Min(b.rate, b.tokens+t.Sub(b.last).Seconds()*b.rate)
-		b.last = t
-	}
-	if b.tokens < 1 {
-		return false
-	}
-	b.tokens--
-	return true
 }

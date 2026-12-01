@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -24,18 +25,20 @@ import (
 
 // chain wraps the mux in what every request of the app's port goes through, the
 // outermost first: the request's id, the security headers, the trace, the
-// metrics and the log line, the recovery of a panic, the Host check and the
-// state-change rule. The order is the point: the headers are on the answer to
-// a request that is refused, a panic answered by the recovery is still counted
-// and logged, and the Host is checked before anything else decides what a path means.
+// metrics and the log line, the recovery of a panic, the Host check, the
+// state-change rule and the way to the request's session. The order is the point:
+// the headers are on the answer to a request that is refused, a panic answered by
+// the recovery is still counted and logged, the Host is checked before anything
+// else decides what a path means, and a session is looked up only once a route
+// that needs one asks for it.
 func chain(mux http.Handler, cfg config.Config, deps Deps) http.Handler {
-	h := mux
+	h := authn.Middleware(deps.Sessions)(mux)
 	h = stateChanges(h)
 	h = hostCheck(h, cfg)
 	h = recovery(h)
 	h = observe(h, deps)
 	h = tracing(h)
-	h = securityHeaders(h)
+	h = securityHeaders(h, cfg)
 	return requestID(h, deps.Logger)
 }
 
@@ -53,9 +56,21 @@ func requestID(next http.Handler, logger *slog.Logger) http.Handler {
 // the app carries, errors and refusals included. The policy is the one an API
 // response needs, which blocks everything: the web app's shell replaces it with
 // its own when it answers, and so may a handler whose response is cached.
-func securityHeaders(next http.Handler) http.Handler {
+//
+// When people open the platform at an https address, every response asks the
+// browser to reach it over https alone for a year, so a person who opened it once
+// is never sent over http again, and the session's Secure cookie never meets a
+// plaintext origin. On this machine's own names there is no such promise to make,
+// over https either: a browser keeps it by host and not by port, so a year of it for
+// localhost would force https on every port of the machine, the local mode's
+// http://localhost:8080 included.
+func securityHeaders(next http.Handler, cfg config.Config) http.Handler {
+	hsts := cfg.PublicURL != nil && cfg.PublicURL.Scheme == "https" && !config.LoopbackHost(cfg.PublicURL.Hostname())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		if hsts {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")

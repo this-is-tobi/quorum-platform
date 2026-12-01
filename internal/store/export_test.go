@@ -19,6 +19,9 @@ func OpenOneConnection(ctx context.Context, cfg config.Database) (*Store, error)
 	return open(ctx, cfg, func(c *pgxpool.Config) { c.MaxConns = 1 })
 }
 
+// MaxConns is the most connections the store's pool holds.
+func MaxConns(s *Store) int32 { return s.pool.Config().MaxConns }
+
 // WithoutOrganization runs fn in a transaction that binds no organization, which
 // is what a query outside WithOrg would be, and rolls it back.
 func WithoutOrganization(ctx context.Context, s *Store, fn func(pgx.Tx) error) error {

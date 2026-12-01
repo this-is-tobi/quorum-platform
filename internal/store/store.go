@@ -48,7 +48,23 @@ const (
 	// databaseVariable is the setting a refusal about the connection names.
 	databaseVariable = "QUORUM_PLATFORM_DATABASE_URL"
 	connectTimeout   = 10 * time.Second
+	// maxConns is the most connections a server holds to the database.
+	maxConns = 16
 )
+
+// ErrNoRows is what a query of one row answers when there is none, so that a caller
+// tells "none" from a failure without importing the driver: only this package does.
+var ErrNoRows = pgx.ErrNoRows
+
+// Precision is how finely PostgreSQL keeps a time: to the microsecond.
+const Precision = time.Microsecond
+
+// Timestamp is t as the database keeps it, truncated to the microsecond and with no
+// monotonic reading. A time the platform writes is taken through it at its source:
+// Go's clock counts nanoseconds on Linux, and pgx drops what PostgreSQL cannot keep,
+// so a time written whole reads back as another, and the time the code holds and the
+// one the database holds differ. Taken at this precision, they are the same.
+func Timestamp(t time.Time) time.Time { return t.Truncate(Precision) }
 
 // appRole is the role the server connects as, which the chart's database and
 // Compose's create before the platform ever runs, and which the migrations grant
@@ -90,6 +106,13 @@ func poolConfig(cfg config.Database) (*pgxpool.Config, error) {
 	}
 	if pc.ConnConfig.ConnectTimeout == 0 {
 		pc.ConnConfig.ConnectTimeout = connectTimeout
+	}
+	// The pool is bounded by the platform, not by the machine's processors as pgx's
+	// default is, so that two servers and the migrator fit in a database's connections
+	// and a burst of slow requests waits for a connection rather than taking more. An
+	// operator who knows better names pool_max_conns in the connection.
+	if !strings.Contains(cfg.URL, "pool_max_conns") {
+		pc.MaxConns = maxConns
 	}
 	if pc.ConnConfig.RuntimeParams["application_name"] == "" {
 		pc.ConnConfig.RuntimeParams["application_name"] = "quorum-platform"

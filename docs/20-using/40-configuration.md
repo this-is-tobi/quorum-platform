@@ -22,7 +22,7 @@ QUORUM_PLATFORM_OIDC_CLIENT_SECRET: a secret in the environment reaches every ch
 
 The same refusal answers `QUORUM_PLATFORM_SESSION_KEY`, `QUORUM_PLATFORM_TLS_KEY` and `QUORUM_PLATFORM_DATABASE_PASSWORD`, and `PGPASSWORD`, which libpq reads, with the fix `set QUORUM_PLATFORM_DATABASE_PASSWORD_FILE to a file that holds it`. A password written inside `QUORUM_PLATFORM_DATABASE_URL` is refused the same way, in a URL, in its query or in a `password=` pair. The passphrase of a client key is a secret too, and this release reads none, so `PGSSLPASSWORD`, and an `sslpassword` in the URL, in its query or in a key and value pair, are refused with the fix `remove it: this release reads no client key's passphrase`. A refusal never repeats the secret it refuses.
 
-Each `_FILE` is checked at start: it must name a file the platform can open. On Kubernetes a mounted Secret is a symlink to one, which counts.
+Each `_FILE` is checked at start: it must name a file the platform can open. On Kubernetes a mounted Secret is a symlink to one, which counts. The client's secret and the session key are read by the sign-in alone, before a port is bound, and what is wrong with them is listed with the other settings' problems: a secret file that holds nothing, or a key file that holds no 32 bytes in base64, is refused. The white space around what either file holds, such as the line break `echo` and `kubectl create secret` write at its end, is not part of it.
 
 ## Every setting
 
@@ -30,7 +30,7 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 | --- | --- | --- |
 | `QUORUM_PLATFORM_LISTEN` | `127.0.0.1:8080` | The app's address, `host:port`. The API, the sign-in and the web app are on this port and no other |
 | `QUORUM_PLATFORM_INTERNAL_LISTEN` | `127.0.0.1:9090` | `/livez`, `/readyz` and `/metrics`. Never routed, and never the same address as the app's |
-| `QUORUM_PLATFORM_PUBLIC_URL` | `http://localhost:<port>` on a loopback address, else required | The origin people open, a scheme and a host with no path. It is `https://` unless the host is a loopback name. A request whose `Host` is not this one is refused. The local mode, with no issuer, answers on the loopback names alone, `localhost`, `127.0.0.1` and `[::1]`, each with this port, so there the host is one of the three and any other is refused at start |
+| `QUORUM_PLATFORM_PUBLIC_URL` | `http://localhost:<port>` on a loopback address with no issuer, else required | The origin people open, a scheme and a host with no path. It is `https://` unless the host is a loopback name and there is no issuer: with an issuer it is `https://` on the loopback too, since the sign-in's cookies need https. A request whose `Host` is not this one is refused. The local mode, with no issuer, answers on the loopback names alone, `localhost`, `127.0.0.1` and `[::1]`, each with this port, so there the host is one of the three and any other is refused at start |
 | `QUORUM_PLATFORM_TLS_CERT_FILE`, `QUORUM_PLATFORM_TLS_KEY_FILE` | unset: the app's port is plaintext | The certificate and key the app's port serves, in PEM. Both or neither |
 | `QUORUM_PLATFORM_ROLE` | `api` | The role of the binary. This release serves `api` alone |
 | `QUORUM_PLATFORM_DATABASE_URL` | unset: libpq's `PG*` variables | The connection to PostgreSQL, with no password. `serve` connects as a role that owns no table, `quorum_platform_app`; `migrate` connects as the owner. See [the data model](../95-reference/20-data-model.md#the-two-roles) |
@@ -41,7 +41,7 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 | `QUORUM_PLATFORM_OIDC_CLIENT_ID` | `quorum-platform` | The confidential client |
 | `QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE` | required with an issuer | The file that holds the client's secret |
 | `QUORUM_PLATFORM_SESSION_KEY_FILE` | required with an issuer | The file that holds 32 random bytes, base64, which seal the tokens a session keeps |
-| `QUORUM_PLATFORM_SESSION_IDLE` | `1h` | How long a session lives without a request: 5 minutes to 24 hours |
+| `QUORUM_PLATFORM_SESSION_IDLE` | `1h` | How long a session lives without a request: 5 minutes to 24 hours, and no longer than `QUORUM_PLATFORM_SESSION_MAX` |
 | `QUORUM_PLATFORM_SESSION_MAX` | `12h` | How long a session lives at most: the idle time to 7 days (`168h`) |
 | `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` | unset | The subject at the issuer who becomes the first admin |
 | `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` | `false` | The deployer's word that the container's port is published on the host's loopback alone |
@@ -54,6 +54,12 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 
 Durations are written the way Go writes them, `90m` or `12h`; a number of days is written in hours. A flag outranks a variable in the one place there is a flag: `--role`.
 
+An idle time is never longer than a session's most, since the session would end at its most before it could be idle that long. An idle time over the default most, with no most set, is refused:
+
+```text
+QUORUM_PLATFORM_SESSION_IDLE: is 24h, longer than the most a session lives, which is 12h while QUORUM_PLATFORM_SESSION_MAX is unset: set QUORUM_PLATFORM_SESSION_MAX to 24h or more, up to 7 days (168h), or an idle time of 12h at most
+```
+
 ## The sign-in a setting chooses
 
 With no `QUORUM_PLATFORM_OIDC_ISSUER` the platform is in the local mode, where a one-time code stands in for a provider. That mode is for one machine, so the platform refuses to be in it where the network can reach it, unless it is told the network cannot:
@@ -62,11 +68,19 @@ With no `QUORUM_PLATFORM_OIDC_ISSUER` the platform is in the local mode, where a
 QUORUM_PLATFORM_OIDC_ISSUER: is unset, and the platform listens on 0.0.0.0:8080, which is no loopback address: set an OIDC issuer, or listen on 127.0.0.1 (in a container whose port is published on the host's 127.0.0.1 alone, set QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK=true)
 ```
 
-With an issuer, the client's secret and the session key are required, and each is a file.
+With an issuer, the client's secret and the session key are required, and each is a file. The platform reads the issuer's discovery document at start, and refuses to start when the document names another issuer, or does not state PKCE S256; an issuer that does not answer leaves it running and not ready until it does. [Signing in](../30-security/30-sign-in.md#signing-in) says how.
+
+With an issuer, the public URL is `https://`, on the loopback too. The sign-in's cookies are `Secure`, which a browser may drop on `http://localhost`, and the sign-in would then fail as if it had expired. So an `http://` public URL is refused, and so is the default, which is one:
+
+```text
+QUORUM_PLATFORM_PUBLIC_URL: is unset, and its default, http://localhost:8080, is http, where a browser may drop the OIDC sign-in's Secure cookies, on the loopback too: set QUORUM_PLATFORM_PUBLIC_URL to https://localhost:8080, since the sign-in's cookies need https
+```
+
+To try the sign-in through an issuer on one machine, serve the app's port over TLS, with `QUORUM_PLATFORM_TLS_CERT_FILE` and `QUORUM_PLATFORM_TLS_KEY_FILE`, and open its `https://localhost` address. [Sign-in and the policy](../30-security/30-sign-in.md) says what the cookies hold to.
 
 ## The two ports, and TLS to the pod
 
-The app's port serves the API. The internal port serves `GET /livez` (`ok` while the process runs), `GET /readyz` (`ready`, or 503 `not ready: <reason>`, as long as the database does not answer or its schema is not this build's: see [what `/readyz` says of the database](../95-reference/20-data-model.md#what-readyz-says-of-the-database)) and `GET /metrics`. The app's port does not answer them: a request there for one of the three paths is shown the web app's shell, like any other path that is not the API's, so a probe or a scrape never has a route to the public side.
+The app's port serves the API. The internal port serves `GET /livez` (`ok` while the process runs), `GET /readyz` (`ready`, or 503 `not ready: <reason>`, as long as the database does not answer or its schema is not this build's, see [what `/readyz` says of the database](../95-reference/20-data-model.md#what-readyz-says-of-the-database), and, with an issuer, until the issuer has answered: `the OIDC issuer did not answer`) and `GET /metrics`. While several reasons hold, `/readyz` names each, the database's first, then the issuer's, joined by `; `. The app's port does not answer them: a request there for one of the three paths is shown the web app's shell, like any other path that is not the API's, so a probe or a scrape never has a route to the public side.
 
 **When a certificate and its key are set, the app's port serves TLS**, at Go's defaults and at least TLS 1.2. The platform reads the pair again when its files change, looking at most once a minute, since cert-manager rotates a certificate in place. A pair that does not load, as when the new certificate has arrived and its key has not, leaves the one that worked in place and is tried again at the next look, with a warning in the log. The internal port stays plaintext.
 
@@ -80,7 +94,13 @@ At start, one line says how the hop to the pod is served, and there are three:
 
 ## What the platform prints at start
 
-Its choices, one log record each, before it serves: the role, the address it is opened at and the port of its probes, how the hop to the pod is served, how it is connected to the database, and what it was told about the volume's encryption. A record beside them names the organization it serves. When it is stopped with SIGTERM or SIGINT, `/readyz` turns to 503 `not ready: shutting down` at once, the platform keeps answering for 5 seconds so that whatever routes to it stops, and then it lets requests in flight finish, for up to 20 seconds.
+Its choices, one log record each, before it serves: the role, the address it is opened at and the port of its probes, how people sign in, how the hop to the pod is served, how it is connected to the database, and what it was told about the volume's encryption. A record beside them names the organization it serves. With an issuer, the sign-in's line names its host and the session's lifetimes:
+
+```text
+the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most
+```
+
+Every record follows `QUORUM_PLATFORM_LOG_FORMAT` and `QUORUM_PLATFORM_LOG_LEVEL`, those made outside a request included. When it is stopped with SIGTERM or SIGINT, `/readyz` turns to 503 `not ready: shutting down` at once, the platform keeps answering for 5 seconds so that whatever routes to it stops, and then it lets requests in flight finish, for up to 20 seconds.
 
 ## Next
 

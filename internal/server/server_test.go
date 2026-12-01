@@ -149,6 +149,13 @@ func start(t *testing.T, cfg config.Config, deps server.Deps) *running {
 	_, port, _ := net.SplitHostPort(cfg.Listen)
 	cfg.PublicURL = &url.URL{Scheme: scheme, Host: "localhost:" + port}
 	deps.AppListener, deps.InternalListener = appLn, internalLn
+	return serveOn(t, cfg, deps)
+}
+
+// serveOn runs the server on the sockets deps holds, which cfg's addresses name,
+// and stops it when the test ends.
+func serveOn(t *testing.T, cfg config.Config, deps server.Deps) *running {
+	t.Helper()
 	if deps.Logger == nil {
 		deps.Logger = newLogger(io.Discard)
 	}
@@ -267,11 +274,17 @@ func TestOneSourceRecoveringNeverClearsAnothersReason(t *testing.T) {
 		return body
 	}
 
+	// Told in the other order, the answer names each source in its own place.
+	readiness.Set(server.SourceOIDC, false, "the OIDC issuer did not answer")
 	readiness.Set(server.SourceDatabase, false, "the database did not answer")
-	readiness.Set("oidc", false, "the OIDC issuer did not answer")
-	if got := readyz(); got != "not ready: the database did not answer" {
-		t.Errorf("with both not ready /readyz says %q, want the first source's by name, and the same at every look", got)
+	if got := readyz(); got != "not ready: the database did not answer; the OIDC issuer did not answer" {
+		t.Errorf("with both not ready /readyz says %q, want each reason, the database's first, at every look", got)
 	}
+	readiness.Set("another", false, "something else is away")
+	if got := readyz(); got != "not ready: the database did not answer; the OIDC issuer did not answer; something else is away" {
+		t.Errorf("with a third source not ready /readyz says %q, want it after the two the platform names", got)
+	}
+	readiness.Set("another", true, "")
 
 	// The database comes back while the issuer is still away.
 	readiness.Set(server.SourceDatabase, true, "")
@@ -279,7 +292,7 @@ func TestOneSourceRecoveringNeverClearsAnothersReason(t *testing.T) {
 		t.Errorf("with the database back and the issuer away /readyz says %q, want the issuer's reason", got)
 	}
 
-	readiness.Set("oidc", true, "")
+	readiness.Set(server.SourceOIDC, true, "")
 	if got := readyz(); got != "ready" {
 		t.Errorf("with every source ready /readyz says %q, want ready", got)
 	}
@@ -636,6 +649,46 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 			}
 			if rec.Header().Get("X-Request-Id") == "" {
 				t.Error("no X-Request-Id: every response names its request")
+			}
+		})
+	}
+}
+
+// A browser that once opened the platform at its https address never reaches it over
+// http again, for a year. On this machine's own names there is no such promise to
+// make, over https either: a browser keeps HSTS by host and not by port, so a year of
+// it for localhost would force https on every port of the machine, the local mode's
+// http://localhost:8080 included.
+func TestAnHTTPSPublicURLAsksForHSTSAndALoopbackOneDoesNot(t *testing.T) {
+	type row struct {
+		name string
+		cfg  config.Config
+		host string
+		want string
+	}
+	cases := []row{
+		{"an https public URL", oidcConfig(), "platform.example.com", "max-age=31536000"},
+		{"http on the loopback", localConfig(), publicHost, ""},
+	}
+	// Every name the configuration knows the loopback by, and an address beyond them.
+	for _, name := range append(config.LocalNames(), "127.0.0.2") {
+		cfg := oidcConfig()
+		cfg.PublicURL = &url.URL{Scheme: "https", Host: name + ":8443"}
+		cases = append(cases, row{"https on " + name, cfg, name + ":8443", ""})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := server.Handler(tc.cfg, server.Deps{})
+			for _, path := range []string{"/v1/config", "/v1/nothing", "/auth/logout"} {
+				req := httptest.NewRequest(http.MethodGet, "http://placeholder"+path, nil)
+				req.Host = tc.host
+				rec := httptest.NewRecorder()
+
+				handler.ServeHTTP(rec, req)
+
+				if got := rec.Header().Values("Strict-Transport-Security"); strings.Join(got, ",") != tc.want {
+					t.Errorf("GET %s (%d) carries Strict-Transport-Security %q, want %q", path, rec.Code, got, tc.want)
+				}
 			}
 		})
 	}

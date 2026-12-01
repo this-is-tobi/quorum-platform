@@ -1,0 +1,56 @@
+package authn
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/config"
+	"github.com/this-is-tobi/quorum-platform/internal/routes"
+)
+
+// Me is who is signed in, as the app shows them, and what their role lets them do.
+type Me struct {
+	Name        string   `json:"name" doc:"The person's name, as the identity provider gives it."`
+	IssuerHost  string   `json:"issuerHost" doc:"The host of the issuer the person signed in through, which names it; empty for the local sign-in."`
+	Subject     string   `json:"subject" doc:"The person's subject at the issuer: what an admin gives a role to."`
+	Mode        string   `json:"mode" enum:"oidc,local" doc:"How the person signed in: through an OIDC provider, or with a one-time code on one machine."`
+	Role        string   `json:"role" doc:"The person's role in the organization, empty while they have none."`
+	Permissions []string `json:"permissions" nullable:"false" doc:"What the role lets the person do, empty while they have none."`
+}
+
+type meOutput struct{ Body Me }
+
+// registerMe adds GET /v1/me, which needs a session. The role and its permissions are
+// read through RoleOf, which the server gives; without it they are empty.
+func registerMe(a huma.API, reg *routes.Registry, s *Sessions) {
+	api.Register(a, reg, huma.Operation{
+		OperationID: "get-me",
+		Method:      http.MethodGet,
+		Path:        "/v1/me",
+		Summary:     "Who is signed in, and what their role lets them do",
+		Tags:        []string{"sign-in"},
+	}, routes.Session, func(ctx context.Context, _ *struct{}) (*meOutput, error) {
+		p, err := Require(ctx)
+		if err != nil {
+			return nil, err
+		}
+		me := Me{
+			Name: p.Name, IssuerHost: config.OIDC{Issuer: p.Issuer}.IssuerHost(), Subject: p.Subject,
+			Mode: s.mode(), Permissions: []string{},
+		}
+		if s.RoleOf != nil {
+			role, permissions, err := s.RoleOf(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			me.Role = role
+			if permissions != nil {
+				me.Permissions = permissions
+			}
+		}
+		return &meOutput{Body: me}, nil
+	})
+}

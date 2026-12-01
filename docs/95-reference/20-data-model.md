@@ -74,6 +74,8 @@ A role that is only a member says what it can become, `which can become a role t
 
 `internal/store` is the only package that opens a transaction. `WithOrg` runs a function in a transaction bound to the deployment's organization, commits it when the function returns no error and rolls it back otherwise; `WithOrgRead` does the same in a read-only transaction. The pool of connections is not exported, so no tenant query runs outside the two. The organization is read from the `deployment` row when the server starts, and the server refuses a database that holds none: `the database names no organization yet: run quorum-platform migrate as the database's owner, then serve`.
 
+**A server holds at most 16 connections**, whatever the machine's processors, so that two servers and the migrator fit in a database's connections, and a burst of slow requests waits for a connection rather than taking more. An operator who knows better names `pool_max_conns` in `QUORUM_PLATFORM_DATABASE_URL`, as pgx reads it, and that number holds instead.
+
 ## Migrations
 
 ```bash
@@ -111,6 +113,12 @@ The server looks at the database every five seconds, and `/readyz` answers 503 w
 | `the database's schema 0006 is newer than this binary's 0005: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
 
 The words keep to the kind of failure. What the database said, a timeout, a refused connection or a grant that was taken away, is in the log, on the record that says the database is not ready, under `cause`.
+
+The database's reason is one of several: in the OIDC mode the identity provider has its own, `the OIDC issuer did not answer`, and one coming back never clears the other's. While both hold, `/readyz` names each, the database's first, joined by `; `:
+
+```text
+not ready: the database did not answer; the OIDC issuer did not answer
+```
 
 ## What the start log says
 

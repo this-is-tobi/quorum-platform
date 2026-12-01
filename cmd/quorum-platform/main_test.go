@@ -3,8 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -217,6 +221,47 @@ func TestServeRefusesEverySettingItDislikesWithItsLineAndFix(t *testing.T) {
 	}
 }
 
+// The secrets are read by the sign-in's own package, and what is wrong with them is
+// listed with what is wrong with the settings: one pass corrects both.
+func TestServeListsTheSecretsProblemsWithTheSettings(t *testing.T) {
+	dir := t.TempDir()
+	secretFile, keyFile := filepath.Join(dir, "client-secret"), filepath.Join(dir, "session-key")
+	if err := os.WriteFile(secretFile, []byte(fmt.Sprintln()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, []byte("not-a-key-of-32-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	env := envOf(map[string]string{
+		"QUORUM_PLATFORM_LISTEN":                  "0.0.0.0:8080",
+		"QUORUM_PLATFORM_PUBLIC_URL":              "https://platform.example.com",
+		"QUORUM_PLATFORM_OIDC_ISSUER":             "https://keycloak.example.com/realms/example",
+		"QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE": secretFile,
+		"QUORUM_PLATFORM_SESSION_KEY_FILE":        keyFile,
+		"QUORUM_PLATFORM_LOG_LEVEL":               "loud",
+	})
+
+	code := run([]string{"serve"}, env, &stdout, &stderr)
+
+	if code != 2 {
+		t.Fatalf("exit code %d, want 2", code)
+	}
+	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	wantStarts := []string{"QUORUM_PLATFORM_LOG_LEVEL: ", "QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE: ", "QUORUM_PLATFORM_SESSION_KEY_FILE: "}
+	if len(lines) != len(wantStarts) {
+		t.Fatalf("stderr %q, want one line for each of the three, the settings' first", stderr.String())
+	}
+	for i, start := range wantStarts {
+		if !strings.HasPrefix(lines[i], start) || strings.Count(lines[i], ": ") < 2 {
+			t.Errorf("line %d is %q, want <VARIABLE>: <what>: <fix> for %s", i, lines[i], start)
+		}
+	}
+	if strings.Contains(stderr.String(), "not-a-key-of-32-bytes") {
+		t.Errorf("stderr repeats what the key file holds: %q", stderr.String())
+	}
+}
+
 func freeAddress(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -266,6 +311,8 @@ func TestServeStartsTheAPIPrintsItsChoicesAndStopsOnSIGTERM(t *testing.T) {
 	if config.Version != "9.9.9" || config.Mode != "local" {
 		t.Errorf("GET /v1/config named %+v, want the build's version and the local mode", config)
 	}
+	// A record made outside any request goes where the server's go, in their format.
+	slog.Info("a record outside any request")
 
 	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -282,6 +329,7 @@ func TestServeStartsTheAPIPrintsItsChoicesAndStopsOnSIGTERM(t *testing.T) {
 		"plaintext on this machine's loopback",
 		"row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them",
 		`"msg":"organization","name":"default"`,
+		`"msg":"a record outside any request"`,
 	} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr.String())
