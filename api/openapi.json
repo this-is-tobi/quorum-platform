@@ -1,0 +1,132 @@
+{
+  "components": {
+    "schemas": {
+      "Config": {
+        "additionalProperties": false,
+        "properties": {
+          "cspReportOnly": {
+            "description": "Whether the content security policy is reported and not enforced.",
+            "type": "boolean"
+          },
+          "issuerHost": {
+            "description": "The OIDC provider's host, in the OIDC mode.",
+            "type": "string"
+          },
+          "mode": {
+            "description": "How people sign in: through an OIDC provider, or with a one-time code on one machine.",
+            "enum": [
+              "oidc",
+              "local"
+            ],
+            "type": "string"
+          },
+          "quorum": {
+            "$ref": "#/components/schemas/QuorumRange",
+            "description": "The quorum releases this platform reads."
+          },
+          "version": {
+            "description": "The platform's version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "mode",
+          "quorum",
+          "cspReportOnly"
+        ],
+        "type": "object"
+      },
+      "Problem": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "A dotted code a program can match on, such as upload.too-large.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "What is specific to this occurrence, when a title cannot say it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status code.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "The sentence a person reads.",
+            "type": "string"
+          },
+          "type": {
+            "description": "A URI reference naming the kind of problem: always about:blank, the code says the rest.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code"
+        ],
+        "type": "object"
+      },
+      "QuorumRange": {
+        "additionalProperties": false,
+        "properties": {
+          "first": {
+            "description": "The oldest quorum release this platform reads.",
+            "type": "string"
+          },
+          "last": {
+            "description": "The newest quorum release this platform reads.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first",
+          "last"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "quorum-platform",
+    "version": "v1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/config": {
+      "get": {
+        "operationId": "get-config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Config"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What the app needs before anyone signs in",
+        "tags": [
+          "app"
+        ],
+        "x-permission": "public"
+      }
+    }
+  }
+}

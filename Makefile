@@ -90,6 +90,27 @@ tidy: ## Tidy go.mod and go.sum
 build: ## Build bin/quorum-platform
 	$(GOBUILD) -o $(BUILDDIR)/quorum-platform ./cmd/quorum-platform
 
+# With nothing set, serve is the single-machine mode: the loopback, a one-time
+# code for the sign-in, no database yet. Every setting is an environment
+# variable, which `make run` passes through.
+run: ## Serve on 127.0.0.1:8080 with the defaults, or with the QUORUM_PLATFORM_* variables set
+	go run ./cmd/quorum-platform serve
+
+##@ Generate
+
+OPENAPI := api/openapi.json
+
+# The document is written beside its place and moved in only when the command
+# succeeded, so a failed run never leaves the committed file half written.
+generate: ## Regenerate what is committed from the code: api/openapi.json
+	@go run ./cmd/quorum-platform openapi > $(OPENAPI).tmp && mv $(OPENAPI).tmp $(OPENAPI) \
+		|| { rm -f $(OPENAPI).tmp; exit 1; }
+	@echo "wrote $(OPENAPI)"
+
+generate-check: ## Fail if what `make generate` writes differs from what is committed
+	@go run ./cmd/quorum-platform openapi | diff -u $(OPENAPI) - \
+		|| { echo "$(OPENAPI) differs from the code: run make generate"; exit 1; }
+
 ##@ Check
 
 fmt: ## Format every Go file in the repository
@@ -127,4 +148,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out
 
-.PHONY: help setup download tidy build fmt fmt-check vet lint test ci clean
+.PHONY: help setup download tidy build run generate generate-check fmt fmt-check vet lint test ci clean
