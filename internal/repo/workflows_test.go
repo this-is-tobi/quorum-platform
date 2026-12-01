@@ -186,3 +186,46 @@ func TestTheAggregateCheckNeedsEveryOtherJob(t *testing.T) {
 		t.Errorf("all-jobs-passed passes NEEDS %q, want its own needs context, ${{ toJson(needs) }}", aggregate.With["NEEDS"])
 	}
 }
+
+// webJobs are the jobs of ci.yml that run the web app: the catalogue's JavaScript
+// workflows take the Bun to run from RUNTIME_VERSION, and with none they run the
+// latest, which is no release anything here pins.
+var webJobs = []string{"lint-web", "test-web", "e2e-web"}
+
+func TestEveryWebJobRunsTheBunThePinsName(t *testing.T) {
+	root := repoRoot(t)
+	ci := workflows(t, root)[filepath.Join(".github", "workflows", "ci.yml")]
+	want := bunPins[0].read.FindStringSubmatch(readFile(t, root, bunPins[0].file))[1]
+
+	for _, id := range webJobs {
+		j, ok := ci.Jobs[id]
+		if !ok {
+			t.Errorf("ci.yml has no job %s", id)
+			continue
+		}
+		if got := j.With["RUNTIME_VERSION"]; got != want {
+			t.Errorf("%s passes RUNTIME_VERSION %v, want %s, the Bun mise.toml pins: with none the job runs the latest", id, got, want)
+		}
+		if got := j.With["WORKING_DIRECTORY"]; got != "web" {
+			t.Errorf("%s runs in %v, want web", id, got)
+		}
+	}
+}
+
+// Nothing in ci.yml runs `make generate-check`, which needs Go and Bun both, so
+// the web app's own job holds the one half Bun can: the types it generates from
+// api/openapi.json must be the ones committed.
+func TestTestWebFailsOnGeneratedTypesThatDrifted(t *testing.T) {
+	ci := workflows(t, repoRoot(t))[filepath.Join(".github", "workflows", "ci.yml")]
+
+	pre, _ := ci.Jobs["test-web"].With["TEST_PRECOMMAND"].(string)
+
+	for _, step := range []string{"bun run generate", "git diff --exit-code src/types/api.d.ts", "bun run compile", "bun run knip"} {
+		if !strings.Contains(pre, step) {
+			t.Errorf("test-web's TEST_PRECOMMAND is %q, want it to run %q", pre, step)
+		}
+	}
+	if strings.Index(pre, "bun run generate") > strings.Index(pre, "git diff --exit-code") {
+		t.Errorf("test-web's TEST_PRECOMMAND is %q, want the types generated before they are compared", pre)
+	}
+}

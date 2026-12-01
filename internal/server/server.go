@@ -28,6 +28,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
+	"github.com/this-is-tobi/quorum-platform/internal/web"
 )
 
 // Deps is what the server is given rather than makes. Every field has a default
@@ -48,7 +49,12 @@ type Deps struct {
 	Check func(*http.Request, routes.Route) error
 	// Version is the build's version, which GET /v1/config reports.
 	Version string
-	// Clock is the time the TLS pair's recheck is measured by. Default: time.Now.
+	// Web answers the shell and the assets, which every GET the registry holds no
+	// other route for reaches. Default: none, so that a test of the middleware sees
+	// the routes it registered alone; Run serves the app embedded in the binary.
+	Web http.Handler
+	// Clock is the time the TLS pair's recheck and the policy reports' allowance
+	// are measured by. Default: time.Now.
 	Clock func() time.Time
 	// AppListener and InternalListener are sockets already bound, as a service
 	// manager or a test hands them over. Default: bind the configured addresses.
@@ -122,6 +128,7 @@ func (r *Readiness) status() (ready bool, reason string) {
 // Build makes the API and the registry that holds every route of the platform:
 // the one source the server, the openapi command and the tests read.
 func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
+	deps = deps.withDefaults()
 	reg := &routes.Registry{}
 	if deps.Registry != nil {
 		for _, route := range deps.Registry.Routes() {
@@ -130,7 +137,22 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 	}
 	a := api.New(reg, api.Version)
 	api.RegisterConfig(a, reg, cfg, deps.Version)
+	api.RegisterCSPReports(a, reg, deps.Metrics, deps.Clock)
+	addWeb(reg, deps.Web)
 	return reg, a
+}
+
+// addWeb registers the web app's routes, all public: the shell at the root and at
+// every path no other route holds, and the hashed assets. The routes that are more
+// specific win, so the API's and the sign-in's keep their paths, and the handler
+// itself answers 404 under /v1/, /auth/ and /assets/ for what they do not hold.
+func addWeb(reg *routes.Registry, app http.Handler) {
+	if app == nil {
+		return
+	}
+	for _, pattern := range []string{"/{$}", "/{path...}", "/assets/{file...}"} {
+		reg.Add(routes.Route{Method: http.MethodGet, Pattern: pattern, Permission: routes.Public, Handler: app})
+	}
 }
 
 // OpenAPI is the API's document as `quorum-platform openapi` prints it and
@@ -202,6 +224,13 @@ func internalHandler(deps Deps) http.Handler {
 // close and requests in flight have the shutdown timeout to finish.
 func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 	deps = deps.withDefaults()
+	if deps.Web == nil {
+		app, err := web.New(web.Dist(), web.Policy{ReportOnly: cfg.CSPReportOnly})
+		if err != nil {
+			return err
+		}
+		deps.Web = app
+	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
 	defer stop()
 

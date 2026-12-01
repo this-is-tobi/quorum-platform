@@ -127,6 +127,51 @@
         ],
         "x-permission": "public"
       }
+    },
+    "/v1/csp-reports": {
+      "post": {
+        "description": "Takes report-uri's format (application/csp-report) and the Reporting API's (application/reports+json). The platform counts each report by the directive it names and keeps nothing else.",
+        "operationId": "post-csp-reports",
+        "requestBody": {
+          "content": {
+            "application/csp-report": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/reports+json": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Receive a browser's content security policy reports",
+        "tags": [
+          "app"
+        ],
+        "x-permission": "public"
+      }
     }
   }
 }

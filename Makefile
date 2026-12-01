@@ -32,8 +32,14 @@ VERSION ?= $(shell git describe --tags --dirty 2>/dev/null || echo dev)
 # flag, since `go build` keeps the last `-ldflags` and discards the rest.
 GOBUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)"
 
-# The trees that hold Go.
+# The trees that hold Go. Never ./..., which reaches into web/node_modules: a
+# package there that ships a Go file (flatted does) is not this module's to test,
+# vet or lint.
 FMT_PATHS := ./cmd ./internal
+GOPKGS := ./cmd/... ./internal/...
+
+# The web app, which Vite builds into the Go package that embeds it.
+WEBDIR := web
 
 # The suite as every machine runs it: the race detector, a shuffled order, no
 # cached results, and at most two packages at once, so a laptop stays usable
@@ -87,7 +93,9 @@ tidy: ## Tidy go.mod and go.sum
 
 ##@ Build
 
-build: ## Build bin/quorum-platform
+# The app comes first: the binary embeds what `make web` wrote, and one built
+# before it answers the app's shell with 503.
+build: web ## Build bin/quorum-platform, web app included
 	$(GOBUILD) -o $(BUILDDIR)/quorum-platform ./cmd/quorum-platform
 
 # With nothing set, serve is the single-machine mode: the loopback, a one-time
@@ -99,17 +107,46 @@ run: ## Serve on 127.0.0.1:8080 with the defaults, or with the QUORUM_PLATFORM_*
 ##@ Generate
 
 OPENAPI := api/openapi.json
+# The web app's types of the document, relative to $(WEBDIR).
+SCHEMA := src/types/api.d.ts
 
 # The document is written beside its place and moved in only when the command
 # succeeded, so a failed run never leaves the committed file half written.
-generate: ## Regenerate what is committed from the code: api/openapi.json
+generate: web-install ## Regenerate what is committed from the code: api/openapi.json and the web app's types
 	@go run ./cmd/quorum-platform openapi > $(OPENAPI).tmp && mv $(OPENAPI).tmp $(OPENAPI) \
 		|| { rm -f $(OPENAPI).tmp; exit 1; }
 	@echo "wrote $(OPENAPI)"
+	@cd $(WEBDIR) && bun run --silent generate
+	@echo "wrote $(WEBDIR)/$(SCHEMA)"
 
-generate-check: ## Fail if what `make generate` writes differs from what is committed
+generate-check: web-install ## Fail if what `make generate` writes differs from what is committed
 	@go run ./cmd/quorum-platform openapi | diff -u $(OPENAPI) - \
 		|| { echo "$(OPENAPI) differs from the code: run make generate"; exit 1; }
+	@cd $(WEBDIR) && bunx openapi-typescript ../$(OPENAPI) 2>/dev/null | diff -u $(SCHEMA) - \
+		|| { echo "$(WEBDIR)/$(SCHEMA) differs from $(OPENAPI): run make generate"; exit 1; }
+
+##@ Web app
+
+# The lockfile is the source of truth: an install that would change it fails.
+web-install:
+	cd $(WEBDIR) && bun install --frozen-lockfile
+
+web: web-install ## Build the web app into internal/web/dist/app, which the binary embeds
+	cd $(WEBDIR) && bun run build
+
+web-lint: web-install ## Lint the web app: ESLint, vue-tsc and knip
+	cd $(WEBDIR) && bun run lint && bun run compile && bun run knip
+
+web-test: web-install ## Run the web app's unit tests
+	cd $(WEBDIR) && bun run test
+
+# Chromium, Firefox and WebKit, as CI runs them. CI adds --with-deps for the
+# system libraries a runner lacks; on a laptop they are there.
+web-browsers: web-install ## Install the browsers the browser suite runs in
+	cd $(WEBDIR) && bunx playwright install chromium firefox webkit
+
+e2e-web: build web-install ## Run the browser suite in three browsers against bin/quorum-platform
+	cd $(WEBDIR) && bun run e2e
 
 ##@ Check
 
@@ -121,7 +158,7 @@ fmt-check: ## Fail if anything is unformatted; `make fmt` fixes it
 	if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out" | sed 's/^/  /'; exit 1; fi
 
 vet: ## go vet the module
-	go vet ./...
+	go vet $(GOPKGS)
 
 $(TOOLS)/golangci-lint-%:
 	GOBIN=$(TOOLS) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$*
@@ -131,11 +168,11 @@ $(TOOLS)/golangci-lint-%:
 # that one port's syscall types need and another's do not is a finding on
 # exactly one of them, so the tree is linted as the host and as linux both.
 lint: $(GOLANGCI) ## golangci-lint, with .golangci.yml's linters, as the host and as linux
-	$(GOLANGCI) run ./...
-	GOOS=linux $(GOLANGCI) run ./...
+	$(GOLANGCI) run $(GOPKGS)
+	GOOS=linux $(GOLANGCI) run $(GOPKGS)
 
 test: ## Run the tests: race detector, shuffled, uncached
-	go test $(TEST_FLAGS) ./...
+	go test $(TEST_FLAGS) $(GOPKGS)
 
 # Everything CI runs, so a green laptop means a green pipeline. fmt-check runs
 # first: learning that a file is unformatted after the whole suite has run is
@@ -145,7 +182,7 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 
 ##@ Housekeeping
 
-clean: ## Remove build output and the coverage profile
-	rm -rf $(BUILDDIR) coverage.out
+clean: ## Remove build output, the built web app and the coverage profile
+	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run generate generate-check fmt fmt-check vet lint test ci clean
+.PHONY: help setup download tidy build run generate generate-check web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test ci clean

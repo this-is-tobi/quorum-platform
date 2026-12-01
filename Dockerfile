@@ -2,6 +2,21 @@
 
 # Pinned by digest, not by tag: a tag can move under you, a digest cannot.
 # Renovate moves the tag and the digest together.
+#
+# The web app is built first, by the Bun mise.toml pins, so the image holds the app
+# `make web` builds. Vite writes it beside web/, into the Go package
+# that embeds it, which the Go stage takes in.
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS web
+WORKDIR /src/web
+
+# The manifest and the lockfile first, for the reason go.mod is: this layer only
+# invalidates on a dependency change.
+COPY web/package.json web/bun.lock ./
+RUN bun install --frozen-lockfile
+
+COPY web/ ./
+RUN bun run build
+
 FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
 WORKDIR /src
 
@@ -11,6 +26,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
+COPY --from=web /src/internal/web/dist/app ./internal/web/dist/app
 
 # TARGETOS and TARGETARCH are buildx's automatic per-platform ARGs; VERSION and
 # COMMIT arrive from cd.yml so `quorum-platform version` inside the image

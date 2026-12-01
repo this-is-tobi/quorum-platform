@@ -42,4 +42,5 @@ Breaking changes are welcome when they buy security, performance or room for wha
 ## Verifying changes
 
 - `make ci` runs the gates CI runs for the Go code: format, vet, lint (as the host and as linux) and the race-mode suite. Run it through the toolchain `mise.toml` pins (`mise exec -- make ci`). Capture its exit code directly (`make ci > log 2>&1; echo $?`), never infer success from a pipe or a partial log tail.
+- `make web-lint web-test` check the web app, and `make e2e-web` runs its browser suite in Chromium, Firefox and WebKit against `bin/quorum-platform`: a change to `web/` or to what the shell is served under (`internal/web`) runs them. `make generate` also writes the app's types from `api/openapi.json`, and `make generate-check` fails when either file is stale.
 - A page of the docs is held by the tests in `internal/repo`: a link that resolves, a place in the README's table of contents, a `## Next`, and no hidden character.
