@@ -1,0 +1,738 @@
+package config
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"math/big"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func env(vars map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		value, ok := vars[name]
+		return value, ok
+	}
+}
+
+func anyFile(string) error { return nil }
+
+func noRead(path string) ([]byte, error) {
+	return nil, errors.New("read " + path + ": this test reads no file")
+}
+
+// certificatePEM is a throwaway certificate, enough for the configuration to
+// find a certificate in a file.
+func certificatePEM(t *testing.T) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "platform.example.com"},
+		DNSNames:     []string{"platform.example.com"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+// oidcEnv is the smallest environment of the OIDC mode: the issuer, the two
+// files an issuer needs, and an address a pod listens on.
+func oidcEnv(extra map[string]string) map[string]string {
+	vars := map[string]string{
+		"QUORUM_PLATFORM_LISTEN":                  "0.0.0.0:8080",
+		"QUORUM_PLATFORM_PUBLIC_URL":              "https://platform.example.com",
+		"QUORUM_PLATFORM_OIDC_ISSUER":             "https://keycloak.example.com/realms/example",
+		"QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE": "/run/secrets/client-secret",
+		"QUORUM_PLATFORM_SESSION_KEY_FILE":        "/run/secrets/session-key",
+	}
+	for name, value := range extra {
+		vars[name] = value
+	}
+	return vars
+}
+
+func problemsOf(variable string, problems []Problem) []Problem {
+	var found []Problem
+	for _, p := range problems {
+		if p.Variable == variable {
+			found = append(found, p)
+		}
+	}
+	return found
+}
+
+func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
+	t.Run("an empty environment gives the defaults and the local mode", func(t *testing.T) {
+		cfg, problems := Load(env(nil), anyFile, noRead)
+
+		if len(problems) != 0 {
+			t.Fatalf("problems %v, want none", problems)
+		}
+		if cfg.Listen != "127.0.0.1:8080" || cfg.InternalListen != "127.0.0.1:9090" {
+			t.Errorf("listen %q and %q, want 127.0.0.1:8080 and 127.0.0.1:9090", cfg.Listen, cfg.InternalListen)
+		}
+		if got := cfg.PublicURL.String(); got != "http://localhost:8080" {
+			t.Errorf("public URL %q, want http://localhost:8080", got)
+		}
+		if cfg.TLSCertFile != "" || cfg.TLSKeyFile != "" {
+			t.Errorf("TLS pair %q and %q, want none", cfg.TLSCertFile, cfg.TLSKeyFile)
+		}
+		if cfg.Role != "api" {
+			t.Errorf("role %q, want api", cfg.Role)
+		}
+		if cfg.Database != (Database{}) {
+			t.Errorf("database %+v, want the empty one: libpq's PG variables", cfg.Database)
+		}
+		if cfg.Organization != "default" {
+			t.Errorf("organization %q, want default", cfg.Organization)
+		}
+		if cfg.OIDC != nil {
+			t.Errorf("OIDC %+v, want nil: the local mode", cfg.OIDC)
+		}
+		if cfg.SessionIdle != time.Hour || cfg.SessionMax != 12*time.Hour {
+			t.Errorf("sessions %s and %s, want 1h and 12h", cfg.SessionIdle, cfg.SessionMax)
+		}
+		if cfg.BootstrapAdmin != "" || cfg.LocalPublishedOnLoopback {
+			t.Errorf("bootstrap admin %q and loopback word %v, want unset and false", cfg.BootstrapAdmin, cfg.LocalPublishedOnLoopback)
+		}
+		if cfg.MaxResultBytes != 16777216 {
+			t.Errorf("result cap %d, want 16777216", cfg.MaxResultBytes)
+		}
+		if !cfg.CSPReportOnly {
+			t.Error("CSP report-only false, want true until the policy is enforced")
+		}
+		if cfg.StorageEncrypted != nil {
+			t.Errorf("storage encrypted %v, want unstated", *cfg.StorageEncrypted)
+		}
+		if cfg.LogFormat != "json" || cfg.LogLevel != "info" {
+			t.Errorf("log %q at %q, want json at info", cfg.LogFormat, cfg.LogLevel)
+		}
+	})
+
+	t.Run("every variable set is read", func(t *testing.T) {
+		certificate := certificatePEM(t)
+		read := func(path string) ([]byte, error) {
+			if path == "/run/tls/tls.crt" || path == "/run/ca/ca.crt" {
+				return certificate, nil
+			}
+			return nil, errors.New("read " + path + ": a secret is never read here")
+		}
+		cfg, problems := Load(env(oidcEnv(map[string]string{
+			"QUORUM_PLATFORM_LISTEN":                      "0.0.0.0:8443",
+			"QUORUM_PLATFORM_INTERNAL_LISTEN":             "0.0.0.0:9091",
+			"QUORUM_PLATFORM_TLS_CERT_FILE":               "/run/tls/tls.crt",
+			"QUORUM_PLATFORM_TLS_KEY_FILE":                "/run/tls/tls.key",
+			"QUORUM_PLATFORM_ROLE":                        "api",
+			"QUORUM_PLATFORM_DATABASE_URL":                "postgres://app@db.example.com:5432/quorum_platform?sslmode=verify-full",
+			"QUORUM_PLATFORM_DATABASE_PASSWORD_FILE":      "/run/secrets/db-password",
+			"QUORUM_PLATFORM_ORGANIZATION":                "acme",
+			"QUORUM_PLATFORM_OIDC_CA_FILE":                "/run/ca/ca.crt",
+			"QUORUM_PLATFORM_OIDC_CLIENT_ID":              "platform",
+			"QUORUM_PLATFORM_SESSION_IDLE":                "30m",
+			"QUORUM_PLATFORM_SESSION_MAX":                 "8h",
+			"QUORUM_PLATFORM_BOOTSTRAP_ADMIN":             "subject-1",
+			"QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK": "true",
+			"QUORUM_PLATFORM_MAX_RESULT_BYTES":            "33554432",
+			"QUORUM_PLATFORM_CSP_REPORT_ONLY":             "false",
+			"QUORUM_PLATFORM_STORAGE_ENCRYPTED":           "true",
+			"QUORUM_PLATFORM_LOG_FORMAT":                  "text",
+			"QUORUM_PLATFORM_LOG_LEVEL":                   "debug",
+		})), anyFile, read)
+
+		if len(problems) != 0 {
+			t.Fatalf("problems %v, want none", problems)
+		}
+		if cfg.Listen != "0.0.0.0:8443" || cfg.InternalListen != "0.0.0.0:9091" {
+			t.Errorf("listen %q and %q", cfg.Listen, cfg.InternalListen)
+		}
+		if got := cfg.PublicURL.String(); got != "https://platform.example.com" {
+			t.Errorf("public URL %q", got)
+		}
+		if cfg.TLSCertFile != "/run/tls/tls.crt" || cfg.TLSKeyFile != "/run/tls/tls.key" {
+			t.Errorf("TLS pair %q and %q", cfg.TLSCertFile, cfg.TLSKeyFile)
+		}
+		want := Database{URL: "postgres://app@db.example.com:5432/quorum_platform?sslmode=verify-full", PasswordFile: "/run/secrets/db-password"}
+		if cfg.Database != want {
+			t.Errorf("database %+v, want %+v", cfg.Database, want)
+		}
+		if cfg.Organization != "acme" {
+			t.Errorf("organization %q", cfg.Organization)
+		}
+		wantOIDC := OIDC{
+			Issuer:           "https://keycloak.example.com/realms/example",
+			CAFile:           "/run/ca/ca.crt",
+			ClientID:         "platform",
+			ClientSecretFile: "/run/secrets/client-secret",
+			SessionKeyFile:   "/run/secrets/session-key",
+		}
+		if cfg.OIDC == nil || *cfg.OIDC != wantOIDC {
+			t.Errorf("OIDC %+v, want %+v", cfg.OIDC, wantOIDC)
+		}
+		if got := cfg.OIDC.IssuerHost(); got != "keycloak.example.com" {
+			t.Errorf("issuer host %q, want keycloak.example.com", got)
+		}
+		if cfg.SessionIdle != 30*time.Minute || cfg.SessionMax != 8*time.Hour {
+			t.Errorf("sessions %s and %s", cfg.SessionIdle, cfg.SessionMax)
+		}
+		if cfg.BootstrapAdmin != "subject-1" || !cfg.LocalPublishedOnLoopback {
+			t.Errorf("bootstrap admin %q, loopback word %v", cfg.BootstrapAdmin, cfg.LocalPublishedOnLoopback)
+		}
+		if cfg.MaxResultBytes != 33554432 || cfg.CSPReportOnly {
+			t.Errorf("result cap %d, report-only %v", cfg.MaxResultBytes, cfg.CSPReportOnly)
+		}
+		if cfg.StorageEncrypted == nil || !*cfg.StorageEncrypted {
+			t.Errorf("storage encrypted %v, want true", cfg.StorageEncrypted)
+		}
+		if cfg.LogFormat != "text" || cfg.LogLevel != "debug" {
+			t.Errorf("log %q at %q", cfg.LogFormat, cfg.LogLevel)
+		}
+	})
+}
+
+func TestLoadListsEveryProblemAtOnce(t *testing.T) {
+	_, problems := Load(env(map[string]string{
+		"QUORUM_PLATFORM_MAX_RESULT_BYTES": "lots",
+		"QUORUM_PLATFORM_LISTEN":           "nonsense",
+		"QUORUM_PLATFORM_SESSION_IDLE":     "soon",
+	}), anyFile, noRead)
+
+	want := []string{"QUORUM_PLATFORM_LISTEN", "QUORUM_PLATFORM_SESSION_IDLE", "QUORUM_PLATFORM_MAX_RESULT_BYTES"}
+	if len(problems) != len(want) {
+		t.Fatalf("problems %v, want one for each of %v", problems, want)
+	}
+	for i, p := range problems {
+		if p.Variable != want[i] {
+			t.Errorf("problem %d is for %s, want %s: the table's order", i, p.Variable, want[i])
+		}
+		if p.What == "" || p.Fix == "" {
+			t.Errorf("problem %d, %+v, names no cause or no fix", i, p)
+		}
+		if got := p.String(); got != p.Variable+": "+p.What+": "+p.Fix {
+			t.Errorf("problem %d reads %q, want <Variable>: <What>: <Fix>", i, got)
+		}
+	}
+}
+
+func TestLoadRefusesASecretInTheEnvironment(t *testing.T) {
+	const secret = "hunter2-the-secret"
+	cases := []struct {
+		name string
+		vars map[string]string
+		want string
+	}{
+		{
+			name: "the client secret",
+			vars: map[string]string{"QUORUM_PLATFORM_OIDC_CLIENT_SECRET": secret},
+			want: "QUORUM_PLATFORM_OIDC_CLIENT_SECRET: a secret in the environment reaches every child process and /proc: " +
+				"set QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE to a file that holds it",
+		},
+		{
+			name: "the session key",
+			vars: map[string]string{"QUORUM_PLATFORM_SESSION_KEY": secret},
+			want: "QUORUM_PLATFORM_SESSION_KEY: a secret in the environment reaches every child process and /proc: " +
+				"set QUORUM_PLATFORM_SESSION_KEY_FILE to a file that holds it",
+		},
+		{
+			name: "a password inside the database URL",
+			vars: map[string]string{"QUORUM_PLATFORM_DATABASE_URL": "postgres://app:" + secret + "@db.example.com/quorum_platform"},
+			want: "QUORUM_PLATFORM_DATABASE_URL: a password in the URL is a secret in the environment, which reaches " +
+				"every child process and /proc: remove it and set QUORUM_PLATFORM_DATABASE_PASSWORD_FILE to a file that holds it",
+		},
+		{
+			name: "a password in the database URL's query",
+			vars: map[string]string{"QUORUM_PLATFORM_DATABASE_URL": "postgres://app@db.example.com/quorum_platform?password=" + secret},
+			want: "QUORUM_PLATFORM_DATABASE_URL: a password in the URL is a secret in the environment, which reaches " +
+				"every child process and /proc: remove it and set QUORUM_PLATFORM_DATABASE_PASSWORD_FILE to a file that holds it",
+		},
+		{
+			name: "a password in a key and value connection string",
+			vars: map[string]string{"QUORUM_PLATFORM_DATABASE_URL": "host=db.example.com dbname=quorum_platform password=" + secret},
+			want: "QUORUM_PLATFORM_DATABASE_URL: a password in the URL is a secret in the environment, which reaches " +
+				"every child process and /proc: remove it and set QUORUM_PLATFORM_DATABASE_PASSWORD_FILE to a file that holds it",
+		},
+		{
+			name: "libpq's sslpassword in the database URL's query",
+			vars: map[string]string{"QUORUM_PLATFORM_DATABASE_URL": "postgres://app@db.example.com/quorum_platform?sslmode=verify-full&sslpassword=" + secret},
+			want: "QUORUM_PLATFORM_DATABASE_URL: an sslpassword in the URL is a secret in the environment, which reaches " +
+				"every child process and /proc: remove it: this release reads no client key's passphrase",
+		},
+		{
+			name: "libpq's sslpassword, however its key is cased",
+			vars: map[string]string{"QUORUM_PLATFORM_DATABASE_URL": "postgres://app@db.example.com/quorum_platform?SSLPassword=" + secret},
+			want: "QUORUM_PLATFORM_DATABASE_URL: an sslpassword in the URL is a secret in the environment, which reaches " +
+				"every child process and /proc: remove it: this release reads no client key's passphrase",
+		},
+		{
+			name: "libpq's sslpassword in a key and value connection string",
+			vars: map[string]string{"QUORUM_PLATFORM_DATABASE_URL": "host=db.example.com dbname=quorum_platform sslpassword=" + secret},
+			want: "QUORUM_PLATFORM_DATABASE_URL: an sslpassword in the URL is a secret in the environment, which reaches " +
+				"every child process and /proc: remove it: this release reads no client key's passphrase",
+		},
+		{
+			name: "libpq's sslpassword with spaces round its equals sign",
+			vars: map[string]string{"QUORUM_PLATFORM_DATABASE_URL": "sslpassword = " + secret + " host=db.example.com"},
+			want: "QUORUM_PLATFORM_DATABASE_URL: an sslpassword in the URL is a secret in the environment, which reaches " +
+				"every child process and /proc: remove it: this release reads no client key's passphrase",
+		},
+		{
+			name: "PGPASSWORD",
+			vars: map[string]string{"PGPASSWORD": secret},
+			want: "PGPASSWORD: a secret in the environment reaches every child process and /proc: " +
+				"set QUORUM_PLATFORM_DATABASE_PASSWORD_FILE to a file that holds it",
+		},
+		{
+			name: "PGSSLPASSWORD",
+			vars: map[string]string{"PGSSLPASSWORD": secret},
+			want: "PGSSLPASSWORD: a secret in the environment reaches every child process and /proc: " +
+				"remove it: this release reads no client key's passphrase",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems := Load(env(tc.vars), anyFile, noRead)
+
+			if len(problems) != 1 || problems[0].String() != tc.want {
+				t.Fatalf("problems %v, want exactly %q", problems, tc.want)
+			}
+			if strings.Contains(problems[0].String(), secret) {
+				t.Errorf("the refusal repeats the secret: %q", problems[0].String())
+			}
+		})
+	}
+
+	t.Run("a database URL without a password is accepted", func(t *testing.T) {
+		cfg, problems := Load(env(map[string]string{
+			"QUORUM_PLATFORM_DATABASE_URL": "postgres://app@db.example.com:5432/quorum_platform?sslmode=verify-full",
+		}), anyFile, noRead)
+
+		if len(problems) != 0 {
+			t.Fatalf("problems %v, want none", problems)
+		}
+		if cfg.Database.URL == "" {
+			t.Error("the URL is not kept")
+		}
+	})
+
+	t.Run("a password and an sslpassword are each refused, with the fix that is theirs", func(t *testing.T) {
+		_, problems := Load(env(map[string]string{
+			"QUORUM_PLATFORM_DATABASE_URL": "host=db.example.com sslpassword=" + secret + " password=" + secret,
+		}), anyFile, noRead)
+
+		want := []string{
+			"QUORUM_PLATFORM_DATABASE_URL: a password in the URL is a secret in the environment, which reaches " +
+				"every child process and /proc: remove it and set QUORUM_PLATFORM_DATABASE_PASSWORD_FILE to a file that holds it",
+			"QUORUM_PLATFORM_DATABASE_URL: an sslpassword in the URL is a secret in the environment, which reaches " +
+				"every child process and /proc: remove it: this release reads no client key's passphrase",
+		}
+		if len(problems) != len(want) || problems[0].String() != want[0] || problems[1].String() != want[1] {
+			t.Fatalf("problems %v, want exactly %q", problems, want)
+		}
+		for _, p := range problems {
+			if strings.Contains(p.String(), secret) {
+				t.Errorf("the refusal repeats the secret: %q", p)
+			}
+		}
+	})
+
+	t.Run("settings that name a file, never a secret, are accepted", func(t *testing.T) {
+		for _, url := range []string{
+			"postgres://app@db.example.com/quorum_platform?sslrootcert=/run/ca/ca.crt&sslkey=/run/tls/client.key",
+			"host=db.example.com dbname=quorum_platform sslrootcert=/run/ca/ca.crt passfile=/run/secrets/pgpass",
+		} {
+			_, problems := Load(env(map[string]string{"QUORUM_PLATFORM_DATABASE_URL": url}), anyFile, noRead)
+
+			if len(problems) != 0 {
+				t.Errorf("%q: problems %v, want none", url, problems)
+			}
+		}
+	})
+}
+
+func TestLoadRefusesAPublicURLThatIsNotHTTPSOffLoopback(t *testing.T) {
+	cases := []struct {
+		name   string
+		vars   map[string]string
+		wantOK bool
+		want   string
+	}{
+		{name: "https on a domain", vars: oidcEnv(nil), wantOK: true},
+		{name: "http on a domain", vars: oidcEnv(map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://platform.example.com"}), want: "https"},
+		{name: "http on localhost", vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://localhost:8080"}, wantOK: true},
+		{name: "http on 127.0.0.1", vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://127.0.0.1:9000"}, wantOK: true},
+		{name: "http on ::1", vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://[::1]:8080"}, wantOK: true},
+		{name: "another scheme", vars: oidcEnv(map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "ftp://platform.example.com"}), want: "https"},
+		{name: "credentials", vars: oidcEnv(map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "https://admin:pw-123@platform.example.com"}), want: "credentials"},
+		{name: "a path", vars: oidcEnv(map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "https://platform.example.com/app"}), want: "origin"},
+		{name: "unset off loopback", vars: func() map[string]string {
+			vars := oidcEnv(nil)
+			delete(vars, "QUORUM_PLATFORM_PUBLIC_URL")
+			return vars
+		}(), want: "0.0.0.0:8080"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, problems := Load(env(tc.vars), anyFile, noRead)
+
+			found := problemsOf("QUORUM_PLATFORM_PUBLIC_URL", problems)
+			if tc.wantOK {
+				if len(problems) != 0 {
+					t.Fatalf("problems %v, want none", problems)
+				}
+				if cfg.PublicURL == nil {
+					t.Fatal("no public URL kept")
+				}
+				return
+			}
+			if len(problems) != 1 || len(found) != 1 {
+				t.Fatalf("problems %v, want exactly one, for the public URL", problems)
+			}
+			if !strings.Contains(found[0].String(), tc.want) {
+				t.Errorf("refusal %q does not say %q", found[0], tc.want)
+			}
+			if strings.Contains(found[0].String(), "pw-123") {
+				t.Errorf("the refusal repeats the credentials: %q", found[0])
+			}
+		})
+	}
+}
+
+// The local sign-in answers on the three loopback names alone, so a public URL
+// off them would load and then see every request refused as the wrong host.
+func TestLoadRefusesAPublicURLOffLoopbackWithNoIssuer(t *testing.T) {
+	const fix = ": set an OIDC issuer, or set it to http://localhost:8080"
+	cases := []struct {
+		name   string
+		vars   map[string]string
+		wantOK bool
+		want   string
+	}{
+		{
+			name: "https on a domain",
+			vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "https://platform.example.com"},
+			want: "QUORUM_PLATFORM_PUBLIC_URL: is https://platform.example.com, which is no loopback name, and the local sign-in " +
+				"answers on localhost, 127.0.0.1 and [::1] alone" + fix,
+		},
+		{
+			name: "http on a domain",
+			vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://platform.example.com"},
+			want: "QUORUM_PLATFORM_PUBLIC_URL: is http://platform.example.com, which is no loopback name, and the local sign-in " +
+				"answers on localhost, 127.0.0.1 and [::1] alone" + fix,
+		},
+		{
+			name: "a loopback address that is none of the three names",
+			vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://127.0.0.2:8080"},
+			want: "QUORUM_PLATFORM_PUBLIC_URL: is http://127.0.0.2:8080, which is no loopback name, and the local sign-in " +
+				"answers on localhost, 127.0.0.1 and [::1] alone" + fix,
+		},
+		{name: "https on localhost", vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "https://localhost:8443"}, wantOK: true},
+		{name: "http on LOCALHOST", vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://LOCALHOST:8080"}, wantOK: true},
+		{name: "http on 127.0.0.1", vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://127.0.0.1:8080"}, wantOK: true},
+		{name: "http on ::1", vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://[::1]:8080"}, wantOK: true},
+		{name: "a domain with an issuer", vars: oidcEnv(nil), wantOK: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems := Load(env(tc.vars), anyFile, noRead)
+
+			if tc.wantOK {
+				if len(problems) != 0 {
+					t.Fatalf("problems %v, want none", problems)
+				}
+				return
+			}
+			if len(problems) != 1 || problems[0].String() != tc.want {
+				t.Fatalf("problems %v, want exactly %q", problems, tc.want)
+			}
+		})
+	}
+
+	t.Run("the fix names the port the platform listens on", func(t *testing.T) {
+		_, problems := Load(env(map[string]string{
+			"QUORUM_PLATFORM_LISTEN":     "127.0.0.1:9000",
+			"QUORUM_PLATFORM_PUBLIC_URL": "https://platform.example.com",
+		}), anyFile, noRead)
+
+		if len(problems) != 1 || !strings.HasSuffix(problems[0].String(), ": set an OIDC issuer, or set it to http://localhost:9000") {
+			t.Errorf("problems %v, want the fix to name http://localhost:9000", problems)
+		}
+	})
+}
+
+// The server's Host check admits LocalNames, so each is a public URL the local mode
+// may be given, and nothing else is.
+func TestLocalNamesAreTheThreeTheLocalModeAnswersOn(t *testing.T) {
+	want := []string{"localhost", "127.0.0.1", "[::1]"}
+	if got := LocalNames(); !slices.Equal(got, want) {
+		t.Fatalf("LocalNames() = %v, want %v", got, want)
+	}
+	for _, name := range LocalNames() {
+		_, problems := Load(env(map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://" + name + ":8080"}), anyFile, noRead)
+
+		if len(problems) != 0 {
+			t.Errorf("a public URL on %s: problems %v, want none", name, problems)
+		}
+	}
+	// A caller that changes what it was given changes nothing of the list.
+	LocalNames()[0] = "evil.example"
+	if got := LocalNames(); !slices.Equal(got, want) {
+		t.Errorf("LocalNames() = %v after a caller changed its result, want %v", got, want)
+	}
+}
+
+func TestLoadBoundsTheSessionsAndTheCap(t *testing.T) {
+	cases := []struct {
+		name     string
+		variable string
+		value    string
+		wantOK   bool
+		wantSays []string
+	}{
+		{name: "idle 4m", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "4m", wantSays: []string{"5m", "24h"}},
+		{name: "idle 25h", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "25h", wantSays: []string{"5m", "24h"}},
+		{name: "idle 5m", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "5m", wantOK: true},
+		{name: "idle 24h", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "24h", wantOK: true},
+		{name: "a max under the idle", variable: "QUORUM_PLATFORM_SESSION_MAX", value: "30m", wantSays: []string{"1h", "168h"}},
+		{name: "a max over 7 days", variable: "QUORUM_PLATFORM_SESSION_MAX", value: "169h", wantSays: []string{"1h", "168h"}},
+		{name: "a max of 7 days", variable: "QUORUM_PLATFORM_SESSION_MAX", value: "168h", wantOK: true},
+		{name: "a max equal to the idle", variable: "QUORUM_PLATFORM_SESSION_MAX", value: "1h", wantOK: true},
+		{name: "a cap of 1048575", variable: "QUORUM_PLATFORM_MAX_RESULT_BYTES", value: "1048575", wantSays: []string{"1048576", "268435456"}},
+		{name: "a cap of 268435457", variable: "QUORUM_PLATFORM_MAX_RESULT_BYTES", value: "268435457", wantSays: []string{"1048576", "268435456"}},
+		{name: "a cap of 1 MiB", variable: "QUORUM_PLATFORM_MAX_RESULT_BYTES", value: "1048576", wantOK: true},
+		{name: "a cap of 256 MiB", variable: "QUORUM_PLATFORM_MAX_RESULT_BYTES", value: "268435456", wantOK: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems := Load(env(map[string]string{tc.variable: tc.value}), anyFile, noRead)
+
+			if tc.wantOK {
+				if len(problems) != 0 {
+					t.Fatalf("problems %v, want none", problems)
+				}
+				return
+			}
+			if len(problems) != 1 || problems[0].Variable != tc.variable {
+				t.Fatalf("problems %v, want exactly one, for %s", problems, tc.variable)
+			}
+			for _, bound := range tc.wantSays {
+				if !strings.Contains(problems[0].String(), bound) {
+					t.Errorf("refusal %q does not name the bound %s", problems[0], bound)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadRefusesATLSCertificateWithoutItsKeyAndTheReverse(t *testing.T) {
+	certificate := certificatePEM(t)
+	read := func(string) ([]byte, error) { return certificate, nil }
+
+	cases := []struct {
+		name         string
+		vars         map[string]string
+		wantVariable string
+	}{
+		{name: "the certificate alone", vars: map[string]string{"QUORUM_PLATFORM_TLS_CERT_FILE": "/run/tls/tls.crt"}, wantVariable: "QUORUM_PLATFORM_TLS_KEY_FILE"},
+		{name: "the key alone", vars: map[string]string{"QUORUM_PLATFORM_TLS_KEY_FILE": "/run/tls/tls.key"}, wantVariable: "QUORUM_PLATFORM_TLS_CERT_FILE"},
+		{name: "both", vars: map[string]string{
+			"QUORUM_PLATFORM_TLS_CERT_FILE": "/run/tls/tls.crt",
+			"QUORUM_PLATFORM_TLS_KEY_FILE":  "/run/tls/tls.key",
+		}},
+		{name: "neither", vars: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, problems := Load(env(tc.vars), anyFile, read)
+
+			if tc.wantVariable == "" {
+				if len(problems) != 0 {
+					t.Fatalf("problems %v, want none", problems)
+				}
+				if cfg.TLSCertFile != tc.vars["QUORUM_PLATFORM_TLS_CERT_FILE"] || cfg.TLSKeyFile != tc.vars["QUORUM_PLATFORM_TLS_KEY_FILE"] {
+					t.Errorf("TLS pair %q and %q, want what was set", cfg.TLSCertFile, cfg.TLSKeyFile)
+				}
+				return
+			}
+			if len(problems) != 1 || problems[0].Variable != tc.wantVariable {
+				t.Fatalf("problems %v, want exactly one, for %s", problems, tc.wantVariable)
+			}
+			if !strings.Contains(problems[0].String(), "both or neither") {
+				t.Errorf("refusal %q does not say the pair is both or neither", problems[0])
+			}
+		})
+	}
+
+	t.Run("a certificate file that holds no certificate", func(t *testing.T) {
+		_, problems := Load(env(map[string]string{
+			"QUORUM_PLATFORM_TLS_CERT_FILE": "/run/tls/tls.crt",
+			"QUORUM_PLATFORM_TLS_KEY_FILE":  "/run/tls/tls.key",
+		}), anyFile, func(string) ([]byte, error) { return []byte("not a certificate"), nil })
+
+		if len(problems) != 1 || problems[0].Variable != "QUORUM_PLATFORM_TLS_CERT_FILE" {
+			t.Fatalf("problems %v, want exactly one, for the certificate file", problems)
+		}
+	})
+}
+
+func TestLoadRefusesALocalSignInOffLoopback(t *testing.T) {
+	cases := []struct {
+		name   string
+		vars   map[string]string
+		wantOK bool
+	}{
+		{name: "loopback", vars: map[string]string{"QUORUM_PLATFORM_LISTEN": "127.0.0.1:8080"}, wantOK: true},
+		{name: "localhost", vars: map[string]string{"QUORUM_PLATFORM_LISTEN": "localhost:8080"}, wantOK: true},
+		{name: "::1", vars: map[string]string{"QUORUM_PLATFORM_LISTEN": "[::1]:8080"}, wantOK: true},
+		{name: "every interface", vars: map[string]string{
+			"QUORUM_PLATFORM_LISTEN":     "0.0.0.0:8080",
+			"QUORUM_PLATFORM_PUBLIC_URL": "http://localhost:8080",
+		}},
+		{name: "every interface in a published container", vars: map[string]string{
+			"QUORUM_PLATFORM_LISTEN":                      "0.0.0.0:8080",
+			"QUORUM_PLATFORM_PUBLIC_URL":                  "http://localhost:8080",
+			"QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK": "true",
+		}, wantOK: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems := Load(env(tc.vars), anyFile, noRead)
+
+			if tc.wantOK {
+				if len(problems) != 0 {
+					t.Fatalf("problems %v, want none", problems)
+				}
+				return
+			}
+			const want = "QUORUM_PLATFORM_OIDC_ISSUER: is unset, and the platform listens on 0.0.0.0:8080, which is no loopback address: " +
+				"set an OIDC issuer, or listen on 127.0.0.1 (in a container whose port is published on the host's 127.0.0.1 alone, " +
+				"set QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK=true)"
+			if len(problems) != 1 || problems[0].String() != want {
+				t.Fatalf("problems %v, want exactly %q", problems, want)
+			}
+		})
+	}
+}
+
+func TestLoadNamesTheRolesOfLaterVersions(t *testing.T) {
+	for _, role := range []string{"gateway", "guard", "scheduler"} {
+		t.Run(role, func(t *testing.T) {
+			_, problems := Load(env(map[string]string{"QUORUM_PLATFORM_ROLE": role}), anyFile, noRead)
+
+			want := "QUORUM_PLATFORM_ROLE: is " + role + ", which arrives with the runners (9b), in a later release: " +
+				"this release serves the role api alone: unset it or set api"
+			if len(problems) != 1 || problems[0].String() != want {
+				t.Fatalf("problems %v, want exactly %q", problems, want)
+			}
+		})
+	}
+
+	_, problems := Load(env(map[string]string{"QUORUM_PLATFORM_ROLE": "frobnicate"}), anyFile, noRead)
+	if len(problems) != 1 || !strings.Contains(problems[0].String(), "api") {
+		t.Errorf("problems %v, want one that names the role api", problems)
+	}
+}
+
+func TestLaterRoleGivesTheWordsTheCommandLineAndTheVariableShare(t *testing.T) {
+	const want = "arrives with the runners (9b), in a later release; this release serves the role api alone"
+	for _, role := range []string{"gateway", "guard", "scheduler"} {
+		if got, ok := LaterRole(role); !ok || got != want {
+			t.Errorf("LaterRole(%q) = %q, %v, want %q", role, got, ok, want)
+		}
+	}
+	if got, ok := LaterRole("api"); ok {
+		t.Errorf("LaterRole(api) = %q, true, want false: api is served", got)
+	}
+}
+
+func TestLoadRefusesAFileThatIsNotReadable(t *testing.T) {
+	checkFile := func(path string) error {
+		if path == "/run/secrets/client-secret" {
+			return errors.New("open " + path + ": no such file or directory")
+		}
+		return nil
+	}
+
+	_, problems := Load(env(oidcEnv(nil)), checkFile, noRead)
+
+	found := problemsOf("QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE", problems)
+	if len(problems) != 1 || len(found) != 1 {
+		t.Fatalf("problems %v, want exactly one, for the client secret's file", problems)
+	}
+	if !strings.Contains(found[0].String(), "/run/secrets/client-secret") {
+		t.Errorf("refusal %q does not name the file", found[0])
+	}
+}
+
+func TestLoadRequiresWhatAnIssuerNeeds(t *testing.T) {
+	_, problems := Load(env(map[string]string{
+		"QUORUM_PLATFORM_LISTEN":      "0.0.0.0:8080",
+		"QUORUM_PLATFORM_PUBLIC_URL":  "https://platform.example.com",
+		"QUORUM_PLATFORM_OIDC_ISSUER": "https://keycloak.example.com/realms/example",
+	}), anyFile, noRead)
+
+	want := []string{"QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE", "QUORUM_PLATFORM_SESSION_KEY_FILE"}
+	if len(problems) != len(want) {
+		t.Fatalf("problems %v, want one for each of %v", problems, want)
+	}
+	for i, p := range problems {
+		if p.Variable != want[i] {
+			t.Errorf("problem %d is for %s, want %s", i, p.Variable, want[i])
+		}
+	}
+}
+
+func TestLoadRefusesAnIssuerThatIsNotHTTPSOffLoopback(t *testing.T) {
+	_, problems := Load(env(oidcEnv(map[string]string{
+		"QUORUM_PLATFORM_OIDC_ISSUER": "http://keycloak.example.com/realms/example",
+	})), anyFile, noRead)
+
+	if len(problems) != 1 || problems[0].Variable != "QUORUM_PLATFORM_OIDC_ISSUER" {
+		t.Fatalf("problems %v, want exactly one, for the issuer", problems)
+	}
+
+	cfg, problems := Load(env(oidcEnv(map[string]string{
+		"QUORUM_PLATFORM_OIDC_ISSUER": "http://127.0.0.1:5556/dex",
+	})), anyFile, noRead)
+	if len(problems) != 0 || cfg.OIDC == nil || cfg.OIDC.Issuer != "http://127.0.0.1:5556/dex" {
+		t.Errorf("problems %v and OIDC %+v, want the loopback issuer kept exactly", problems, cfg.OIDC)
+	}
+}
+
+func TestLoadTreatsAnEmptyVariableAsUnset(t *testing.T) {
+	cfg, problems := Load(env(map[string]string{
+		"QUORUM_PLATFORM_LISTEN":       "",
+		"QUORUM_PLATFORM_OIDC_ISSUER":  "",
+		"QUORUM_PLATFORM_SESSION_IDLE": "  ",
+		"QUORUM_PLATFORM_OIDC_CA_FILE": "",
+		"PGPASSWORD":                   "",
+	}), anyFile, noRead)
+
+	if len(problems) != 0 {
+		t.Fatalf("problems %v, want none: a rendered but empty value is unset", problems)
+	}
+	if cfg.Listen != "127.0.0.1:8080" || cfg.OIDC != nil || cfg.SessionIdle != time.Hour {
+		t.Errorf("config %+v, want the defaults", cfg)
+	}
+}
+
+func TestProblemIsAnError(t *testing.T) {
+	var err error = Problem{Variable: "QUORUM_PLATFORM_LISTEN", What: "w", Fix: "f"}
+	var problem Problem
+	if !errors.As(err, &problem) || err.Error() != "QUORUM_PLATFORM_LISTEN: w: f" {
+		t.Errorf("error %q, want the problem's line", err)
+	}
+}

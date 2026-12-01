@@ -1,0 +1,59 @@
+# The API
+
+The platform's API is described by one OpenAPI 3.1 document, and the document is written from the Go code that serves it: each operation is a Go function with typed inputs and outputs, and the types are the schemas. Nothing is written twice, so the document cannot drift from the server, and the web app's types are generated from it in turn.
+
+```bash
+quorum-platform openapi          # prints the document
+make generate                    # writes it to api/openapi.json
+make generate-check              # fails when api/openapi.json differs from the code
+```
+
+`api/openapi.json` is committed, and a test fails when it differs from what `quorum-platform openapi` prints: `api/openapi.json differs from the code: run make generate`. The document's `info.version` is `v1`, the API's own, whichever release serves it.
+
+**The platform serves no documentation page, no `/openapi.json` route and no schema link.** The library the API is built on offers all three, and they are off: a docs page loads scripts from a third party, and a route that describes the API is one more thing to leave open. A response has no `Link` header and no `$schema` member.
+
+## The routes so far
+
+| Method and path | Permission | What it answers |
+| --- | --- | --- |
+| `GET /v1/config` | `public` | What the app needs before anyone signs in: the platform's `version`, the `mode` (`oidc` or `local`), the identity provider's `issuerHost` in the OIDC mode, the `quorum` releases it reads (`first` and `last`, empty until the platform holds any) and whether the policy is `cspReportOnly` |
+
+## Permissions
+
+**Every route names the permission it needs.** The server's mux is built from one registry and from nothing else, so a handler that was never registered answers nothing, and a route that names no permission, or one nothing defines, cannot be registered at all: the server does not start. A permission is `public`, `session` (anyone signed in, with a role or without), or an atom of the roles' table. In the document the permission is each operation's `x-permission`.
+
+A route whose permission nothing checks is refused, never served: until the platform's authorization is in place, any route but a public one answers 401 `auth.required`.
+
+## What every request goes through
+
+- **The Host.** A request whose `Host` is not the platform's public address is answered 421 `request.wrong-host`, so a name that DNS rebinding points at the platform finds no API.
+- **State changes.** A request of any method but `GET` and `HEAD` must carry `X-Quorum-Platform: 1`, and where the browser sends fetch metadata, `Sec-Fetch-Site: same-origin`; otherwise it is answered 403 `request.cross-site`. The policy's reports (`POST /v1/csp-reports`) and the sign-in's callback are the two paths that are exempt.
+- **The headers.** Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cache-Control: no-store`, and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'`, errors and refusals included. A response that needs another policy or another cache rule, such as the web app's shell, replaces it.
+- **The id.** Every response carries `X-Request-Id`. The log line of the request has the same `id`, with the method, the route's pattern, the status and the time, and never the path, the query, a cookie or a body.
+
+## A refusal is a problem
+
+Every error the platform's own code answers is an RFC 9457 problem, answered as `application/problem+json`, with a dotted `code` a program can match on and a `title` a person reads:
+
+```json
+{
+  "type": "about:blank",
+  "title": "No such project.",
+  "status": 404,
+  "code": "project.not-found"
+}
+```
+
+The two answers that are no problem are Go's own router's: a path no route holds is a plain-text 404, and a method a route does not allow is a plain-text 405, each with the headers above. A problem may carry a `detail` for what a title cannot say. The web app shows the `title` as the API sends it. A request that Huma itself refuses has a code too, and a failure the platform will not describe is `internal`, with no cause: its title names the request, and the log holds the cause under that request's id.
+
+| Code | Status | Title |
+| --- | --- | --- |
+| `auth.required` | 401 | `Sign in first.` |
+| `request.cross-site` | 403 | `This request did not come from the platform's own page.` |
+| `request.wrong-host` | 421 | `This address is not the platform's.` |
+| `request.too-large` | 413 | `The request is over the platform's cap of <cap>.` |
+| `request.timeout` | 408 | `The request did not arrive within <timeout>: try again.` |
+| `request.invalid` | 400 or 422 | `The request is not valid: <where and why>.` |
+| `internal` | 500 | `Something went wrong on the platform's side; its log holds request <id>.` |
+
+`<cap>` is the operation's limit, written in bytes, KiB or MiB. `request.invalid` names where the request is wrong and why, as Huma finds it, and never repeats the value the client sent. The codes of the routes that arrive later are added here with them.

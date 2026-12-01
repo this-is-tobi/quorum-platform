@@ -6,13 +6,14 @@ It is one Go binary with its web app inside, over PostgreSQL. quorum needs nothi
 
 ## Try it
 
-The page that runs the platform on one machine arrives with the platform. For now this repository holds what everything else is built on, the build, the checks, the release and the docs conventions, and a binary that says what it was built from:
+The page that runs the platform on one machine arrives with the platform. For now this repository holds what everything else is built on, the build, the checks, the release and the docs conventions, and a server that starts on the loopback with no setting and answers the API's first route and its probes:
 
 ```bash
 git clone https://github.com/this-is-tobi/quorum-platform.git && cd quorum-platform
 mise trust && mise install                 # the Go and Bun versions it builds with
 mise exec -- make build                    # bin/quorum-platform
 ./bin/quorum-platform version              # quorum-platform dev
+./bin/quorum-platform serve                # 127.0.0.1:8080, its probes on 127.0.0.1:9090
 ```
 
 `make help` lists every target, and `make ci` runs the checks the pipeline runs.
@@ -25,3 +26,9 @@ mise exec -- make build                    # bin/quorum-platform
 
 *Start here*
 - [Introduction](./docs/01-readme.md) *- What the platform is, and what it does with a result*
+
+*Using it*
+- [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
+
+*Reference*
+- [The API](./docs/95-reference/10-api.md) *- The OpenAPI document, the permission of every route, and the problem every refusal is*

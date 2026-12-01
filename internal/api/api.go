@@ -1,0 +1,156 @@
+// Package api is the platform's API: Huma operations, whose Go types are the one
+// source of the OpenAPI document, registered into the routes.Registry with the
+// permission each needs. Huma's own conveniences that reach beyond what the
+// platform serves, the docs page, the document's route and the schema links, are off.
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+
+	"github.com/this-is-tobi/quorum-platform/internal/obs"
+	"github.com/this-is-tobi/quorum-platform/internal/problem"
+	"github.com/this-is-tobi/quorum-platform/internal/routes"
+)
+
+// Version is the API's version in its document: the document describes /v1,
+// whichever release of the platform serves it, so that releasing never makes
+// the committed document stale.
+const Version = "v1"
+
+// UploadOperation, set to true in an operation's Metadata, marks the route whose
+// body is a quorum result, where a body over the cap is upload.too-large and not
+// request.too-large.
+const UploadOperation = "upload"
+
+var installErrorModel sync.Once
+
+// New makes the API a registry's operations are added to with Register.
+//
+// A Huma operation reaches a request only through the Route Register adds to
+// the registry, so one registered with huma.Register directly is in the
+// document and answers nothing, which the registry's tests find. The API needs
+// nothing of the registry itself: the parameter keeps the one pairing, an API
+// for a registry, in a single place at the call site. version is the one the
+// document names.
+func New(_ *routes.Registry, version string) huma.API {
+	installErrorModel.Do(func() {
+		huma.NewError = func(status int, msg string, errs ...error) huma.StatusError {
+			return errorFor(context.Background(), nil, status, msg, errs)
+		}
+		huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
+			return errorFor(ctx.Context(), ctx.Operation(), status, msg, errs)
+		}
+	})
+
+	config := huma.DefaultConfig("quorum-platform", version)
+	config.OpenAPIPath, config.DocsPath, config.SchemasPath = "", "", ""
+	config.CreateHooks = nil
+	config.Transformers = nil
+	return humago.New(http.NewServeMux(), config)
+}
+
+// Register adds an operation to the API and its route to the registry, under the
+// permission that decides who may call it. The permission is also in the
+// document, as the operation's x-permission.
+func Register[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, perm routes.Permission, handler func(context.Context, *I) (*O, error)) {
+	op.Extensions = maps.Clone(op.Extensions)
+	if op.Extensions == nil {
+		op.Extensions = map[string]any{}
+	}
+	op.Extensions["x-permission"] = string(perm)
+	huma.Register(a, op, handler)
+	reg.Add(routes.Route{
+		Method:     op.Method,
+		Pattern:    op.Path,
+		Permission: perm,
+		Handler:    http.HandlerFunc(a.Adapter().ServeHTTP),
+	})
+}
+
+// errorFor is the error model: every error Huma raises on its own, and every
+// plain error a handler returns, becomes a problem with a dotted code.
+//
+// ctx and op are nil where Huma gives no request, which only a helper such as
+// huma.Error404NotFound does: the platform's handlers return problems instead.
+func errorFor(ctx context.Context, op *huma.Operation, status int, msg string, errs []error) huma.StatusError {
+	switch {
+	case status >= http.StatusInternalServerError:
+		cause := errors.New(msg)
+		if len(errs) > 0 {
+			cause = fmt.Errorf("%s: %w", msg, errs[0])
+		}
+		return obs.InternalError(ctx, cause)
+	case status == http.StatusRequestEntityTooLarge:
+		return tooLarge(op)
+	case status == http.StatusRequestTimeout:
+		return requestTimeout(op)
+	case status == 0:
+		// Huma builds one with no status to learn the error's type for the document.
+		return problem.New(0, "request.invalid", "")
+	default:
+		return invalid(status, msg, errs)
+	}
+}
+
+func tooLarge(op *huma.Operation) *problem.Problem {
+	limit := int64(1 << 20)
+	if op != nil && op.MaxBodyBytes > 0 {
+		limit = op.MaxBodyBytes
+	}
+	if op != nil && op.Metadata[UploadOperation] == true {
+		// An upload's operation allows one byte more than the cap, so that a body
+		// of exactly the cap is read whole and one over it stops the read.
+		return problem.New(http.StatusRequestEntityTooLarge, "upload.too-large",
+			"The result is over the platform's cap of "+size(limit-1)+".")
+	}
+	return problem.New(http.StatusRequestEntityTooLarge, "request.too-large",
+		"The request is over the platform's cap of "+size(limit)+".")
+}
+
+func requestTimeout(op *huma.Operation) *problem.Problem {
+	timeout := 5 * time.Second
+	if op != nil && op.BodyReadTimeout > 0 {
+		timeout = op.BodyReadTimeout
+	}
+	return problem.New(http.StatusRequestTimeout, "request.timeout",
+		"The request did not arrive within "+timeout.String()+": try again.")
+}
+
+// invalid is a request Huma refused: its first error, with where it was found,
+// and never the value, which the client sent and the title should not echo.
+func invalid(status int, msg string, errs []error) *problem.Problem {
+	first := msg
+	if len(errs) > 0 && errs[0] != nil {
+		first = errs[0].Error()
+		if detail, ok := errs[0].(huma.ErrorDetailer); ok {
+			d := detail.ErrorDetail()
+			first = d.Message
+			if d.Location != "" {
+				first = d.Location + ": " + d.Message
+			}
+		}
+	}
+	return problem.New(status, "request.invalid", "The request is not valid: "+first+".")
+}
+
+// size writes a byte count as Decision 34 does: bytes under a KiB, then KiB
+// and MiB with one decimal.
+func size(n int64) string {
+	switch {
+	case n < 1<<10:
+		return fmt.Sprintf("%d bytes", n)
+	case n < 1<<20:
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	}
+}
