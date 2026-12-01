@@ -42,6 +42,35 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
     -o /out/quorum-platform \
     ./cmd/quorum-platform
 
+# The test OIDC provider, a helper of the tests and of CI that no release builds:
+# `docker build --target oidc-test-provider` makes it, and the stage after this
+# one stays last, so a build with no --target is still the platform. Nothing in
+# it comes from the stages above. It takes only the provider's own package, so a
+# change anywhere else in the tree leaves its layers alone.
+FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS oidc-test-provider-build
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY internal/oidctest/ ./internal/oidctest/
+
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
+    -trimpath \
+    -ldflags "-s -w" \
+    -o /out/oidc-test-provider \
+    ./internal/oidctest/cmd/oidc-test-provider
+
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS oidc-test-provider
+
+COPY --from=oidc-test-provider-build /out/oidc-test-provider /usr/local/bin/oidc-test-provider
+
+USER 65532:65532
+
+ENTRYPOINT ["/usr/local/bin/oidc-test-provider"]
+
 # gcr.io/distroless/static: a CA bundle and the /etc/passwd entry for its
 # nonroot user, nothing else: no shell, no package manager, no libc for
 # anything to reach. Plain `scratch` would build and then fail every TLS
