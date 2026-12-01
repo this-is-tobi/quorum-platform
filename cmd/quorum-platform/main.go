@@ -1,6 +1,7 @@
 // Command quorum-platform serves the platform that reads the results of
 // quorum, the code-review CLI. Its subcommands: serve, which runs the api role;
-// openapi, which prints the API's document; and version.
+// migrate, which brings the database's schema to this build's; openapi, which
+// prints the API's document; and version.
 package main
 
 import (
@@ -10,11 +11,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
 )
 
 // Both are set by the linker, `-ldflags "-X main.version=<v> -X main.commit=<sha>"`:
@@ -29,7 +34,7 @@ var (
 // /readyz at 503, so that what routes to it stops first. A test shortens it.
 var drainDelay = 5 * time.Second
 
-const usage = "usage: quorum-platform serve [--role api] | openapi | version\n"
+const usage = "usage: quorum-platform serve [--role api] | migrate [down-to <version>] | openapi | version\n"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr))
@@ -41,6 +46,8 @@ func main() {
 func run(args []string, env func(string) (string, bool), stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
+		case "migrate":
+			return migrate(args[1:], env, stdout, stderr)
 		case "version":
 			if len(args) == 1 {
 				return printVersion(stdout)
@@ -77,6 +84,59 @@ func printOpenAPI(stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// migrate brings the database's schema to this build's, as the owner, and writes
+// the organization the settings name. `migrate down-to <version>` rolls the
+// schema back to a version, by hand. It lists every setting it refuses before it
+// touches the database, as serve does, and waits for a database that is not
+// there yet, which a signal ends.
+func migrate(args []string, env func(string) (string, bool), stdout, stderr io.Writer) int {
+	downTo, ok := downToVersion(args, stderr)
+	if !ok {
+		return 2
+	}
+
+	cfg, problems := config.Load(env, config.CheckFile, config.ReadFile)
+	if len(problems) > 0 {
+		for _, p := range problems {
+			fmt.Fprintln(stderr, p)
+		}
+		return 2
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	var err error
+	if downTo >= 0 {
+		err = store.MigrateDown(ctx, cfg.Database, downTo, stdout)
+	} else {
+		err = store.Migrate(ctx, cfg.Database, cfg.Organization, stdout)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "migrate: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// downToVersion reads what follows `migrate`: nothing, which is -1 and means up, or
+// `down-to <version>`. Anything else is refused on stderr and is not ok.
+func downToVersion(args []string, stderr io.Writer) (version int64, ok bool) {
+	if len(args) == 0 {
+		return -1, true
+	}
+	if len(args) != 2 || args[0] != "down-to" {
+		fmt.Fprint(stderr, usage)
+		return 0, false
+	}
+	word := args[len(args)-1]
+	version, err := strconv.ParseInt(word, 10, 64)
+	if err != nil || version < 0 {
+		fmt.Fprintf(stderr, "migrate down-to: %q is no version: name a number from 0 up\n", word)
+		return 0, false
+	}
+	return version, true
 }
 
 // serve runs the api role. It lists every setting it refuses, each with its fix,
@@ -131,7 +191,13 @@ func serve(args []string, env func(string) (string, bool), stderr io.Writer) int
 	}()
 
 	logger := obs.Logger(cfg, stderr)
-	err = server.Run(ctx, cfg, server.Deps{Logger: logger, Version: version, DrainDelay: drainDelay})
+	database, err := store.Open(ctx, cfg.Database)
+	if err != nil {
+		fmt.Fprintf(stderr, "serve: %v\n", err)
+		return 1
+	}
+	defer database.Close()
+	err = server.Run(ctx, cfg, server.Deps{Logger: logger, Version: version, DrainDelay: drainDelay, Store: database})
 	var problem config.Problem
 	switch {
 	case err == nil:

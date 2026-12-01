@@ -1,0 +1,129 @@
+# The data model
+
+The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by five migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
+
+**Every table forces row-level security, and the role the server connects as owns none of them.** A query that forgets to name its organization reads nothing and writes nothing, whatever the code around it does.
+
+## The tables
+
+Every table but `organizations` holds an `org_id`. Identifiers are `uuid`s from `gen_random_uuid()`, and times are `timestamptz`. A person reads runs and findings by number, so a project keeps the next number of each.
+
+| Migration | Tables | What they hold |
+| --- | --- | --- |
+| `00001_tenancy` | `organizations`, `deployment`, `principals`, `memberships`, `projects` | The organization, the one row that names it for this deployment, the people who sign in, what each may do to the organization or a project, and the projects |
+| `00002_runs_and_findings` | `runs`, `run_files`, `findings`, `occurrences`, `votes` | An uploaded result as its exact bytes beside what was read from them, what each run reviewed of each file, the findings a fingerprint names across runs, the verdicts of each run and the votes behind them |
+| `00003_decisions` | `decisions` | Triage records on three axes, lifecycle, judgement and suppression, each following the one it replaces |
+| `00004_validations` | `validations` | Empty and read by nothing: see [what is reserved](#what-is-reserved) |
+| `00005_sessions` | `sessions`, `logins`, `local_codes` | A sign-in while it lasts: the session, the login that was begun and not finished, and the one-time codes of the single-machine mode, each keyed by the hash of a secret the browser holds |
+
+Each migration has its `-- +goose Down`, which drops what it made. A down migration is run by hand and never by the platform.
+
+## Tenancy
+
+A transaction names the organization it works for before it reads or writes anything:
+
+```sql
+select set_config('app.org', '<the organization's id>', true)
+```
+
+The third argument makes the setting last for that transaction alone, so the next transaction on the same connection starts with none. `app_org()` reads the setting, and is null when there is none.
+
+| Table | Policy | Reads and writes |
+| --- | --- | --- |
+| Every table with an `org_id` | `tenant`, for all commands | Rows where `org_id = app_org()` |
+| `organizations` | `tenant`, for all commands | The row where `id = app_org()` |
+| `deployment` | `deployment_read`, for select | Its one row, to anyone: it names the organization and holds no tenant data |
+| `deployment` | `deployment_insert`, for insert | A row whose `org_id = app_org()`, which only the migrator may write |
+
+A comparison with null is never true, so a transaction that bound nothing finds no row and may write none: the policies fail closed. `FORCE ROW LEVEL SECURITY` is on for every table, which is what makes the policies bind the role that owns the tables too, as the migrator is bound when it writes the organization.
+
+A test reads the database's own catalog and fails when a table has no policy of this shape, so a table added later cannot be forgotten. Goose's version table, `goose_db_version`, is the one table without a policy: it holds no tenant data.
+
+## The two roles
+
+| Role | Owns | Used by | Attributes |
+| --- | --- | --- | --- |
+| `quorum_platform` | The schema and every table | `quorum-platform migrate`, and nothing else | No superuser, no `BYPASSRLS`, may create databases, as the owner a CloudNativePG cluster makes |
+| `quorum_platform_app` | Nothing | `quorum-platform serve` | No superuser, no `BYPASSRLS` |
+
+The app's role is the only one the server holds a password for. The migrator's credentials are given to the migration alone, on a cluster to the init container of each pod.
+
+What the app's role may do is what each table's migration grants it, and no more:
+
+| Grant | Tables |
+| --- | --- |
+| select, insert, update | `principals`, `projects`, `runs`, `findings` |
+| select, insert, update, delete | `memberships`, `sessions`, `local_codes` |
+| select, insert, delete | `logins` |
+| select, insert | `run_files`, `occurrences`, `votes`, `decisions` |
+| select | `organizations`, `deployment`, `validations`, and goose's version table |
+
+**Decisions are append-only by grant.** The app's role can insert and read a decision and can neither update nor delete one, and a decision that changes is a new row that names the one it replaces. A decision is replaced by one decision at most, so two people who decide the same finding at once cannot both follow the same one.
+
+Goose's version table is readable so that `/readyz` can tell which schema it serves, and is not writable: the app cannot move the version it reads.
+
+**The server refuses a connection that owns a table, that has `BYPASSRLS` or that is a superuser, or that can become one,** since the policies would stand and none of them would apply. A role that is a member of such a role can become it with `SET ROLE`, whether it inherits that role's rights (`NOINHERIT`, or a membership granted `WITH INHERIT FALSE`) or not, so a membership is refused too. The server says so before it binds a port, and exits with code 2:
+
+```text
+QUORUM_PLATFORM_DATABASE_URL: the platform connects as quorum_platform, which owns its tables, so row-level security does not bind it: serve with a role that owns none (the chart's database.app)
+```
+
+A role that is only a member says what it can become, `which can become a role that owns its tables`, or `which can become a superuser or a role with BYPASSRLS`.
+
+## The one door
+
+`internal/store` is the only package that opens a transaction. `WithOrg` runs a function in a transaction bound to the deployment's organization, commits it when the function returns no error and rolls it back otherwise; `WithOrgRead` does the same in a read-only transaction. The pool of connections is not exported, so no tenant query runs outside the two. The organization is read from the `deployment` row when the server starts, and the server refuses a database that holds none: `the database names no organization yet: run quorum-platform migrate as the database's owner, then serve`.
+
+## Migrations
+
+```bash
+quorum-platform migrate                    # the schema to this build's, and the organization
+quorum-platform migrate down-to <version>  # by hand: back to a version, 0 for none
+```
+
+```text
+migrated the database from 0 to 5; organization default
+```
+
+`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 5; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
+
+A database that does not answer is waited for, every second, for five minutes. After that `migrate` exits with code 1:
+
+```text
+the database at db.example.com:5432 did not answer for 5m: check database.* in the chart's values
+```
+
+It refuses what a migration cannot do, naming the fix:
+
+| Refusal | Because |
+| --- | --- |
+| `the role quorum_platform_app does not exist yet: create it (the chart's CloudNativePG values do), then the migration runs again` | The grants name a role that must exist first |
+| `the role quorum_platform_app cannot create in the schema public: run migrate as the database's owner (the chart's database.owner)` | It was given the app's credentials |
+
+### What `/readyz` says of the database
+
+The server looks at the database every five seconds, and `/readyz` answers 503 with the reason after `not ready: `:
+
+| Reason | When |
+| --- | --- |
+| `the database did not answer` | The database cannot be reached, or does not answer within three seconds. It is ready again as soon as it answers |
+| `the database's schema 0004 is older than this binary's 0005: run quorum-platform migrate` | The migration was not run |
+| `the database's schema 0006 is newer than this binary's 0005: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
+
+The words keep to the kind of failure. What the database said, a timeout, a refused connection or a grant that was taken away, is in the log, on the record that says the database is not ready, under `cause`.
+
+## What the start log says
+
+One line, in the order of the other choices, says how the platform is connected:
+
+```text
+PostgreSQL 18.7, row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified
+```
+
+The last word is `verified` when the connection is encrypted and the server's certificate is checked (`sslmode=verify-full` or `verify-ca`), `used, not verified` when it is encrypted and not checked, and `not used` when it is neither. A record beside it names the organization the server serves.
+
+## What is reserved
+
+**`validations` is empty, and nothing reads it.** A later release writes a validation when it runs a proof of a finding in a sandbox, and the finding page says "not validated" from this release on. The table is keyed by the result's digest and the finding's fingerprint, so a validation lands without a migration of what people already use, and the app's role may only read it until the release that writes it grants more.
+
+Teams, trust bindings for CI, run events, match proposals, the audit chain and the keys of the runners each arrive with their release, in a migration of their own. Nothing in this release needs a column of theirs.

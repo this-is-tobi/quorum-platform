@@ -1,6 +1,6 @@
 # Configuration
 
-The platform is set by environment variables, and by nothing else: no config file, no flag but `--role`. With none set it starts on the loopback, `127.0.0.1:8080`, for one person on one machine. Every setting has a default that is right for that, and every one can be changed, by the variable that names it.
+The platform is set by environment variables, and by nothing else: no config file, no flag but `--role`. With the database set and nothing else, it starts on the loopback, `127.0.0.1:8080`, for one person on one machine. Every other setting has a default that is right for that, and every one can be changed, by the variable that names it.
 
 **Every setting is checked before a port is bound.** The platform reads them all, and when any is wrong it prints each problem as one line, `<VARIABLE>: <what is wrong>: <the fix>`, and exits with code 2. It lists every problem at once, so correcting them is one pass and not one restart each.
 
@@ -33,9 +33,9 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 | `QUORUM_PLATFORM_PUBLIC_URL` | `http://localhost:<port>` on a loopback address, else required | The origin people open, a scheme and a host with no path. It is `https://` unless the host is a loopback name. A request whose `Host` is not this one is refused. The local mode, with no issuer, answers on the loopback names alone, `localhost`, `127.0.0.1` and `[::1]`, each with this port, so there the host is one of the three and any other is refused at start |
 | `QUORUM_PLATFORM_TLS_CERT_FILE`, `QUORUM_PLATFORM_TLS_KEY_FILE` | unset: the app's port is plaintext | The certificate and key the app's port serves, in PEM. Both or neither |
 | `QUORUM_PLATFORM_ROLE` | `api` | The role of the binary. This release serves `api` alone |
-| `QUORUM_PLATFORM_DATABASE_URL` | unset: libpq's `PG*` variables | The connection, with no password |
-| `QUORUM_PLATFORM_DATABASE_PASSWORD_FILE` | unset | The file that holds the connection's password |
-| `QUORUM_PLATFORM_ORGANIZATION` | `default` | The organization's name: 1 to 100 printable characters |
+| `QUORUM_PLATFORM_DATABASE_URL` | unset: libpq's `PG*` variables | The connection to PostgreSQL, with no password. `serve` connects as a role that owns no table, `quorum_platform_app`; `migrate` connects as the owner. See [the data model](../95-reference/20-data-model.md#the-two-roles) |
+| `QUORUM_PLATFORM_DATABASE_PASSWORD_FILE` | unset | The file that holds the connection's password. A line break at its end is not part of the password |
+| `QUORUM_PLATFORM_ORGANIZATION` | `default` | The organization's name: 1 to 100 printable characters. `migrate` writes it, and renames the organization when it changes |
 | `QUORUM_PLATFORM_OIDC_ISSUER` | unset: the local sign-in | The OpenID Connect issuer, `https://`, or `http://` on a loopback address (the tests) |
 | `QUORUM_PLATFORM_OIDC_CA_FILE` | unset: the system's roots | A PEM bundle the issuer's certificate may chain to, beside the system's roots: a cluster's own CA, as trust-manager distributes it |
 | `QUORUM_PLATFORM_OIDC_CLIENT_ID` | `quorum-platform` | The confidential client |
@@ -66,7 +66,7 @@ With an issuer, the client's secret and the session key are required, and each i
 
 ## The two ports, and TLS to the pod
 
-The app's port serves the API. The internal port serves `GET /livez` (`ok` while the process runs), `GET /readyz` (`ready`, or 503 `not ready: <reason>`) and `GET /metrics`. The app's port does not answer them: a request there for one of the three paths is shown the web app's shell, like any other path that is not the API's, so a probe or a scrape never has a route to the public side.
+The app's port serves the API. The internal port serves `GET /livez` (`ok` while the process runs), `GET /readyz` (`ready`, or 503 `not ready: <reason>`, as long as the database does not answer or its schema is not this build's: see [what `/readyz` says of the database](../95-reference/20-data-model.md#what-readyz-says-of-the-database)) and `GET /metrics`. The app's port does not answer them: a request there for one of the three paths is shown the web app's shell, like any other path that is not the API's, so a probe or a scrape never has a route to the public side.
 
 **When a certificate and its key are set, the app's port serves TLS**, at Go's defaults and at least TLS 1.2. The platform reads the pair again when its files change, looking at most once a minute, since cert-manager rotates a certificate in place. A pair that does not load, as when the new certificate has arrived and its key has not, leaves the one that worked in place and is tried again at the next look, with a warning in the log. The internal port stays plaintext.
 
@@ -80,7 +80,7 @@ At start, one line says how the hop to the pod is served, and there are three:
 
 ## What the platform prints at start
 
-Its choices, one log record each, before it serves: the role, the address it is opened at and the port of its probes, how the hop to the pod is served, and what it was told about the volume's encryption. When it is stopped with SIGTERM or SIGINT, `/readyz` turns to 503 `not ready: shutting down` at once, the platform keeps answering for 5 seconds so that whatever routes to it stops, and then it lets requests in flight finish, for up to 20 seconds.
+Its choices, one log record each, before it serves: the role, the address it is opened at and the port of its probes, how the hop to the pod is served, how it is connected to the database, and what it was told about the volume's encryption. A record beside them names the organization it serves. When it is stopped with SIGTERM or SIGINT, `/readyz` turns to 503 `not ready: shutting down` at once, the platform keeps answering for 5 seconds so that whatever routes to it stops, and then it lets requests in flight finish, for up to 20 seconds.
 
 ## Next
 

@@ -92,6 +92,11 @@ jobs:
   # The suite as `make test` runs it: the race detector, a shuffled order, no
   # cached results. A TEST_COMMAND replaces the go test the workflow would put
   # together from its own inputs, so the flags live in the Makefile, once.
+  #
+  # The TEST_PRECOMMAND is the half of `make generate-check` that needs Go alone:
+  # the queries' Go that sqlc generates must be the one committed, which no test
+  # can see, since a query that changed and a generated file that did not both
+  # compile. The other halves are in the web jobs below and in a Go test.
   test:
     name: Test
     needs: changes
@@ -100,6 +105,7 @@ jobs:
     permissions:
       contents: read
     with:
+      TEST_PRECOMMAND: make sqlc-check
       TEST_COMMAND: make test
 
   # The web app's gates, which `make web-lint`, `make web-test` and `make e2e-web`
@@ -141,6 +147,10 @@ jobs:
   # included; Go is the version go.mod names, which the toolchain fetches when
   # the runner's is older. The runner's own Firefox and Chrome steps in the
   # catalogue are not the browsers under test: Playwright installs its own.
+  #
+  # The binary serves from a database, so the job starts the test one and migrates
+  # it as its owner before the browsers run, the two make targets the suite's own
+  # configuration runs again before each server, which is safe to repeat.
   e2e-web:
     name: Test web in browsers
     needs: changes
@@ -152,7 +162,7 @@ jobs:
       WORKING_DIRECTORY: web
       BROWSERS: chromium,firefox,webkit
       RUNTIME_VERSION: 1.4.5
-      PRE_COMMAND: bunx playwright install --with-deps chromium firefox webkit && GOTOOLCHAIN=auto make -C .. build
+      PRE_COMMAND: bunx playwright install --with-deps chromium firefox webkit && GOTOOLCHAIN=auto make -C .. build && make -C .. test-db-up test-db-migrate
       TEST_COMMAND: bunx playwright test --project=$BROWSER
       ARTIFACT_PATH: web/test-results/
 
