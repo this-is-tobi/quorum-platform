@@ -6,14 +6,17 @@ It is one Go binary with its web app inside, over PostgreSQL. quorum needs nothi
 
 ## Try it
 
-The page that runs the platform on one machine arrives with the platform. For now this repository holds what everything else is built on, the build, the checks, the release and the docs conventions, and a server that starts on the loopback with no setting and answers the API's first route, its probes and the web app's frame:
+The page that runs the platform on one machine arrives with the platform. For now this repository holds what everything else is built on, the build, the checks, the release and the docs conventions, and a server that starts on the loopback and answers the API's first route, its probes and the web app's frame. It serves from a PostgreSQL database that `quorum-platform migrate` fills first, and the throwaway one the tests use will do for trying it:
 
 ```bash
 git clone https://github.com/this-is-tobi/quorum-platform.git && cd quorum-platform
 mise trust && mise install                 # the Go and Bun versions it builds with
 mise exec -- make build                    # the web app, then bin/quorum-platform with it inside
 ./bin/quorum-platform version              # quorum-platform dev
-./bin/quorum-platform serve                # open http://localhost:8080, its probes on 127.0.0.1:9090
+make test-db-up test-db-migrate            # a throwaway PostgreSQL on 127.0.0.1:55432 (it needs Docker), migrated
+QUORUM_PLATFORM_DATABASE_URL='postgres://quorum_platform_app@127.0.0.1:55432/quorum_platform_e2e?sslmode=disable' \
+QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
+  ./bin/quorum-platform serve              # open http://localhost:8080, its probes on 127.0.0.1:9090
 ```
 
 `make help` lists every target, and `make ci` runs the checks the pipeline runs for the Go code. The web app's are `make web-lint web-test`, and `make e2e-web` runs its browser suite in Chromium, Firefox and WebKit, which `make web-browsers` installs once.
@@ -35,4 +38,5 @@ mise exec -- make build                    # the web app, then bin/quorum-platfo
 
 *Reference*
 - [The API](./docs/95-reference/10-api.md) *- The OpenAPI document, the permission of every route, and the problem every refusal is*
+- [The data model](./docs/95-reference/20-data-model.md) *- The tables, the row-level security that holds every row to one organization, the two roles that connect, and the migrations*
 - [How the platform is built](./docs/95-reference/40-architecture.md) *- The binary, its two ports, the web app inside it and the packages*

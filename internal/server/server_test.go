@@ -38,8 +38,10 @@ import (
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
+	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/web"
 )
 
@@ -235,11 +237,11 @@ func TestReadyzFollowsWhatTheServerIsToldAndRefusesWhatItIsNotOffered(t *testing
 	readiness := &server.Readiness{}
 	s := start(t, localConfig(), server.Deps{Readiness: readiness})
 
-	readiness.Set(false, "the database did not answer")
+	readiness.Set("test", false, "the database did not answer")
 	if code, body := get(t, "http://"+s.internal+"/readyz"); code != http.StatusServiceUnavailable || body != "not ready: the database did not answer" {
 		t.Errorf("/readyz answered %d %q, want 503 and the reason", code, body)
 	}
-	readiness.Set(true, "")
+	readiness.Set("test", true, "")
 	if code, body := get(t, "http://"+s.internal+"/readyz"); code != http.StatusOK || body != "ready" {
 		t.Errorf("/readyz answered %d %q, want 200 ready", code, body)
 	}
@@ -251,6 +253,35 @@ func TestReadyzFollowsWhatTheServerIsToldAndRefusesWhatItIsNotOffered(t *testing
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST /readyz answered %d, want 405", resp.StatusCode)
+	}
+}
+
+func TestOneSourceRecoveringNeverClearsAnothersReason(t *testing.T) {
+	readiness := &server.Readiness{}
+	s := start(t, localConfig(), server.Deps{Readiness: readiness})
+	readyz := func() string {
+		code, body := get(t, "http://"+s.internal+"/readyz")
+		if code == http.StatusOK {
+			return "ready"
+		}
+		return body
+	}
+
+	readiness.Set(server.SourceDatabase, false, "the database did not answer")
+	readiness.Set("oidc", false, "the OIDC issuer did not answer")
+	if got := readyz(); got != "not ready: the database did not answer" {
+		t.Errorf("with both not ready /readyz says %q, want the first source's by name, and the same at every look", got)
+	}
+
+	// The database comes back while the issuer is still away.
+	readiness.Set(server.SourceDatabase, true, "")
+	if got := readyz(); got != "not ready: the OIDC issuer did not answer" {
+		t.Errorf("with the database back and the issuer away /readyz says %q, want the issuer's reason", got)
+	}
+
+	readiness.Set("oidc", true, "")
+	if got := readyz(); got != "ready" {
+		t.Errorf("with every source ready /readyz says %q, want ready", got)
 	}
 }
 
@@ -298,7 +329,7 @@ func TestReadyzTurnsNotReadyAtShutdownBeforeTheServerStops(t *testing.T) {
 	}
 
 	// A late Set must not bring readiness back: the shutdown has begun.
-	readiness.Set(true, "")
+	readiness.Set("test", true, "")
 	if code, _, err := tryGet("http://" + s.internal + "/readyz"); err == nil && code != http.StatusServiceUnavailable {
 		t.Errorf("/readyz answered %d after a late Set(true), want 503 to hold", code)
 	}
@@ -1128,5 +1159,111 @@ func TestTheStartLogListsTheChoicesWithTheTransportAmongThem(t *testing.T) {
 		if !found {
 			t.Errorf("no choice named %s in the start log (choices %v)", want, names)
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The database
+// ---------------------------------------------------------------------------
+
+func TestReadyzFollowsTheDatabaseTheServerServesFrom(t *testing.T) {
+	d := dbtest.New(t)
+	owner := d.Connect(t, d.OwnerConfig)
+	ctx := context.Background()
+	s := start(t, localConfig(), server.Deps{Store: d.Store(t), ReadyEvery: 10 * time.Millisecond})
+	readyz := func() (int, string) { return get(t, "http://"+s.internal+"/readyz") }
+
+	if code, body := readyz(); code != http.StatusOK || body != "ready" {
+		t.Fatalf("/readyz of a migrated database answered %d %q, want 200 ready", code, body)
+	}
+
+	// A rollback of the platform leaves a schema newer than the binary's.
+	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (6, true)"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		code, body := readyz()
+		return code == http.StatusServiceUnavailable &&
+			body == "not ready: the database's schema 0006 is newer than this binary's 0005: roll the platform forward"
+	})
+
+	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 6"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { code, body := readyz(); return code == http.StatusOK && body == "ready" })
+}
+
+func TestTheLogSaysWhyTheDatabaseIsNotReadyWhereReadyzSaysOnlyThat(t *testing.T) {
+	d := dbtest.New(t)
+	owner := d.Connect(t, d.OwnerConfig)
+	ctx := context.Background()
+	var logs lockedBuffer
+	s := start(t, localConfig(), server.Deps{Store: d.Store(t), Logger: newLogger(&logs), ReadyEvery: 10 * time.Millisecond})
+	readyz := func() (int, string) { return get(t, "http://"+s.internal+"/readyz") }
+
+	// The grant that lets the app read the schema's version is taken away.
+	if _, err := owner.Exec(ctx, "revoke select on goose_db_version from quorum_platform_app"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { code, _ := readyz(); return code == http.StatusServiceUnavailable })
+	if code, body := readyz(); code != http.StatusServiceUnavailable || body != "not ready: the database did not answer" {
+		t.Errorf("/readyz answered %d %q, want the words every failure to answer has", code, body)
+	}
+	if log := logs.String(); !strings.Contains(log, `"msg":"the database is not ready"`) ||
+		!strings.Contains(log, `"reason":"the database did not answer"`) ||
+		!strings.Contains(log, "permission denied for table goose_db_version") {
+		t.Errorf("the log does not say what failed:\n%s", log)
+	}
+
+	if _, err := owner.Exec(ctx, "grant select on goose_db_version to quorum_platform_app"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { code, body := readyz(); return code == http.StatusOK && body == "ready" })
+}
+
+func TestRunRefusesAConnectionThatOwnsTheTablesBeforeItBindsAPort(t *testing.T) {
+	d := dbtest.New(t)
+	owner, err := store.Open(context.Background(), d.OwnerConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(owner.Close)
+	cfg := localConfig()
+	// Ports the server would take, if it got as far: it must not.
+	cfg.Listen, cfg.InternalListen = "127.0.0.1:0", "127.0.0.1:0"
+
+	err = server.Run(context.Background(), cfg, server.Deps{Store: owner})
+
+	var problem config.Problem
+	if !errors.As(err, &problem) || problem.Variable != "QUORUM_PLATFORM_DATABASE_URL" || !strings.Contains(problem.What, "owns its tables") {
+		t.Errorf("Run returned %v, want the problem that the role owns its tables", err)
+	}
+}
+
+func TestTheStartLogSaysWhatTheDatabaseIs(t *testing.T) {
+	d := dbtest.New(t)
+	database := d.Store(t)
+	var logs lockedBuffer
+	start(t, localConfig(), server.Deps{Store: database, Logger: newLogger(&logs)})
+
+	choices := map[string]string{}
+	var organization map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("log line %q is no JSON: %v", line, err)
+		}
+		switch record["msg"] {
+		case "choice":
+			choices[record["name"].(string)] = record["line"].(string)
+		case "organization":
+			organization = record
+		}
+	}
+	if line := choices["database"]; !strings.Contains(line, ", row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS not used") {
+		t.Errorf("the database choice is %q, want the line of Decision 31", line)
+	}
+	if organization["name"] != "default" || organization["id"] != database.Org().String() {
+		t.Errorf("the organization record is %v, want the default organization and its id", organization)
 	}
 }

@@ -1,0 +1,72 @@
+# The PostgreSQL the tests run against, for `make test` and the browser suite:
+# `make test-db-up` starts it, `make test-db-down` removes it.
+#
+# It is a throwaway. It listens on 127.0.0.1 alone, keeps its data in memory, and
+# turns off what makes a database durable, since nothing here outlives the run:
+# fsync, synchronous commits and full page writes cost time and give a test
+# nothing. Its passwords are the same word everywhere, and are worth what they
+# protect, which is a port nobody else can reach and rows nobody keeps.
+#
+# What it creates is what a cluster gives the platform (PF18): the image's
+# superuser only creates roles and databases, the owner `quorum_platform` is no
+# superuser and has no BYPASSRLS, so forced row-level security binds it as it
+# binds the owner CloudNativePG creates, and `quorum_platform_app` is the role
+# the server connects as. The Go tests make their own databases from a template
+# (internal/dbtest); the browser suite uses the one this creates.
+name: quorum-platform-test
+
+services:
+  postgres:
+    # postgres:18-alpine, by the digest of the multi-platform index, so the same
+    # database runs on a laptop (arm64) and on CI (amd64). Renovate moves it.
+    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    ports:
+      - "127.0.0.1:55432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: quorum-platform-test
+    command:
+      - postgres
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - max_connections=60
+      # The write-ahead log lives in memory too: a smaller ceiling keeps the
+      # clones the tests make from filling the container's limit.
+      - -c
+      - max_wal_size=96MB
+      - -c
+      - min_wal_size=32MB
+    # PostgreSQL 18's image keeps its data under /var/lib/postgresql.
+    tmpfs:
+      - /var/lib/postgresql
+    mem_limit: 256m
+    # Over TCP, so that the server the image starts for its init scripts, which
+    # listens on a socket alone, is not mistaken for the one that is ready.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    # The image sources an init script that is not executable, which this is not:
+    # a config's mode is a Swarm setting that Compose ignores.
+    configs:
+      - source: roles
+        target: /docker-entrypoint-initdb.d/10-roles.sh
+
+configs:
+  roles:
+    content: |
+      #!/bin/sh
+      set -e
+      psql -v ON_ERROR_STOP=1 -v password="$$POSTGRES_PASSWORD" --username "$$POSTGRES_USER" --dbname postgres <<'SQL'
+      create role quorum_platform login nosuperuser nobypassrls createdb password :'password';
+      create role quorum_platform_app login nosuperuser nobypassrls nocreatedb password :'password';
+      create database quorum_platform_e2e owner quorum_platform;
+      SQL

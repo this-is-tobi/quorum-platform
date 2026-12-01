@@ -58,6 +58,23 @@ GOLANGCI_VERSION := v2.15.0
 TOOLS := $(CURDIR)/.tools
 GOLANGCI ?= $(TOOLS)/golangci-lint-$(GOLANGCI_VERSION)
 
+# The queries' typed Go is generated from the SQL by sqlc, run through `go run`
+# at this pin: a tool the catalog runs, never linked into the binary.
+# renovate: datasource=go depName=github.com/sqlc-dev/sqlc
+SQLC_VERSION := v1.31.1
+SQLC := go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
+
+# The test database (compose.test.yaml): PostgreSQL on the loopback alone, whose
+# superuser only creates roles and databases. Its password is the same throwaway
+# word as every other role's there, and the browser suite reads it from a file,
+# as the platform reads any password.
+TEST_DB_PORT := 55432
+TEST_DB_PASSWORD := quorum-platform-test
+TEST_DB_PASSWORD_FILE := $(TOOLS)/test-db.password
+TEST_DB_URL := postgres://postgres:$(TEST_DB_PASSWORD)@127.0.0.1:$(TEST_DB_PORT)/postgres?sslmode=disable
+# The database the browser suite's servers use, and the owner that migrates it.
+E2E_DB_URL := postgres://quorum_platform@127.0.0.1:$(TEST_DB_PORT)/quorum_platform_e2e?sslmode=disable
+
 # Colours, unless the caller said not to. NO_COLOR is the convention, and
 # `make help | tee NOTES` should not paste escape codes into somebody's notes.
 ifdef NO_COLOR
@@ -98,8 +115,8 @@ tidy: ## Tidy go.mod and go.sum
 build: web ## Build bin/quorum-platform, web app included
 	$(GOBUILD) -o $(BUILDDIR)/quorum-platform ./cmd/quorum-platform
 
-# With nothing set, serve is the single-machine mode: the loopback, a one-time
-# code for the sign-in, no database yet. Every setting is an environment
+# With nothing but a database set, serve is the single-machine mode: the
+# loopback, a one-time code for the sign-in. Every setting is an environment
 # variable, which `make run` passes through.
 run: ## Serve on 127.0.0.1:8080 with the defaults, or with the QUORUM_PLATFORM_* variables set
 	go run ./cmd/quorum-platform serve
@@ -112,14 +129,22 @@ SCHEMA := src/types/api.d.ts
 
 # The document is written beside its place and moved in only when the command
 # succeeded, so a failed run never leaves the committed file half written.
-generate: web-install ## Regenerate what is committed from the code: api/openapi.json and the web app's types
+generate: web-install ## Regenerate what is committed from the code: sqlc's queries, api/openapi.json and the web app's types
+	@$(SQLC) generate
+	@echo "wrote internal/store/db"
 	@go run ./cmd/quorum-platform openapi > $(OPENAPI).tmp && mv $(OPENAPI).tmp $(OPENAPI) \
 		|| { rm -f $(OPENAPI).tmp; exit 1; }
 	@echo "wrote $(OPENAPI)"
 	@cd $(WEBDIR) && bun run --silent generate
 	@echo "wrote $(WEBDIR)/$(SCHEMA)"
 
-generate-check: web-install ## Fail if what `make generate` writes differs from what is committed
+# The half of generate-check that needs Go alone, so that CI's test job, which has
+# Go and no Bun, runs it before the suite: nothing else there compares the queries'
+# Go with the SQL it is generated from.
+sqlc-check: ## Fail if internal/store/db differs from the SQL sqlc generates it from
+	@$(SQLC) diff || { echo "internal/store/db differs from the SQL, or sqlc did not run: run make generate, which says which"; exit 1; }
+
+generate-check: web-install sqlc-check ## Fail if what `make generate` writes differs from what is committed
 	@go run ./cmd/quorum-platform openapi | diff -u $(OPENAPI) - \
 		|| { echo "$(OPENAPI) differs from the code: run make generate"; exit 1; }
 	@cd $(WEBDIR) && bunx openapi-typescript ../$(OPENAPI) 2>/dev/null | diff -u $(SCHEMA) - \
@@ -171,8 +196,29 @@ lint: $(GOLANGCI) ## golangci-lint, with .golangci.yml's linters, as the host an
 	$(GOLANGCI) run $(GOPKGS)
 	GOOS=linux $(GOLANGCI) run $(GOPKGS)
 
-test: ## Run the tests: race detector, shuffled, uncached
-	go test $(TEST_FLAGS) $(GOPKGS)
+# The tests that need PostgreSQL find it in QUORUM_PLATFORM_TEST_DATABASE_URL.
+# With the variable set, the suite uses that server and starts none; without it,
+# the suite starts the throwaway one and removes it when the tests end, whatever
+# their result.
+test: ## Run the tests: race detector, shuffled, uncached, on the PostgreSQL named by QUORUM_PLATFORM_TEST_DATABASE_URL, else on a throwaway one
+	if [ -n "$$QUORUM_PLATFORM_TEST_DATABASE_URL" ]; then exec go test $(TEST_FLAGS) $(GOPKGS); fi; \
+	$(MAKE) --no-print-directory test-db-up || exit $$?; \
+	status=0; QUORUM_PLATFORM_TEST_DATABASE_URL='$(TEST_DB_URL)' go test $(TEST_FLAGS) $(GOPKGS) || status=$$?; \
+	$(MAKE) --no-print-directory test-db-down; exit $$status
+
+test-db-up: ## Start the test database on 127.0.0.1:55432 and wait until it answers
+	docker compose -f compose.test.yaml up -d --wait
+	@mkdir -p $(TOOLS) && printf '%s' '$(TEST_DB_PASSWORD)' > $(TEST_DB_PASSWORD_FILE)
+
+test-db-down: ## Remove the test database
+	docker compose -f compose.test.yaml down --volumes --remove-orphans
+
+# The browser suite's database is migrated by the binary it runs against, as the
+# owner, the way a deployment's init container does; the suite's servers then
+# connect as the app's role.
+test-db-migrate: ## Migrate the browser suite's database with bin/quorum-platform (make build first, make test-db-up before)
+	QUORUM_PLATFORM_DATABASE_URL='$(E2E_DB_URL)' QUORUM_PLATFORM_DATABASE_PASSWORD_FILE='$(TEST_DB_PASSWORD_FILE)' \
+		$(BUILDDIR)/quorum-platform migrate
 
 # Everything CI runs, so a green laptop means a green pipeline. fmt-check runs
 # first: learning that a file is unformatted after the whole suite has run is
@@ -185,4 +231,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run generate generate-check web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test ci clean
+.PHONY: help setup download tidy build run generate sqlc-check generate-check web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-db-up test-db-down test-db-migrate ci clean

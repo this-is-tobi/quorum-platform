@@ -212,9 +212,11 @@ func TestEveryWebJobRunsTheBunThePinsName(t *testing.T) {
 	}
 }
 
-// Nothing in ci.yml runs `make generate-check`, which needs Go and Bun both, so
-// the web app's own job holds the one half Bun can: the types it generates from
-// api/openapi.json must be the ones committed.
+// ci.yml does not run `make generate-check`, which needs Go and Bun both, so two
+// jobs hold one half each: the test job the half Go can, the queries sqlc
+// generates (TestTestFailsOnGeneratedQueriesThatDrifted), and the web app's own
+// job the half Bun can: the types it generates from api/openapi.json must be the
+// ones committed.
 func TestTestWebFailsOnGeneratedTypesThatDrifted(t *testing.T) {
 	ci := workflows(t, repoRoot(t))[filepath.Join(".github", "workflows", "ci.yml")]
 
@@ -227,5 +229,30 @@ func TestTestWebFailsOnGeneratedTypesThatDrifted(t *testing.T) {
 	}
 	if strings.Index(pre, "bun run generate") > strings.Index(pre, "git diff --exit-code") {
 		t.Errorf("test-web's TEST_PRECOMMAND is %q, want the types generated before they are compared", pre)
+	}
+}
+
+// The queries' Go is generated from the SQL, and a change to a query that leaves
+// internal/store/db as it was compiles and passes every test written before it.
+// sqlc needs Go alone, so the job that has Go runs the check before the suite,
+// through the Makefile target `make generate-check` runs too.
+func TestTestFailsOnGeneratedQueriesThatDrifted(t *testing.T) {
+	root := repoRoot(t)
+	ci := workflows(t, root)[filepath.Join(".github", "workflows", "ci.yml")]
+
+	pre, _ := ci.Jobs["test"].With["TEST_PRECOMMAND"].(string)
+
+	if !strings.Contains(pre, "make sqlc-check") {
+		t.Errorf("test's TEST_PRECOMMAND is %q, want it to run `make sqlc-check`: nothing else in ci.yml compares internal/store/db with the SQL", pre)
+	}
+
+	makefile := readFile(t, root, "Makefile")
+	recipe := regexp.MustCompile(`(?m)^sqlc-check:.*\n((?:\t.*\n)+)`).FindStringSubmatch(makefile)
+	if recipe == nil || !strings.Contains(recipe[1], "$(SQLC) diff") {
+		t.Errorf("the Makefile's sqlc-check target does not run `$(SQLC) diff`, which is the whole of what it is for")
+	}
+	if generate := regexp.MustCompile(`(?m)^generate-check:([^#\n]*)`).FindStringSubmatch(makefile); generate == nil ||
+		!strings.Contains(" "+generate[1]+" ", " sqlc-check ") {
+		t.Errorf("the Makefile's generate-check does not depend on sqlc-check, so the local check and CI's would say different things")
 	}
 }

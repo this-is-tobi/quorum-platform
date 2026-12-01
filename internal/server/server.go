@@ -12,10 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -28,6 +30,8 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 	"github.com/this-is-tobi/quorum-platform/internal/web"
 )
 
@@ -40,6 +44,13 @@ type Deps struct {
 	Metrics *obs.Metrics
 	// Readiness is what /readyz reports. Default: ready.
 	Readiness *Readiness
+	// Store is the database the server serves from. Run refuses a connection that
+	// row-level security does not bind, and keeps Readiness in step with the
+	// database. Default: none, so that a test of the middleware runs with no
+	// database; serve always gives one.
+	Store *store.Store
+	// ReadyEvery is how often the database is looked at again. Default: 5 seconds.
+	ReadyEvery time.Duration
 	// Registry holds routes served besides the platform's own: the server adds
 	// its own routes to a copy, and never changes this one.
 	Registry *routes.Registry
@@ -79,6 +90,9 @@ func (d Deps) withDefaults() Deps {
 	if d.Clock == nil {
 		d.Clock = time.Now
 	}
+	if d.ReadyEvery == 0 {
+		d.ReadyEvery = 5 * time.Second
+	}
 	if d.DrainDelay == 0 {
 		d.DrainDelay = 5 * time.Second
 	}
@@ -88,23 +102,36 @@ func (d Deps) withDefaults() Deps {
 	return d
 }
 
+// SourceDatabase is the source that tells Readiness whether the database is fit to
+// serve. Each thing that can make the platform unfit has a source of its own, so
+// that one recovering never clears another's reason.
+const SourceDatabase = "database"
+
 // Readiness is what /readyz answers. The zero value is ready. Whatever can make
 // the platform unfit to serve, the database, the schema, the identity provider,
-// reports it with Set; the shutdown overrides all of them, and nothing brings
-// readiness back once it has begun.
+// reports it with Set under its own source; the platform is ready only while every
+// source is, and the shutdown overrides all of them: nothing brings readiness back
+// once it has begun.
 type Readiness struct {
-	mu       sync.Mutex
-	notReady bool
-	reason   string
+	mu sync.Mutex
+	// notReady is the reason of each source that is not ready, by source.
+	notReady map[string]string
 	draining bool
 }
 
-// Set says whether the platform is fit to serve and, when it is not, why, in the
-// words /readyz shows after "not ready: ".
-func (r *Readiness) Set(ready bool, reason string) {
+// Set says whether source is fit to serve and, when it is not, why, in the words
+// /readyz shows after "not ready: ". It changes that source's answer alone.
+func (r *Readiness) Set(source string, ready bool, reason string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.notReady, r.reason = !ready, reason
+	if ready {
+		delete(r.notReady, source)
+		return
+	}
+	if r.notReady == nil {
+		r.notReady = map[string]string{}
+	}
+	r.notReady[source] = reason
 }
 
 func (r *Readiness) beginShutdown() {
@@ -113,16 +140,19 @@ func (r *Readiness) beginShutdown() {
 	r.draining = true
 }
 
+// status is the answer /readyz gives. While several sources are not ready it names
+// the first by source, in alphabetical order, so that the answer does not change
+// between two looks at the same state.
 func (r *Readiness) status() (ready bool, reason string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	switch {
-	case r.draining:
+	if r.draining {
 		return false, "shutting down"
-	case r.notReady:
-		return false, r.reason
 	}
-	return true, ""
+	if len(r.notReady) == 0 {
+		return true, ""
+	}
+	return false, r.notReady[slices.Min(slices.Collect(maps.Keys(r.notReady)))]
 }
 
 // Build makes the API and the registry that holds every route of the platform:
@@ -217,7 +247,8 @@ func internalHandler(deps Deps) http.Handler {
 
 // Run serves the app's port and the internal port until ctx ends or the process
 // is told to stop with SIGTERM or SIGINT. It refuses a TLS pair that does not
-// load before it binds anything, as a config.Problem; it then logs its choices.
+// load, and a database role that row-level security does not bind, before it
+// binds anything, each as a config.Problem; it then logs its choices.
 //
 // On the signal, /readyz turns 503 at once, and the server goes on answering for
 // the drain delay so that whatever routes to the pod stops; then both listeners
@@ -250,6 +281,10 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		leaf = certs.leaf()
 		app.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.GetCertificate}
 	}
+	database, err := prepareDatabase(ctx, deps)
+	if err != nil {
+		return err
+	}
 	internal := &http.Server{
 		Handler:           internalHandler(deps),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -267,7 +302,19 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		_ = appListener.Close()
 		return err
 	}
-	logChoices(deps.Logger, cfg, leaf)
+	logChoices(deps.Logger, cfg, leaf, database.line)
+	if deps.Store != nil {
+		watching := make(chan struct{})
+		watchCtx, stopWatching := context.WithCancel(ctx)
+		go func() {
+			defer close(watching)
+			watchDatabase(watchCtx, deps, database)
+		}()
+		defer func() {
+			stopWatching()
+			<-watching
+		}()
+	}
 
 	served := make(chan error, 2)
 	go func() {
@@ -302,6 +349,90 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		_ = internal.Close()
 	}
 	return err
+}
+
+// databaseStart is what the server found of its database before it bound a port.
+type databaseStart struct {
+	// line is what to say of the connection, empty with no store.
+	line string
+	// ready and reason are what /readyz started from.
+	ready  bool
+	reason string
+}
+
+// prepareDatabase is what the server asks of its database before it binds a port:
+// that the role it connects as is one the policies bind, whether it is fit to
+// serve, which readiness starts from, and what to say of the connection. With no
+// store it asks nothing.
+func prepareDatabase(ctx context.Context, deps Deps) (databaseStart, error) {
+	if deps.Store == nil {
+		return databaseStart{ready: true}, nil
+	}
+	if err := deps.Store.CheckRole(ctx); err != nil {
+		return databaseStart{}, err
+	}
+	start := databaseStart{}
+	var cause error
+	start.ready, start.reason, cause = deps.Store.Ready(ctx)
+	deps.Readiness.Set(SourceDatabase, start.ready, start.reason)
+	if !start.ready {
+		logNotReady(deps.Logger, start.reason, cause)
+	}
+	line, err := deps.Store.DatabaseLine(ctx)
+	if err != nil {
+		return databaseStart{}, fmt.Errorf("the database did not answer: %w", err)
+	}
+	start.line = line
+	var name string
+	err = deps.Store.WithOrgRead(ctx, func(q *db.Queries) error {
+		organization, err := q.GetOrganization(ctx)
+		name = organization.Name
+		return err
+	})
+	if err != nil {
+		return databaseStart{}, fmt.Errorf("reading the organization: %w", err)
+	}
+	deps.Logger.Info("organization", "name", name, "id", deps.Store.Org().String())
+	return start, nil
+}
+
+// watchDatabase keeps /readyz in step with the database until ctx ends: it looks
+// every ReadyEvery, and when the answer changes it tells readiness and the log.
+// It says nothing while the answer stays, so that what else tells readiness
+// something is not undone at each look.
+func watchDatabase(ctx context.Context, deps Deps, last databaseStart) {
+	ticker := time.NewTicker(deps.ReadyEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		ready, reason, cause := deps.Store.Ready(ctx)
+		if ctx.Err() != nil || (ready == last.ready && reason == last.reason) {
+			continue
+		}
+		deps.Readiness.Set(SourceDatabase, ready, reason)
+		if ready {
+			deps.Logger.Info("the database is ready again")
+		} else {
+			logNotReady(deps.Logger, reason, cause)
+		}
+		last.ready, last.reason = ready, reason
+	}
+}
+
+// logNotReady says why the database is not ready, with what the database said when
+// a look failed: /readyz keeps to the kind of failure, and the log is where an
+// operator learns which. The cause names a host, a user and a database, never a
+// password.
+func logNotReady(logger *slog.Logger, reason string, cause error) {
+	if cause == nil {
+		logger.Warn("the database is not ready", "reason", reason)
+		return
+	}
+	logger.Warn("the database is not ready", "reason", reason, "cause", cause.Error())
 }
 
 func bind(given net.Listener, address string) (net.Listener, error) {
@@ -417,14 +548,18 @@ func storageLine(cfg config.Config) string {
 
 // logChoices says what the platform chose, one record each, as the start of a
 // run: what a person reads to know how this one is set up.
-func logChoices(logger *slog.Logger, cfg config.Config, leaf *x509.Certificate) {
+func logChoices(logger *slog.Logger, cfg config.Config, leaf *x509.Certificate, databaseLine string) {
 	choices := []struct{ name, line string }{
 		{"role", cfg.Role},
 		{"address", fmt.Sprintf("the app on %s, opened at %s; probes and metrics on %s, never routed", cfg.Listen, cfg.PublicURL, cfg.InternalListen)},
 		{"transport", TransportLine(cfg, leaf)},
+		{"database", databaseLine},
 		{"storage", storageLine(cfg)},
 	}
 	for _, c := range choices {
+		if c.line == "" {
+			continue
+		}
 		logger.Info("choice", "name", c.name, "line", c.line)
 	}
 }

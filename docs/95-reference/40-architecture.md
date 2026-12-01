@@ -4,7 +4,7 @@ The platform is one Go binary, `quorum-platform`, with its web app inside. This 
 
 ## The binary
 
-`quorum-platform serve` runs the `api` role, the one this release serves. `quorum-platform openapi` prints the API's document, and `quorum-platform version` says what it was built from. Its settings are environment variables, [checked before a port is bound](../20-using/40-configuration.md).
+`quorum-platform serve` runs the `api` role, the one this release serves. `quorum-platform migrate` brings the database's schema to the build's, as the owner, before `serve` starts. `quorum-platform openapi` prints the API's document, and `quorum-platform version` says what it was built from. Its settings are environment variables, [checked before a port is bound](../20-using/40-configuration.md).
 
 ## Two ports
 
@@ -26,8 +26,10 @@ make web          # builds the app into internal/web/dist/app
 make build        # builds the app, then the binary that embeds it
 make web-lint     # ESLint, vue-tsc and knip
 make web-test     # Vitest
-make e2e-web      # Playwright, in Chromium, Firefox and WebKit, against bin/quorum-platform
+make e2e-web      # Playwright, in Chromium, Firefox and WebKit, against bin/quorum-platform; needs Docker
 ```
+
+The binary serves from a database, so the browser suite needs one: `make e2e-web` needs Docker and the test database, and the suite's configuration starts and migrates it before its servers (`make test-db-up test-db-migrate`: the throwaway PostgreSQL of `compose.test.yaml`, on `127.0.0.1` alone).
 
 The container image builds the app in its own stage, with the Bun the repository pins, and the Go stage takes the result in. A binary built before `make web` serves the API and answers the app's shell with 503, `the web app is not in this build: run make web, then make build`.
 
@@ -47,3 +49,5 @@ The policy the shell runs under, and how it is checked, is on [the sign-in's pag
 | `internal/problem` | The one shape every refusal takes | Everything: it imports nothing of the platform |
 | `internal/obs` | Logs, metrics and traces | A body, a cookie, a token |
 | `internal/web` | The web app's shell and assets, and the shell's policy | The database, and who is asking: the shell is the same for everyone |
+| `internal/store` | The migrations, the typed queries and the one door to PostgreSQL: the only package that opens a transaction | Who is asking: it binds the deployment's organization, and the role above it decides the rest |
+| `internal/dbtest` | A database of its own for each test, copied from a migrated template | Nothing outside the tests: no package but a test imports it |

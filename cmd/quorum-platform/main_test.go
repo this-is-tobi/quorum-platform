@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/quorum-platform/internal/config"
+	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
 )
 
@@ -25,6 +27,19 @@ func withBuild(t *testing.T, v, c string) {
 }
 
 func noEnv(string) (string, bool) { return "", false }
+
+// databaseEnv is the settings that point the platform at a test database as cfg
+// connects.
+func databaseEnv(cfg config.Database, more map[string]string) map[string]string {
+	vars := map[string]string{
+		"QUORUM_PLATFORM_DATABASE_URL":           cfg.URL,
+		"QUORUM_PLATFORM_DATABASE_PASSWORD_FILE": cfg.PasswordFile,
+	}
+	for name, value := range more {
+		vars[name] = value
+	}
+	return vars
+}
 
 func envOf(vars map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
@@ -220,13 +235,12 @@ func TestServeStartsTheAPIPrintsItsChoicesAndStopsOnSIGTERM(t *testing.T) {
 	app, internal := freeAddress(t), freeAddress(t)
 	var stdout lockedBuffer
 	var stderr lockedBuffer
+	env := envOf(databaseEnv(dbtest.New(t).AppConfig, map[string]string{
+		"QUORUM_PLATFORM_LISTEN":          app,
+		"QUORUM_PLATFORM_INTERNAL_LISTEN": internal,
+	}))
 	exit := make(chan int, 1)
-	go func() {
-		exit <- run([]string{"serve", "--role", "api"}, envOf(map[string]string{
-			"QUORUM_PLATFORM_LISTEN":          app,
-			"QUORUM_PLATFORM_INTERNAL_LISTEN": internal,
-		}), &stdout, &stderr)
-	}()
+	go func() { exit <- run([]string{"serve", "--role", "api"}, env, &stdout, &stderr) }()
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -264,8 +278,14 @@ func TestServeStartsTheAPIPrintsItsChoicesAndStopsOnSIGTERM(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the server did not stop within 10 seconds of SIGTERM")
 	}
-	if !strings.Contains(stderr.String(), "plaintext on this machine's loopback") {
-		t.Errorf("stderr lacks the transport line:\n%s", stderr.String())
+	for _, want := range []string{
+		"plaintext on this machine's loopback",
+		"row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them",
+		`"msg":"organization","name":"default"`,
+	} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr.String())
+		}
 	}
 	if stdout.String() != "" {
 		t.Errorf("stdout %q, want nothing: the log goes to stderr", stdout.String())
@@ -280,10 +300,10 @@ func TestServeExitsWith1WhenAPortCannotBeBound(t *testing.T) {
 	defer taken.Close()
 	var stdout, stderr bytes.Buffer
 
-	code := run([]string{"serve"}, envOf(map[string]string{
+	code := run([]string{"serve"}, envOf(databaseEnv(dbtest.New(t).AppConfig, map[string]string{
 		"QUORUM_PLATFORM_LISTEN":          taken.Addr().String(),
 		"QUORUM_PLATFORM_INTERNAL_LISTEN": freeAddress(t),
-	}), &stdout, &stderr)
+	})), &stdout, &stderr)
 
 	if code != 1 {
 		t.Errorf("exit code %d, want 1: a failure while running, not a refused setting", code)
@@ -291,4 +311,90 @@ func TestServeExitsWith1WhenAPortCannotBeBound(t *testing.T) {
 	if !strings.Contains(stderr.String(), taken.Addr().String()) {
 		t.Errorf("stderr %q does not name the address", stderr.String())
 	}
+}
+
+func TestServeRefusesAConnectionThatOwnsTheTablesAndExits2(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	env := databaseEnv(dbtest.New(t).OwnerConfig, map[string]string{
+		"QUORUM_PLATFORM_LISTEN":          freeAddress(t),
+		"QUORUM_PLATFORM_INTERNAL_LISTEN": freeAddress(t),
+	})
+
+	code := run([]string{"serve"}, envOf(env), &stdout, &stderr)
+
+	const want = "QUORUM_PLATFORM_DATABASE_URL: the platform connects as quorum_platform, which owns its tables, " +
+		"so row-level security does not bind it: serve with a role that owns none (the chart's database.app)\n"
+	if code != 2 || stderr.String() != want {
+		t.Errorf("exit %d with %q, want 2 and %q", code, stderr.String(), want)
+	}
+}
+
+func TestServeExitsWith1AndSaysWhatToDoWhenTheDatabaseIsNotThere(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  func() config.Database
+		want string
+	}{
+		{"nothing answers", func() config.Database {
+			d := dbtest.New(t)
+			return config.Database{URL: "postgres://quorum_platform_app@" + freeAddress(t) + "/nowhere?sslmode=disable", PasswordFile: d.AppConfig.PasswordFile}
+		}, "serve: the database did not answer"},
+		{"nobody migrated it", func() config.Database { return dbtest.Unmigrated(t).AppConfig },
+			"serve: the database holds no schema yet: run quorum-platform migrate as the database's owner, then serve"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+
+			code := run([]string{"serve"}, envOf(databaseEnv(tc.cfg(), map[string]string{
+				"QUORUM_PLATFORM_LISTEN":          freeAddress(t),
+				"QUORUM_PLATFORM_INTERNAL_LISTEN": freeAddress(t),
+			})), &stdout, &stderr)
+
+			if code != 1 || !strings.HasPrefix(stderr.String(), tc.want) {
+				t.Errorf("exit %d with %q, want 1 and a line that starts %q", code, stderr.String(), tc.want)
+			}
+		})
+	}
+}
+
+func TestMigrateMigratesTheDatabaseAndSaysWhatItDid(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	d := dbtest.Unmigrated(t)
+	env := envOf(databaseEnv(d.OwnerConfig, map[string]string{"QUORUM_PLATFORM_ORGANIZATION": "Example Inc"}))
+
+	code := run([]string{"migrate"}, env, &stdout, &stderr)
+
+	if want := "migrated the database from 0 to 5; organization Example Inc\n"; code != 0 || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("exit %d, stdout %q, stderr %q, want 0, %q and nothing", code, stdout.String(), stderr.String(), want)
+	}
+
+	stdout.Reset()
+	if code := run([]string{"migrate", "down-to", "3"}, env, &stdout, &stderr); code != 0 || stdout.String() != "migrated the database down from 5 to 3\n" {
+		t.Errorf("down-to 3: exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestMigrateRefusesEverySettingItDislikesAndAVersionThatIsNone(t *testing.T) {
+	t.Run("a setting", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+
+		code := run([]string{"migrate"}, envOf(map[string]string{"PGPASSWORD": "hunter2", "QUORUM_PLATFORM_LOG_LEVEL": "loud"}), &stdout, &stderr)
+
+		if code != 2 || !strings.HasPrefix(stderr.String(), "PGPASSWORD: ") || !strings.Contains(stderr.String(), "QUORUM_PLATFORM_LOG_LEVEL: ") {
+			t.Errorf("exit %d with %q, want 2 and a line for each setting", code, stderr.String())
+		}
+		if strings.Contains(stderr.String(), "hunter2") {
+			t.Errorf("stderr repeats the secret: %q", stderr.String())
+		}
+	})
+	t.Run("a version", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+
+		code := run([]string{"migrate", "down-to", "three"}, noEnv, &stdout, &stderr)
+
+		if code != 2 || !strings.HasPrefix(stderr.String(), `migrate down-to: "three" is no version`) {
+			t.Errorf("exit %d with %q, want 2 and the refusal of the version", code, stderr.String())
+		}
+	})
 }

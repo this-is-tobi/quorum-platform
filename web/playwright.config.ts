@@ -1,13 +1,21 @@
 import { defineConfig, devices } from '@playwright/test'
 import { breaking, main } from './e2e/server'
 
+// The database comes up and is migrated before each server serves, by the same
+// make targets whoever runs the suite: the test database is started if it is not
+// up, and migrated as its owner, as a deployment's init container does. Both are
+// safe to run again, which the second server does: Playwright starts the two one
+// after the other, and CI has already run them once.
+const prepare = 'make -C .. --no-print-directory test-db-up test-db-migrate'
+
 function platform(server: typeof main) {
   return {
-    command: '../bin/quorum-platform serve',
+    command: `${prepare} && exec ../bin/quorum-platform serve`,
     url: `${server.internalURL}/readyz`,
     env: server.env,
     reuseExistingServer: false,
-    timeout: 30_000,
+    // Room for a first run that pulls the database's image.
+    timeout: 120_000,
     gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 10_000 },
   }
 }
