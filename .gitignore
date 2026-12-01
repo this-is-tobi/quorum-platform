@@ -1,0 +1,36 @@
+# Binaries and tools
+bin/
+.tools/
+
+# Test artifacts
+coverage.out
+coverage.html
+*.test
+web/test-results/
+web/playwright-report/
+
+# The web app's build and its dependencies
+web/node_modules/
+internal/web/dist/app/
+
+# What a person puts beside Compose: the secrets it mounts, never committed
+compose/secrets/
+
+# Editor / OS
+.DS_Store
+
+# Working documents: the notes, the decision records, the backlogs, and the
+# files an execution keeps beside the code. They are how this gets built and
+# not how it gets used, so none of them reaches an image, a release or a clone.
+.local/
+.superpowers/
+
+# A person's own mise overrides, never the repository's (mise.toml is)
+mise.local.toml
+.mise.local.toml
+
+# And the lockfile mise writes beside them when a person's own settings ask
+# for one. CI reads the pins from go.mod and the Dockerfile, so a committed
+# lock would pin a toolchain nothing checks and go stale with every Go bump.
+mise*.lock
+.mise*.lock

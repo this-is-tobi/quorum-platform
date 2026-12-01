@@ -1,0 +1,80 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "semanticCommits": "enabled",
+  "timezone": "Europe/Paris",
+  "schedule": ["before 6am on monday"],
+  "osvVulnerabilityAlerts": true,
+  "postUpdateOptions": ["gomodTidy"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Bump the Go tools the Makefile builds under .tools, each marked with a 'renovate:' comment on the line above its pin. Go module tags carry the v the Makefile writes, so the matched value is reused as is.",
+      "managerFilePatterns": ["/^Makefile$/"],
+      "matchStrings": [
+        "# renovate: datasource=go depName=(?<depName>[^\\s]+)\\n[A-Z_]+ := (?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "go"
+    },
+    {
+      "customType": "regex",
+      "description": "The linter version ci.yml hands the reusable lint workflow. Matched on the input's own name rather than a marker comment so the workflow file stays untouched, and grouped with the Makefile pin below so the two never disagree.",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.ya?ml$/"],
+      "matchStrings": [
+        "GOLANGCI_LINT_VERSION: (?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "github.com/golangci/golangci-lint/v2",
+      "datasourceTemplate": "go"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "A bump lands as 'chore', a type release-please-config.json hides, so it waits for the next release instead of making one. The rule below types what a release ships; the rest changes neither the binary nor the image: an action, the tools the Makefile builds, the linter ci.yml hands the reusable workflow and mise's pins.",
+      "matchManagers": ["gomod", "github-actions", "dockerfile", "custom.regex", "mise"],
+      "semanticCommitType": "chore",
+      "commitMessageTopic": "{{depName}}"
+    },
+    {
+      "description": "What a release ships lands as 'build', which release-please-config.json lists under Dependencies and releases: go.mod's modules are compiled into the binary and Dockerfile builds the image, so a bump of either reaches nobody until a release carries it.",
+      "matchFileNames": ["go.mod", "Dockerfile"],
+      "semanticCommitType": "build"
+    },
+    {
+      "description": "Non-major Go module bumps land together: one commit and one patch release a week rather than one per module. A vulnerable module skips both the grouping and the schedule through the OSV alerts above.",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "Go modules"
+    },
+    {
+      "description": "The linter is pinned twice on purpose - the Makefile for `make lint`, ci.yml for the reusable workflow - so a finding here is a finding there. One pull request moves both.",
+      "matchDepNames": ["github.com/golangci/golangci-lint/v2"],
+      "groupName": "golangci-lint"
+    },
+    {
+      "description": "The Go toolchain is the go directive in go.mod, which CI reads through go-version-file, the golang image the Dockerfile builds in, and the pin in mise.toml. One pull request moves all three, as 'build' whichever of them it moves: Go's runtime and standard library are compiled into the binary, so a Go security release reaches nobody until a release carries it. It is listed after the Go modules rule on purpose: the last rule to name a group wins, and the go directive is a gomod dependency that rule would otherwise take into the weekly bump.",
+      "matchDepNames": ["go", "golang"],
+      "groupName": "Go toolchain",
+      "semanticCommitType": "build"
+    },
+    {
+      "description": "The go directive is a minimum, 'compatible with this version or later', and Renovate's default is never to propose a new one (docs.renovatebot.com/modules/manager/gomod), so without this the group above moves mise.toml and the Dockerfile and leaves go.mod where it is. go.mod is the pin CI reads through go-version-file: a Go security release would reach the image and reach neither the pipeline's own checks nor the dependency scan. This is Renovate's documented opt-in for always moving it.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump"
+    },
+    {
+      "description": "A new digest under the same golang tag is the same Go release, and the Dockerfile builds with CGO off, so the binary does not change: the bump waits for a release rather than making one.",
+      "matchDepNames": ["golang"],
+      "matchUpdateTypes": ["digest"],
+      "semanticCommitType": "chore"
+    },
+    {
+      "description": "Reusable workflows are called at the moving v0 major tag on purpose until github-workflows reaches v1 - don't pin or bump them.",
+      "matchDepNames": ["this-is-tobi/github-workflows"],
+      "enabled": false
+    }
+  ]
+}

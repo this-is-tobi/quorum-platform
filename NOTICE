@@ -1,0 +1,12 @@
+Quorum platform
+Copyright the quorum-platform authors.
+
+This product is licensed under the Apache License, Version 2.0. See LICENSE.
+
+--------------------------------------------------------------------------------
+
+The dependencies are permissively licensed (MIT, ISC, BSD-3-Clause,
+Apache-2.0). A dependency under any other license is named here, with what its
+license reaches and why that does not reach this product's own source.
+`go-licenses` over go.mod, or the web app's lock file, enumerates the full set
+for any release.

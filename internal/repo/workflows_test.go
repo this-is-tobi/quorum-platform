@@ -1,0 +1,188 @@
+package repo
+
+import (
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/goccy/go-yaml"
+)
+
+// workflow is the part of a workflow file these tests read. Permissions and
+// Needs are `any` because YAML lets each be written several ways, and an absent
+// key must read differently from an empty one: no `permissions` at all is the
+// repository's default, which is wider than any a workflow here wants.
+type workflow struct {
+	Permissions any            `yaml:"permissions"`
+	Jobs        map[string]job `yaml:"jobs"`
+}
+
+type job struct {
+	Uses  string         `yaml:"uses"`
+	If    string         `yaml:"if"`
+	Needs any            `yaml:"needs"`
+	With  map[string]any `yaml:"with"`
+	Steps []struct {
+		Uses string `yaml:"uses"`
+	} `yaml:"steps"`
+}
+
+func (j job) needs() []string {
+	switch n := j.Needs.(type) {
+	case string:
+		return []string{n}
+	case []any:
+		var ids []string
+		for _, id := range n {
+			if s, ok := id.(string); ok {
+				ids = append(ids, s)
+			}
+		}
+		return ids
+	}
+	return nil
+}
+
+func workflows(t *testing.T, root string) map[string]workflow {
+	t.Helper()
+	var files []string
+	for _, glob := range []string{"*.yml", "*.yaml"} {
+		found, err := filepath.Glob(filepath.Join(root, ".github", "workflows", glob))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, found...)
+	}
+	if len(files) == 0 {
+		t.Fatal("found no workflow under .github/workflows")
+	}
+	parsed := map[string]workflow{}
+	for _, file := range files {
+		rel, err := filepath.Rel(root, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var w workflow
+		if err := yaml.Unmarshal([]byte(readFile(t, root, filepath.ToSlash(rel))), &w); err != nil {
+			t.Fatalf("%s is not a workflow this test can read: %v", rel, err)
+		}
+		parsed[rel] = w
+	}
+	return parsed
+}
+
+var (
+	catalogUse = regexp.MustCompile(`^this-is-tobi/github-workflows/\.github/workflows/[a-z0-9-]+\.yml@v0$`)
+	pinnedUse  = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$`)
+)
+
+// allowedUse is the one rule for what a workflow may run: the owner's own
+// catalogue at its moving v0 major, which is tested and released by the owner,
+// or anything else pinned by the commit it was reviewed at. A tag can be moved
+// by whoever owns the action; a commit cannot.
+func allowedUse(uses string) bool {
+	return catalogUse.MatchString(uses) || pinnedUse.MatchString(uses)
+}
+
+func TestEveryUseIsTheCatalogAtV0OrPinnedByCommit(t *testing.T) {
+	sha := strings.Repeat("a1", 20)
+	for _, tc := range []struct {
+		uses string
+		want bool
+	}{
+		{"this-is-tobi/github-workflows/.github/workflows/lint-go.yml@v0", true},
+		{"actions/checkout@" + sha, true},
+		{"owner/repo/sub/path@" + sha, true},
+		{"this-is-tobi/github-workflows/.github/workflows/lint-go.yml@v1", false},
+		{"this-is-tobi/github-workflows/.github/workflows/lint-go.yml@main", false},
+		{"actions/checkout@v7", false},
+		{"actions/checkout@" + sha[:39], false},
+		{"actions/checkout@" + strings.ToUpper(sha), false},
+		{"./.github/actions/local", false},
+		{"docker://alpine@sha256:" + strings.Repeat("a", 64), false},
+	} {
+		if got := allowedUse(tc.uses); got != tc.want {
+			t.Errorf("allowedUse(%q) = %v, want %v", tc.uses, got, tc.want)
+		}
+	}
+
+	seen := 0
+	for file, w := range workflows(t, repoRoot(t)) {
+		for id, j := range w.Jobs {
+			uses := []string{j.Uses}
+			for _, s := range j.Steps {
+				uses = append(uses, s.Uses)
+			}
+			for _, u := range uses {
+				if u == "" {
+					continue
+				}
+				seen++
+				if !allowedUse(u) {
+					t.Errorf("%s, job %s uses %q: use this-is-tobi/github-workflows at @v0, "+
+						"or pin the action by its 40-character commit with the version in a comment", file, id, u)
+				}
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatal("found no `uses:` in any workflow, which cannot be right")
+	}
+}
+
+func TestNoWorkflowGrantsAnythingAtItsTop(t *testing.T) {
+	for file, w := range workflows(t, repoRoot(t)) {
+		if !atMostReadsContents(w.Permissions) {
+			t.Errorf("%s has top-level permissions %v, want {} or contents: read: a job asks for "+
+				"what it needs, and a workflow with no top-level block gets the repository's default", file, w.Permissions)
+		}
+	}
+}
+
+// atMostReadsContents is true for `{}` and for `contents: read`, and false for
+// an absent block, a shorthand such as read-all or write-all, and anything
+// wider.
+func atMostReadsContents(permissions any) bool {
+	granted, ok := permissions.(map[string]any)
+	if !ok {
+		return false
+	}
+	for scope, level := range granted {
+		if scope != "contents" || level != "read" {
+			return false
+		}
+	}
+	return true
+}
+
+func TestTheAggregateCheckNeedsEveryOtherJob(t *testing.T) {
+	ci := workflows(t, repoRoot(t))[filepath.Join(".github", "workflows", "ci.yml")]
+	aggregate, ok := ci.Jobs["all-jobs-passed"]
+	if !ok {
+		t.Fatal("ci.yml has no all-jobs-passed job, the one check a ruleset requires")
+	}
+
+	var others []string
+	for id := range ci.Jobs {
+		if id != "all-jobs-passed" {
+			others = append(others, id)
+		}
+	}
+	got := aggregate.needs()
+	sort.Strings(others)
+	sort.Strings(got)
+	if !slices.Equal(got, others) {
+		t.Errorf("all-jobs-passed needs %v, want every other job of ci.yml, %v: a job left out can "+
+			"fail on its own and reach the check as a skip", got, others)
+	}
+
+	if !strings.Contains(aggregate.If, "always()") {
+		t.Errorf("all-jobs-passed runs `if: %s`, want always(): the check must report when a job upstream failed", aggregate.If)
+	}
+	if aggregate.With["NEEDS"] != "${{ toJson(needs) }}" {
+		t.Errorf("all-jobs-passed passes NEEDS %q, want its own needs context, ${{ toJson(needs) }}", aggregate.With["NEEDS"])
+	}
+}

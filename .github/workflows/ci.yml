@@ -1,0 +1,198 @@
+# What a laptop cannot check for you, and what `make ci` checks again where
+# nobody can skip it.
+#
+# Everything below is a call into the shared workflow catalogue rather than a
+# script kept here. The gates are the ones `make ci` runs, expressed as that
+# catalogue's inputs or, for the suite, as the make target it is made of. The
+# jobs that belong to parts of the platform this repository does not hold yet
+# (the web app, the image, the chart) are added with those parts.
+name: CI
+
+on:
+  pull_request:
+    types:
+    - opened
+    - reopened
+    - synchronize
+    - ready_for_review
+    branches:
+    - "**"
+
+# A superseded run is not worth finishing: a follow-up push to the same branch
+# cancels the run for the commit it replaced, instead of letting stale jobs
+# keep their runner slots while the new run queues behind them. head_ref is
+# always set here, since this workflow only runs on pull_request events.
+concurrency:
+  group: ci-${{ github.head_ref }}
+  cancel-in-progress: true
+
+# Every job below narrows this further; nothing here writes.
+permissions:
+  contents: read
+
+jobs:
+  lint-commits:
+    name: Lint commits
+    # Only on a pull request: on a push the range this walks is whatever was
+    # pushed, which on a branch's first push is its entire history.
+    if: ${{ github.event_name == 'pull_request' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/lint-commits.yml@v0
+    permissions:
+      contents: read
+      pull-requests: read
+
+  # A pull request that only touches prose has nothing for the lint, the suite
+  # or the dependency scan to check, so those jobs skip when every changed file
+  # is documentation, and only the tests that read prose run, in test-prose.
+  # This job is the one place "documentation" is defined; everything unmatched
+  # (code, workflows, build files, anything new) counts as code, so an
+  # unanticipated path fails toward running the suite rather than skipping it.
+  #
+  # lint-commits and scan-secrets stay unconditional on purpose: a docs pull
+  # request still needs conventional commits, and a credential pasted into a
+  # docs page is exactly as leaked as one in code.
+  #
+  # .release-please-manifest.json counts as prose too. It is release-please's
+  # record of the last version it released, and nothing is built from it; a
+  # release pull request changes it beside the changelog and nothing else.
+  #
+  # The prose list is stated here rather than taken from the catalogue's
+  # default: the reference floats with @v0, and what counts as prose decides
+  # which of this repository's gates run.
+  changes:
+    name: Detect changed paths
+    uses: this-is-tobi/github-workflows/.github/workflows/classify-changes.yml@v0
+    permissions:
+      pull-requests: read
+    with:
+      PROSE_PATTERNS: >-
+        ["docs/*", "*.md", "LICENSE", "NOTICE", ".release-please-manifest.json"]
+      # workflows: everything zizmor and actionlint read here, for
+      # scan-workflows and lint-actions. A group is matched on every changed
+      # file, prose or not.
+      GROUPS: >-
+        {"workflows": [".github/workflows/*", ".github/zizmor.yml"]}
+
+  lint:
+    name: Lint
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/lint-go.yml@v0
+    permissions:
+      contents: read
+    with:
+      FORMAT_PATHS: ./cmd ./internal
+      # golangci-lint runs because .golangci.yml exists. The version is the one
+      # `make lint` pins (GOLANGCI_VERSION in the Makefile), so a finding here
+      # is a finding there and neither is a surprise about the tool's version;
+      # the catalogue's own default is older than this module's Go can use.
+      # Renovate moves both in one pull request.
+      GOLANGCI_LINT_VERSION: v2.15.0
+
+  # The suite as `make test` runs it: the race detector, a shuffled order, no
+  # cached results. A TEST_COMMAND replaces the go test the workflow would put
+  # together from its own inputs, so the flags live in the Makefile, once.
+  test:
+    name: Test
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
+    permissions:
+      contents: read
+    with:
+      TEST_COMMAND: make test
+
+  # The tests that read prose, for every pull request the test job skips.
+  #
+  # internal/repo holds the tests that hold the docs to the repository: every
+  # link between pages, the table of contents, each page's Next and the hidden
+  # characters. A pull request changing only pages skips the suite with the
+  # rest of the code, so the one change they were written to check would be the
+  # one that never ran them: a dead link would merge green, and the next code
+  # change would go red on a page it never touched. So they run here whenever
+  # the suite does not, and without the race detector, which has nothing to
+  # find in a test reading files.
+  test-prose:
+    name: Test the prose
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'false' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
+    permissions:
+      contents: read
+    with:
+      PACKAGES: ./internal/repo
+      RACE: false
+
+  # A credential in the history is a credential leaked, and the history is
+  # what a clone carries.
+  scan-secrets:
+    name: Scan secrets
+    uses: this-is-tobi/github-workflows/.github/workflows/scan-gitleaks.yml@v0
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    with:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+
+  # govulncheck reports a known vulnerability only when it is reachable from
+  # this module's own code, not merely present in go.sum, which is what keeps
+  # this worth failing the build on rather than only reporting.
+  scan-deps:
+    name: Scan dependencies
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/scan-govulncheck.yml@v0
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    with:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+
+  # The pipeline that ships a release is part of what a release can be
+  # compromised through. zizmor audits these workflows when one changes: a
+  # checkout that leaves its token in .git/config, an expression pasted into a
+  # script, an action on a tag someone can move. A finding fails the pull
+  # request that brings it in, and .github/zizmor.yml says what it is told to
+  # accept, and why.
+  scan-workflows:
+    name: Scan workflows
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.groups).workflows }}
+    uses: this-is-tobi/github-workflows/.github/workflows/scan-zizmor.yml@v0
+    permissions:
+      contents: read
+
+  # actionlint reads what zizmor does not: the workflow's own syntax, its
+  # expressions and the shell in every `run:`.
+  lint-actions:
+    name: Lint workflows
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.groups).workflows }}
+    uses: this-is-tobi/github-workflows/.github/workflows/lint-actions.yml@v0
+    permissions:
+      contents: read
+
+  # One required check to protect the branch with, rather than a list that has
+  # to be edited every time a job is added. A skipped job is a pass; anything
+  # else is not. TestTheAggregateCheckNeedsEveryOtherJob holds the list to
+  # every other job of this file: a job left out can fail on its own and reach
+  # this check as a skip.
+  all-jobs-passed:
+    name: Check jobs status
+    if: ${{ always() }}
+    needs:
+    - lint-commits
+    - changes
+    - lint
+    - test
+    - test-prose
+    - scan-secrets
+    - scan-deps
+    - scan-workflows
+    - lint-actions
+    permissions: {}
+    uses: this-is-tobi/github-workflows/.github/workflows/check-jobs.yml@v0
+    with:
+      NEEDS: ${{ toJson(needs) }}

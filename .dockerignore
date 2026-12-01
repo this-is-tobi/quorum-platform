@@ -1,0 +1,18 @@
+# Working documents: never shipped, see .gitignore for why.
+.local/
+.superpowers/
+
+.git/
+.github/
+bin/
+.tools/
+*.test
+coverage.out
+coverage.html
+.DS_Store
+
+# The web app's dependencies are installed in the image, never copied in.
+web/node_modules/
+
+docs/
+*.md

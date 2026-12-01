@@ -1,0 +1,45 @@
+# What a merge to main does. For now, one thing: release-please computes the
+# next version from the conventional commits, keeps the release pull request
+# open and, when the owner merges it, writes the changelog and publishes the
+# release. The image, its attestations and the chart are added with the parts
+# that build them.
+#
+# Published immediately, not as a draft: merging the release pull request into
+# main is the review gate, so a second manual "publish" step afterwards is
+# ceremony the merge already did. force-tag-creation in
+# release-please-config.json stays set as belt and braces, so the tag appears
+# even if `draft` ever goes back to true.
+#
+# main only, on purpose: no develop branch, no prerelease channel.
+name: CD
+
+on:
+  push:
+    branches:
+    - main
+
+# One release run at a time, and never cancelled. A cancelled release run is a
+# half-published release, and two runs at once would have two release-please
+# invocations racing for the same release pull request.
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+# Nothing here writes unless a job below says so.
+permissions: {}
+
+jobs:
+  release:
+    name: Release please
+    uses: this-is-tobi/github-workflows/.github/workflows/release-app.yml@v0
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    # Neither secret needs to exist yet: unset, this falls through to the job's
+    # own GITHUB_TOKEN, which is enough to open and update the release pull
+    # request. What a GitHub App buys is that the pull request then runs this
+    # repository's own CI, which one opened with GITHUB_TOKEN cannot trigger.
+    secrets:
+      APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}

@@ -1,0 +1,21 @@
+# The toolchain for working on this repository, for people who use mise
+# (https://mise.jdx.dev): `mise trust && mise install` after cloning fetches
+# it, and every `make` target then runs against the same Go and Bun the
+# pipeline builds with.
+#
+# Only Go and Bun are pinned here, on purpose. The Makefile already installs
+# the other tools it needs at pinned versions (golangci-lint under .tools, sqlc
+# through `go run`), so a second pin for each would be one more place for a
+# version to drift. Helm and the other cluster tools are pinned nowhere, CI
+# included; a pin here alone would make a laptop stricter than the pipeline
+# rather than the same as it.
+#
+# Go's version of record is the `go` directive in go.mod, which CI reads
+# through go-version-file. mise does not read that directive (it is a
+# minimum, not a request), so the same version is stated here, and Renovate
+# moves them together with the golang image the Dockerfile builds in.
+# TestEveryGoPinNamesTheSameRelease fails a pull request in which any of the
+# three disagrees, whoever moved them.
+[tools]
+go = "1.27.4"
+bun = "1.4.5"

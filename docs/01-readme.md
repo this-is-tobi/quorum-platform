@@ -1,0 +1,13 @@
+# Quorum platform :bar_chart:
+
+**Quorum platform** keeps what [quorum](https://github.com/this-is-tobi/quorum), the code-review CLI, finds. quorum reviews a diff with several model calls and writes a result file; the platform is where that file goes to be read. Upload it in the browser, and its findings are a queue to work through: each one is followed from one run to the next as the code changes, and each is decided by a person, with a reason that stays on record.
+
+It is one binary, `quorum-platform`, with its web app inside, over PostgreSQL, where every row is read under row-level security. People sign in through your OpenID Connect provider, Keycloak for one, and on one machine with a one-time code, with no provider at all.
+
+## The rule between the two
+
+**quorum needs nothing of the platform.** The CLI runs, and its result is the same, with or without one. The platform reads quorum's files and never imports its code, runs it or fetches anything of it while it is serving: what it reads of a release is that release's JSON Schemas, vendored with their digests, and an upload is checked against the schemas of the release that wrote it.
+
+## Where it stands
+
+This is the repository's first commit: the build, the checks, the release and the docs conventions, and a binary that says what it was built from. The pages for each part, how to run it, how to sign in, the queue and the roles, arrive with the part they describe.

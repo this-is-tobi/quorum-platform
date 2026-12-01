@@ -1,0 +1,49 @@
+# syntax=docker/dockerfile:1
+
+# Pinned by digest, not by tag: a tag can move under you, a digest cannot.
+# Renovate moves the tag and the digest together.
+FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
+WORKDIR /src
+
+# go.mod and go.sum are copied first so this layer only invalidates on a
+# dependency change, not on every source edit.
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+# TARGETOS and TARGETARCH are buildx's automatic per-platform ARGs; VERSION and
+# COMMIT arrive from cd.yml so `quorum-platform version` inside the image
+# matches the release it was built from. CGO_ENABLED=0: no dynamic link to
+# discover missing in the static base below.
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+ARG COMMIT=
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
+    -trimpath \
+    -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
+    -o /out/quorum-platform \
+    ./cmd/quorum-platform
+
+# gcr.io/distroless/static: a CA bundle and the /etc/passwd entry for its
+# nonroot user, nothing else: no shell, no package manager, no libc for
+# anything to reach. Plain `scratch` would build and then fail every TLS
+# handshake the platform makes to its identity provider and its database, with
+# no /etc/ssl/certs to verify against.
+#
+# The Debian 13 variant, because Debian 12 left regular security support for
+# its LTS tail. The binary is static, so the base's libc never mattered; what
+# the move buys is a base that is still rebuilt on Debian's regular security
+# releases.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+
+COPY --from=build /out/quorum-platform /usr/local/bin/quorum-platform
+
+# Numeric, and explicit rather than relied on: the base image already defaults
+# to this user, but a number is what lets Kubernetes check `runAsNonRoot`
+# against the image alone, and a hardening choice nobody can see in this file is
+# one somebody removes by switching base images without noticing what it cost.
+USER 65532:65532
+
+ENTRYPOINT ["/usr/local/bin/quorum-platform"]
