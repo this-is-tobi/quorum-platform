@@ -112,7 +112,7 @@ The app opens it: the provider ends its own session and sends the person back to
 
 **A person can always sign out.** The sign-out asks for the session's cookie and nothing more, and asks the provider nothing, so it ends the session in whatever state it is: while the provider does not answer a refresh, once the session has been idle too long or reached its end, and even when its row is already gone, in which case the end-session URL names the client, `client_id=quorum-platform`, in place of the hint. The provider's own session is ended either way. A request with no session's cookie at all is answered 401 `auth.required`.
 
-`GET /v1/me` answers who is signed in: the person's `name`, the `issuerHost` they signed in through, their `subject` there, the `mode`, and their `role` and `permissions`, which stay empty while they have none.
+`GET /v1/me` answers who is signed in: the person's `name`, the `issuerHost` they signed in through, their `subject` there, the `mode`, and their `role` and `permissions`, which stay empty while they have none. [Roles and members](../20-using/30-roles-and-members.md) says what each role holds and who gives it.
 
 ## The policy
 
@@ -163,4 +163,4 @@ The release turns the default to `false`, after the app's suites have run with n
 
 ## Next
 
-[How the platform is built](../95-reference/40-architecture.md)
+[Roles and members](../20-using/30-roles-and-members.md)

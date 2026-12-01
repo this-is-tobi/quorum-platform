@@ -83,12 +83,72 @@ func (r *Registry) Routes() []Route {
 // non-nil error answers the request in the handler's place: a problem as it is,
 // anything else as an internal error that names no cause. A nil check allows
 // every route, which only a test should want.
-func (r *Registry) Mux(check func(*http.Request, Route) error) *http.ServeMux {
+//
+// What the mux itself refuses, a path no route holds and a method a path does not
+// take, is answered as every other refusal is, a problem with a dotted code. A
+// handler's own 404 or 405 is the handler's.
+func (r *Registry) Mux(check func(*http.Request, Route) error) http.Handler {
 	mux := http.NewServeMux()
 	for _, route := range r.routes {
 		mux.Handle(route.Method+" "+route.Pattern, checked(route, check))
 	}
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		// A request the mux holds no route for has no pattern: what it would answer,
+		// run against a writer that keeps its status and headers, says which refusal it is.
+		if handler, pattern := mux.Handler(req); pattern == "" {
+			refusal := &refusal{header: http.Header{}}
+			handler.ServeHTTP(refusal, req)
+			refusal.answer(w, req)
+			return
+		}
+		mux.ServeHTTP(w, req)
+	})
+}
+
+// refusal is the answer the mux gives a request it holds no route for, kept.
+type refusal struct {
+	header http.Header
+	status int
+}
+
+func (f *refusal) Header() http.Header { return f.header }
+
+func (f *refusal) Write(p []byte) (int, error) { return len(p), nil }
+
+func (f *refusal) WriteHeader(status int) {
+	if f.status == 0 {
+		f.status = status
+	}
+}
+
+// answer writes the refusal as a problem: no route for 404, and for 405 the methods the
+// path does take, as the mux names them. Any other answer of the mux, a redirect to the
+// path cleaned, is written as it is.
+func (f *refusal) answer(w http.ResponseWriter, req *http.Request) {
+	switch f.status {
+	case http.StatusNotFound:
+		problem.Write(w, problem.New(http.StatusNotFound, "route.not-found", "No such route."))
+	case http.StatusMethodNotAllowed:
+		w.Header().Set("Allow", f.header.Get("Allow"))
+		problem.Write(w, problem.New(http.StatusMethodNotAllowed, "route.method-not-allowed",
+			"This route does not take "+methodWords(req.Method)+"."))
+	default:
+		for name, values := range f.header {
+			w.Header()[name] = values
+		}
+		if f.status != 0 {
+			w.WriteHeader(f.status)
+		}
+	}
+}
+
+// methodWords is a request's method as a title may hold it: HTTP's own, and not
+// whatever a client chose to send, which a title would then repeat.
+func methodWords(method string) string {
+	if obs.Method(method) == method {
+		return method
+	}
+	return "that method"
 }
 
 func checked(route Route, check func(*http.Request, Route) error) http.Handler {

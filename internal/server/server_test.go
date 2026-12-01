@@ -487,6 +487,62 @@ func TestTheWebAppAnswersWhereTheRegistryHoldsNoRoute(t *testing.T) {
 	}
 }
 
+func TestTheRoutersOwnRefusalsAreProblemsWithTheHeadersEveryResponseCarries(t *testing.T) {
+	var reg routes.Registry
+	reg.Add(routes.Route{Method: "GET", Pattern: "/fine", Permission: routes.Public, Handler: text("fine")})
+	sameOrigin := map[string]string{"X-Quorum-Platform": "1"}
+
+	app, err := web.New(fstest.MapFS{
+		"index.html": {Data: []byte(`<!doctype html><meta property="csp-nonce" nonce="QP_CSP_NONCE"><div id="app"></div>`)},
+	}, web.Policy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name    string
+		deps    server.Deps
+		method  string
+		path    string
+		header  map[string]string
+		status  int
+		code    string
+		allow   string
+		problem bool
+	}{
+		{"a path nothing holds", server.Deps{Registry: &reg}, "GET", "/nowhere", nil, 404, "route.not-found", "", true},
+		{"a method a path does not take", server.Deps{Registry: &reg}, "PUT", "/fine", sameOrigin, 405, "route.method-not-allowed", "GET, HEAD", true},
+		{"a method the web app's paths do not take", server.Deps{Web: app}, "PUT", "/v1/nothing", sameOrigin, 405, "route.method-not-allowed", "GET, HEAD", true},
+		{"a GET of the web app's own that finds nothing under /v1/", server.Deps{Web: app}, "GET", "/v1/nothing", nil, 404, "", "", false},
+		{"a GET of the web app's own that finds nothing under /auth/", server.Deps{Web: app}, "GET", "/auth/nothing", nil, 404, "", "", false},
+		{"a GET of the web app's own that finds nothing under /assets/", server.Deps{Web: app}, "GET", "/assets/nothing.js", nil, 404, "", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := do(server.Handler(localConfig(), tc.deps), tc.method, "http://"+publicHost+tc.path, tc.header)
+
+			if rec.Code != tc.status {
+				t.Fatalf("answered %d %q, want %d", rec.Code, rec.Body, tc.status)
+			}
+			if tc.problem {
+				if body := problemOf(t, rec); body["code"] != tc.code {
+					t.Errorf("problem %v, want %s", body, tc.code)
+				}
+			} else if !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {
+				t.Errorf("content type %q, want the web app's plain text, which stays", rec.Header().Get("Content-Type"))
+			}
+			if got := rec.Header().Get("Allow"); got != tc.allow {
+				t.Errorf("Allow %q, want %q", got, tc.allow)
+			}
+			for name, want := range securityHeaders {
+				if got := rec.Header().Get(name); got != want {
+					t.Errorf("%s: %q, want %q", name, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestRunServesTheAppEmbeddedInTheBinary(t *testing.T) {
 	s := start(t, localConfig(), server.Deps{})
 

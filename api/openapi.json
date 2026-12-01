@@ -82,6 +82,52 @@
         ],
         "type": "object"
       },
+      "Member": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The person's id in the platform, which names them in the request that sets their role.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "issuerHost": {
+            "description": "The host of the issuer they signed in through, which names it; empty for the local sign-in.",
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "description": "When the person last used the platform.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The person's name, as the identity provider gave it at their last sign-in.",
+            "type": "string"
+          },
+          "role": {
+            "description": "The role they hold in the organization, none while they hold none.",
+            "enum": [
+              "viewer",
+              "triager",
+              "admin",
+              "none"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "The person's subject at the issuer: with the issuer, what identifies them.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "issuerHost",
+          "subject",
+          "role",
+          "lastSeenAt"
+        ],
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": false,
         "properties": {
@@ -130,6 +176,25 @@
         "required": [
           "first",
           "last"
+        ],
+        "type": "object"
+      },
+      "SetRoleInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "description": "The role to give them, or none to take theirs away.",
+            "enum": [
+              "viewer",
+              "triager",
+              "admin",
+              "none"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
         ],
         "type": "object"
       },
@@ -184,6 +249,97 @@
           "sign-in"
         ],
         "x-permission": "session"
+      }
+    },
+    "/v1/admin/members": {
+      "get": {
+        "operationId": "list-members",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Member"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The people who signed in, and the role each holds",
+        "tags": [
+          "admin"
+        ],
+        "x-permission": "members.read"
+      }
+    },
+    "/v1/admin/members/{principal}": {
+      "put": {
+        "description": "The organization keeps at least one admin: lowering or removing the last one is refused.",
+        "operationId": "set-member-role",
+        "parameters": [
+          {
+            "description": "The id of the person, as the list names it.",
+            "in": "path",
+            "name": "principal",
+            "required": true,
+            "schema": {
+              "description": "The id of the person, as the list names it.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoleInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Give a person a role, change it or take it away",
+        "tags": [
+          "admin"
+        ],
+        "x-permission": "members.write"
       }
     },
     "/v1/config": {

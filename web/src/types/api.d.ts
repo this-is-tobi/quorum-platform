@@ -21,6 +21,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The people who signed in, and the role each holds */
+        get: operations["list-members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/members/{principal}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give a person a role, change it or take it away
+         * @description The organization keeps at least one admin: lowering or removing the last one is refused.
+         */
+        put: operations["set-member-role"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/config": {
         parameters: {
             query?: never;
@@ -111,6 +148,29 @@ export interface components {
             /** @description The person's subject at the issuer: what an admin gives a role to. */
             subject: string;
         };
+        Member: {
+            /**
+             * Format: uuid
+             * @description The person's id in the platform, which names them in the request that sets their role.
+             */
+            id: string;
+            /** @description The host of the issuer they signed in through, which names it; empty for the local sign-in. */
+            issuerHost: string;
+            /**
+             * Format: date-time
+             * @description When the person last used the platform.
+             */
+            lastSeenAt: string;
+            /** @description The person's name, as the identity provider gave it at their last sign-in. */
+            name: string;
+            /**
+             * @description The role they hold in the organization, none while they hold none.
+             * @enum {string}
+             */
+            role: "viewer" | "triager" | "admin" | "none";
+            /** @description The person's subject at the issuer: with the issuer, what identifies them. */
+            subject: string;
+        };
         Problem: {
             /** @description A dotted code a program can match on, such as upload.too-large. */
             code: string;
@@ -131,6 +191,13 @@ export interface components {
             first: string;
             /** @description The newest quorum release this platform reads. */
             last: string;
+        };
+        SetRoleInputBody: {
+            /**
+             * @description The role to give them, or none to take theirs away.
+             * @enum {string}
+             */
+            role: "viewer" | "triager" | "admin" | "none";
         };
         SignOut: {
             /** @description Where the app sends the browser next: the identity provider's end-session endpoint, which signs the person out there too and sends them back to the platform's root. */
@@ -161,6 +228,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignOut"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "set-member-role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of the person, as the list names it. */
+                principal: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRoleInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
                 };
             };
             /** @description Error */
