@@ -6,17 +6,17 @@ It is one Go binary with its web app inside, over PostgreSQL. quorum needs nothi
 
 ## Try it
 
-The page that runs the platform on one machine arrives with the platform. For now this repository holds what everything else is built on, the build, the checks, the release and the docs conventions, and a server that starts on the loopback with no setting and answers the API's first route and its probes:
+The page that runs the platform on one machine arrives with the platform. For now this repository holds what everything else is built on, the build, the checks, the release and the docs conventions, and a server that starts on the loopback with no setting and answers the API's first route, its probes and the web app's frame:
 
 ```bash
 git clone https://github.com/this-is-tobi/quorum-platform.git && cd quorum-platform
 mise trust && mise install                 # the Go and Bun versions it builds with
-mise exec -- make build                    # bin/quorum-platform
+mise exec -- make build                    # the web app, then bin/quorum-platform with it inside
 ./bin/quorum-platform version              # quorum-platform dev
-./bin/quorum-platform serve                # 127.0.0.1:8080, its probes on 127.0.0.1:9090
+./bin/quorum-platform serve                # open http://localhost:8080, its probes on 127.0.0.1:9090
 ```
 
-`make help` lists every target, and `make ci` runs the checks the pipeline runs.
+`make help` lists every target, and `make ci` runs the checks the pipeline runs for the Go code. The web app's are `make web-lint web-test`, and `make e2e-web` runs its browser suite in Chromium, Firefox and WebKit, which `make web-browsers` installs once.
 
 ## Documentation
 
@@ -30,5 +30,9 @@ mise exec -- make build                    # bin/quorum-platform
 *Using it*
 - [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
 
+*Security*
+- [Sign-in and the policy](./docs/30-security/30-sign-in.md) *- The content security policy the web app runs under: the nonce, Trusted Types, what is reported, and why it is report-only until the release*
+
 *Reference*
 - [The API](./docs/95-reference/10-api.md) *- The OpenAPI document, the permission of every route, and the problem every refusal is*
+- [How the platform is built](./docs/95-reference/40-architecture.md) *- The binary, its two ports, the web app inside it and the packages*

@@ -10,4 +10,4 @@ It is one binary, `quorum-platform`, with its web app inside, over PostgreSQL, w
 
 ## Where it stands
 
-The build, the checks, the release and the docs conventions are in place, and the binary serves the first of its API: its configuration is checked before a port is bound, its probes and metrics have a port of their own, and every route it answers is registered with the permission it needs. The pages for each part, how to run it, how to sign in, the queue and the roles, arrive with the part they describe.
+The build, the checks, the release and the docs conventions are in place, and the binary serves the first of its API: its configuration is checked before a port is bound, its probes and metrics have a port of their own, and every route it answers is registered with the permission it needs. The web app is inside it, a frame under a content security policy with a nonce and Trusted Types, which a suite checks in Chromium, Firefox and WebKit. The pages for each part, how to run it, how to sign in, the queue and the roles, arrive with the part they describe.

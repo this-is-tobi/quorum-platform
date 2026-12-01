@@ -1,0 +1,49 @@
+# How the platform is built
+
+The platform is one Go binary, `quorum-platform`, with its web app inside. This page is where the parts are, and what each one is not allowed to know.
+
+## The binary
+
+`quorum-platform serve` runs the `api` role, the one this release serves. `quorum-platform openapi` prints the API's document, and `quorum-platform version` says what it was built from. Its settings are environment variables, [checked before a port is bound](../20-using/40-configuration.md).
+
+## Two ports
+
+| Port | Default | What it serves |
+| --- | --- | --- |
+| The app's | `127.0.0.1:8080` | The API, the sign-in and the web app. The only port a route or a gateway reaches |
+| The internal | `127.0.0.1:9090` | `/livez`, `/readyz` and `/metrics`, never routed |
+
+A request to the app's port goes through the same steps whatever it asks: its id, the security headers, the trace, the metrics and the log line, the recovery of a panic, the check of the Host and the rule for requests that change something. The registry's mux then finds its route, and the route's permission is checked before its handler runs.
+
+**Every route is in one registry**, a Huma operation or a plain handler alike, with the permission it needs. The mux is built from the registry and from nothing else, so a route that is not in it does not exist. The web app has three routes there, all public: `GET /{$}` and `GET /{path...}`, which answer the shell, and `GET /assets/{file...}`, which answers the assets. A path the API or the sign-in own is theirs, and the shell never answers for it: an unknown `/v1/` path is a 404, not a page.
+
+## The web app, inside
+
+The app is a Vue 3 app in TypeScript, in `web/`, built by Vite with Bun, styled with Tailwind, its dialogs, selects, tooltips and toasts Reka UI's, vendored as components under `src/components/ui/`. Its pages are in `src/pages/`, its frame in `src/layouts/`, the state it keeps in `src/composables/`, and what is pure in `src/lib/`. **It is built into the binary**: Vite writes it to `internal/web/dist/app/`, and `//go:embed` takes that folder into `quorum-platform`. There is no web image, no web server beside the platform and no `config.js`: what the app needs to know before anyone signs in, it asks the platform's own origin, at `GET /v1/config`.
+
+```bash
+make web          # builds the app into internal/web/dist/app
+make build        # builds the app, then the binary that embeds it
+make web-lint     # ESLint, vue-tsc and knip
+make web-test     # Vitest
+make e2e-web      # Playwright, in Chromium, Firefox and WebKit, against bin/quorum-platform
+```
+
+The container image builds the app in its own stage, with the Bun the repository pins, and the Go stage takes the result in. A binary built before `make web` serves the API and answers the app's shell with 503, `the web app is not in this build: run make web, then make build`.
+
+The app's types are generated from the API's document, `make generate` writing `web/src/types/api.d.ts`, and `make generate-check` fails when the committed file differs; the web app's own job in CI fails on the same drift. The app talks to the API through one typed client, `web/src/lib/api.ts`, which adds the header the platform asks of a request that changes something and throws a refusal as the problem it is.
+
+The policy the shell runs under, and how it is checked, is on [the sign-in's page](../30-security/30-sign-in.md).
+
+## The packages
+
+| Package | What it is | What it does not know |
+| --- | --- | --- |
+| `cmd/quorum-platform` | The command line | |
+| `internal/config` | The settings, read and checked | The rest of the platform |
+| `internal/server` | The two listeners, the middleware, the shutdown | |
+| `internal/routes` | The registry and its mux | |
+| `internal/api` | The API's operations and its error model | |
+| `internal/problem` | The one shape every refusal takes | Everything: it imports nothing of the platform |
+| `internal/obs` | Logs, metrics and traces | A body, a cookie, a token |
+| `internal/web` | The web app's shell and assets, and the shell's policy | The database, and who is asking: the shell is the same for everyone |

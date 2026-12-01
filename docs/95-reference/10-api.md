@@ -17,6 +17,7 @@ make generate-check              # fails when api/openapi.json differs from the 
 | Method and path | Permission | What it answers |
 | --- | --- | --- |
 | `GET /v1/config` | `public` | What the app needs before anyone signs in: the platform's `version`, the `mode` (`oidc` or `local`), the identity provider's `issuerHost` in the OIDC mode, the `quorum` releases it reads (`first` and `last`, empty until the platform holds any) and whether the policy is `cspReportOnly` |
+| `POST /v1/csp-reports` | `public` | Nothing, 204: a browser's report of a rule of the content security policy it saw broken, in `report-uri`'s format or the Reporting API's. At most 64 KiB, and ten requests a second for the whole platform. See [the policy](../30-security/30-sign-in.md#what-is-reported) |
 
 ## Permissions
 
@@ -44,7 +45,7 @@ Every error the platform's own code answers is an RFC 9457 problem, answered as 
 }
 ```
 
-The two answers that are no problem are Go's own router's: a path no route holds is a plain-text 404, and a method a route does not allow is a plain-text 405, each with the headers above. A problem may carry a `detail` for what a title cannot say. The web app shows the `title` as the API sends it. A request that Huma itself refuses has a code too, and a failure the platform will not describe is `internal`, with no cause: its title names the request, and the log holds the cause under that request's id.
+Three answers are no problem, and are plain text: a 404 for a path under `/v1/`, `/auth/` or `/assets/` that holds nothing, which the web app's handler answers in place of the shell; a 405 for a method a route does not allow, which Go's own router answers; and the 503 of a build without the web app, which says what to run. Each carries the headers above. A problem may carry a `detail` for what a title cannot say. The web app shows the `title` as the API sends it. A request that Huma itself refuses has a code too, and a failure the platform will not describe is `internal`, with no cause: its title names the request, and the log holds the cause under that request's id.
 
 | Code | Status | Title |
 | --- | --- | --- |
@@ -54,6 +55,7 @@ The two answers that are no problem are Go's own router's: a path no route holds
 | `request.too-large` | 413 | `The request is over the platform's cap of <cap>.` |
 | `request.timeout` | 408 | `The request did not arrive within <timeout>: try again.` |
 | `request.invalid` | 400 or 422 | `The request is not valid: <where and why>.` |
+| `request.throttled` | 429 | `Too many reports: try again in a second.` |
 | `internal` | 500 | `Something went wrong on the platform's side; its log holds request <id>.` |
 
 `<cap>` is the operation's limit, written in bytes, KiB or MiB. `request.invalid` names where the request is wrong and why, as Huma finds it, and never repeats the value the client sent. The codes of the routes that arrive later are added here with them.

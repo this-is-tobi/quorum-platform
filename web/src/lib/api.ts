@@ -1,0 +1,58 @@
+import type { ClientOptions, Middleware } from 'openapi-fetch'
+import type { paths } from '~/types/api'
+import createClient from 'openapi-fetch'
+
+/** A refusal of the API, an RFC 9457 problem, as the views read it. */
+export class ApiProblem extends Error {
+  readonly status: number
+  readonly code: string
+  readonly title: string
+
+  constructor(status: number, code: string, title: string) {
+    super(title)
+    this.name = 'ApiProblem'
+    this.status = status
+    this.code = code
+    this.title = title
+  }
+}
+
+async function problemOf(response: Response): Promise<ApiProblem> {
+  const body: unknown = await response.json().catch(() => null)
+  if (typeof body === 'object' && body !== null && 'code' in body && 'title' in body
+    && typeof body.code === 'string' && typeof body.title === 'string') {
+    return new ApiProblem(response.status, body.code, body.title)
+  }
+  return new ApiProblem(response.status, 'unknown', `The platform answered ${response.status} with no explanation.`)
+}
+
+const platform: Middleware = {
+  onRequest({ request }) {
+    // The custom header the server asks of every request that changes something:
+    // a cross-site form cannot add it (RFC 10017).
+    if (request.method !== 'GET') {
+      request.headers.set('X-Quorum-Platform', '1')
+    }
+    return request
+  },
+  async onResponse({ response }) {
+    if (!response.ok) {
+      throw await problemOf(response)
+    }
+    return undefined
+  },
+}
+
+/**
+ * A client of the platform's API, typed by its document, over the fetch it is
+ * given (the browser's by default). It throws an ApiProblem on any answer that is
+ * not a success.
+ */
+export function createApi(fetch?: ClientOptions['fetch']) {
+  const client = createClient<paths>({ baseUrl: globalThis.location.origin, fetch })
+  client.use(platform)
+  return client
+}
+
+/** The client every page reads the API through, over the browser's own fetch. */
+export const api = createApi()

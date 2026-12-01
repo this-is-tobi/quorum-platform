@@ -46,7 +46,7 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 | `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` | unset | The subject at the issuer who becomes the first admin |
 | `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` | `false` | The deployer's word that the container's port is published on the host's loopback alone |
 | `QUORUM_PLATFORM_MAX_RESULT_BYTES` | `16777216` | The largest result an upload may be: 1 MiB (`1048576`) to 256 MiB (`268435456`) |
-| `QUORUM_PLATFORM_CSP_REPORT_ONLY` | `true` | Whether the content security policy is reported and not enforced |
+| `QUORUM_PLATFORM_CSP_REPORT_ONLY` | `true` | Whether the web app's content security policy is sent as report-only: a browser reports what it would refuse, and refuses nothing. [The policy](../30-security/30-sign-in.md#report-only-until-the-release) says when the default changes |
 | `QUORUM_PLATFORM_STORAGE_ENCRYPTED` | unset | `true` or `false`, as the deployer states whether the volume is encrypted at rest. The platform cannot see it, so it says what it was told, and says when it was told nothing |
 | `QUORUM_PLATFORM_LOG_FORMAT` | `json` | `json` or `text` |
 | `QUORUM_PLATFORM_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -66,7 +66,7 @@ With an issuer, the client's secret and the session key are required, and each i
 
 ## The two ports, and TLS to the pod
 
-The app's port serves the API. The internal port serves `GET /livez` (`ok` while the process runs), `GET /readyz` (`ready`, or 503 `not ready: <reason>`) and `GET /metrics`. The app's port answers none of the three, so a probe or a scrape never has a route to the public side.
+The app's port serves the API. The internal port serves `GET /livez` (`ok` while the process runs), `GET /readyz` (`ready`, or 503 `not ready: <reason>`) and `GET /metrics`. The app's port does not answer them: a request there for one of the three paths is shown the web app's shell, like any other path that is not the API's, so a probe or a scrape never has a route to the public side.
 
 **When a certificate and its key are set, the app's port serves TLS**, at Go's defaults and at least TLS 1.2. The platform reads the pair again when its files change, looking at most once a minute, since cert-manager rotates a certificate in place. A pair that does not load, as when the new certificate has arrived and its key has not, leaves the one that worked in place and is tried again at the next look, with a warning in the log. The internal port stays plaintext.
 

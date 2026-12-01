@@ -27,6 +27,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -39,6 +40,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
+	"github.com/this-is-tobi/quorum-platform/internal/web"
 )
 
 const publicHost = "localhost:8080"
@@ -210,16 +212,18 @@ func get(t *testing.T, target string) (int, string) {
 func TestLivezAndReadyzAnswerOnTheInternalPortAlone(t *testing.T) {
 	s := start(t, localConfig(), server.Deps{})
 
+	// The app's port answers any path outside /v1/, /auth/ and /assets/ with the web
+	// app's shell, so a probe's path is answered there too, and never as a probe.
 	for path, want := range map[string]string{"/livez": "ok", "/readyz": "ready"} {
 		if code, body := get(t, "http://"+s.internal+path); code != http.StatusOK || body != want {
 			t.Errorf("the internal port's %s answered %d %q, want 200 %q", path, code, body, want)
 		}
-		if code, _ := get(t, "http://"+s.app+path); code != http.StatusNotFound {
-			t.Errorf("the app's port answered %d to %s, want 404: probes are never routed", code, path)
+		if _, body := get(t, "http://"+s.app+path); body == want {
+			t.Errorf("the app's port answered %q to %s: probes are never routed", body, path)
 		}
 	}
-	if code, _ := get(t, "http://"+s.app+"/metrics"); code != http.StatusNotFound {
-		t.Errorf("the app's port answered %d to /metrics, want 404", code)
+	if _, body := get(t, "http://"+s.app+"/metrics"); strings.Contains(body, "quorum_platform_http_requests_total") || strings.Contains(body, "go_goroutines") {
+		t.Errorf("the app's port answered %.100q to /metrics: the metrics are never routed", body)
 	}
 	code, body := get(t, "http://"+s.internal+"/metrics")
 	if code != http.StatusOK || !strings.Contains(body, "quorum_platform_http_requests_total") || !strings.Contains(body, "go_goroutines") {
@@ -351,7 +355,6 @@ func TestStateChangesNeedTheCustomHeaderAndASameOriginFetch(t *testing.T) {
 	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"} {
 		reg.Add(routes.Route{Method: method, Pattern: "/state", Permission: routes.Public, Handler: text("passed")})
 	}
-	reg.Add(routes.Route{Method: "POST", Pattern: "/v1/csp-reports", Permission: routes.Public, Handler: text("passed")})
 	handler := server.Handler(localConfig(), server.Deps{Registry: &reg})
 
 	cases := []struct {
@@ -373,7 +376,6 @@ func TestStateChangesNeedTheCustomHeaderAndASameOriginFetch(t *testing.T) {
 		{"a PATCH with the header", "PATCH", "/state", map[string]string{"X-Quorum-Platform": "1"}, 200},
 		{"a GET asks for nothing", "GET", "/state", map[string]string{"Sec-Fetch-Site": "cross-site"}, 200},
 		{"a HEAD asks for nothing", "HEAD", "/state", map[string]string{"Sec-Fetch-Site": "cross-site"}, 200},
-		{"a CSP report comes from the browser itself", "POST", "/v1/csp-reports", map[string]string{"Sec-Fetch-Site": "same-origin"}, 200},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -389,6 +391,101 @@ func TestStateChangesNeedTheCustomHeaderAndASameOriginFetch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTheWebAppAnswersWhereTheRegistryHoldsNoRoute(t *testing.T) {
+	app, err := web.New(fstest.MapFS{
+		"index.html":       {Data: []byte(`<!doctype html><meta property="csp-nonce" nonce="QP_CSP_NONCE"><div id="app"></div>`)},
+		"assets/index.css": {Data: []byte("body{margin:0}")},
+	}, web.Policy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := server.Handler(localConfig(), server.Deps{Web: app})
+	isShell := func(rec *httptest.ResponseRecorder) bool { return strings.Contains(rec.Body.String(), `id="app"`) }
+
+	for _, path := range []string{"/", "/runs/3", "/livez", "/sign-in"} {
+		rec := do(handler, "GET", "http://"+publicHost+path, nil)
+		if rec.Code != http.StatusOK || !isShell(rec) {
+			t.Errorf("GET %s answered %d %q, want the shell", path, rec.Code, rec.Body)
+		}
+		if policies := rec.Header().Values("Content-Security-Policy"); len(policies) != 1 || !strings.Contains(policies[0], "'nonce-") {
+			t.Errorf("GET %s carries the policies %q, want the shell's alone: the middleware's blocks everything", path, policies)
+		}
+		if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("X-Request-Id") == "" {
+			t.Errorf("GET %s lost what every response carries: %v", path, rec.Header())
+		}
+	}
+	if rec := do(handler, "HEAD", "http://"+publicHost+"/", nil); rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Errorf("HEAD / answered %d with %d bytes, want 200 and none", rec.Code, rec.Body.Len())
+	}
+	if rec := do(handler, "GET", "http://"+publicHost+"/assets/index.css", nil); rec.Code != http.StatusOK || rec.Body.String() != "body{margin:0}" {
+		t.Errorf("an asset answered %d %q", rec.Code, rec.Body)
+	}
+
+	// What the API holds is the API's, and what it does not hold is a 404 with the API's policy.
+	if rec := do(handler, "GET", "http://"+publicHost+"/v1/config", nil); rec.Code != http.StatusOK || isShell(rec) {
+		t.Errorf("GET /v1/config answered %d %q, want the API's answer", rec.Code, rec.Body)
+	}
+	for _, path := range []string{"/v1/nothing", "/auth/nothing", "/assets/nothing.js"} {
+		rec := do(handler, "GET", "http://"+publicHost+path, nil)
+		if rec.Code != http.StatusNotFound || isShell(rec) {
+			t.Errorf("GET %s answered %d %q, want a 404 and not the shell", path, rec.Code, rec.Body)
+		}
+		if got := rec.Header().Get("Content-Security-Policy"); got != securityHeaders["Content-Security-Policy"] {
+			t.Errorf("GET %s carries the policy %q, want the API's", path, got)
+		}
+	}
+	// The shell is for reading: a request that changes something at a page is refused.
+	if rec := do(handler, "POST", "http://"+publicHost+"/", map[string]string{"X-Quorum-Platform": "1"}); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST / answered %d, want 405", rec.Code)
+	}
+}
+
+func TestRunServesTheAppEmbeddedInTheBinary(t *testing.T) {
+	s := start(t, localConfig(), server.Deps{})
+
+	resp, err := http.Get("http://" + s.app + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+
+	// Whether the app was built before the test ran decides which, and either is the
+	// shell's own answer: never a 404, which would be the API's.
+	switch resp.StatusCode {
+	case http.StatusOK:
+		if !strings.Contains(resp.Header.Get("Content-Security-Policy-Report-Only"), "'nonce-") {
+			t.Errorf("the shell carries no nonce policy: %v", resp.Header)
+		}
+	case http.StatusServiceUnavailable:
+		if string(body) != "the web app is not in this build: run make web, then make build" {
+			t.Errorf("a build without the app answered %q, want its fix", body)
+		}
+	default:
+		t.Errorf("GET / answered %d %q, want the shell or the 503 of a build without the app", resp.StatusCode, body)
+	}
+}
+
+func TestAPolicyReportNeedsNeitherTheHeaderNorASameOriginFetch(t *testing.T) {
+	handler := server.Handler(localConfig(), server.Deps{})
+	report := `{"csp-report":{"effective-directive":"img-src","blocked-uri":"https://evil.example/x.png"}}`
+
+	for _, header := range []map[string]string{nil, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-origin"}} {
+		req := httptest.NewRequest("POST", "http://"+publicHost+"/v1/csp-reports", strings.NewReader(report))
+		req.Header.Set("Content-Type", "application/csp-report")
+		for name, value := range header {
+			req.Header.Set(name, value)
+		}
+		rec := httptest.NewRecorder()
+
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("a report sent with %v answered %d %q, want 204: the browser sends it from whichever page broke the policy", header, rec.Code, rec.Body)
+		}
 	}
 }
 

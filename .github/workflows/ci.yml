@@ -5,7 +5,7 @@
 # script kept here. The gates are the ones `make ci` runs, expressed as that
 # catalogue's inputs or, for the suite, as the make target it is made of. The
 # jobs that belong to parts of the platform this repository does not hold yet
-# (the web app, the image, the chart) are added with those parts.
+# (the image, the chart) are added with those parts.
 name: CI
 
 on:
@@ -102,6 +102,60 @@ jobs:
     with:
       TEST_COMMAND: make test
 
+  # The web app's gates, which `make web-lint`, `make web-test` and `make e2e-web`
+  # run too. The catalogue's JavaScript jobs take the app's folder, and read the
+  # package manager from its package.json. Each is handed the Bun release the
+  # repository pins (TestEveryBunPinNamesTheSameRelease): with none, the catalogue
+  # runs the latest.
+  #
+  # lint-js runs ESLint alone, so the type check and knip, which `make web-lint`
+  # also runs, run in test-web, before the tests, where a command of the caller's
+  # can go. So does the check that the types generated from api/openapi.json are the
+  # ones committed: `make generate-check` needs Go and Bun both, and this job has Bun.
+  lint-web:
+    name: Lint web
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/lint-js.yml@v0
+    permissions:
+      contents: read
+    with:
+      WORKING_DIRECTORY: web
+      RUNTIME_VERSION: 1.4.5
+
+  test-web:
+    name: Test web
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/test-vitest.yml@v0
+    permissions:
+      contents: read
+    with:
+      WORKING_DIRECTORY: web
+      RUNTIME_VERSION: 1.4.5
+      TEST_PRECOMMAND: bun run generate && git diff --exit-code src/types/api.d.ts && bun run compile && bun run knip
+
+  # The policy's spec, in the three browsers the app runs in, one job each:
+  # Chromium, Firefox and WebKit differ on Trusted Types and on what a report
+  # holds. It runs against the binary, so the job builds it first, the web app
+  # included; Go is the version go.mod names, which the toolchain fetches when
+  # the runner's is older. The runner's own Firefox and Chrome steps in the
+  # catalogue are not the browsers under test: Playwright installs its own.
+  e2e-web:
+    name: Test web in browsers
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/test-playwright.yml@v0
+    permissions:
+      contents: read
+    with:
+      WORKING_DIRECTORY: web
+      BROWSERS: chromium,firefox,webkit
+      RUNTIME_VERSION: 1.4.5
+      PRE_COMMAND: bunx playwright install --with-deps chromium firefox webkit && GOTOOLCHAIN=auto make -C .. build
+      TEST_COMMAND: bunx playwright test --project=$BROWSER
+      ARTIFACT_PATH: web/test-results/
+
   # The tests that read prose, for every pull request the test job skips.
   #
   # internal/repo holds the tests that hold the docs to the repository: every
@@ -187,6 +241,9 @@ jobs:
     - changes
     - lint
     - test
+    - lint-web
+    - test-web
+    - e2e-web
     - test-prose
     - scan-secrets
     - scan-deps

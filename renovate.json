@@ -11,6 +11,16 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "The Bun release ci.yml hands the web jobs of the reusable workflows, as RUNTIME_VERSION: matched on the input's own name, and grouped with the other Bun pins below, which one test holds to the same release.",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.ya?ml$/"],
+      "matchStrings": [
+        "RUNTIME_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "bun",
+      "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
       "description": "Bump the Go tools the Makefile builds under .tools, each marked with a 'renovate:' comment on the line above its pin. Go module tags carry the v the Makefile writes, so the matched value is reused as is.",
       "managerFilePatterns": ["/^Makefile$/"],
       "matchStrings": [
@@ -70,6 +80,17 @@
       "matchDepNames": ["golang"],
       "matchUpdateTypes": ["digest"],
       "semanticCommitType": "chore"
+    },
+    {
+      "description": "Bun is pinned in mise.toml, in web/package.json's packageManager, in the Dockerfile's oven/bun image and in ci.yml's RUNTIME_VERSION, and two tests hold the four to the same release. One pull request moves all four, as 'build' since the image carries what Bun builds.",
+      "matchDepNames": ["bun", "oven/bun"],
+      "groupName": "Bun toolchain",
+      "semanticCommitType": "build"
+    },
+    {
+      "description": "TypeScript 7 breaks typescript-eslint, which the web app's lint is built on, so the app stays below it until typescript-eslint reads it.",
+      "matchDepNames": ["typescript"],
+      "allowedVersions": "<7"
     },
     {
       "description": "Reusable workflows are called at the moving v0 major tag on purpose until github-workflows reaches v1 - don't pin or bump them.",
