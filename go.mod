@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/exaring/otelpgx v0.13.0
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0

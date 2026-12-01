@@ -1,0 +1,254 @@
+// Command oidc-test-provider serves the test OIDC provider of internal/oidctest
+// as a process: for the browser suite on loopback, and for the kind test, where
+// it serves a certificate of the throwaway CA the deploy script makes. A helper of
+// the tests and of CI: no image a release builds holds it.
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/this-is-tobi/quorum-platform/internal/oidctest"
+)
+
+const usage = "usage: oidc-test-provider --client-secret-file <file> --redirect-uri <uri> " +
+	"--user <subject>:<name>:<email> [--user ...] [--listen <address>] [--issuer <url>] [--client-id <id>] " +
+	"[--tls-cert-file <file> --tls-key-file <file>]\n"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	code := run(ctx, os.Args[1:], os.Stderr)
+	stop()
+	os.Exit(code)
+}
+
+// run is main with its context, arguments and stderr passed in, so a test drives
+// it as the command line does and ends it by cancelling ctx. Its result is the
+// exit code: 0 stopped by its signal, 1 a failure while running, 2 a command
+// line it refuses.
+func run(ctx context.Context, args []string, stderr io.Writer) int {
+	flags := flag.NewFlagSet("oidc-test-provider", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	listen := flags.String("listen", "127.0.0.1:0", "the address to listen on")
+	issuerFlag := flags.String("issuer", "", "the issuer the provider names, which may carry a path (default: the address it listens on)")
+	clientID := flags.String("client-id", "quorum-platform", "the one client the provider knows")
+	secretFile := flags.String("client-secret-file", "", "the file that holds the client's secret")
+	redirectURI := flags.String("redirect-uri", "", "the client's redirect URI, which the provider matches exactly")
+	certFile := flags.String("tls-cert-file", "", "serve TLS with this certificate, and --tls-key-file's key")
+	keyFile := flags.String("tls-key-file", "", "the key of --tls-cert-file")
+	var userWords []string
+	flags.Func("user", "a person to sign in, as <subject>:<name>:<email>; repeatable, the first is the default", func(word string) error {
+		userWords = append(userWords, word)
+		return nil
+	})
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+
+	var problems []string
+	secret, problem := readSecret(*secretFile)
+	problems = appendProblem(problems, problem)
+	problems = appendProblem(problems, checkAddress("--redirect-uri", *redirectURI, true))
+	if *issuerFlag != "" {
+		problems = appendProblem(problems, checkAddress("--issuer", *issuerFlag, false))
+	}
+	people, userProblems := parseUsers(userWords)
+	problems = append(problems, userProblems...)
+	pair, problem := loadPair(*certFile, *keyFile)
+	problems = appendProblem(problems, problem)
+	if len(problems) > 0 {
+		for _, problem := range problems {
+			fmt.Fprintln(stderr, problem)
+		}
+		return 2
+	}
+
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", *listen)
+	if err != nil {
+		fmt.Fprintf(stderr, "oidc-test-provider: %v\n", err)
+		return 1
+	}
+	defer func() { _ = listener.Close() }()
+	issuer := *issuerFlag
+	if issuer == "" {
+		issuer = "http://" + listener.Addr().String()
+		if pair != nil {
+			issuer = "https://" + listener.Addr().String()
+		}
+	}
+	provider, err := oidctest.NewProvider(issuer, oidctest.Options{
+		ClientID: *clientID, ClientSecret: secret, RedirectURI: *redirectURI, Users: people,
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "oidc-test-provider: %v\n", err)
+		return 2
+	}
+
+	// The log names the issuer and the people and never the secret, which nothing
+	// here holds but the provider's options.
+	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+	for _, user := range people {
+		logger.Info("a user the provider signs in", "subject", user.Subject, "name", user.Name, "email", user.Email)
+	}
+	logger.Info("serving the test OIDC provider",
+		"issuer", provider.URL(), "listen", listener.Addr().String(), "tls", pair != nil,
+		"client_id", *clientID, "redirect_uri", *redirectURI)
+
+	unused := &unusedConns{conns: map[net.Conn]struct{}{}}
+	server := &http.Server{Handler: provider.Handler(), ReadHeaderTimeout: 10 * time.Second, ConnState: unused.track}
+	server.RegisterOnShutdown(unused.close)
+	served := make(chan error, 1)
+	if pair != nil {
+		server.TLSConfig = &tls.Config{Certificates: []tls.Certificate{*pair}, MinVersion: tls.VersionTLS12}
+		go func() { served <- server.ServeTLS(listener, "", "") }()
+	} else {
+		go func() { served <- server.Serve(listener) }()
+	}
+	select {
+	case err := <-served:
+		fmt.Fprintf(stderr, "oidc-test-provider: %v\n", err)
+		return 1
+	case <-ctx.Done():
+		stopped, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(stopped); err != nil {
+			fmt.Fprintf(stderr, "oidc-test-provider: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+}
+
+// unusedConns holds the connections accepted that have sent nothing yet. A
+// browser opens connections ahead of its requests, and so does Go's own client
+// when a request and a connection that frees up race for each other. net/http's
+// Shutdown cannot tell such a connection from one whose request is on its way, so
+// it counts one as busy for five seconds and gives up waiting, which would make a
+// signal take five seconds to answer and the command exit 1. This provider has
+// no request worth waiting for on a connection that has sent none: when it stops,
+// it closes them.
+type unusedConns struct {
+	mu    sync.Mutex
+	conns map[net.Conn]struct{}
+	// stopped says close has run. Shutdown runs it while the server may still report
+	// a connection it accepted just before its listener closed, which close could not
+	// see: such a connection is closed as it is reported.
+	stopped bool
+}
+
+// track is the server's ConnState: a connection is unused from its start until it
+// is anything else, a request, a close or a hijack.
+func (u *unusedConns) track(conn net.Conn, state http.ConnState) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if state == http.StateNew {
+		if u.stopped {
+			_ = conn.Close()
+			return
+		}
+		u.conns[conn] = struct{}{}
+		return
+	}
+	delete(u.conns, conn)
+}
+
+func (u *unusedConns) close() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.stopped = true
+	for conn := range u.conns {
+		_ = conn.Close()
+	}
+}
+
+func appendProblem(problems []string, problem string) []string {
+	if problem == "" {
+		return problems
+	}
+	return append(problems, problem)
+}
+
+// readSecret is the client's secret, the file's content without the whitespace
+// around it, or the problem with the file. A secret is a file, never a value on a
+// command line.
+func readSecret(path string) (secret, problem string) {
+	if path == "" {
+		return "", "--client-secret-file: is required: a file that holds the client's secret"
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return "", "--client-secret-file: " + err.Error()
+	}
+	if secret = strings.TrimSpace(string(content)); secret == "" {
+		return "", "--client-secret-file: holds no secret: " + path + " is empty"
+	}
+	return secret, ""
+}
+
+// checkAddress is the problem with a flag that must hold an absolute http or
+// https address, or "".
+func checkAddress(flagName, value string, required bool) string {
+	if value == "" {
+		if required {
+			return flagName + ": is required: an http or https address"
+		}
+		return ""
+	}
+	address, err := url.Parse(value)
+	if err != nil || (address.Scheme != "http" && address.Scheme != "https") || address.Host == "" {
+		return fmt.Sprintf("%s: %q is no absolute http or https address", flagName, value)
+	}
+	return ""
+}
+
+func parseUsers(words []string) (people []oidctest.User, problems []string) {
+	if len(words) == 0 {
+		return nil, []string{"--user: at least one is required: <subject>:<name>:<email>"}
+	}
+	for _, word := range words {
+		parts := strings.SplitN(word, ":", 3)
+		if len(parts) != 3 || parts[0] == "" {
+			problems = append(problems, fmt.Sprintf("--user %q: want <subject>:<name>:<email>", word))
+			continue
+		}
+		people = append(people, oidctest.User{Subject: parts[0], Name: parts[1], Email: parts[2]})
+	}
+	return people, problems
+}
+
+// loadPair is the TLS pair the flags name, nil when neither is set, or the
+// problem with them.
+func loadPair(certFile, keyFile string) (*tls.Certificate, string) {
+	if certFile == "" && keyFile == "" {
+		return nil, ""
+	}
+	if certFile == "" || keyFile == "" {
+		return nil, "--tls-cert-file and --tls-key-file: set both or neither"
+	}
+	pair, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, "--tls-cert-file and --tls-key-file: " + err.Error()
+	}
+	return &pair, ""
+}
