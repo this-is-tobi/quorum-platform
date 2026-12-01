@@ -10,12 +10,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
@@ -170,7 +172,11 @@ func serve(args []string, env func(string) (string, bool), stderr io.Writer) int
 		}
 	}
 
+	// The secrets are read by the sign-in's package alone, and what is wrong with them
+	// is listed with what is wrong with the settings, before a port is bound.
 	cfg, problems := config.Load(env, config.CheckFile, config.ReadFile)
+	secrets, secretProblems := authn.Load(cfg, config.ReadFile)
+	problems = append(problems, secretProblems...)
 	if len(problems) > 0 {
 		for _, p := range problems {
 			fmt.Fprintln(stderr, p)
@@ -190,14 +196,17 @@ func serve(args []string, env func(string) (string, bool), stderr io.Writer) int
 		_ = shutdownTracing(flush)
 	}()
 
+	// A record made outside any request, by the platform or a library, takes the same
+	// format and level as the rest.
 	logger := obs.Logger(cfg, stderr)
+	slog.SetDefault(logger)
 	database, err := store.Open(ctx, cfg.Database)
 	if err != nil {
 		fmt.Fprintf(stderr, "serve: %v\n", err)
 		return 1
 	}
 	defer database.Close()
-	err = server.Run(ctx, cfg, server.Deps{Logger: logger, Version: version, DrainDelay: drainDelay, Store: database})
+	err = server.Run(ctx, cfg, server.Deps{Logger: logger, Version: version, DrainDelay: drainDelay, Store: database, Secrets: secrets})
 	var problem config.Problem
 	switch {
 	case err == nil:

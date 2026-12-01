@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign out, here and at the identity provider */
+        post: operations["sign-out"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/config": {
         parameters: {
             query?: never;
@@ -41,6 +58,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is signed in, and what their role lets them do */
+        get: operations["get-me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -59,6 +93,23 @@ export interface components {
             quorum: components["schemas"]["QuorumRange"];
             /** @description The platform's version. */
             version: string;
+        };
+        Me: {
+            /** @description The host of the issuer the person signed in through, which names it; empty for the local sign-in. */
+            issuerHost: string;
+            /**
+             * @description How the person signed in: through an OIDC provider, or with a one-time code on one machine.
+             * @enum {string}
+             */
+            mode: "oidc" | "local";
+            /** @description The person's name, as the identity provider gives it. */
+            name: string;
+            /** @description What the role lets the person do, empty while they have none. */
+            permissions: string[];
+            /** @description The person's role in the organization, empty while they have none. */
+            role: string;
+            /** @description The person's subject at the issuer: what an admin gives a role to. */
+            subject: string;
         };
         Problem: {
             /** @description A dotted code a program can match on, such as upload.too-large. */
@@ -81,6 +132,10 @@ export interface components {
             /** @description The newest quorum release this platform reads. */
             last: string;
         };
+        SignOut: {
+            /** @description Where the app sends the browser next: the identity provider's end-session endpoint, which signs the person out there too and sends them back to the platform's root. */
+            endSessionUrl: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -90,6 +145,35 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignOut"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "get-config": {
         parameters: {
             query?: never;
@@ -139,6 +223,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
             };
             /** @description Error */
             default: {

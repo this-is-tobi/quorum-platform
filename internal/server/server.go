@@ -4,7 +4,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -12,12 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -26,6 +23,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -55,9 +53,21 @@ type Deps struct {
 	// its own routes to a copy, and never changes this one.
 	Registry *routes.Registry
 	// Check decides, before a handler runs, whether the request may reach it.
-	// Default: a route that is public is served and any other is refused as
-	// needing a sign-in, so a route nobody can check fails closed.
+	// Default: a public route is served, a session's needs a session, and an atom of
+	// the roles' table is refused to everyone, so a route nobody can check fails closed.
 	Check func(*http.Request, routes.Route) error
+	// Secrets are the client's secret and the session key authn.Load read, from which
+	// Run builds the sign-in in the OIDC mode.
+	Secrets *authn.Secrets
+	// Sessions is the sign-in. Default: in the OIDC mode Run builds it from the
+	// settings, Secrets and Store; otherwise none, and every request is anonymous.
+	Sessions *authn.Sessions
+	// IssuerRetryEvery is how often an issuer that did not answer is asked again.
+	// Default: 10 seconds.
+	IssuerRetryEvery time.Duration
+	// HousekeepEvery is how often what has ended of the sessions, the logins and the
+	// codes is deleted. Default: 10 minutes.
+	HousekeepEvery time.Duration
 	// Version is the build's version, which GET /v1/config reports.
 	Version string
 	// Web answers the shell and the assets, which every GET the registry holds no
@@ -99,60 +109,13 @@ func (d Deps) withDefaults() Deps {
 	if d.ShutdownTimeout == 0 {
 		d.ShutdownTimeout = 20 * time.Second
 	}
+	if d.IssuerRetryEvery == 0 {
+		d.IssuerRetryEvery = 10 * time.Second
+	}
+	if d.HousekeepEvery == 0 {
+		d.HousekeepEvery = authn.HousekeepEvery
+	}
 	return d
-}
-
-// SourceDatabase is the source that tells Readiness whether the database is fit to
-// serve. Each thing that can make the platform unfit has a source of its own, so
-// that one recovering never clears another's reason.
-const SourceDatabase = "database"
-
-// Readiness is what /readyz answers. The zero value is ready. Whatever can make
-// the platform unfit to serve, the database, the schema, the identity provider,
-// reports it with Set under its own source; the platform is ready only while every
-// source is, and the shutdown overrides all of them: nothing brings readiness back
-// once it has begun.
-type Readiness struct {
-	mu sync.Mutex
-	// notReady is the reason of each source that is not ready, by source.
-	notReady map[string]string
-	draining bool
-}
-
-// Set says whether source is fit to serve and, when it is not, why, in the words
-// /readyz shows after "not ready: ". It changes that source's answer alone.
-func (r *Readiness) Set(source string, ready bool, reason string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if ready {
-		delete(r.notReady, source)
-		return
-	}
-	if r.notReady == nil {
-		r.notReady = map[string]string{}
-	}
-	r.notReady[source] = reason
-}
-
-func (r *Readiness) beginShutdown() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.draining = true
-}
-
-// status is the answer /readyz gives. While several sources are not ready it names
-// the first by source, in alphabetical order, so that the answer does not change
-// between two looks at the same state.
-func (r *Readiness) status() (ready bool, reason string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.draining {
-		return false, "shutting down"
-	}
-	if len(r.notReady) == 0 {
-		return true, ""
-	}
-	return false, r.notReady[slices.Min(slices.Collect(maps.Keys(r.notReady)))]
 }
 
 // Build makes the API and the registry that holds every route of the platform:
@@ -168,6 +131,7 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 	a := api.New(reg, api.Version)
 	api.RegisterConfig(a, reg, cfg, deps.Version)
 	api.RegisterCSPReports(a, reg, deps.Metrics, deps.Clock)
+	authn.Register(a, reg, deps.Sessions)
 	addWeb(reg, deps.Web)
 	return reg, a
 }
@@ -207,12 +171,24 @@ func Handler(cfg config.Config, deps Deps) http.Handler {
 		if deps.Check != nil {
 			return deps.Check(r, route)
 		}
-		if route.Permission == routes.Public {
-			return nil
-		}
-		return problem.New(http.StatusUnauthorized, "auth.required", "Sign in first.")
+		return checkPermission(r, route)
 	}
 	return chain(reg.Mux(check), cfg, deps)
+}
+
+// checkPermission is the server's own check: a public route is served to anyone, a
+// session's to anyone signed in, and an atom of the roles' table to nobody until
+// the roles are read, so nothing fails open. What a route asks of the session is
+// authn's to say: a public one never makes the session be looked up, and the
+// sign-out asks for its cookie alone.
+func checkPermission(r *http.Request, route routes.Route) error {
+	if err := authn.Authenticate(r, route); err != nil {
+		return err
+	}
+	if route.Permission == routes.Public || route.Permission == routes.Session {
+		return nil
+	}
+	return problem.New(http.StatusForbidden, "authz.denied", "Your role cannot do this.")
 }
 
 // internalHandler serves the probes and the metrics. It is a mux of its own, so
@@ -247,8 +223,9 @@ func internalHandler(deps Deps) http.Handler {
 
 // Run serves the app's port and the internal port until ctx ends or the process
 // is told to stop with SIGTERM or SIGINT. It refuses a TLS pair that does not
-// load, and a database role that row-level security does not bind, before it
-// binds anything, each as a config.Problem; it then logs its choices.
+// load, a database role that row-level security does not bind, and an identity
+// provider that names another issuer or does not state PKCE S256, before it binds
+// anything, each as a config.Problem; it then logs its choices.
 //
 // On the signal, /readyz turns 503 at once, and the server goes on answering for
 // the drain delay so that whatever routes to the pod stops; then both listeners
@@ -265,25 +242,33 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
 	defer stop()
 
-	app := &http.Server{
-		Handler:           Handler(cfg, deps),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          slog.NewLogLogger(deps.Logger.Handler(), slog.LevelWarn),
-	}
 	var leaf *x509.Certificate
+	var tlsConfig *tls.Config
 	if cfg.TLSCertFile != "" {
 		certs, err := loadCertificates(cfg, deps.Clock, deps.Logger)
 		if err != nil {
 			return err
 		}
 		leaf = certs.leaf()
-		app.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.GetCertificate}
+		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.GetCertificate}
 	}
 	database, err := prepareDatabase(ctx, deps)
 	if err != nil {
 		return err
+	}
+	if deps.Sessions == nil && cfg.OIDC != nil {
+		if deps.Sessions, err = signIn(ctx, cfg, deps); err != nil {
+			return err
+		}
+	}
+	issuerAway := issuerReadiness(deps)
+	app := &http.Server{
+		Handler:           Handler(cfg, deps),
+		TLSConfig:         tlsConfig,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(deps.Logger.Handler(), slog.LevelWarn),
 	}
 	internal := &http.Server{
 		Handler:           internalHandler(deps),
@@ -303,17 +288,24 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		return err
 	}
 	logChoices(deps.Logger, cfg, leaf, database.line)
+	var background sync.WaitGroup
+	backgroundCtx, stopBackground := context.WithCancel(ctx)
+	defer func() {
+		stopBackground()
+		background.Wait()
+	}()
 	if deps.Store != nil {
-		watching := make(chan struct{})
-		watchCtx, stopWatching := context.WithCancel(ctx)
-		go func() {
-			defer close(watching)
-			watchDatabase(watchCtx, deps, database)
-		}()
-		defer func() {
-			stopWatching()
-			<-watching
-		}()
+		background.Go(func() { watchDatabase(backgroundCtx, deps, database) })
+	}
+	if deps.Sessions != nil {
+		if issuerAway != nil {
+			background.Go(func() { watchIssuer(backgroundCtx, deps, issuerAway) })
+		}
+		background.Go(func() {
+			deps.Sessions.KeepHouse(backgroundCtx, deps.HousekeepEvery, func(err error) {
+				deps.Logger.Warn("deleting the sessions, logins and codes that ended failed", "error", err.Error())
+			})
+		})
 	}
 
 	served := make(chan error, 2)
@@ -435,6 +427,70 @@ func logNotReady(logger *slog.Logger, reason string, cause error) {
 	logger.Warn("the database is not ready", "reason", reason, "cause", cause.Error())
 }
 
+// signIn builds the OIDC sign-in from the settings and the secrets authn.Load read:
+// the provider's discovery, then the sessions it begins, kept in the database. A
+// provider refused at start is the settings' problem, and the server does not start.
+func signIn(ctx context.Context, cfg config.Config, deps Deps) (*authn.Sessions, error) {
+	if deps.Store == nil {
+		return nil, errors.New("the OIDC sign-in keeps its sessions in the database, and the server was given none")
+	}
+	o, err := authn.NewOIDC(ctx, *cfg.OIDC, cfg.PublicURL, deps.Secrets)
+	if err != nil {
+		return nil, err
+	}
+	return &authn.Sessions{
+		Store: deps.Store, OIDC: o, Secrets: deps.Secrets,
+		Idle: cfg.SessionIdle, Max: cfg.SessionMax, Clock: deps.Clock,
+	}, nil
+}
+
+// issuerReadiness tells readiness, under the issuer's own source, whether the
+// identity provider answered at start, and the log why not. It is why the issuer
+// has not answered, nil when it has or there is none.
+func issuerReadiness(deps Deps) error {
+	if deps.Sessions == nil || deps.Sessions.OIDC == nil {
+		return nil
+	}
+	ready, cause := deps.Sessions.OIDC.Ready()
+	if ready {
+		return nil
+	}
+	if cause == nil {
+		cause = errors.New("the issuer was never asked")
+	}
+	deps.Readiness.Set(SourceOIDC, false, authn.NotReadyReason)
+	logIssuer(deps.Logger, cause)
+	return cause
+}
+
+// watchIssuer asks an issuer that did not answer again, every IssuerRetryEvery, until
+// it does, then tells readiness. The log says each new reason once, not each look.
+func watchIssuer(ctx context.Context, deps Deps, last error) {
+	said := last.Error()
+	deps.Sessions.OIDC.Watch(ctx, deps.IssuerRetryEvery, func(ready bool, cause error) {
+		if ready {
+			deps.Readiness.Set(SourceOIDC, true, "")
+			deps.Logger.Info("the OIDC issuer answered")
+			return
+		}
+		if cause.Error() != said {
+			logIssuer(deps.Logger, cause)
+			said = cause.Error()
+		}
+	})
+}
+
+// logIssuer says why the issuer is not ready: it did not answer, or its discovery
+// document is refused, as a later look may find.
+func logIssuer(logger *slog.Logger, cause error) {
+	var problem config.Problem
+	if errors.As(cause, &problem) {
+		logger.Warn("the OIDC issuer's discovery document is refused", "problem", problem.String())
+		return
+	}
+	logger.Warn(authn.NotReadyReason, "cause", cause.Error())
+}
+
 func bind(given net.Listener, address string) (net.Listener, error) {
 	if given != nil {
 		return given, nil
@@ -445,76 +501,6 @@ func bind(given net.Listener, address string) (net.Listener, error) {
 		return nil, fmt.Errorf("listen on %s: %w", address, err)
 	}
 	return listener, nil
-}
-
-// certificates is the TLS pair the app's port serves. cert-manager rotates the
-// files in place, so it is read again when they change, looked for at most once
-// a minute: a handshake costs no file read, and a new certificate is served within the minute.
-// A pair that does not load, as when the certificate has arrived and its key has
-// not, leaves the one that worked in place and is tried again at the next check.
-type certificates struct {
-	certFile, keyFile string
-	now               func() time.Time
-	logger            *slog.Logger
-
-	mu              sync.Mutex
-	current         *tls.Certificate
-	certPEM, keyPEM []byte
-	checked         time.Time
-}
-
-const recheckEvery = time.Minute
-
-func loadCertificates(cfg config.Config, now func() time.Time, logger *slog.Logger) (*certificates, error) {
-	c := &certificates{certFile: cfg.TLSCertFile, keyFile: cfg.TLSKeyFile, now: now, logger: logger}
-	if err := c.load(); err != nil {
-		return nil, err
-	}
-	c.checked = now()
-	return c, nil
-}
-
-// load reads the pair and, when it differs from what is served, swaps it in.
-func (c *certificates) load() error {
-	certPEM, err := os.ReadFile(c.certFile)
-	if err != nil {
-		return config.Problem{Variable: "QUORUM_PLATFORM_TLS_CERT_FILE", What: err.Error(), Fix: "mount the certificate there, or correct the path"}
-	}
-	keyPEM, err := os.ReadFile(c.keyFile)
-	if err != nil {
-		return config.Problem{Variable: "QUORUM_PLATFORM_TLS_KEY_FILE", What: err.Error(), Fix: "mount the key there, or correct the path"}
-	}
-	if c.current != nil && bytes.Equal(certPEM, c.certPEM) && bytes.Equal(keyPEM, c.keyPEM) {
-		return nil
-	}
-	pair, err := tls.X509KeyPair(certPEM, keyPEM)
-	if err != nil {
-		return config.Problem{
-			Variable: "QUORUM_PLATFORM_TLS_CERT_FILE",
-			What:     "the certificate and the key in " + "QUORUM_PLATFORM_TLS_KEY_FILE" + " do not form a pair: " + err.Error(),
-			Fix:      "give both files the certificate and the key it was issued for",
-		}
-	}
-	c.current, c.certPEM, c.keyPEM = &pair, certPEM, keyPEM
-	return nil
-}
-
-func (c *certificates) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if now := c.now(); now.Sub(c.checked) >= recheckEvery {
-		c.checked = now
-		if err := c.load(); err != nil {
-			c.logger.Warn("the TLS certificate was not reloaded: the one that worked is still served", "error", err.Error())
-		}
-	}
-	return c.current, nil
-}
-
-func (c *certificates) leaf() *x509.Certificate {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.current.Leaf
 }
 
 // TransportLine says how the hop to the pod is served, one of three states: with a
@@ -535,6 +521,16 @@ func TransportLine(cfg config.Config, leaf *x509.Certificate) string {
 	}
 }
 
+// signInLine says how people sign in. The issuer's host names the provider: the
+// platform cannot know which product it is. The local mode's line arrives with it.
+func signInLine(cfg config.Config) string {
+	if cfg.OIDC == nil {
+		return ""
+	}
+	return fmt.Sprintf("the identity provider at %s, a confidential client with PKCE S256; sessions end after %s idle and %s at most",
+		cfg.OIDC.IssuerHost(), config.ShortDuration(cfg.SessionIdle), config.ShortDuration(cfg.SessionMax))
+}
+
 func storageLine(cfg config.Config) string {
 	switch {
 	case cfg.StorageEncrypted == nil:
@@ -552,6 +548,7 @@ func logChoices(logger *slog.Logger, cfg config.Config, leaf *x509.Certificate, 
 	choices := []struct{ name, line string }{
 		{"role", cfg.Role},
 		{"address", fmt.Sprintf("the app on %s, opened at %s; probes and metrics on %s, never routed", cfg.Listen, cfg.PublicURL, cfg.InternalListen)},
+		{"sign-in", signInLine(cfg)},
 		{"transport", TransportLine(cfg, leaf)},
 		{"database", databaseLine},
 		{"storage", storageLine(cfg)},

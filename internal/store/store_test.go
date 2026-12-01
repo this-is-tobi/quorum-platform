@@ -191,6 +191,84 @@ func TestOpenReadsTheOrganizationTheMigrationNamed(t *testing.T) {
 	}
 }
 
+// A time with nanoseconds, as Linux's clock gives one, reads back from PostgreSQL as
+// another, since the database keeps microseconds: pgx drops the rest, in its binary
+// form and in the text form a connection may ask for (default_query_exec_mode=
+// simple_protocol, as behind PgBouncer) alike. Taken through Timestamp first, a time
+// reads back as it was written in either.
+func TestATimeAtTheDatabasesPrecisionReadsBackAsItWasWritten(t *testing.T) {
+	d := dbtest.New(t)
+	ctx := context.Background()
+	written := time.Date(2026, 12, 2, 1, 19, 34, 243436789, time.UTC)
+	at := store.Timestamp(written)
+	if at.Nanosecond()%1000 != 0 || written.Sub(at) >= time.Microsecond || at.After(written) {
+		t.Fatalf("Timestamp(%v) is %v, want it truncated to the microsecond", written, at)
+	}
+
+	for _, tc := range []struct{ name, mode string }{
+		{"the binary form", ""},
+		{"the text form", "simple_protocol"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := d.AppConfig
+			if tc.mode != "" {
+				named, err := url.Parse(cfg.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				query := named.Query()
+				query.Set("default_query_exec_mode", tc.mode)
+				named.RawQuery = query.Encode()
+				cfg.URL = named.String()
+			}
+			conn := d.Connect(t, cfg)
+			roundTrip := func(sent time.Time) time.Time {
+				t.Helper()
+				var read time.Time
+				if err := conn.QueryRow(ctx, "select $1::timestamptz", sent).Scan(&read); err != nil {
+					t.Fatal(err)
+				}
+				return read
+			}
+
+			if read := roundTrip(written); read.Equal(written) {
+				t.Errorf("%v read back whole: the database keeps finer than a microsecond, and Precision is wrong", written)
+			}
+			if read := roundTrip(at); !read.Equal(at) {
+				t.Errorf("%v read back as %v: a time at the database's precision must read back as it was written", at, read)
+			}
+		})
+	}
+}
+
+// The pool is bounded by the platform, not by the machine's processors, so that two
+// servers and the migrator fit in a database's connections; an operator who knows
+// better says so in the connection, as pgx reads it.
+func TestThePoolHoldsSixteenConnectionsUnlessTheConnectionSaysOtherwise(t *testing.T) {
+	d := dbtest.New(t)
+	if got := store.MaxConns(d.Store(t)); got != 16 {
+		t.Errorf("the pool holds %d connections at most, want 16", got)
+	}
+
+	named, err := url.Parse(d.AppConfig.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := named.Query()
+	query.Set("pool_max_conns", "3")
+	named.RawQuery = query.Encode()
+	cfg := d.AppConfig
+	cfg.URL = named.String()
+	s, err := store.Open(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := store.MaxConns(s); got != 3 {
+		t.Errorf("with pool_max_conns=3 the pool holds %d connections at most, want 3", got)
+	}
+}
+
 func TestOpenRefusesADatabaseNobodyMigratedWithItsFix(t *testing.T) {
 	d := dbtest.Unmigrated(t)
 

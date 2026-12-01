@@ -252,6 +252,10 @@ func loopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// LoopbackHost says whether a URL's host, as url.Hostname gives it, names this machine:
+// each of LocalNames, and every other address the configuration reads as the loopback.
+func LoopbackHost(host string) bool { return loopbackHost(host) }
+
 // LocalNames are the three hosts the local sign-in answers on, localhost,
 // 127.0.0.1 and [::1], written as a Host header carries them. They are the one
 // list: the server's Host check admits these and no other loopback address, and
@@ -284,7 +288,13 @@ func (l *loader) publicURL(listen string) *url.URL {
 			return nil
 		}
 		_, port, _ := net.SplitHostPort(listen)
-		return &url.URL{Scheme: "http", Host: net.JoinHostPort("localhost", port)}
+		fallback := &url.URL{Scheme: "http", Host: net.JoinHostPort("localhost", port)}
+		if !l.localMode() {
+			l.fail("PUBLIC_URL", fmt.Sprintf("is unset, and its default, %s, is http, where a browser may drop the OIDC sign-in's Secure cookies, "+
+				"on the loopback too", fallback), httpsFix(fallback.Host))
+			return nil
+		}
+		return fallback
 	}
 	parsed, err := url.Parse(raw)
 	switch {
@@ -306,10 +316,20 @@ func (l *loader) publicURL(listen string) *url.URL {
 	case parsed.Scheme == "http" && !loopbackHost(parsed.Hostname()):
 		l.fail("PUBLIC_URL", fmt.Sprintf("is %s, which is not https and not on a loopback address", raw),
 			"set the https:// origin people open: TLS may end at a gateway in front of the platform, but the address people open is https")
+	case parsed.Scheme == "http" && !l.localMode():
+		// The OIDC mode's cookies are __Host- and Secure, which WebKit drops on http
+		// loopback: the sign-in would then fail as if it had expired.
+		l.fail("PUBLIC_URL", fmt.Sprintf("is %s, and the OIDC sign-in's cookies are Secure, which a browser may drop on http, on the loopback too", raw),
+			httpsFix(parsed.Host))
 	default:
 		return &url.URL{Scheme: parsed.Scheme, Host: parsed.Host}
 	}
 	return nil
+}
+
+// httpsFix is the fix of an http public URL with an issuer: the same host, in https.
+func httpsFix(host string) string {
+	return "set " + prefix + "PUBLIC_URL to https://" + host + ", since the sign-in's cookies need https"
 }
 
 // holdsCertificate says whether a file's bytes hold at least one PEM
@@ -512,8 +532,8 @@ func (l *loader) oidc(listen string) *OIDC {
 	return o
 }
 
-// short writes a duration as people do: 1h, not 1h0m0s.
-func short(d time.Duration) string {
+// ShortDuration writes a duration as people do: 1h, not 1h0m0s, and 5m, not 5m0s.
+func ShortDuration(d time.Duration) string {
 	s := d.String()
 	if strings.HasSuffix(s, "m0s") {
 		s = s[:len(s)-2]
@@ -536,18 +556,27 @@ func (l *loader) sessions() (idle, max time.Duration) {
 			idle = parsed
 		}
 	}
-	if value := l.get("SESSION_MAX"); value != "" {
-		parsed, err := time.ParseDuration(value)
-		switch {
-		case err != nil || parsed > maxSessionMax:
-			l.fail("SESSION_MAX", fmt.Sprintf("is %s, which is no duration up to 7 days", value),
-				fmt.Sprintf("set a duration from the idle time (%s) to 7 days (168h), such as 12h", short(idle)))
-		case idleOK && parsed < idle:
-			l.fail("SESSION_MAX", fmt.Sprintf("is %s, under the idle time of %s", value, short(idle)),
-				fmt.Sprintf("set a duration from the idle time (%s) to 7 days (168h), such as 12h", short(idle)))
-		default:
-			max = parsed
+	value := l.get("SESSION_MAX")
+	if value == "" {
+		// The default max holds only for an idle time within it: a session would end at
+		// its max before it could ever be idle for longer.
+		if idleOK && idle > max {
+			l.fail("SESSION_IDLE", fmt.Sprintf("is %s, longer than the most a session lives, which is %s while %sSESSION_MAX is unset",
+				ShortDuration(idle), ShortDuration(max), prefix),
+				fmt.Sprintf("set %sSESSION_MAX to %s or more, up to 7 days (168h), or an idle time of %s at most", prefix, ShortDuration(idle), ShortDuration(max)))
 		}
+		return idle, max
+	}
+	parsed, err := time.ParseDuration(value)
+	switch {
+	case err != nil || parsed > maxSessionMax:
+		l.fail("SESSION_MAX", fmt.Sprintf("is %s, which is no duration up to 7 days", value),
+			fmt.Sprintf("set a duration from the idle time (%s) to 7 days (168h), such as 12h", ShortDuration(idle)))
+	case idleOK && parsed < idle:
+		l.fail("SESSION_MAX", fmt.Sprintf("is %s, under the idle time of %s", value, ShortDuration(idle)),
+			fmt.Sprintf("set a duration from the idle time (%s) to 7 days (168h), such as 12h", ShortDuration(idle)))
+	default:
+		max = parsed
 	}
 	return idle, max
 }

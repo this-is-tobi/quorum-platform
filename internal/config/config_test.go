@@ -8,6 +8,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -411,6 +412,66 @@ func TestLoadRefusesAPublicURLThatIsNotHTTPSOffLoopback(t *testing.T) {
 	}
 }
 
+// With an issuer, the sign-in's cookies are __Host- and Secure, which a browser may
+// drop on http, on the loopback too: WebKit does, and the sign-in then fails as if it
+// had expired. So the public URL is https there, and the http default is none.
+func TestLoadRefusesAnHTTPPublicURLWithAnIssuer(t *testing.T) {
+	const fix = ", since the sign-in's cookies need https"
+	unset := func(listen string) map[string]string {
+		vars := oidcEnv(map[string]string{"QUORUM_PLATFORM_LISTEN": listen})
+		delete(vars, "QUORUM_PLATFORM_PUBLIC_URL")
+		return vars
+	}
+	cases := []struct {
+		name string
+		vars map[string]string
+		// want is the one problem, "" for none.
+		want string
+	}{
+		{
+			name: "http on localhost",
+			vars: oidcEnv(map[string]string{"QUORUM_PLATFORM_LISTEN": "127.0.0.1:8443", "QUORUM_PLATFORM_PUBLIC_URL": "http://localhost:8443"}),
+			want: "QUORUM_PLATFORM_PUBLIC_URL: is http://localhost:8443, and the OIDC sign-in's cookies are Secure, which a browser may drop on http, " +
+				"on the loopback too: set QUORUM_PLATFORM_PUBLIC_URL to https://localhost:8443" + fix,
+		},
+		{
+			name: "http on 127.0.0.1",
+			vars: oidcEnv(map[string]string{"QUORUM_PLATFORM_LISTEN": "127.0.0.1:8443", "QUORUM_PLATFORM_PUBLIC_URL": "http://127.0.0.1:8443"}),
+			want: "QUORUM_PLATFORM_PUBLIC_URL: is http://127.0.0.1:8443, and the OIDC sign-in's cookies are Secure, which a browser may drop on http, " +
+				"on the loopback too: set QUORUM_PLATFORM_PUBLIC_URL to https://127.0.0.1:8443" + fix,
+		},
+		{
+			name: "unset on a loopback address, whose default is http",
+			vars: unset("127.0.0.1:9000"),
+			want: "QUORUM_PLATFORM_PUBLIC_URL: is unset, and its default, http://localhost:9000, is http, where a browser may drop " +
+				"the OIDC sign-in's Secure cookies, on the loopback too: set QUORUM_PLATFORM_PUBLIC_URL to https://localhost:9000" + fix,
+		},
+		{
+			name: "https on localhost",
+			vars: oidcEnv(map[string]string{"QUORUM_PLATFORM_LISTEN": "127.0.0.1:8443", "QUORUM_PLATFORM_PUBLIC_URL": "https://localhost:8443"}),
+		},
+		{
+			name: "http on localhost with no issuer, the local mode's",
+			vars: map[string]string{"QUORUM_PLATFORM_PUBLIC_URL": "http://localhost:8080"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, problems := Load(env(tc.vars), anyFile, noRead)
+
+			if tc.want == "" {
+				if len(problems) != 0 || cfg.PublicURL == nil {
+					t.Fatalf("problems %v and the public URL %v, want none and the URL kept", problems, cfg.PublicURL)
+				}
+				return
+			}
+			if len(problems) != 1 || problems[0].String() != tc.want {
+				t.Fatalf("problems %v, want exactly %q", problems, tc.want)
+			}
+		})
+	}
+}
+
 // The local sign-in answers on the three loopback names alone, so a public URL
 // off them would load and then see every request refused as the wrong host.
 func TestLoadRefusesAPublicURLOffLoopbackWithNoIssuer(t *testing.T) {
@@ -494,18 +555,44 @@ func TestLocalNamesAreTheThreeTheLocalModeAnswersOn(t *testing.T) {
 	}
 }
 
+// The loopback hosts are the local names, as a URL's Hostname gives them, and every
+// other address the configuration reads as the loopback; nothing else is.
+func TestLoopbackHostIsEveryLocalNameAndNoOtherHost(t *testing.T) {
+	for _, name := range LocalNames() {
+		host := strings.Trim(name, "[]")
+		if !LoopbackHost(host) || !LoopbackHost(strings.ToUpper(host)) {
+			t.Errorf("LoopbackHost(%q) is false, want true: it is one of the local names", host)
+		}
+	}
+	for host, want := range map[string]bool{
+		"127.0.0.2": true, "127.1.2.3": true,
+		"platform.example.com": false, "localhost.example.com": false, "10.0.0.1": false, "::": false, "": false,
+	} {
+		if got := LoopbackHost(host); got != want {
+			t.Errorf("LoopbackHost(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
 func TestLoadBoundsTheSessionsAndTheCap(t *testing.T) {
 	cases := []struct {
 		name     string
 		variable string
 		value    string
+		also     map[string]string
 		wantOK   bool
 		wantSays []string
 	}{
 		{name: "idle 4m", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "4m", wantSays: []string{"5m", "24h"}},
 		{name: "idle 25h", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "25h", wantSays: []string{"5m", "24h"}},
 		{name: "idle 5m", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "5m", wantOK: true},
-		{name: "idle 24h", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "24h", wantOK: true},
+		{name: "idle 12h under the default max", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "12h", wantOK: true},
+		// The idle time is longer than the default max, which nobody set: the session
+		// would end at its max before it could ever be idle that long.
+		{name: "idle 24h above the default max", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "24h",
+			wantSays: []string{"24h", "12h", "QUORUM_PLATFORM_SESSION_MAX"}},
+		{name: "idle 24h with a max of 24h", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "24h",
+			also: map[string]string{"QUORUM_PLATFORM_SESSION_MAX": "24h"}, wantOK: true},
 		{name: "a max under the idle", variable: "QUORUM_PLATFORM_SESSION_MAX", value: "30m", wantSays: []string{"1h", "168h"}},
 		{name: "a max over 7 days", variable: "QUORUM_PLATFORM_SESSION_MAX", value: "169h", wantSays: []string{"1h", "168h"}},
 		{name: "a max of 7 days", variable: "QUORUM_PLATFORM_SESSION_MAX", value: "168h", wantOK: true},
@@ -517,7 +604,9 @@ func TestLoadBoundsTheSessionsAndTheCap(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, problems := Load(env(map[string]string{tc.variable: tc.value}), anyFile, noRead)
+			vars := map[string]string{tc.variable: tc.value}
+			maps.Copy(vars, tc.also)
+			_, problems := Load(env(vars), anyFile, noRead)
 
 			if tc.wantOK {
 				if len(problems) != 0 {

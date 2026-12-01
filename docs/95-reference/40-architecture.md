@@ -48,6 +48,10 @@ The policy the shell runs under, and how it is checked, is on [the sign-in's pag
 | `internal/api` | The API's operations and its error model | |
 | `internal/problem` | The one shape every refusal takes | Everything: it imports nothing of the platform |
 | `internal/obs` | Logs, metrics and traces | A body, a cookie, a token |
+| `internal/authn` | The sign-in: the OIDC client, the sessions, their cookie and their sealed tokens, and `GET /v1/me`. The only package that reads the client's secret and the session key, and the only one that seals | What a role allows: it says who is asking, and the roles decide the rest |
 | `internal/web` | The web app's shell and assets, and the shell's policy | The database, and who is asking: the shell is the same for everyone |
 | `internal/store` | The migrations, the typed queries and the one door to PostgreSQL: the only package that opens a transaction | Who is asking: it binds the deployment's organization, and the role above it decides the rest |
 | `internal/dbtest` | A database of its own for each test, copied from a migrated template | Nothing outside the tests: no package but a test imports it |
+| `internal/oidctest` | The test OpenID Connect provider the sign-in's tests and CI sign in through | Nothing of a release: no image a release builds holds it |
+
+**A test holds these lines.** It reads what each package imports and names, as `go list` says, one row per rule: only `internal/store` imports the database's driver, only `internal/authn` seals and names the secrets' files, only `internal/contracts` reads the vendored contracts, `internal/web` depends on no database, and no package's code imports `internal/dbtest`.

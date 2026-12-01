@@ -1,6 +1,118 @@
 # Sign-in and the policy
 
-This page is about what stands between a person's browser and the platform. For now it holds the part that is true from the first page the platform serves: the content security policy the web app runs under.
+This page is about what stands between a person's browser and the platform: how a person signs in through the identity provider and stays signed in, and the content security policy the web app runs under.
+
+## Signing in
+
+The platform signs people in through your OpenID Connect provider, Keycloak for one, as a backend-for-frontend: the platform is the provider's client, and the browser is not. **Every token the provider issues stays on the server.** The browser holds one cookie, which names a session and nothing else.
+
+**The client is confidential.** The platform authenticates to the provider's token endpoint with its client's secret, sent as HTTP Basic (`client_secret_basic`), and uses the authorization code flow with PKCE, `S256`. It asks for `openid profile email`, and its redirect URI is the public URL's, exactly: `https://platform.example.com/auth/callback`.
+
+1. The sign-in page's button opens `GET /auth/login?return=<path>`. The platform makes a state, a nonce and a PKCE verifier, keeps them for ten minutes in the database, the state by its hash, gives the browser a cookie that binds the sign-in to it, and sends the browser to the provider's authorization endpoint.
+2. The person signs in at the provider, which sends the browser back to `/auth/callback`.
+3. The platform reads the sign-in it began and deletes it, so a state serves once. It checks that the browser holds the binding cookie and that the answer names the platform's issuer, exchanges the code with the verifier, and verifies the ID token: its signature, issuer, audience, expiry and nonce. It writes the person by issuer and subject, begins a session, and sends the browser back to the path it started from.
+
+`return` is a path of the platform's own origin, or it is the root: an address of another origin, a scheme, a second slash, a backslash or a path of the sign-in itself all become `/`.
+
+**At start the platform reads the provider's discovery document,** and refuses to start, with exit code 2, when the document names another issuer than `QUORUM_PLATFORM_OIDC_ISSUER`, or does not state PKCE S256:
+
+```text
+QUORUM_PLATFORM_OIDC_ISSUER: the provider does not state PKCE S256: require it on the client (Keycloak: Advanced, Proof Key for Code Exchange, S256)
+```
+
+A provider that does not answer is no reason not to start: `/readyz` answers `not ready: the OIDC issuer did not answer`, the log says why, and the platform asks again every 10 seconds. Every call to the provider goes through one client, which trusts the system's roots and the certificates of `QUORUM_PLATFORM_OIDC_CA_FILE` beside them, waits 10 seconds at most, and follows no redirect.
+
+### When a sign-in is refused
+
+The callback sends the browser to the sign-in page with the cause, `/sign-in?failed=<cause>`:
+
+| Cause | When |
+| --- | --- |
+| `expired` | No sign-in of this browser's waits for this answer: it took longer than ten minutes, the link was used already, or it was begun in another browser |
+| `refused` | The provider refused, with `&code=<word>`: its error code when it is one of RFC 6749's, such as `access_denied`, and `an error` for anything else, so nothing the provider wrote reaches the page |
+| `issuer` | The answer names another issuer than the platform's, or names none while the provider states it always does (RFC 9207's `iss`) |
+| `exchange` | The provider did not exchange the code |
+| `token` | The ID token did not verify: its signature, issuer, audience, expiry or nonce |
+
+The log has a line for each refusal, with the cause and, for an exchange or a token, what failed. It never holds the code, the state or a token.
+
+**A sign-in is bound to its browser.** `GET /auth/login` gives the browser a cookie, `__Host-Http-qp-login`, whose value only that browser holds: the state sent to the provider is its hash. A callback opened in a browser that does not hold it is refused as `expired`, so nobody can send a person a callback of their own and sign them in to someone else's account. That cookie is `SameSite=Lax`, the only one that is, since the callback is a navigation from the provider's site; it lives ten minutes and is cleared at the callback.
+
+**Beginning a sign-in is bounded.** Anyone may begin one before signing in, and each writes a row, so a server begins at most ten a second, after a burst of ten, and the eleventh within the second is refused, 429 `request.throttled` with `Retry-After: 1`. At most 10 000 sign-ins wait for their callback at once, whichever server began them: past that a sign-in is refused, 503 `auth.unavailable`, `Too many sign-ins are under way: try again in a few minutes.`, and the log names the cap. Neither writes anything.
+
+## The session's cookie
+
+```text
+Set-Cookie: __Host-Http-qp-session=<32 random bytes in base64url>; Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict
+```
+
+- **`__Host-`** holds the cookie to the platform's own origin over https, on the root path and with no `Domain`, so a neighbouring subdomain can neither set it nor read it. The `Http` of the newer prefix holds it to `HttpOnly`, and a browser that does not know that prefix still applies the rules of `__Host-`.
+- **`HttpOnly`**: no script reads it, the app's own included.
+- **`SameSite=Strict`**: a request another site makes carries no session. The web app's shell is public, so the navigation the provider sends back needs none: the app's own requests that follow it carry the cookie.
+- **`Max-Age`** is the session's absolute life, `QUORUM_PLATFORM_SESSION_MAX`, in seconds.
+
+The value is a random id, 32 bytes from the system's source of randomness. The database keys the session by the id's SHA-256, so a copy of the database holds no cookie.
+
+**When the public URL is https and names another host than this machine, every response carries `Strict-Transport-Security: max-age=31536000`.** A browser that opened the platform once reaches it over https alone for a year, so its `Secure` cookie never meets a plaintext origin. On this machine's own names, `localhost`, `127.0.0.1`, `[::1]` and any other loopback address, there is no such header, over https or http: a browser keeps it by host and not by port, so a year of it for `localhost` would force https on every port of the machine, the one-machine mode's `http://localhost:8080` included.
+
+**With an issuer, the public URL is https, on the loopback too.** A browser may drop a `Secure` cookie on an `http` origin, `http://localhost` included: WebKit does, and the sign-in would then fail as `expired`, for want of the cookie that binds it. So the platform refuses to start with an issuer and an `http` public URL, or with none set, since the default is `http://localhost:<port>`:
+
+```text
+QUORUM_PLATFORM_PUBLIC_URL: is http://localhost:8443, and the OIDC sign-in's cookies are Secure, which a browser may drop on http, on the loopback too: set QUORUM_PLATFORM_PUBLIC_URL to https://localhost:8443, since the sign-in's cookies need https
+```
+
+To try the sign-in on one machine, serve the app's port over TLS, with `QUORUM_PLATFORM_TLS_CERT_FILE` and `QUORUM_PLATFORM_TLS_KEY_FILE`, and open its `https://localhost` address.
+
+## The custom header
+
+A request that changes something, of any method but `GET` and `HEAD`, must carry `X-Quorum-Platform: 1` and, where the browser sends fetch metadata, `Sec-Fetch-Site: same-origin`; otherwise it is refused, 403 `request.cross-site`. A form on another site cannot add a header, and a script on another site cannot add one without a preflight the platform never answers, so the cookie alone changes nothing. Signing out is such a request, so no other site can sign a person out. The callback is exempt: it is a navigation from the provider.
+
+## How long a session lives
+
+| Setting | Default | The session ends |
+| --- | --- | --- |
+| `QUORUM_PLATFORM_SESSION_IDLE` | `1h` | After this long without a request |
+| `QUORUM_PLATFORM_SESSION_MAX` | `12h` | This long after it began, whatever the provider says |
+
+The time of a session's last request is written at most once a minute, so the idle time is counted to within a minute. A request of a session that has ended is answered 401 `auth.session-ended`, the session's row is deleted and its cookie cleared, and the app opens the sign-in page with `Your session ended: sign in again.` Every ten minutes the platform deletes the sessions, the sign-ins and the one-time codes that have ended.
+
+## Tokens, refresh and rotation
+
+**No token reaches the browser.** The provider's access, refresh and ID tokens are kept in the session's row, sealed with AES-256-GCM under the session key, with the hash of the session's id as associated data, so tokens moved to another session's row do not open there. The row keeps the key's id beside them, the first 8 hex digits of the key's SHA-256.
+
+**When the access token has expired, the next request refreshes it, once.** On one server, the requests of a session that find its access token expired share one refresh and wait for it holding no database connection. Across servers, the session's row is locked for the refresh, so the second server finds the token the first refreshed. The platform keeps the refresh token the provider rotates in. A refresh is the provider's word that the person may still be signed in: when it answers `invalid_grant`, because the person was disabled or signed out there, or because a refresh token was used twice, the session ends. **A person disabled at the provider is out within the access token's life.**
+
+A provider that does not answer a refresh is no word either way: the requests waiting on it are refused together, 503 `auth.unavailable`, `The identity provider did not answer: try again in a few seconds.`, and the session is kept for when it answers. When the call itself failed, the provider out of reach or answering with a 5xx status, then for the next 5 seconds a request of any session that needs a refresh is refused at once, and the provider is not asked again, so a provider that has gone quiet is not waited for by each request in turn. Any other refusal than `invalid_grant` is answered the same way, for that session alone: the others go on refreshing.
+
+**A provider that issues no refresh token ends each session with its access token.** Keycloak issues one to the platform's client, unless the client's Advanced, OpenID Connect Compatibility Modes, `Use refresh tokens` is off. Most other providers issue one only to a client that asks for the scope `offline_access`, and this version asks for `openid profile email` alone. Without a refresh token the platform cannot ask the provider whether the person may stay, so when the access token expires the session ends, 401 `auth.session-ended`, and its person signs in again: a person disabled at the provider is out within the access token's life all the same. The provider is not asked, and no other session waits for it. The log says it once, at the first such sign-in, with the setting to look at:
+
+```text
+the identity provider issued no refresh token, so each session ends when its access token expires
+```
+
+Rotation needs the provider's side too: [the Keycloak client](../10-getting-started/20-deploy-on-kubernetes.md#the-keycloak-client) revokes a refresh token once it is used.
+
+## A new session key
+
+`QUORUM_PLATFORM_SESSION_KEY_FILE` holds 32 random bytes in base64, such as `openssl rand -base64 32` writes. **A new key ends every session sealed under the old one:** their key's id is no longer the platform's, so the next request of each is answered `auth.session-ended`, and its person signs in again. That is how to sign everyone out at once, and what to do when the key may have been seen.
+
+## A new issuer
+
+A session belongs to the issuer its person signed in through. **When `QUORUM_PLATFORM_OIDC_ISSUER` changes, every session begun under the previous issuer ends** at its next request, `auth.session-ended`, though the session key stays, and its person signs in through the new one. Signing out of such a session names the new provider's end-session URL with the client's id and no hint: the session's ID token was issued by the previous provider, and it goes to no other.
+
+## Signing out
+
+`POST /auth/logout` deletes the session's row, clears its cookie, and answers where the browser goes next:
+
+```json
+{ "endSessionUrl": "https://keycloak.example.com/realms/example/protocol/openid-connect/logout?id_token_hint=<the ID token>&post_logout_redirect_uri=https%3A%2F%2Fplatform.example.com%2F" }
+```
+
+The app opens it: the provider ends its own session and sends the person back to the platform's root. The ID token the session kept is the hint, the one token that leaves the server, and it goes only to the provider that issued it. A provider with no end-session endpoint is answered with the root alone.
+
+**A person can always sign out.** The sign-out asks for the session's cookie and nothing more, and asks the provider nothing, so it ends the session in whatever state it is: while the provider does not answer a refresh, once the session has been idle too long or reached its end, and even when its row is already gone, in which case the end-session URL names the client, `client_id=quorum-platform`, in place of the hint. The provider's own session is ended either way. A request with no session's cookie at all is answered 401 `auth.required`.
+
+`GET /v1/me` answers who is signed in: the person's `name`, the `issuerHost` they signed in through, their `subject` there, the `mode`, and their `role` and `permissions`, which stay empty while they have none.
 
 ## The policy
 

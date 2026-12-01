@@ -37,6 +37,51 @@
         ],
         "type": "object"
       },
+      "Me": {
+        "additionalProperties": false,
+        "properties": {
+          "issuerHost": {
+            "description": "The host of the issuer the person signed in through, which names it; empty for the local sign-in.",
+            "type": "string"
+          },
+          "mode": {
+            "description": "How the person signed in: through an OIDC provider, or with a one-time code on one machine.",
+            "enum": [
+              "oidc",
+              "local"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The person's name, as the identity provider gives it.",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "What the role lets the person do, empty while they have none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "role": {
+            "description": "The person's role in the organization, empty while they have none.",
+            "type": "string"
+          },
+          "subject": {
+            "description": "The person's subject at the issuer: what an admin gives a role to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "issuerHost",
+          "subject",
+          "mode",
+          "role",
+          "permissions"
+        ],
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": false,
         "properties": {
@@ -87,6 +132,19 @@
           "last"
         ],
         "type": "object"
+      },
+      "SignOut": {
+        "additionalProperties": false,
+        "properties": {
+          "endSessionUrl": {
+            "description": "Where the app sends the browser next: the identity provider's end-session endpoint, which signs the person out there too and sends them back to the platform's root.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endSessionUrl"
+        ],
+        "type": "object"
       }
     }
   },
@@ -96,6 +154,38 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/auth/logout": {
+      "post": {
+        "operationId": "sign-out",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sign out, here and at the identity provider",
+        "tags": [
+          "sign-in"
+        ],
+        "x-permission": "session"
+      }
+    },
     "/v1/config": {
       "get": {
         "operationId": "get-config",
@@ -171,6 +261,38 @@
           "app"
         ],
         "x-permission": "public"
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "operationId": "get-me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Who is signed in, and what their role lets them do",
+        "tags": [
+          "sign-in"
+        ],
+        "x-permission": "session"
       }
     }
   }

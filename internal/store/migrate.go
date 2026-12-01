@@ -91,7 +91,7 @@ func connectWithWait(ctx context.Context, cc *pgx.ConnConfig) (*pgx.Conn, error)
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
 			return nil, fmt.Errorf("the database at %s:%d did not answer for %s: check database.* in the chart's values",
-				cc.Host, cc.Port, humanDuration(migrateWait))
+				cc.Host, cc.Port, config.ShortDuration(migrateWait))
 		}
 		select {
 		case <-ctx.Done():
@@ -99,18 +99,6 @@ func connectWithWait(ctx context.Context, cc *pgx.ConnConfig) (*pgx.Conn, error)
 		case <-time.After(min(migrateRetry, remaining)):
 		}
 	}
-}
-
-// humanDuration writes 5m, not 5m0s.
-func humanDuration(d time.Duration) string {
-	s := d.String()
-	if strings.HasSuffix(s, "m0s") {
-		s = s[:len(s)-2]
-	}
-	if strings.HasSuffix(s, "h0m") {
-		s = s[:len(s)-2]
-	}
-	return s
 }
 
 // checkMigrator refuses what a migration cannot do: grant to an app role that

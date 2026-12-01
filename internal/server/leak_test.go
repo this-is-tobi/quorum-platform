@@ -1,0 +1,338 @@
+package server_test
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
+	"github.com/this-is-tobi/quorum-platform/internal/config"
+	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
+	"github.com/this-is-tobi/quorum-platform/internal/oidctest"
+	"github.com/this-is-tobi/quorum-platform/internal/server"
+)
+
+// signInServer is the whole server in the OIDC mode, run as serve runs it, its
+// secrets read from files, signing people in through the test provider.
+type signInServer struct {
+	*running
+	cfg          config.Config
+	deps         server.Deps
+	db           *dbtest.DB
+	provider     *oidctest.Provider
+	clientSecret string
+	key          []byte
+	keyText      string
+}
+
+func startSignIn(t *testing.T, logs io.Writer) *signInServer {
+	t.Helper()
+	appLn, internalLn := listenOnLoopback(t), listenOnLoopback(t)
+	public := &url.URL{Scheme: "http", Host: appLn.Addr().String()}
+	random := make([]byte, 16)
+	_, _ = rand.Read(random)
+	s := &signInServer{clientSecret: "the-client-secret-" + hex.EncodeToString(random), key: make([]byte, 32)}
+	_, _ = rand.Read(s.key)
+	s.keyText = base64.StdEncoding.EncodeToString(s.key)
+	s.provider = oidctest.New(t, oidctest.Options{
+		ClientID: "quorum-platform", ClientSecret: s.clientSecret, RedirectURI: public.String() + "/auth/callback",
+		Users: []oidctest.User{{Subject: "ada", Name: "Ada Lovelace", Email: "ada@example.com"}},
+	})
+
+	// The files a Secret mounts, each ending in a line break, as kubectl writes them.
+	dir := t.TempDir()
+	secretFile, keyFile := filepath.Join(dir, "client-secret"), filepath.Join(dir, "session-key")
+	for file, content := range map[string]string{secretFile: s.clientSecret, keyFile: s.keyText} {
+		if err := os.WriteFile(file, []byte(fmt.Sprintln(content)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.cfg = config.Config{
+		Listen: appLn.Addr().String(), InternalListen: internalLn.Addr().String(), PublicURL: public, Role: "api",
+		OIDC: &config.OIDC{
+			Issuer: s.provider.URL(), ClientID: "quorum-platform", ClientSecretFile: secretFile, SessionKeyFile: keyFile,
+		},
+		SessionIdle: time.Hour, SessionMax: 12 * time.Hour, CSPReportOnly: true,
+	}
+	secrets, problems := authn.Load(s.cfg, config.ReadFile)
+	if len(problems) != 0 {
+		t.Fatalf("authn.Load: %v", problems)
+	}
+	s.db = dbtest.New(t)
+	s.deps = server.Deps{
+		Logger: newLogger(logs), Store: s.db.Store(t), Secrets: secrets,
+		AppListener: appLn, InternalListener: internalLn,
+	}
+	s.running = serveOn(t, s.cfg, s.deps)
+	return s
+}
+
+// exchange is one request the test made and its response, kept whole.
+type exchange struct {
+	name   string
+	status int
+	header http.Header
+	body   string
+}
+
+func (e exchange) cookie(name string) *http.Cookie {
+	for _, c := range (&http.Response{Header: e.header}).Cookies() {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
+	var logs lockedBuffer
+	s := startSignIn(t, &logs)
+	ctx := context.Background()
+	public := s.cfg.PublicURL.String()
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var exchanges []exchange
+	send := func(name, method, target string, header map[string]string, cookies ...*http.Cookie) exchange {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range header {
+			req.Header.Set(key, value)
+		}
+		for _, c := range cookies {
+			if c == nil {
+				t.Fatalf("%s: a cookie it needs was never set", name)
+			}
+			req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := exchange{name: name, status: resp.StatusCode, header: resp.Header, body: string(body)}
+		exchanges = append(exchanges, e)
+		return e
+	}
+
+	// A sign-in, who is signed in, a sign-out.
+	login := send("the login", http.MethodGet, public+"/auth/login?return=/runs", nil)
+	authorize, err := url.Parse(login.header.Get("Location"))
+	if login.status != http.StatusFound || err != nil {
+		t.Fatalf("GET /auth/login answered %d to %q", login.status, login.header.Get("Location"))
+	}
+	var verifier string
+	conn := s.db.Connect(t, s.db.OwnerConfig)
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "select set_config('app.org', $1, true)", s.deps.Store.Org().String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(ctx, "select verifier from logins").Scan(&verifier); err != nil {
+		t.Fatalf("reading the login's verifier: %v", err)
+	}
+	_ = tx.Rollback(ctx)
+	binding := login.cookie("__Host-Http-qp-login")
+	callback, err := s.provider.Authorize(nil, authorize.String(), "ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signedIn := send("the callback", http.MethodGet, callback.String(), nil, binding)
+	session := signedIn.cookie(authn.CookieName)
+	if signedIn.status != http.StatusFound || session == nil {
+		t.Fatalf("the callback answered %d to %q, want a session", signedIn.status, signedIn.header.Get("Location"))
+	}
+	if me := send("GET /v1/me", http.MethodGet, public+"/v1/me", nil, session); me.status != http.StatusOK {
+		t.Fatalf("GET /v1/me answered %d %q", me.status, me.body)
+	}
+	if out := send("the logout", http.MethodPost, public+"/auth/logout", map[string]string{"X-Quorum-Platform": "1"}, session); out.status != http.StatusOK {
+		t.Fatalf("POST /auth/logout answered %d %q", out.status, out.body)
+	}
+	code, metrics := get(t, "http://"+s.internal+"/metrics")
+	if code != http.StatusOK {
+		t.Fatalf("/metrics answered %d", code)
+	}
+
+	issued := s.provider.Issued()
+	idToken := issued[len(issued)-1]
+	secrets := map[string]string{
+		"the client secret":                         s.clientSecret,
+		"the session key, as its file holds it":     s.keyText,
+		"the session key's bytes":                   string(s.key),
+		"the session cookie's value":                session.Value,
+		"the value that binds a login to a browser": binding.Value,
+		"the state":         authorize.Query().Get("state"),
+		"the nonce":         authorize.Query().Get("nonce"),
+		"the PKCE verifier": verifier,
+		"the ID token":      idToken,
+	}
+	for i, token := range issued[:len(issued)-1] {
+		secrets[fmt.Sprintf("the provider's code or token #%d", i)] = token
+	}
+	for name, value := range secrets {
+		if len(value) < 16 {
+			t.Fatalf("%s is %q, too short to search for", name, value)
+		}
+	}
+
+	// Where the protocol itself carries a secret, and nowhere else: the state and the
+	// nonce in the address of the provider's authorization endpoint, each cookie in the
+	// Set-Cookie that sets it, and the ID token as the hint of the end-session URL.
+	carries := map[string]map[string]bool{
+		"the login Location":      {"the state": true, "the nonce": true},
+		"the login Set-Cookie":    {"the value that binds a login to a browser": true},
+		"the callback Set-Cookie": {"the session cookie's value": true},
+		"the logout body":         {"the ID token": true},
+	}
+	found := map[string]bool{}
+	for _, e := range exchanges {
+		places := map[string]string{e.name + " body": e.body}
+		for header, values := range e.header {
+			places[e.name+" "+header] = strings.Join(values, "\n")
+		}
+		for place, text := range places {
+			for name, value := range secrets {
+				if !strings.Contains(text, value) {
+					continue
+				}
+				if carries[place][name] {
+					found[place+": "+name] = true
+					continue
+				}
+				t.Errorf("%s holds %s", place, name)
+			}
+		}
+	}
+	for place, names := range carries {
+		for name := range names {
+			if !found[place+": "+name] {
+				t.Errorf("%s does not hold %s: the test no longer sees what it exempts", place, name)
+			}
+		}
+	}
+	for name, value := range secrets {
+		if strings.Contains(logs.String(), value) {
+			t.Errorf("the log holds %s", name)
+		}
+		if strings.Contains(metrics, value) {
+			t.Errorf("/metrics holds %s", name)
+		}
+	}
+	if !strings.Contains(logs.String(), `"route":"GET /auth/callback"`) {
+		t.Fatalf("the log has no request line of the callback, so it was not captured:\n%s", logs.String())
+	}
+
+	// Every label of the request counter is a route's pattern, a method and a status.
+	reg, _ := server.Build(s.cfg, s.deps)
+	patterns := map[string]bool{"unmatched": true}
+	for _, route := range reg.Routes() {
+		patterns[route.Method+" "+route.Pattern] = true
+	}
+	routeLabel := regexp.MustCompile(`^quorum_platform_http_requests_total\{code="(\d{3})",method="([A-Z]+)",route="([^"]*)"\}`)
+	counted := 0
+	for _, line := range strings.Split(metrics, "\n") {
+		if !strings.HasPrefix(line, "quorum_platform_http_requests_total{") {
+			continue
+		}
+		m := routeLabel.FindStringSubmatch(line)
+		if m == nil || !patterns[m[3]] {
+			t.Errorf("the request counter has a label from no closed set: %s", line)
+			continue
+		}
+		counted++
+	}
+	if counted < 4 {
+		t.Errorf("the request counter has %d series, want one for each route the test called", counted)
+	}
+}
+
+func TestTheStartLogNamesTheSignIn(t *testing.T) {
+	var logs lockedBuffer
+	s := startSignIn(t, &logs)
+
+	want := fmt.Sprintf(`"name":"sign-in","line":"the identity provider at %s, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most"`,
+		strings.TrimPrefix(s.provider.URL(), "http://"))
+	if !strings.Contains(logs.String(), want) {
+		t.Errorf("the start log lacks %s:\n%s", want, logs.String())
+	}
+	if code, body := get(t, "http://"+s.internal+"/readyz"); code != http.StatusOK || body != "ready" {
+		t.Errorf("/readyz answered %d %q with the issuer discovered, want ready", code, body)
+	}
+}
+
+// An issuer that does not answer at start leaves the platform serving and not ready,
+// under its own source, until it answers.
+func TestReadyzWaitsForTheIssuerUnderItsOwnSource(t *testing.T) {
+	var logs lockedBuffer
+	appLn, internalLn := listenOnLoopback(t), listenOnLoopback(t)
+	issuerLn := listenOnLoopback(t)
+	issuer := "http://" + issuerLn.Addr().String()
+	provider, err := oidctest.NewProvider(issuer, oidctest.Options{
+		ClientID: "quorum-platform", ClientSecret: "a-secret", RedirectURI: "http://" + appLn.Addr().String() + "/auth/callback",
+		Users: []oidctest.User{{Subject: "ada"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The issuer answers nothing but 503 until it is up.
+	var up atomic.Bool
+	issuerServer := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			http.Error(w, "starting", http.StatusServiceUnavailable)
+			return
+		}
+		provider.Handler().ServeHTTP(w, r)
+	})}
+	go func() { _ = issuerServer.Serve(issuerLn) }()
+	t.Cleanup(func() { _ = issuerServer.Close() })
+	dir := t.TempDir()
+	secretFile, keyFile := filepath.Join(dir, "client-secret"), filepath.Join(dir, "session-key")
+	_ = os.WriteFile(secretFile, []byte("a-secret"), 0o600)
+	_ = os.WriteFile(keyFile, []byte(base64.StdEncoding.EncodeToString(make([]byte, 32))), 0o600)
+	cfg := config.Config{
+		Listen: appLn.Addr().String(), InternalListen: internalLn.Addr().String(), Role: "api",
+		PublicURL:   &url.URL{Scheme: "http", Host: appLn.Addr().String()},
+		OIDC:        &config.OIDC{Issuer: issuer, ClientID: "quorum-platform", ClientSecretFile: secretFile, SessionKeyFile: keyFile},
+		SessionIdle: time.Hour, SessionMax: 12 * time.Hour,
+	}
+	secrets, problems := authn.Load(cfg, config.ReadFile)
+	if len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	s := serveOn(t, cfg, server.Deps{
+		Logger: newLogger(&logs), Store: dbtest.New(t).Store(t), Secrets: secrets,
+		AppListener: appLn, InternalListener: internalLn, IssuerRetryEvery: 10 * time.Millisecond,
+	})
+
+	if code, body := get(t, "http://"+s.internal+"/readyz"); code != http.StatusServiceUnavailable || body != "not ready: the OIDC issuer did not answer" {
+		t.Errorf("/readyz answered %d %q, want 503 and the issuer's reason", code, body)
+	}
+	if !strings.Contains(logs.String(), `"msg":"the OIDC issuer did not answer"`) {
+		t.Errorf("the log does not say the issuer did not answer:\n%s", logs.String())
+	}
+
+	up.Store(true)
+	waitFor(t, func() bool {
+		code, body, err := tryGet("http://" + s.internal + "/readyz")
+		return err == nil && code == http.StatusOK && body == "ready"
+	})
+}

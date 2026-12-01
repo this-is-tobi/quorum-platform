@@ -30,11 +30,14 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 *Start here*
 - [Introduction](./docs/01-readme.md) *- What the platform is, and what it does with a result*
 
+*Getting started*
+- [Deploy on Kubernetes](./docs/10-getting-started/20-deploy-on-kubernetes.md) *- The Keycloak client the platform signs people in through, and the two secrets it reads*
+
 *Using it*
 - [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
 
 *Security*
-- [Sign-in and the policy](./docs/30-security/30-sign-in.md) *- The content security policy the web app runs under: the nonce, Trusted Types, what is reported, and why it is report-only until the release*
+- [Sign-in and the policy](./docs/30-security/30-sign-in.md) *- How a person signs in through the identity provider, the session's cookie, the tokens kept on the server, their refresh and the lifetimes; and the content security policy the web app runs under*
 
 *Reference*
 - [The API](./docs/95-reference/10-api.md) *- The OpenAPI document, the permission of every route, and the problem every refusal is*
