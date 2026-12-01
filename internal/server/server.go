@@ -24,9 +24,10 @@ import (
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
+	"github.com/this-is-tobi/quorum-platform/internal/members"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
-	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -132,6 +133,7 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 	api.RegisterConfig(a, reg, cfg, deps.Version)
 	api.RegisterCSPReports(a, reg, deps.Metrics, deps.Clock)
 	authn.Register(a, reg, deps.Sessions)
+	members.Register(a, reg, deps.Store)
 	addWeb(reg, deps.Web)
 	return reg, a
 }
@@ -161,34 +163,21 @@ func OpenAPI() ([]byte, error) {
 }
 
 // Handler is the app's port: the registry's routes behind the middleware. The
-// registry's check is the server's own, which the platform's authorization
-// replaces through Deps.Check.
+// registry's check is authz's, which Deps.Check replaces, and the sign-in is given
+// the roles it asks for.
 func Handler(cfg config.Config, deps Deps) http.Handler {
 	deps = deps.withDefaults()
+	checker := authz.New(deps.Store)
+	wireRoles(cfg, deps, checker)
 	reg, _ := Build(cfg, deps)
 	check := func(r *http.Request, route routes.Route) error {
 		noteRoute(r, route)
 		if deps.Check != nil {
 			return deps.Check(r, route)
 		}
-		return checkPermission(r, route)
+		return checker.Route(r, route)
 	}
 	return chain(reg.Mux(check), cfg, deps)
-}
-
-// checkPermission is the server's own check: a public route is served to anyone, a
-// session's to anyone signed in, and an atom of the roles' table to nobody until
-// the roles are read, so nothing fails open. What a route asks of the session is
-// authn's to say: a public one never makes the session be looked up, and the
-// sign-out asks for its cookie alone.
-func checkPermission(r *http.Request, route routes.Route) error {
-	if err := authn.Authenticate(r, route); err != nil {
-		return err
-	}
-	if route.Permission == routes.Public || route.Permission == routes.Session {
-		return nil
-	}
-	return problem.New(http.StatusForbidden, "authz.denied", "Your role cannot do this.")
 }
 
 // internalHandler serves the probes and the metrics. It is a mux of its own, so

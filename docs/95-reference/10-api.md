@@ -22,6 +22,8 @@ make generate-check              # fails when api/openapi.json differs from the 
 | `GET /auth/callback` | `public` | Where the provider sends the browser back: 302 to the path the sign-in began at, with the session's cookie, or to `/sign-in?failed=<cause>`. In the local mode, 404. See [signing in](../30-security/30-sign-in.md#signing-in) |
 | `POST /auth/logout` | `session` | The session ended and its cookie cleared, and `endSessionUrl`, where the browser goes to be signed out at the provider too. Its check asks for the session's cookie alone, so it ends a session in any state |
 | `GET /v1/me` | `session` | Who is signed in: their `name`, the `issuerHost` and their `subject` there, the `mode`, and their `role` and `permissions`, empty while they have none |
+| `GET /v1/admin/members` | `members.read` | The people who signed in, by name: each one's `id`, `name`, `issuerHost` and `subject`, their `role` (`viewer`, `triager`, `admin` or `none`) and when they were last seen |
+| `PUT /v1/admin/members/{principal}` | `members.write` | A person's role set, `{ "role": "viewer" }`, `triager`, `admin`, or `none`, which takes it away, and the person answered as the list shows them. A person the organization does not know is 404 `member.not-found`, and the last admin lowered or removed is 409 `member.last-admin`. See [roles and members](../20-using/30-roles-and-members.md) |
 
 `GET /auth/login` and `GET /auth/callback` are navigations, not calls of the API, and are not in the document; the two operations are.
 
@@ -29,7 +31,7 @@ make generate-check              # fails when api/openapi.json differs from the 
 
 **Every route names the permission it needs.** The server's mux is built from one registry and from nothing else, so a handler that was never registered answers nothing, and a route that names no permission, or one nothing defines, cannot be registered at all: the server does not start. A permission is `public`, `session` (anyone signed in, with a role or without), or an atom of the roles' table. In the document the permission is each operation's `x-permission`.
 
-A route whose permission nothing checks is refused, never served. A route that needs a session answers 401 `auth.required` to a request with none, and 401 `auth.session-ended` to one whose session has ended. The sign-out is the one route of a session's permission that asks for the session's cookie alone, so a person can always sign out. Until the roles are read, a route that needs an atom of the roles' table is refused to everyone, 403 `authz.denied`. A public route never makes the platform look a session up.
+A route whose permission nothing checks is refused, never served. A route that needs a session answers 401 `auth.required` to a request with none, and 401 `auth.session-ended` to one whose session has ended. The sign-out is the one route of a session's permission that asks for the session's cookie alone, so a person can always sign out. A route that needs an atom of the roles' table is decided by one checked function before its handler runs: it reads the role the person holds in the organization at each request, so a role that was lowered ends the next request, and answers 403 `authz.denied` when the role does not hold the permission, the same for every project, which inherits it. [Roles and members](../20-using/30-roles-and-members.md#the-permissions) lists what each role holds. A public route never makes the platform look a session up.
 
 ## What every request goes through
 
@@ -51,7 +53,7 @@ Every error the platform's own code answers is an RFC 9457 problem, answered as 
 }
 ```
 
-Three answers are no problem, and are plain text: a 404 for a path under `/v1/`, `/auth/` or `/assets/` that holds nothing, which the web app's handler answers in place of the shell; a 405 for a method a route does not allow, which Go's own router answers; and the 503 of a build without the web app, which says what to run. Each carries the headers above. A problem may carry a `detail` for what a title cannot say. The web app shows the `title` as the API sends it. A request that Huma itself refuses has a code too, and a failure the platform will not describe is `internal`, with no cause: its title names the request, and the log holds the cause under that request's id.
+Two answers are no problem, and are plain text: a 404 for a `GET` of a path under `/v1/`, `/auth/` or `/assets/` that holds nothing, which the web app's handler answers in place of the shell, and the 503 of a build without the web app, which says what to run. Each carries the headers above. The router's own refusals are problems: a path no route holds is 404 `route.not-found`, and a method a path does not take is 405 `route.method-not-allowed`, with an `Allow` header that names the methods it does take. A `GET` of a path no route holds is the web app's, so there it is another method that meets them. A problem may carry a `detail` for what a title cannot say. The web app shows the `title` as the API sends it. A request that Huma itself refuses has a code too, and a failure the platform will not describe is `internal`, with no cause: its title names the request, and the log holds the cause under that request's id.
 
 | Code | Status | Title |
 | --- | --- | --- |
@@ -59,6 +61,10 @@ Three answers are no problem, and are plain text: a 404 for a path under `/v1/`,
 | `auth.session-ended` | 401 | `Your session ended: sign in again.` |
 | `auth.unavailable` | 503 | `The identity provider did not answer: try again in a few seconds.`, or, when 10 000 sign-ins wait at once, `Too many sign-ins are under way: try again in a few minutes.` |
 | `authz.denied` | 403 | `Your role cannot do this.` |
+| `route.not-found` | 404 | `No such route.` |
+| `route.method-not-allowed` | 405 | `This route does not take <method>.`, or `that method` where the method is none of HTTP's own |
+| `member.not-found` | 404 | `No such member.` |
+| `member.last-admin` | 409 | `The organization keeps at least one admin.` |
 | `request.cross-site` | 403 | `This request did not come from the platform's own page.` |
 | `request.wrong-host` | 421 | `This address is not the platform's.` |
 | `request.too-large` | 413 | `The request is over the platform's cap of <cap>.` |

@@ -102,6 +102,93 @@ func TestARouteOutsideTheRegistryDoesNotExist(t *testing.T) {
 	}
 }
 
+// The mux's own 404 and 405 are answered as every other refusal is, a problem with a
+// dotted code, and a handler's own 404 or 405 is left as the handler wrote it.
+func TestTheMuxsOwnRefusalsAreProblems(t *testing.T) {
+	var reg routes.Registry
+	reg.Add(routes.Route{Method: "GET", Pattern: "/in", Permission: routes.Public, Handler: ok})
+	reg.Add(routes.Route{Method: "PUT", Pattern: "/in", Permission: routes.Public, Handler: ok})
+	reg.Add(routes.Route{Method: "GET", Pattern: "/things/{id}", Permission: routes.Public, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "thing "+r.PathValue("id"))
+	})})
+	reg.Add(routes.Route{Method: "GET", Pattern: "/mine", Permission: routes.Public, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})})
+	reg.Add(routes.Route{Method: "POST", Pattern: "/mine", Permission: routes.Public, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "the handler's own", http.StatusMethodNotAllowed)
+	})})
+	mux := reg.Mux(nil)
+
+	cases := []struct {
+		name, method, path string
+		status             int
+		code, title, allow string
+	}{
+		{"a path no route holds", "GET", "/nowhere", 404, "route.not-found", "No such route.", ""},
+		{"a path under /v1/ no route holds", "GET", "/v1/nowhere", 404, "route.not-found", "No such route.", ""},
+		{"a method the path does not take", "POST", "/in", 405, "route.method-not-allowed", "This route does not take POST.", "GET, HEAD, PUT"},
+		{"DELETE at a path of others", "DELETE", "/things/7", 405, "route.method-not-allowed", "This route does not take DELETE.", "GET, HEAD"},
+		{"a method of nobody's", "PURGE", "/in", 405, "route.method-not-allowed", "This route does not take that method.", "GET, HEAD, PUT"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+
+			mux.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+
+			if rec.Code != tc.status {
+				t.Fatalf("answered %d %q, want %d", rec.Code, rec.Body, tc.status)
+			}
+			if got := rec.Header().Get("Content-Type"); got != "application/problem+json" {
+				t.Fatalf("content type %q, want application/problem+json", got)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("body %q is no JSON: %v", rec.Body, err)
+			}
+			want := map[string]any{"type": "about:blank", "title": tc.title, "status": float64(tc.status), "code": tc.code}
+			if len(body) != len(want) || body["type"] != want["type"] || body["title"] != want["title"] || body["status"] != want["status"] || body["code"] != want["code"] {
+				t.Errorf("problem %v, want %v", body, want)
+			}
+			if got := rec.Header().Get("Allow"); got != tc.allow {
+				t.Errorf("Allow %q, want %q", got, tc.allow)
+			}
+		})
+	}
+
+	t.Run("a route that matched is the handler's, whatever it answers", func(t *testing.T) {
+		for _, tc := range []struct {
+			method, path string
+			status       int
+			body         string
+		}{
+			{"GET", "/things/42", 200, "thing 42"},
+			{"GET", "/mine", 404, "404 page not found\n"},
+			{"POST", "/mine", 405, "the handler's own\n"},
+		} {
+			rec := httptest.NewRecorder()
+
+			mux.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+
+			if rec.Code != tc.status || rec.Body.String() != tc.body || strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
+				t.Errorf("%s %s answered %d %q as %q, want %d %q as the handler wrote it", tc.method, tc.path, rec.Code, rec.Body,
+					rec.Header().Get("Content-Type"), tc.status, tc.body)
+			}
+		}
+	})
+
+	t.Run("a path the mux cleans is redirected as it is", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", "/x/../in", nil))
+
+		if rec.Code < 300 || rec.Code > 399 || rec.Header().Get("Location") != "/in" {
+			t.Errorf("answered %d to %q, want a redirect to /in", rec.Code, rec.Header().Get("Location"))
+		}
+	})
+}
+
 func TestMuxRunsTheCheckBeforeEveryHandler(t *testing.T) {
 	var reg routes.Registry
 	called := false

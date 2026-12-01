@@ -96,6 +96,15 @@ var layers = []layer{
 		breaks: either(embeds("internal/contracts/"), imports(module+"/internal/contracts/")),
 	},
 	{
+		// The server wires the hooks the sign-in and the API call, so that authz, which
+		// reads a principal from authn, and members, which writes a role, are never what
+		// authn or api depend on (PF1): a cycle, or a second way to decide access.
+		rule:   "the packages authz and members stand on never depend on them: authn, api, problem and routes",
+		binds:  []string{"internal/authn", "internal/api", "internal/problem", "internal/routes"},
+		breaks: dependsOn(module+"/internal/authz", module+"/internal/members"),
+		seenIn: "internal/server",
+	},
+	{
 		rule:   "internal/web reads no database: none of its dependencies is the store, the driver or database/sql",
 		binds:  []string{"internal/web"},
 		breaks: dependsOn(module+"/internal/store", "github.com/jackc/pgx/", "database/sql"),
@@ -110,7 +119,7 @@ func TestEveryPackageKeepsToItsLayer(t *testing.T) {
 	for _, p := range packages {
 		byPath[p.rel()] = p
 	}
-	for _, want := range []string{"internal/store", "internal/authn", "internal/web", "internal/server"} {
+	for _, want := range []string{"internal/store", "internal/authn", "internal/authz", "internal/members", "internal/web", "internal/server"} {
 		if _, found := byPath[want]; !found {
 			t.Fatalf("go list names no package %s, which the rules read: is the list complete?", want)
 		}

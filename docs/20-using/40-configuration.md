@@ -43,7 +43,7 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 | `QUORUM_PLATFORM_SESSION_KEY_FILE` | required with an issuer | The file that holds 32 random bytes, base64, which seal the tokens a session keeps |
 | `QUORUM_PLATFORM_SESSION_IDLE` | `1h` | How long a session lives without a request: 5 minutes to 24 hours, and no longer than `QUORUM_PLATFORM_SESSION_MAX` |
 | `QUORUM_PLATFORM_SESSION_MAX` | `12h` | How long a session lives at most: the idle time to 7 days (`168h`) |
-| `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` | unset | The subject at the issuer who becomes the first admin |
+| `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` | unset | The subject at the issuer who becomes the first admin, at their sign-in and while the organization has none. Once an admin exists it does nothing. See [roles and members](./30-roles-and-members.md#the-first-admin) |
 | `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` | `false` | The deployer's word that the container's port is published on the host's loopback alone |
 | `QUORUM_PLATFORM_MAX_RESULT_BYTES` | `16777216` | The largest result an upload may be: 1 MiB (`1048576`) to 256 MiB (`268435456`) |
 | `QUORUM_PLATFORM_CSP_REPORT_ONLY` | `true` | Whether the web app's content security policy is sent as report-only: a browser reports what it would refuse, and refuses nothing. [The policy](../30-security/30-sign-in.md#report-only-until-the-release) says when the default changes |
