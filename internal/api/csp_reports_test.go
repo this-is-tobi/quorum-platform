@@ -8,12 +8,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
 )
 
@@ -27,25 +27,6 @@ func reportsConfig() config.Config {
 		Role:           "api",
 	}
 }
-
-type clock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *clock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *clock) advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
-
-func newClock() *clock { return &clock{now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)} }
 
 func postReport(h http.Handler, contentType, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, reportsOrigin+"/v1/csp-reports", strings.NewReader(body))
@@ -214,7 +195,7 @@ func TestAReportOver64KiBIsRefused(t *testing.T) {
 }
 
 func TestReportsPastTenASecondAreThrottled(t *testing.T) {
-	clk := newClock()
+	clk := platformtest.NewClock(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
 	metrics := obs.NewMetrics()
 	h := server.Handler(reportsConfig(), server.Deps{Metrics: metrics, Clock: clk.Now})
 	report := legacyReport("img-src", "https://evil.example/pixel.png")
@@ -240,7 +221,7 @@ func TestReportsPastTenASecondAreThrottled(t *testing.T) {
 		t.Errorf("counted %v, want 10: a throttled report is not counted", got)
 	}
 
-	clk.advance(time.Second)
+	clk.Advance(time.Second)
 	if rec := postReport(h, "application/csp-report", report); rec.Code != http.StatusNoContent {
 		t.Errorf("a second later answered %d, want 204: the allowance is 10 a second", rec.Code)
 	}

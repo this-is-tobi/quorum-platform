@@ -2,133 +2,23 @@ package authz_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
-	"github.com/this-is-tobi/quorum-platform/internal/config"
-	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
-	"github.com/this-is-tobi/quorum-platform/internal/server"
-	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
-
-const (
-	publicHost = "localhost:8080"
-	issuer     = "https://keycloak.example.com/realms/example"
-)
-
-func localConfig() config.Config {
-	return config.Config{
-		Listen:         "127.0.0.1:8080",
-		InternalListen: "127.0.0.1:9090",
-		PublicURL:      &url.URL{Scheme: "http", Host: publicHost},
-		Role:           "api",
-		CSPReportOnly:  true,
-	}
-}
-
-// shell stands for the web app, so that the registry holds its routes too.
-var shell = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "the shell") })
-
-// platform is the server as it runs behind its port: the database, the sessions it
-// begins and every route of the registry, with the checks of every request.
-type platform struct {
-	t        *testing.T
-	db       *dbtest.DB
-	store    *store.Store
-	sessions *authn.Sessions
-	handler  http.Handler
-	registry *routes.Registry
-	api      huma.API
-}
-
-// start makes a platform on a database of its own. extra holds routes the platform does not
-// have yet, which a test adds to the registry to run its checks on them.
-func start(t *testing.T, extra *routes.Registry) *platform {
-	t.Helper()
-	d := dbtest.New(t)
-	st := d.Store(t)
-	sessions := &authn.Sessions{Store: st, Idle: time.Hour, Max: 12 * time.Hour}
-	deps := server.Deps{Store: st, Sessions: sessions, Registry: extra, Web: shell}
-	registry, api := server.Build(localConfig(), deps)
-	return &platform{t: t, db: d, store: st, sessions: sessions, handler: server.Handler(localConfig(), deps), registry: registry, api: api}
-}
-
-// signIn is a person who signs in as the OIDC mode lets them, and holds the role given,
-// or none when it is empty. It returns the cookie their session is kept by, and who the
-// platform knows them as.
-func (p *platform) signIn(subject string, role authz.Role) (*http.Cookie, authn.Principal) {
-	p.t.Helper()
-	ctx := context.Background()
-	rec := httptest.NewRecorder()
-	person := authn.Principal{Issuer: issuer, Subject: subject, Name: subject}
-	if err := p.sessions.Begin(ctx, rec, person, "oidc", nil, "", "", nil); err != nil {
-		p.t.Fatalf("signing %s in: %v", subject, err)
-	}
-	cookies := rec.Result().Cookies()
-	if len(cookies) != 1 {
-		p.t.Fatalf("signing %s in set %d cookies, want the session's", subject, len(cookies))
-	}
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(cookies[0])
-	person, err := p.sessions.Resolve(ctx, req)
-	if err != nil {
-		p.t.Fatalf("resolving %s's session: %v", subject, err)
-	}
-	if role != "" {
-		err := p.store.WithOrg(ctx, func(q *db.Queries) error {
-			return q.SetOrganizationRole(ctx, db.SetOrganizationRoleParams{SubjectID: person.ID, Relation: string(role)})
-		})
-		if err != nil {
-			p.t.Fatalf("giving %s the role %s: %v", subject, role, err)
-		}
-	}
-	return cookies[0], person
-}
-
-// do sends a request to the app's port as the platform's own page would, with the cookie
-// and the JSON body given, either of which may be empty.
-func (p *platform) do(method, target string, cookie *http.Cookie, body string) *httptest.ResponseRecorder {
-	p.t.Helper()
-	req := httptest.NewRequest(method, "http://"+publicHost+target, strings.NewReader(body))
-	req.Header.Set("X-Quorum-Platform", "1")
-	if body != "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if cookie != nil {
-		req.AddCookie(cookie)
-	}
-	rec := httptest.NewRecorder()
-	p.handler.ServeHTTP(rec, req)
-	return rec
-}
-
-// problemOf is the problem a response is, which it must be as the API answers it.
-func problemOf(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
-	t.Helper()
-	if got := rec.Header().Get("Content-Type"); got != "application/problem+json" {
-		t.Fatalf("content type %q, want application/problem+json (status %d, body %q)", got, rec.Code, rec.Body)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("body %q is no JSON: %v", rec.Body, err)
-	}
-	return body
-}
 
 var placeholder = regexp.MustCompile(`\{[^}]*\}`)
 
@@ -140,12 +30,12 @@ func concrete(pattern string) string {
 }
 
 func TestEveryRouteNamesAPermissionTheTableKnows(t *testing.T) {
-	p := start(t, nil)
+	p := platformtest.New(t, platformtest.Options{})
 
 	// What the roles' table grants to anyone: the admin holds every permission of it.
 	granted := authz.PermissionsOf(authz.Admin)
 	atoms := 0
-	for _, route := range p.registry.Routes() {
+	for _, route := range p.Registry.Routes() {
 		name := route.Method + " " + route.Pattern
 		if !routes.KnownPermission(route.Permission) {
 			t.Errorf("%s names %q, which no route may name", name, route.Permission)
@@ -165,11 +55,11 @@ func TestEveryRouteNamesAPermissionTheTableKnows(t *testing.T) {
 
 	// The document says what the registry says: each operation's x-permission is its route's.
 	registered := map[string]routes.Permission{}
-	for _, route := range p.registry.Routes() {
+	for _, route := range p.Registry.Routes() {
 		registered[route.Method+" "+route.Pattern] = route.Permission
 	}
 	operations := 0
-	for path, item := range p.api.OpenAPI().Paths {
+	for path, item := range p.API.OpenAPI().Paths {
 		for method, op := range map[string]*huma.Operation{
 			http.MethodGet: item.Get, http.MethodPut: item.Put, http.MethodPost: item.Post, http.MethodDelete: item.Delete,
 		} {
@@ -194,21 +84,21 @@ func TestEveryRouteNamesAPermissionTheTableKnows(t *testing.T) {
 }
 
 func TestEveryRouteButThePublicOnesRefusesAnAnonymousRequest(t *testing.T) {
-	p := start(t, nil)
+	p := platformtest.New(t, platformtest.Options{})
 
 	refused := 0
-	for _, route := range p.registry.Routes() {
+	for _, route := range p.Registry.Routes() {
 		if route.Permission == routes.Public {
 			continue
 		}
 		refused++
 		t.Run(route.Method+" "+route.Pattern, func(t *testing.T) {
-			rec := p.do(route.Method, concrete(route.Pattern), nil, "")
+			rec := p.Do(route.Method, concrete(route.Pattern), nil, "")
 
 			if rec.Code != http.StatusUnauthorized {
 				t.Fatalf("answered %d %q, want 401", rec.Code, rec.Body)
 			}
-			if body := problemOf(t, rec); body["code"] != "auth.required" || body["title"] != "Sign in first." {
+			if body := platformtest.ProblemOf(t, rec); body["code"] != "auth.required" || body["title"] != "Sign in first." {
 				t.Errorf("problem %v, want auth.required with Decision 34's title", body)
 			}
 		})
@@ -219,18 +109,18 @@ func TestEveryRouteButThePublicOnesRefusesAnAnonymousRequest(t *testing.T) {
 }
 
 func TestAPersonWithNoRoleReachesTheSessionRoutesAlone(t *testing.T) {
-	p := start(t, nil)
+	p := platformtest.New(t, platformtest.Options{})
 
 	checked := map[routes.Permission]int{}
-	for _, route := range p.registry.Routes() {
+	for _, route := range p.Registry.Routes() {
 		if route.Permission == routes.Public {
 			continue
 		}
 		t.Run(route.Method+" "+route.Pattern, func(t *testing.T) {
-			cookie, _ := p.signIn("nobody", "")
+			cookie, _ := p.SignIn("nobody", "")
 			checked[route.Permission]++
 
-			rec := p.do(route.Method, concrete(route.Pattern), cookie, "")
+			rec := p.Do(route.Method, concrete(route.Pattern), cookie, "")
 
 			if route.Permission == routes.Session {
 				if rec.Code != http.StatusOK {
@@ -241,7 +131,7 @@ func TestAPersonWithNoRoleReachesTheSessionRoutesAlone(t *testing.T) {
 			if rec.Code != http.StatusForbidden {
 				t.Fatalf("%s answered %d %q to a person with no role, want 403", route.Permission, rec.Code, rec.Body)
 			}
-			if body := problemOf(t, rec); body["code"] != "authz.denied" || body["title"] != "Your role cannot do this." {
+			if body := platformtest.ProblemOf(t, rec); body["code"] != "authz.denied" || body["title"] != "Your role cannot do this." {
 				t.Errorf("problem %v, want authz.denied with Decision 34's title", body)
 			}
 		})
@@ -311,13 +201,13 @@ func sorted(permissions []routes.Permission) []routes.Permission {
 }
 
 func TestCheckDecidesEachPermissionAsItsNamesItAndFailsClosed(t *testing.T) {
-	p := start(t, nil)
+	p := platformtest.New(t, platformtest.Options{})
 	ctx := context.Background()
-	checker := authz.New(p.store)
-	_, viewer := p.signIn("viewer", authz.Viewer)
-	_, admin := p.signIn("admin", authz.Admin)
-	_, nobody := p.signIn("nobody", "")
-	organization := authz.Object{Kind: authz.KindOrganization, ID: p.store.Org()}
+	checker := authz.New(p.Store)
+	_, viewer := p.SignIn("viewer", authz.Viewer)
+	_, admin := p.SignIn("admin", authz.Admin)
+	_, nobody := p.SignIn("nobody", "")
+	organization := authz.Object{Kind: authz.KindOrganization, ID: p.Store.Org()}
 	project := authz.Object{Kind: authz.KindProject, ID: uuid.New()}
 
 	cases := []struct {
@@ -378,16 +268,16 @@ func asStatus(err error, target *interface{ GetStatus() int }) bool {
 }
 
 func TestARoleThatCannotBeReadIsNeverAnOpenDoor(t *testing.T) {
-	p := start(t, nil)
-	_, admin := p.signIn("admin", authz.Admin)
-	checker := authz.New(p.store)
-	organization := authz.Object{Kind: authz.KindOrganization, ID: p.store.Org()}
+	p := platformtest.New(t, platformtest.Options{})
+	_, admin := p.SignIn("admin", authz.Admin)
+	checker := authz.New(p.Store)
+	organization := authz.Object{Kind: authz.KindOrganization, ID: p.Store.Org()}
 	if err := checker.Check(context.Background(), admin, authz.MembersRead, organization); err != nil {
 		t.Fatalf("an admin was refused: %v", err)
 	}
 
 	// The database goes away between the sign-in and the next request.
-	p.store.Close()
+	p.Store.Close()
 	err := checker.Check(context.Background(), admin, authz.MembersRead, organization)
 
 	var refusal interface{ GetStatus() int }
@@ -400,31 +290,31 @@ func TestARoleThatCannotBeReadIsNeverAnOpenDoor(t *testing.T) {
 }
 
 func TestARoleReadIsAsCurrentAsTheRequest(t *testing.T) {
-	p := start(t, nil)
-	cookie, person := p.signIn("ada", authz.Admin)
-	if rec := p.do("GET", "/v1/admin/members", cookie, ""); rec.Code != http.StatusOK {
+	p := platformtest.New(t, platformtest.Options{})
+	cookie, person := p.SignIn("ada", authz.Admin)
+	if rec := p.Do("GET", "/v1/admin/members", cookie, ""); rec.Code != http.StatusOK {
 		t.Fatalf("an admin's GET /v1/admin/members answered %d %q, want 200", rec.Code, rec.Body)
 	}
 
 	ctx := context.Background()
-	err := p.store.WithOrg(ctx, func(q *db.Queries) error {
+	err := p.Store.WithOrg(ctx, func(q *db.Queries) error {
 		return q.SetOrganizationRole(ctx, db.SetOrganizationRoleParams{SubjectID: person.ID, Relation: "viewer"})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	rec := p.do("GET", "/v1/admin/members", cookie, "")
+	rec := p.Do("GET", "/v1/admin/members", cookie, "")
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("the same session answered %d %q after the role was lowered, want 403 at once", rec.Code, rec.Body)
 	}
 }
 
 func TestTheObjectOfARouteIsTheOrganizationOrTheProjectItsPathNames(t *testing.T) {
-	p := start(t, nil)
+	p := platformtest.New(t, platformtest.Options{})
 	ctx := context.Background()
-	checker := authz.New(p.store)
-	project := addProject(t, p, "alpha")
+	checker := authz.New(p.Store)
+	project := p.AddProject("alpha")
 
 	cases := []struct {
 		name    string
@@ -432,14 +322,14 @@ func TestTheObjectOfARouteIsTheOrganizationOrTheProjectItsPathNames(t *testing.T
 		values  map[string]string
 		want    authz.Object
 	}{
-		{"a route of the organization", "/v1/projects", nil, authz.Object{Kind: authz.KindOrganization, ID: p.store.Org()}},
-		{"a route of the admin", "/v1/admin/members/{principal}", map[string]string{"principal": uuid.NewString()}, authz.Object{Kind: authz.KindOrganization, ID: p.store.Org()}},
+		{"a route of the organization", "/v1/projects", nil, authz.Object{Kind: authz.KindOrganization, ID: p.Store.Org()}},
+		{"a route of the admin", "/v1/admin/members/{principal}", map[string]string{"principal": uuid.NewString()}, authz.Object{Kind: authz.KindOrganization, ID: p.Store.Org()}},
 		{"a route of a project", "/v1/projects/{project}/runs", map[string]string{"project": "alpha"}, authz.Object{Kind: authz.KindProject, ID: project}},
 		{"a route of a project that does not exist", "/v1/projects/{project}", map[string]string{"project": "nowhere"}, authz.Object{Kind: authz.KindProject}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "http://"+publicHost+"/", nil)
+			req := httptest.NewRequest(http.MethodGet, p.Config.PublicURL.String()+"/", nil)
 			for name, value := range tc.values {
 				req.SetPathValue(name, value)
 			}
@@ -451,30 +341,4 @@ func TestTheObjectOfARouteIsTheOrganizationOrTheProjectItsPathNames(t *testing.T
 			}
 		})
 	}
-}
-
-// addProject writes a project of the organization, as the owner does, and returns its id.
-// Nothing of the platform writes one yet.
-func addProject(t *testing.T, p *platform, slug string) uuid.UUID {
-	t.Helper()
-	ctx := context.Background()
-	owner := p.db.Connect(t, p.db.OwnerConfig)
-	tx, err := owner.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	// Forced row-level security binds the owner too.
-	if _, err := tx.Exec(ctx, "select set_config('app.org', $1, true)", p.store.Org().String()); err != nil {
-		t.Fatal(err)
-	}
-	var id uuid.UUID
-	err = tx.QueryRow(ctx, "insert into projects (org_id, slug, name) values ($1, $2, $2) returning id", p.store.Org(), slug).Scan(&id)
-	if err != nil {
-		t.Fatalf("writing the project %s: %v", slug, err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	return id
 }

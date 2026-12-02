@@ -62,17 +62,21 @@ var layers = []layer{
 		seenIn: "internal/store",
 	},
 	{
-		// It is the one owner of the rule above that is no door: what holds it to the
-		// tests is that no package's code imports it.
-		rule:   "internal/dbtest is the tests' alone: no package's code imports it",
-		breaks: imports(module + "/internal/dbtest"),
+		// internal/dbtest is the one owner of the rule above that is no door, and
+		// internal/platformtest the one package that builds the platform for the tests on
+		// it: what holds both to the tests is that no package's code imports them, but
+		// platformtest's own, which imports dbtest.
+		rule:   "internal/dbtest and internal/platformtest are the tests' alone: no package's code imports them",
+		owners: []string{"internal/platformtest"},
+		breaks: imports(module+"/internal/dbtest", module+"/internal/platformtest"),
+		seenIn: "internal/platformtest",
 	},
 	{
 		// The test provider has a command of its own, which CI builds and no release does
 		// (Decision 39): the binary a release ships links no helper of the tests.
-		rule:   "the platform's binary holds no helper of the tests: cmd/quorum-platform depends on neither internal/oidctest, internal/dbtest nor testing",
+		rule:   "the platform's binary holds no helper of the tests: cmd/quorum-platform depends on neither internal/oidctest, internal/dbtest, internal/platformtest nor testing",
 		binds:  []string{"cmd/quorum-platform"},
-		breaks: dependsOn(module+"/internal/oidctest", module+"/internal/dbtest", "testing"),
+		breaks: dependsOn(module+"/internal/oidctest", module+"/internal/dbtest", module+"/internal/platformtest", "testing"),
 		seenIn: "internal/oidctest/cmd/oidc-test-provider",
 	},
 	{
@@ -82,9 +86,11 @@ var layers = []layer{
 		seenIn: "internal/authn",
 	},
 	{
-		// internal/config names them to check that each file is there, and reads neither.
+		// internal/config names them to check that each file is there, and reads neither;
+		// internal/platformtest names them to hand authn.Load the tests' own secrets, files
+		// held in memory, and no package's code imports it.
 		rule:   "only internal/authn reads the session key and the client secret: no other package names their files",
-		owners: []string{"internal/authn", "internal/config"},
+		owners: []string{"internal/authn", "internal/config", "internal/platformtest"},
 		breaks: names("ClientSecretFile", "SessionKeyFile"),
 		seenIn: "internal/authn",
 	},
@@ -119,7 +125,7 @@ func TestEveryPackageKeepsToItsLayer(t *testing.T) {
 	for _, p := range packages {
 		byPath[p.rel()] = p
 	}
-	for _, want := range []string{"internal/store", "internal/authn", "internal/authz", "internal/members", "internal/web", "internal/server"} {
+	for _, want := range []string{"internal/store", "internal/authn", "internal/authz", "internal/members", "internal/web", "internal/server", "internal/platformtest"} {
 		if _, found := byPath[want]; !found {
 			t.Fatalf("go list names no package %s, which the rules read: is the list complete?", want)
 		}

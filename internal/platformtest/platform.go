@@ -1,0 +1,235 @@
+// Package platformtest is the platform as its packages' tests build it: one harness, so
+// that no package's tests write their own copy of the server, the sign-in and the checks of
+// a request. It is a package of test helpers only, which no package's code imports and no
+// release links (the layers test says so).
+package platformtest
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
+
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
+	"github.com/this-is-tobi/quorum-platform/internal/config"
+	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
+	"github.com/this-is-tobi/quorum-platform/internal/oidctest"
+	"github.com/this-is-tobi/quorum-platform/internal/routes"
+	"github.com/this-is-tobi/quorum-platform/internal/server"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
+)
+
+// Options is what a test changes of a Platform.
+type Options struct {
+	// BootstrapAdmin is the subject QUORUM_PLATFORM_BOOTSTRAP_ADMIN names.
+	BootstrapAdmin string
+	// Routes holds routes the platform does not have yet, which a test adds to the
+	// registry to run its checks on them.
+	Routes *routes.Registry
+}
+
+// Platform is the server in the OIDC mode as it runs behind its port: the database, the
+// sessions it begins at an identity provider that is the test's own, and every route of the
+// registry, with the checks of every request. The tests call its handler and begin the
+// sessions themselves; nobody signs in through the provider.
+type Platform struct {
+	T        testing.TB
+	DB       *dbtest.DB
+	Store    *store.Store
+	Sessions *authn.Sessions
+	// Config is the settings the platform runs with; its public URL is where Do sends.
+	Config   config.Config
+	Handler  http.Handler
+	Registry *routes.Registry
+	API      huma.API
+	// Logs holds the server's records, as JSON lines.
+	Logs *LockedBuffer
+	// Issuer is the identity provider the sessions are of, and IssuerHost its host, read from its
+	// address apart from the platform's code, which a test compares it with.
+	Issuer, IssuerHost string
+}
+
+// New makes a Platform on a database of its own, with the sign-in's sessions kept at an
+// identity provider on the loopback, which it discovers as serve does.
+func New(t testing.TB, opts Options) *Platform {
+	t.Helper()
+	cfg := OIDCConfig()
+	cfg.BootstrapAdmin = opts.BootstrapAdmin
+	// The provider needs a person it could sign in: none ever does.
+	provider := oidctest.New(t, oidctest.Options{
+		ClientID: ClientID, ClientSecret: ClientSecret, RedirectURI: cfg.PublicURL.String() + "/auth/callback",
+		Users: []oidctest.User{{Subject: "no-one", Name: "No one"}},
+	})
+	cfg.OIDC = &config.OIDC{Issuer: provider.URL(), ClientID: ClientID}
+	secrets := LoadSecrets(t, ClientSecret, NewKey(t))
+	oidc, err := authn.NewOIDC(context.Background(), *cfg.OIDC, cfg.PublicURL, secrets)
+	if err != nil {
+		t.Fatalf("NewOIDC: %v", err)
+	}
+	if ready, cause := oidc.Ready(); !ready {
+		t.Fatalf("the provider was not discovered: %v", cause)
+	}
+
+	d := dbtest.New(t)
+	st := d.Store(t)
+	logs := &LockedBuffer{}
+	sessions := &authn.Sessions{Store: st, OIDC: oidc, Secrets: secrets, Idle: time.Hour, Max: 12 * time.Hour}
+	deps := server.Deps{
+		Store: st, Sessions: sessions, Registry: opts.Routes, Web: http.NotFoundHandler(),
+		Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+	}
+	registry, api := server.Build(cfg, deps)
+	return &Platform{
+		T: t, DB: d, Store: st, Sessions: sessions, Config: cfg, Handler: server.Handler(cfg, deps),
+		Registry: registry, API: api, Logs: logs,
+		Issuer: provider.URL(), IssuerHost: hostOf(t, provider.URL()),
+	}
+}
+
+// hostOf is the host of an address, as url.Parse reads it.
+func hostOf(t testing.TB, address string) string {
+	t.Helper()
+	u, err := url.Parse(address)
+	if err != nil {
+		t.Fatalf("%s: %v", address, err)
+	}
+	return u.Host
+}
+
+// SignIn is a person who signs in at the platform's issuer, and holds the role given, or
+// none when it is empty. It returns the cookie their session is kept by, and who the
+// platform knows them as.
+func (p *Platform) SignIn(subject string, role authz.Role) (*http.Cookie, authn.Principal) {
+	p.T.Helper()
+	return p.SignInAt(p.Issuer, subject, role)
+}
+
+// SignInAt is a person who signs in at an issuer, with the role given or none when it is
+// empty: the cookie their session is kept by, and who the platform knows them as. A person of
+// another issuer than the platform's is a row the platform keeps and no session of it holds,
+// so that the cookie is of no use, and the person is read from the database.
+func (p *Platform) SignInAt(issuer, subject string, role authz.Role) (*http.Cookie, authn.Principal) {
+	p.T.Helper()
+	ctx := context.Background()
+	rec := httptest.NewRecorder()
+	person := authn.Principal{Issuer: issuer, Subject: subject, Name: strings.ToUpper(subject[:1]) + subject[1:]}
+	if err := p.Sessions.Begin(ctx, rec, person, "oidc", nil, "", "", nil); err != nil {
+		p.T.Fatalf("signing %s in: %v", subject, err)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		p.T.Fatalf("signing %s in set %d cookies, want the session's", subject, len(cookies))
+	}
+	if issuer == p.Issuer {
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+		req.AddCookie(cookies[0])
+		var err error
+		if person, err = p.Sessions.Resolve(ctx, req); err != nil {
+			p.T.Fatalf("resolving %s's session: %v", subject, err)
+		}
+	} else {
+		AsOwner(p.T, p.DB, p.Store, func(o Owner) {
+			o.Scan([]any{&person.ID}, "select id from principals where issuer = $1 and subject = $2", issuer, subject)
+		})
+	}
+	if role != "" {
+		p.SetRole(person.ID, role)
+	}
+	return cookies[0], person
+}
+
+// SetRole gives a principal a role as the store holds it, round the API.
+func (p *Platform) SetRole(principal uuid.UUID, role authz.Role) {
+	p.T.Helper()
+	ctx := context.Background()
+	err := p.Store.WithOrg(ctx, func(q *db.Queries) error {
+		return q.SetOrganizationRole(ctx, db.SetOrganizationRoleParams{SubjectID: principal, Relation: string(role)})
+	})
+	if err != nil {
+		p.T.Fatalf("giving %s the role %s: %v", principal, role, err)
+	}
+}
+
+// Do sends a request to the app's port as the platform's own page would, with the cookie
+// and the JSON body given, either of which may be empty.
+func (p *Platform) Do(method, target string, cookie *http.Cookie, body string) *httptest.ResponseRecorder {
+	p.T.Helper()
+	req := httptest.NewRequestWithContext(context.Background(), method, p.Config.PublicURL.String()+target, strings.NewReader(body))
+	req.Header.Set("X-Quorum-Platform", "1")
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	p.Handler.ServeHTTP(rec, req)
+	return rec
+}
+
+// AddProject writes a project of the organization, as the owner does, and returns its id.
+// Nothing of the platform writes one yet.
+func (p *Platform) AddProject(slug string) uuid.UUID {
+	p.T.Helper()
+	var id uuid.UUID
+	AsOwner(p.T, p.DB, p.Store, func(o Owner) {
+		o.Scan([]any{&id}, "insert into projects (org_id, slug, name) values ($1, $2, $2) returning id", p.Store.Org(), slug)
+	})
+	return id
+}
+
+// AsOwner runs the owner's statements for a test.
+func (p *Platform) AsOwner(statements func(o Owner)) {
+	p.T.Helper()
+	AsOwner(p.T, p.DB, p.Store, statements)
+}
+
+// Owner is what a test does as the database's owner, in one transaction: each fails the
+// test when its statement fails.
+type Owner struct {
+	// Exec runs a statement.
+	Exec func(sql string, args ...any)
+	// Scan runs a query that returns one row, into dest.
+	Scan func(dest []any, sql string, args ...any)
+}
+
+// AsOwner runs statements as the database's owner, with the store's organization bound,
+// for what a test does behind the platform's back: forced row-level security binds the
+// owner too. They are one transaction, committed when they have all run.
+func AsOwner(t testing.TB, d *dbtest.DB, s *store.Store, statements func(o Owner)) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := d.Connect(t, d.OwnerConfig).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	o := Owner{
+		Exec: func(sql string, args ...any) {
+			t.Helper()
+			if _, err := tx.Exec(ctx, sql, args...); err != nil {
+				t.Fatalf("%s: %v", sql, err)
+			}
+		},
+		Scan: func(dest []any, sql string, args ...any) {
+			t.Helper()
+			if err := tx.QueryRow(ctx, sql, args...).Scan(dest...); err != nil {
+				t.Fatalf("%s: %v", sql, err)
+			}
+		},
+	}
+	o.Exec("select set_config('app.org', $1, true)", s.Org().String())
+	statements(o)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}

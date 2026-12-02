@@ -3,7 +3,9 @@ package authn_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -11,7 +13,9 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
+	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/oidctest"
+	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
@@ -63,6 +67,33 @@ func TestTheSessionEndsWhenIdleAndAtItsAbsoluteEnd(t *testing.T) {
 			t.Errorf("the ended session's cookie, sent again, answered %d %q, want the session ended", again.status, again.body)
 		}
 	})
+}
+
+// Sessions with neither the OIDC provider nor the local sign-in have no issuer to hold a
+// session's person to, which would make a session of any issuer good here. They fail
+// closed: they begin no session and resolve none, and their error says why, which is
+// the platform's own failure and no problem a person is answered with.
+func TestSessionsOfNoSignInModeBeginAndResolveNothing(t *testing.T) {
+	ctx := context.Background()
+	sessions := &authn.Sessions{Store: dbtest.New(t).Store(t), Idle: time.Hour, Max: 12 * time.Hour}
+	rec := httptest.NewRecorder()
+	person := authn.Principal{Issuer: "https://keycloak.example.com/realms/example", Subject: ada.Subject, Name: ada.Name}
+
+	beginErr := sessions.Begin(ctx, rec, person, "oidc", nil, "", "", nil)
+
+	if beginErr == nil || !strings.Contains(beginErr.Error(), "no sign-in mode") {
+		t.Errorf("Begin returned %v, want the refusal that names the missing sign-in mode", beginErr)
+	}
+	if cookies := rec.Result().Cookies(); len(cookies) != 0 {
+		t.Errorf("a refused Begin set %v, want no cookie", cookies)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: authn.CookieName, Value: strings.Repeat("A", 43)})
+	_, resolveErr := sessions.Resolve(ctx, req)
+	var asked *problem.Problem
+	if resolveErr == nil || !strings.Contains(resolveErr.Error(), "no sign-in mode") || errors.As(resolveErr, &asked) {
+		t.Errorf("Resolve returned %v, want the same refusal, and no problem for a person", resolveErr)
+	}
 }
 
 func TestLastSeenIsWrittenAtMostOnceAMinute(t *testing.T) {

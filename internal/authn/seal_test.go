@@ -7,10 +7,11 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 )
 
 func TestTokensAreSealedToTheirSession(t *testing.T) {
-	key := newKey(t)
+	key := platformtest.NewKey(t)
 	sessionA, sessionB := []byte("the id hash of session A"), []byte("the id hash of session B")
 	plaintext := []byte(`{"refresh_token":"a refresh token"}`)
 
@@ -64,7 +65,7 @@ func TestANewSessionKeyEndsTheSessionsSealedUnderTheOld(t *testing.T) {
 	b := p.browser()
 	b.signedIn(ada.Subject)
 
-	p.useKey(newKey(t))
+	p.useKey(platformtest.NewKey(t))
 
 	if a := b.me(); !ended(a) {
 		t.Errorf("a session sealed under the old key answered %d %q, want it ended", a.status, a.body)

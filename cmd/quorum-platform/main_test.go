@@ -10,13 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
 )
 
@@ -50,25 +50,6 @@ func envOf(vars map[string]string) func(string) (string, bool) {
 		value, ok := vars[name]
 		return value, ok
 	}
-}
-
-// lockedBuffer is stderr for a server whose goroutines write to it while the
-// test reads it.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }
 
 func TestVersionPrintsTheBuildsVersionAndCommit(t *testing.T) {
@@ -278,8 +259,8 @@ func TestServeStartsTheAPIPrintsItsChoicesAndStopsOnSIGTERM(t *testing.T) {
 	drainDelay = 10 * time.Millisecond
 	t.Cleanup(func() { drainDelay = oldDrain })
 	app, internal := freeAddress(t), freeAddress(t)
-	var stdout lockedBuffer
-	var stderr lockedBuffer
+	var stdout platformtest.LockedBuffer
+	var stderr platformtest.LockedBuffer
 	env := envOf(databaseEnv(dbtest.New(t).AppConfig, map[string]string{
 		"QUORUM_PLATFORM_LISTEN":          app,
 		"QUORUM_PLATFORM_INTERNAL_LISTEN": internal,
