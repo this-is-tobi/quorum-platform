@@ -65,12 +65,12 @@ func TestRequestMetricsUseTheRoutesPatternNeverItsPath(t *testing.T) {
 	metrics := obs.NewMetrics()
 	var reg routes.Registry
 	reg.Add(routes.Route{
-		Method: "GET", Pattern: "/v1/projects/{project}/runs/{run}", Permission: routes.Public,
+		Method: "GET", Pattern: "/v1/examples/{example}/things/{thing}", Permission: routes.Public,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.PathValue("run")) }),
 	})
 	handler := server.Handler(localConfig(), server.Deps{Registry: &reg, Metrics: metrics})
 
-	for _, target := range []string{"/v1/projects/acme/runs/3", "/v1/projects/acme/runs/4", "/v1/projects/secret-slug/other"} {
+	for _, target := range []string{"/v1/examples/acme/things/3", "/v1/examples/acme/things/4", "/v1/projects/secret-slug/other"} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "http://localhost:8080"+target, nil))
 	}
 	purge := httptest.NewRequest("PURGE", "http://localhost:8080/anything", nil)
@@ -78,7 +78,7 @@ func TestRequestMetricsUseTheRoutesPatternNeverItsPath(t *testing.T) {
 	handler.ServeHTTP(httptest.NewRecorder(), purge)
 
 	counts := requestCounts(t, metrics)
-	const pattern = "GET /v1/projects/{project}/runs/{run}"
+	const pattern = "GET /v1/examples/{example}/things/{thing}"
 	if got := counts[[3]string{pattern, "GET", "200"}]; got != 2 {
 		t.Errorf("counted %v under %q, want 2 (counts %v)", got, pattern, counts)
 	}

@@ -1,0 +1,113 @@
+# The quorum releases it reads
+
+The platform reads a result with the contracts of the release of quorum that wrote it: the JSON Schemas of a result and of its public view, and the inert-text vectors, vendored by release with the SHA-256 of each file. They are embedded in the binary and checked when the platform starts. **Nothing is fetched while it runs**, the platform never imports quorum's code and never runs quorum: a result is a file, read with the files of the release its `meta.version` names.
+
+## The releases read
+
+| Release | Family | Files |
+| --- | --- | --- |
+| 0.18.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
+
+0.18.0 is the first release the platform reads, the one that ships the contracts. `internal/contracts/quorum/manifest.json` lists every release held, each with the digest of each of its files and its family. A family is a set of releases whose results one adapter reads: the cross-checks below are the adapter of `v1`, and a release that changes the shape of a result in a way `v1` cannot read gets a family and an adapter of its own.
+
+When it starts, the platform says which releases it holds, on the `quorum` line of what it chose:
+
+```text
+reads results of quorum 0.18.0 to 0.18.0 (1 release held); a newer one is stored, not read, until the platform is updated
+```
+
+`GET /v1/config` answers the same range, `quorum.first` and `quorum.last`, which the web app shows.
+
+## What the platform does with a version
+
+A result's `meta.version` is a semantic version, or the file is no quorum result. What the platform does with it depends on where it stands among the releases held:
+
+| The version | The platform |
+| --- | --- |
+| A release held | Reads it with that release's files. |
+| Older than the first held | Refuses it, 422 `upload.older-release`: review again with a release the platform reads. |
+| Newer than the last held | Stores it with its bytes, unread, and answers 202. It is read when the platform is updated to hold the release. |
+| Between two held, and none of them | Stores it unread, as a newer one: it is a release the platform does not hold. |
+| With a pre-release or a build part, such as `0.19.0-rc.1` or `0.18.0+build.1` | Stores it unread, whatever it sorts against: a manifest lists no pre-release, so one is never a release the platform holds. |
+| No semantic version, or longer than 64 characters | Refuses it, 422 `upload.not-a-result`. |
+
+A result of a release the platform does not hold is never refused for it and never half read: it is kept, with its exact bytes, and downloaded back the same.
+
+## What is checked, and in what order
+
+Each check runs when the one before passed, and nothing is stored until they all have:
+
+1. **The size** is at most [`QUORUM_PLATFORM_MAX_RESULT_BYTES`](../20-using/40-configuration.md). The read stops at the cap plus one byte, so a body over it is refused without being read whole: 413 `upload.too-large`.
+2. **The digest.** The SHA-256 of the exact bytes names a run of the project already: that run is answered, 200 with `duplicate: true`, and nothing changes.
+3. **JSON**, read in two passes. The first counts what the document holds, a value for each scalar, object and list, and how deep it nests, and keeps none of it: at most one value for each 32 bytes of the cap, 524 288 at 16 MiB, and 128 levels, else 422 `upload.too-complex`, before the document is decoded. The second decodes it: the bytes are one JSON document, whose numbers a double holds, else 422 `upload.not-json`, which an empty file is too.
+4. **A result.** `meta.version` is a semantic version: else 422 `upload.not-a-result`.
+5. **The release**, as the table above says: older is 422 `upload.older-release`, newer or unknown is stored unread and answered 202, and nothing more is checked or read of it.
+6. **Not a judgment's.** A result with `meta.judged` measures the panel and not the code: 422 `upload.judged`.
+7. **The schema** of the release and of the view, the public view's when `meta.view` is `public` and the result's otherwise: 422 `upload.not-valid`, at the first place it fails.
+8. **The cross-checks**, which a schema cannot hold: 422 `upload.not-valid`, at the place and with the words of the rule.
+
+**What a document costs.** A document decoded costs far more memory than its bytes, and four are read at once, which is why the first pass of the third check exists. Measured at the 16 MiB cap, the most a document the first pass lets through leaves live once decoded is 167 MiB, for 4,095 chains of 127 objects of one key each, 3 MiB of bytes: about ten times the cap. A list of 262,143 objects of one key, each object and its scalar two values, holds 92 MiB, one object of 524,286 keys 46 MiB, and a list of 524,287 strings of 28 bytes 33 MiB. The first pass itself keeps nothing. A deployment sizes the platform's memory from the cap it sets, a result being held in memory as its bytes, its gzip and the document decoded, for each of the four places.
+
+**The place.** A refusal says where, and never what: its keys are written as quorum writes the places of its own refusals, an index and a key of 1 to 64 letters, digits, underscores, dollars and hyphens as they are, any other key `*`, joined with dots, as in `kept.0.votes.0.angle`. The first place is the first leaf of the validator's cause tree in the order of the places, an index as a number and a key as text, so the same file is always refused at the same place, which a map's own order would not give. A key that breaks the rule of its record's names is placed at the record.
+
+## The checks a schema cannot hold
+
+These are the rules of [quorum's contracts page](https://github.com/this-is-tobi/quorum/blob/main/docs/95-reference/60-contracts.md#what-code-checks) that code checks beyond the structure. Each has a test of its own, and the first to find something answers, with the smallest place:
+
+| The check | The words after the place |
+| --- | --- |
+| The profile of every verdict and every gap is a key of `meta.profiles` | `must be a profile of the result` |
+| A kept verdict alone has a confidence | `is held by a kept finding alone`, or `is missing: a kept finding holds a confidence` |
+| A scanner's verdict names a report of its own profile | `must name a report of the finding's profile in meta.context.reports` |
+| A public view's discarded verdicts are the scanner's | `is a scanner's alone: the finder's discarded findings are withheld` |
+| Source ids are full commit ids of the source's `objectFormat`, a local or staged `head` possibly null | `must be a full commit id of its object format: 40 lowercase hexadecimal characters for sha1, 64 for sha256`, and `, or null when nothing is committed` for a local or staged head |
+| A context document's origin, status and kind | `a document of origin repository has a path and a commit, and no other origin has either`, `a document that is missing has no bytes, no hash and no rules`, or `a document of kind rules holds rules, its count of rules, and no other kind holds rules` |
+| A context report's fields by format | `is held by a coverage report alone, and by every one`, or `is held by a scanner report alone` |
+| At least one profile | `holds an entry for each profile the review ran, so it is never empty` |
+| A provider's record holds only the fields a review records of a provider: no base URL, origin, command, argument or key, and a header's or a query's value is the word `[redacted]` | `is no field a provider's record holds`, or `is not the shape a provider's record writes it in` |
+| An `extraBody`'s bounds | `holds strings and keys of at most 64 code points`, `nests at most 4 levels of objects and arrays`, or `holds at most 64 values in each entry, each object and array counted as one` |
+| At most 256 entries in a record: the providers, the profiles, a provider's record, its headers, its query, its `extraBody` and each object and list inside it, and a profile's lenses and reply budgets for votes | `holds at most 256 entries` |
+| Lengths in UTF-16 units, where a schema counts code points | `holds at most <n> characters, counted in UTF-16 units`, or `holds keys of at most <n> characters, counted in UTF-16 units` |
+| A fingerprint's rank is at most 9007199254740991, 2^53-1, which quorum writes it as: a finding is keyed by its fingerprint, and the schema leaves the rank unbounded | `must end in a rank of at most 9007199254740991, the safe integer quorum writes` |
+
+The provider's record is the check that matters most: `meta` is stored whole and served back, so a result that carried a key or a base URL in a provider's record is refused before it is stored. The words never hold a value of the file.
+
+## A result stored, then read
+
+When the platform starts, in the background and after it has begun to answer, it reads every result stored unread whose release it now holds, in the order of the runs' numbers, one run to a transaction taken with `for update skip locked`: several servers started together share the work, and a run is read once. It then makes the checks that follow the release's, a judgment's, the schema and the cross-checks.
+
+A run that fails them is set to `refused`, with the problem's `code` and `title`, which the run view shows, and **is never read again**: its bytes stay, and are downloaded back the same. A run whose release the platform still does not hold stays as it is. A run is read under the cap the platform has now: one stored under a larger cap and over this one, as a lowered `QUORUM_PLATFORM_MAX_RESULT_BYTES` leaves it, is refused as an upload over the cap is, `upload.too-large`, before its bytes are unpacked, and the first pass of the third check counts what it holds against the cap of now.
+
+The reading runs again at every housekeeping tick, every 10 minutes, so that a result stored by a server that did not hold its release, as an older one does during a rolling update, is read by one that does. A run that cannot be read for no fault of its result, bytes that are no longer the ones it was stored with, or a row the database refuses, is never refused as the uploader's: it is logged as an error with its project and its number, the reading goes on with the next run, and the next tick tries it again.
+
+## Vendoring a release
+
+A maintainer adds a release of quorum by vendoring its contracts, once the release exists:
+
+1. **Check the files** the release attaches. The sums come from the same release as the files, so they catch a damaged download and not a swapped one; the attestation of each file does, as a signed record that GitHub Actions in quorum's repository built it:
+
+   ```bash
+   gh release download v0.18.0 --repo this-is-tobi/quorum --pattern result.schema.json --pattern public-view.schema.json --pattern inert-text.vectors.json
+   gh attestation verify result.schema.json --repo this-is-tobi/quorum
+   gh attestation verify public-view.schema.json --repo this-is-tobi/quorum
+   gh attestation verify inert-text.vectors.json --repo this-is-tobi/quorum
+   ```
+
+2. **Vendor it**, with the release's version, which is quorum's and not this repository's:
+
+   ```bash
+   make vendor-quorum VERSION=0.18.0
+   ```
+
+   The command downloads the three files and the release's `SHA256SUMS`, checks each file against the sums, and only then writes the files under `internal/contracts/quorum/<version>/` and the release's entry in the manifest, with the digest of each file and the family `v1`. A file that does not match stops it before anything is written: `<file> does not match SHA256SUMS of quorum <version>: nothing was written`, and the exit is 1.
+
+3. **Change the code only if the family needs it.** A release whose results `v1` reads is held with the entry alone. One that changes the shape of a result in a way `v1` cannot read gets a new family and its adapter, and its entry names the family.
+
+4. **Run the suite.** A test recomputes the digest of every vendored file against the manifest, and another reads every fixture against the schemas. A pending result of the release is read when a server that holds it starts, or at its next housekeeping tick.
+
+A release is held when the manifest lists it: a pre-release is never listed.
+
+## Related
+
+- [Your first upload](../10-getting-started/30-your-first-upload.md) — adding a project and uploading a result, and what each answer means.
+- [The API](./10-api.md) — the routes of the projects and the runs, and the problems they answer.

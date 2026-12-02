@@ -169,18 +169,6 @@ func (q *Queries) LockOrganizationAdmins(ctx context.Context, issuer string) ([]
 	return items, nil
 }
 
-const projectIDBySlug = `-- name: ProjectIDBySlug :one
-select id from projects where slug = $1
-`
-
-// The project a route's path names, which the checked function takes as its object.
-func (q *Queries) ProjectIDBySlug(ctx context.Context, slug string) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, projectIDBySlug, slug)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const setOrganizationRole = `-- name: SetOrganizationRole :exec
 insert into memberships (org_id, subject_id, relation, object_type, object_id, created_by)
 values (app_org(), $1, $2, 'organization', app_org(), $3)

@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
@@ -25,15 +26,16 @@ import (
 
 // chain wraps the mux in what every request of the app's port goes through, the
 // outermost first: the request's id, the security headers, the trace, the
-// metrics and the log line, the recovery of a panic, the Host check, the
-// state-change rule and the way to the request's session. The order is the point:
-// the headers are on the answer to a request that is refused, a panic answered by
-// the recovery is still counted and logged, the Host is checked before anything
-// else decides what a path means, and a session is looked up only once a route
-// that needs one asks for it.
+// metrics and the log line, the recovery of a panic, the Host check, the refusal
+// of a path that is no text, the state-change rule and the way to the request's
+// session. The order is the point: the headers are on the answer to a request that
+// is refused, a panic answered by the recovery is still counted and logged, the
+// Host is checked before anything else decides what a path means, and a session is
+// looked up only once a route that needs one asks for it.
 func chain(mux http.Handler, cfg config.Config, deps Deps) http.Handler {
 	h := authn.Middleware(deps.Sessions)(mux)
 	h = stateChanges(h)
+	h = textPaths(h)
 	h = hostCheck(h, cfg)
 	h = recovery(h)
 	h = observe(h, deps)
@@ -212,6 +214,20 @@ func hostCheck(next http.Handler, cfg config.Config) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !allowed[canonicalHost(r.Host, scheme)] {
 			problem.Write(w, problem.New(http.StatusMisdirectedRequest, "request.wrong-host", "This address is not the platform's."))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// textPaths refuses a path that, decoded, is no text: one that is not UTF-8 or holds
+// U+0000. No route holds one, and a handler that read a project's slug from it would
+// hand PostgreSQL what it refuses as text, which answers 500. One guard holds for
+// every parameter a path carries, those of the routes to come included.
+func textPaths(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !utf8.ValidString(r.URL.Path) || strings.IndexByte(r.URL.Path, 0) >= 0 {
+			problem.Write(w, routes.NotFound())
 			return
 		}
 		next.ServeHTTP(w, r)

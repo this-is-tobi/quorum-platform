@@ -16,7 +16,7 @@ make generate-check              # fails when api/openapi.json differs from the 
 
 | Method and path | Permission | What it answers |
 | --- | --- | --- |
-| `GET /v1/config` | `public` | What the app needs before anyone signs in: the platform's `version`, the `mode` (`oidc` or `local`), the identity provider's `issuerHost` in the OIDC mode, the `quorum` releases it reads (`first` and `last`, empty until the platform holds any) and whether the policy is `cspReportOnly` |
+| `GET /v1/config` | `public` | What the app needs before anyone signs in: the platform's `version`, the `mode` (`oidc` or `local`), the identity provider's `issuerHost` in the OIDC mode, the `quorum` releases it reads (`first` and `last`: [the releases held](./30-quorum-releases.md#the-releases-read)) and whether the policy is `cspReportOnly` |
 | `POST /v1/csp-reports` | `public` | Nothing, 204: a browser's report of a rule of the content security policy it saw broken, in `report-uri`'s format or the Reporting API's. At most 64 KiB, and ten requests a second for the whole platform. See [the policy](../30-security/30-sign-in.md#what-is-reported) |
 | `GET /auth/login` | `public` | A sign-in begun: 302 to the identity provider's authorization endpoint, `return` naming the path to come back to. Ten a second on a server, and 10 000 waiting at once. In the local mode, 404 |
 | `GET /auth/callback` | `public` | Where the provider sends the browser back: 302 to the path the sign-in began at, with the session's cookie, or to `/sign-in?failed=<cause>`. In the local mode, 404. See [signing in](../30-security/30-sign-in.md#signing-in) |
@@ -26,6 +26,13 @@ make generate-check              # fails when api/openapi.json differs from the 
 | `GET /v1/me` | `session` | Who is signed in: their `name`, the `issuerHost` and their `subject` there, the `mode`, and their `role` and `permissions`, empty while they have none |
 | `GET /v1/admin/members` | `members.read` | The people who signed in, by name: each one's `id`, `name`, `issuerHost` and `subject`, their `role` (`viewer`, `triager`, `admin` or `none`) and when they were last seen |
 | `PUT /v1/admin/members/{principal}` | `members.write` | A person's role set, `{ "role": "viewer" }`, `triager`, `admin`, or `none`, which takes it away, and the person answered as the list shows them. A person the organization does not know is 404 `member.not-found`, and the last admin lowered or removed is 409 `member.last-admin`. See [roles and members](../20-using/30-roles-and-members.md) |
+| `GET /v1/projects` | `projects.read` | The projects of the organization, by slug: each one's `slug`, `name`, `repository`, `defaultBranch` and `createdAt` |
+| `POST /v1/projects` | `projects.write` | A project added, `{ "repository", "name", "slug", "defaultBranch" }`, 201 with the project. The repository reads `https://<host>/<owner>/<name>` (else 422 `project.repository-invalid`), the slug is not another project's (else 409 `project.slug-taken`), the name holds no control character (else 422 `request.invalid`), and the branch is `main` when it is left out |
+| `GET /v1/projects/{project}` | `projects.read` | A project, or 404 `project.not-found` |
+| `POST /v1/projects/{project}/runs` | `runs.upload` | A quorum result uploaded, the body its bytes as quorum wrote them: 201 for a new run, read; 200 with `duplicate: true` for bytes that are a run of the project already; 202 for a result of a release the platform does not hold yet, stored unread. The cap is [`QUORUM_PLATFORM_MAX_RESULT_BYTES`](../20-using/40-configuration.md), the body may take 2 minutes to arrive, and four are read at once. See [your first upload](../10-getting-started/30-your-first-upload.md) and [the releases read](./30-quorum-releases.md#what-is-checked-and-in-what-order) |
+| `GET /v1/projects/{project}/runs` | `runs.read` | The runs of the project, the newest first: each one's `number`, `source`, `quorumVersion`, `view`, `status` (`read`, `stored-unread` or `refused`), `receivedAt` and `kept` |
+| `GET /v1/projects/{project}/runs/{run}` | `runs.read` | A run by its number: its `provenance`, who it was `uploadedBy`, its `source`, `quorumVersion`, `view` and `status`, its `refusal` (`code` and `title`) when it was refused when read, when it started, how long it took, when it was received and how long reading took, and the result's `meta` as it was stored. Another project's run, or none, is 404 `run.not-found` |
+| `GET /v1/projects/{project}/runs/{run}/result` | `runs.read` | The exact bytes of the run, as they were uploaded, `Content-Disposition: attachment; filename="run-<number>.json"`, checked against their digest before they are served |
 
 `GET /auth/login` and `GET /auth/callback` are navigations, not calls of the API, and are not in the document; the other routes are.
 
@@ -33,11 +40,12 @@ make generate-check              # fails when api/openapi.json differs from the 
 
 **Every route names the permission it needs.** The server's mux is built from one registry and from nothing else, so a handler that was never registered answers nothing, and a route that names no permission, or one nothing defines, cannot be registered at all: the server does not start. A permission is `public`, `session` (anyone signed in, with a role or without), or an atom of the roles' table. In the document the permission is each operation's `x-permission`.
 
-A route whose permission nothing checks is refused, never served. A route that needs a session answers 401 `auth.required` to a request with none, and 401 `auth.session-ended` to one whose session has ended. The sign-out is the one route of a session's permission that asks for the session's cookie alone, so a person can always sign out. A route that needs an atom of the roles' table is decided by one checked function before its handler runs: it reads the role the person holds in the organization at each request, so a role that was lowered ends the next request, and answers 403 `authz.denied` when the role does not hold the permission, the same for every project, which inherits it. [Roles and members](../20-using/30-roles-and-members.md#the-permissions) lists what each role holds. A public route never makes the platform look a session up.
+A route whose permission nothing checks is refused, never served. A route that needs a session answers 401 `auth.required` to a request with none, and 401 `auth.session-ended` to one whose session has ended. The sign-out is the one route of a session's permission that asks for the session's cookie alone, so a person can always sign out. A route that needs an atom of the roles' table is decided by one checked function before its handler runs: it reads the role the person holds in the organization at each request, so a role that was lowered ends the next request, and answers 403 `authz.denied` when the role does not hold the permission, the same for every project, which inherits it. For a route of a project, the project the path names and the role are read in one transaction, so they are one snapshot, and a read that fails refuses the request and never lets it through. [Roles and members](../20-using/30-roles-and-members.md#the-permissions) lists what each role holds. A public route never makes the platform look a session up.
 
 ## What every request goes through
 
 - **The Host.** A request whose `Host` is not the platform's public address is answered 421 `request.wrong-host`, so a name that DNS rebinding points at the platform finds no API.
+- **A path of text.** A path that, decoded, holds U+0000 or bytes that are no UTF-8 names no route, whatever it would name otherwise: it is answered 404 `route.not-found` before a session is looked up or a handler reads it, so no project's slug the database cannot hold as text ever reaches it.
 - **State changes.** A request of any method but `GET` and `HEAD` must carry `X-Quorum-Platform: 1`, and where the browser sends fetch metadata, `Sec-Fetch-Site: same-origin`; otherwise it is answered 403 `request.cross-site`. The policy's reports (`POST /v1/csp-reports`) and the sign-in's callback are the two paths that are exempt.
 - **The headers.** Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cache-Control: no-store`, and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'`, errors and refusals included. A response that needs another policy or another cache rule, such as the web app's shell, replaces it. When the public URL is https and its host is not this machine's, every response carries `Strict-Transport-Security: max-age=31536000` too; on a loopback host, over https or http, none does.
 - **The id.** Every response carries `X-Request-Id`. The log line of the request has the same `id`, with the method, the route's pattern, the status and the time, and never the path, the query, a cookie or a body.
@@ -67,6 +75,18 @@ Two answers are no problem, and are plain text: a 404 for a `GET` of a path unde
 | `authz.denied` | 403 | `Your role cannot do this.` |
 | `route.not-found` | 404 | `No such route.` |
 | `route.method-not-allowed` | 405 | `This route does not take <method>.`, or `that method` where the method is none of HTTP's own |
+| `project.not-found` | 404 | `No such project.` |
+| `run.not-found` | 404 | `No such run.` |
+| `project.slug-taken` | 409 | `Another project of the organization is called <slug>.` |
+| `project.repository-invalid` | 422 | `The repository must read https://<host>/<owner>/<name>, with no credentials, port, query or fragment.` |
+| `upload.too-large` | 413 | `The result is over the platform's cap of <cap>.` |
+| `upload.too-complex` | 422 | `The result holds more values, or nests deeper, than the platform reads in one upload.` |
+| `upload.not-json` | 422 | `The file is not JSON.` |
+| `upload.not-a-result` | 422 | `The file is not a quorum result: it has no meta.version, or one that is no semantic version.` |
+| `upload.older-release` | 422 | `The result is of quorum <version>, older than <first>, the first release this platform reads: review again with quorum <first> or later.` |
+| `upload.judged` | 422 | `A judgment's result measures the panel, not the code: upload a review's result.` |
+| `upload.not-valid` | 422 | `The result is not one quorum <version> writes, at <path>.`, or, for a rule a schema cannot hold, `The result is not one quorum <version> writes, at <path>: <the rule's words>.` |
+| `upload.busy` | 429 | `The platform is reading 4 results already: try again in a few seconds.`, with `Retry-After: 5` |
 | `member.not-found` | 404 | `No such member.` |
 | `member.last-admin` | 409 | `The organization keeps at least one admin.` |
 | `request.cross-site` | 403 | `This request did not come from the platform's own page.` |
@@ -77,4 +97,4 @@ Two answers are no problem, and are plain text: a 404 for a `GET` of a path unde
 | `request.throttled` | 429 | `Too many reports: try again in a second.`, or, beginning a sign-in, `Too many sign-ins begin at once: try again in a second.` |
 | `internal` | 500 | `Something went wrong on the platform's side; its log holds request <id>.` |
 
-`<cap>` is the operation's limit, written in bytes, KiB or MiB. `request.invalid` names where the request is wrong and why, as Huma finds it, and never repeats the value the client sent. The codes of the routes that arrive later are added here with them.
+`<cap>` is the operation's limit, written in bytes, KiB or MiB. A refusal of an upload names its cause and nothing of the document: `<path>` is a place in it, written as [the releases page](./30-quorum-releases.md#what-is-checked-and-in-what-order) says, and `<version>` a semantic version of at most 64 characters. `request.invalid` names where the request is wrong and why, as Huma finds it, and never repeats the value the client sent. The codes of the routes that arrive later are added here with them.

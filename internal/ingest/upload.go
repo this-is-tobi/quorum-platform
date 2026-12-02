@@ -1,0 +1,381 @@
+// Package ingest takes a quorum result by upload: it checks the bytes against the schema of the
+// release that wrote them, keeps them exactly as they came, and reads what a run holds, in one
+// transaction. A result of a release the platform does not hold yet is kept unread, and read once
+// it does.
+//
+// Every refusal names its cause and nothing of the document: a size, a place in it written as quorum
+// writes the places of its own refusals, a rule in fixed words. A result is untrusted input, and
+// what it holds never reaches a response or a log.
+package ingest
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
+	"github.com/this-is-tobi/quorum-platform/internal/contracts"
+	"github.com/this-is-tobi/quorum-platform/internal/problem"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
+)
+
+// The statuses of a run, and of an upload's outcome.
+const (
+	StatusRead         = "read"
+	StatusStoredUnread = "stored-unread"
+	StatusRefused      = "refused"
+	StatusDuplicate    = "duplicate"
+)
+
+// RunRef says which run an upload is, and what it is.
+type RunRef struct {
+	Number        int            `json:"number" doc:"The run's number in its project: the order the project received its results."`
+	QuorumVersion string         `json:"quorumVersion" doc:"The quorum release that wrote the result, as the result names it."`
+	View          string         `json:"view,omitempty" enum:"full,public" doc:"Whether the result is a full one or a public view. Empty while nothing was read of it."`
+	Source        map[string]any `json:"source,omitempty" doc:"Where the review's diff came from, as the result records it. Empty while nothing was read of it."`
+	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"What became of the result: read, stored unread because its release is one the platform does not hold, or refused when it was read."`
+}
+
+// ProfileCounts is what a run holds of one profile.
+type ProfileCounts struct {
+	Profile    string `json:"profile" doc:"The profile's id."`
+	Kept       int    `json:"kept" doc:"The findings the panel kept."`
+	Unreviewed int    `json:"unreviewed" doc:"The findings the review left unreviewed."`
+	Discarded  int    `json:"discarded" doc:"The findings the panel discarded. In a public view, the count the result states, which includes the finder's, withheld from the view."`
+}
+
+// Outcome is what an upload came to.
+type Outcome struct {
+	Run       RunRef          `json:"run"`
+	Status    string          `json:"status" enum:"read,stored-unread,duplicate" doc:"read: a new run, read. stored-unread: a new run kept unread, for a release the platform does not hold yet. duplicate: these bytes are a run of the project already."`
+	Duplicate bool            `json:"duplicate" doc:"True when these exact bytes are a run of the project already: nothing changed."`
+	Profiles  []ProfileCounts `json:"profiles" nullable:"false" doc:"What the run holds of each profile, empty while nothing was read of it."`
+	Note      string          `json:"note,omitempty" doc:"The platform's words for a result that was kept unread."`
+}
+
+func tooLarge(limit int64) *problem.Problem {
+	return problem.New(http.StatusRequestEntityTooLarge, "upload.too-large", "The result is over the platform's cap of "+api.Size(limit)+".")
+}
+
+func notJSON() *problem.Problem {
+	return problem.New(http.StatusUnprocessableEntity, "upload.not-json", "The file is not JSON.")
+}
+
+func tooComplex() *problem.Problem {
+	return problem.New(http.StatusUnprocessableEntity, "upload.too-complex",
+		"The result holds more values, or nests deeper, than the platform reads in one upload.")
+}
+
+func notAResult() *problem.Problem {
+	return problem.New(http.StatusUnprocessableEntity, "upload.not-a-result",
+		"The file is not a quorum result: it has no meta.version, or one that is no semantic version.")
+}
+
+func olderRelease(version, first string) *problem.Problem {
+	return problem.New(http.StatusUnprocessableEntity, "upload.older-release",
+		"The result is of quorum "+version+", older than "+first+", the first release this platform reads: review again with quorum "+first+" or later.")
+}
+
+func judged() *problem.Problem {
+	return problem.New(http.StatusUnprocessableEntity, "upload.judged",
+		"A judgment's result measures the panel, not the code: upload a review's result.")
+}
+
+// notValid is the refusal of a document at a place, with a cross-check's words when it has some.
+// The place is written by the contracts, the words are fixed, and nothing here is the document's.
+func notValid(version string, invalid *contracts.ValidationError) *problem.Problem {
+	where := invalid.Path
+	if where == "" {
+		where = "the top of the file"
+	}
+	title := "The result is not one quorum " + version + " writes, at " + where
+	if invalid.Words != "" {
+		title += ": " + invalid.Words
+	}
+	return problem.New(http.StatusUnprocessableEntity, "upload.not-valid", title+".")
+}
+
+func projectNotFound() *problem.Problem {
+	return problem.New(http.StatusNotFound, "project.not-found", "No such project.")
+}
+
+// decode reads the bytes as JSON the way a browser reads them, numbers as doubles, so that a
+// document is held to the values quorum's own JSON.parse would see. Text after the document is no
+// JSON, and neither is a number no double holds.
+func decode(body []byte) (any, error) {
+	var doc any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, err
+	}
+	return doc, nil
+}
+
+// versionOf is the release a decoded document names: its meta.version, when the document is an
+// object whose meta is one and the version a semantic version.
+func versionOf(doc any) (meta map[string]any, version string, ok bool) {
+	root, isObject := doc.(map[string]any)
+	if !isObject {
+		return nil, "", false
+	}
+	meta, isObject = root["meta"].(map[string]any)
+	if !isObject {
+		return nil, "", false
+	}
+	version, isString := meta["version"].(string)
+	return meta, version, isString && contracts.IsVersion(version)
+}
+
+// viewOf is the view a document says it is: the public view's when its meta.view says so.
+func viewOf(meta map[string]any) string {
+	if meta["view"] == "public" {
+		return "public"
+	}
+	return "full"
+}
+
+// refusal is the check of a document of a release held that follows the release's own: that it is
+// no judgment's, that it is one the release's schema holds and that no cross-check refuses, in that
+// order. It returns the view the schema was read with, and the problem when the document fails.
+// Upload and a pending read make the same checks.
+func refusal(c *contracts.Contracts, version string, doc any, meta map[string]any) (view string, refused *problem.Problem, err error) {
+	if _, present := meta["judged"]; present {
+		return "", judged(), nil
+	}
+	view = viewOf(meta)
+	for _, check := range []func(string, string, any) error{c.Validate, c.Check} {
+		err := check(version, view, doc)
+		var invalid *contracts.ValidationError
+		switch {
+		case err == nil:
+		case errors.As(err, &invalid):
+			return "", notValid(version, invalid), nil
+		default:
+			return "", nil, err
+		}
+	}
+	return view, nil, nil
+}
+
+// note is the platform's words for a result kept unread: the release is newer than every one
+// held, or is one the platform does not hold, which a pre-release, a build and a version between two
+// held are.
+func note(c *contracts.Contracts, version string, class contracts.Class) string {
+	first, last := c.Range()
+	reason := "is newer than this platform"
+	if class.Kind != contracts.Newer {
+		reason = "is a release this platform does not hold"
+	}
+	return "Stored, not read: quorum " + version + " " + reason + ", which reads " + first + " to " + last + ". It is read once the platform is updated."
+}
+
+// int32Of is n as a column of four bytes holds it, and whether it fits.
+func int32Of(n int64) (int32, bool) {
+	if n < 0 || n > math.MaxInt32 {
+		return 0, false
+	}
+	return int32(n), true
+}
+
+// errDuplicate ends the transaction that found, once it held the project, that the bytes were
+// stored already.
+var errDuplicate = errors.New("the bytes are a run of the project already")
+
+// Upload takes a result: the checks of Decision 16 in their order, then, in one transaction, the run
+// with its exact bytes and, for a release the platform holds, what was read of it. body is the
+// operation's raw body, which Huma read through a limit of one byte more than the cap.
+//
+// A refusal is a *problem.Problem and holds nothing of the document. A duplicate, a run of the project
+// that holds these exact bytes, is answered with that run and changes nothing. A result of a
+// release the platform does not hold is stored, with its bytes and nothing more read of it.
+func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn.Principal, project string, body []byte, limit int64) (Outcome, error) {
+	started := time.Now()
+	// 1. The size. A column holds a size of 2 GiB at most, which no cap the platform's settings allow reaches.
+	sizeBytes, fits := int32Of(int64(len(body)))
+	if int64(len(body)) > limit || !fits {
+		return Outcome{}, tooLarge(limit)
+	}
+
+	// 2. The digest.
+	digest := sha256.Sum256(body)
+	var projectID uuid.UUID
+	var existing *db.RunByDigestRow
+	err := s.WithOrgRead(ctx, func(q *db.Queries) error {
+		var err error
+		if projectID, err = q.ProjectIDBySlug(ctx, project); err != nil {
+			return err
+		}
+		row, err := q.RunByDigest(ctx, db.RunByDigestParams{ProjectID: projectID, Digest: digest[:]})
+		if err == nil {
+			existing = &row
+		}
+		if errors.Is(err, store.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	switch {
+	case errors.Is(err, store.ErrNoRows):
+		return Outcome{}, projectNotFound()
+	case err != nil:
+		return Outcome{}, err
+	case existing != nil:
+		return duplicate(*existing)
+	}
+
+	// 3. JSON, which is read in two passes: the first counts what the document holds and holds none of it, so
+	// that a document that would cost the platform more memory than its cap's worth is refused before it is
+	// decoded, and the second decodes what the first passed.
+	switch err := precheck(body, limit); {
+	case errors.Is(err, errTooComplex):
+		return Outcome{}, tooComplex()
+	case err != nil:
+		return Outcome{}, notJSON()
+	}
+	doc, err := decode(body)
+	if err != nil {
+		return Outcome{}, notJSON()
+	}
+	// 4. A result.
+	meta, version, ok := versionOf(doc)
+	if !ok {
+		return Outcome{}, notAResult()
+	}
+	// 5. The release.
+	class := c.Classify(version)
+	first, _ := c.Range()
+	if class.Kind == contracts.Older {
+		return Outcome{}, olderRelease(version, first)
+	}
+	held := class.Kind == contracts.Held
+
+	var view string
+	if held {
+		// 6 to 8. A judgment's, the schema, the cross-checks.
+		var refused *problem.Problem
+		if view, refused, err = refusal(c, version, doc, meta); err != nil {
+			return Outcome{}, err
+		} else if refused != nil {
+			return Outcome{}, refused
+		}
+	}
+
+	gz, err := gzipped(body)
+	if err != nil {
+		return Outcome{}, err
+	}
+	var summed *summary
+	if held {
+		// The checks are made on the document as it came: a character that quorum counts once is counted
+		// once. What is stored is the document with the label in place of U+0000, which a table cannot hold.
+		labelNUL(doc)
+		summed = summarize(doc.(map[string]any), view)
+	}
+
+	// A person uploads; an upload of no one's, which a later provenance may make, names no uploader.
+	var uploader *uuid.UUID
+	if p.ID != uuid.Nil {
+		uploader = &p.ID
+	}
+	outcome := Outcome{Profiles: []ProfileCounts{}}
+	err = s.WithOrg(ctx, func(q *db.Queries) error {
+		number, err := q.TakeRunNumber(ctx, projectID)
+		if err != nil {
+			return err
+		}
+		// Held, the project's row is held now: two of the same bytes that arrived together are told apart here.
+		if row, err := q.RunByDigest(ctx, db.RunByDigestParams{ProjectID: projectID, Digest: digest[:]}); err == nil {
+			existing = &row
+			return errDuplicate
+		} else if !errors.Is(err, store.ErrNoRows) {
+			return err
+		}
+		inserted, err := q.InsertRun(ctx, db.InsertRunParams{
+			ProjectID: projectID, Number: number, UploadedBy: uploader, QuorumVersion: version,
+			Digest: digest[:], BytesGz: gz, SizeBytes: sizeBytes,
+		})
+		if err != nil {
+			return err
+		}
+		outcome.Run = RunRef{Number: int(number), QuorumVersion: version, Status: StatusStoredUnread}
+		outcome.Status = StatusStoredUnread
+		if !held {
+			outcome.Note = note(c, version, class)
+			return nil
+		}
+		run := Run{ID: inserted.ID, ProjectID: projectID, Number: int(number), Version: version, Family: class.Family, started: started, summary: summed}
+		if err := read(ctx, q, run, doc.(map[string]any)); err != nil {
+			return err
+		}
+		outcome.Run.Status, outcome.Run.View, outcome.Run.Source, outcome.Status = StatusRead, summed.view, summed.source, StatusRead
+		outcome.Profiles = summed.counts
+		return nil
+	})
+	if errors.Is(err, errDuplicate) {
+		return duplicate(*existing)
+	}
+	if err != nil {
+		return Outcome{}, err
+	}
+	return outcome, nil
+}
+
+// duplicate is the answer for bytes that are a run of the project already: that run, and nothing changed.
+func duplicate(row db.RunByDigestRow) (Outcome, error) {
+	ref := RunRef{Number: int(row.Number), QuorumVersion: row.QuorumVersion, Status: row.Status}
+	if row.View != nil {
+		ref.View = *row.View
+	}
+	if len(row.Source) > 0 {
+		if err := json.Unmarshal(row.Source, &ref.Source); err != nil {
+			return Outcome{}, fmt.Errorf("the source of run #%d: %w", row.Number, err)
+		}
+	}
+	profiles, err := countsOf(row.Counts)
+	if err != nil {
+		return Outcome{}, fmt.Errorf("the counts of run #%d: %w", row.Number, err)
+	}
+	return Outcome{Run: ref, Status: StatusDuplicate, Duplicate: true, Profiles: profiles}, nil
+}
+
+// gzipped compresses the bytes of a result, which are kept exact.
+func gzipped(body []byte) ([]byte, error) {
+	var out bytes.Buffer
+	zw := gzip.NewWriter(&out)
+	if _, err := zw.Write(body); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// gunzipped is the bytes of a run as they were uploaded: gunzipped to the size the run says and no
+// further, and checked against the digest it was stored with. Bytes that are not the ones that were
+// stored are an error, and never served or read.
+func gunzipped(gz []byte, size int32, digest []byte) ([]byte, error) {
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		return nil, err
+	}
+	body, err := io.ReadAll(io.LimitReader(zr, int64(size)+1))
+	if err != nil {
+		return nil, err
+	}
+	if sum := sha256.Sum256(body); int64(len(body)) != int64(size) || !bytes.Equal(sum[:], digest) {
+		return nil, errors.New("they are not the bytes that were stored")
+	}
+	return body, nil
+}

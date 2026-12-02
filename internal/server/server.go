@@ -27,8 +27,11 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
+	"github.com/this-is-tobi/quorum-platform/internal/contracts"
+	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/members"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
+	"github.com/this-is-tobi/quorum-platform/internal/projects"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -72,10 +75,13 @@ type Deps struct {
 	// Default: 10 seconds.
 	IssuerRetryEvery time.Duration
 	// HousekeepEvery is how often what has ended of the sessions, the logins and the
-	// codes is deleted. Default: 10 minutes.
+	// codes is deleted, and what was stored unread is read again. Default: 10 minutes.
 	HousekeepEvery time.Duration
 	// Version is the build's version, which GET /v1/config reports.
 	Version string
+	// Contracts are the quorum releases the platform reads results of. Default: none for the
+	// routes, so that a test of the middleware needs no schema; Run loads the vendored ones.
+	Contracts *contracts.Contracts
 	// Web answers the shell and the assets, which every GET the registry holds no
 	// other route for reaches. Default: none, so that a test of the middleware sees
 	// the routes it registered alone; Run serves the app embedded in the binary.
@@ -138,10 +144,13 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 		}
 	}
 	a := api.New(reg, api.Version)
-	api.RegisterConfig(a, reg, cfg, deps.Version)
+	first, last := deps.Contracts.Range()
+	api.RegisterConfig(a, reg, cfg, deps.Version, api.QuorumRange{First: first, Last: last})
 	api.RegisterCSPReports(a, reg, deps.Metrics, deps.Clock)
 	authn.Register(a, reg, deps.Sessions)
 	members.Register(a, reg, deps.Store, signInIssuer(cfg))
+	projects.Register(a, reg, deps.Store)
+	ingest.Register(a, reg, deps.Store, deps.Contracts, deps.Metrics, cfg.MaxResultBytes)
 	addWeb(reg, deps.Web)
 	return reg, a
 }
@@ -230,6 +239,13 @@ func internalHandler(deps Deps) http.Handler {
 // close and requests in flight have the shutdown timeout to finish.
 func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 	deps = deps.withDefaults()
+	if deps.Contracts == nil {
+		held, err := contracts.Load()
+		if err != nil {
+			return fmt.Errorf("the quorum contracts vendored in this binary do not load: %w", err)
+		}
+		deps.Contracts = held
+	}
 	if deps.Web == nil {
 		app, err := web.New(web.Dist(), web.Policy{ReportOnly: cfg.CSPReportOnly})
 		if err != nil {
@@ -294,7 +310,7 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		_ = appListener.Close()
 		return err
 	}
-	logChoices(deps.Logger, cfg, leaf, database.line)
+	logChoices(deps.Logger, cfg, leaf, database.line, deps.Contracts)
 	if local != nil {
 		// The first code, on the console and never in the log, once the port it names is bound.
 		if err := local.PrintCode(ctx); err != nil {
@@ -311,6 +327,10 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 	}()
 	if deps.Store != nil {
 		background.Go(func() { watchDatabase(backgroundCtx, deps, database) })
+		// What was stored unread for a release the platform now holds is read in the background, so that
+		// the probes and the sign-in never wait for a long list, and again at each housekeeping tick: a
+		// failure leaves the runs unread for the next pass.
+		background.Go(func() { readPending(backgroundCtx, cfg, deps) })
 	}
 	if deps.Sessions != nil {
 		if issuerAway != nil {
@@ -483,6 +503,40 @@ func signInLine(cfg config.Config) string {
 		cfg.OIDC.IssuerHost(), config.ShortDuration(cfg.SessionIdle), config.ShortDuration(cfg.SessionMax))
 }
 
+// quorumLine says which releases of quorum the platform reads, and what it does with the others.
+func quorumLine(held *contracts.Contracts) string {
+	first, last := held.Range()
+	if first == "" {
+		return "reads no release of quorum: every result is stored, not read"
+	}
+	n := len(held.Versions())
+	noun := "releases"
+	if n == 1 {
+		noun = "release"
+	}
+	return fmt.Sprintf("reads results of quorum %s to %s (%d %s held); a newer one is stored, not read, until the platform is updated", first, last, n, noun)
+}
+
+// readPending reads what was stored unread for a release the platform now holds, under the cap the
+// platform has now, at once and then at each housekeeping tick until ctx ends, and says so in the log:
+// how it went, never a word of a result. A run uploaded to a server that did not hold its release, as
+// one of the last version is during a rolling update, is so read by one that does.
+func readPending(ctx context.Context, cfg config.Config, deps Deps) {
+	ctx = obs.WithRequest(ctx, "", deps.Logger)
+	ticker := time.NewTicker(deps.HousekeepEvery)
+	defer ticker.Stop()
+	for {
+		if err := ingest.ReadPending(ctx, deps.Store, deps.Contracts, cfg.MaxResultBytes); err != nil && ctx.Err() == nil {
+			deps.Logger.Warn("reading the results stored unread failed: the runs it did not reach are read at the next pass", "error", err.Error())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 func storageLine(cfg config.Config) string {
 	switch {
 	case cfg.StorageEncrypted == nil:
@@ -496,7 +550,7 @@ func storageLine(cfg config.Config) string {
 
 // logChoices says what the platform chose, one record each, as the start of a
 // run: what a person reads to know how this one is set up.
-func logChoices(logger *slog.Logger, cfg config.Config, leaf *x509.Certificate, databaseLine string) {
+func logChoices(logger *slog.Logger, cfg config.Config, leaf *x509.Certificate, databaseLine string, held *contracts.Contracts) {
 	choices := []struct{ name, line string }{
 		{"role", cfg.Role},
 		{"address", fmt.Sprintf("the app on %s, opened at %s; probes and metrics on %s, never routed", cfg.Listen, cfg.PublicURL, cfg.InternalListen)},
@@ -504,6 +558,7 @@ func logChoices(logger *slog.Logger, cfg config.Config, leaf *x509.Certificate, 
 		{"transport", TransportLine(cfg, leaf)},
 		{"database", databaseLine},
 		{"storage", storageLine(cfg)},
+		{"quorum", quorumLine(held)},
 	}
 	for _, c := range choices {
 		if c.line == "" {

@@ -39,10 +39,10 @@ func TestMigrateSaysWhatItDid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "migrated the database from 0 to 5; organization default\n"; first != want {
+	if want := "migrated the database from 0 to 6; organization default\n"; first != want {
 		t.Errorf("the first run printed %q, want %q", first, want)
 	}
-	if want := "the database is already at 5; organization default\n"; second != want {
+	if want := "the database is already at 6; organization default\n"; second != want {
 		t.Errorf("the second run printed %q, want %q", second, want)
 	}
 }
@@ -129,7 +129,7 @@ func TestMigrateWritesTheOrganizationOnceAndRenamesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "the database is already at 5; organization Example Inc (renamed from default)\n"; out != want {
+	if want := "the database is already at 6; organization Example Inc (renamed from default)\n"; out != want {
 		t.Errorf("the renaming run printed %q, want %q", out, want)
 	}
 	if renamed, sameID := organization(); renamed != "Example Inc" || sameID != id {
@@ -251,7 +251,7 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "migrated the database down from 5 to 2\n"; out.String() != want {
+	if want := "migrated the database down from 6 to 2\n"; out.String() != want {
 		t.Errorf("MigrateDown printed %q, want %q", out.String(), want)
 	}
 	if n := tableCount(); n != 10 {
@@ -270,8 +270,29 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 	if n := tableCount(); n != 15 {
 		t.Errorf("after migrating up again the database holds %d tables, want 15", n)
 	}
-	if err := store.MigrateDown(ctx, d.OwnerConfig, 9, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is above the database's version 5") {
+	if err := store.MigrateDown(ctx, d.OwnerConfig, 9, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is above the database's version 6") {
 		t.Errorf("MigrateDown to a version above the database's returned %v, want a refusal", err)
+	}
+}
+
+// A file's coverage is keyed by digests that every server computes: SHA-256, which a server whose
+// OpenSSL runs in FIPS mode computes, and not MD5, which it refuses (PF67).
+func TestTheCoverageIsKeyedByADigestEveryServerComputes(t *testing.T) {
+	d := dbtest.New(t)
+	owner := d.Connect(t, d.OwnerConfig)
+	var definition, volatility string
+	if err := owner.QueryRow(context.Background(), "select indexdef from pg_indexes where indexname = 'run_files_by_digests'").Scan(&definition); err != nil {
+		t.Fatalf("the coverage's key: %v", err)
+	}
+	if err := owner.QueryRow(context.Background(), "select provolatile::text from pg_proc where proname = 'text_sha256'").Scan(&volatility); err != nil {
+		t.Fatalf("text_sha256: %v", err)
+	}
+
+	if !strings.Contains(definition, "text_sha256(profile)") || !strings.Contains(definition, "text_sha256(path)") || strings.Contains(definition, "md5") {
+		t.Errorf("the coverage's key is %q, want the SHA-256 of the profile and of the path, and no MD5", definition)
+	}
+	if volatility != "i" {
+		t.Errorf("text_sha256 is of volatility %q, want immutable, as a key's expression is", volatility)
 	}
 }
 

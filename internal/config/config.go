@@ -86,8 +86,11 @@ const (
 	maxSessionIdle = 24 * time.Hour
 	maxSessionMax  = 7 * 24 * time.Hour
 
-	minResultBytes = 1 << 20
-	maxResultBytes = 256 << 20
+	// DefaultMaxResultBytes is the most a result may hold when QUORUM_PLATFORM_MAX_RESULT_BYTES says
+	// nothing: the cap an upload is read through.
+	DefaultMaxResultBytes = 16 << 20
+	minResultBytes        = 1 << 20
+	maxResultBytes        = 256 << 20
 )
 
 // laterRoles are the roles of the binary that later releases serve. The three
@@ -608,13 +611,13 @@ func (l *loader) optionalBoolean(name string) *bool {
 func (l *loader) resultBytes() int64 {
 	value := l.get("MAX_RESULT_BYTES")
 	if value == "" {
-		return 16 << 20
+		return DefaultMaxResultBytes
 	}
 	parsed, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || parsed < minResultBytes || parsed > maxResultBytes {
 		l.fail("MAX_RESULT_BYTES", fmt.Sprintf("is %s, outside 1 MiB (%d) to 256 MiB (%d) bytes", value, minResultBytes, maxResultBytes),
 			"set a whole number of bytes from 1048576 to 268435456, such as 16777216")
-		return 16 << 20
+		return DefaultMaxResultBytes
 	}
 	return parsed
 }

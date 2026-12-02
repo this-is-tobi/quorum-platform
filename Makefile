@@ -150,6 +150,16 @@ generate-check: web-install sqlc-check ## Fail if what `make generate` writes di
 	@cd $(WEBDIR) && bunx openapi-typescript ../$(OPENAPI) 2>/dev/null | diff -u $(SCHEMA) - \
 		|| { echo "$(WEBDIR)/$(SCHEMA) differs from $(OPENAPI): run make generate"; exit 1; }
 
+# A quorum release's contracts, vendored by digest: the three files the platform reads and the
+# manifest's entry for the release, written only once each file matches the release's SHA256SUMS.
+# The sums come from the same release, so they catch a damaged download and not a swapped one: run
+# `gh attestation verify <file> --repo this-is-tobi/quorum` on the files before they are committed.
+# VERSION here is quorum's, not this repository's, so it must be given on the command line.
+vendor-quorum: ## Vendor a quorum release's contracts: make vendor-quorum VERSION=0.18.0
+	@if [ "$(origin VERSION)" = "file" ] || [ "$(origin VERSION)" = "default" ]; then \
+		echo "usage: make vendor-quorum VERSION=<the quorum release>, such as 0.18.0"; exit 2; fi
+	go run ./internal/contracts/cmd/vendor-quorum --version $(VERSION)
+
 ##@ Web app
 
 # The lockfile is the source of truth: an install that would change it fails.
@@ -231,4 +241,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run generate sqlc-check generate-check web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-db-up test-db-down test-db-migrate ci clean
+.PHONY: help setup download tidy build run generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-db-up test-db-down test-db-migrate ci clean

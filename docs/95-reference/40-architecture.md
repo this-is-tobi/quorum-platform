@@ -13,7 +13,7 @@ The platform is one Go binary, `quorum-platform`, with its web app inside. This 
 | The app's | `127.0.0.1:8080` | The API, the sign-in and the web app. The only port a route or a gateway reaches |
 | The internal | `127.0.0.1:9090` | `/livez`, `/readyz` and `/metrics`, never routed |
 
-A request to the app's port goes through the same steps whatever it asks: its id, the security headers, the trace, the metrics and the log line, the recovery of a panic, the check of the Host and the rule for requests that change something. The registry's mux then finds its route, and the route's permission is checked before its handler runs.
+A request to the app's port goes through the same steps whatever it asks: its id, the security headers, the trace, the metrics and the log line, the recovery of a panic, the check of the Host, the refusal of a path that is no text and the rule for requests that change something. The registry's mux then finds its route, and the route's permission is checked before its handler runs.
 
 **Every route is in one registry**, a Huma operation or a plain handler alike, with the permission it needs. The mux is built from the registry and from nothing else, so a route that is not in it does not exist. The web app has three routes there, all public: `GET /{$}` and `GET /{path...}`, which answer the shell, and `GET /assets/{file...}`, which answers the assets. A path the API or the sign-in own is theirs, and the shell never answers for it: an unknown `/v1/` path is a 404, not a page.
 
@@ -51,6 +51,9 @@ The policy the shell runs under, and how it is checked, is on [the sign-in's pag
 | `internal/authn` | The sign-in: the OIDC client, the one-time code of the single-machine mode, the sessions, their cookie and their sealed tokens, and `GET /v1/me`. The only package that reads the client's secret and the session key, and the only one that seals | What a role allows: it says who is asking, and the roles decide the rest |
 | `internal/authz` | The roles, the permissions each holds, and the one function that decides every request of a route that needs one, from the role the person holds in the organization | How a person signed in: authn says who they are |
 | `internal/members` | The admin's list of members, the setting of a role, and the first admin named at sign-in | What a role allows: authz decides |
+| `internal/projects` | The projects: the admin adds one, and every role that reads lists them and reads one | What a role allows: authz decides |
+| `internal/ingest` | The upload of a result: the checks in their order, the run with its exact bytes and what is read of it in one transaction, the runs' routes, and the reading of what was stored unread | What a release writes: `internal/contracts` says, and nothing of a result reaches a response or a log |
+| `internal/contracts` | The quorum releases the platform reads: the schemas and the vectors vendored by release with their digests, checked at start, the cross-checks of the family, and the place of a refusal. The only package that reads the vendored files | The network and quorum's code: nothing is fetched while the server runs |
 | `internal/web` | The web app's shell and assets, and the shell's policy | The database, and who is asking: the shell is the same for everyone |
 | `internal/store` | The migrations, the typed queries and the one door to PostgreSQL: the only package that opens a transaction | Who is asking: it binds the deployment's organization, and the role above it decides the rest |
 | `internal/dbtest` | A database of its own for each test, copied from a migrated template | Nothing outside the tests: no package's code but `internal/platformtest`'s imports it |

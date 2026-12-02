@@ -47,4 +47,4 @@ rm client-secret session-key
 
 ## Next
 
-[Sign-in and the policy](../30-security/30-sign-in.md)
+[Your first upload](./30-your-first-upload.md)

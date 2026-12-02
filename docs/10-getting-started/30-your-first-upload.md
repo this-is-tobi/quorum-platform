@@ -1,0 +1,78 @@
+# Your first upload
+
+The platform reads what quorum writes. This page adds the first project and uploads the first result, with the requests the web app's upload page makes: its views arrive with the web app's pages, and until then a terminal does the same. It follows [Try it on one machine](./10-try-it-on-one-machine.md) or [Deploy on Kubernetes](./20-deploy-on-kubernetes.md), and needs a platform that is running and a session of an admin.
+
+## Run quorum
+
+quorum writes its result as JSON when stdout is no terminal, and with `-f json` wherever it is one. The platform takes the file as it is:
+
+```bash
+git diff origin/main...HEAD | quorum -f json > result.json
+```
+
+A result of a review is what the platform reads. The result of a judgment, which measures the panel and not the code, is refused: see [what each answer means](#what-each-answer-means). The platform reads the releases of quorum that [the releases it holds](../95-reference/30-quorum-releases.md) lists, and says which when it starts.
+
+## Add the project
+
+A project is a repository the organization follows, and what results are uploaded to. Adding one needs the admin role, and the request, like every request that changes something, carries `X-Quorum-Platform: 1`. The session is the cookie that [signing in](./10-try-it-on-one-machine.md#the-code) gave, here kept in `cookies.txt`:
+
+```bash
+curl -s -b cookies.txt http://localhost:8080/v1/projects -H 'X-Quorum-Platform: 1' \
+  -H 'Content-Type: application/json' \
+  -d '{"repository":"https://github.com/example/project","name":"Example project","slug":"example-project","defaultBranch":"main"}'
+```
+
+```json
+{"slug":"example-project","name":"Example project","repository":"https://github.com/example/project","defaultBranch":"main","createdAt":"2026-12-02T09:30:00Z"}
+```
+
+- **The repository** reads `https://<host>/<owner>/<name>`, with no credentials, port, query or fragment, and at most 200 characters. Anything else is 422 `project.repository-invalid`.
+- **The slug** is what the project's routes call it by: lower-case letters, digits, dots, underscores and hyphens, from 1 to 64 characters, starting and ending with a letter or a digit. Another project of the organization with the same slug is 409 `project.slug-taken`.
+- **The name** is what people read, from 1 to 100 characters with no control character: one that holds a line break, a tab or U+0000 is 422 `request.invalid`.
+- **The default branch** is `main` when it is left out.
+
+## Upload the result
+
+The body is the file's bytes, exactly as quorum wrote them: the platform takes them as they are, and does not need them parsed or reformatted first.
+
+```bash
+curl -s -b cookies.txt http://localhost:8080/v1/projects/example-project/runs -H 'X-Quorum-Platform: 1' \
+  -H 'Content-Type: application/json' --data-binary @result.json
+```
+
+Uploading needs the triager or the admin role. The platform checks the bytes before it stores anything, in this order: their size, whether they are a run of the project already, that they are JSON, that they are a quorum result, the release that wrote them, that they are no judgment's, and that they are the structure that release writes and meet the rules a schema cannot hold. [The releases page](../95-reference/30-quorum-releases.md#what-is-checked-and-in-what-order) lists the checks.
+
+```json
+{"run":{"number":1,"quorumVersion":"0.18.0","view":"full","source":{"kind":"range"},"status":"read"},"status":"read","duplicate":false,"profiles":[{"profile":"code-review","kept":1,"unreviewed":0,"discarded":0}]}
+```
+
+## What each answer means
+
+| Answer | It means |
+| --- | --- |
+| 201, `status: read` | A new run of the project, numbered in the order the project received its results. Its exact bytes are kept, and what it holds is read: the profiles it ran, how many findings each has kept, left unreviewed and discarded, and what it reviewed of each file. |
+| 200, `duplicate: true` | These exact bytes are a run of the project already: that run is answered, and nothing changed. The same result uploaded to another project is a run of that project. |
+| 202, `status: stored-unread` | The result is of a release of quorum the platform does not hold yet, newer than the ones it reads or one it does not list. It is kept with its bytes and nothing more is read of it, and it is read when the platform is updated to hold the release. `note` says so in words. |
+| 413 `upload.too-large` | `The result is over the platform's cap of <cap>.` The cap is [`QUORUM_PLATFORM_MAX_RESULT_BYTES`](../20-using/40-configuration.md), 16 MiB by default. |
+| 422 `upload.not-json` | `The file is not JSON.` An empty file is not, which is what `quorum ... > result.json` leaves after a run that failed. |
+| 422 `upload.too-complex` | `The result holds more values, or nests deeper, than the platform reads in one upload.` A result holds at most one value for each 32 bytes of the cap, and 128 levels, which no result of quorum comes near. |
+| 422 `upload.not-a-result` | `The file is not a quorum result: it has no meta.version, or one that is no semantic version.` |
+| 422 `upload.older-release` | `The result is of quorum <version>, older than <first>, the first release this platform reads: review again with quorum <first> or later.` |
+| 422 `upload.judged` | `A judgment's result measures the panel, not the code: upload a review's result.` |
+| 422 `upload.not-valid` | `The result is not one quorum <version> writes, at <path>.`, or, for a rule a schema cannot hold, the rule's words after the place. |
+| 429 `upload.busy` | `The platform is reading 4 results already: try again in a few seconds.` The answer carries `Retry-After: 5`. |
+| 404 `project.not-found` | `No such project.` |
+| 403 `authz.denied` | The role cannot upload: a viewer reads, and a triager or an admin uploads. |
+
+**A refusal names its cause and nothing of the document.** The place in `upload.not-valid` is written as quorum writes the places of its own refusals: the keys of a result that are a name of its own, such as `kept`, `votes` and `angle`, written as they are, and a key a person chose, of a record, written `*` when it is not 1 to 64 letters, digits, underscores, dollars and hyphens. A value is never repeated, in an answer or in the log.
+
+## What the platform keeps
+
+- **The exact bytes.** Every run keeps the bytes it was uploaded as, gzipped, with their SHA-256: `GET /v1/projects/example-project/runs/1/result` answers them byte for byte as an attachment named `run-1.json`, whatever was read of them.
+- **What was read.** `GET /v1/projects/example-project/runs/1` answers the run: how it reached the platform, who uploaded it, its source, its release and view, its status, when it started and how long it took, when the platform received it and how long reading it took, and the result's `meta` as it was stored. `GET /v1/projects/example-project/runs` lists the runs, the newest first.
+- **U+0000.** A text a table cannot hold, the character U+0000 that a result may hold in a vote's reasoning, an evidence or a gap's detail, is stored as the eight characters `<U+0000>`. The bytes are kept as they were.
+- **A public view.** A result that says it is a public view, with `meta.view` `public`, is checked against the view's schema and marked `public`. Its profiles' discarded counts are the ones the view states, which include the findings it withheld.
+
+## Next
+
+[Sign-in and the policy](../30-security/30-sign-in.md)

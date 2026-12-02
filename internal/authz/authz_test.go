@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -17,6 +17,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
 
@@ -315,30 +316,91 @@ func TestTheObjectOfARouteIsTheOrganizationOrTheProjectItsPathNames(t *testing.T
 	ctx := context.Background()
 	checker := authz.New(p.Store)
 	project := p.AddProject("alpha")
+	_, viewer := p.SignIn("viewer", authz.Viewer)
 
 	cases := []struct {
 		name    string
 		pattern string
-		values  map[string]string
+		slug    string
 		want    authz.Object
 	}{
-		{"a route of the organization", "/v1/projects", nil, authz.Object{Kind: authz.KindOrganization, ID: p.Store.Org()}},
-		{"a route of the admin", "/v1/admin/members/{principal}", map[string]string{"principal": uuid.NewString()}, authz.Object{Kind: authz.KindOrganization, ID: p.Store.Org()}},
-		{"a route of a project", "/v1/projects/{project}/runs", map[string]string{"project": "alpha"}, authz.Object{Kind: authz.KindProject, ID: project}},
-		{"a route of a project that does not exist", "/v1/projects/{project}", map[string]string{"project": "nowhere"}, authz.Object{Kind: authz.KindProject}},
+		{"a route of the organization", "/v1/projects", "", authz.Object{Kind: authz.KindOrganization, ID: p.Store.Org()}},
+		{"a route of the admin", "/v1/admin/members/{principal}", "", authz.Object{Kind: authz.KindOrganization, ID: p.Store.Org()}},
+		{"a route of a project", "/v1/projects/{project}/runs", "alpha", authz.Object{Kind: authz.KindProject, ID: project}},
+		{"a route of a project that does not exist", "/v1/projects/{project}", "nowhere", authz.Object{Kind: authz.KindProject}},
+		{"a route of a project, with no name", "/v1/projects/{project}", "", authz.Object{Kind: authz.KindProject}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, p.Config.PublicURL.String()+"/", nil)
-			for name, value := range tc.values {
-				req.SetPathValue(name, value)
-			}
-
-			got, err := checker.ObjectOf(req.WithContext(ctx), routes.Route{Method: "GET", Pattern: tc.pattern})
+			got, role, err := checker.Access(ctx, viewer, routes.Route{Method: "GET", Pattern: tc.pattern}, tc.slug)
 
 			if err != nil || got != tc.want {
-				t.Errorf("ObjectOf = %+v, %v, want %+v", got, err, tc.want)
+				t.Errorf("Access = %+v, %v, want %+v", got, err, tc.want)
+			}
+			if role != authz.Viewer {
+				t.Errorf("Access read the role %q, want viewer: the person's role at the organization, whatever the object", role)
 			}
 		})
+	}
+}
+
+// countingStore is the store, with the reads a request makes counted.
+type countingStore struct {
+	*store.Store
+	reads atomic.Int32
+}
+
+func (s *countingStore) WithOrgRead(ctx context.Context, fn func(*db.Queries) error) error {
+	s.reads.Add(1)
+	return s.Store.WithOrgRead(ctx, fn)
+}
+
+func TestARouteOfAProjectReadsTheProjectAndTheRoleInOneTransaction(t *testing.T) {
+	p := platformtest.New(t, platformtest.Options{})
+	ctx := context.Background()
+	project := p.AddProject("alpha")
+	_, triager := p.SignIn("triager", authz.Triager)
+	counted := &countingStore{Store: p.Store}
+	checker := authz.NewOn(counted)
+
+	for name, route := range map[string]routes.Route{
+		"a route of a project":        {Method: "POST", Pattern: "/v1/projects/{project}/runs", Permission: authz.RunsUpload},
+		"a route of the organization": {Method: "GET", Pattern: "/v1/projects", Permission: authz.ProjectsRead},
+	} {
+		t.Run(name, func(t *testing.T) {
+			counted.reads.Store(0)
+
+			object, role, err := checker.Access(ctx, triager, route, "alpha")
+
+			if err != nil || role != authz.Triager || (object.Kind == authz.KindProject && object.ID != project) {
+				t.Fatalf("Access = %+v, %q, %v, want the object and the triager's role", object, role, err)
+			}
+			if got := counted.reads.Load(); got != 1 {
+				t.Errorf("the check opened %d read transactions, want one for the project and the role together", got)
+			}
+		})
+	}
+}
+
+func TestARouteWhoseProjectAndRoleCannotBeReadIsNeverAnOpenDoor(t *testing.T) {
+	p := platformtest.New(t, platformtest.Options{})
+	p.AddProject("alpha")
+	_, admin := p.SignIn("admin", authz.Admin)
+	checker := authz.New(p.Store)
+	route := routes.Route{Method: "POST", Pattern: "/v1/projects/{project}/runs", Permission: authz.RunsUpload}
+	if _, _, err := checker.Access(context.Background(), admin, route, "alpha"); err != nil {
+		t.Fatalf("an admin's read failed: %v", err)
+	}
+
+	// The database goes away between the sign-in and the next request.
+	p.Store.Close()
+	object, role, err := checker.Access(context.Background(), admin, route, "alpha")
+
+	if err == nil {
+		t.Fatalf("Access answered %+v and the role %q for a request whose project and role it could not read", object, role)
+	}
+	var refusal interface{ GetStatus() int }
+	if asStatus(err, &refusal) {
+		t.Errorf("Access answered %v, a problem of status %d, where the platform's own failure is no refusal of the person's", err, refusal.GetStatus())
 	}
 }

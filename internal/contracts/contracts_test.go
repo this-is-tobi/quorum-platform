@@ -1,0 +1,485 @@
+package contracts
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+// releasesFS is a vendored tree as New reads it, holding the files of the embedded release
+// under each of the versions named: the manifest's lists are what the tests change, and the
+// schemas they read are the real ones.
+func releasesFS(t *testing.T, family string, versions ...string) fstest.MapFS {
+	t.Helper()
+	files := map[string][]byte{}
+	for _, name := range Files {
+		content, err := fs.ReadFile(embedded, path.Join("quorum", "0.18.0", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = content
+	}
+	manifest := Manifest{}
+	tree := fstest.MapFS{}
+	for _, version := range versions {
+		entry := Entry{Version: version, Family: family, Files: map[string]string{}}
+		for name, content := range files {
+			sum := sha256.Sum256(content)
+			entry.Files[name] = hex.EncodeToString(sum[:])
+			tree[path.Join(version, name)] = &fstest.MapFile{Data: content}
+		}
+		manifest.Versions = append(manifest.Versions, entry)
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree["manifest.json"] = &fstest.MapFile{Data: data}
+	return tree
+}
+
+func held(t *testing.T, versions ...string) *Contracts {
+	t.Helper()
+	c, err := New(releasesFS(t, "v1", versions...))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return c
+}
+
+func TestEveryVendoredFileMatchesItsManifestDigest(t *testing.T) {
+	raw, err := fs.ReadFile(embedded, "quorum/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if len(manifest.Versions) == 0 {
+		t.Fatal("the manifest lists no release: the platform reads nothing")
+	}
+
+	listed := map[string]bool{"quorum/manifest.json": true}
+	for _, entry := range manifest.Versions {
+		if len(entry.Files) != len(Files) {
+			t.Errorf("quorum %s lists %d files, want the %d a release is vendored with", entry.Version, len(entry.Files), len(Files))
+		}
+		for name, want := range entry.Files {
+			file := path.Join("quorum", entry.Version, name)
+			listed[file] = true
+			content, err := fs.ReadFile(embedded, file)
+			if err != nil {
+				t.Errorf("quorum %s: %v", entry.Version, err)
+				continue
+			}
+			sum := sha256.Sum256(content)
+			if got := hex.EncodeToString(sum[:]); got != want {
+				t.Errorf("%s hashes to %s, the manifest says %s", file, got, want)
+			}
+		}
+	}
+
+	// A file the manifest does not list is vendored, embedded and checked by nothing.
+	err = fs.WalkDir(embedded, "quorum", func(file string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && !listed[file] {
+			t.Errorf("%s is vendored and the manifest does not list it", file)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadHoldsTheFirstReleaseAndRefusesNothingItVendored(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	first, last := c.Range()
+	if first != "0.18.0" || last != "0.18.0" {
+		t.Errorf("Range = %q to %q, want 0.18.0 to 0.18.0", first, last)
+	}
+	if got := c.Classify("0.18.0"); got.Kind != Held || got.Family != "v1" {
+		t.Errorf("Classify(0.18.0) = %+v, want held, family v1", got)
+	}
+	if again, _ := Load(); again != c {
+		t.Error("Load compiled the schemas a second time: they are compiled once")
+	}
+}
+
+func TestNewRefusesAFileThatDiffersFromItsDigest(t *testing.T) {
+	tree := releasesFS(t, "v1", "0.18.0")
+	tree["0.18.0/"+ResultSchema] = &fstest.MapFile{Data: []byte(`{"type":"object"}`)}
+
+	_, err := New(tree)
+
+	if err == nil || !strings.Contains(err.Error(), ResultSchema+" does not match the manifest's digest") {
+		t.Errorf("New = %v, want a refusal that names the file and the manifest's digest", err)
+	}
+}
+
+func TestNewRefusesAManifestThatListsWhatItCannotRead(t *testing.T) {
+	for name, edit := range map[string]func(*Manifest){
+		"a pre-release":     func(m *Manifest) { m.Versions[0].Version = "0.19.0-rc.1" },
+		"a build":           func(m *Manifest) { m.Versions[0].Version = "0.18.0+build.1" },
+		"no semantic":       func(m *Manifest) { m.Versions[0].Version = "latest" },
+		"no family":         func(m *Manifest) { m.Versions[0].Family = "" },
+		"a file missing":    func(m *Manifest) { delete(m.Versions[0].Files, VectorsFile) },
+		"an unknown file":   func(m *Manifest) { m.Versions[0].Files["other.json"] = strings.Repeat("0", 64) },
+		"a digest too long": func(m *Manifest) { m.Versions[0].Files[VectorsFile] += "0" },
+		"a version twice":   func(m *Manifest) { m.Versions = append(m.Versions, m.Versions[0]) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			tree := releasesFS(t, "v1", "0.18.0")
+			var manifest Manifest
+			if err := json.Unmarshal(tree["manifest.json"].Data, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			edit(&manifest)
+			data, err := json.Marshal(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tree["manifest.json"] = &fstest.MapFile{Data: data}
+
+			if _, err := New(tree); err == nil {
+				t.Error("New read a manifest it must refuse")
+			}
+		})
+	}
+}
+
+func TestClassifyReadsSemanticVersions(t *testing.T) {
+	one := held(t, "0.18.0")
+	two := held(t, "0.18.0", "0.20.0")
+	cases := []struct {
+		name     string
+		c        *Contracts
+		version  string
+		wantKind Kind
+		family   string
+	}{
+		{"an older release", one, "0.17.0", Older, ""},
+		{"the held release", one, "0.18.0", Held, "v1"},
+		{"a newer release", one, "9.0.0", Newer, ""},
+		{"a newer patch", one, "0.18.1", Newer, ""},
+		{"the first release with more digits", one, "0.9.0", Older, ""},
+		{"a newer minor that sorts after as text", held(t, "0.9.0"), "0.10.0", Newer, ""},
+		{"a version between two held", two, "0.19.0", Unknown, ""},
+		{"the second of two held", two, "0.20.0", Held, "v1"},
+		{"a pre-release, which sorts above", one, "0.19.0-rc.1", Unknown, ""},
+		{"a pre-release, which sorts below", one, "0.17.0-rc.1", Unknown, ""},
+		{"a pre-release of the held release", one, "0.18.0-rc.1", Unknown, ""},
+		{"a build of the held release", one, "0.18.0+build.1", Unknown, ""},
+		{"a pre-release and a build", one, "9.0.0-rc.1+build.1", Unknown, ""},
+		{"no semantic version", one, "latest", Unknown, ""},
+		{"an empty version", one, "", Unknown, ""},
+		{"a leading zero", one, "0.018.0", Unknown, ""},
+		{"a v prefix", one, "v0.18.0", Unknown, ""},
+		{"two parts", one, "0.18", Unknown, ""},
+		{"a number no integer holds", one, "99999999999999999999999.0.0", Newer, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.c.Classify(tc.version)
+			if got.Kind != tc.wantKind || got.Family != tc.family {
+				t.Errorf("Classify(%q) = %+v, want kind %v and family %q", tc.version, got, tc.wantKind, tc.family)
+			}
+		})
+	}
+
+	t.Run("a platform that holds nothing reads nothing", func(t *testing.T) {
+		empty, err := New(releasesFS(t, "v1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := empty.Classify("0.18.0"); got.Kind != Unknown {
+			t.Errorf("Classify = %+v, want unknown", got)
+		}
+		if first, last := empty.Range(); first != "" || last != "" {
+			t.Errorf("Range = %q to %q, want none", first, last)
+		}
+	})
+}
+
+func TestIsVersionAcceptsSemanticVersionsOfAnyKind(t *testing.T) {
+	for version, want := range map[string]bool{
+		"0.18.0": true, "1.2.3": true, "0.19.0-rc.1": true, "0.18.0+build.1": true, "1.0.0-alpha.1+b": true,
+		"latest": false, "": false, "1.2": false, "01.2.3": false, "1.2.3-": false, "1.2.3-01": false,
+		"1.2.3 ": false, "1.2.3\n": false, strings.Repeat("1", 70) + ".0.0": false,
+	} {
+		if got := IsVersion(version); got != want {
+			t.Errorf("IsVersion(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
+
+func TestAPathIsWrittenInQuorumsWords(t *testing.T) {
+	cases := []struct {
+		name     string
+		location []string
+		want     string
+	}{
+		{"an index and keys of a result", []string{"kept", "0", "votes", "0", "angle"}, "kept.0.votes.0.angle"},
+		{"a profile id with a hyphen, kept whole", []string{"meta", "profiles", "best-practices", "failOn"}, "meta.profiles.best-practices.failOn"},
+		{"a key of 64 characters, kept", []string{"meta", "calls", strings.Repeat("a", 64)}, "meta.calls." + strings.Repeat("a", 64)},
+		{"a key of 65 characters", []string{"meta", "calls", strings.Repeat("a", 65)}, "meta.calls.*"},
+		{"a key holding a space", []string{"meta", "calls", "my provider"}, "meta.calls.*"},
+		{"a key holding a dot", []string{"meta", "calls", "a.b"}, "meta.calls.*"},
+		{"a key holding a slash", []string{"meta", "calls", "a/b"}, "meta.calls.*"},
+		{"a key holding a non-ASCII letter", []string{"meta", "calls", "caf" + string(rune(0xe9))}, "meta.calls.*"},
+		{"a key holding a line break at its end", []string{"meta", "calls", "a\n"}, "meta.calls.*"},
+		{"an empty key", []string{"meta", "calls", ""}, "meta.calls.*"},
+		{"a key of dollar, underscore and hyphen", []string{"meta", "calls", "$a_b-c"}, "meta.calls.$a_b-c"},
+		{"the document itself", nil, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Path(tc.location); got != tc.want {
+				t.Errorf("Path(%q) = %q, want %q", tc.location, got, tc.want)
+			}
+		})
+	}
+}
+
+// decode reads a document as the upload does.
+func decode(t *testing.T, data []byte) map[string]any {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+func fixture(t *testing.T, name string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "ingest", "testdata", "results", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decode(t, data)
+}
+
+func TestEveryFixtureIsValidAgainstItsVendoredSchema(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join("..", "ingest", "testdata", "results", "*.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("found no fixture: %v", err)
+	}
+	checked := 0
+	for _, file := range files {
+		name := filepath.Base(file)
+		if name == "forged.json" || name == "older.json" {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			doc := fixture(t, name)
+			view := "full"
+			if meta, _ := doc["meta"].(map[string]any); meta["view"] == "public" {
+				view = "public"
+			}
+			if err := c.Validate("0.18.0", view, doc); err != nil {
+				t.Errorf("the %s schema refuses %s: %v", view, name, err)
+			}
+			if err := c.Check("0.18.0", view, doc); err != nil {
+				t.Errorf("a cross-check refuses %s: %v", name, err)
+			}
+		})
+		checked++
+	}
+	if checked < 4 {
+		t.Errorf("checked %d fixtures, want minimal, public-view, judged and newer at least", checked)
+	}
+}
+
+func TestTheForgedFixtureIsRefusedAtTheFirstLeafInInstanceOrder(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := fixture(t, "forged.json")
+
+	err = c.Validate("0.18.0", "public", doc)
+
+	var refusal *ValidationError
+	if !errors.As(err, &refusal) {
+		t.Fatalf("Validate = %v, want a *ValidationError", err)
+	}
+	// A result that says it is a view holds a vote's reasoning, a usage and the calls, which a view
+	// drops. Its errors sit at kept.0.votes.0, at meta and at the verdicts of the lists: the first,
+	// in instance order, is the one in the lists, before meta.
+	if refusal.Path != "kept.0.votes.0" {
+		t.Errorf("the refusal is at %q, want kept.0.votes.0", refusal.Path)
+	}
+	if refusal.Words != "" {
+		t.Errorf("a schema's refusal carries words %q, which only a cross-check's do", refusal.Words)
+	}
+}
+
+func TestAnIndexIsOrderedAsANumberAmongTheLeaves(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := fixture(t, "minimal.json")
+	kept := doc["kept"].([]any)
+	for len(kept) < 11 {
+		kept = append(kept, kept[0])
+	}
+	// Two wrong values: the verdict 2's line and the verdict 10's. The first in instance order is 2, which
+	// text order would put after 10.
+	kept[2] = withField(t, kept[2], "line", "two")
+	kept[10] = withField(t, kept[10], "line", "ten")
+	doc["kept"] = kept
+
+	err = c.Validate("0.18.0", "full", doc)
+
+	var refusal *ValidationError
+	if !errors.As(err, &refusal) || refusal.Path != "kept.2.line" {
+		t.Errorf("Validate = %v, want a refusal at kept.2.line", err)
+	}
+}
+
+func TestSegmentsAreInOneOrderWhateverTheyHold(t *testing.T) {
+	long := "123456789012345678901234567890"
+	segments := []string{"9", "10", "1a", "a", "", "99", long, "-1", "-9223372036854775808", "9223372036854775807", "b", "01", "1"}
+
+	// A strict order: no segment before itself, never both ways, and through a third whenever through two.
+	for _, a := range segments {
+		if compareSegments(a, a) != 0 {
+			t.Errorf("%q is placed apart from itself", a)
+		}
+		for _, b := range segments {
+			if ab, ba := compareSegments(a, b), compareSegments(b, a); a != b && (ab == 0 || (ab < 0) == (ba < 0)) {
+				t.Errorf("%q and %q compare %d and %d, want one before the other", a, b, ab, ba)
+			}
+			for _, c := range segments {
+				if compareSegments(a, b) < 0 && compareSegments(b, c) < 0 && compareSegments(a, c) >= 0 {
+					t.Errorf("%q comes before %q and %q before %q, and %q does not come before %q", a, b, b, c, a, c)
+				}
+			}
+		}
+	}
+	for _, pair := range [][2]string{{"9", "10"}, {"10", "1a"}, {"9", "1a"}, {"99", long}, {"9223372036854775807", long}, {"1", "-1"}} {
+		if compareSegments(pair[0], pair[1]) >= 0 {
+			t.Errorf("%q does not come before %q: an index of digits comes by its number, before any key of text", pair[0], pair[1])
+		}
+	}
+}
+
+func TestNewRefusesAFamilyTheCrossChecksDoNotRead(t *testing.T) {
+	_, err := New(releasesFS(t, "v2", "0.18.0"))
+
+	if err == nil || !strings.Contains(err.Error(), `the family "v2"`) {
+		t.Errorf("New = %v, want a refusal that names the family no cross-check reads", err)
+	}
+}
+
+func withField(t *testing.T, verdict any, field string, value any) map[string]any {
+	t.Helper()
+	copied := map[string]any{}
+	for k, v := range verdict.(map[string]any) {
+		copied[k] = v
+	}
+	copied[field] = value
+	return copied
+}
+
+func TestValidateRefusesAVersionTheManifestDoesNotList(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate("9.0.0", "full", fixture(t, "minimal.json")); err == nil {
+		t.Error("Validate read a release the platform does not hold")
+	}
+	if err := c.Check("9.0.0", "full", fixture(t, "minimal.json")); err == nil {
+		t.Error("Check read a release the platform does not hold")
+	}
+}
+
+func TestVectorsAreTheReleasesFileAsVendored(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := c.Vectors("0.18.0")
+	want, err := fs.ReadFile(embedded, "quorum/0.18.0/"+VectorsFile)
+	if err != nil || !ok || string(got) != string(want) {
+		t.Errorf("Vectors(0.18.0) = %d bytes, %v; want the %d bytes of the vendored file", len(got), ok, len(want))
+	}
+	if !strings.HasPrefix(string(got), "{\n  \"format\": \"quorum-inert-text/1\"") && !strings.Contains(string(got), "\"format\":") {
+		t.Error("the vectors' file does not open with its format")
+	}
+	if _, ok := c.Vectors("9.0.0"); ok {
+		t.Error("Vectors answered for a release the platform does not hold")
+	}
+}
+
+func TestTheVersionsHeldAreOrderedBySemanticVersion(t *testing.T) {
+	c := held(t, "0.10.0", "0.9.0", "1.0.0")
+	if got := c.Versions(); !slices.Equal(got, []string{"0.9.0", "0.10.0", "1.0.0"}) {
+		t.Errorf("Versions = %v, want them by precedence", got)
+	}
+	if first, last := c.Range(); first != "0.9.0" || last != "1.0.0" {
+		t.Errorf("Range = %q to %q, want 0.9.0 to 1.0.0", first, last)
+	}
+}
+
+func TestAKeyThatBreaksARecordsRuleIsPlacedAtTheRecord(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		edit func(doc map[string]any)
+		want string
+	}{
+		{"a profile id of the wrong shape", func(d map[string]any) {
+			profiles := d["meta"].(map[string]any)["profiles"].(map[string]any)
+			profiles["Code Review"] = profiles["code-review"]
+		}, "meta.profiles"},
+		{"a stage that is none of the three", func(d map[string]any) {
+			profile := d["meta"].(map[string]any)["profiles"].(map[string]any)["code-review"].(map[string]any)
+			profile["stages"].(map[string]any)["nonsense"] = 1.0
+		}, "meta.profiles.code-review.stages"},
+		{"a kind of failure that is none", func(d map[string]any) {
+			d["meta"].(map[string]any)["calls"] = map[string]any{"local": map[string]any{
+				"model": "m", "served": []any{},
+				"vote": map[string]any{
+					"calls": 1.0, "failed": map[string]any{"nonsense": 1.0}, "stopped": 0.0, "retried": 0.0, "reused": 0.0,
+					"usage": map[string]any{"inputTokens": 1.0, "outputTokens": 1.0}, "callMs": map[string]any{"total": 1.0, "longest": 1.0},
+				},
+			}}
+		}, "meta.calls.local.vote.failed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := fixture(t, "minimal.json")
+			tc.edit(doc)
+
+			err := c.Validate("0.18.0", "full", doc)
+
+			var refusal *ValidationError
+			if !errors.As(err, &refusal) || refusal.Path != tc.want {
+				t.Errorf("Validate = %v, want a refusal at %s: the place the validator names for a key's rule is not the key's record", err, tc.want)
+			}
+		})
+	}
+}

@@ -1,0 +1,389 @@
+package ingest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
+	"strconv"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
+	"github.com/this-is-tobi/quorum-platform/internal/config"
+	"github.com/this-is-tobi/quorum-platform/internal/contracts"
+	"github.com/this-is-tobi/quorum-platform/internal/obs"
+	"github.com/this-is-tobi/quorum-platform/internal/problem"
+	"github.com/this-is-tobi/quorum-platform/internal/routes"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
+)
+
+const (
+	// concurrent is how many uploads are read at once: the fifth is told to wait.
+	concurrent = 4
+	// bodyReadTimeout is how long an upload's body may take to arrive, over Huma's default of
+	// five seconds, which a result of the cap's size over a slow link would not make.
+	bodyReadTimeout = 2 * time.Minute
+)
+
+// The closed set an upload's metric is labelled with.
+const (
+	outcomeBusy    = "busy"
+	outcomeError   = "error"
+	outcomeRefused = "refused"
+)
+
+// Refusal is why a run was refused when it was read.
+type Refusal struct {
+	Code  string `json:"code" doc:"The problem's dotted code."`
+	Title string `json:"title" doc:"The problem's title: the sentence a person reads."`
+}
+
+// RunRow is a run as the list of a project's runs shows it.
+type RunRow struct {
+	Number        int            `json:"number" doc:"The run's number in its project."`
+	Source        map[string]any `json:"source,omitempty" doc:"Where the review's diff came from. Empty while nothing was read of the result."`
+	QuorumVersion string         `json:"quorumVersion" doc:"The quorum release that wrote the result."`
+	View          string         `json:"view,omitempty" enum:"full,public" doc:"A full result or a public view. Empty while nothing was read of it."`
+	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"read, stored unread for a release the platform does not hold yet, or refused when it was read."`
+	ReceivedAt    time.Time      `json:"receivedAt" doc:"When the platform received the result."`
+	Kept          int            `json:"kept" doc:"The findings the panel kept, over every profile."`
+}
+
+// RunView is a run, with its meta as it was stored.
+type RunView struct {
+	Number        int            `json:"number" doc:"The run's number in its project."`
+	Provenance    string         `json:"provenance" enum:"upload,ci,runner" doc:"How the result reached the platform."`
+	UploadedBy    string         `json:"uploadedBy" doc:"The name of the person who uploaded it, empty when it was not a person."`
+	Source        map[string]any `json:"source,omitempty" doc:"Where the review's diff came from."`
+	QuorumVersion string         `json:"quorumVersion" doc:"The quorum release that wrote the result."`
+	View          string         `json:"view,omitempty" enum:"full,public" doc:"A full result or a public view."`
+	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"read, stored unread for a release the platform does not hold yet, or refused when it was read."`
+	Refusal       *Refusal       `json:"refusal,omitempty" doc:"Why the run was refused when it was read, for a run that was."`
+	StartedAt     *time.Time     `json:"startedAt,omitempty" doc:"When the review started, as the result says."`
+	DurationMs    *int64         `json:"durationMs,omitempty" doc:"How long the review took."`
+	ReceivedAt    time.Time      `json:"receivedAt" doc:"When the platform received the result."`
+	IngestMs      *int32         `json:"ingestMs,omitempty" doc:"How long reading the result took, in milliseconds."`
+	Meta          map[string]any `json:"meta,omitempty" doc:"The result's meta, as it was stored, with U+0000 written as <U+0000>."`
+}
+
+type uploadInput struct {
+	Project string `path:"project" doc:"The project's slug."`
+	RawBody []byte `contentType:"application/json"`
+}
+
+type uploadOutput struct {
+	Status int
+	Body   Outcome
+}
+
+type runsInput struct {
+	Project string `path:"project" doc:"The project's slug."`
+}
+
+type runsOutput struct {
+	Body []RunRow `nullable:"false"`
+}
+
+type runInput struct {
+	Project string `path:"project" doc:"The project's slug."`
+	Run     int32  `path:"run" minimum:"1" doc:"The run's number in the project."`
+}
+
+type runOutput struct{ Body RunView }
+
+type resultOutput struct {
+	ContentType        string `header:"Content-Type"`
+	ContentDisposition string `header:"Content-Disposition"`
+	Body               []byte
+}
+
+func busy() *problem.Problem {
+	return problem.New(http.StatusTooManyRequests, "upload.busy",
+		"The platform is reading "+strconv.Itoa(concurrent)+" results already: try again in a few seconds.")
+}
+
+func runNotFound() *problem.Problem {
+	return problem.New(http.StatusNotFound, "run.not-found", "No such run.")
+}
+
+// gate lets four uploads through at once and answers the fifth 429 upload.busy, before its body
+// is read: the platform holds at most four results in memory, whatever is asked of it.
+func gate(metrics *obs.Metrics) func(huma.Context, func(huma.Context)) {
+	places := make(chan struct{}, concurrent)
+	return func(ctx huma.Context, next func(huma.Context)) {
+		select {
+		case places <- struct{}{}:
+			defer func() { <-places }()
+			next(ctx)
+		default:
+			metrics.Uploads.WithLabelValues(outcomeBusy).Inc()
+			ctx.SetHeader("Retry-After", "5")
+			ctx.SetHeader("Content-Type", "application/problem+json")
+			ctx.SetStatus(http.StatusTooManyRequests)
+			_ = json.NewEncoder(ctx.BodyWriter()).Encode(busy())
+		}
+	}
+}
+
+// outcomeLabel is the label an upload's result counts under, from the closed set.
+func outcomeLabel(o Outcome, err error) string {
+	var refused *problem.Problem
+	switch {
+	case errors.As(err, &refused):
+		return outcomeRefused
+	case err != nil:
+		return outcomeError
+	default:
+		return o.Status
+	}
+}
+
+// uploadStatus is the status an outcome is answered with: 201 for a new run read, 202 for one kept
+// unread, 200 for bytes that were a run already.
+func uploadStatus(o Outcome) int {
+	switch o.Status {
+	case StatusDuplicate:
+		return http.StatusOK
+	case StatusStoredUnread:
+		return http.StatusAccepted
+	default:
+		return http.StatusCreated
+	}
+}
+
+// Register adds the routes of the runs: the upload, which needs runs.upload, and the list of a
+// project's runs, a run and its exact bytes, which need runs.read. limit is the cap on a result;
+// Huma stops the read at the cap plus one byte, so that a body of exactly the cap is read whole and
+// one byte more is refused.
+func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Contracts, metrics *obs.Metrics, limit int64) {
+	if limit <= 0 {
+		limit = config.DefaultMaxResultBytes
+	}
+	schemas := a.OpenAPI().Components.Schemas
+	outcomeSchema := schemas.Schema(reflect.TypeFor[Outcome](), true, "")
+	described := func(description string) *huma.Response {
+		return &huma.Response{Description: description, Content: map[string]*huma.MediaType{"application/json": {Schema: outcomeSchema}}}
+	}
+	// Huma adds the answer of an error to an operation that names no response of its own, and this
+	// one names two more than its default.
+	failure := &huma.Response{
+		Description: "Error",
+		Content:     map[string]*huma.MediaType{"application/problem+json": {Schema: schemas.Schema(reflect.TypeFor[problem.Problem](), true, "")}},
+	}
+	// Huma marks the body of an operation with a RawBody required, and refuses an empty one in its own words:
+	// the pointer is kept to say, once it is registered, that an empty file is no more required than another
+	// is valid, and is refused by the platform's checks as the file that is no JSON it is.
+	requestBody := &huma.RequestBody{Description: "The result's bytes, exactly as quorum wrote them with -f json."}
+	api.Register(a, reg, huma.Operation{
+		OperationID: "upload-run",
+		Method:      http.MethodPost,
+		Path:        "/v1/projects/{project}/runs",
+		Summary:     "Upload a quorum result",
+		Description: "The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the " +
+			"release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, " +
+			"and 202 for a result of a release the platform does not hold yet, which is kept and read once it does.",
+		Tags:            []string{"runs"},
+		DefaultStatus:   http.StatusCreated,
+		MaxBodyBytes:    limit + 1,
+		BodyReadTimeout: bodyReadTimeout,
+		Metadata:        map[string]any{api.UploadOperation: true},
+		Middlewares:     huma.Middlewares{gate(metrics)},
+		// The body is read as bytes and never parsed by Huma, which would hold it to a schema of its own
+		// and refuse, in its words, what the platform's checks refuse in theirs.
+		SkipValidateBody: true,
+		RequestBody:      requestBody,
+		Responses: map[string]*huma.Response{
+			"200":     described("These exact bytes are a run of the project already: that run, and nothing changed."),
+			"202":     described("The result is of a release the platform does not hold yet: it is stored, unread, and read once the platform holds the release."),
+			"default": failure,
+		},
+	}, authz.RunsUpload, func(ctx context.Context, in *uploadInput) (*uploadOutput, error) {
+		principal, err := authn.Require(ctx)
+		if err != nil {
+			return nil, err
+		}
+		started := time.Now()
+		outcome, err := Upload(ctx, s, c, principal, in.Project, in.RawBody, limit)
+		metrics.Uploads.WithLabelValues(outcomeLabel(outcome, err)).Inc()
+		if err != nil {
+			return nil, err
+		}
+		// The time to read a result: bytes that were a run already, or a result stored unread, were not read.
+		if outcome.Status == StatusRead {
+			metrics.IngestSeconds.Observe(time.Since(started).Seconds())
+		}
+		return &uploadOutput{Status: uploadStatus(outcome), Body: outcome}, nil
+	})
+	requestBody.Required = false
+
+	api.Register(a, reg, huma.Operation{
+		OperationID: "list-runs",
+		Method:      http.MethodGet,
+		Path:        "/v1/projects/{project}/runs",
+		Summary:     "The runs of a project, the newest first",
+		Tags:        []string{"runs"},
+	}, authz.RunsRead, func(ctx context.Context, in *runsInput) (*runsOutput, error) {
+		var rows []db.ListRunsRow
+		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
+			id, err := q.ProjectIDBySlug(ctx, in.Project)
+			if err != nil {
+				return err
+			}
+			rows, err = q.ListRuns(ctx, id)
+			return err
+		})
+		if errors.Is(err, store.ErrNoRows) {
+			return nil, projectNotFound()
+		}
+		if err != nil {
+			return nil, err
+		}
+		listed := make([]RunRow, len(rows))
+		for i, r := range rows {
+			row := RunRow{Number: int(r.Number), QuorumVersion: r.QuorumVersion, Status: r.Status, ReceivedAt: r.ReceivedAt}
+			if row.Source, err = objectColumn(r.Source); err != nil {
+				return nil, err
+			}
+			if r.View != nil {
+				row.View = *r.View
+			}
+			counts, err := countsOf(r.Counts)
+			if err != nil {
+				return nil, err
+			}
+			for _, c := range counts {
+				row.Kept += c.Kept
+			}
+			listed[i] = row
+		}
+		return &runsOutput{Body: listed}, nil
+	})
+
+	api.Register(a, reg, huma.Operation{
+		OperationID: "get-run",
+		Method:      http.MethodGet,
+		Path:        "/v1/projects/{project}/runs/{run}",
+		Summary:     "A run, with its meta as it was stored",
+		Tags:        []string{"runs"},
+	}, authz.RunsRead, func(ctx context.Context, in *runInput) (*runOutput, error) {
+		var row db.GetRunRow
+		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
+			id, err := q.ProjectIDBySlug(ctx, in.Project)
+			if err != nil {
+				return err
+			}
+			row, err = q.GetRun(ctx, db.GetRunParams{ProjectID: id, Number: in.Run})
+			return err
+		})
+		if errors.Is(err, store.ErrNoRows) {
+			// The project and the run are two reads of one transaction: which one is missing tells.
+			return nil, notFoundOf(ctx, s, in.Project)
+		}
+		if err != nil {
+			return nil, err
+		}
+		view, err := runViewOf(row)
+		if err != nil {
+			return nil, err
+		}
+		return &runOutput{Body: view}, nil
+	})
+
+	api.Register(a, reg, huma.Operation{
+		OperationID: "get-run-result",
+		Method:      http.MethodGet,
+		Path:        "/v1/projects/{project}/runs/{run}/result",
+		Summary:     "The exact bytes of a run's result, as they were uploaded",
+		Tags:        []string{"runs"},
+		Responses: map[string]*huma.Response{
+			"200": {
+				Description: "The result as it was uploaded, byte for byte, as an attachment named run-<number>.json.",
+				Content:     map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
+			},
+		},
+	}, authz.RunsRead, func(ctx context.Context, in *runInput) (*resultOutput, error) {
+		var stored db.GetRunBytesRow
+		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
+			id, err := q.ProjectIDBySlug(ctx, in.Project)
+			if err != nil {
+				return err
+			}
+			stored, err = q.GetRunBytes(ctx, db.GetRunBytesParams{ProjectID: id, Number: in.Run})
+			return err
+		})
+		if errors.Is(err, store.ErrNoRows) {
+			return nil, notFoundOf(ctx, s, in.Project)
+		}
+		if err != nil {
+			return nil, err
+		}
+		body, err := gunzipped(stored.BytesGz, stored.SizeBytes, stored.Digest)
+		if err != nil {
+			return nil, fmt.Errorf("the bytes of run #%d of %s: %w", in.Run, in.Project, err)
+		}
+		return &resultOutput{
+			ContentType:        "application/json",
+			ContentDisposition: fmt.Sprintf(`attachment; filename="run-%d.json"`, in.Run),
+			Body:               body,
+		}, nil
+	})
+}
+
+// notFoundOf says which of the project and the run a request named is missing: the project when
+// it does not exist, else the run.
+func notFoundOf(ctx context.Context, s *store.Store, project string) error {
+	err := s.WithOrgRead(ctx, func(q *db.Queries) error {
+		_, err := q.ProjectIDBySlug(ctx, project)
+		return err
+	})
+	switch {
+	case errors.Is(err, store.ErrNoRows):
+		return projectNotFound()
+	case err != nil:
+		return err
+	}
+	return runNotFound()
+}
+
+// objectColumn reads a jsonb column that holds an object, nil when the column is null.
+func objectColumn(raw []byte) (map[string]any, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var object map[string]any
+	if err := json.Unmarshal(raw, &object); err != nil {
+		return nil, err
+	}
+	return object, nil
+}
+
+func runViewOf(row db.GetRunRow) (RunView, error) {
+	view := RunView{
+		Number: int(row.Number), Provenance: row.Provenance, UploadedBy: row.UploadedBy, QuorumVersion: row.QuorumVersion,
+		Status: row.Status, StartedAt: row.StartedAt, DurationMs: row.DurationMs, ReceivedAt: row.ReceivedAt, IngestMs: row.IngestMs,
+	}
+	if row.View != nil {
+		view.View = *row.View
+	}
+	var err error
+	if view.Source, err = objectColumn(row.Source); err != nil {
+		return RunView{}, err
+	}
+	if view.Meta, err = objectColumn(row.Meta); err != nil {
+		return RunView{}, err
+	}
+	if len(row.Refusal) > 0 {
+		view.Refusal = &Refusal{}
+		if err := json.Unmarshal(row.Refusal, view.Refusal); err != nil {
+			return RunView{}, err
+		}
+	}
+	return view, nil
+}

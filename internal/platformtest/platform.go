@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,7 +21,9 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
+	"github.com/this-is-tobi/quorum-platform/internal/contracts"
 	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
+	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/oidctest"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
@@ -35,6 +38,10 @@ type Options struct {
 	// Routes holds routes the platform does not have yet, which a test adds to the
 	// registry to run its checks on them.
 	Routes *routes.Registry
+	// Contracts are the quorum releases the platform holds. Default: the vendored ones.
+	Contracts *contracts.Contracts
+	// MaxResultBytes is the most a result may hold. Default: the platform's own, 16 MiB.
+	MaxResultBytes int64
 }
 
 // Platform is the server in the OIDC mode as it runs behind its port: the database, the
@@ -51,6 +58,10 @@ type Platform struct {
 	Handler  http.Handler
 	Registry *routes.Registry
 	API      huma.API
+	// Contracts are the quorum releases the platform holds.
+	Contracts *contracts.Contracts
+	// Metrics are the counters the platform keeps, as its internal port serves them.
+	Metrics *obs.Metrics
 	// Logs holds the server's records, as JSON lines.
 	Logs *LockedBuffer
 	// Issuer is the identity provider the sessions are of, and IssuerHost its host, read from its
@@ -64,6 +75,14 @@ func New(t testing.TB, opts Options) *Platform {
 	t.Helper()
 	cfg := OIDCConfig()
 	cfg.BootstrapAdmin = opts.BootstrapAdmin
+	cfg.MaxResultBytes = opts.MaxResultBytes
+	held := opts.Contracts
+	if held == nil {
+		var err error
+		if held, err = contracts.Load(); err != nil {
+			t.Fatalf("loading the vendored contracts: %v", err)
+		}
+	}
 	// The provider needs a person it could sign in: none ever does.
 	provider := oidctest.New(t, oidctest.Options{
 		ClientID: ClientID, ClientSecret: ClientSecret, RedirectURI: cfg.PublicURL.String() + "/auth/callback",
@@ -85,12 +104,13 @@ func New(t testing.TB, opts Options) *Platform {
 	sessions := &authn.Sessions{Store: st, OIDC: oidc, Secrets: secrets, Idle: time.Hour, Max: 12 * time.Hour}
 	deps := server.Deps{
 		Store: st, Sessions: sessions, Registry: opts.Routes, Web: http.NotFoundHandler(),
-		Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Contracts: held,
 	}
+	deps.Metrics = obs.NewMetrics()
 	registry, api := server.Build(cfg, deps)
 	return &Platform{
 		T: t, DB: d, Store: st, Sessions: sessions, Config: cfg, Handler: server.Handler(cfg, deps),
-		Registry: registry, API: api, Logs: logs,
+		Registry: registry, API: api, Contracts: held, Metrics: deps.Metrics, Logs: logs,
 		Issuer: provider.URL(), IssuerHost: hostOf(t, provider.URL()),
 	}
 }
@@ -185,6 +205,29 @@ func (p *Platform) AddProject(slug string) uuid.UUID {
 		o.Scan([]any{&id}, "insert into projects (org_id, slug, name) values ($1, $2, $2) returning id", p.Store.Org(), slug)
 	})
 	return id
+}
+
+// LockProject holds the row of a project as the owner does, in a transaction it keeps open, so
+// that what writes to the project, a result taking the project's next number, waits. It returns
+// the function that ends the transaction, which the test's end calls too.
+func (p *Platform) LockProject(slug string) (release func()) {
+	p.T.Helper()
+	ctx := context.Background()
+	tx, err := p.DB.Connect(p.T, p.DB.OwnerConfig).Begin(ctx)
+	if err != nil {
+		p.T.Fatal(err)
+	}
+	var once sync.Once
+	release = func() { once.Do(func() { _ = tx.Rollback(ctx) }) }
+	p.T.Cleanup(release)
+	if _, err := tx.Exec(ctx, "select set_config('app.org', $1, true)", p.Store.Org().String()); err != nil {
+		p.T.Fatal(err)
+	}
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, "select id from projects where slug = $1 for update", slug).Scan(&id); err != nil {
+		p.T.Fatalf("locking the project %s: %v", slug, err)
+	}
+	return release
 }
 
 // AsOwner runs the owner's statements for a test.

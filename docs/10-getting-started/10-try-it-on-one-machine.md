@@ -54,7 +54,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=./owner.password \
 ```
 
 ```text
-migrated the database from 0 to 5; organization default
+migrated the database from 0 to 6; organization default
 ```
 
 `serve` connects as the app's role, and needs nothing else:
