@@ -6,7 +6,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -15,8 +14,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
-	"log"
 	"log/slog"
 	"math/big"
 	"net"
@@ -26,7 +23,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,503 +31,17 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/oidctest"
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
-	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
-
-// ---------------------------------------------------------------------------
-// The platform signed in to through the test provider, on the loopback
-// ---------------------------------------------------------------------------
-
-const (
-	clientID     = "quorum-platform"
-	clientSecret = "the-client-secret-of-the-tests"
-)
-
-var (
-	ada   = oidctest.User{Subject: "ada", Name: "Ada Lovelace", Email: "ada@example.com"}
-	grace = oidctest.User{Subject: "grace", Name: "Grace Hopper", Email: "grace@example.com"}
-)
-
-// clock is the platform's time, which a test moves. It starts at the real time,
-// since the provider signs its ID tokens by the real one.
-type clock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *clock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *clock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
-
-// newClock is the real time with a part under a microsecond, on purpose. PostgreSQL
-// keeps a time to the microsecond, so a time the platform writes without taking it
-// at that precision reads back as another: Linux's clock counts nanoseconds and
-// macOS's does not, and this clock makes every machine see what Linux's would.
-func newClock() *clock {
-	return &clock{now: time.Now().Truncate(time.Microsecond).Add(789 * time.Nanosecond)}
-}
-
-// setup is what a test changes of the provider and the platform.
-type setup struct {
-	hostile oidctest.Hostile
-	// providerSecret is the client secret the provider expects, when it is not the one
-	// the platform was given.
-	providerSecret string
-	accessTTL      time.Duration
-	idle, max      time.Duration
-	// tokenDelay holds each answer of the provider's token endpoint back.
-	tokenDelay time.Duration
-}
-
-// tokenEndpoint is the test's hold on the provider's token endpoint: it counts the
-// refresh grants asked for, and can slow each answer, hold every answer until it is
-// let go, answer as a provider that is away, or refuse the next refresh.
-type tokenEndpoint struct {
-	refreshes atomic.Int32
-	delay     time.Duration
-	down      atomic.Bool
-	// refuseNext answers the next refresh grant 400 invalid_request: a refusal of the
-	// provider's that is neither invalid_grant nor a sign that it is away.
-	refuseNext atomic.Bool
-	gate       atomic.Pointer[chan struct{}]
-}
-
-// hold keeps every answer of the token endpoint back until the returned function
-// lets them go.
-func (e *tokenEndpoint) hold() (release func()) {
-	gate := make(chan struct{})
-	e.gate.Store(&gate)
-	return func() {
-		e.gate.Store(nil)
-		close(gate)
-	}
-}
-
-func (e *tokenEndpoint) wrap(inner http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/token") {
-			body, _ := io.ReadAll(r.Body)
-			r.Body = io.NopCloser(bytes.NewReader(body))
-			if form, _ := url.ParseQuery(string(body)); form.Get("grant_type") == "refresh_token" {
-				e.refreshes.Add(1)
-				if e.refuseNext.CompareAndSwap(true, false) {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusBadRequest)
-					_, _ = io.WriteString(w, `{"error":"invalid_request"}`)
-					return
-				}
-			}
-			time.Sleep(e.delay)
-			if gate := e.gate.Load(); gate != nil {
-				select {
-				case <-*gate:
-				case <-r.Context().Done():
-					return
-				}
-			}
-			if e.down.Load() {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = io.WriteString(w, `{"error":"temporarily_unavailable"}`)
-				return
-			}
-		}
-		inner.ServeHTTP(w, r)
-	})
-}
-
-// lockedBuffer is a log destination the server's goroutines and a test share.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-type platform struct {
-	t        *testing.T
-	url      *url.URL
-	issuer   string
-	provider *oidctest.Provider
-	sessions *authn.Sessions
-	store    *store.Store
-	db       *dbtest.DB
-	clock    *clock
-	key      []byte
-	cfg      config.Config
-	token    *tokenEndpoint
-	logs     *lockedBuffer
-	handler  atomic.Pointer[http.Handler]
-}
-
-func listen(t *testing.T) net.Listener {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ln
-}
-
-// serve answers on ln until the test ends. The server's own log is dropped: a test that
-// refuses a handshake on purpose, as the CA's test does, would print it to the output.
-func serve(t *testing.T, ln net.Listener, handler http.Handler) {
-	t.Helper()
-	s := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
-	go func() { _ = s.Serve(ln) }()
-	t.Cleanup(func() { _ = s.Close() })
-}
-
-// newKey is 32 random bytes, a session key.
-func newKey(t *testing.T) []byte {
-	t.Helper()
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		t.Fatal(err)
-	}
-	return key
-}
-
-// loadSecrets reads the client secret and the session key as serve does, from
-// files that end in a line break, as echo and kubectl create secret write them.
-func loadSecrets(t *testing.T, secret string, key []byte) *authn.Secrets {
-	t.Helper()
-	files := map[string][]byte{
-		"/run/secrets/client-secret": []byte(fmt.Sprintln(secret)),
-		"/run/secrets/session-key":   []byte(fmt.Sprintln(base64.StdEncoding.EncodeToString(key))),
-	}
-	cfg := config.Config{OIDC: &config.OIDC{
-		Issuer: "https://keycloak.example.com/realms/example", ClientID: clientID,
-		ClientSecretFile: "/run/secrets/client-secret", SessionKeyFile: "/run/secrets/session-key",
-	}}
-	secrets, problems := authn.Load(cfg, func(path string) ([]byte, error) {
-		if content, found := files[path]; found {
-			return content, nil
-		}
-		return nil, os.ErrNotExist
-	})
-	if len(problems) != 0 {
-		t.Fatalf("loading the secrets: %v", problems)
-	}
-	return secrets
-}
-
-// startProvider serves the test provider on the loopback, its token endpoint held
-// by token.
-func startProvider(t *testing.T, s setup, redirectURI string, token *tokenEndpoint) *oidctest.Provider {
-	t.Helper()
-	ln := listen(t)
-	secret := s.providerSecret
-	if secret == "" {
-		secret = clientSecret
-	}
-	provider, err := oidctest.NewProvider("http://"+ln.Addr().String(), oidctest.Options{
-		ClientID: clientID, ClientSecret: secret, RedirectURI: redirectURI,
-		Users: []oidctest.User{ada, grace}, AccessTTL: s.accessTTL, Hostile: s.hostile,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if token == nil {
-		token = &tokenEndpoint{}
-	}
-	token.delay = s.tokenDelay
-	serve(t, ln, token.wrap(provider.Handler()))
-	return provider
-}
-
-// newPlatform is the platform signing people in through the test provider, with a
-// database of its own, served on the loopback at its public URL.
-func newPlatform(t *testing.T, s setup) *platform {
-	t.Helper()
-	if s.idle == 0 {
-		s.idle = time.Hour
-	}
-	if s.max == 0 {
-		s.max = 12 * time.Hour
-	}
-	ln := listen(t)
-	p := &platform{
-		t: t, url: &url.URL{Scheme: "http", Host: ln.Addr().String()}, clock: newClock(),
-		token: &tokenEndpoint{}, logs: &lockedBuffer{},
-	}
-	p.provider = startProvider(t, s, p.url.String()+"/auth/callback", p.token)
-	p.issuer = p.provider.URL()
-	p.db = dbtest.New(t)
-	p.store = p.db.Store(t)
-	p.cfg = config.Config{
-		Listen: ln.Addr().String(), InternalListen: "127.0.0.1:0", PublicURL: p.url, Role: "api",
-		OIDC:        &config.OIDC{Issuer: p.issuer, ClientID: clientID},
-		SessionIdle: s.idle, SessionMax: s.max, CSPReportOnly: true,
-	}
-	p.useKey(newKey(t))
-	serve(t, ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*p.handler.Load()).ServeHTTP(w, r) }))
-	return p
-}
-
-// useKey serves the platform with a session key, as a restart with a new one does.
-func (p *platform) useKey(key []byte) {
-	p.t.Helper()
-	p.key = key
-	secrets := loadSecrets(p.t, clientSecret, key)
-	o, err := authn.NewOIDC(context.Background(), *p.cfg.OIDC, p.url, secrets)
-	if err != nil {
-		p.t.Fatalf("NewOIDC: %v", err)
-	}
-	if ready, cause := o.Ready(); !ready {
-		p.t.Fatalf("the provider was not discovered: %v", cause)
-	}
-	p.sessions = &authn.Sessions{
-		Store: p.store, OIDC: o, Secrets: secrets,
-		Idle: p.cfg.SessionIdle, Max: p.cfg.SessionMax, Clock: p.clock.Now,
-	}
-	handler := p.pod(p.sessions)
-	p.handler.Store(&handler)
-}
-
-// useIssuer points the platform at another provider and keeps its session key, as a
-// restart with another QUORUM_PLATFORM_OIDC_ISSUER does.
-func (p *platform) useIssuer(provider *oidctest.Provider) {
-	p.t.Helper()
-	p.provider, p.issuer = provider, provider.URL()
-	p.cfg.OIDC = &config.OIDC{Issuer: p.issuer, ClientID: clientID}
-	p.useKey(p.key)
-}
-
-// pod is the app's port of one server of the platform, with its own sessions.
-func (p *platform) pod(sessions *authn.Sessions) http.Handler {
-	logger := slog.New(slog.NewJSONHandler(p.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return server.Handler(p.cfg, server.Deps{Store: p.store, Sessions: sessions, Logger: logger})
-}
-
-// anotherPod is a second server of the platform on the same database, with the same
-// key: what one server holds in memory, the other does not see.
-func (p *platform) anotherPod() http.Handler {
-	return p.pod(&authn.Sessions{
-		Store: p.store, OIDC: p.sessions.OIDC, Secrets: p.sessions.Secrets,
-		Idle: p.cfg.SessionIdle, Max: p.cfg.SessionMax, Clock: p.clock.Now,
-	})
-}
-
-// through sends the browser's request to a given server, as a load balancer would.
-func (b *browser) through(handler http.Handler, method, target string) answer {
-	req := httptest.NewRequest(method, b.p.url.String()+target, nil)
-	for name, value := range b.cookies {
-		req.AddCookie(&http.Cookie{Name: name, Value: value})
-	}
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	return answer{status: rec.Code, header: rec.Header(), body: rec.Body.String()}
-}
-
-// answer is a response as a test reads it.
-type answer struct {
-	status int
-	header http.Header
-	body   string
-}
-
-func (a answer) location() string { return a.header.Get("Location") }
-
-// cookie is the Set-Cookie of the answer that names the cookie, nil when none does.
-func (a answer) cookie(name string) *http.Cookie {
-	for _, c := range (&http.Response{Header: a.header}).Cookies() {
-		if c.Name == name {
-			return c
-		}
-	}
-	return nil
-}
-
-// problemCode is the code of the problem the answer holds, "" when it holds none.
-func (a answer) problemCode() string {
-	var p struct{ Code string }
-	_ = json.Unmarshal([]byte(a.body), &p)
-	return p.Code
-}
-
-// browser is a person's browser: it keeps the cookies the platform sets, sends
-// them back, and follows no redirect.
-type browser struct {
-	p       *platform
-	cookies map[string]string
-}
-
-func (p *platform) browser() *browser { return &browser{p: p, cookies: map[string]string{}} }
-
-func (b *browser) do(method, target string, header map[string]string) answer {
-	b.p.t.Helper()
-	if strings.HasPrefix(target, "/") {
-		target = b.p.url.String() + target
-	}
-	req, err := http.NewRequestWithContext(context.Background(), method, target, nil)
-	if err != nil {
-		b.p.t.Fatal(err)
-	}
-	for name, value := range header {
-		req.Header.Set(name, value)
-	}
-	for name, value := range b.cookies {
-		req.AddCookie(&http.Cookie{Name: name, Value: value})
-	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
-	if err != nil {
-		b.p.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		b.p.t.Fatal(err)
-	}
-	for _, c := range resp.Cookies() {
-		if c.MaxAge < 0 {
-			delete(b.cookies, c.Name)
-		} else {
-			b.cookies[c.Name] = c.Value
-		}
-	}
-	return answer{status: resp.StatusCode, header: resp.Header, body: string(body)}
-}
-
-func (b *browser) get(target string) answer { return b.do(http.MethodGet, target, nil) }
-
-// post is a request of the platform's own page, which carries the custom header.
-func (b *browser) post(target string) answer {
-	return b.do(http.MethodPost, target, map[string]string{"X-Quorum-Platform": "1"})
-}
-
-// login starts a sign-in and returns the address of the provider's authorization
-// endpoint the platform sends the browser to.
-func (b *browser) login(returnTo string) string {
-	b.p.t.Helper()
-	target := "/auth/login"
-	if returnTo != "" {
-		target += "?return=" + url.QueryEscape(returnTo)
-	}
-	a := b.get(target)
-	if a.status != http.StatusFound || !strings.HasPrefix(a.location(), b.p.issuer+"/authorize?") {
-		b.p.t.Fatalf("GET %s answered %d to %q (%s), want 302 to the provider's authorization endpoint", target, a.status, a.location(), a.body)
-	}
-	return a.location()
-}
-
-// authorize signs the person in at the provider and returns the callback it sends
-// them back to.
-func (b *browser) authorize(authorizeURL, subject string) string {
-	b.p.t.Helper()
-	callback, err := b.p.provider.Authorize(nil, authorizeURL, subject)
-	if err != nil {
-		b.p.t.Fatal(err)
-	}
-	return callback.String()
-}
-
-// signIn is the whole sign-in, and the callback's answer.
-func (b *browser) signIn(subject, returnTo string) answer {
-	b.p.t.Helper()
-	return b.get(b.authorize(b.login(returnTo), subject))
-}
-
-// signedIn signs the person in and fails the test unless the platform says so.
-func (b *browser) signedIn(subject string) {
-	b.p.t.Helper()
-	if a := b.signIn(subject, ""); a.status != http.StatusFound || a.location() != "/" || b.cookies[authn.CookieName] == "" {
-		b.p.t.Fatalf("the sign-in answered %d to %q with cookies %v (%s), want 302 to / and a session", a.status, a.location(), b.cookies, a.body)
-	}
-}
-
-// me asks who the browser is signed in as.
-func (b *browser) me() answer { return b.get("/v1/me") }
-
-// idHash is the key of the session a cookie's value names.
-func idHash(t *testing.T, value string) []byte {
-	t.Helper()
-	raw, err := base64.RawURLEncoding.DecodeString(value)
-	if err != nil {
-		t.Fatalf("the session cookie %q is no base64url: %v", value, err)
-	}
-	sum := sha256.Sum256(raw)
-	return sum[:]
-}
-
-// session is the row of the browser's session, and whether there is one.
-func (p *platform) session(b *browser) (db.GetSessionRow, bool) {
-	p.t.Helper()
-	var row db.GetSessionRow
-	err := p.store.WithOrgRead(context.Background(), func(q *db.Queries) error {
-		var err error
-		row, err = q.GetSession(context.Background(), idHash(p.t, b.cookies[authn.CookieName]))
-		return err
-	})
-	if errors.Is(err, store.ErrNoRows) {
-		return row, false
-	}
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	return row, true
-}
-
-// asOwner runs statements as the database's owner, the organization bound, for
-// what a test does behind the platform's back.
-func (p *platform) asOwner(statements func(exec func(sql string, args ...any))) {
-	p.t.Helper()
-	ctx := context.Background()
-	conn := p.db.Connect(p.t, p.db.OwnerConfig)
-	tx, err := conn.Begin(ctx)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	exec := func(sql string, args ...any) {
-		if _, err := tx.Exec(ctx, sql, args...); err != nil {
-			p.t.Fatalf("%s: %v", sql, err)
-		}
-	}
-	exec("select set_config('app.org', $1, true)", p.store.Org().String())
-	statements(exec)
-	if err := tx.Commit(ctx); err != nil {
-		p.t.Fatal(err)
-	}
-}
-
-// signInFailure is the cause the sign-in page is sent, from a redirect to it.
-func signInFailure(t *testing.T, a answer) url.Values {
-	t.Helper()
-	target, err := url.Parse(a.location())
-	if a.status != http.StatusFound || err != nil || target.Path != "/sign-in" || target.Host != "" {
-		t.Fatalf("answered %d to %q (%s), want 302 to /sign-in", a.status, a.location(), a.body)
-	}
-	return target.Query()
-}
 
 // ---------------------------------------------------------------------------
 // The secrets
 // ---------------------------------------------------------------------------
 
 func TestLoadReadsTheSecretFilesTrimmedAndRefusesWhatHoldsNone(t *testing.T) {
-	key := base64.StdEncoding.EncodeToString(newKey(t))
+	key := base64.StdEncoding.EncodeToString(platformtest.NewKey(t))
 	shortKey := base64.StdEncoding.EncodeToString(make([]byte, 31))
 	oidc := &config.OIDC{ClientSecretFile: "/secrets/client", SessionKeyFile: "/secrets/key"}
 
@@ -544,7 +54,7 @@ func TestLoadReadsTheSecretFilesTrimmedAndRefusesWhatHoldsNone(t *testing.T) {
 		{"a secret and a key that end in a line break, as echo writes them", config.Config{OIDC: oidc},
 			map[string]string{"/secrets/client": fmt.Sprintln("  " + clientSecret), "/secrets/key": fmt.Sprintln(key)}, nil},
 		{"a key in base64url with no padding", config.Config{OIDC: oidc},
-			map[string]string{"/secrets/client": clientSecret, "/secrets/key": base64.RawURLEncoding.EncodeToString(newKey(t))}, nil},
+			map[string]string{"/secrets/client": clientSecret, "/secrets/key": base64.RawURLEncoding.EncodeToString(platformtest.NewKey(t))}, nil},
 		{"the local mode reads nothing", config.Config{}, nil, nil},
 		{"an empty secret", config.Config{OIDC: oidc},
 			map[string]string{"/secrets/client": fmt.Sprintln(), "/secrets/key": key}, []string{"QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE"}},
@@ -590,8 +100,8 @@ func TestLoadReadsTheSecretFilesTrimmedAndRefusesWhatHoldsNone(t *testing.T) {
 // printed: %v, %+v, %#v, or a log record in either of slog's formats.
 func TestTheOIDCClientAndTheSecretsPrintNoSecret(t *testing.T) {
 	provider := startProvider(t, setup{}, "http://127.0.0.1:1/auth/callback", nil)
-	key := newKey(t)
-	secrets := loadSecrets(t, clientSecret, key)
+	key := platformtest.NewKey(t)
+	secrets := platformtest.LoadSecrets(t, clientSecret, key)
 	o, err := authn.NewOIDC(context.Background(), config.OIDC{Issuer: provider.URL(), ClientID: clientID},
 		&url.URL{Scheme: "http", Host: "127.0.0.1:1"}, secrets)
 	if err != nil {
@@ -718,7 +228,7 @@ func TestTheRedirectURIIsExactlyThePublicURLs(t *testing.T) {
 
 	// On a deployment's https address, the same rule.
 	public := &url.URL{Scheme: "https", Host: "platform.example.com"}
-	secrets := loadSecrets(t, clientSecret, newKey(t))
+	secrets := platformtest.LoadSecrets(t, clientSecret, platformtest.NewKey(t))
 	o, err := authn.NewOIDC(context.Background(), *p.cfg.OIDC, public, secrets)
 	if err != nil {
 		t.Fatal(err)
@@ -771,7 +281,7 @@ func TestAProviderThatNamesAnotherIssuerIsRefusedAtStart(t *testing.T) {
 	provider := startProvider(t, setup{hostile: oidctest.Hostile{WrongIssuerInDiscovery: true}}, "http://127.0.0.1:1/auth/callback", nil)
 
 	_, err := authn.NewOIDC(context.Background(), config.OIDC{Issuer: provider.URL(), ClientID: clientID},
-		&url.URL{Scheme: "http", Host: "127.0.0.1:1"}, loadSecrets(t, clientSecret, newKey(t)))
+		&url.URL{Scheme: "http", Host: "127.0.0.1:1"}, platformtest.LoadSecrets(t, clientSecret, platformtest.NewKey(t)))
 
 	var problem config.Problem
 	if !errors.As(err, &problem) || problem.Variable != "QUORUM_PLATFORM_OIDC_ISSUER" {
@@ -786,7 +296,7 @@ func TestAProviderWithoutS256IsRefusedAtStart(t *testing.T) {
 	provider := startProvider(t, setup{hostile: oidctest.Hostile{NoS256: true}}, "http://127.0.0.1:1/auth/callback", nil)
 
 	_, err := authn.NewOIDC(context.Background(), config.OIDC{Issuer: provider.URL(), ClientID: clientID},
-		&url.URL{Scheme: "http", Host: "127.0.0.1:1"}, loadSecrets(t, clientSecret, newKey(t)))
+		&url.URL{Scheme: "http", Host: "127.0.0.1:1"}, platformtest.LoadSecrets(t, clientSecret, platformtest.NewKey(t)))
 
 	const want = "QUORUM_PLATFORM_OIDC_ISSUER: the provider does not state PKCE S256: require it on the client (Keycloak: Advanced, Proof Key for Code Exchange, S256)"
 	var problem config.Problem
@@ -1016,8 +526,8 @@ func writeCA(t *testing.T) (caFile string, pair tls.Certificate) {
 
 func TestAnIssuerOfAPrivateCAIsReachedThroughTheCAFile(t *testing.T) {
 	caFile, pair := writeCA(t)
-	providerLn := listen(t)
-	appLn := listen(t)
+	providerLn := platformtest.ListenOnLoopback(t)
+	appLn := platformtest.ListenOnLoopback(t)
 	public := &url.URL{Scheme: "http", Host: appLn.Addr().String()}
 	// The issuer has a path, as a Keycloak realm's has: discovery and every endpoint are under it.
 	provider, err := oidctest.NewProvider("https://"+providerLn.Addr().String()+"/realms/example", oidctest.Options{
@@ -1026,16 +536,16 @@ func TestAnIssuerOfAPrivateCAIsReachedThroughTheCAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serve(t, tls.NewListener(providerLn, &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}), provider.Handler())
+	platformtest.Serve(t, tls.NewListener(providerLn, &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}), provider.Handler())
 	d := dbtest.New(t)
 	st := d.Store(t)
-	secrets := loadSecrets(t, clientSecret, newKey(t))
+	secrets := platformtest.LoadSecrets(t, clientSecret, platformtest.NewKey(t))
 	cfg := config.Config{
 		Listen: appLn.Addr().String(), InternalListen: "127.0.0.1:0", PublicURL: public, Role: "api",
 		OIDC: &config.OIDC{Issuer: provider.URL(), ClientID: clientID}, SessionIdle: time.Hour, SessionMax: 12 * time.Hour,
 	}
 	var handler atomic.Pointer[http.Handler]
-	serve(t, appLn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*handler.Load()).ServeHTTP(w, r) }))
+	platformtest.Serve(t, appLn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*handler.Load()).ServeHTTP(w, r) }))
 	platformWith := func(o *authn.OIDC) *platform {
 		h := server.Handler(cfg, server.Deps{Store: st, Sessions: &authn.Sessions{Store: st, OIDC: o, Secrets: secrets, Idle: time.Hour, Max: 12 * time.Hour}})
 		handler.Store(&h)
@@ -1086,7 +596,7 @@ func TestAnIssuerOfAPrivateCAIsReachedThroughTheCAFile(t *testing.T) {
 // An issuer that does not answer at start is no refusal: the platform starts not
 // ready, and looks again until it answers.
 func TestAnUnreachableIssuerIsNotReadyAndTriedAgain(t *testing.T) {
-	ln := listen(t)
+	ln := platformtest.ListenOnLoopback(t)
 	provider, err := oidctest.NewProvider("http://"+ln.Addr().String(), oidctest.Options{
 		ClientID: clientID, ClientSecret: clientSecret, RedirectURI: "http://127.0.0.1:1/auth/callback", Users: []oidctest.User{ada},
 	})
@@ -1094,7 +604,7 @@ func TestAnUnreachableIssuerIsNotReadyAndTriedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	var up atomic.Bool
-	serve(t, ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	platformtest.Serve(t, ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !up.Load() {
 			http.Error(w, "starting", http.StatusServiceUnavailable)
 			return
@@ -1103,7 +613,7 @@ func TestAnUnreachableIssuerIsNotReadyAndTriedAgain(t *testing.T) {
 	}))
 
 	o, err := authn.NewOIDC(context.Background(), config.OIDC{Issuer: provider.URL(), ClientID: clientID},
-		&url.URL{Scheme: "http", Host: "127.0.0.1:1"}, loadSecrets(t, clientSecret, newKey(t)))
+		&url.URL{Scheme: "http", Host: "127.0.0.1:1"}, platformtest.LoadSecrets(t, clientSecret, platformtest.NewKey(t)))
 	if err != nil {
 		t.Fatalf("NewOIDC returned %v, want no refusal for an issuer that does not answer", err)
 	}

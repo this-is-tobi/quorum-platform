@@ -22,13 +22,14 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/oidctest"
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
 )
 
 // signInServer is the whole server in the OIDC mode, run as serve runs it, its
 // secrets read from files, signing people in through the test provider.
 type signInServer struct {
-	*running
+	*platformtest.Running
 	cfg          config.Config
 	deps         server.Deps
 	db           *dbtest.DB
@@ -40,7 +41,7 @@ type signInServer struct {
 
 func startSignIn(t *testing.T, logs io.Writer) *signInServer {
 	t.Helper()
-	appLn, internalLn := listenOnLoopback(t), listenOnLoopback(t)
+	appLn, internalLn := platformtest.ListenOnLoopback(t), platformtest.ListenOnLoopback(t)
 	public := &url.URL{Scheme: "http", Host: appLn.Addr().String()}
 	random := make([]byte, 16)
 	_, _ = rand.Read(random)
@@ -73,10 +74,10 @@ func startSignIn(t *testing.T, logs io.Writer) *signInServer {
 	}
 	s.db = dbtest.New(t)
 	s.deps = server.Deps{
-		Logger: newLogger(logs), Store: s.db.Store(t), Secrets: secrets,
+		Logger: platformtest.NewLogger(logs), Store: s.db.Store(t), Secrets: secrets,
 		AppListener: appLn, InternalListener: internalLn,
 	}
-	s.running = serveOn(t, s.cfg, s.deps)
+	s.Running = platformtest.Run(t, s.cfg, s.deps)
 	return s
 }
 
@@ -98,7 +99,7 @@ func (e exchange) cookie(name string) *http.Cookie {
 }
 
 func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
-	var logs lockedBuffer
+	var logs platformtest.LockedBuffer
 	s := startSignIn(t, &logs)
 	ctx := context.Background()
 	public := s.cfg.PublicURL.String()
@@ -168,7 +169,7 @@ func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
 	if out := send("the logout", http.MethodPost, public+"/auth/logout", map[string]string{"X-Quorum-Platform": "1"}, session); out.status != http.StatusOK {
 		t.Fatalf("POST /auth/logout answered %d %q", out.status, out.body)
 	}
-	code, metrics := get(t, "http://"+s.internal+"/metrics")
+	code, metrics := get(t, "http://"+s.Internal+"/metrics")
 	if code != http.StatusOK {
 		t.Fatalf("/metrics answered %d", code)
 	}
@@ -267,7 +268,7 @@ func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
 }
 
 func TestTheStartLogNamesTheSignIn(t *testing.T) {
-	var logs lockedBuffer
+	var logs platformtest.LockedBuffer
 	s := startSignIn(t, &logs)
 
 	want := fmt.Sprintf(`"name":"sign-in","line":"the identity provider at %s, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most"`,
@@ -275,7 +276,7 @@ func TestTheStartLogNamesTheSignIn(t *testing.T) {
 	if !strings.Contains(logs.String(), want) {
 		t.Errorf("the start log lacks %s:\n%s", want, logs.String())
 	}
-	if code, body := get(t, "http://"+s.internal+"/readyz"); code != http.StatusOK || body != "ready" {
+	if code, body := get(t, "http://"+s.Internal+"/readyz"); code != http.StatusOK || body != "ready" {
 		t.Errorf("/readyz answered %d %q with the issuer discovered, want ready", code, body)
 	}
 }
@@ -283,9 +284,9 @@ func TestTheStartLogNamesTheSignIn(t *testing.T) {
 // An issuer that does not answer at start leaves the platform serving and not ready,
 // under its own source, until it answers.
 func TestReadyzWaitsForTheIssuerUnderItsOwnSource(t *testing.T) {
-	var logs lockedBuffer
-	appLn, internalLn := listenOnLoopback(t), listenOnLoopback(t)
-	issuerLn := listenOnLoopback(t)
+	var logs platformtest.LockedBuffer
+	appLn, internalLn := platformtest.ListenOnLoopback(t), platformtest.ListenOnLoopback(t)
+	issuerLn := platformtest.ListenOnLoopback(t)
 	issuer := "http://" + issuerLn.Addr().String()
 	provider, err := oidctest.NewProvider(issuer, oidctest.Options{
 		ClientID: "quorum-platform", ClientSecret: "a-secret", RedirectURI: "http://" + appLn.Addr().String() + "/auth/callback",
@@ -319,12 +320,12 @@ func TestReadyzWaitsForTheIssuerUnderItsOwnSource(t *testing.T) {
 	if len(problems) != 0 {
 		t.Fatal(problems)
 	}
-	s := serveOn(t, cfg, server.Deps{
-		Logger: newLogger(&logs), Store: dbtest.New(t).Store(t), Secrets: secrets,
+	s := platformtest.Run(t, cfg, server.Deps{
+		Logger: platformtest.NewLogger(&logs), Store: dbtest.New(t).Store(t), Secrets: secrets,
 		AppListener: appLn, InternalListener: internalLn, IssuerRetryEvery: 10 * time.Millisecond,
 	})
 
-	if code, body := get(t, "http://"+s.internal+"/readyz"); code != http.StatusServiceUnavailable || body != "not ready: the OIDC issuer did not answer" {
+	if code, body := get(t, "http://"+s.Internal+"/readyz"); code != http.StatusServiceUnavailable || body != "not ready: the OIDC issuer did not answer" {
 		t.Errorf("/readyz answered %d %q, want 503 and the issuer's reason", code, body)
 	}
 	if !strings.Contains(logs.String(), `"msg":"the OIDC issuer did not answer"`) {
@@ -332,8 +333,8 @@ func TestReadyzWaitsForTheIssuerUnderItsOwnSource(t *testing.T) {
 	}
 
 	up.Store(true)
-	waitFor(t, func() bool {
-		code, body, err := tryGet("http://" + s.internal + "/readyz")
+	platformtest.WaitFor(t, func() bool {
+		code, body, err := tryGet("http://" + s.Internal + "/readyz")
 		return err == nil && code == http.StatusOK && body == "ready"
 	})
 }
@@ -342,15 +343,15 @@ func TestReadyzWaitsForTheIssuerUnderItsOwnSource(t *testing.T) {
 // console and nowhere else; the cookie's value is in the Set-Cookie that sets it and in the
 // requests that carry it, and in no body, log or metric.
 func TestNoCodeReachesALogAResponseOrAMetricInTheLocalMode(t *testing.T) {
-	var logs, console lockedBuffer
-	clk := &clock{now: time.Now()}
-	cfg := localConfig()
+	var logs, console platformtest.LockedBuffer
+	clk := platformtest.NewClock(time.Now())
+	cfg := platformtest.LocalConfig()
 	cfg.SessionIdle, cfg.SessionMax = time.Hour, 12*time.Hour
-	s := start(t, cfg, server.Deps{
-		Logger: newLogger(&logs), Store: dbtest.New(t).Store(t), Console: &console, Clock: clk.Now,
+	s := platformtest.Start(t, cfg, server.Deps{
+		Logger: platformtest.NewLogger(&logs), Store: dbtest.New(t).Store(t), Console: &console, Clock: clk.Now,
 	})
 	ctx := context.Background()
-	base := "http://" + s.app
+	base := "http://" + s.App
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var exchanges []exchange
 	send := func(name, method, target, body string, cookies ...*http.Cookie) exchange {
@@ -409,7 +410,7 @@ func TestNoCodeReachesALogAResponseOrAMetricInTheLocalMode(t *testing.T) {
 	clk.Advance(2 * time.Minute)
 	send("another code", http.MethodPost, base+"/auth/local/code", "")
 	send("the logout", http.MethodPost, base+"/auth/logout", "", session)
-	code, metrics := get(t, "http://"+s.internal+"/metrics")
+	code, metrics := get(t, "http://"+s.Internal+"/metrics")
 	if code != http.StatusOK {
 		t.Fatalf("/metrics answered %d", code)
 	}
@@ -466,7 +467,7 @@ func TestNoCodeReachesALogAResponseOrAMetricInTheLocalMode(t *testing.T) {
 	}
 
 	// Every label of the request counter is a route of the registry, here too.
-	reg, _ := server.Build(localConfig(), server.Deps{})
+	reg, _ := server.Build(platformtest.LocalConfig(), server.Deps{})
 	patterns := map[string]bool{"unmatched": true}
 	for _, route := range reg.Routes() {
 		patterns[route.Method+" "+route.Pattern] = true
@@ -483,19 +484,19 @@ func TestNoCodeReachesALogAResponseOrAMetricInTheLocalMode(t *testing.T) {
 }
 
 func TestTheStartLogNamesTheLocalSignInAndTheConsoleHoldsItsCode(t *testing.T) {
-	var logs, console lockedBuffer
-	s := start(t, localConfig(), server.Deps{Logger: newLogger(&logs), Store: dbtest.New(t).Store(t), Console: &console})
+	var logs, console platformtest.LockedBuffer
+	s := platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Logger: platformtest.NewLogger(&logs), Store: dbtest.New(t).Store(t), Console: &console})
 
 	want := `"name":"sign-in","line":"a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"`
 	if !strings.Contains(logs.String(), want) {
 		t.Errorf("the start log lacks %s:\n%s", want, logs.String())
 	}
-	_, port, _ := net.SplitHostPort(s.app)
+	_, port, _ := net.SplitHostPort(s.App)
 	line := regexp.MustCompile(`^sign in at http://localhost:` + port + `/sign-in/local with the code [0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4} \(valid 10 minutes, once\)\n$`)
 	if !line.MatchString(console.String()) {
 		t.Errorf("the console holds %q, want the one line that names the sign-in page and the code", console.String())
 	}
-	if code, body := get(t, "http://"+s.internal+"/readyz"); code != http.StatusOK || body != "ready" {
+	if code, body := get(t, "http://"+s.Internal+"/readyz"); code != http.StatusOK || body != "ready" {
 		t.Errorf("/readyz answered %d %q, want ready", code, body)
 	}
 }

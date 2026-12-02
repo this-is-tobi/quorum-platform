@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
 )
@@ -62,10 +63,10 @@ var standIn = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 // matrixPlatform is the platform with a stand-in for each route of the table it does not
 // hold yet, and the routes of the table it does hold checked against their rows. It also
 // returns the routes that are stand-ins, by method and pattern.
-func matrixPlatform(t *testing.T) (*platform, map[string]bool) {
+func matrixPlatform(t *testing.T) (*platformtest.Platform, map[string]bool) {
 	t.Helper()
 	held := map[string]routes.Permission{}
-	registry, _ := server.Build(localConfig(), server.Deps{Web: shell})
+	registry, _ := server.Build(platformtest.LocalConfig(), server.Deps{Web: http.NotFoundHandler()})
 	for _, route := range registry.Routes() {
 		held[route.Method+" "+route.Pattern] = route.Permission
 	}
@@ -82,13 +83,13 @@ func matrixPlatform(t *testing.T) (*platform, map[string]bool) {
 			t.Errorf("%s is registered with %q, Decision 11's table says %q", name, got, row.permission)
 		}
 	}
-	return start(t, missing), standIns
+	return platformtest.New(t, platformtest.Options{Routes: missing}), standIns
 }
 
 func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 	p, standIns := matrixPlatform(t)
-	addProject(t, p, "alpha")
-	addProject(t, p, "beta")
+	p.AddProject("alpha")
+	p.AddProject("beta")
 
 	people := map[authz.Role]struct {
 		cookie *http.Cookie
@@ -99,7 +100,7 @@ func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 		if role == "" {
 			name = "norole"
 		}
-		cookie, _ := p.signIn(name, role)
+		cookie, _ := p.SignIn(name, role)
 		people[role] = struct {
 			cookie *http.Cookie
 			name   string
@@ -121,14 +122,14 @@ func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 				name := fmt.Sprintf("%s, %s %s", person.name, row.method, path)
 				rows++
 				t.Run(name, func(t *testing.T) {
-					rec := p.do(row.method, path, person.cookie, "{}")
+					rec := p.Do(row.method, path, person.cookie, "{}")
 					statuses = append(statuses, rec.Code)
 
 					if !allowed {
 						if rec.Code != http.StatusForbidden {
 							t.Fatalf("answered %d %q, want 403: %s does not hold %s", rec.Code, rec.Body, person.name, row.permission)
 						}
-						if body := problemOf(t, rec); body["code"] != "authz.denied" {
+						if body := platformtest.ProblemOf(t, rec); body["code"] != "authz.denied" {
 							t.Errorf("problem %v, want authz.denied", body)
 						}
 						return

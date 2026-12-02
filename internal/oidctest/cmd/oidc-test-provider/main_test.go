@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -27,6 +26,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 )
 
 const (
@@ -34,25 +35,6 @@ const (
 	clientSecret = "command-test-client-secret"
 	redirectURI  = "https://platform.example.com/auth/callback"
 )
-
-// lockedBuffer is stderr for a server whose goroutines write to it while the
-// test reads it.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
 
 func writeFile(t *testing.T, name, content string) string {
 	t.Helper()
@@ -80,10 +62,10 @@ func validArgs(t *testing.T) []string {
 // serve runs the command and returns the issuer it logged, its log and a stop
 // that sends it its signal and returns its exit code. The test ends it if it has
 // not, and fails if the command does not exit 0.
-func serve(t *testing.T, args []string) (issuer string, log *lockedBuffer, stop func() int) {
+func serve(t *testing.T, args []string) (issuer string, log *platformtest.LockedBuffer, stop func() int) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	log = &lockedBuffer{}
+	log = &platformtest.LockedBuffer{}
 	done := make(chan int, 1)
 	go func() { done <- run(ctx, args, log) }()
 	var once sync.Once
@@ -385,7 +367,7 @@ func TestTheCommandRefusesWhatItCannotServeAndSaysEachFix(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var stderr lockedBuffer
+			var stderr platformtest.LockedBuffer
 
 			code := run(context.Background(), tc.change(validArgs(t)), &stderr)
 

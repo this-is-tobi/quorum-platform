@@ -2,7 +2,6 @@ package server_test
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -15,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -25,7 +23,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"testing/fstest"
@@ -40,56 +37,14 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/web"
 )
 
-const publicHost = "localhost:8080"
-
-// lockedBuffer is a log destination a server's goroutines and a test can both
-// use.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-func newLogger(out io.Writer) *slog.Logger {
-	return slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug}))
-}
-
-// localConfig is the local mode on its default address: the Host check admits
-// the loopback names with port 8080.
-func localConfig() config.Config {
-	return config.Config{
-		Listen:         "127.0.0.1:8080",
-		InternalListen: "127.0.0.1:9090",
-		PublicURL:      &url.URL{Scheme: "http", Host: publicHost},
-		Role:           "api",
-		CSPReportOnly:  true,
-	}
-}
-
-func oidcConfig() config.Config {
-	cfg := localConfig()
-	cfg.Listen = "0.0.0.0:8080"
-	cfg.PublicURL = &url.URL{Scheme: "https", Host: "platform.example.com"}
-	cfg.OIDC = &config.OIDC{Issuer: "https://keycloak.example.com/realms/example"}
-	return cfg
-}
+const publicHost = platformtest.LocalHost
 
 func text(body string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body) })
@@ -105,100 +60,9 @@ func do(handler http.Handler, method, target string, header map[string]string) *
 	return rec
 }
 
-func problemOf(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
-	t.Helper()
-	if got := rec.Header().Get("Content-Type"); got != "application/problem+json" {
-		t.Fatalf("content type %q, want application/problem+json (body %q)", got, rec.Body)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("body %q is no JSON: %v", rec.Body, err)
-	}
-	return body
-}
-
 // ---------------------------------------------------------------------------
 // A server on real sockets
 // ---------------------------------------------------------------------------
-
-type running struct {
-	app, internal string
-	done          chan struct{} // closed once Run has returned
-	err           error         // what Run returned, to read after done
-}
-
-func listenOnLoopback(t *testing.T) net.Listener {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ln.Close() })
-	return ln
-}
-
-// start runs the server on two loopback sockets the test bound first, so it
-// knows the ports, and stops it when the test ends.
-func start(t *testing.T, cfg config.Config, deps server.Deps) *running {
-	t.Helper()
-	appLn, internalLn := listenOnLoopback(t), listenOnLoopback(t)
-	cfg.Listen, cfg.InternalListen = appLn.Addr().String(), internalLn.Addr().String()
-	scheme := "http"
-	if cfg.TLSCertFile != "" {
-		scheme = "https"
-	}
-	_, port, _ := net.SplitHostPort(cfg.Listen)
-	cfg.PublicURL = &url.URL{Scheme: scheme, Host: "localhost:" + port}
-	deps.AppListener, deps.InternalListener = appLn, internalLn
-	return serveOn(t, cfg, deps)
-}
-
-// serveOn runs the server on the sockets deps holds, which cfg's addresses name,
-// and stops it when the test ends.
-func serveOn(t *testing.T, cfg config.Config, deps server.Deps) *running {
-	t.Helper()
-	if deps.Logger == nil {
-		deps.Logger = newLogger(io.Discard)
-	}
-	if deps.DrainDelay == 0 {
-		deps.DrainDelay = time.Millisecond
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	s := &running{app: cfg.Listen, internal: cfg.InternalListen, done: make(chan struct{})}
-	go func() {
-		s.err = server.Run(ctx, cfg, deps)
-		close(s.done)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-s.done:
-		case <-time.After(10 * time.Second):
-			t.Error("the server did not stop within 10 seconds of its context ending")
-		}
-	})
-	waitFor(t, func() bool {
-		resp, err := http.Get("http://" + s.internal + "/livez")
-		if err != nil {
-			return false
-		}
-		resp.Body.Close()
-		return resp.StatusCode == http.StatusOK
-	})
-	return s
-}
-
-func waitFor(t *testing.T, condition func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !condition() {
-		if time.Now().After(deadline) {
-			t.Fatal("what the test waits for did not happen within 5 seconds")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
 
 func tryGet(target string) (int, string, error) {
 	resp, err := http.Get(target)
@@ -220,22 +84,22 @@ func get(t *testing.T, target string) (int, string) {
 }
 
 func TestLivezAndReadyzAnswerOnTheInternalPortAlone(t *testing.T) {
-	s := start(t, localConfig(), server.Deps{})
+	s := platformtest.Start(t, platformtest.LocalConfig(), server.Deps{})
 
 	// The app's port answers any path outside /v1/, /auth/ and /assets/ with the web
 	// app's shell, so a probe's path is answered there too, and never as a probe.
 	for path, want := range map[string]string{"/livez": "ok", "/readyz": "ready"} {
-		if code, body := get(t, "http://"+s.internal+path); code != http.StatusOK || body != want {
+		if code, body := get(t, "http://"+s.Internal+path); code != http.StatusOK || body != want {
 			t.Errorf("the internal port's %s answered %d %q, want 200 %q", path, code, body, want)
 		}
-		if _, body := get(t, "http://"+s.app+path); body == want {
+		if _, body := get(t, "http://"+s.App+path); body == want {
 			t.Errorf("the app's port answered %q to %s: probes are never routed", body, path)
 		}
 	}
-	if _, body := get(t, "http://"+s.app+"/metrics"); strings.Contains(body, "quorum_platform_http_requests_total") || strings.Contains(body, "go_goroutines") {
+	if _, body := get(t, "http://"+s.App+"/metrics"); strings.Contains(body, "quorum_platform_http_requests_total") || strings.Contains(body, "go_goroutines") {
 		t.Errorf("the app's port answered %.100q to /metrics: the metrics are never routed", body)
 	}
-	code, body := get(t, "http://"+s.internal+"/metrics")
+	code, body := get(t, "http://"+s.Internal+"/metrics")
 	if code != http.StatusOK || !strings.Contains(body, "quorum_platform_http_requests_total") || !strings.Contains(body, "go_goroutines") {
 		t.Errorf("the internal port's /metrics answered %d with %.200q, want the request counter and the runtime's", code, body)
 	}
@@ -243,18 +107,18 @@ func TestLivezAndReadyzAnswerOnTheInternalPortAlone(t *testing.T) {
 
 func TestReadyzFollowsWhatTheServerIsToldAndRefusesWhatItIsNotOffered(t *testing.T) {
 	readiness := &server.Readiness{}
-	s := start(t, localConfig(), server.Deps{Readiness: readiness})
+	s := platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Readiness: readiness})
 
 	readiness.Set("test", false, "the database did not answer")
-	if code, body := get(t, "http://"+s.internal+"/readyz"); code != http.StatusServiceUnavailable || body != "not ready: the database did not answer" {
+	if code, body := get(t, "http://"+s.Internal+"/readyz"); code != http.StatusServiceUnavailable || body != "not ready: the database did not answer" {
 		t.Errorf("/readyz answered %d %q, want 503 and the reason", code, body)
 	}
 	readiness.Set("test", true, "")
-	if code, body := get(t, "http://"+s.internal+"/readyz"); code != http.StatusOK || body != "ready" {
+	if code, body := get(t, "http://"+s.Internal+"/readyz"); code != http.StatusOK || body != "ready" {
 		t.Errorf("/readyz answered %d %q, want 200 ready", code, body)
 	}
 
-	resp, err := http.Post("http://"+s.internal+"/readyz", "text/plain", nil)
+	resp, err := http.Post("http://"+s.Internal+"/readyz", "text/plain", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,9 +130,9 @@ func TestReadyzFollowsWhatTheServerIsToldAndRefusesWhatItIsNotOffered(t *testing
 
 func TestOneSourceRecoveringNeverClearsAnothersReason(t *testing.T) {
 	readiness := &server.Readiness{}
-	s := start(t, localConfig(), server.Deps{Readiness: readiness})
+	s := platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Readiness: readiness})
 	readyz := func() string {
-		code, body := get(t, "http://"+s.internal+"/readyz")
+		code, body := get(t, "http://"+s.Internal+"/readyz")
 		if code == http.StatusOK {
 			return "ready"
 		}
@@ -308,7 +172,7 @@ func TestReadyzTurnsNotReadyAtShutdownBeforeTheServerStops(t *testing.T) {
 		fmt.Fprint(w, "done")
 	})})
 	readiness := &server.Readiness{}
-	s := start(t, localConfig(), server.Deps{Registry: &reg, Readiness: readiness, DrainDelay: 400 * time.Millisecond})
+	s := platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Registry: &reg, Readiness: readiness, DrainDelay: 400 * time.Millisecond})
 
 	type result struct {
 		code int
@@ -317,7 +181,7 @@ func TestReadyzTurnsNotReadyAtShutdownBeforeTheServerStops(t *testing.T) {
 	}
 	slow := make(chan result, 1)
 	go func() {
-		resp, err := http.Get("http://" + s.app + "/slow")
+		resp, err := http.Get("http://" + s.App + "/slow")
 		if err != nil {
 			slow <- result{err: err}
 			return
@@ -332,25 +196,25 @@ func TestReadyzTurnsNotReadyAtShutdownBeforeTheServerStops(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitFor(t, func() bool {
-		code, body, err := tryGet("http://" + s.internal + "/readyz")
+	platformtest.WaitFor(t, func() bool {
+		code, body, err := tryGet("http://" + s.Internal + "/readyz")
 		return err == nil && code == http.StatusServiceUnavailable && body == "not ready: shutting down"
 	})
 	select {
-	case <-s.done:
-		t.Fatalf("the server stopped (%v) as soon as readiness turned: endpoints need the drain delay to drop it", s.err)
+	case <-s.Done:
+		t.Fatalf("the server stopped (%v) as soon as readiness turned: endpoints need the drain delay to drop it", s.Err)
 	default:
 	}
 
 	// A late Set must not bring readiness back: the shutdown has begun.
 	readiness.Set("test", true, "")
-	if code, _, err := tryGet("http://" + s.internal + "/readyz"); err == nil && code != http.StatusServiceUnavailable {
+	if code, _, err := tryGet("http://" + s.Internal + "/readyz"); err == nil && code != http.StatusServiceUnavailable {
 		t.Errorf("/readyz answered %d after a late Set(true), want 503 to hold", code)
 	}
 
 	// Past the delay the listeners close, and the request already in flight still finishes.
-	waitFor(t, func() bool {
-		_, _, err := tryGet("http://" + s.app + "/livez")
+	platformtest.WaitFor(t, func() bool {
+		_, _, err := tryGet("http://" + s.App + "/livez")
 		return err != nil
 	})
 	close(release)
@@ -360,9 +224,9 @@ func TestReadyzTurnsNotReadyAtShutdownBeforeTheServerStops(t *testing.T) {
 		t.Errorf("the slow request ended with %d %q (%v), want 200 done: shutdown waits for requests in flight", got.code, got.body, got.err)
 	}
 	select {
-	case <-s.done:
-		if s.err != nil {
-			t.Errorf("Run returned %v, want nil after a clean shutdown", s.err)
+	case <-s.Done:
+		if s.Err != nil {
+			t.Errorf("Run returned %v, want nil after a clean shutdown", s.Err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("Run did not return after the slow request finished")
@@ -400,7 +264,7 @@ func TestStateChangesNeedTheCustomHeaderAndASameOriginFetch(t *testing.T) {
 	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"} {
 		reg.Add(routes.Route{Method: method, Pattern: "/state", Permission: routes.Public, Handler: text("passed")})
 	}
-	handler := server.Handler(localConfig(), server.Deps{Registry: &reg})
+	handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg})
 
 	cases := []struct {
 		name   string
@@ -430,7 +294,7 @@ func TestStateChangesNeedTheCustomHeaderAndASameOriginFetch(t *testing.T) {
 				t.Fatalf("answered %d, want %d (body %q)", rec.Code, tc.want, rec.Body)
 			}
 			if tc.want == 403 {
-				body := problemOf(t, rec)
+				body := platformtest.ProblemOf(t, rec)
 				if body["code"] != "request.cross-site" || body["title"] != "This request did not come from the platform's own page." {
 					t.Errorf("problem %v, want request.cross-site with Decision 34's title", body)
 				}
@@ -446,8 +310,8 @@ func TestStateChangesNeedTheCustomHeaderAndASameOriginFetch(t *testing.T) {
 func TestEveryRouteThatChangesSomethingNeedsTheCustomHeader(t *testing.T) {
 	// The browser sends the policy's reports itself, from whatever broke the policy.
 	exempt := map[string]bool{"POST /v1/csp-reports": true}
-	reg, _ := server.Build(localConfig(), server.Deps{})
-	handler := server.Handler(localConfig(), server.Deps{})
+	reg, _ := server.Build(platformtest.LocalConfig(), server.Deps{})
+	handler := server.Handler(platformtest.LocalConfig(), server.Deps{})
 	wildcard := regexp.MustCompile(`\{[^}]*\}`)
 
 	checked, exempted := 0, 0
@@ -461,7 +325,7 @@ func TestEveryRouteThatChangesSomethingNeedsTheCustomHeader(t *testing.T) {
 		rec := do(handler, route.Method, "http://"+publicHost+path, map[string]string{"Sec-Fetch-Site": "same-origin"})
 
 		refused := rec.Code == http.StatusForbidden && rec.Header().Get("Content-Type") == "application/problem+json" &&
-			problemOf(t, rec)["code"] == "request.cross-site"
+			platformtest.ProblemOf(t, rec)["code"] == "request.cross-site"
 		switch {
 		case exempt[name]:
 			exempted++
@@ -490,7 +354,7 @@ func TestTheWebAppAnswersWhereTheRegistryHoldsNoRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := server.Handler(localConfig(), server.Deps{Web: app})
+	handler := server.Handler(platformtest.LocalConfig(), server.Deps{Web: app})
 	isShell := func(rec *httptest.ResponseRecorder) bool { return strings.Contains(rec.Body.String(), `id="app"`) }
 
 	for _, path := range []string{"/", "/runs/3", "/livez", "/sign-in"} {
@@ -563,13 +427,13 @@ func TestTheRoutersOwnRefusalsAreProblemsWithTheHeadersEveryResponseCarries(t *t
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := do(server.Handler(localConfig(), tc.deps), tc.method, "http://"+publicHost+tc.path, tc.header)
+			rec := do(server.Handler(platformtest.LocalConfig(), tc.deps), tc.method, "http://"+publicHost+tc.path, tc.header)
 
 			if rec.Code != tc.status {
 				t.Fatalf("answered %d %q, want %d", rec.Code, rec.Body, tc.status)
 			}
 			if tc.problem {
-				if body := problemOf(t, rec); body["code"] != tc.code {
+				if body := platformtest.ProblemOf(t, rec); body["code"] != tc.code {
 					t.Errorf("problem %v, want %s", body, tc.code)
 				}
 			} else if !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {
@@ -588,9 +452,9 @@ func TestTheRoutersOwnRefusalsAreProblemsWithTheHeadersEveryResponseCarries(t *t
 }
 
 func TestRunServesTheAppEmbeddedInTheBinary(t *testing.T) {
-	s := start(t, localConfig(), server.Deps{})
+	s := platformtest.Start(t, platformtest.LocalConfig(), server.Deps{})
 
-	resp, err := http.Get("http://" + s.app + "/")
+	resp, err := http.Get("http://" + s.App + "/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -614,7 +478,7 @@ func TestRunServesTheAppEmbeddedInTheBinary(t *testing.T) {
 }
 
 func TestAPolicyReportNeedsNeitherTheHeaderNorASameOriginFetch(t *testing.T) {
-	handler := server.Handler(localConfig(), server.Deps{})
+	handler := server.Handler(platformtest.LocalConfig(), server.Deps{})
 	report := `{"csp-report":{"effective-directive":"img-src","blocked-uri":"https://evil.example/x.png"}}`
 
 	for _, header := range []map[string]string{nil, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-origin"}} {
@@ -643,20 +507,20 @@ func TestAWrongHostIsRefusedWith421(t *testing.T) {
 		host string
 		want int
 	}{
-		{"the public host", oidcConfig(), "platform.example.com", 200},
-		{"the public host in capitals", oidcConfig(), "Platform.Example.com", 200},
-		{"another host", oidcConfig(), "evil.example.com", 421},
-		{"the public host with a port", oidcConfig(), "platform.example.com:8080", 421},
-		{"a loopback name in the OIDC mode", oidcConfig(), "localhost:8080", 421},
-		{"a lookalike", oidcConfig(), "platform.example.com.evil.example", 421},
-		{"no host", oidcConfig(), "", 421},
-		{"localhost in the local mode", localConfig(), "localhost:8080", 200},
-		{"127.0.0.1 in the local mode", localConfig(), "127.0.0.1:8080", 200},
-		{"::1 in the local mode", localConfig(), "[::1]:8080", 200},
-		{"a loopback name on another port", localConfig(), "localhost:9999", 421},
-		{"a rebound name in the local mode", localConfig(), "rebind.example.com:8080", 421},
-		{"a lookalike in the local mode", localConfig(), "localhost.evil.example:8080", 421},
-		{"another loopback address in the local mode", localConfig(), "127.0.0.2:8080", 421},
+		{"the public host", platformtest.OIDCConfig(), "platform.example.com", 200},
+		{"the public host in capitals", platformtest.OIDCConfig(), "Platform.Example.com", 200},
+		{"another host", platformtest.OIDCConfig(), "evil.example.com", 421},
+		{"the public host with a port", platformtest.OIDCConfig(), "platform.example.com:8080", 421},
+		{"a loopback name in the OIDC mode", platformtest.OIDCConfig(), "localhost:8080", 421},
+		{"a lookalike", platformtest.OIDCConfig(), "platform.example.com.evil.example", 421},
+		{"no host", platformtest.OIDCConfig(), "", 421},
+		{"localhost in the local mode", platformtest.LocalConfig(), "localhost:8080", 200},
+		{"127.0.0.1 in the local mode", platformtest.LocalConfig(), "127.0.0.1:8080", 200},
+		{"::1 in the local mode", platformtest.LocalConfig(), "[::1]:8080", 200},
+		{"a loopback name on another port", platformtest.LocalConfig(), "localhost:9999", 421},
+		{"a rebound name in the local mode", platformtest.LocalConfig(), "rebind.example.com:8080", 421},
+		{"a lookalike in the local mode", platformtest.LocalConfig(), "localhost.evil.example:8080", 421},
+		{"another loopback address in the local mode", platformtest.LocalConfig(), "127.0.0.2:8080", 421},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -671,7 +535,7 @@ func TestAWrongHostIsRefusedWith421(t *testing.T) {
 				t.Fatalf("answered %d, want %d (body %q)", rec.Code, tc.want, rec.Body)
 			}
 			if tc.want == 421 {
-				body := problemOf(t, rec)
+				body := platformtest.ProblemOf(t, rec)
 				if body["code"] != "request.wrong-host" || body["title"] != "This address is not the platform's." {
 					t.Errorf("problem %v, want request.wrong-host with Decision 34's title", body)
 				}
@@ -685,7 +549,7 @@ func TestAWrongHostIsRefusedWith421(t *testing.T) {
 func TestTheLocalModeAdmitsEveryNameTheConfigurationNames(t *testing.T) {
 	var reg routes.Registry
 	reg.Add(routes.Route{Method: "GET", Pattern: "/x", Permission: routes.Public, Handler: text("served")})
-	handler := server.Handler(localConfig(), server.Deps{Registry: &reg})
+	handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg})
 
 	names := config.LocalNames()
 	if len(names) == 0 {
@@ -720,7 +584,7 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 		panic("the handler broke")
 	})})
 	reg.Add(routes.Route{Method: "POST", Pattern: "/post", Permission: routes.Public, Handler: text("fine")})
-	handler := server.Handler(localConfig(), server.Deps{Registry: &reg})
+	handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg})
 
 	sameOrigin := map[string]string{"X-Quorum-Platform": "1"}
 	cases := []struct {
@@ -767,12 +631,12 @@ func TestAnHTTPSPublicURLAsksForHSTSAndALoopbackOneDoesNot(t *testing.T) {
 		want string
 	}
 	cases := []row{
-		{"an https public URL", oidcConfig(), "platform.example.com", "max-age=31536000"},
-		{"http on the loopback", localConfig(), publicHost, ""},
+		{"an https public URL", platformtest.OIDCConfig(), "platform.example.com", "max-age=31536000"},
+		{"http on the loopback", platformtest.LocalConfig(), publicHost, ""},
 	}
 	// Every name the configuration knows the loopback by, and an address beyond them.
 	for _, name := range append(config.LocalNames(), "127.0.0.2") {
-		cfg := oidcConfig()
+		cfg := platformtest.OIDCConfig()
 		cfg.PublicURL = &url.URL{Scheme: "https", Host: name + ":8443"}
 		cases = append(cases, row{"https on " + name, cfg, name + ":8443", ""})
 	}
@@ -801,7 +665,7 @@ func TestAHandlerMayReplaceThePolicyAndTheCacheRuleForItsOwnResponses(t *testing
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		fmt.Fprint(w, "shell")
 	})})
-	handler := server.Handler(localConfig(), server.Deps{Registry: &reg})
+	handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg})
 
 	rec := do(handler, "GET", "http://"+publicHost+"/shell", nil)
 
@@ -817,14 +681,14 @@ func TestAHandlerMayReplaceThePolicyAndTheCacheRuleForItsOwnResponses(t *testing
 }
 
 func TestAnInternalErrorNamesTheRequestAndNothingElse(t *testing.T) {
-	var logs lockedBuffer
+	var logs platformtest.LockedBuffer
 	var reg routes.Registry
 	reg.Add(routes.Route{Method: "GET", Pattern: "/panics", Permission: routes.Public, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("connecting with password=hunter2")
 	})})
 	// An operation that fails with a plain error goes through Huma's own path.
 	registerFailingOperation(&reg, errors.New("dialing the database with password=hunter2"))
-	handler := server.Handler(localConfig(), server.Deps{Registry: &reg, Logger: newLogger(&logs)})
+	handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg, Logger: platformtest.NewLogger(&logs)})
 
 	for _, path := range []string{"/panics", "/v1/fails"} {
 		t.Run(path, func(t *testing.T) {
@@ -834,7 +698,7 @@ func TestAnInternalErrorNamesTheRequestAndNothingElse(t *testing.T) {
 				t.Fatalf("answered %d, want 500", rec.Code)
 			}
 			id := rec.Header().Get("X-Request-Id")
-			body := problemOf(t, rec)
+			body := platformtest.ProblemOf(t, rec)
 			wantTitle := "Something went wrong on the platform's side; its log holds request " + id + "."
 			if id == "" || body["code"] != "internal" || body["title"] != wantTitle || body["status"] != float64(500) {
 				t.Errorf("problem %v, want internal with the title %q", body, wantTitle)
@@ -864,13 +728,13 @@ func TestARouteWithAPermissionNothingChecksIsRefusedNotServed(t *testing.T) {
 	reg.Add(routes.Route{Method: "GET", Pattern: "/public", Permission: routes.Public, Handler: text("open")})
 
 	t.Run("by default", func(t *testing.T) {
-		handler := server.Handler(localConfig(), server.Deps{Registry: &reg})
+		handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg})
 
 		if rec := do(handler, "GET", "http://"+publicHost+"/public", nil); rec.Code != 200 {
 			t.Errorf("a public route answered %d, want 200", rec.Code)
 		}
 		rec := do(handler, "GET", "http://"+publicHost+"/session", nil)
-		if rec.Code != http.StatusUnauthorized || problemOf(t, rec)["code"] != "auth.required" || strings.Contains(rec.Body.String(), "secret") {
+		if rec.Code != http.StatusUnauthorized || platformtest.ProblemOf(t, rec)["code"] != "auth.required" || strings.Contains(rec.Body.String(), "secret") {
 			t.Errorf("a session route answered %d %q, want 401 auth.required: nothing fails open", rec.Code, rec.Body)
 		}
 	})
@@ -881,7 +745,7 @@ func TestARouteWithAPermissionNothingChecksIsRefusedNotServed(t *testing.T) {
 			seen = append(seen, route.Method+" "+route.Pattern)
 			return nil
 		}
-		handler := server.Handler(localConfig(), server.Deps{Registry: &reg, Check: check})
+		handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg, Check: check})
 
 		if rec := do(handler, "GET", "http://"+publicHost+"/session", nil); rec.Code != 200 {
 			t.Errorf("answered %d, want the caller's check to decide", rec.Code)
@@ -893,10 +757,10 @@ func TestARouteWithAPermissionNothingChecksIsRefusedNotServed(t *testing.T) {
 }
 
 func TestTheRequestLineHoldsTheRoutePatternAndNoQuery(t *testing.T) {
-	var logs lockedBuffer
+	var logs platformtest.LockedBuffer
 	var reg routes.Registry
 	reg.Add(routes.Route{Method: "GET", Pattern: "/v1/projects/{project}/runs/{run}", Permission: routes.Public, Handler: text("run")})
-	handler := server.Handler(localConfig(), server.Deps{Registry: &reg, Logger: newLogger(&logs)})
+	handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg, Logger: platformtest.NewLogger(&logs)})
 
 	rec := do(handler, "GET", "http://"+publicHost+"/v1/projects/acme/runs/3?token=query-secret", map[string]string{
 		"Cookie":        "qp-session=cookie-secret",
@@ -935,7 +799,7 @@ func TestATraceCarriesNeitherTheClientNorThePath(t *testing.T) {
 	t.Cleanup(func() { otel.SetTracerProvider(noop.NewTracerProvider()) })
 	var reg routes.Registry
 	reg.Add(routes.Route{Method: "GET", Pattern: "/v1/projects/{project}/runs/{run}", Permission: routes.Public, Handler: text("run")})
-	handler := server.Handler(localConfig(), server.Deps{Registry: &reg})
+	handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg})
 
 	req := httptest.NewRequest("GET", "http://"+publicHost+"/v1/projects/acme/runs/3?token=query-secret", nil)
 	req.RemoteAddr = "203.0.113.7:51234"
@@ -977,7 +841,7 @@ func TestATraceCarriesNeitherTheClientNorThePath(t *testing.T) {
 func TestASlowBodyIsStillCutByItsReadDeadlineBehindTheMiddleware(t *testing.T) {
 	var reg routes.Registry
 	registerSlowBodyOperation(&reg, 200*time.Millisecond)
-	s := httptest.NewServer(server.Handler(localConfig(), server.Deps{Registry: &reg}))
+	s := httptest.NewServer(server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg}))
 	t.Cleanup(s.Close)
 
 	conn, err := net.Dial("tcp", strings.TrimPrefix(s.URL, "http://"))
@@ -1086,34 +950,17 @@ func served(addr string, cfg *tls.Config) (int64, uint16, error) {
 	return state.PeerCertificates[0].SerialNumber.Int64(), state.Version, nil
 }
 
-type clock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *clock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *clock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
-
 func TestTheAppPortServesTLSAtTLS12AtLeast(t *testing.T) {
 	p := writePair(t, t.TempDir(), 1)
-	cfg := localConfig()
+	cfg := platformtest.LocalConfig()
 	cfg.TLSCertFile, cfg.TLSKeyFile = p.certFile, p.keyFile
-	s := start(t, cfg, server.Deps{})
+	s := platformtest.Start(t, cfg, server.Deps{})
 
 	t.Run("a TLS 1.2 client is served", func(t *testing.T) {
 		client := tlsConfigFor(p)
 		client.MaxVersion = tls.VersionTLS12
 
-		serial, version, err := served(s.app, client)
+		serial, version, err := served(s.App, client)
 
 		if err != nil || serial != 1 || version != tls.VersionTLS12 {
 			t.Errorf("served serial %d at version %#x (%v), want the pair's certificate at TLS 1.2", serial, version, err)
@@ -1121,7 +968,7 @@ func TestTheAppPortServesTLSAtTLS12AtLeast(t *testing.T) {
 	})
 
 	t.Run("a default client is served at TLS 1.2 or later", func(t *testing.T) {
-		_, version, err := served(s.app, tlsConfigFor(p))
+		_, version, err := served(s.App, tlsConfigFor(p))
 
 		if err != nil || version < tls.VersionTLS12 {
 			t.Errorf("served at %#x (%v), want TLS 1.2 or later", version, err)
@@ -1132,7 +979,7 @@ func TestTheAppPortServesTLSAtTLS12AtLeast(t *testing.T) {
 		client := tlsConfigFor(p)
 		client.MinVersion, client.MaxVersion = tls.VersionTLS10, tls.VersionTLS11
 
-		_, version, err := served(s.app, client)
+		_, version, err := served(s.App, client)
 		if err == nil {
 			t.Errorf("a TLS 1.1 client was served at %#x", version)
 		}
@@ -1143,7 +990,7 @@ func TestTheAppPortServesTLSAtTLS12AtLeast(t *testing.T) {
 
 	t.Run("the app answers over HTTPS", func(t *testing.T) {
 		client := &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfigFor(p)}}
-		resp, err := client.Get("https://" + s.app + "/v1/config")
+		resp, err := client.Get("https://" + s.App + "/v1/config")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1154,10 +1001,10 @@ func TestTheAppPortServesTLSAtTLS12AtLeast(t *testing.T) {
 	})
 
 	t.Run("the internal port stays plaintext", func(t *testing.T) {
-		if code, body := get(t, "http://"+s.internal+"/livez"); code != http.StatusOK || body != "ok" {
+		if code, body := get(t, "http://"+s.Internal+"/livez"); code != http.StatusOK || body != "ok" {
 			t.Errorf("/livez answered %d %q over plaintext, want 200 ok", code, body)
 		}
-		if _, _, err := served(s.internal, tlsConfigFor(p)); err == nil {
+		if _, _, err := served(s.Internal, tlsConfigFor(p)); err == nil {
 			t.Error("the internal port speaks TLS, want plaintext")
 		}
 	})
@@ -1166,14 +1013,14 @@ func TestTheAppPortServesTLSAtTLS12AtLeast(t *testing.T) {
 func TestARotatedPairIsServedWithinAMinute(t *testing.T) {
 	dir := t.TempDir()
 	first := writePair(t, dir, 1)
-	clk := &clock{now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}
-	cfg := localConfig()
+	clk := platformtest.NewClock(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
+	cfg := platformtest.LocalConfig()
 	cfg.TLSCertFile, cfg.TLSKeyFile = first.certFile, first.keyFile
-	s := start(t, cfg, server.Deps{Clock: clk.Now})
+	s := platformtest.Start(t, cfg, server.Deps{Clock: clk.Now})
 
 	serial := func(t *testing.T, trust ...pair) int64 {
 		t.Helper()
-		got, _, err := served(s.app, tlsConfigFor(trust...))
+		got, _, err := served(s.App, tlsConfigFor(trust...))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1198,11 +1045,11 @@ func TestARotatedPairIsServedWithinAMinute(t *testing.T) {
 func TestAPairHalfWrittenKeepsTheCertificateThatWorked(t *testing.T) {
 	dir := t.TempDir()
 	first := writePair(t, dir, 1)
-	clk := &clock{now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}
-	var logs lockedBuffer
-	cfg := localConfig()
+	clk := platformtest.NewClock(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
+	var logs platformtest.LockedBuffer
+	cfg := platformtest.LocalConfig()
 	cfg.TLSCertFile, cfg.TLSKeyFile = first.certFile, first.keyFile
-	s := start(t, cfg, server.Deps{Clock: clk.Now, Logger: newLogger(&logs)})
+	s := platformtest.Start(t, cfg, server.Deps{Clock: clk.Now, Logger: platformtest.NewLogger(&logs)})
 
 	// A new certificate lands before its key does: the two files do not match.
 	other := t.TempDir()
@@ -1210,7 +1057,7 @@ func TestAPairHalfWrittenKeepsTheCertificateThatWorked(t *testing.T) {
 	replace(t, first.certFile, second.certPEM)
 	clk.Advance(time.Minute)
 
-	serial, _, err := served(s.app, tlsConfigFor(first, second))
+	serial, _, err := served(s.App, tlsConfigFor(first, second))
 	if err != nil || serial != 1 {
 		t.Fatalf("served serial %d (%v), want the certificate that worked, 1, while the pair does not match", serial, err)
 	}
@@ -1224,7 +1071,7 @@ func TestAPairHalfWrittenKeepsTheCertificateThatWorked(t *testing.T) {
 	}
 	replace(t, first.keyFile, keyPEM)
 	clk.Advance(time.Minute)
-	if serial, _, err := served(s.app, tlsConfigFor(first, second)); err != nil || serial != 2 {
+	if serial, _, err := served(s.App, tlsConfigFor(first, second)); err != nil || serial != 2 {
 		t.Errorf("served serial %d (%v) once the key arrived, want 2", serial, err)
 	}
 }
@@ -1234,10 +1081,10 @@ func TestARunWithAPairThatDoesNotLoadIsRefusedAsASetting(t *testing.T) {
 	p := writePair(t, dir, 1)
 	other := writePair(t, t.TempDir(), 2)
 	replace(t, p.keyFile, mustRead(t, other.keyFile))
-	cfg := localConfig()
+	cfg := platformtest.LocalConfig()
 	cfg.TLSCertFile, cfg.TLSKeyFile = p.certFile, p.keyFile
 
-	err := server.Run(context.Background(), cfg, server.Deps{Logger: newLogger(io.Discard)})
+	err := server.Run(context.Background(), cfg, server.Deps{Logger: platformtest.NewLogger(io.Discard)})
 
 	var problem config.Problem
 	if !errors.As(err, &problem) || problem.Variable != "QUORUM_PLATFORM_TLS_CERT_FILE" {
@@ -1257,8 +1104,8 @@ func mustRead(t *testing.T, file string) []byte {
 func TestTheTransportLineSaysHowTheHopToThePodIsServed(t *testing.T) {
 	p := writePair(t, t.TempDir(), 1)
 	leaf := parseLeaf(t, p.certPEM)
-	loopback, pod := localConfig(), oidcConfig()
-	published := oidcConfig()
+	loopback, pod := platformtest.LocalConfig(), platformtest.OIDCConfig()
+	published := platformtest.OIDCConfig()
 	published.OIDC = nil
 	published.LocalPublishedOnLoopback = true
 
@@ -1291,8 +1138,8 @@ func parseLeaf(t *testing.T, certPEM []byte) *x509.Certificate {
 }
 
 func TestTheStartLogListsTheChoicesWithTheTransportAmongThem(t *testing.T) {
-	var logs lockedBuffer
-	start(t, localConfig(), server.Deps{Logger: newLogger(&logs)})
+	var logs platformtest.LockedBuffer
+	platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Logger: platformtest.NewLogger(&logs)})
 
 	var names []string
 	for _, l := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
@@ -1323,8 +1170,8 @@ func TestReadyzFollowsTheDatabaseTheServerServesFrom(t *testing.T) {
 	d := dbtest.New(t)
 	owner := d.Connect(t, d.OwnerConfig)
 	ctx := context.Background()
-	s := start(t, localConfig(), server.Deps{Store: d.Store(t), ReadyEvery: 10 * time.Millisecond, Console: io.Discard})
-	readyz := func() (int, string) { return get(t, "http://"+s.internal+"/readyz") }
+	s := platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Store: d.Store(t), ReadyEvery: 10 * time.Millisecond, Console: io.Discard})
+	readyz := func() (int, string) { return get(t, "http://"+s.Internal+"/readyz") }
 
 	if code, body := readyz(); code != http.StatusOK || body != "ready" {
 		t.Fatalf("/readyz of a migrated database answered %d %q, want 200 ready", code, body)
@@ -1334,7 +1181,7 @@ func TestReadyzFollowsTheDatabaseTheServerServesFrom(t *testing.T) {
 	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (6, true)"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool {
+	platformtest.WaitFor(t, func() bool {
 		code, body := readyz()
 		return code == http.StatusServiceUnavailable &&
 			body == "not ready: the database's schema 0006 is newer than this binary's 0005: roll the platform forward"
@@ -1343,22 +1190,22 @@ func TestReadyzFollowsTheDatabaseTheServerServesFrom(t *testing.T) {
 	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 6"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { code, body := readyz(); return code == http.StatusOK && body == "ready" })
+	platformtest.WaitFor(t, func() bool { code, body := readyz(); return code == http.StatusOK && body == "ready" })
 }
 
 func TestTheLogSaysWhyTheDatabaseIsNotReadyWhereReadyzSaysOnlyThat(t *testing.T) {
 	d := dbtest.New(t)
 	owner := d.Connect(t, d.OwnerConfig)
 	ctx := context.Background()
-	var logs lockedBuffer
-	s := start(t, localConfig(), server.Deps{Store: d.Store(t), Logger: newLogger(&logs), ReadyEvery: 10 * time.Millisecond, Console: io.Discard})
-	readyz := func() (int, string) { return get(t, "http://"+s.internal+"/readyz") }
+	var logs platformtest.LockedBuffer
+	s := platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Store: d.Store(t), Logger: platformtest.NewLogger(&logs), ReadyEvery: 10 * time.Millisecond, Console: io.Discard})
+	readyz := func() (int, string) { return get(t, "http://"+s.Internal+"/readyz") }
 
 	// The grant that lets the app read the schema's version is taken away.
 	if _, err := owner.Exec(ctx, "revoke select on goose_db_version from quorum_platform_app"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { code, _ := readyz(); return code == http.StatusServiceUnavailable })
+	platformtest.WaitFor(t, func() bool { code, _ := readyz(); return code == http.StatusServiceUnavailable })
 	if code, body := readyz(); code != http.StatusServiceUnavailable || body != "not ready: the database did not answer" {
 		t.Errorf("/readyz answered %d %q, want the words every failure to answer has", code, body)
 	}
@@ -1371,7 +1218,7 @@ func TestTheLogSaysWhyTheDatabaseIsNotReadyWhereReadyzSaysOnlyThat(t *testing.T)
 	if _, err := owner.Exec(ctx, "grant select on goose_db_version to quorum_platform_app"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { code, body := readyz(); return code == http.StatusOK && body == "ready" })
+	platformtest.WaitFor(t, func() bool { code, body := readyz(); return code == http.StatusOK && body == "ready" })
 }
 
 func TestRunRefusesAConnectionThatOwnsTheTablesBeforeItBindsAPort(t *testing.T) {
@@ -1381,7 +1228,7 @@ func TestRunRefusesAConnectionThatOwnsTheTablesBeforeItBindsAPort(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(owner.Close)
-	cfg := localConfig()
+	cfg := platformtest.LocalConfig()
 	// Ports the server would take, if it got as far: it must not.
 	cfg.Listen, cfg.InternalListen = "127.0.0.1:0", "127.0.0.1:0"
 
@@ -1396,8 +1243,8 @@ func TestRunRefusesAConnectionThatOwnsTheTablesBeforeItBindsAPort(t *testing.T) 
 func TestTheStartLogSaysWhatTheDatabaseIs(t *testing.T) {
 	d := dbtest.New(t)
 	database := d.Store(t)
-	var logs lockedBuffer
-	start(t, localConfig(), server.Deps{Store: database, Logger: newLogger(&logs), Console: io.Discard})
+	var logs platformtest.LockedBuffer
+	platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Store: database, Logger: platformtest.NewLogger(&logs), Console: io.Discard})
 
 	choices := map[string]string{}
 	var organization map[string]any
