@@ -48,7 +48,7 @@ The policy the shell runs under, and how it is checked, is on [the sign-in's pag
 | `internal/api` | The API's operations and its error model | |
 | `internal/problem` | The one shape every refusal takes | Everything: it imports nothing of the platform |
 | `internal/obs` | Logs, metrics and traces | A body, a cookie, a token |
-| `internal/authn` | The sign-in: the OIDC client, the sessions, their cookie and their sealed tokens, and `GET /v1/me`. The only package that reads the client's secret and the session key, and the only one that seals | What a role allows: it says who is asking, and the roles decide the rest |
+| `internal/authn` | The sign-in: the OIDC client, the one-time code of the single-machine mode, the sessions, their cookie and their sealed tokens, and `GET /v1/me`. The only package that reads the client's secret and the session key, and the only one that seals | What a role allows: it says who is asking, and the roles decide the rest |
 | `internal/authz` | The roles, the permissions each holds, and the one function that decides every request of a route that needs one, from the role the person holds in the organization | How a person signed in: authn says who they are |
 | `internal/members` | The admin's list of members, the setting of a role, and the first admin named at sign-in | What a role allows: authz decides |
 | `internal/web` | The web app's shell and assets, and the shell's policy | The database, and who is asking: the shell is the same for everyone |

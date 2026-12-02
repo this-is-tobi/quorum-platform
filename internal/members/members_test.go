@@ -480,7 +480,7 @@ func TestTheLastAdminCannotBeRemovedOrLowered(t *testing.T) {
 	t.Run("two admins lowering each other at once leave one, whichever the handler serves first", func(t *testing.T) {
 		p := start(t, "")
 		reg := &routes.Registry{}
-		members.Register(api.New(reg, "test"), reg, p.store)
+		members.Register(api.New(reg, "test"), reg, p.store, issuer)
 		handler := authn.Middleware(p.sessions)(reg.Mux(nil))
 		race(t, p, func(by *http.Cookie, target uuid.UUID) int {
 			req := httptest.NewRequest(http.MethodPut, "/v1/admin/members/"+target.String(), strings.NewReader(`{"role":"viewer"}`))
@@ -646,4 +646,81 @@ func TestTheBootstrapAdminIsWrittenOnceWhileNoAdminExists(t *testing.T) {
 			t.Errorf("Bootstrap said it %d times, want once: %s", got, logs)
 		}
 	})
+}
+
+// A database that held the local mode keeps the local admin as an admin row, whom no one can
+// sign in as under an issuer. Such an admin is no admin of the issuer: it neither blocks the
+// first admin the deployment names nor stands in for the last one (PF52).
+func TestAnAdminNoOneCanSignInAsIsNoAdminOfTheIssuer(t *testing.T) {
+	t.Run("it does not block the first admin the deployment names", func(t *testing.T) {
+		p := start(t, "ada")
+		p.signInAt("local", "admin", authz.Admin)
+
+		cookie, ada := p.signIn("ada", "")
+
+		if got := roleOf(t, p, ada.ID); got != "admin" {
+			t.Fatalf("the named subject holds %q beside an admin of the local mode, want admin", got)
+		}
+		if role, _ := meOf(t, p, cookie); role != "admin" {
+			t.Errorf("/v1/me shows %q, want admin", role)
+		}
+		if got := strings.Count(p.logs.String(), "the first admin is ada, from QUORUM_PLATFORM_BOOTSTRAP_ADMIN"); got != 1 {
+			t.Errorf("the log says it %d times, want once: %s", got, p.logs)
+		}
+	})
+
+	t.Run("it does not stand in for the last admin", func(t *testing.T) {
+		p := start(t, "")
+		grace, graceP := p.signIn("grace", authz.Admin)
+		_, local := p.signInAt("local", "admin", authz.Admin)
+
+		for _, role := range []string{"triager", "viewer", "none"} {
+			rec := p.setRoleThroughTheAPI(grace, graceP.ID, role)
+			if rec.Code != http.StatusConflict || problemOf(t, rec)["code"] != "member.last-admin" {
+				t.Fatalf("lowering the issuer's one admin to %s beside the local admin answered %d %q, want 409 member.last-admin", role, rec.Code, rec.Body)
+			}
+		}
+		if got := roleOf(t, p, graceP.ID); got != "admin" {
+			t.Errorf("the issuer's admin holds %q after the refusals, want admin", got)
+		}
+
+		// The admin no one can sign in as is no one's to keep: the issuer's admin lowers it.
+		if rec := p.setRoleThroughTheAPI(grace, local.ID, "none"); rec.Code != http.StatusOK {
+			t.Errorf("taking the role of an admin no one can sign in as answered %d %q, want 200", rec.Code, rec.Body)
+		}
+		if got := roleOf(t, p, local.ID); got != "" {
+			t.Errorf("the local admin holds %q after it was taken away, want none", got)
+		}
+	})
+}
+
+// The local admin holds the admin role at every local sign-in, whatever admins exist (PF51),
+// and it is written for that principal alone.
+func TestGrantLocalAdminWritesForTheLocalAdminAlone(t *testing.T) {
+	p := start(t, "")
+	ctx := context.Background()
+	p.signIn("grace", authz.Admin)
+	_, ada := p.signIn("ada", "")
+	_, other := p.signInAt("local", "someone", "")
+	_, impostor := p.signInAt(issuer, "admin", "")
+	_, local := p.signInAt("local", "admin", authz.Viewer)
+
+	for _, tc := range []struct {
+		name string
+		who  authn.Principal
+		want string
+	}{
+		{"a person of the issuer", ada, ""},
+		{"a subject of the local issuer that is not the admin", other, ""},
+		{"the subject admin at the issuer", impostor, ""},
+		{"the local admin, over a lower role, beside another admin", local, "admin"},
+		{"the local admin again", local, "admin"},
+	} {
+		if err := p.store.WithOrg(ctx, func(q *db.Queries) error { return members.GrantLocalAdmin(ctx, q, tc.who) }); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := roleOf(t, p, tc.who.ID); got != tc.want {
+			t.Errorf("%s: %s holds %q, want %q", tc.name, tc.who.Subject, got, tc.want)
+		}
+	}
 }

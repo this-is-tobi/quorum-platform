@@ -58,13 +58,15 @@ A person the organization does not know is answered 404 `member.not-found`, with
 
 ## The first admin
 
-The first admin is named by the deployment, in `QUORUM_PLATFORM_BOOTSTRAP_ADMIN`, as a subject at the configured issuer. At that person's sign-in, while the organization has no admin, the platform gives them the `admin` role, whatever they held, and logs one line:
+The first admin is named by the deployment, in `QUORUM_PLATFORM_BOOTSTRAP_ADMIN`, as a subject at the configured issuer. At that person's sign-in, while the organization has no admin of that issuer, the platform gives them the `admin` role, whatever they held, and logs one line:
 
 ```text
 the first admin is ada, from QUORUM_PLATFORM_BOOTSTRAP_ADMIN
 ```
 
-**It happens once, and for that person only.** Once any admin exists, the variable does nothing: leaving it set does not bring an admin back after they were lowered, and another person who has the same subject at another issuer is not the one named. A person who signs in under any other subject is untouched. A deployment that names no one has no admin, and then nobody can give a role: name the subject, and sign in as them.
+**It happens once, and for that person only.** Once an admin of that issuer exists, the variable does nothing: leaving it set does not bring an admin back after they were lowered, and another person who has the same subject at another issuer is not the one named. A person who signs in under any other subject is untouched. A deployment that names no one has no admin, and then nobody can give a role: name the subject, and sign in as them.
+
+In the local mode there is no issuer and no one to name: the local admin, who signs in with the console's code, is given the `admin` role at every sign-in, whatever admins the organization has, and the last admin stays like any other. `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` does nothing there. [The one-machine sign-in](../30-security/30-sign-in.md#the-one-machine-sign-in) says who they are.
 
 Two other ways to the first admin were turned down. The first person to sign in is whoever is quickest to the platform's address, and a code written in the log is a secret in a log, which the platform never writes.
 
@@ -75,6 +77,13 @@ The setting is in [the configuration](./40-configuration.md#every-setting).
 **The organization keeps at least one admin.** Lowering or removing the last admin, even by themselves, is answered 409 `member.last-admin`, with the title `The organization keeps at least one admin.`, and nothing changes. An admin steps down once another holds the role.
 
 The check holds when two admins lower each other at once. The platform decides the two requests one after the other, so the second finds the first's change and is refused: the organization is never left with none.
+
+## A database that changes mode
+
+**An admin counts when someone can sign in as them.** In the OIDC mode that is an admin of the configured issuer, and in the local mode the local admin: an admin of any other issuer is a person the platform keeps on the list and no one can be. So a database that was used in one mode and is pointed at the other does not lock anyone out:
+
+- **From the local mode to an issuer,** the local admin is still an admin row, and no one can sign in as them. It does not stop `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` from naming the first admin of the issuer, and it does not stand in for the last one: the issuer's one admin cannot be lowered because the local admin exists. An admin of the issuer may take the local admin's role away.
+- **From an issuer to the local mode,** the issuer's admins are on the list and no one can sign in as them, and the local admin is given the `admin` role at every sign-in all the same. The local admin is then the one admin the organization keeps: they cannot be lowered while they are the only admin who can sign in, and an issuer's admin can be.
 
 ## What a later version adds
 

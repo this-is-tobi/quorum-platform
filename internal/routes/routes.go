@@ -105,6 +105,13 @@ func (r *Registry) Mux(check func(*http.Request, Route) error) http.Handler {
 	})
 }
 
+// NotFound is the answer for a path no route holds. A route that exists in one mode of
+// the platform alone, as the local sign-in's, gives it in the other, so that it is no
+// more there than a path that was never registered.
+func NotFound() *problem.Problem {
+	return problem.New(http.StatusNotFound, "route.not-found", "No such route.")
+}
+
 // refusal is the answer the mux gives a request it holds no route for, kept.
 type refusal struct {
 	header http.Header
@@ -127,7 +134,7 @@ func (f *refusal) WriteHeader(status int) {
 func (f *refusal) answer(w http.ResponseWriter, req *http.Request) {
 	switch f.status {
 	case http.StatusNotFound:
-		problem.Write(w, problem.New(http.StatusNotFound, "route.not-found", "No such route."))
+		problem.Write(w, NotFound())
 	case http.StatusMethodNotAllowed:
 		w.Header().Set("Allow", f.header.Get("Allow"))
 		problem.Write(w, problem.New(http.StatusMethodNotAllowed, "route.method-not-allowed",

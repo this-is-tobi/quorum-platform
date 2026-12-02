@@ -70,6 +70,24 @@ func (q *Queries) GetOrganizationRole(ctx context.Context, subjectID uuid.UUID) 
 	return relation, err
 }
 
+const grantLocalAdmin = `-- name: GrantLocalAdmin :exec
+insert into memberships (org_id, subject_id, relation, object_type, object_id)
+select app_org(), p.id, 'admin', 'organization', app_org()
+from principals p
+where p.id = $1 and p.issuer = 'local' and p.subject = 'admin'
+on conflict (org_id, subject_id, object_type, object_id) do update set relation = 'admin'
+where memberships.relation <> 'admin'
+`
+
+// The local admin holds the admin role, given at every local sign-in whatever admins the
+// organization has, since the one person who can sign in in the local mode is this one. It
+// is written for the principal of issuer local and subject admin alone, and over any lower
+// role it holds.
+func (q *Queries) GrantLocalAdmin(ctx context.Context, subjectID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, grantLocalAdmin, subjectID)
+	return err
+}
+
 const listMembers = `-- name: ListMembers :many
 select p.id, p.issuer, p.subject, p.name, p.last_seen_at, coalesce(m.relation, '')::text as role
 from principals p
@@ -117,18 +135,22 @@ func (q *Queries) ListMembers(ctx context.Context) ([]ListMembersRow, error) {
 }
 
 const lockOrganizationAdmins = `-- name: LockOrganizationAdmins :many
-select subject_id from memberships
-where object_type = 'organization' and object_id = app_org() and relation = 'admin'
-order by subject_id
-for update
+select m.subject_id from memberships m
+join principals p on p.id = m.subject_id
+where m.object_type = 'organization' and m.object_id = app_org() and m.relation = 'admin'
+  and p.issuer = $1
+order by m.subject_id
+for update of m
 `
 
-// The admins of the organization, their rows locked until the transaction ends, in
-// the order every transaction locks them in: two admins lowered at once, each by the
-// other, wait for one another here, and the second finds the first's change when the
-// lock is given, so the last admin is never lowered by both.
-func (q *Queries) LockOrganizationAdmins(ctx context.Context) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, lockOrganizationAdmins)
+// The admins of the organization that the issuer signs in, their rows locked until the
+// transaction ends, in the order every transaction locks them in: two admins lowered at
+// once, each by the other, wait for one another here, and the second finds the first's
+// change when the lock is given, so the last admin is never lowered by both. An admin of
+// another issuer, as the local admin is under an issuer, whom no one can sign in as, is
+// not counted: it stands in for no one.
+func (q *Queries) LockOrganizationAdmins(ctx context.Context, issuer string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockOrganizationAdmins, issuer)
 	if err != nil {
 		return nil, err
 	}
@@ -183,18 +205,26 @@ const writeFirstAdmin = `-- name: WriteFirstAdmin :execrows
 insert into memberships (org_id, subject_id, relation, object_type, object_id)
 select app_org(), $1::uuid, 'admin', 'organization', app_org()
 where not exists (
-    select 1 from memberships
-    where object_type = 'organization' and object_id = app_org() and relation = 'admin'
+    select 1 from memberships m
+    join principals p on p.id = m.subject_id
+    where m.object_type = 'organization' and m.object_id = app_org() and m.relation = 'admin'
+      and p.issuer = $2
 )
 on conflict (org_id, subject_id, object_type, object_id) do update set relation = 'admin'
 where memberships.relation <> 'admin'
 `
 
-// The bootstrap admin is written when the organization has no admin, over whatever
-// lower role the principal holds, and does nothing once an admin exists, itself
-// included: how many rows it wrote says whether it wrote one.
-func (q *Queries) WriteFirstAdmin(ctx context.Context, subjectID uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, writeFirstAdmin, subjectID)
+type WriteFirstAdminParams struct {
+	SubjectID uuid.UUID
+	Issuer    string
+}
+
+// The bootstrap admin is written when the issuer has no admin among the organization's, over
+// whatever lower role the principal holds, and does nothing once one exists, itself
+// included: how many rows it wrote says whether it wrote one. An admin of another issuer,
+// whom no one can sign in as, does not stop it.
+func (q *Queries) WriteFirstAdmin(ctx context.Context, arg WriteFirstAdminParams) (int64, error) {
+	result, err := q.db.Exec(ctx, writeFirstAdmin, arg.SubjectID, arg.Issuer)
 	if err != nil {
 		return 0, err
 	}

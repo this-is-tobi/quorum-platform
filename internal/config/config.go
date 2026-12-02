@@ -262,8 +262,10 @@ func LoopbackHost(host string) bool { return loopbackHost(host) }
 // the public URL of the local mode must be one of them.
 func LocalNames() []string { return []string{"localhost", "127.0.0.1", "[::1]"} }
 
-// localName says whether a URL's host, as url.Hostname gives it, is one of them.
-func localName(host string) bool {
+// IsLocalName says whether a URL's host, as url.Hostname gives it, is one of them. The
+// local sign-in's cookie, which has no __Host- prefix and no Secure, is set on such an
+// origin alone.
+func IsLocalName(host string) bool {
 	for _, name := range LocalNames() {
 		if strings.EqualFold(host, strings.Trim(name, "[]")) {
 			return true
@@ -307,7 +309,7 @@ func (l *loader) publicURL(listen string) *url.URL {
 	case (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.ForceQuery:
 		l.fail("PUBLIC_URL", fmt.Sprintf("is %s, which is more than an origin", raw),
 			"set it to the origin alone: a scheme and a host, such as https://platform.example.com, with no path, query or fragment")
-	case l.localMode() && !localName(parsed.Hostname()):
+	case l.localMode() && !IsLocalName(parsed.Hostname()):
 		// The Host check of the local mode admits these three names and no other host, so
 		// this public URL would load and then see every request answered 421.
 		_, port, _ := net.SplitHostPort(listen)

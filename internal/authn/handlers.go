@@ -60,12 +60,14 @@ var oauthErrors = map[string]bool{
 }
 
 // Register adds the sign-in's routes: GET /auth/login and GET /auth/callback, public,
-// which answer 404 in the local mode; and the operations POST /auth/logout and GET
-// /v1/me, which need a session. With no sessions, as when the API's document is
-// written, the operations are registered all the same.
+// which answer 404 in the local mode; POST /auth/local and POST /auth/local/code, public,
+// which answer 404 in the OIDC mode; and the operations POST /auth/logout and GET /v1/me,
+// which need a session. With no sessions, as when the API's document is written, the
+// operations are registered all the same.
 func Register(a huma.API, reg *routes.Registry, s *Sessions) {
 	reg.Add(routes.Route{Method: http.MethodGet, Pattern: "/auth/login", Permission: routes.Public, Handler: http.HandlerFunc(s.login)})
 	reg.Add(routes.Route{Method: http.MethodGet, Pattern: "/auth/callback", Permission: routes.Public, Handler: http.HandlerFunc(s.callback)})
+	registerLocal(a, reg, s)
 	registerSignOut(a, reg)
 	registerMe(a, reg, s)
 }

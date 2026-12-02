@@ -88,18 +88,6 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 	return err
 }
 
-const deleteEndedLocalCodes = `-- name: DeleteEndedLocalCodes :execrows
-delete from local_codes where expires_at <= $1
-`
-
-func (q *Queries) DeleteEndedLocalCodes(ctx context.Context, expiresAt time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteEndedLocalCodes, expiresAt)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteEndedLogins = `-- name: DeleteEndedLogins :execrows
 delete from logins where expires_at <= $1
 `

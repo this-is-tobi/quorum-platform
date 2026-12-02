@@ -20,12 +20,14 @@ make generate-check              # fails when api/openapi.json differs from the 
 | `POST /v1/csp-reports` | `public` | Nothing, 204: a browser's report of a rule of the content security policy it saw broken, in `report-uri`'s format or the Reporting API's. At most 64 KiB, and ten requests a second for the whole platform. See [the policy](../30-security/30-sign-in.md#what-is-reported) |
 | `GET /auth/login` | `public` | A sign-in begun: 302 to the identity provider's authorization endpoint, `return` naming the path to come back to. Ten a second on a server, and 10 000 waiting at once. In the local mode, 404 |
 | `GET /auth/callback` | `public` | Where the provider sends the browser back: 302 to the path the sign-in began at, with the session's cookie, or to `/sign-in?failed=<cause>`. In the local mode, 404. See [signing in](../30-security/30-sign-in.md#signing-in) |
+| `POST /auth/local` | `public` | The local mode's sign-in: `{ "code": "ABCD-EFGH-JKMN" }` answers 204 with the session's cookie, `qp-session`, or 401 `auth.code-invalid`. With an identity provider, 404. See [the one-machine sign-in](../30-security/30-sign-in.md#the-one-machine-sign-in) |
+| `POST /auth/local/code` | `public` | Nothing, 204: a new one-time code printed on the console, never in the response. At most one a minute, else 429 `auth.code-too-soon` with `Retry-After`. With an identity provider, 404 |
 | `POST /auth/logout` | `session` | The session ended and its cookie cleared, and `endSessionUrl`, where the browser goes to be signed out at the provider too. Its check asks for the session's cookie alone, so it ends a session in any state |
 | `GET /v1/me` | `session` | Who is signed in: their `name`, the `issuerHost` and their `subject` there, the `mode`, and their `role` and `permissions`, empty while they have none |
 | `GET /v1/admin/members` | `members.read` | The people who signed in, by name: each one's `id`, `name`, `issuerHost` and `subject`, their `role` (`viewer`, `triager`, `admin` or `none`) and when they were last seen |
 | `PUT /v1/admin/members/{principal}` | `members.write` | A person's role set, `{ "role": "viewer" }`, `triager`, `admin`, or `none`, which takes it away, and the person answered as the list shows them. A person the organization does not know is 404 `member.not-found`, and the last admin lowered or removed is 409 `member.last-admin`. See [roles and members](../20-using/30-roles-and-members.md) |
 
-`GET /auth/login` and `GET /auth/callback` are navigations, not calls of the API, and are not in the document; the two operations are.
+`GET /auth/login` and `GET /auth/callback` are navigations, not calls of the API, and are not in the document; the other routes are.
 
 ## Permissions
 
@@ -60,6 +62,8 @@ Two answers are no problem, and are plain text: a 404 for a `GET` of a path unde
 | `auth.required` | 401 | `Sign in first.` |
 | `auth.session-ended` | 401 | `Your session ended: sign in again.` |
 | `auth.unavailable` | 503 | `The identity provider did not answer: try again in a few seconds.`, or, when 10 000 sign-ins wait at once, `Too many sign-ins are under way: try again in a few minutes.` |
+| `auth.code-invalid` | 401 | `That code is not valid: it may be used, expired or mistyped.` |
+| `auth.code-too-soon` | 429 | `A new code was printed less than a minute ago.` |
 | `authz.denied` | 403 | `Your role cannot do this.` |
 | `route.not-found` | 404 | `No such route.` |
 | `route.method-not-allowed` | 405 | `This route does not take <method>.`, or `that method` where the method is none of HTTP's own |
