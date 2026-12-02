@@ -1,6 +1,6 @@
 # Sign-in and the policy
 
-This page is about what stands between a person's browser and the platform: how a person signs in through the identity provider and stays signed in, and the content security policy the web app runs under.
+This page is about what stands between a person's browser and the platform: how a person signs in through the identity provider and stays signed in, how a person signs in on one machine with no provider, and the content security policy the web app runs under.
 
 ## Signing in
 
@@ -113,6 +113,36 @@ The app opens it: the provider ends its own session and sends the person back to
 **A person can always sign out.** The sign-out asks for the session's cookie and nothing more, and asks the provider nothing, so it ends the session in whatever state it is: while the provider does not answer a refresh, once the session has been idle too long or reached its end, and even when its row is already gone, in which case the end-session URL names the client, `client_id=quorum-platform`, in place of the hint. The provider's own session is ended either way. A request with no session's cookie at all is answered 401 `auth.required`.
 
 `GET /v1/me` answers who is signed in: the person's `name`, the `issuerHost` they signed in through, their `subject` there, the `mode`, and their `role` and `permissions`, which stay empty while they have none. [Roles and members](../20-using/30-roles-and-members.md) says what each role holds and who gives it.
+
+## The one-machine sign-in
+
+With no `QUORUM_PLATFORM_OIDC_ISSUER`, nothing signs people in but a code: [Try it on one machine](../10-getting-started/10-try-it-on-one-machine.md) runs it. The mode is for the one person who holds the console, so everything about it keeps the network out.
+
+**The code.** Twelve characters of Crockford's base32 from the system's source of randomness, 60 bits, printed in three groups of four on the console, standard error, beside the log's records and never through the logger:
+
+```text
+sign in at http://localhost:8080/sign-in/local with the code ABCD-EFGH-JKMN (valid 10 minutes, once)
+```
+
+A supervisor that keeps standard error, as `docker logs` or the journal does, keeps that line too, and the code in it signs in until it is used or expires: whoever can read what the supervisor kept within those ten minutes holds the console.
+
+The database keeps its SHA-256 and nothing else, and the platform compares what is typed with each live code's hash without stopping at the first. A code is good for ten minutes and for one sign-in: of any number of requests that bring it at once, one signs in and the others are refused. **A try that matches no live code is counted against every one of them, and five end them all**, a code of no shape included, so an attacker who reaches the port has five guesses at 60 bits for each code a person asks for. Another code is printed when the sign-in page asks, `POST /auth/local/code`, and at most once a minute for the whole platform: it is 429 `auth.code-too-soon` before that. The first is printed at each start. Codes already printed stay good until they are used, end or die of their tries.
+
+**What a refusal says.** A code that is wrong, used, expired or dead of its tries is the same answer, 401 `auth.code-invalid`, `That code is not valid: it may be used, expired or mistyped.`, so the refusal tells nobody which. Like every request that changes something, both routes need the platform's own page: the `X-Quorum-Platform: 1` header, and a same-origin fetch, so a page on another site can neither guess a code nor make the console print one.
+
+**The person.** The code signs one principal in: issuer `local`, subject `admin`, named `Local admin`. At every sign-in the platform gives them the `admin` role, whatever admins the organization has, so that a database that was used under an issuer first, with its admins already, does not lock them out. The role is written for that principal alone, over any lower role it holds, and as the last admin stays, they stay the one admin who can sign in. An admin of an issuer, whom no one can sign in as in this mode, is not counted: [a database that changes mode](../20-using/30-roles-and-members.md#a-database-that-changes-mode) says what that means in each direction.
+
+**Where it answers.** The local routes answer in this mode alone: with an issuer they are 404, `route.not-found`, before their request is read. The platform listens on the loopback, or in a container whose port is published on the host's loopback, and its Host check admits the three loopback names with the port, `localhost`, `127.0.0.1` and `[::1]`, and nothing else, so a name that DNS rebinding points at the machine finds no sign-in.
+
+**The cookie.**
+
+```text
+Set-Cookie: qp-session=<32 random bytes in base64url>; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict
+```
+
+It differs from the cookie of the other mode, above, in two words: **no `__Host-` prefix and no `Secure`**. Browsers differ on both on `http://localhost`, a Linux WebKit drops a `Secure` cookie on a loopback `http` origin, and the platform cannot see a browser refuse a cookie, so this mode sets the one cookie every browser keeps. It is `HttpOnly`, `SameSite=Strict` and without a `Domain` all the same, and set on a loopback origin alone: a public URL that is none signs no one in, and spends no code. The start log's `sign-in` line says it, as the admin page's will: `a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix`.
+
+Everywhere the platform reads the session's cookie, the sign-out's check included, it reads the name of its mode, so `qp-session` is no session in the other mode, and `__Host-Http-qp-session` is none in this one. The session itself is the same row, of mode `local`, keyed by the cookie's SHA-256, ended when idle, at its absolute end or when it signs out, as in [the other mode's lifetimes](#how-long-a-session-lives). It keeps no token, since there is no provider: signing out answers `/` as where the browser goes next.
 
 ## The policy
 

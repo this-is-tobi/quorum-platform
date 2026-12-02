@@ -6,7 +6,7 @@ It is one Go binary with its web app inside, over PostgreSQL. quorum needs nothi
 
 ## Try it
 
-The page that runs the platform on one machine arrives with the platform. For now this repository holds what everything else is built on, the build, the checks, the release and the docs conventions, and a server that starts on the loopback and answers the API's first route, its probes and the web app's frame. It serves from a PostgreSQL database that `quorum-platform migrate` fills first, and the throwaway one the tests use will do for trying it:
+[Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) runs the platform from its binary and a PostgreSQL of your own: it listens on the loopback, and signs you in with a one-time code it prints on its console, standard error, beside its log's records and never as one of them. The short of it uses the throwaway database the tests use, which needs Docker:
 
 ```bash
 git clone https://github.com/this-is-tobi/quorum-platform.git && cd quorum-platform
@@ -16,7 +16,7 @@ mise exec -- make build                    # the web app, then bin/quorum-platfo
 make test-db-up test-db-migrate            # a throwaway PostgreSQL on 127.0.0.1:55432 (it needs Docker), migrated
 QUORUM_PLATFORM_DATABASE_URL='postgres://quorum_platform_app@127.0.0.1:55432/quorum_platform_e2e?sslmode=disable' \
 QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
-  ./bin/quorum-platform serve              # open http://localhost:8080, its probes on 127.0.0.1:9090
+  ./bin/quorum-platform serve              # open http://localhost:8080; the code to sign in with is on the console
 ```
 
 `make help` lists every target, and `make ci` runs the checks the pipeline runs for the Go code. The web app's are `make web-lint web-test`, and `make e2e-web` runs its browser suite in Chromium, Firefox and WebKit, which `make web-browsers` installs once.
@@ -31,6 +31,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 - [Introduction](./docs/01-readme.md) *- What the platform is, and what it does with a result*
 
 *Getting started*
+- [Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) *- The binary, a PostgreSQL of your own, and the one-time code the console prints to sign in, for this machine alone*
 - [Deploy on Kubernetes](./docs/10-getting-started/20-deploy-on-kubernetes.md) *- The Keycloak client the platform signs people in through, and the two secrets it reads*
 
 *Using it*

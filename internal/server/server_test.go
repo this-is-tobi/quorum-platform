@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -435,6 +436,49 @@ func TestStateChangesNeedTheCustomHeaderAndASameOriginFetch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The rule holds over every route the platform has that changes something, the
+// registry's whole list and not a sample: each refuses a request without the custom
+// header, 403 request.cross-site, but those exempt by name, here with why. A later
+// route that slips into the exempt list, or past the rule, fails here.
+func TestEveryRouteThatChangesSomethingNeedsTheCustomHeader(t *testing.T) {
+	// The browser sends the policy's reports itself, from whatever broke the policy.
+	exempt := map[string]bool{"POST /v1/csp-reports": true}
+	reg, _ := server.Build(localConfig(), server.Deps{})
+	handler := server.Handler(localConfig(), server.Deps{})
+	wildcard := regexp.MustCompile(`\{[^}]*\}`)
+
+	checked, exempted := 0, 0
+	for _, route := range reg.Routes() {
+		if route.Method == http.MethodGet || route.Method == http.MethodHead {
+			continue
+		}
+		name := route.Method + " " + route.Pattern
+		path := wildcard.ReplaceAllString(route.Pattern, "example")
+
+		rec := do(handler, route.Method, "http://"+publicHost+path, map[string]string{"Sec-Fetch-Site": "same-origin"})
+
+		refused := rec.Code == http.StatusForbidden && rec.Header().Get("Content-Type") == "application/problem+json" &&
+			problemOf(t, rec)["code"] == "request.cross-site"
+		switch {
+		case exempt[name]:
+			exempted++
+			if refused {
+				t.Errorf("%s, exempt, was refused as cross-site", name)
+			}
+		case !refused:
+			t.Errorf("%s without the custom header answered %d %q, want 403 request.cross-site", name, rec.Code, rec.Body)
+		default:
+			checked++
+		}
+	}
+	if exempted != len(exempt) {
+		t.Errorf("%d of the %d exempt routes are in the registry: an exemption names a route that is gone", exempted, len(exempt))
+	}
+	if checked < 4 {
+		t.Errorf("%d routes that change something were checked, want the sign-in's, the sign-out's and the members' at least", checked)
 	}
 }
 
@@ -1279,7 +1323,7 @@ func TestReadyzFollowsTheDatabaseTheServerServesFrom(t *testing.T) {
 	d := dbtest.New(t)
 	owner := d.Connect(t, d.OwnerConfig)
 	ctx := context.Background()
-	s := start(t, localConfig(), server.Deps{Store: d.Store(t), ReadyEvery: 10 * time.Millisecond})
+	s := start(t, localConfig(), server.Deps{Store: d.Store(t), ReadyEvery: 10 * time.Millisecond, Console: io.Discard})
 	readyz := func() (int, string) { return get(t, "http://"+s.internal+"/readyz") }
 
 	if code, body := readyz(); code != http.StatusOK || body != "ready" {
@@ -1307,7 +1351,7 @@ func TestTheLogSaysWhyTheDatabaseIsNotReadyWhereReadyzSaysOnlyThat(t *testing.T)
 	owner := d.Connect(t, d.OwnerConfig)
 	ctx := context.Background()
 	var logs lockedBuffer
-	s := start(t, localConfig(), server.Deps{Store: d.Store(t), Logger: newLogger(&logs), ReadyEvery: 10 * time.Millisecond})
+	s := start(t, localConfig(), server.Deps{Store: d.Store(t), Logger: newLogger(&logs), ReadyEvery: 10 * time.Millisecond, Console: io.Discard})
 	readyz := func() (int, string) { return get(t, "http://"+s.internal+"/readyz") }
 
 	// The grant that lets the app read the schema's version is taken away.
@@ -1353,7 +1397,7 @@ func TestTheStartLogSaysWhatTheDatabaseIs(t *testing.T) {
 	d := dbtest.New(t)
 	database := d.Store(t)
 	var logs lockedBuffer
-	start(t, localConfig(), server.Deps{Store: database, Logger: newLogger(&logs)})
+	start(t, localConfig(), server.Deps{Store: database, Logger: newLogger(&logs), Console: io.Discard})
 
 	choices := map[string]string{}
 	var organization map[string]any

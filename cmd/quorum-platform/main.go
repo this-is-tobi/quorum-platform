@@ -206,7 +206,7 @@ func serve(args []string, env func(string) (string, bool), stderr io.Writer) int
 		return 1
 	}
 	defer database.Close()
-	err = server.Run(ctx, cfg, server.Deps{Logger: logger, Version: version, DrainDelay: drainDelay, Store: database, Secrets: secrets})
+	err = server.Run(ctx, cfg, server.Deps{Logger: logger, Version: version, DrainDelay: drainDelay, Store: database, Secrets: secrets, Console: stderr})
 	var problem config.Problem
 	switch {
 	case err == nil:

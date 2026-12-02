@@ -55,6 +55,3 @@ delete from logins where state_hash = $1 returning nonce, verifier, return_to, e
 
 -- name: DeleteEndedLogins :execrows
 delete from logins where expires_at <= $1;
-
--- name: DeleteEndedLocalCodes :execrows
-delete from local_codes where expires_at <= $1;

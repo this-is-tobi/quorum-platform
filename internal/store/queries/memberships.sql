@@ -23,25 +23,44 @@ delete from memberships
 where subject_id = $1 and object_type = 'organization' and object_id = app_org();
 
 -- name: LockOrganizationAdmins :many
--- The admins of the organization, their rows locked until the transaction ends, in
--- the order every transaction locks them in: two admins lowered at once, each by the
--- other, wait for one another here, and the second finds the first's change when the
--- lock is given, so the last admin is never lowered by both.
-select subject_id from memberships
-where object_type = 'organization' and object_id = app_org() and relation = 'admin'
-order by subject_id
-for update;
+-- The admins of the organization that the issuer signs in, their rows locked until the
+-- transaction ends, in the order every transaction locks them in: two admins lowered at
+-- once, each by the other, wait for one another here, and the second finds the first's
+-- change when the lock is given, so the last admin is never lowered by both. An admin of
+-- another issuer, as the local admin is under an issuer, whom no one can sign in as, is
+-- not counted: it stands in for no one.
+select m.subject_id from memberships m
+join principals p on p.id = m.subject_id
+where m.object_type = 'organization' and m.object_id = app_org() and m.relation = 'admin'
+  and p.issuer = sqlc.arg(issuer)
+order by m.subject_id
+for update of m;
 
 -- name: WriteFirstAdmin :execrows
--- The bootstrap admin is written when the organization has no admin, over whatever
--- lower role the principal holds, and does nothing once an admin exists, itself
--- included: how many rows it wrote says whether it wrote one.
+-- The bootstrap admin is written when the issuer has no admin among the organization's, over
+-- whatever lower role the principal holds, and does nothing once one exists, itself
+-- included: how many rows it wrote says whether it wrote one. An admin of another issuer,
+-- whom no one can sign in as, does not stop it.
 insert into memberships (org_id, subject_id, relation, object_type, object_id)
 select app_org(), sqlc.arg(subject_id)::uuid, 'admin', 'organization', app_org()
 where not exists (
-    select 1 from memberships
-    where object_type = 'organization' and object_id = app_org() and relation = 'admin'
+    select 1 from memberships m
+    join principals p on p.id = m.subject_id
+    where m.object_type = 'organization' and m.object_id = app_org() and m.relation = 'admin'
+      and p.issuer = sqlc.arg(issuer)
 )
+on conflict (org_id, subject_id, object_type, object_id) do update set relation = 'admin'
+where memberships.relation <> 'admin';
+
+-- name: GrantLocalAdmin :exec
+-- The local admin holds the admin role, given at every local sign-in whatever admins the
+-- organization has, since the one person who can sign in in the local mode is this one. It
+-- is written for the principal of issuer local and subject admin alone, and over any lower
+-- role it holds.
+insert into memberships (org_id, subject_id, relation, object_type, object_id)
+select app_org(), p.id, 'admin', 'organization', app_org()
+from principals p
+where p.id = sqlc.arg(subject_id) and p.issuer = 'local' and p.subject = 'admin'
 on conflict (org_id, subject_id, object_type, object_id) do update set relation = 'admin'
 where memberships.relation <> 'admin';
 

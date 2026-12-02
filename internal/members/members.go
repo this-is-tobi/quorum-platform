@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -74,8 +75,10 @@ func lastAdmin() *problem.Problem {
 }
 
 // Register adds the admin's two routes: the list of members, which needs members.read,
-// and the setting of one's role, which needs members.write.
-func Register(a huma.API, reg *routes.Registry, s *store.Store) {
+// and the setting of one's role, which needs members.write. issuer is the one the platform
+// signs people in through, `local` in the local mode: the organization keeps an admin of
+// that issuer, and an admin of another, whom no one can sign in as, is not counted.
+func Register(a huma.API, reg *routes.Registry, s *store.Store, issuer string) {
 	api.Register(a, reg, huma.Operation{
 		OperationID: "list-members",
 		Method:      http.MethodGet,
@@ -118,7 +121,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store) {
 		var changed Member
 		err = s.WithOrg(ctx, func(q *db.Queries) error {
 			var err error
-			changed, err = setRole(ctx, q, actor, target, in.Body.Role)
+			changed, err = setRole(ctx, q, actor, issuer, target, in.Body.Role)
 			return err
 		})
 		if err != nil {
@@ -129,21 +132,21 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store) {
 }
 
 // setRole gives target the role, in the transaction q belongs to. It takes the lock on the
-// organization's admins first, so that two requests lowering the last two admins at once
-// are decided one after the other: the second finds the first's change, and is refused.
-func setRole(ctx context.Context, q *db.Queries, actor authn.Principal, target uuid.UUID, role string) (Member, error) {
-	admins, err := q.LockOrganizationAdmins(ctx)
+// admins of the issuer first, so that two requests lowering the last two admins at once
+// are decided one after the other: the second finds the first's change, and is refused. The
+// last admin is the last of those: lowering an admin of another issuer, who cannot sign in,
+// takes nothing from the organization.
+func setRole(ctx context.Context, q *db.Queries, actor authn.Principal, issuer string, target uuid.UUID, role string) (Member, error) {
+	admins, err := q.LockOrganizationAdmins(ctx, issuer)
 	if err != nil {
 		return Member{}, err
 	}
-	current, err := q.GetMember(ctx, target)
-	if errors.Is(err, store.ErrNoRows) {
+	if _, err := q.GetMember(ctx, target); errors.Is(err, store.ErrNoRows) {
 		return Member{}, notFound()
-	}
-	if err != nil {
+	} else if err != nil {
 		return Member{}, err
 	}
-	if current.Role == string(authz.Admin) && role != string(authz.Admin) && !hasAnotherThan(admins, target) {
+	if role != string(authz.Admin) && slices.Contains(admins, target) && !hasAnotherThan(admins, target) {
 		return Member{}, lastAdmin()
 	}
 	if role == noRole {
@@ -171,16 +174,18 @@ func hasAnotherThan(admins []uuid.UUID, id uuid.UUID) bool {
 }
 
 // Bootstrap makes the person who just signed in the organization's first admin when they
-// are the one the deployment names, and the organization has no admin. subject is what
+// are the one the deployment names, and the issuer has no admin. subject is what
 // QUORUM_PLATFORM_BOOTSTRAP_ADMIN holds: the issuer is the configured one's, which the
-// caller checks, since only its sign-ins reach here. It runs in the transaction that
-// writes the person and begins their session, and does nothing for anyone else or once
-// an admin exists, itself included: a variable left set does not bring an admin back.
+// caller checks, since only its sign-ins reach here, and it is the issuer whose admins
+// count: one of another issuer, as the local admin is under an issuer, whom no one can sign
+// in as, does not stop it. It runs in the transaction that writes the person and begins their
+// session, and does nothing for anyone else or once an admin exists, itself included: a
+// variable left set does not bring an admin back.
 func Bootstrap(ctx context.Context, q *db.Queries, p authn.Principal, subject string, log *slog.Logger) error {
 	if subject == "" || p.Subject != subject {
 		return nil
 	}
-	written, err := q.WriteFirstAdmin(ctx, p.ID)
+	written, err := q.WriteFirstAdmin(ctx, db.WriteFirstAdminParams{SubjectID: p.ID, Issuer: p.Issuer})
 	if err != nil {
 		return err
 	}
@@ -188,4 +193,16 @@ func Bootstrap(ctx context.Context, q *db.Queries, p authn.Principal, subject st
 		log.Info("the first admin is " + p.Subject + ", from QUORUM_PLATFORM_BOOTSTRAP_ADMIN")
 	}
 	return nil
+}
+
+// GrantLocalAdmin gives the local admin the admin role, at every sign-in of the local mode and
+// whatever admins the organization has: the one person who can sign in in that mode is this
+// one, so no one else is promoted or lowered by it, and a database that was used under an
+// issuer first, with an admin already, does not lock them out. It does nothing for anyone but
+// the principal of issuer local and subject admin, and logs nothing.
+func GrantLocalAdmin(ctx context.Context, q *db.Queries, p authn.Principal) error {
+	if p.Issuer != authn.LocalIssuer || p.Subject != authn.LocalSubject {
+		return nil
+	}
+	return q.GrantLocalAdmin(ctx, p.ID)
 }

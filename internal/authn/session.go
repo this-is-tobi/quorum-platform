@@ -30,7 +30,14 @@ const (
 	// to HttpOnly, and a browser that does not know it applies __Host-'s rules.
 	CookieName = "__Host-Http-qp-session"
 
-	modeOIDC = "oidc"
+	// LocalCookieName is the session's cookie in the local mode: with no __Host- prefix
+	// and no Secure, since it is set on a loopback origin alone, where a browser may
+	// refuse either (a Linux WebKit drops a Secure cookie on http loopback), and the
+	// server cannot see that it did. The admin page's sign-in line says so.
+	LocalCookieName = "qp-session"
+
+	modeOIDC  = "oidc"
+	modeLocal = "local"
 
 	// lastSeenEvery is how often a session's last request is written: at most once a
 	// minute, so a page's requests cost one write and not one each.
@@ -73,7 +80,8 @@ type Principal struct {
 // Sessions keeps people signed in: a session per sign-in, in the database, keyed by
 // the hash of the random id its cookie holds, its tokens sealed under the session
 // key, ended when idle, at its absolute end, or when the provider no longer
-// refreshes it.
+// refreshes it. The sessions of the local mode, which Local.Sessions makes, keep no
+// token and are read from a cookie of their own name.
 type Sessions struct {
 	Store *store.Store
 	// OIDC is the identity provider sessions begin through.
@@ -101,6 +109,9 @@ type Sessions struct {
 	// logins is the allowance of sign-ins begun, made at the first.
 	logins     *api.Bucket
 	loginsOnce sync.Once
+	// local is the single-machine sign-in these sessions begin through: nil in the OIDC
+	// mode, and the one thing that says which mode a Sessions is of.
+	local *Local
 }
 
 func (s *Sessions) now() time.Time {
@@ -112,8 +123,25 @@ func (s *Sessions) now() time.Time {
 	return store.Timestamp(time.Now())
 }
 
+// signsInLocally says whether these sessions are the local mode's. A nil Sessions is none.
+func (s *Sessions) signsInLocally() bool { return s != nil && s.local != nil }
+
 // mode is the sign-in the platform serves; a session of another is no session here.
-func (s *Sessions) mode() string { return modeOIDC }
+func (s *Sessions) mode() string {
+	if s.signsInLocally() {
+		return modeLocal
+	}
+	return modeOIDC
+}
+
+// cookieName is the name of the session's cookie in this mode: every place that reads or
+// sets it asks here, so that no check reads one mode's name in the other's.
+func (s *Sessions) cookieName() string {
+	if s.signsInLocally() {
+		return LocalCookieName
+	}
+	return CookieName
+}
 
 func (s *Sessions) keyID() string {
 	if s.Secrets == nil {
@@ -122,15 +150,18 @@ func (s *Sessions) keyID() string {
 	return s.Secrets.keyID
 }
 
-// issuer is the issuer whose people these sessions are of: a session of a person of
-// another, begun before the platform's issuer changed, is no session here. Sessions
-// the server never builds, with no identity provider, are of none, and check none:
-// the tests that begin sessions themselves.
+// issuer is the issuer whose people these sessions are of, the configured one or, in
+// the local mode, local: a session of a person of another, begun before the platform's
+// issuer changed, is no session here. Sessions the server never builds, of neither
+// mode's sign-in, are of none, and check none: the tests that begin sessions themselves.
 func (s *Sessions) issuer() string {
-	if s.OIDC == nil {
-		return ""
+	switch {
+	case s.signsInLocally():
+		return LocalIssuer
+	case s.OIDC != nil:
+		return s.OIDC.issuer
 	}
-	return s.OIDC.issuer
+	return ""
 }
 
 // tokens are what a session keeps of the provider's answer, sealed.
@@ -162,10 +193,13 @@ func (s *Sessions) open(id, sealed []byte, sealedUnder *string) (tokens, error) 
 	return t, json.Unmarshal(plaintext, &t)
 }
 
+// cookie is the session's cookie: Secure in the OIDC mode, whose origin is https; in the
+// local mode, never, on a loopback origin alone (Local.SignIn refuses any other).
 func (s *Sessions) cookie(value string, maxAge int) *http.Cookie {
+	//nolint:gosec // G124: Secure is false in the local mode alone, on a loopback origin, by Decision 23 (PF7, R8)
 	return &http.Cookie{
-		Name: CookieName, Value: value, Path: "/", MaxAge: maxAge,
-		Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Name: s.cookieName(), Value: value, Path: "/", MaxAge: maxAge,
+		Secure: !s.signsInLocally(), HttpOnly: true, SameSite: http.SameSiteStrictMode,
 	}
 }
 
@@ -174,8 +208,8 @@ func (s *Sessions) clearedCookie() *http.Cookie { return s.cookie("", -1) }
 
 // sessionID is the session id the request's cookie holds: present says a cookie was
 // sent, and raw is nil when it holds no 32 bytes in base64url.
-func sessionID(r *http.Request) (raw []byte, present bool) {
-	c, err := r.Cookie(CookieName)
+func (s *Sessions) sessionID(r *http.Request) (raw []byte, present bool) {
+	c, err := r.Cookie(s.cookieName())
 	if err != nil {
 		return nil, false
 	}
@@ -250,7 +284,7 @@ func (s *Sessions) Begin(ctx context.Context, w http.ResponseWriter, p Principal
 // refreshed first, once for every request that finds it so; a provider that does not
 // answer the refresh is auth.unavailable, and the session is kept for when it does.
 func (s *Sessions) Resolve(ctx context.Context, r *http.Request) (Principal, error) {
-	raw, present := sessionID(r)
+	raw, present := s.sessionID(r)
 	if !present {
 		return Principal{}, required()
 	}
@@ -442,7 +476,7 @@ func (s *Sessions) refreshLocked(ctx context.Context, id []byte, p Principal) er
 func (s *Sessions) End(ctx context.Context, w http.ResponseWriter, r *http.Request) (endSessionURL string, err error) {
 	http.SetCookie(w, s.clearedCookie())
 	var idToken string
-	if raw, _ := sessionID(r); raw != nil {
+	if raw, _ := s.sessionID(r); raw != nil {
 		id := hashOf(raw)
 		var deleted db.DeleteSessionRow
 		err := s.Store.WithOrg(ctx, func(q *db.Queries) error {
@@ -533,7 +567,12 @@ func Authenticate(r *http.Request, route routes.Route) error {
 	case route.Permission == routes.Public:
 		return nil
 	case route.Method == http.MethodPost && route.Pattern == signOutPath:
-		if _, present := sessionID(r); !present {
+		// The cookie it asks for is the one of the mode the request's sessions are of.
+		req, ok := r.Context().Value(requestKey{}).(*request)
+		if !ok {
+			return required()
+		}
+		if _, present := req.sessions.sessionID(r); !present {
 			return required()
 		}
 		return nil

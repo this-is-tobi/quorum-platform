@@ -37,6 +37,21 @@
         ],
         "type": "object"
       },
+      "LocalSignInInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The code the console shows, twelve characters of Crockford's base32 in groups of four. Case, dashes and spaces do not matter.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "Me": {
         "additionalProperties": false,
         "properties": {
@@ -219,6 +234,68 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/auth/local": {
+      "post": {
+        "description": "The single-machine mode alone: with an identity provider, 404. A code is used once, valid for 10 minutes, and five wrong tries end every code still live.",
+        "operationId": "sign-in-local",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalSignInInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sign the local admin in with the one-time code the console shows",
+        "tags": [
+          "sign-in"
+        ],
+        "x-permission": "public"
+      }
+    },
+    "/auth/local/code": {
+      "post": {
+        "description": "The single-machine mode alone: with an identity provider, 404. At most one a minute.",
+        "operationId": "print-local-code",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Print a new one-time code on the console",
+        "tags": [
+          "sign-in"
+        ],
+        "x-permission": "public"
+      }
+    },
     "/auth/logout": {
       "post": {
         "operationId": "sign-out",

@@ -43,7 +43,7 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 | `QUORUM_PLATFORM_SESSION_KEY_FILE` | required with an issuer | The file that holds 32 random bytes, base64, which seal the tokens a session keeps |
 | `QUORUM_PLATFORM_SESSION_IDLE` | `1h` | How long a session lives without a request: 5 minutes to 24 hours, and no longer than `QUORUM_PLATFORM_SESSION_MAX` |
 | `QUORUM_PLATFORM_SESSION_MAX` | `12h` | How long a session lives at most: the idle time to 7 days (`168h`) |
-| `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` | unset | The subject at the issuer who becomes the first admin, at their sign-in and while the organization has none. Once an admin exists it does nothing. See [roles and members](./30-roles-and-members.md#the-first-admin) |
+| `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` | unset | The subject at the issuer who becomes the first admin, at their sign-in and while the organization has no admin of the issuer. Once an admin of the issuer exists it does nothing, and the local mode does not read it. See [roles and members](./30-roles-and-members.md#the-first-admin) |
 | `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` | `false` | The deployer's word that the container's port is published on the host's loopback alone |
 | `QUORUM_PLATFORM_MAX_RESULT_BYTES` | `16777216` | The largest result an upload may be: 1 MiB (`1048576`) to 256 MiB (`268435456`) |
 | `QUORUM_PLATFORM_CSP_REPORT_ONLY` | `true` | Whether the web app's content security policy is sent as report-only: a browser reports what it would refuse, and refuses nothing. [The policy](../30-security/30-sign-in.md#report-only-until-the-release) says when the default changes |
@@ -67,6 +67,8 @@ With no `QUORUM_PLATFORM_OIDC_ISSUER` the platform is in the local mode, where a
 ```text
 QUORUM_PLATFORM_OIDC_ISSUER: is unset, and the platform listens on 0.0.0.0:8080, which is no loopback address: set an OIDC issuer, or listen on 127.0.0.1 (in a container whose port is published on the host's 127.0.0.1 alone, set QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK=true)
 ```
+
+In that mode the platform prints a code on its console at start, standard error, beside the log's records and never as one of them, and answers on the loopback names alone. [Try it on one machine](../10-getting-started/10-try-it-on-one-machine.md) runs it, and [the one-machine sign-in](../30-security/30-sign-in.md#the-one-machine-sign-in) says what it holds to.
 
 With an issuer, the client's secret and the session key are required, and each is a file. The platform reads the issuer's discovery document at start, and refuses to start when the document names another issuer, or does not state PKCE S256; an issuer that does not answer leaves it running and not ready until it does. [Signing in](../30-security/30-sign-in.md#signing-in) says how.
 
@@ -98,6 +100,12 @@ Its choices, one log record each, before it serves: the role, the address it is 
 
 ```text
 the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most
+```
+
+In the local mode the sign-in's line says what is different there, and the code itself follows the records on the console, as one line of its own and never one of the log's records:
+
+```text
+a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix
 ```
 
 Every record follows `QUORUM_PLATFORM_LOG_FORMAT` and `QUORUM_PLATFORM_LOG_LEVEL`, those made outside a request included. When it is stopped with SIGTERM or SIGINT, `/readyz` turns to 503 `not ready: shutting down` at once, the platform keeps answering for 5 seconds so that whatever routes to it stops, and then it lets requests in flight finish, for up to 20 seconds.

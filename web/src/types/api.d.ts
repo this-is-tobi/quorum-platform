@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/auth/local": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign the local admin in with the one-time code the console shows
+         * @description The single-machine mode alone: with an identity provider, 404. A code is used once, valid for 10 minutes, and five wrong tries end every code still live.
+         */
+        post: operations["sign-in-local"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/local/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Print a new one-time code on the console
+         * @description The single-machine mode alone: with an identity provider, 404. At most one a minute.
+         */
+        post: operations["print-local-code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -131,6 +171,10 @@ export interface components {
             /** @description The platform's version. */
             version: string;
         };
+        LocalSignInInputBody: {
+            /** @description The code the console shows, twelve characters of Crockford's base32 in groups of four. Case, dashes and spaces do not matter. */
+            code: string;
+        };
         Me: {
             /** @description The host of the issuer the person signed in through, which names it; empty for the local sign-in. */
             issuerHost: string;
@@ -212,6 +256,64 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "sign-in-local": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalSignInInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "print-local-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "sign-out": {
         parameters: {
             query?: never;

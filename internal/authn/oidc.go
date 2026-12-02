@@ -5,6 +5,9 @@
 // session's row. The browser holds one cookie, a random id the server knows only by
 // its hash.
 //
+// With no provider, on one machine, a one-time code printed on the console signs the one
+// local admin in (local.go), into the same sessions, under a cookie of its own.
+//
 // It is the one package that reads the client's secret and the session key.
 package authn
 

@@ -30,11 +30,14 @@ func wireRoles(cfg config.Config, deps Deps, checker *authz.Checker) {
 
 // bootstrapAtSignIn names the first admin at the sign-in of the subject
 // QUORUM_PLATFORM_BOOTSTRAP_ADMIN holds, at the configured issuer alone: a person of
-// another issuer who has the same subject is no one the deployment named. With no
-// subject named, or no issuer, as in the local mode, where the local admin is the one admin,
-// it does nothing and returns no function.
+// another issuer who has the same subject is no one the deployment named. With no subject
+// named it does nothing and returns no function. In the local mode there is no issuer, and
+// the local admin is the one who signs in: it is given the admin role at every sign-in.
 func bootstrapAtSignIn(cfg config.Config, logger *slog.Logger) func(context.Context, *db.Queries, authn.Principal) error {
-	if cfg.BootstrapAdmin == "" || cfg.OIDC == nil {
+	if cfg.OIDC == nil {
+		return bootstrapTheLocalAdmin
+	}
+	if cfg.BootstrapAdmin == "" {
 		return nil
 	}
 	return func(ctx context.Context, q *db.Queries, p authn.Principal) error {
@@ -43,4 +46,23 @@ func bootstrapAtSignIn(cfg config.Config, logger *slog.Logger) func(context.Cont
 		}
 		return members.Bootstrap(ctx, q, p, cfg.BootstrapAdmin, logger)
 	}
+}
+
+// bootstrapTheLocalAdmin gives the local admin the admin role at every sign-in, whatever
+// admins the organization has (PF51): the one who can sign in in the local mode is this one,
+// and a database that an issuer's admin was in first must not lock them out. It is no
+// bootstrap of members.Bootstrap's kind, whose log names QUORUM_PLATFORM_BOOTSTRAP_ADMIN, which
+// is not where this subject comes from, and it says nothing: the start log's sign-in line
+// already says what the mode is.
+func bootstrapTheLocalAdmin(ctx context.Context, q *db.Queries, p authn.Principal) error {
+	return members.GrantLocalAdmin(ctx, q, p)
+}
+
+// signInIssuer is the issuer of the people who can sign in: the configured one, or `local` in
+// the local mode. The organization's admins that count are theirs (PF52).
+func signInIssuer(cfg config.Config) string {
+	if cfg.OIDC != nil {
+		return cfg.OIDC.Issuer
+	}
+	return authn.LocalIssuer
 }

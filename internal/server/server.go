@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -60,9 +61,13 @@ type Deps struct {
 	// Secrets are the client's secret and the session key authn.Load read, from which
 	// Run builds the sign-in in the OIDC mode.
 	Secrets *authn.Secrets
-	// Sessions is the sign-in. Default: in the OIDC mode Run builds it from the
-	// settings, Secrets and Store; otherwise none, and every request is anonymous.
+	// Sessions is the sign-in. Default: Run builds it from the settings and Store, in
+	// the OIDC mode with Secrets and in the local mode with a code on Console; with no
+	// Store, none, and every request is anonymous.
 	Sessions *authn.Sessions
+	// Console is where the local mode prints its one-time codes, which never go through
+	// the logger. Default: standard error.
+	Console io.Writer
 	// IssuerRetryEvery is how often an issuer that did not answer is asked again.
 	// Default: 10 seconds.
 	IssuerRetryEvery time.Duration
@@ -101,6 +106,9 @@ func (d Deps) withDefaults() Deps {
 	if d.Clock == nil {
 		d.Clock = time.Now
 	}
+	if d.Console == nil {
+		d.Console = os.Stderr
+	}
 	if d.ReadyEvery == 0 {
 		d.ReadyEvery = 5 * time.Second
 	}
@@ -133,7 +141,7 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 	api.RegisterConfig(a, reg, cfg, deps.Version)
 	api.RegisterCSPReports(a, reg, deps.Metrics, deps.Clock)
 	authn.Register(a, reg, deps.Sessions)
-	members.Register(a, reg, deps.Store)
+	members.Register(a, reg, deps.Store, signInIssuer(cfg))
 	addWeb(reg, deps.Web)
 	return reg, a
 }
@@ -214,7 +222,8 @@ func internalHandler(deps Deps) http.Handler {
 // is told to stop with SIGTERM or SIGINT. It refuses a TLS pair that does not
 // load, a database role that row-level security does not bind, and an identity
 // provider that names another issuer or does not state PKCE S256, before it binds
-// anything, each as a config.Problem; it then logs its choices.
+// anything, each as a config.Problem; it then logs its choices. In the local mode it
+// then prints the first one-time code on Deps.Console, never through the logger.
 //
 // On the signal, /readyz turns 503 at once, and the server goes on answering for
 // the drain delay so that whatever routes to the pod stops; then both listeners
@@ -245,10 +254,19 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	if deps.Sessions == nil && cfg.OIDC != nil {
+	// The sign-in is the caller's when it gave one, and none without a database to keep
+	// sessions in; else the issuer's, or, with no issuer, the one-machine code's.
+	var local *authn.Local
+	switch {
+	case deps.Sessions != nil || deps.Store == nil:
+	case cfg.OIDC != nil:
 		if deps.Sessions, err = signIn(ctx, cfg, deps); err != nil {
 			return err
 		}
+	default:
+		local = authn.NewLocal(deps.Store, deps.Console, cfg.PublicURL)
+		deps.Sessions = local.Sessions()
+		deps.Sessions.Idle, deps.Sessions.Max, deps.Sessions.Clock = cfg.SessionIdle, cfg.SessionMax, deps.Clock
 	}
 	issuerAway := issuerReadiness(deps)
 	app := &http.Server{
@@ -277,6 +295,14 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		return err
 	}
 	logChoices(deps.Logger, cfg, leaf, database.line)
+	if local != nil {
+		// The first code, on the console and never in the log, once the port it names is bound.
+		if err := local.PrintCode(ctx); err != nil {
+			_ = appListener.Close()
+			_ = internalListener.Close()
+			return fmt.Errorf("printing the first one-time code: %w", err)
+		}
+	}
 	var background sync.WaitGroup
 	backgroundCtx, stopBackground := context.WithCancel(ctx)
 	defer func() {
@@ -511,10 +537,11 @@ func TransportLine(cfg config.Config, leaf *x509.Certificate) string {
 }
 
 // signInLine says how people sign in. The issuer's host names the provider: the
-// platform cannot know which product it is. The local mode's line arrives with it.
+// platform cannot know which product it is. The local mode's line names its cookie's
+// difference, since a browser that refuses the cookie is a person who cannot sign in.
 func signInLine(cfg config.Config) string {
 	if cfg.OIDC == nil {
-		return ""
+		return "a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"
 	}
 	return fmt.Sprintf("the identity provider at %s, a confidential client with PKCE S256; sessions end after %s idle and %s at most",
 		cfg.OIDC.IssuerHost(), config.ShortDuration(cfg.SessionIdle), config.ShortDuration(cfg.SessionMax))

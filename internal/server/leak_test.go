@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -335,4 +336,166 @@ func TestReadyzWaitsForTheIssuerUnderItsOwnSource(t *testing.T) {
 		code, body, err := tryGet("http://" + s.internal + "/readyz")
 		return err == nil && code == http.StatusOK && body == "ready"
 	})
+}
+
+// The local mode's secrets are a code and the cookie it buys. The code is shown on the
+// console and nowhere else; the cookie's value is in the Set-Cookie that sets it and in the
+// requests that carry it, and in no body, log or metric.
+func TestNoCodeReachesALogAResponseOrAMetricInTheLocalMode(t *testing.T) {
+	var logs, console lockedBuffer
+	clk := &clock{now: time.Now()}
+	cfg := localConfig()
+	cfg.SessionIdle, cfg.SessionMax = time.Hour, 12*time.Hour
+	s := start(t, cfg, server.Deps{
+		Logger: newLogger(&logs), Store: dbtest.New(t).Store(t), Console: &console, Clock: clk.Now,
+	})
+	ctx := context.Background()
+	base := "http://" + s.app
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var exchanges []exchange
+	send := func(name, method, target, body string, cookies ...*http.Cookie) exchange {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, target, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Quorum-Platform", "1")
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		for _, c := range cookies {
+			if c == nil {
+				t.Fatalf("%s: a cookie it needs was never set", name)
+			}
+			req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := exchange{name: name, status: resp.StatusCode, header: resp.Header, body: string(raw)}
+		exchanges = append(exchanges, e)
+		return e
+	}
+	codeBody := func(code string) string { return fmt.Sprintf(`{"code":%q}`, code) }
+	printed := func() []string {
+		var codes []string
+		for _, m := range regexp.MustCompile(`with the code (\S+) \(valid 10 minutes, once\)`).FindAllStringSubmatch(console.String(), -1) {
+			codes = append(codes, m[1])
+		}
+		return codes
+	}
+
+	first := printed()
+	if len(first) != 1 {
+		t.Fatalf("the console shows %d codes at start, want 1:\n%s", len(first), console.String())
+	}
+	send("a wrong code", http.MethodPost, base+"/auth/local", codeBody("ABCD-EFGH-JKMN"))
+	signedIn := send("the sign-in", http.MethodPost, base+"/auth/local", codeBody(first[0]))
+	session := signedIn.cookie(authn.LocalCookieName)
+	if signedIn.status != http.StatusNoContent || session == nil {
+		t.Fatalf("the sign-in answered %d %q, want a session", signedIn.status, signedIn.body)
+	}
+	if me := send("GET /v1/me", http.MethodGet, base+"/v1/me", "", session); me.status != http.StatusOK {
+		t.Fatalf("GET /v1/me answered %d %q", me.status, me.body)
+	}
+	send("a used code", http.MethodPost, base+"/auth/local", codeBody(first[0]))
+	send("a code too soon", http.MethodPost, base+"/auth/local/code", "")
+	clk.Advance(2 * time.Minute)
+	send("another code", http.MethodPost, base+"/auth/local/code", "")
+	send("the logout", http.MethodPost, base+"/auth/logout", "", session)
+	code, metrics := get(t, "http://"+s.internal+"/metrics")
+	if code != http.StatusOK {
+		t.Fatalf("/metrics answered %d", code)
+	}
+
+	codes := printed()
+	if len(codes) != 2 {
+		t.Fatalf("the console shows %d codes, want 2", len(codes))
+	}
+	secrets := map[string]string{"the session cookie's value": session.Value}
+	for i, c := range codes {
+		secrets[fmt.Sprintf("code #%d", i)] = c
+		secrets[fmt.Sprintf("code #%d without its dashes", i)] = strings.ReplaceAll(c, "-", "")
+	}
+
+	// The cookie's value travels where a cookie does: in the Set-Cookie that sets it. No
+	// code travels anywhere, since a code is typed from the console and sent as the
+	// request's body alone.
+	carries := map[string]map[string]bool{"the sign-in Set-Cookie": {"the session cookie's value": true}}
+	found := map[string]bool{}
+	for _, e := range exchanges {
+		places := map[string]string{e.name + " body": e.body}
+		for header, values := range e.header {
+			places[e.name+" "+header] = strings.Join(values, "\n")
+		}
+		for place, text := range places {
+			for name, value := range secrets {
+				if !strings.Contains(text, value) {
+					continue
+				}
+				if carries[place][name] {
+					found[place+": "+name] = true
+					continue
+				}
+				t.Errorf("%s holds %s", place, name)
+			}
+		}
+	}
+	if !found["the sign-in Set-Cookie: the session cookie's value"] {
+		t.Error("the sign-in's Set-Cookie does not hold the session cookie's value: the test no longer sees what it exempts")
+	}
+	for name, value := range secrets {
+		if strings.Contains(logs.String(), value) {
+			t.Errorf("the log holds %s", name)
+		}
+		if strings.Contains(metrics, value) {
+			t.Errorf("/metrics holds %s", name)
+		}
+	}
+	if strings.Contains(logs.String(), "sign in at") || strings.Contains(metrics, "sign in at") {
+		t.Error("the console's line reached the log or the metrics")
+	}
+	if !strings.Contains(logs.String(), `"route":"POST /auth/local"`) {
+		t.Fatalf("the log has no request line of the sign-in, so it was not captured:\n%s", logs.String())
+	}
+
+	// Every label of the request counter is a route of the registry, here too.
+	reg, _ := server.Build(localConfig(), server.Deps{})
+	patterns := map[string]bool{"unmatched": true}
+	for _, route := range reg.Routes() {
+		patterns[route.Method+" "+route.Pattern] = true
+	}
+	routeLabel := regexp.MustCompile(`^quorum_platform_http_requests_total\{code="(\d{3})",method="([A-Z]+)",route="([^"]*)"\}`)
+	for _, line := range strings.Split(metrics, "\n") {
+		if !strings.HasPrefix(line, "quorum_platform_http_requests_total{") {
+			continue
+		}
+		if m := routeLabel.FindStringSubmatch(line); m == nil || !patterns[m[3]] {
+			t.Errorf("the request counter has a label from no closed set: %s", line)
+		}
+	}
+}
+
+func TestTheStartLogNamesTheLocalSignInAndTheConsoleHoldsItsCode(t *testing.T) {
+	var logs, console lockedBuffer
+	s := start(t, localConfig(), server.Deps{Logger: newLogger(&logs), Store: dbtest.New(t).Store(t), Console: &console})
+
+	want := `"name":"sign-in","line":"a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"`
+	if !strings.Contains(logs.String(), want) {
+		t.Errorf("the start log lacks %s:\n%s", want, logs.String())
+	}
+	_, port, _ := net.SplitHostPort(s.app)
+	line := regexp.MustCompile(`^sign in at http://localhost:` + port + `/sign-in/local with the code [0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4} \(valid 10 minutes, once\)\n$`)
+	if !line.MatchString(console.String()) {
+		t.Errorf("the console holds %q, want the one line that names the sign-in page and the code", console.String())
+	}
+	if code, body := get(t, "http://"+s.internal+"/readyz"); code != http.StatusOK || body != "ready" {
+		t.Errorf("/readyz answered %d %q, want ready", code, body)
+	}
 }
