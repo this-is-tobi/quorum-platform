@@ -1,6 +1,6 @@
 # The data model
 
-The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by five migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
+The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by six migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
 
 **Every table forces row-level security, and the role the server connects as owns none of them.** A query that forgets to name its organization reads nothing and writes nothing, whatever the code around it does.
 
@@ -15,6 +15,7 @@ Every table but `organizations` holds an `org_id`. Identifiers are `uuid`s from 
 | `00003_decisions` | `decisions` | Triage records on three axes, lifecycle, judgement and suppression, each following the one it replaces |
 | `00004_validations` | `validations` | Empty and read by nothing: see [what is reserved](#what-is-reserved) |
 | `00005_sessions` | `sessions`, `logins`, `local_codes` | A sign-in while it lasts: the session, the login that was begun and not finished, and the one-time codes of the single-machine mode, each keyed by the hash of a secret the browser holds |
+| `00006_digest_keys` | `run_files` | Keys a file's coverage by the SHA-256 of its profile and of its path, through `text_sha256`, the digest of a text's UTF-8 bytes: a key of the database holds 2704 bytes, and git allows a path of 4 KiB. SHA-256 and not MD5, which a PostgreSQL whose OpenSSL runs in FIPS mode refuses. A read of a file's coverage compares the profile and the path themselves too, so two of one digest read as a file the run did not cover, never as each other |
 
 Each migration has its `-- +goose Down`, which drops what it made. A down migration is run by hand and never by the platform.
 
@@ -84,10 +85,10 @@ quorum-platform migrate down-to <version>  # by hand: back to a version, 0 for n
 ```
 
 ```text
-migrated the database from 0 to 5; organization default
+migrated the database from 0 to 6; organization default
 ```
 
-`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 5; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
+`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 6; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
 
 A database that does not answer is waited for, every second, for five minutes. After that `migrate` exits with code 1:
 
@@ -109,8 +110,8 @@ The server looks at the database every five seconds, and `/readyz` answers 503 w
 | Reason | When |
 | --- | --- |
 | `the database did not answer` | The database cannot be reached, or does not answer within three seconds. It is ready again as soon as it answers |
-| `the database's schema 0004 is older than this binary's 0005: run quorum-platform migrate` | The migration was not run |
-| `the database's schema 0006 is newer than this binary's 0005: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
+| `the database's schema 0005 is older than this binary's 0006: run quorum-platform migrate` | The migration was not run |
+| `the database's schema 0007 is newer than this binary's 0006: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
 
 The words keep to the kind of failure. What the database said, a timeout, a refused connection or a grant that was taken away, is in the log, on the record that says the database is not ready, under `cause`.
 

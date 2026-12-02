@@ -35,6 +35,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
@@ -451,6 +452,45 @@ func TestTheRoutersOwnRefusalsAreProblemsWithTheHeadersEveryResponseCarries(t *t
 	}
 }
 
+// A path is text: one that, decoded, holds U+0000 or bytes that are no UTF-8 names no route, and is
+// refused before a session is looked up or a handler hands it to PostgreSQL, which refuses it as no
+// text and would make it a 500.
+func TestAPathThatIsNoTextIsNotFound(t *testing.T) {
+	p := platformtest.New(t, platformtest.Options{})
+	p.AddProject("alpha")
+	admin, _ := p.SignIn("ada", authz.Admin)
+	invalid := string([]byte{0xff})
+
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/v1/projects/a%00b"},
+		{"GET", "/v1/projects/a%00b/runs"},
+		{"GET", "/v1/projects/a%ffb/runs"},
+		{"GET", "/v1/projects/a%00b/runs/1"},
+		{"GET", "/v1/projects/a%00b/runs/1/result"},
+		{"GET", "/v1/projects/a%00b/findings"},
+		{"GET", "/v1/projects/a%00b/findings/1"},
+		{"POST", "/v1/projects/a%00b/runs"},
+		{"POST", "/v1/projects/a%00b/findings/1/decisions"},
+		{"GET", "/v1/projects/a" + invalid + "b/runs"},
+		{"GET", "/v1/projects/a%c0%80b/runs"},
+		{"GET", "/v1/projects/a%ed%a0%80b/runs"},
+		{"GET", "/v1/projects/alpha/runs/%00"},
+		{"GET", "/a%00b"},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			rec := p.Do(tc.method, tc.path, admin, "{}")
+
+			problem := platformtest.ProblemOf(t, rec)
+			if rec.Code != http.StatusNotFound || problem["code"] != "route.not-found" || problem["title"] != "No such route." {
+				t.Errorf("answered %d %v, want 404 route.not-found", rec.Code, problem)
+			}
+		})
+	}
+	if strings.Contains(p.Logs.String(), "internal error") {
+		t.Errorf("a path that is no text was logged as an internal error:\n%s", p.Logs)
+	}
+}
+
 func TestRunServesTheAppEmbeddedInTheBinary(t *testing.T) {
 	s := platformtest.Start(t, platformtest.LocalConfig(), server.Deps{})
 
@@ -759,10 +799,10 @@ func TestARouteWithAPermissionNothingChecksIsRefusedNotServed(t *testing.T) {
 func TestTheRequestLineHoldsTheRoutePatternAndNoQuery(t *testing.T) {
 	var logs platformtest.LockedBuffer
 	var reg routes.Registry
-	reg.Add(routes.Route{Method: "GET", Pattern: "/v1/projects/{project}/runs/{run}", Permission: routes.Public, Handler: text("run")})
+	reg.Add(routes.Route{Method: "GET", Pattern: "/v1/examples/{example}/things/{thing}", Permission: routes.Public, Handler: text("run")})
 	handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg, Logger: platformtest.NewLogger(&logs)})
 
-	rec := do(handler, "GET", "http://"+publicHost+"/v1/projects/acme/runs/3?token=query-secret", map[string]string{
+	rec := do(handler, "GET", "http://"+publicHost+"/v1/examples/acme/things/3?token=query-secret", map[string]string{
 		"Cookie":        "qp-session=cookie-secret",
 		"Authorization": "Bearer bearer-secret",
 	})
@@ -777,7 +817,7 @@ func TestTheRequestLineHoldsTheRoutePatternAndNoQuery(t *testing.T) {
 	if line == nil {
 		t.Fatalf("no request line in the log:\n%s", logs.String())
 	}
-	if line["method"] != "GET" || line["route"] != "GET /v1/projects/{project}/runs/{run}" || line["status"] != float64(200) {
+	if line["method"] != "GET" || line["route"] != "GET /v1/examples/{example}/things/{thing}" || line["status"] != float64(200) {
 		t.Errorf("request line %v, want the method, the route's pattern and the status", line)
 	}
 	if line["id"] != rec.Header().Get("X-Request-Id") {
@@ -798,10 +838,10 @@ func TestATraceCarriesNeitherTheClientNorThePath(t *testing.T) {
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)))
 	t.Cleanup(func() { otel.SetTracerProvider(noop.NewTracerProvider()) })
 	var reg routes.Registry
-	reg.Add(routes.Route{Method: "GET", Pattern: "/v1/projects/{project}/runs/{run}", Permission: routes.Public, Handler: text("run")})
+	reg.Add(routes.Route{Method: "GET", Pattern: "/v1/examples/{example}/things/{thing}", Permission: routes.Public, Handler: text("run")})
 	handler := server.Handler(platformtest.LocalConfig(), server.Deps{Registry: &reg})
 
-	req := httptest.NewRequest("GET", "http://"+publicHost+"/v1/projects/acme/runs/3?token=query-secret", nil)
+	req := httptest.NewRequest("GET", "http://"+publicHost+"/v1/examples/acme/things/3?token=query-secret", nil)
 	req.RemoteAddr = "203.0.113.7:51234"
 	req.Header.Set("User-Agent", "a-browser/1.0")
 	req.Header.Set("X-Forwarded-For", "198.51.100.9")
@@ -812,7 +852,7 @@ func TestATraceCarriesNeitherTheClientNorThePath(t *testing.T) {
 	if len(spans) != 1 {
 		t.Fatalf("%d spans exported, want 1", len(spans))
 	}
-	if got := spans[0].Name; got != "GET /v1/projects/{project}/runs/{run}" {
+	if got := spans[0].Name; got != "GET /v1/examples/{example}/things/{thing}" {
 		t.Errorf("span named %q, want the route's pattern", got)
 	}
 	var route string
@@ -830,7 +870,7 @@ func TestATraceCarriesNeitherTheClientNorThePath(t *testing.T) {
 			}
 		}
 	}
-	if route != "/v1/projects/{project}/runs/{run}" {
+	if route != "/v1/examples/{example}/things/{thing}" {
 		t.Errorf("http.route %q, want the route's pattern", route)
 	}
 	if rec.Code != 200 || rec.Body.String() != "run" {
@@ -1178,16 +1218,16 @@ func TestReadyzFollowsTheDatabaseTheServerServesFrom(t *testing.T) {
 	}
 
 	// A rollback of the platform leaves a schema newer than the binary's.
-	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (6, true)"); err != nil {
+	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (7, true)"); err != nil {
 		t.Fatal(err)
 	}
 	platformtest.WaitFor(t, func() bool {
 		code, body := readyz()
 		return code == http.StatusServiceUnavailable &&
-			body == "not ready: the database's schema 0006 is newer than this binary's 0005: roll the platform forward"
+			body == "not ready: the database's schema 0007 is newer than this binary's 0006: roll the platform forward"
 	})
 
-	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 6"); err != nil {
+	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 7"); err != nil {
 		t.Fatal(err)
 	}
 	platformtest.WaitFor(t, func() bool { code, body := readyz(); return code == http.StatusOK && body == "ready" })

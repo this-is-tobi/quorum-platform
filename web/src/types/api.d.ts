@@ -152,6 +152,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The projects of the organization, by slug */
+        get: operations["list-projects"];
+        put?: never;
+        /**
+         * Add a project
+         * @description The repository must read https://<host>/<owner>/<name>. A slug another project holds is refused.
+         */
+        post: operations["create-project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A project */
+        get: operations["get-project"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The runs of a project, the newest first */
+        get: operations["list-runs"];
+        put?: never;
+        /**
+         * Upload a quorum result
+         * @description The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does.
+         */
+        post: operations["upload-run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/runs/{run}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A run, with its meta as it was stored */
+        get: operations["get-run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/runs/{run}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The exact bytes of a run's result, as they were uploaded */
+        get: operations["get-run-result"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -170,6 +263,16 @@ export interface components {
             quorum: components["schemas"]["QuorumRange"];
             /** @description The platform's version. */
             version: string;
+        };
+        CreateInputBody: {
+            /** @description The branch results are measured against. Default: main. */
+            defaultBranch?: string;
+            /** @description The name people read, with no control character. */
+            name: string;
+            /** @description The repository's address, https://<host>/<owner>/<name>, with no credentials, port, query or fragment. */
+            repository: string;
+            /** @description Lower-case letters, digits, dots, underscores and hyphens, from 1 to 64 characters, starting and ending with a letter or a digit. */
+            slug: string;
         };
         LocalSignInInputBody: {
             /** @description The code the console shows, twelve characters of Crockford's base32 in groups of four. Case, dashes and spaces do not matter. */
@@ -215,6 +318,20 @@ export interface components {
             /** @description The person's subject at the issuer: with the issuer, what identifies them. */
             subject: string;
         };
+        Outcome: {
+            /** @description True when these exact bytes are a run of the project already: nothing changed. */
+            duplicate: boolean;
+            /** @description The platform's words for a result that was kept unread. */
+            note?: string;
+            /** @description What the run holds of each profile, empty while nothing was read of it. */
+            profiles: components["schemas"]["ProfileCounts"][];
+            run: components["schemas"]["RunRef"];
+            /**
+             * @description read: a new run, read. stored-unread: a new run kept unread, for a release the platform does not hold yet. duplicate: these bytes are a run of the project already.
+             * @enum {string}
+             */
+            status: "read" | "stored-unread" | "duplicate";
+        };
         Problem: {
             /** @description A dotted code a program can match on, such as upload.too-large. */
             code: string;
@@ -230,11 +347,163 @@ export interface components {
             /** @description A URI reference naming the kind of problem: always about:blank, the code says the rest. */
             type: string;
         };
+        ProfileCounts: {
+            /**
+             * Format: int64
+             * @description The findings the panel discarded. In a public view, the count the result states, which includes the finder's, withheld from the view.
+             */
+            discarded: number;
+            /**
+             * Format: int64
+             * @description The findings the panel kept.
+             */
+            kept: number;
+            /** @description The profile's id. */
+            profile: string;
+            /**
+             * Format: int64
+             * @description The findings the review left unreviewed.
+             */
+            unreviewed: number;
+        };
+        Project: {
+            /**
+             * Format: date-time
+             * @description When the project was added.
+             */
+            createdAt: string;
+            /** @description The branch results are measured against. */
+            defaultBranch: string;
+            /** @description The name people read, as the admin who added it wrote it. */
+            name: string;
+            /** @description The repository's address, https://<host>/<owner>/<name>. */
+            repository: string;
+            /** @description The name its routes and its pages call it by: lower-case letters, digits, dots, underscores and hyphens. */
+            slug: string;
+        };
         QuorumRange: {
             /** @description The oldest quorum release this platform reads. */
             first: string;
             /** @description The newest quorum release this platform reads. */
             last: string;
+        };
+        Refusal: {
+            /** @description The problem's dotted code. */
+            code: string;
+            /** @description The problem's title: the sentence a person reads. */
+            title: string;
+        };
+        RunRef: {
+            /**
+             * Format: int64
+             * @description The run's number in its project: the order the project received its results.
+             */
+            number: number;
+            /** @description The quorum release that wrote the result, as the result names it. */
+            quorumVersion: string;
+            /** @description Where the review's diff came from, as the result records it. Empty while nothing was read of it. */
+            source?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description What became of the result: read, stored unread because its release is one the platform does not hold, or refused when it was read.
+             * @enum {string}
+             */
+            status: "read" | "stored-unread" | "refused";
+            /**
+             * @description Whether the result is a full one or a public view. Empty while nothing was read of it.
+             * @enum {string}
+             */
+            view?: "full" | "public";
+        };
+        RunRow: {
+            /**
+             * Format: int64
+             * @description The findings the panel kept, over every profile.
+             */
+            kept: number;
+            /**
+             * Format: int64
+             * @description The run's number in its project.
+             */
+            number: number;
+            /** @description The quorum release that wrote the result. */
+            quorumVersion: string;
+            /**
+             * Format: date-time
+             * @description When the platform received the result.
+             */
+            receivedAt: string;
+            /** @description Where the review's diff came from. Empty while nothing was read of the result. */
+            source?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description read, stored unread for a release the platform does not hold yet, or refused when it was read.
+             * @enum {string}
+             */
+            status: "read" | "stored-unread" | "refused";
+            /**
+             * @description A full result or a public view. Empty while nothing was read of it.
+             * @enum {string}
+             */
+            view?: "full" | "public";
+        };
+        RunView: {
+            /**
+             * Format: int64
+             * @description How long the review took.
+             */
+            durationMs?: number;
+            /**
+             * Format: int32
+             * @description How long reading the result took, in milliseconds.
+             */
+            ingestMs?: number;
+            /** @description The result's meta, as it was stored, with U+0000 written as <U+0000>. */
+            meta?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: int64
+             * @description The run's number in its project.
+             */
+            number: number;
+            /**
+             * @description How the result reached the platform.
+             * @enum {string}
+             */
+            provenance: "upload" | "ci" | "runner";
+            /** @description The quorum release that wrote the result. */
+            quorumVersion: string;
+            /**
+             * Format: date-time
+             * @description When the platform received the result.
+             */
+            receivedAt: string;
+            /** @description Why the run was refused when it was read, for a run that was. */
+            refusal?: components["schemas"]["Refusal"];
+            /** @description Where the review's diff came from. */
+            source?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: date-time
+             * @description When the review started, as the result says.
+             */
+            startedAt?: string;
+            /**
+             * @description read, stored unread for a release the platform does not hold yet, or refused when it was read.
+             * @enum {string}
+             */
+            status: "read" | "stored-unread" | "refused";
+            /** @description The name of the person who uploaded it, empty when it was not a person. */
+            uploadedBy: string;
+            /**
+             * @description A full result or a public view.
+             * @enum {string}
+             */
+            view?: "full" | "public";
         };
         SetRoleInputBody: {
             /**
@@ -485,6 +754,257 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRow"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "upload-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        /** @description The result's bytes, exactly as quorum wrote them with -f json. */
+        requestBody?: {
+            content: {
+                "application/json": string;
+            };
+        };
+        responses: {
+            /** @description These exact bytes are a run of the project already: that run, and nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description The result is of a release the platform does not hold yet: it is stored, unread, and read once the platform holds the release. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The run's number in the project. */
+                run: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-run-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The run's number in the project. */
+                run: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result as it was uploaded, byte for byte, as an attachment named run-<number>.json. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
                 };
             };
             /** @description Error */

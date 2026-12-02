@@ -82,14 +82,26 @@ type Object struct {
 	ID   uuid.UUID
 }
 
+// source is what a Checker reads the roles and the projects from: the store, which a test
+// may stand a counting reader in front of.
+type source interface {
+	Org() uuid.UUID
+	WithOrgRead(ctx context.Context, fn func(*db.Queries) error) error
+}
+
 // Checker decides access from the roles the store holds. With no store it knows no role,
 // so every permission that needs one is refused.
 type Checker struct {
-	store *store.Store
+	source source
 }
 
 // New is a Checker that reads roles from s, which may be nil.
-func New(s *store.Store) *Checker { return &Checker{store: s} }
+func New(s *store.Store) *Checker {
+	if s == nil {
+		return &Checker{}
+	}
+	return &Checker{source: s}
+}
 
 func required() *problem.Problem {
 	return problem.New(http.StatusUnauthorized, "auth.required", "Sign in first.")
@@ -102,15 +114,21 @@ func denied() *problem.Problem {
 // RoleOf is the role p holds in the organization, empty when they hold none. A failure
 // of the database is returned as it is, and never read as a role.
 func (c *Checker) RoleOf(ctx context.Context, p authn.Principal) (Role, error) {
-	if c.store == nil || p.ID == uuid.Nil {
+	if c.source == nil || p.ID == uuid.Nil {
 		return "", nil
 	}
-	var relation string
-	err := c.store.WithOrgRead(ctx, func(q *db.Queries) error {
+	var role Role
+	err := c.source.WithOrgRead(ctx, func(q *db.Queries) error {
 		var err error
-		relation, err = q.GetOrganizationRole(ctx, p.ID)
+		role, err = roleIn(ctx, q, p)
 		return err
 	})
+	return role, err
+}
+
+// roleIn reads p's role in the transaction q belongs to.
+func roleIn(ctx context.Context, q *db.Queries, p authn.Principal) (Role, error) {
+	relation, err := q.GetOrganizationRole(ctx, p.ID)
 	if errors.Is(err, store.ErrNoRows) {
 		return "", nil
 	}
@@ -147,43 +165,71 @@ func (c *Checker) Check(ctx context.Context, p authn.Principal, permission route
 	if permission == routes.Session {
 		return nil
 	}
-	if obj.Kind != KindOrganization && obj.Kind != KindProject {
+	if !knownKind(obj.Kind) {
 		return denied()
 	}
 	role, err := c.RoleOf(ctx, p)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(permissions[role], permission) {
+	return decide(p, permission, obj, role)
+}
+
+// decide is what Check and Route answer once the role is read: the one place a permission
+// is held or not, so that the two never read a table differently.
+func decide(p authn.Principal, permission routes.Permission, obj Object, role Role) error {
+	switch {
+	case permission == routes.Public:
+		return nil
+	case p.ID == uuid.Nil:
+		return required()
+	case permission == routes.Session:
+		return nil
+	case !knownKind(obj.Kind), !slices.Contains(permissions[role], permission):
 		return denied()
 	}
 	return nil
 }
 
-// ObjectOf is what a request asks its permission of: the project its path names, or the
-// organization. A project that does not exist is the project all the same, with no id:
-// its handler answers 404, and a request that would not be allowed is refused first.
-func (c *Checker) ObjectOf(r *http.Request, route routes.Route) (Object, error) {
-	if c.store == nil {
-		return Object{Kind: kindOf(route)}, nil
+func knownKind(kind string) bool { return kind == KindOrganization || kind == KindProject }
+
+// access is what a request asks its permission of and the role the person holds, read in
+// one transaction: the project the route's path names, or the organization, and the role at
+// the organization, which a project inherits. They are one snapshot, so a role and a project
+// that changed between two reads are never decided on together, and a project request costs
+// one read here and not two. A project that does not exist is the project all the same, with
+// no id: its handler answers 404, and a request that would not be allowed is refused first.
+//
+// A read that fails is an error and never a role: the request is refused, not allowed.
+func (c *Checker) access(ctx context.Context, p authn.Principal, route routes.Route, slug string) (Object, Role, error) {
+	if c.source == nil {
+		return Object{Kind: kindOf(route)}, "", nil
 	}
-	if kindOf(route) != KindProject {
-		return Object{Kind: KindOrganization, ID: c.store.Org()}, nil
+	object := Object{Kind: KindOrganization, ID: c.source.Org()}
+	inProject := kindOf(route) == KindProject
+	if inProject {
+		object = Object{Kind: KindProject}
 	}
-	object := Object{Kind: KindProject}
-	slug := r.PathValue("project")
-	if slug == "" {
-		return object, nil
-	}
-	err := c.store.WithOrgRead(r.Context(), func(q *db.Queries) error {
-		id, err := q.ProjectIDBySlug(r.Context(), slug)
-		if errors.Is(err, store.ErrNoRows) {
-			return nil
+	var role Role
+	err := c.source.WithOrgRead(ctx, func(q *db.Queries) error {
+		if inProject && slug != "" {
+			id, err := q.ProjectIDBySlug(ctx, slug)
+			switch {
+			case errors.Is(err, store.ErrNoRows):
+			case err != nil:
+				return err
+			default:
+				object.ID = id
+			}
 		}
-		object.ID = id
+		var err error
+		role, err = roleIn(ctx, q, p)
 		return err
 	})
-	return object, err
+	if err != nil {
+		return Object{}, "", err
+	}
+	return object, role, nil
 }
 
 func kindOf(route routes.Route) string {
@@ -194,9 +240,9 @@ func kindOf(route routes.Route) string {
 }
 
 // Route is the registry's check of a request: the session's part, which authn answers
-// for the route, then the permission's, which Check decides for the organization or
-// the project the path names. A public route is served, and a session's needs the
-// session alone, as authn says; an atom needs the role that holds it.
+// for the route, then the permission's, which decide holds for the organization or the
+// project the path names. A public route is served, and a session's needs the session
+// alone, as authn says; an atom needs the role that holds it.
 func (c *Checker) Route(r *http.Request, route routes.Route) error {
 	if err := authn.Authenticate(r, route); err != nil {
 		return err
@@ -208,9 +254,9 @@ func (c *Checker) Route(r *http.Request, route routes.Route) error {
 	if err != nil {
 		return err
 	}
-	object, err := c.ObjectOf(r, route)
+	object, role, err := c.access(r.Context(), principal, route, r.PathValue("project"))
 	if err != nil {
 		return err
 	}
-	return c.Check(r.Context(), principal, route.Permission, object)
+	return decide(principal, route.Permission, object, role)
 }

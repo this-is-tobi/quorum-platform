@@ -5,10 +5,6 @@
 select relation from memberships
 where subject_id = $1 and object_type = 'organization' and object_id = app_org();
 
--- name: ProjectIDBySlug :one
--- The project a route's path names, which the checked function takes as its object.
-select id from projects where slug = $1;
-
 -- name: SetOrganizationRole :exec
 -- A principal is given a role in the organization, or has theirs changed: the one
 -- relation they hold to it. created_by is the principal who gave it, and is left as

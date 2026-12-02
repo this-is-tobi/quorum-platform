@@ -11,7 +11,7 @@ import (
 )
 
 // QuorumRange is the quorum releases the platform reads, from the first it holds
-// to the last. It is empty until the platform holds contracts to read them with.
+// to the last. It is empty when the platform holds none.
 type QuorumRange struct {
 	First string `json:"first" doc:"The oldest quorum release this platform reads."`
 	Last  string `json:"last" doc:"The newest quorum release this platform reads."`
@@ -30,8 +30,8 @@ type Config struct {
 type configOutput struct{ Body Config }
 
 // RegisterConfig adds GET /v1/config, public: the sign-in page reads it to know
-// which button to draw.
-func RegisterConfig(a huma.API, reg *routes.Registry, cfg config.Config, version string) {
+// which button to draw, and the upload page which releases of quorum are read.
+func RegisterConfig(a huma.API, reg *routes.Registry, cfg config.Config, version string, quorum QuorumRange) {
 	Register(a, reg, huma.Operation{
 		OperationID: "get-config",
 		Method:      http.MethodGet,
@@ -39,7 +39,7 @@ func RegisterConfig(a huma.API, reg *routes.Registry, cfg config.Config, version
 		Summary:     "What the app needs before anyone signs in",
 		Tags:        []string{"app"},
 	}, routes.Public, func(context.Context, *struct{}) (*configOutput, error) {
-		body := Config{Version: version, Mode: "local", CSPReportOnly: cfg.CSPReportOnly}
+		body := Config{Version: version, Mode: "local", Quorum: quorum, CSPReportOnly: cfg.CSPReportOnly}
 		if cfg.OIDC != nil {
 			body.Mode = "oidc"
 			body.IssuerHost = cfg.OIDC.IssuerHost()

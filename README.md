@@ -33,6 +33,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 *Getting started*
 - [Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) *- The binary, a PostgreSQL of your own, and the one-time code the console prints to sign in, for this machine alone*
 - [Deploy on Kubernetes](./docs/10-getting-started/20-deploy-on-kubernetes.md) *- The Keycloak client the platform signs people in through, and the two secrets it reads*
+- [Your first upload](./docs/10-getting-started/30-your-first-upload.md) *- Adding a project, uploading a quorum result, and what each answer means*
 
 *Using it*
 - [Roles and members](./docs/20-using/30-roles-and-members.md) *- The three roles and what each holds, the first admin, the last admin, and how a role is given*
@@ -44,4 +45,5 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 *Reference*
 - [The API](./docs/95-reference/10-api.md) *- The OpenAPI document, the permission of every route, and the problem every refusal is*
 - [The data model](./docs/95-reference/20-data-model.md) *- The tables, the row-level security that holds every row to one organization, the two roles that connect, and the migrations*
+- [The quorum releases it reads](./docs/95-reference/30-quorum-releases.md) *- The releases held, what is done with a version it does not hold, the checks a result passes, and how a release is vendored*
 - [How the platform is built](./docs/95-reference/40-architecture.md) *- The binary, its two ports, the web app inside it and the packages*

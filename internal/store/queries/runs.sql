@@ -1,0 +1,82 @@
+-- name: RunByDigest :one
+-- The run of a project that holds exactly these bytes, if there is one: the same bytes twice are
+-- one run.
+select number, quorum_version, view, source, status, counts
+from runs where project_id = $1 and digest = $2;
+
+-- name: TakeRunNumber :one
+-- The number the project's next run takes, and the project's row held until the transaction ends:
+-- two results of one project are numbered, and read, one after the other, in the order the
+-- project received them.
+update projects set next_run = next_run + 1 where id = $1 returning (next_run - 1)::int as number;
+
+-- name: InsertRun :one
+-- A result received: its bytes gzipped with their digest and size, and the release it names. It
+-- is stored unread, and read in the same transaction when its release is one the platform holds.
+-- The time it was received is taken here, once the project's row is held, so that the numbers and the
+-- times of a project's runs run in the same order.
+insert into runs (org_id, project_id, number, provenance, uploaded_by, quorum_version, digest, bytes_gz, size_bytes, status, received_at)
+values (app_org(), $1, $2, 'upload', sqlc.narg(uploaded_by), $3, $4, $5, $6, 'stored-unread', clock_timestamp())
+returning id, received_at;
+
+-- name: MarkRunRead :exec
+-- What was read of a result: the run is read, with its view, its source, its profiles, its counts, its
+-- meta and when it started, and how long reading it took.
+update runs set
+    status = 'read', view = $2, source = $3, profiles = $4, family = $5, meta = $6, counts = $7,
+    started_at = $8, duration_ms = $9, read_at = clock_timestamp(), ingest_ms = $10
+where id = $1;
+
+-- name: RefuseRun :exec
+-- A run whose read failed when the platform came to it: refused, with the problem's code and title,
+-- and never read again.
+update runs set status = 'refused', refusal = $2 where id = $1;
+
+-- name: InsertRunFiles :exec
+-- What a run reviewed of each file, which is what makes "not seen" mean something. A file a
+-- coverage lists twice is written once, and so is a second file whose profile and path share
+-- the first's digests, which a key of digests cannot tell apart.
+insert into run_files (org_id, run_id, profile, path, status, reason, has_left, has_gap)
+select app_org(), sqlc.arg(run_id)::uuid, f.profile, f.path, f.status, nullif(f.reason, ''), f.has_left, f.has_gap
+from (
+    select
+        unnest(sqlc.arg(profiles)::text[]) as profile,
+        unnest(sqlc.arg(paths)::text[]) as path,
+        unnest(sqlc.arg(statuses)::text[]) as status,
+        unnest(sqlc.arg(reasons)::text[]) as reason,
+        unnest(sqlc.arg(has_left)::boolean[]) as has_left,
+        unnest(sqlc.arg(has_gap)::boolean[]) as has_gap
+) as f
+on conflict (run_id, text_sha256(profile), text_sha256(path)) do nothing;
+
+-- name: LockProject :exec
+-- A project's row, held until the transaction ends, for the transaction that reads a run of it.
+select 1 from projects where id = $1 for update;
+
+-- name: NextPendingRun :one
+-- The first run stored unread whose release is one the platform now holds, and which the pass has
+-- not already failed to read, taken for the transaction and skipped by any other that has it:
+-- several servers share the work, and no run is read twice.
+select id, project_id, number, quorum_version, bytes_gz, size_bytes, digest
+from runs
+where status = 'stored-unread' and quorum_version = any(sqlc.arg(versions)::text[])
+  and id <> all(sqlc.arg(failed)::uuid[])
+order by project_id, number
+for update skip locked
+limit 1;
+
+-- name: ListRuns :many
+-- The runs of a project, the newest first.
+select number, source, quorum_version, view, status, received_at, counts
+from runs where project_id = $1 order by number desc;
+
+-- name: GetRun :one
+-- A run of a project by its number, with the name of the person who uploaded it.
+select r.number, r.provenance, r.quorum_version, r.view, r.source, r.status, r.refusal, r.meta, r.counts,
+       r.started_at, r.duration_ms, r.received_at, r.ingest_ms, coalesce(p.name, '')::text as uploaded_by
+from runs r left join principals p on p.id = r.uploaded_by
+where r.project_id = $1 and r.number = $2;
+
+-- name: GetRunBytes :one
+-- The bytes of a run as they were uploaded, gzipped, with their digest and size.
+select bytes_gz, digest, size_bytes from runs where project_id = $1 and number = $2;

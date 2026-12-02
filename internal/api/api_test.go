@@ -271,7 +271,7 @@ func TestConfigNamesTheModeAndTheVersion(t *testing.T) {
 	get := func(t *testing.T, cfg config.Config) (map[string]any, *huma.Operation) {
 		t.Helper()
 		a, reg := newAPI()
-		api.RegisterConfig(a, reg, cfg, "1.2.3")
+		api.RegisterConfig(a, reg, cfg, "1.2.3", api.QuorumRange{})
 		rec := httptest.NewRecorder()
 		reg.Mux(nil).ServeHTTP(rec, httptest.NewRequest("GET", "/v1/config", nil))
 		if rec.Code != http.StatusOK {
@@ -326,4 +326,17 @@ func mustJSON(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(encoded)
+}
+
+func TestConfigNamesTheReleasesOfQuorumTheServerReads(t *testing.T) {
+	a, reg := newAPI()
+	api.RegisterConfig(a, reg, config.Config{}, "1.2.3", api.QuorumRange{First: "0.18.0", Last: "0.20.0"})
+	rec := httptest.NewRecorder()
+
+	reg.Mux(nil).ServeHTTP(rec, httptest.NewRequest("GET", "/v1/config", nil))
+
+	body := decode(t, rec.Body.Bytes())
+	if got, want := mustJSON(t, body["quorum"]), `{"first":"0.18.0","last":"0.20.0"}`; got != want {
+		t.Errorf("quorum = %s, want %s", got, want)
+	}
 }

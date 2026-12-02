@@ -110,10 +110,10 @@ func tooLarge(op *huma.Operation) *problem.Problem {
 		// An upload's operation allows one byte more than the cap, so that a body
 		// of exactly the cap is read whole and one over it stops the read.
 		return problem.New(http.StatusRequestEntityTooLarge, "upload.too-large",
-			"The result is over the platform's cap of "+size(limit-1)+".")
+			"The result is over the platform's cap of "+Size(limit-1)+".")
 	}
 	return problem.New(http.StatusRequestEntityTooLarge, "request.too-large",
-		"The request is over the platform's cap of "+size(limit)+".")
+		"The request is over the platform's cap of "+Size(limit)+".")
 }
 
 func requestTimeout(op *huma.Operation) *problem.Problem {
@@ -142,9 +142,9 @@ func invalid(status int, msg string, errs []error) *problem.Problem {
 	return problem.New(status, "request.invalid", "The request is not valid: "+first+".")
 }
 
-// size writes a byte count as Decision 34 does: bytes under a KiB, then KiB
+// Size writes a byte count as Decision 34 does: bytes under a KiB, then KiB
 // and MiB with one decimal.
-func size(n int64) string {
+func Size(n int64) string {
 	switch {
 	case n < 1<<10:
 		return fmt.Sprintf("%d bytes", n)

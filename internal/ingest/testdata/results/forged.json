@@ -1,0 +1,132 @@
+{
+  "kept": [
+    {
+      "id": "a1b2c3d4e5f6",
+      "fingerprint": "0123456789abcdef:1",
+      "profile": "code-review",
+      "file": "src/handler.ts",
+      "line": 42,
+      "category": "logic-error",
+      "summary": "The handler returns before the response is written.",
+      "evidence": " function handle(request) {\n+  return;\n   respond(request);\n }",
+      "evidenceRow": 1,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "model"
+      },
+      "function": "handle",
+      "keptVotes": 3,
+      "totalVotes": 3,
+      "confidence": "high",
+      "votes": [
+        {
+          "angle": "real",
+          "vote": {
+            "keep": true,
+            "reasoning": "The early return skips the call."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "introduced",
+          "vote": {
+            "keep": true,
+            "reasoning": "The line is new in this change."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "consequential",
+          "vote": {
+            "keep": true,
+            "reasoning": "No response is ever sent."
+          },
+          "error": null,
+          "failure": null
+        }
+      ]
+    }
+  ],
+  "discarded": [],
+  "unreviewed": [],
+  "meta": {
+    "version": "0.18.0",
+    "startedAt": "2026-11-30T10:00:00.000Z",
+    "durationMs": 4200,
+    "source": {
+      "kind": "range",
+      "base": "1111111111111111111111111111111111111111",
+      "mergeBase": "2222222222222222222222222222222222222222",
+      "head": "3333333333333333333333333333333333333333",
+      "objectFormat": "sha1"
+    },
+    "settings": null,
+    "profiles": {
+      "code-review": {
+        "providers": {
+          "research": {
+            "id": "local",
+            "model": "example-model"
+          },
+          "lenses": {
+            "real": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "introduced": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "consequential": {
+              "id": "local",
+              "model": "example-model"
+            }
+          }
+        },
+        "policy": {
+          "high": 3,
+          "medium": 2,
+          "low": 1
+        },
+        "failOn": "none",
+        "gating": false,
+        "invalidFindings": 0,
+        "rules": {
+          "listed": 0,
+          "sent": 0
+        },
+        "invalidRules": 0,
+        "research": {
+          "parts": 1,
+          "listed": 1,
+          "panel": 1,
+          "capped": 0,
+          "saturated": 0
+        },
+        "stages": {
+          "research": 1200,
+          "dedup": 5,
+          "panel": 2900
+        },
+        "coverage": [
+          {
+            "file": "src/handler.ts",
+            "status": "reviewed"
+          }
+        ]
+      }
+    },
+    "calls": {},
+    "incomplete": [],
+    "leftOut": [],
+    "flags": [],
+    "context": {
+      "documents": [],
+      "reports": []
+    },
+    "adaptations": [],
+    "view": "public"
+  }
+}

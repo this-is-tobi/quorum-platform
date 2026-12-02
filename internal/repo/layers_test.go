@@ -95,11 +95,11 @@ var layers = []layer{
 		seenIn: "internal/authn",
 	},
 	{
-		// The first release is vendored by Task 9; until then the rule holds over the
-		// others, and nothing can be seen in the owner.
+		// The owner embeds the releases it holds, which is how the rule is seen to read something.
 		rule:   "only internal/contracts reads the vendored files: no other package embeds them or imports a package under it",
 		owners: []string{"internal/contracts"},
 		breaks: either(embeds("internal/contracts/"), imports(module+"/internal/contracts/")),
+		seenIn: "internal/contracts",
 	},
 	{
 		// The server wires the hooks the sign-in and the API call, so that authz, which

@@ -45,7 +45,7 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 | `QUORUM_PLATFORM_SESSION_MAX` | `12h` | How long a session lives at most: the idle time to 7 days (`168h`) |
 | `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` | unset | The subject at the issuer who becomes the first admin, at their sign-in and while the organization has no admin of the issuer. Once an admin of the issuer exists it does nothing, and the local mode does not read it. See [roles and members](./30-roles-and-members.md#the-first-admin) |
 | `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` | `false` | The deployer's word that the container's port is published on the host's loopback alone |
-| `QUORUM_PLATFORM_MAX_RESULT_BYTES` | `16777216` | The largest result an upload may be: 1 MiB (`1048576`) to 256 MiB (`268435456`) |
+| `QUORUM_PLATFORM_MAX_RESULT_BYTES` | `16777216` | The largest result an upload may be: 1 MiB (`1048576`) to 256 MiB (`268435456`). The cap also bounds what a result holds: at most one JSON value for each 32 bytes of it, and 128 levels, since a result decoded costs far more memory than its bytes, and four are read at once. A lowered cap binds a result stored unread too: one over it is refused when it is read. Memory is sized from it: [the releases page](../95-reference/30-quorum-releases.md#what-is-checked-and-in-what-order) says how much |
 | `QUORUM_PLATFORM_CSP_REPORT_ONLY` | `true` | Whether the web app's content security policy is sent as report-only: a browser reports what it would refuse, and refuses nothing. [The policy](../30-security/30-sign-in.md#report-only-until-the-release) says when the default changes |
 | `QUORUM_PLATFORM_STORAGE_ENCRYPTED` | unset | `true` or `false`, as the deployer states whether the volume is encrypted at rest. The platform cannot see it, so it says what it was told, and says when it was told nothing |
 | `QUORUM_PLATFORM_LOG_FORMAT` | `json` | `json` or `text` |
@@ -96,7 +96,7 @@ At start, one line says how the hop to the pod is served, and there are three:
 
 ## What the platform prints at start
 
-Its choices, one log record each, before it serves: the role, the address it is opened at and the port of its probes, how people sign in, how the hop to the pod is served, how it is connected to the database, and what it was told about the volume's encryption. A record beside them names the organization it serves. With an issuer, the sign-in's line names its host and the session's lifetimes:
+Its choices, one log record each, before it serves: the role, the address it is opened at and the port of its probes, how people sign in, how the hop to the pod is served, how it is connected to the database, what it was told about the volume's encryption, and the releases of quorum it reads ([the releases page](../95-reference/30-quorum-releases.md#the-releases-read) says which). A record beside them names the organization it serves. With an issuer, the sign-in's line names its host and the session's lifetimes:
 
 ```text
 the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most
