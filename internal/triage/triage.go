@@ -1,0 +1,553 @@
+// Package triage records what people decide of a finding. A decision is a row that is only ever added: it
+// names the decision it follows, so that each of a finding's two axes, the judgement and the lifecycle, is
+// one chain, and what holds an axis now is the decision no other follows. Two people deciding at once
+// cannot both follow the same decision: the second meets a unique key and is told what the first decided.
+//
+// A decision keeps the occurrence of the finding in the run its person names, the one they were shown, or
+// the finding's last occurrence when they name none, with that run; and who decided it and how long it
+// took. A not exploitable judgement expires: after 180 days it reads as undecided.
+package triage
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"math"
+	"net/http"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
+
+	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
+	"github.com/this-is-tobi/quorum-platform/internal/problem"
+	"github.com/this-is-tobi/quorum-platform/internal/routes"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
+)
+
+// The two axes a person decides on. A third, the suppression of a finding, is reserved by the table's check
+// constraint and is not decided in this version.
+const (
+	AxisJudgement = "judgement"
+	AxisLifecycle = "lifecycle"
+)
+
+// The values of the judgement axis, and of the lifecycle axis.
+const (
+	Undecided      = "undecided"
+	True           = "true"
+	False          = "false"
+	NotExploitable = "not-exploitable"
+	Open           = "open"
+	Resolved       = "resolved"
+)
+
+// The reasons a judgement gives: a false one, and a not exploitable one.
+const (
+	WrongClaim       = "wrong-claim"
+	CheckedElsewhere = "checked-elsewhere"
+	NotInExecutePath = "not-in-execute-path"
+	NotControllable  = "not-controllable"
+	Mitigated        = "mitigated"
+)
+
+const (
+	// maxLocations is how many places a checked elsewhere judgement may name.
+	maxLocations = 16
+	// maxLocationBytes bounds each place, which is a path and a range of lines.
+	maxLocationBytes = 1024
+	// maxNoteCodePoints is the longest note a person may write.
+	maxNoteCodePoints = 2000
+	// maxElapsedMs is the longest time to a decision that is kept: a day.
+	maxElapsedMs = 86_400_000
+	// expiry is how long a not exploitable judgement holds before it reads as undecided.
+	expiry = 180 * 24 * time.Hour
+)
+
+// location is a place a checked elsewhere judgement names: a path, a colon, and the lines from the first to the last.
+var location = regexp.MustCompile(`^(.+):([0-9]{1,9})-([0-9]{1,9})$`)
+
+// DecisionInput is what a person decides.
+type DecisionInput struct {
+	Axis      string   `json:"axis" enum:"judgement,lifecycle" doc:"The axis the decision is on."`
+	Value     string   `json:"value" doc:"On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved."`
+	Reason    string   `json:"reason,omitempty" doc:"Why, for a false judgement wrong-claim or checked-elsewhere, for a not exploitable one not-in-execute-path, not-controllable or mitigated. No other decision takes one."`
+	Locations []string `json:"locations,omitempty" maxItems:"16" doc:"For checked-elsewhere alone, 1 to 16 places of the code that refutes the finding, each path:start-end."`
+	Note      string   `json:"note,omitempty" maxLength:"2000" doc:"What the person wants the next to know: at most 2,000 characters, a person's text, to be drawn as text."`
+	Follows   *string  `json:"follows,omitempty" format:"uuid" nullable:"true" doc:"The id of the decision of this axis the person was shown, or none when they were shown none. When it is not the decision that holds the axis, the answer is 409 decision.conflict."`
+	Run       *int64   `json:"run,omitempty" doc:"The number of the run whose occurrence of the finding the person was shown: the decision keeps that occurrence as its evidence. When it is left out, the decision keeps the finding's last occurrence at the time it is recorded, which is not what the person saw if a run was read since their page loaded. A run that holds no occurrence of the finding is 422 decision.invalid."`
+	ElapsedMs *int64   `json:"elapsedMs,omitempty" doc:"How long the person took, from the finding's page loading to the decision, in milliseconds. Kept from 0 to 86,400,000."`
+}
+
+// Decider is who made a decision.
+type Decider struct {
+	Name string `json:"name" doc:"The person's name, or their subject when the identity provider gave no name."`
+}
+
+// Decision is a decision as the API shows it.
+type Decision struct {
+	ID           uuid.UUID  `json:"id" format:"uuid" doc:"The decision's id, which the next decision of its axis names in follows."`
+	Axis         string     `json:"axis" enum:"judgement,lifecycle" doc:"The axis the decision is on."`
+	Value        string     `json:"value" doc:"On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved."`
+	Reason       string     `json:"reason,omitempty" doc:"Why, for a false judgement or a not exploitable one."`
+	Locations    []string   `json:"locations,omitempty" nullable:"false" doc:"The places a checked elsewhere judgement names."`
+	Note         string     `json:"note,omitempty" doc:"What the person wrote with it, a person's text."`
+	Decider      Decider    `json:"decider" doc:"Who made it."`
+	CreatedAt    time.Time  `json:"createdAt" doc:"When it was made."`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty" doc:"When it stops holding: a not exploitable judgement's, 180 days after it was made."`
+	Supersedes   *uuid.UUID `json:"supersedes,omitempty" format:"uuid" doc:"The decision of the axis it followed, when it followed one."`
+	SupersededBy *uuid.UUID `json:"supersededBy,omitempty" format:"uuid" doc:"The decision that follows it, which only a finding's page shows. Read from the decision that names this one: nothing writes it."`
+}
+
+// Expired says when a not exploitable judgement stopped holding.
+type Expired struct {
+	On time.Time `json:"on" doc:"The time the judgement expired."`
+}
+
+// JudgementState is what holds a finding's judgement now.
+type JudgementState struct {
+	Value     string   `json:"value" enum:"undecided,true,false,not-exploitable" doc:"The judgement: undecided until a person decides, and again once a not exploitable one expired."`
+	Reason    string   `json:"reason,omitempty" doc:"Why it is false or not exploitable."`
+	Locations []string `json:"locations,omitempty" nullable:"false" doc:"The places a checked elsewhere judgement names."`
+	Expired   *Expired `json:"expired,omitempty" doc:"Present when the judgement reads as undecided because a not exploitable one expired."`
+}
+
+// Conflict is the answer to a decision that did not follow the one that holds its axis: 409 decision.conflict,
+// with the decision that won, so that the person sees what they lost to.
+type Conflict struct {
+	problem.Problem
+	Current Decision `json:"current" doc:"The decision that holds the axis now."`
+}
+
+// MarshalJSON writes the problem and the decision beside it. The problem's own would write the problem alone,
+// since a struct holding a problem has its method.
+func (c Conflict) MarshalJSON() ([]byte, error) {
+	if c.Type == "" {
+		c.Type = "about:blank"
+	}
+	return json.Marshal(struct {
+		Type    string   `json:"type"`
+		Title   string   `json:"title"`
+		Status  int      `json:"status"`
+		Code    string   `json:"code"`
+		Detail  string   `json:"detail,omitempty"`
+		Current Decision `json:"current"`
+	}{c.Type, c.Title, c.Status, c.Code, c.Detail, c.Current})
+}
+
+// ProjectNotFound is the answer for a project no one added.
+func ProjectNotFound() *problem.Problem {
+	return problem.New(http.StatusNotFound, "project.not-found", "No such project.")
+}
+
+// FindingNotFound is the answer for a finding the project does not hold.
+func FindingNotFound() *problem.Problem {
+	return problem.New(http.StatusNotFound, "finding.not-found", "No such finding.")
+}
+
+func conflict(current Decision) *Conflict {
+	return &Conflict{
+		Problem: *problem.New(http.StatusConflict, "decision.conflict", "Someone decided this finding since you opened it."),
+		Current: current,
+	}
+}
+
+// noSuchRun is the refusal of a run the person names that cannot be the one they were shown: it has no such
+// number, or it holds no occurrence of the finding.
+func noSuchRun() *problem.Problem {
+	return invalid("run", "the number of a run that holds an occurrence of this finding")
+}
+
+func invalid(field, rule string) *problem.Problem {
+	return problem.New(http.StatusUnprocessableEntity, "decision.invalid", field+": "+rule)
+}
+
+// choice is a decision that passed the rules of Decision 19, in the types the table keeps.
+type choice struct {
+	axis, value string
+	reason      *string
+	locations   []string
+	note        *string
+	follows     *uuid.UUID
+	run         *int32
+	elapsedMs   *int32
+}
+
+// check holds an input to Decision 19: a judgement is undecided or true, or false for a wrong claim or for code
+// checked elsewhere, which it must name, or not exploitable for one of three reasons; a lifecycle decision
+// resolves or reopens; no other decision takes a reason or places. The words are `<field>: <rule>`, and
+// hold nothing the person sent.
+func check(in DecisionInput) (choice, *problem.Problem) {
+	c := choice{axis: in.Axis, value: in.Value}
+	switch in.Axis {
+	case AxisJudgement:
+		reasons := map[string][]string{
+			Undecided: nil, True: nil,
+			False:          {WrongClaim, CheckedElsewhere},
+			NotExploitable: {NotInExecutePath, NotControllable, Mitigated},
+		}
+		allowed, known := reasons[in.Value]
+		switch {
+		case !known:
+			return c, invalid("value", "the judgement is undecided, true, false or not-exploitable")
+		case len(allowed) == 0 && in.Reason != "":
+			return c, invalid("reason", in.Value+" takes none")
+		case len(allowed) > 0 && !slices.Contains(allowed, in.Reason):
+			return c, invalid("reason", in.Value+" needs "+words(allowed))
+		}
+	case AxisLifecycle:
+		switch {
+		case in.Value != Open && in.Value != Resolved:
+			return c, invalid("value", "the lifecycle is open or resolved")
+		case in.Reason != "":
+			return c, invalid("reason", "a lifecycle decision takes none")
+		}
+	default:
+		return c, invalid("axis", "judgement or lifecycle")
+	}
+	if in.Reason != "" {
+		c.reason = &in.Reason
+	}
+
+	if in.Reason == CheckedElsewhere {
+		if len(in.Locations) < 1 || len(in.Locations) > maxLocations || !allLocations(in.Locations) {
+			return c, invalid("locations", "checked-elsewhere needs 1 to 16, each path:start-end")
+		}
+		c.locations = in.Locations
+	} else if len(in.Locations) > 0 {
+		return c, invalid("locations", "only checked-elsewhere takes places")
+	}
+
+	switch {
+	case strings.ContainsRune(in.Note, 0):
+		return c, invalid("note", "it may not hold U+0000")
+	case utf8.RuneCountInString(in.Note) > maxNoteCodePoints:
+		return c, invalid("note", "at most 2000 characters")
+	case in.Note != "":
+		c.note = &in.Note
+	}
+
+	if in.Follows != nil {
+		id, err := uuid.Parse(*in.Follows)
+		if err != nil {
+			return c, invalid("follows", "the id of the decision you were shown, or none")
+		}
+		c.follows = &id
+	}
+	if in.Run != nil {
+		if *in.Run < 1 || *in.Run > math.MaxInt32 {
+			return c, noSuchRun()
+		}
+		run := int32(*in.Run)
+		c.run = &run
+	}
+	if in.ElapsedMs != nil {
+		elapsed := int32(min(max(*in.ElapsedMs, 0), maxElapsedMs))
+		c.elapsedMs = &elapsed
+	}
+	return c, nil
+}
+
+// words writes a list as a sentence does: a, b or c.
+func words(list []string) string {
+	return strings.Join(list[:len(list)-1], ", ") + " or " + list[len(list)-1]
+}
+
+// allLocations says whether every place is a path, a colon and a range of lines that runs forward from the
+// first, short enough to keep and with no control character in it.
+func allLocations(places []string) bool {
+	for _, place := range places {
+		m := location.FindStringSubmatch(place)
+		if m == nil || len(place) > maxLocationBytes || strings.IndexFunc(place, unicode.IsControl) >= 0 {
+			return false
+		}
+		start, _ := strconv.Atoi(m[2])
+		end, _ := strconv.Atoi(m[3])
+		if start < 1 || end < start {
+			return false
+		}
+	}
+	return true
+}
+
+// evidenceVote is a vote as the person was shown it: the lens, its answer and why it gave none.
+type evidenceVote struct {
+	Lens    string          `json:"lens"`
+	Keep    bool            `json:"keep"`
+	Failure json.RawMessage `json:"failure"`
+}
+
+// evidenceOccurrence is the occurrence the person was shown, as Decision 19 lists it.
+type evidenceOccurrence struct {
+	List         string         `json:"list"`
+	Line         *int32         `json:"line"`
+	CitedLine    *int32         `json:"citedLine"`
+	Summary      string         `json:"summary"`
+	Evidence     *string        `json:"evidence"`
+	EvidenceRow  *int32         `json:"evidenceRow"`
+	QuoteMatched *bool          `json:"quoteMatched"`
+	KeptVotes    *int32         `json:"keptVotes"`
+	TotalVotes   *int32         `json:"totalVotes"`
+	Confidence   *string        `json:"confidence"`
+	Function     *string        `json:"function"`
+	Votes        []evidenceVote `json:"votes"`
+}
+
+// evidence is what a decision keeps of the finding: the run and the exact bytes of its result, the occurrence,
+// and the proof, which no validator gives in this version. It is what the person was shown when they named the
+// run their page showed, and the finding's last occurrence at the time of the decision when they named none.
+type evidence struct {
+	Run        int32              `json:"run"`
+	Digest     string             `json:"digest"`
+	Occurrence evidenceOccurrence `json:"occurrence"`
+	Validation any                `json:"validation"`
+}
+
+// snapshot is the occurrence of the finding that a decision keeps, in the form Decision 19 lists: the one of the
+// run the person names as the one their page showed, or, when they name none, the finding's last occurrence
+// when the decision is recorded. A run that holds no occurrence of the finding is the person's mistake, 422.
+func snapshot(ctx context.Context, q *db.Queries, finding uuid.UUID, run *int32) ([]byte, error) {
+	o, err := q.FindingOccurrence(ctx, db.FindingOccurrenceParams{Finding: finding, Run: run})
+	if errors.Is(err, store.ErrNoRows) && run != nil {
+		return nil, noSuchRun()
+	}
+	if err != nil {
+		return nil, err
+	}
+	votes, err := q.OccurrenceVotes(ctx, o.ID)
+	if err != nil {
+		return nil, err
+	}
+	shown := evidence{
+		Run: o.Run, Digest: hex.EncodeToString(o.Digest),
+		Occurrence: evidenceOccurrence{
+			List: o.List, Line: o.Line, CitedLine: o.CitedLine, Summary: o.Summary, Evidence: o.Evidence, EvidenceRow: o.EvidenceRow,
+			QuoteMatched: o.QuoteMatched, KeptVotes: o.KeptVotes, TotalVotes: o.TotalVotes, Confidence: o.Confidence, Function: o.Function,
+			Votes: make([]evidenceVote, len(votes)),
+		},
+	}
+	for i, v := range votes {
+		shown.Occurrence.Votes[i] = evidenceVote{Lens: v.Lens, Keep: v.Keep, Failure: v.Failure}
+	}
+	return json.Marshal(shown)
+}
+
+// DecisionOf is a decision as the API shows it, from the row of a decision and the decision that follows
+// it, if its reader knows one.
+func DecisionOf(row db.FindingDecisionsRow, supersededBy *uuid.UUID) (Decision, error) {
+	d := Decision{
+		ID: row.ID, Axis: row.Axis, Value: row.Value, Decider: Decider{Name: row.Decider}, CreatedAt: row.CreatedAt,
+		ExpiresAt: row.ExpiresAt, Supersedes: row.Supersedes, SupersededBy: supersededBy,
+	}
+	if row.Reason != nil {
+		d.Reason = *row.Reason
+	}
+	if row.Note != nil {
+		d.Note = *row.Note
+	}
+	var err error
+	d.Locations, err = locationsOf(row.Locations)
+	return d, err
+}
+
+// locationsOf reads the places a decision keeps as a jsonb array, none when it keeps none.
+func locationsOf(raw []byte) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var places []string
+	err := json.Unmarshal(raw, &places)
+	return places, err
+}
+
+// JudgementOf is what holds a finding's judgement, from the decision that does and whether it expired: undecided
+// when no decision holds it, and undecided, with when it expired, when a not exploitable one has.
+func JudgementOf(value string, reason *string, locations []byte, expiresAt *time.Time, expired bool) (JudgementState, error) {
+	switch {
+	case expired && expiresAt != nil:
+		return JudgementState{Value: Undecided, Expired: &Expired{On: *expiresAt}}, nil
+	case value == "":
+		return JudgementState{Value: Undecided}, nil
+	}
+	state := JudgementState{Value: value}
+	if reason != nil {
+		state.Reason = *reason
+	}
+	var err error
+	state.Locations, err = locationsOf(locations)
+	return state, err
+}
+
+// errConflict ends the transaction of a decision that did not follow the one that holds its axis, which
+// writes nothing, and carries the decision that does.
+type errConflict struct{ current Decision }
+
+func (e *errConflict) Error() string {
+	return "the decision does not follow the one that holds its axis"
+}
+
+// Record is a person's decision: it holds the input to Decision 19's rules, finds the finding, and in one
+// transaction checks that the decision follows the one that holds its axis, keeps the occurrence of the run
+// the person names, or the finding's last when they name none, and adds the row. A decision that follows
+// another than the one that holds its axis, or that another decision beat to the same one, is a *Conflict
+// with the decision that holds the axis.
+//
+// The decision is dated at now, never before the one it follows, so that a chain reads in the order of its
+// times whatever the clocks of the servers say. A not exploitable judgement expires 180 days after.
+func Record(ctx context.Context, s *store.Store, person authn.Principal, project string, number int32, in DecisionInput, now time.Time) (Decision, error) {
+	c, refused := check(in)
+	if refused != nil {
+		return Decision{}, refused
+	}
+	var out Decision
+	err := s.WithOrg(ctx, func(q *db.Queries) error {
+		projectID, err := q.ProjectIDBySlug(ctx, project)
+		if errors.Is(err, store.ErrNoRows) {
+			return ProjectNotFound()
+		} else if err != nil {
+			return err
+		}
+		finding, err := q.FindingIDByNumber(ctx, db.FindingIDByNumberParams{ProjectID: projectID, Number: number})
+		if errors.Is(err, store.ErrNoRows) {
+			return FindingNotFound()
+		} else if err != nil {
+			return err
+		}
+
+		head, err := q.CurrentDecision(ctx, db.CurrentDecisionParams{FindingID: finding, Axis: c.axis})
+		holds := err == nil
+		if err != nil && !errors.Is(err, store.ErrNoRows) {
+			return err
+		}
+		switch {
+		case !holds && c.follows != nil:
+			return invalid("follows", "this finding has no decision on that axis to follow")
+		case holds && (c.follows == nil || *c.follows != head.ID):
+			current, err := DecisionOf(db.FindingDecisionsRow(head), nil)
+			if err != nil {
+				return err
+			}
+			return &errConflict{current: current}
+		}
+
+		at := store.Timestamp(now)
+		var supersedes *uuid.UUID
+		if holds {
+			supersedes = &head.ID
+			if !at.After(head.CreatedAt) {
+				at = head.CreatedAt.Add(store.Precision)
+			}
+		}
+		var expires *time.Time
+		if c.axis == AxisJudgement && c.value == NotExploitable {
+			end := at.Add(expiry)
+			expires = &end
+		}
+		var places []byte
+		if c.locations != nil {
+			if places, err = json.Marshal(c.locations); err != nil {
+				return err
+			}
+		}
+		shown, err := snapshot(ctx, q, finding, c.run)
+		if err != nil {
+			return err
+		}
+		id, err := q.InsertDecision(ctx, db.InsertDecisionParams{
+			FindingID: finding, Axis: c.axis, Value: c.value, DeciderID: &person.ID, Evidence: shown, CreatedAt: at,
+			Reason: c.reason, Locations: places, Note: c.note, ExpiresAt: expires, Supersedes: supersedes, DecisionMs: c.elapsedMs,
+		})
+		if errors.Is(err, store.ErrNoRows) {
+			// Another decision followed the same one between the read and the insert, and holds the axis now.
+			won, err := q.CurrentDecision(ctx, db.CurrentDecisionParams{FindingID: finding, Axis: c.axis})
+			if err != nil {
+				return err
+			}
+			current, err := DecisionOf(db.FindingDecisionsRow(won), nil)
+			if err != nil {
+				return err
+			}
+			return &errConflict{current: current}
+		} else if err != nil {
+			return err
+		}
+		name := person.Name
+		if name == "" {
+			name = person.Subject
+		}
+		out = Decision{
+			ID: id, Axis: c.axis, Value: c.value, Decider: Decider{Name: name}, CreatedAt: at, ExpiresAt: expires,
+			Supersedes: supersedes, Locations: c.locations,
+		}
+		if c.reason != nil {
+			out.Reason = *c.reason
+		}
+		if c.note != nil {
+			out.Note = *c.note
+		}
+		return nil
+	})
+	var lost *errConflict
+	if errors.As(err, &lost) {
+		return Decision{}, conflict(lost.current)
+	}
+	return out, err
+}
+
+type recordInput struct {
+	Project string `path:"project" doc:"The project's slug."`
+	Finding int32  `path:"finding" minimum:"1" doc:"The finding's number in the project."`
+	Body    DecisionInput
+}
+
+type recordOutput struct{ Body Decision }
+
+// Register adds the route of a decision, which needs decisions.write. clock is the time decisions are dated by.
+func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
+	schemas := a.OpenAPI().Components.Schemas
+	conflicted := &huma.Response{
+		Description: "Someone else decided this axis of the finding since the person's page loaded: the decision that holds it now is current.",
+		Content:     map[string]*huma.MediaType{"application/problem+json": {Schema: schemas.Schema(reflect.TypeFor[Conflict](), true, "")}},
+	}
+	failure := &huma.Response{
+		Description: "Error",
+		Content:     map[string]*huma.MediaType{"application/problem+json": {Schema: schemas.Schema(reflect.TypeFor[problem.Problem](), true, "")}},
+	}
+	api.Register(a, reg, huma.Operation{
+		OperationID: "record-decision",
+		Method:      http.MethodPost,
+		Path:        "/v1/projects/{project}/findings/{finding}/decisions",
+		Summary:     "Record a decision on a finding",
+		Description: "A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. " +
+			"A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, " +
+			"which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a " +
+			"decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision.",
+		Tags:          []string{"findings"},
+		DefaultStatus: http.StatusCreated,
+		// The rules are the platform's and answer in their own words, as decision.invalid: Huma's check of the
+		// body would answer the same refusals in its own, so the body's schema documents them and the code holds them.
+		SkipValidateBody: true,
+		Responses:        map[string]*huma.Response{"409": conflicted, "default": failure},
+	}, authz.DecisionsWrite, func(ctx context.Context, in *recordInput) (*recordOutput, error) {
+		person, err := authn.Require(ctx)
+		if err != nil {
+			return nil, err
+		}
+		decision, err := Record(ctx, s, person, in.Project, in.Finding, in.Body, clock())
+		if err != nil {
+			return nil, err
+		}
+		return &recordOutput{Body: decision}, nil
+	})
+}

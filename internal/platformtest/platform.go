@@ -42,6 +42,9 @@ type Options struct {
 	Contracts *contracts.Contracts
 	// MaxResultBytes is the most a result may hold. Default: the platform's own, 16 MiB.
 	MaxResultBytes int64
+	// Clock is the platform's time, which decisions are dated and expire by: hand it a Clock's Now to move
+	// it. Default: the real time.
+	Clock func() time.Time
 }
 
 // Platform is the server in the OIDC mode as it runs behind its port: the database, the
@@ -104,7 +107,7 @@ func New(t testing.TB, opts Options) *Platform {
 	sessions := &authn.Sessions{Store: st, OIDC: oidc, Secrets: secrets, Idle: time.Hour, Max: 12 * time.Hour}
 	deps := server.Deps{
 		Store: st, Sessions: sessions, Registry: opts.Routes, Web: http.NotFoundHandler(),
-		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Contracts: held,
+		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Contracts: held, Clock: opts.Clock,
 	}
 	deps.Metrics = obs.NewMetrics()
 	registry, api := server.Build(cfg, deps)

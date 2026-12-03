@@ -30,7 +30,7 @@ Each route names the permission it needs, and the permission is one of three kin
 | `members.read` | The list of members and their roles | no | no | yes |
 | `members.write` | Giving a member a role, changing it or taking it away | no | no | yes |
 
-[The API](../95-reference/10-api.md#the-routes-so-far) names the permission of each route it holds, and the document's `x-permission` names it on each operation. The routes of the projects, the runs, the findings and the decisions arrive with the parts they belong to, each under the permission above.
+[The API](../95-reference/10-api.md#the-routes-so-far) names the permission of each route it holds, and the document's `x-permission` names it on each operation. The routes of the projects, the runs, the findings and the decisions are each under the permission above.
 
 **A request is refused, never guessed.** A request with no session is answered 401 `auth.required`. A request whose person's role does not hold the permission is answered 403 `authz.denied`, with the title `Your role cannot do this.`, and the same for every project of the organization, since a project inherits the role. A role that cannot be read, because the database did not answer, is a 500 and never a role.
 

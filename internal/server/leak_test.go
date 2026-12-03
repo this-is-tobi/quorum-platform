@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -67,6 +68,8 @@ func startSignIn(t *testing.T, logs io.Writer) *signInServer {
 			Issuer: s.provider.URL(), ClientID: "quorum-platform", ClientSecretFile: secretFile, SessionKeyFile: keyFile,
 		},
 		SessionIdle: time.Hour, SessionMax: 12 * time.Hour, CSPReportOnly: true,
+		// The person who signs in is the organization's first admin, who may add a project, upload and decide.
+		BootstrapAdmin: "ada",
 	}
 	secrets, problems := authn.Load(s.cfg, config.ReadFile)
 	if len(problems) != 0 {
@@ -105,9 +108,9 @@ func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
 	public := s.cfg.PublicURL.String()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var exchanges []exchange
-	send := func(name, method, target string, header map[string]string, cookies ...*http.Cookie) exchange {
+	do := func(name, method, target, body string, header map[string]string, cookies ...*http.Cookie) exchange {
 		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, method, target, nil)
+		req, err := http.NewRequestWithContext(ctx, method, target, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,13 +128,22 @@ func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
-		body, err := io.ReadAll(resp.Body)
+		raw, err := io.ReadAll(resp.Body)
 		if err != nil {
 			t.Fatal(err)
 		}
-		e := exchange{name: name, status: resp.StatusCode, header: resp.Header, body: string(body)}
+		e := exchange{name: name, status: resp.StatusCode, header: resp.Header, body: string(raw)}
 		exchanges = append(exchanges, e)
 		return e
+	}
+	send := func(name, method, target string, header map[string]string, cookies ...*http.Cookie) exchange {
+		t.Helper()
+		return do(name, method, target, "", header, cookies...)
+	}
+	// sendJSON is a request that changes something, as the web app sends one.
+	sendJSON := func(name, method, target, body string, cookies ...*http.Cookie) exchange {
+		t.Helper()
+		return do(name, method, target, body, map[string]string{"X-Quorum-Platform": "1", "Content-Type": "application/json"}, cookies...)
 	}
 
 	// A sign-in, who is signed in, a sign-out.
@@ -166,6 +178,7 @@ func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
 	if me := send("GET /v1/me", http.MethodGet, public+"/v1/me", nil, session); me.status != http.StatusOK {
 		t.Fatalf("GET /v1/me answered %d %q", me.status, me.body)
 	}
+	triageSession(t, sendJSON, public, session)
 	if out := send("the logout", http.MethodPost, public+"/auth/logout", map[string]string{"X-Quorum-Platform": "1"}, session); out.status != http.StatusOK {
 		t.Fatalf("POST /auth/logout answered %d %q", out.status, out.body)
 	}
@@ -264,6 +277,49 @@ func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
 	}
 	if counted < 4 {
 		t.Errorf("the request counter has %d series, want one for each route the test called", counted)
+	}
+}
+
+// triageSession is what a signed-in person does with the platform besides signing in: adds a project, uploads
+// results and decides findings, where each of them is refused too. The leak test searches every answer and the
+// log for its secrets, so that a refusal's problem is checked as a success's body is. Each call says what
+// the platform answered, since a refusal that was never made checks nothing.
+func triageSession(t *testing.T, sendJSON func(name, method, target, body string, cookies ...*http.Cookie) exchange, public string, session *http.Cookie) {
+	t.Helper()
+	result, err := os.ReadFile(filepath.Join("..", "ingest", "testdata", "results", "minimal.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const project = "/v1/projects/example"
+	for _, call := range []struct {
+		name, method, target, body string
+		status                     int
+		// code is the problem's code a refusal answers, empty for an answer that is none.
+		code string
+	}{
+		{"the project", http.MethodPost, "/v1/projects", `{"repository":"https://github.com/example/project","name":"Example","slug":"example"}`, http.StatusCreated, ""},
+		{"the upload", http.MethodPost, project + "/runs", string(result), http.StatusCreated, ""},
+		{"an upload that is no JSON", http.MethodPost, project + "/runs", "this is not a result", http.StatusUnprocessableEntity, "upload.not-json"},
+		{"an upload that is no result", http.MethodPost, project + "/runs", `{"hello":"world"}`, http.StatusUnprocessableEntity, "upload.not-a-result"},
+		{"the queue", http.MethodGet, project + "/findings", "", http.StatusOK, ""},
+		{"the finding", http.MethodGet, project + "/findings/1", "", http.StatusOK, ""},
+		{"the decision", http.MethodPost, project + "/findings/1/decisions", `{"axis":"judgement","value":"false","reason":"wrong-claim","note":"The guard is upstream.","elapsedMs":900,"run":1}`, http.StatusCreated, ""},
+		{"a decision that is no decision", http.MethodPost, project + "/findings/1/decisions", `{"axis":"judgement","value":"false"}`, http.StatusUnprocessableEntity, "decision.invalid"},
+		{"a decision that follows none", http.MethodPost, project + "/findings/1/decisions", `{"axis":"judgement","value":"true"}`, http.StatusConflict, "decision.conflict"},
+		{"a decision of a run that holds none", http.MethodPost, project + "/findings/1/decisions", `{"axis":"lifecycle","value":"resolved","run":7}`, http.StatusUnprocessableEntity, "decision.invalid"},
+		{"a decision of no finding", http.MethodPost, project + "/findings/9/decisions", `{"axis":"judgement","value":"true"}`, http.StatusNotFound, "finding.not-found"},
+	} {
+		got := sendJSON(call.name, call.method, public+call.target, call.body, session)
+		if got.status != call.status {
+			t.Fatalf("%s answered %d %q, want %d", call.name, got.status, got.body, call.status)
+		}
+		if call.code == "" {
+			continue
+		}
+		var refusal struct{ Code string }
+		if err := json.Unmarshal([]byte(got.body), &refusal); err != nil || refusal.Code != call.code {
+			t.Fatalf("%s answered the problem %q, want the code %s", call.name, got.body, call.code)
+		}
 	}
 }
 

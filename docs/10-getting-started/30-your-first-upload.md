@@ -75,4 +75,4 @@ Uploading needs the triager or the admin role. The platform checks the bytes bef
 
 ## Next
 
-[Runs and history](../20-using/20-runs-and-history.md)
+[The queue and triage](../20-using/10-the-queue-and-triage.md)
