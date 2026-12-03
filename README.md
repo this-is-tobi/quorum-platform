@@ -36,6 +36,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 - [Your first upload](./docs/10-getting-started/30-your-first-upload.md) *- Adding a project, uploading a quorum result, and what each answer means*
 
 *Using it*
+- [Runs and history](./docs/20-using/20-runs-and-history.md) *- How a verdict becomes a finding of the project, what makes two verdicts one finding, the history of a finding run by run, and why a run that does not see a finding resolves nothing*
 - [Roles and members](./docs/20-using/30-roles-and-members.md) *- The three roles and what each holds, the first admin, the last admin, and how a role is given*
 - [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
 

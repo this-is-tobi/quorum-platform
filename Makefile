@@ -46,6 +46,11 @@ WEBDIR := web
 # while it runs.
 TEST_FLAGS := -race -shuffle=on -count=1 -p 2
 
+# What `make test-perf` runs: the timing tests, which are built only without the race detector (the build
+# tag !race) and are named here, as a pattern of the test names, so that they run with nothing else.
+PERF_TESTS := TestIngestOfRunCSize
+PERF_PKGS := ./internal/ingest/
+
 # The linter, at the version CI's reusable lint workflow is told to install
 # (GOLANGCI_LINT_VERSION in ci.yml), so a finding here is a finding there and
 # neither is a surprise about the tool's version. Installed under .tools on
@@ -216,6 +221,13 @@ test: ## Run the tests: race detector, shuffled, uncached, on the PostgreSQL nam
 	status=0; QUORUM_PLATFORM_TEST_DATABASE_URL='$(TEST_DB_URL)' go test $(TEST_FLAGS) $(GOPKGS) || status=$$?; \
 	$(MAKE) --no-print-directory test-db-down; exit $$status
 
+# The timing tests are built without the race detector, which slows what they measure by a factor that
+# depends on the machine, so `make test` never builds them. This runs the suite's own recipe, database
+# included, over the packages that hold one, with the flags a measurement wants: no race detector, and one
+# package at a time so that nothing else loads the machine.
+test-perf: ## Run the timing tests, without the race detector, on the test database as make test does
+	$(MAKE) --no-print-directory test TEST_FLAGS='-count=1 -p 1 -run $(PERF_TESTS)' GOPKGS=$(PERF_PKGS)
+
 test-db-up: ## Start the test database on 127.0.0.1:55432 and wait until it answers
 	docker compose -f compose.test.yaml up -d --wait
 	@mkdir -p $(TOOLS) && printf '%s' '$(TEST_DB_PASSWORD)' > $(TEST_DB_PASSWORD_FILE)
@@ -241,4 +253,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-db-up test-db-down test-db-migrate ci clean
+.PHONY: help setup download tidy build run generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf test-db-up test-db-down test-db-migrate ci clean

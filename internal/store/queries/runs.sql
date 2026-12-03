@@ -21,10 +21,11 @@ returning id, received_at;
 
 -- name: MarkRunRead :exec
 -- What was read of a result: the run is read, with its view, its source, its profiles, its counts, its
--- meta and when it started, and how long reading it took.
+-- meta and when it started, and how long reading it took, and what it says of each profile that makes
+-- its silence about a finding no evidence.
 update runs set
     status = 'read', view = $2, source = $3, profiles = $4, family = $5, meta = $6, counts = $7,
-    started_at = $8, duration_ms = $9, read_at = clock_timestamp(), ingest_ms = $10
+    started_at = $8, duration_ms = $9, read_at = clock_timestamp(), ingest_ms = $10, profile_facts = $11
 where id = $1;
 
 -- name: RefuseRun :exec
@@ -35,9 +36,11 @@ update runs set status = 'refused', refusal = $2 where id = $1;
 -- name: InsertRunFiles :exec
 -- What a run reviewed of each file, which is what makes "not seen" mean something. A file a
 -- coverage lists twice is written once, and so is a second file whose profile and path share
--- the first's digests, which a key of digests cannot tell apart.
-insert into run_files (org_id, run_id, profile, path, status, reason, has_left, has_gap)
-select app_org(), sqlc.arg(run_id)::uuid, f.profile, f.path, f.status, nullif(f.reason, ''), f.has_left, f.has_gap
+-- the first's digests, which a key of digests cannot tell apart. A gap's reason is the first gap's
+-- of the profile that names the file.
+insert into run_files (org_id, run_id, profile, path, status, reason, has_left, has_gap, gap_reason)
+select app_org(), sqlc.arg(run_id)::uuid, f.profile, f.path, f.status, nullif(f.reason, ''), f.has_left, f.has_gap,
+       nullif(f.gap_reason, '')
 from (
     select
         unnest(sqlc.arg(profiles)::text[]) as profile,
@@ -45,7 +48,8 @@ from (
         unnest(sqlc.arg(statuses)::text[]) as status,
         unnest(sqlc.arg(reasons)::text[]) as reason,
         unnest(sqlc.arg(has_left)::boolean[]) as has_left,
-        unnest(sqlc.arg(has_gap)::boolean[]) as has_gap
+        unnest(sqlc.arg(has_gap)::boolean[]) as has_gap,
+        unnest(sqlc.arg(gap_reasons)::text[]) as gap_reason
 ) as f
 on conflict (run_id, text_sha256(profile), text_sha256(path)) do nothing;
 

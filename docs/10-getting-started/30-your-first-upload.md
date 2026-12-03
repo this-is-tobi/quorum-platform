@@ -43,14 +43,14 @@ curl -s -b cookies.txt http://localhost:8080/v1/projects/example-project/runs -H
 Uploading needs the triager or the admin role. The platform checks the bytes before it stores anything, in this order: their size, whether they are a run of the project already, that they are JSON, that they are a quorum result, the release that wrote them, that they are no judgment's, and that they are the structure that release writes and meet the rules a schema cannot hold. [The releases page](../95-reference/30-quorum-releases.md#what-is-checked-and-in-what-order) lists the checks.
 
 ```json
-{"run":{"number":1,"quorumVersion":"0.18.0","view":"full","source":{"kind":"range"},"status":"read"},"status":"read","duplicate":false,"profiles":[{"profile":"code-review","kept":1,"unreviewed":0,"discarded":0}]}
+{"run":{"number":1,"quorumVersion":"0.18.0","view":"full","source":{"kind":"range"},"status":"read"},"status":"read","duplicate":false,"profiles":[{"profile":"code-review","kept":1,"new":1,"seen":0,"unreviewed":0,"discarded":0}]}
 ```
 
 ## What each answer means
 
 | Answer | It means |
 | --- | --- |
-| 201, `status: read` | A new run of the project, numbered in the order the project received its results. Its exact bytes are kept, and what it holds is read: the profiles it ran, how many findings each has kept, left unreviewed and discarded, and what it reviewed of each file. |
+| 201, `status: read` | A new run of the project, numbered in the order the project received its results. Its exact bytes are kept, and what it holds is read: the profiles it ran, how many findings each has kept, left unreviewed and discarded, of the kept ones how many are new and how many were seen before, and what it reviewed of each file. |
 | 200, `duplicate: true` | These exact bytes are a run of the project already: that run is answered, and nothing changed. The same result uploaded to another project is a run of that project. |
 | 202, `status: stored-unread` | The result is of a release of quorum the platform does not hold yet, newer than the ones it reads or one it does not list. It is kept with its bytes and nothing more is read of it, and it is read when the platform is updated to hold the release. `note` says so in words. |
 | 413 `upload.too-large` | `The result is over the platform's cap of <cap>.` The cap is [`QUORUM_PLATFORM_MAX_RESULT_BYTES`](../20-using/40-configuration.md), 16 MiB by default. |
@@ -75,4 +75,4 @@ Uploading needs the triager or the admin role. The platform checks the bytes bef
 
 ## Next
 
-[Sign-in and the policy](../30-security/30-sign-in.md)
+[Runs and history](../20-using/20-runs-and-history.md)

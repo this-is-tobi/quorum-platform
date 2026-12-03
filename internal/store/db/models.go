@@ -160,17 +160,19 @@ type Run struct {
 	ReceivedAt    time.Time
 	ReadAt        *time.Time
 	IngestMs      *int32
+	ProfileFacts  []byte
 }
 
 type RunFile struct {
-	OrgID   uuid.UUID
-	RunID   uuid.UUID
-	Profile string
-	Path    string
-	Status  string
-	Reason  *string
-	HasLeft bool
-	HasGap  bool
+	OrgID     uuid.UUID
+	RunID     uuid.UUID
+	Profile   string
+	Path      string
+	Status    string
+	Reason    *string
+	HasLeft   bool
+	HasGap    bool
+	GapReason *string
 }
 
 type Session struct {

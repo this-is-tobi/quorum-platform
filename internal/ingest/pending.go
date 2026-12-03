@@ -39,7 +39,8 @@ type Run struct {
 
 // summary is what the platform keeps of a result besides its bytes and its occurrences: its
 // view and source, which profiles it ran with and how many findings each has in each list, when it
-// started and how long it took, the meta as it stands, and what it reviewed of each file.
+// started and how long it took, the meta as it stands, what it reviewed of each file, and what it
+// says of each profile that makes its silence about a finding no evidence.
 type summary struct {
 	view       string
 	source     map[string]any
@@ -49,12 +50,33 @@ type summary struct {
 	durationMs *int64
 	meta       map[string]any
 	files      coverage
+	facts      map[string]profileFacts
 }
 
 // coverage is the rows of run_files, as the columns the unnest of a row of each takes.
 type coverage struct {
-	profiles, paths, statuses, reasons []string
-	hasLeft, hasGap                    []bool
+	profiles, paths, statuses, reasons, gapReasons []string
+	hasLeft, hasGap                                []bool
+}
+
+// profileFacts is what a run says of one of its profiles that makes its silence about a finding no
+// evidence, whatever it says of the finding's file (PF14, PF62, PF66): the finder was asked nothing, so
+// every file reads reviewed though no model read it; a gap of the profile names no file and can drop a
+// finding without placing it in a file, which then reads reviewed; the scanners whose reports it read,
+// without which a scanner's finding cannot be found again; and a public view that withheld discarded
+// findings. A finding's history reads it from the run, and never the run's meta.
+type profileFacts struct {
+	AsksNothing bool `json:"asksNothing,omitempty"`
+	// Gap is the reason of the first gap of the profile that names no file and can drop any finding
+	// without placing it, a reason the platform does not know included.
+	Gap string `json:"gap,omitempty"`
+	// ScannerGap is the reason of the first gap of the profile that names no file and can drop a
+	// scanner's finding without placing it: those of Gap, and those of the scanner reports.
+	ScannerGap string `json:"scannerGap,omitempty"`
+	// Scanners are the names the scanner reports the run read for the profile give, a report that could
+	// not be read at all aside.
+	Scanners []string `json:"scanners"`
+	Withheld bool     `json:"withheld,omitempty"`
 }
 
 func objectOf(v any) map[string]any { o, _ := v.(map[string]any); return o }
@@ -113,22 +135,106 @@ func summarize(doc map[string]any, view string) *summary {
 		sum.counts = append(sum.counts, *counted[id])
 	}
 	sum.files = coverageOf(meta, sum.profiles)
+	sum.facts = factsOf(doc, sum.profiles, view)
 	return sum
+}
+
+// The reasons of a gap that names no file which drop no finding without placing it (PF66): binary,
+// submodule and secret list their files in meta.leftOut, each unreviewed in the coverage with that
+// reason, too-large and reply-cut-off list their ranges in the coverage, and vote-failed names its file.
+// The file's own coverage answers for them.
+var placedReasons = map[string]bool{
+	"binary": true, "submodule": true, "secret": true, "too-large": true, "reply-cut-off": true, "vote-failed": true,
+}
+
+// The reasons of a gap of a scanner report, which can leave a scanner's candidates unread and say nothing
+// of the finder's findings (PF66).
+var scannerReasons = map[string]bool{"report-unreadable": true, "report-partial": true, "issues-capped": true}
+
+// factsOf is what the document says of each of its profiles that makes its silence no evidence. A gap
+// that names no file is one when its reason can drop a finding without placing it: findings-capped,
+// finding-unreadable, research-unusable, research-failed, provider-down, request-too-large, token-cap,
+// review-deadline, interrupted, and a reason the platform does not know, which a later release may
+// write; and, for a scanner's finding alone, a gap of a scanner report (PF62, PF66). A public view
+// withheld discarded findings of a profile when it states more of them than it lists.
+func factsOf(doc map[string]any, profiles []string, view string) map[string]profileFacts {
+	meta := objectOf(doc["meta"])
+	listed := map[string]int{}
+	for _, item := range listOf(doc["discarded"]) {
+		listed[asString(objectOf(item)["profile"])]++
+	}
+	facts := make(map[string]profileFacts, len(profiles))
+	for _, id := range profiles {
+		profile := objectOf(objectOf(meta["profiles"])[id])
+		stated, _ := profile["discarded"].(float64)
+		facts[id] = profileFacts{
+			AsksNothing: profile["asksNothing"] == true, Scanners: []string{},
+			Withheld: view == "public" && stated > float64(listed[id]),
+		}
+	}
+	for _, item := range listOf(meta["incomplete"]) {
+		gap := objectOf(item)
+		reason := asString(gap["reason"])
+		f, ok := facts[asString(gap["profile"])]
+		if _, namesFile := gap["file"].(string); !ok || namesFile || placedReasons[reason] {
+			continue
+		}
+		if f.ScannerGap == "" {
+			f.ScannerGap = reason
+		}
+		if f.Gap == "" && !scannerReasons[reason] {
+			f.Gap = reason
+		}
+		facts[asString(gap["profile"])] = f
+	}
+	for _, item := range listOf(objectOf(meta["context"])["reports"]) {
+		report := objectOf(item)
+		// A coverage report has no profile, and gives no finding.
+		f, ok := facts[asString(report["profile"])]
+		if !ok || report["format"] == "lcov" || report["status"] == "unreadable" {
+			continue
+		}
+		if name := asString(report["scanner"]); !slices.Contains(f.Scanners, name) {
+			f.Scanners = append(f.Scanners, name)
+		}
+		facts[asString(report["profile"])] = f
+	}
+	return facts
 }
 
 var verdictLists = []string{"kept", "discarded", "unreviewed"}
 
+// count counts a kept verdict of the profile as new, when this run made its finding, or as seen before.
+func (s *summary) count(profile string, created bool) {
+	if s == nil {
+		return
+	}
+	for i := range s.counts {
+		if s.counts[i].Profile != profile {
+			continue
+		}
+		if created {
+			s.counts[i].New++
+		} else {
+			s.counts[i].Seen++
+		}
+		return
+	}
+}
+
 func asString(v any) string { s, _ := v.(string); return s }
 
 // coverageOf is what each profile reviewed of each file: the entry of its coverage, with whether a
-// range was left and whether a gap of the profile names the file. A file a coverage lists twice is
-// listed once, by its first entry.
+// range was left and whether a gap of the profile names the file, with the first such gap's reason. A
+// file a coverage lists twice is listed once, by its first entry.
 func coverageOf(meta map[string]any, profiles []string) coverage {
-	gaps := map[[2]string]bool{}
+	gaps := map[[2]string]string{}
 	for _, item := range listOf(meta["incomplete"]) {
 		gap := objectOf(item)
-		if file, ok := gap["file"].(string); ok {
-			gaps[[2]string{asString(gap["profile"]), file}] = true
+		file, ok := gap["file"].(string)
+		key := [2]string{asString(gap["profile"]), file}
+		if _, named := gaps[key]; ok && !named {
+			gaps[key] = asString(gap["reason"])
 		}
 	}
 	var rows coverage
@@ -147,7 +253,9 @@ func coverageOf(meta map[string]any, profiles []string) coverage {
 			rows.statuses = append(rows.statuses, asString(entry["status"]))
 			rows.reasons = append(rows.reasons, asString(entry["reason"]))
 			rows.hasLeft = append(rows.hasLeft, len(listOf(entry["left"])) > 0)
-			rows.hasGap = append(rows.hasGap, gaps[key])
+			reason, named := gaps[key]
+			rows.hasGap = append(rows.hasGap, named)
+			rows.gapReasons = append(rows.gapReasons, reason)
 		}
 	}
 	return rows
@@ -191,13 +299,21 @@ func countsOf(raw []byte) ([]ProfileCounts, error) {
 }
 
 // read writes what a result holds for a run that was stored unread, in the transaction q belongs
-// to, which holds the project's row: the run read, with its view, source, profiles, counts, meta
-// and times, and what it reviewed of each file. doc has had U+0000 written as its label in every
-// text and key, so that every value stored is one a column holds.
+// to, which holds the project's row: its verdicts, as the occurrences of the project's findings, by the
+// adapter of the run's family; then the run read, with its view, source, profiles, counts, meta and times,
+// what it says of each profile that makes its silence no evidence, and what it reviewed of each file. doc
+// has had U+0000 written as its label in every text and key, so that every value stored is one a column
+// holds.
 func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error {
 	sum := run.summary
 	if sum == nil {
 		sum = summarize(doc, viewOf(objectOf(doc["meta"])))
+	}
+	// The verdicts come first: which kept findings are new is known only once they are written, and the
+	// counts the run keeps say it. The summary is shared, so the caller's outcome has them too.
+	run.summary = sum
+	if err := readFamily(ctx, q, run, doc); err != nil {
+		return err
 	}
 	meta, err := marshal(sum.meta)
 	if err != nil {
@@ -217,10 +333,14 @@ func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error
 	if err != nil {
 		return err
 	}
+	facts, err := marshal(sum.facts)
+	if err != nil {
+		return err
+	}
 	ingestMs, _ := int32Of(min(time.Since(run.started).Milliseconds(), math.MaxInt32))
 	err = q.MarkRunRead(ctx, db.MarkRunReadParams{
 		ID: run.ID, View: &sum.view, Source: source, Profiles: sum.profiles, Family: &run.Family, Meta: meta, Counts: counts,
-		StartedAt: sum.startedAt, DurationMs: sum.durationMs, IngestMs: &ingestMs,
+		StartedAt: sum.startedAt, DurationMs: sum.durationMs, IngestMs: &ingestMs, ProfileFacts: facts,
 	})
 	if err != nil {
 		return err
@@ -230,7 +350,7 @@ func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error
 	}
 	return q.InsertRunFiles(ctx, db.InsertRunFilesParams{
 		RunID: run.ID, Profiles: sum.files.profiles, Paths: sum.files.paths, Statuses: sum.files.statuses,
-		Reasons: sum.files.reasons, HasLeft: sum.files.hasLeft, HasGap: sum.files.hasGap,
+		Reasons: sum.files.reasons, HasLeft: sum.files.hasLeft, HasGap: sum.files.hasGap, GapReasons: sum.files.gapReasons,
 	})
 }
 

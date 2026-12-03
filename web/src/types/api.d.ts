@@ -358,8 +358,18 @@ export interface components {
              * @description The findings the panel kept.
              */
             kept: number;
+            /**
+             * Format: int64
+             * @description Of the kept findings, those whose finding this run made: no run read before this one had found it. Counted when the run is read.
+             */
+            new: number;
             /** @description The profile's id. */
             profile: string;
+            /**
+             * Format: int64
+             * @description Of the kept findings, those whose finding the project held already, found by another run. Counted when the run is read.
+             */
+            seen: number;
             /**
              * Format: int64
              * @description The findings the review left unreviewed.

@@ -74,7 +74,7 @@ The provider's record is the check that matters most: `meta` is stored whole and
 
 ## A result stored, then read
 
-When the platform starts, in the background and after it has begun to answer, it reads every result stored unread whose release it now holds, in the order of the runs' numbers, one run to a transaction taken with `for update skip locked`: several servers started together share the work, and a run is read once. It then makes the checks that follow the release's, a judgment's, the schema and the cross-checks.
+When the platform starts, in the background and after it has begun to answer, it reads every result stored unread whose release it now holds, in the order of the runs' numbers, one run to a transaction taken with `for update skip locked`: several servers started together share the work, and a run is read once. It then makes the checks that follow the release's, a judgment's, the schema and the cross-checks, and reads the verdicts as the occurrences of the project's findings, as an upload does: [runs and history](../20-using/20-runs-and-history.md) says how.
 
 A run that fails them is set to `refused`, with the problem's `code` and `title`, which the run view shows, and **is never read again**: its bytes stay, and are downloaded back the same. A run whose release the platform still does not hold stays as it is. A run is read under the cap the platform has now: one stored under a larger cap and over this one, as a lowered `QUORUM_PLATFORM_MAX_RESULT_BYTES` leaves it, is refused as an upload over the cap is, `upload.too-large`, before its bytes are unpacked, and the first pass of the third check counts what it holds against the cap of now.
 
@@ -110,4 +110,5 @@ A release is held when the manifest lists it: a pre-release is never listed.
 ## Related
 
 - [Your first upload](../10-getting-started/30-your-first-upload.md) — adding a project and uploading a result, and what each answer means.
+- [Runs and history](../20-using/20-runs-and-history.md) — how a verdict becomes a finding of the project, and what a finding's history says of each run.
 - [The API](./10-api.md) — the routes of the projects and the runs, and the problems they answer.
