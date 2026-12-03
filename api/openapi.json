@@ -261,9 +261,19 @@
             "format": "int64",
             "type": "integer"
           },
+          "new": {
+            "description": "Of the kept findings, those whose finding this run made: no run read before this one had found it. Counted when the run is read.",
+            "format": "int64",
+            "type": "integer"
+          },
           "profile": {
             "description": "The profile's id.",
             "type": "string"
+          },
+          "seen": {
+            "description": "Of the kept findings, those whose finding the project held already, found by another run. Counted when the run is read.",
+            "format": "int64",
+            "type": "integer"
           },
           "unreviewed": {
             "description": "The findings the review left unreviewed.",
@@ -274,6 +284,8 @@
         "required": [
           "profile",
           "kept",
+          "new",
+          "seen",
           "unreviewed",
           "discarded"
         ],

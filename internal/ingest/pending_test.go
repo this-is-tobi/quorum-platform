@@ -320,6 +320,18 @@ func TestU0000IsStoredAsItsLabelAndTheBytesStayExact(t *testing.T) {
 	if strings.Contains(string(encode(t, run)), nul) {
 		t.Error("a stored value still holds the character")
 	}
+	// The verdict is read as well: a vote's reasoning and an occurrence's evidence are text a table keeps.
+	var reasoning, evidence string
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&reasoning}, "select reasoning from votes where lens = 'real'")
+		o.Scan([]any{&evidence}, "select evidence from occurrences")
+	})
+	if reasoning != "reason <U+0000> ends" {
+		t.Errorf("the vote's reasoning is stored as %q, want the label <U+0000> in its place", reasoning)
+	}
+	if evidence != " function handle(request) {\n+  return;<U+0000>\n }" {
+		t.Errorf("the occurrence's evidence is stored as %q, want the label <U+0000> in its place", evidence)
+	}
 	if n := e.count("select count(*) from runs where encode(digest, 'hex') = $1", sha(body)); n != 1 {
 		t.Errorf("%d runs of the digest of the upload, want 1", n)
 	}

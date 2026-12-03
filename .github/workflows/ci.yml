@@ -108,6 +108,20 @@ jobs:
       TEST_PRECOMMAND: make sqlc-check
       TEST_COMMAND: make test
 
+  # The timing tests, which the suite above leaves out: the race detector slows what they
+  # measure by a factor that depends on the machine, so they are built without it (the build
+  # tag !race) and run here, by `make test-perf`, in a job of their own (Decision 45).
+  test-perf:
+    name: Test timing
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
+    permissions:
+      contents: read
+    with:
+      RACE: false
+      TEST_COMMAND: make test-perf
+
   # The web app's gates, which `make web-lint`, `make web-test` and `make e2e-web`
   # run too. The catalogue's JavaScript jobs take the app's folder, and read the
   # package manager from its package.json. Each is handed the Bun release the
@@ -251,6 +265,7 @@ jobs:
     - changes
     - lint
     - test
+    - test-perf
     - lint-web
     - test-web
     - e2e-web

@@ -52,6 +52,8 @@ type RunRef struct {
 type ProfileCounts struct {
 	Profile    string `json:"profile" doc:"The profile's id."`
 	Kept       int    `json:"kept" doc:"The findings the panel kept."`
+	New        int    `json:"new" doc:"Of the kept findings, those whose finding this run made: no run read before this one had found it. Counted when the run is read."`
+	Seen       int    `json:"seen" doc:"Of the kept findings, those whose finding the project held already, found by another run. Counted when the run is read."`
 	Unreviewed int    `json:"unreviewed" doc:"The findings the review left unreviewed."`
 	Discarded  int    `json:"discarded" doc:"The findings the panel discarded. In a public view, the count the result states, which includes the finder's, withheld from the view."`
 }

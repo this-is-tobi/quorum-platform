@@ -1,0 +1,834 @@
+{
+  "kept": [
+    {
+      "id": "a10000000001",
+      "fingerprint": "1a2b3c4d5e6f7081:1",
+      "profile": "security",
+      "file": "src/db/query.ts",
+      "line": 88,
+      "category": "injection",
+      "summary": "The query text is built from the request's search parameter.",
+      "evidence": " export function runQuery(params) {\n+  const text = 'select * from items where name = ' + params.name;\n   return db.query(text);\n }",
+      "evidenceRow": 1,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "model"
+      },
+      "keptVotes": 3,
+      "totalVotes": 3,
+      "votes": [
+        {
+          "angle": "reachability",
+          "vote": {
+            "keep": true,
+            "reasoning": "The parameter comes straight from the request."
+          },
+          "error": null,
+          "failure": null,
+          "relatedCode": 0,
+          "quotesRelatedCode": true
+        },
+        {
+          "angle": "impact",
+          "vote": {
+            "keep": true,
+            "reasoning": "A crafted name changes the statement."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "defenses",
+          "vote": {
+            "keep": true,
+            "reasoning": "No layer in front of the call escapes the value."
+          },
+          "error": null,
+          "failure": null,
+          "relatedCode": 1
+        }
+      ],
+      "rule": "cwe-89",
+      "citedLine": 86,
+      "testCoverage": "partial",
+      "function": "runQuery",
+      "confidence": "high",
+      "relatedCode": {
+        "excerpts": [
+          {
+            "file": "src/db/client.ts",
+            "start": 10,
+            "end": 24,
+            "kind": "definition",
+            "name": "query",
+            "bytes": 412
+          },
+          {
+            "file": "src/routes/items.ts",
+            "start": 31,
+            "end": 40,
+            "kind": "caller",
+            "name": "runQuery",
+            "bytes": 233,
+            "commentLines": 2,
+            "cut": true
+          }
+        ],
+        "dropped": {
+          "leftToDiff": 0,
+          "tooCommon": 1,
+          "member": 0,
+          "moreNames": 0,
+          "pastCap": 0,
+          "notSource": 0,
+          "held": 0,
+          "overRoom": 0,
+          "unreadable": 0
+        }
+      }
+    },
+    {
+      "id": "a10000000002",
+      "fingerprint": "2b3c4d5e6f708192:1",
+      "profile": "code-review",
+      "file": "src/handler.ts",
+      "line": 42,
+      "category": "logic-error",
+      "summary": "The handler returns before the response is written.",
+      "evidence": " function handle(request) {\n+  return;\n   respond(request);\n }",
+      "evidenceRow": 1,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "model"
+      },
+      "keptVotes": 3,
+      "totalVotes": 3,
+      "votes": [
+        {
+          "angle": "real",
+          "vote": {
+            "keep": true,
+            "reasoning": "The early return skips the call."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "introduced",
+          "vote": {
+            "keep": true,
+            "reasoning": "The line is new in this change."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "consequential",
+          "vote": {
+            "keep": true,
+            "reasoning": "No response is ever sent."
+          },
+          "error": null,
+          "failure": null
+        }
+      ],
+      "function": "handle",
+      "confidence": "high"
+    },
+    {
+      "id": "a10000000003",
+      "fingerprint": "3c4d5e6f70819203:1",
+      "profile": "best-practices",
+      "file": "src/files/save.ts",
+      "line": 17,
+      "category": "unchecked-io",
+      "summary": "The write's result is never checked.",
+      "evidence": " export function save(path, data) {\n+  fs.writeFileSync(path, data);\n   return path;\n }",
+      "evidenceRow": 1,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "model"
+      },
+      "keptVotes": 2,
+      "totalVotes": 3,
+      "votes": [
+        {
+          "angle": "asked",
+          "vote": {
+            "keep": true,
+            "reasoning": "The rule asks for the error to be handled."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "absent",
+          "vote": {
+            "keep": true,
+            "reasoning": "No test covers the failure."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "introduced",
+          "vote": {
+            "keep": false,
+            "reasoning": "The call existed before the change."
+          },
+          "error": null,
+          "failure": null
+        }
+      ],
+      "rule": "io-errors",
+      "function": "save",
+      "confidence": "medium"
+    },
+    {
+      "id": "a10000000004",
+      "fingerprint": "4d5e6f7081920314:1",
+      "profile": "performance",
+      "file": "src/report/build.ts",
+      "line": 55,
+      "category": "query-in-loop",
+      "summary": "A query runs once for each row of the list.",
+      "evidence": " for (const row of rows) {\n+  const owner = await db.query(ownerSql, [row.id]);\n   out.push(owner);\n }",
+      "evidenceRow": 1,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "model"
+      },
+      "keptVotes": 3,
+      "totalVotes": 3,
+      "votes": [
+        {
+          "angle": "visible",
+          "vote": {
+            "keep": true,
+            "reasoning": "The call sits inside the loop."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "hot",
+          "vote": {
+            "keep": true,
+            "reasoning": "The report runs for every request."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "unmitigated",
+          "vote": {
+            "keep": true,
+            "reasoning": "Nothing batches the calls."
+          },
+          "error": null,
+          "failure": null
+        }
+      ],
+      "rule": "query-in-loop",
+      "function": "build",
+      "confidence": "high"
+    },
+    {
+      "id": "a10000000005",
+      "fingerprint": "5e6f708192031425:1",
+      "profile": "team-style",
+      "file": "src/names.ts",
+      "line": 9,
+      "category": "naming",
+      "summary": "A constant is named in lower case.",
+      "evidence": " const limit = 3;",
+      "evidenceRow": 0,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "model"
+      },
+      "keptVotes": 2,
+      "totalVotes": 2,
+      "votes": [
+        {
+          "angle": "style",
+          "vote": {
+            "keep": true,
+            "reasoning": "The team's guide asks for upper case constants."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "consistent",
+          "vote": {
+            "keep": true,
+            "reasoning": "The rest of the file follows the guide."
+          },
+          "error": null,
+          "failure": null
+        }
+      ],
+      "confidence": "medium"
+    },
+    {
+      "id": "a10000000006",
+      "fingerprint": "6f70819203142536:1",
+      "profile": "security-strict",
+      "file": "src/auth/token.ts",
+      "line": 120,
+      "category": "weak-compare",
+      "summary": "A token is compared with a plain equality.",
+      "evidence": " export function same(a, b) {\n+  return a === b;\n }",
+      "evidenceRow": 1,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "model"
+      },
+      "keptVotes": 3,
+      "totalVotes": 3,
+      "votes": [
+        {
+          "angle": "reachability",
+          "vote": {
+            "keep": true,
+            "reasoning": "The comparison runs on every request."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "impact",
+          "vote": {
+            "keep": true,
+            "reasoning": "A timing difference leaks the token."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "defenses",
+          "vote": {
+            "keep": true,
+            "reasoning": "No constant time helper is used."
+          },
+          "error": null,
+          "failure": null
+        }
+      ],
+      "rule": "cwe-208",
+      "function": "same",
+      "confidence": "high"
+    }
+  ],
+  "discarded": [
+    {
+      "id": "b20000000001",
+      "fingerprint": "7081920314253647:1",
+      "profile": "security",
+      "file": "src/config/loader.ts",
+      "line": 0,
+      "category": "hardcoded-secret",
+      "summary": "The scanner flags the file for a value that looks like a credential.",
+      "evidence": " const token = 'example-not-a-secret';",
+      "evidenceRow": 0,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "scanner",
+        "report": 0,
+        "scanner": "example-scanner",
+        "ruleId": "EX-1001",
+        "level": "warning",
+        "fileLevel": true,
+        "suppressed": true
+      },
+      "keptVotes": 0,
+      "totalVotes": 3,
+      "votes": [
+        {
+          "angle": "reachability",
+          "vote": {
+            "keep": false,
+            "reasoning": "The value is a placeholder used by the tests."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "impact",
+          "vote": {
+            "keep": false,
+            "reasoning": "Nothing is reachable with it."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "defenses",
+          "vote": {
+            "keep": false,
+            "reasoning": "The file is only read in development."
+          },
+          "error": null,
+          "failure": null
+        }
+      ],
+      "rule": "cwe-798"
+    },
+    {
+      "id": "b20000000002",
+      "fingerprint": "8192031425364758:1",
+      "profile": "code-review",
+      "file": "src/handler.ts",
+      "line": 61,
+      "category": "logic-error",
+      "summary": "The status is set after the response is sent.",
+      "evidence": " respond(request);\n+status = 200;",
+      "evidenceRow": 1,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "model"
+      },
+      "keptVotes": 1,
+      "totalVotes": 3,
+      "votes": [
+        {
+          "angle": "real",
+          "vote": {
+            "keep": false,
+            "reasoning": "The status is not read after the response."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "introduced",
+          "vote": {
+            "keep": true,
+            "reasoning": "The line is new in this change."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "consequential",
+          "vote": {
+            "keep": false,
+            "reasoning": "Nothing depends on the value."
+          },
+          "error": null,
+          "failure": null
+        }
+      ]
+    }
+  ],
+  "unreviewed": [
+    {
+      "id": "c30000000001",
+      "fingerprint": "9203142536475869:1",
+      "profile": "security",
+      "file": "src/net/fetch.ts",
+      "line": 33,
+      "category": "ssrf",
+      "summary": "The address of a request is taken from the query.",
+      "evidence": " export function pull(url) {\n+  return fetch(url);\n }",
+      "evidenceRow": 1,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "model"
+      },
+      "keptVotes": 0,
+      "totalVotes": 3,
+      "votes": [
+        {
+          "angle": "reachability",
+          "vote": null,
+          "error": "the request timed out",
+          "failure": {
+            "kind": "timeout"
+          }
+        },
+        {
+          "angle": "impact",
+          "vote": null,
+          "error": "the provider answered 503",
+          "failure": {
+            "kind": "http",
+            "status": 503
+          }
+        },
+        {
+          "angle": "defenses",
+          "vote": null,
+          "error": "the reply held no answer",
+          "failure": {
+            "kind": "no-answer",
+            "noAnswer": "thinking"
+          }
+        }
+      ],
+      "function": "pull"
+    }
+  ],
+  "meta": {
+    "version": "0.18.0",
+    "startedAt": "2026-11-30T11:00:00.000Z",
+    "durationMs": 4200,
+    "source": {
+      "kind": "range",
+      "base": "1111111111111111111111111111111111111111",
+      "mergeBase": "2222222222222222222222222222222222222222",
+      "head": "3333333333333333333333333333333333333333",
+      "objectFormat": "sha1"
+    },
+    "settings": null,
+    "profiles": {
+      "security": {
+        "providers": {
+          "research": {
+            "id": "local",
+            "model": "example-model"
+          },
+          "lenses": {
+            "reachability": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "impact": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "defenses": {
+              "id": "local",
+              "model": "example-model"
+            }
+          }
+        },
+        "policy": {
+          "high": 3,
+          "medium": 2,
+          "low": 1
+        },
+        "failOn": "none",
+        "gating": false,
+        "invalidFindings": 0,
+        "rules": {
+          "listed": 0,
+          "sent": 0
+        },
+        "invalidRules": 0,
+        "research": {
+          "parts": 1,
+          "listed": 1,
+          "panel": 1,
+          "capped": 0,
+          "saturated": 0
+        },
+        "stages": {
+          "research": 1200,
+          "dedup": 5,
+          "panel": 2900
+        },
+        "coverage": [
+          {
+            "file": "src/db/query.ts",
+            "status": "reviewed"
+          },
+          {
+            "file": "src/config/loader.ts",
+            "status": "reviewed"
+          },
+          {
+            "file": "src/net/fetch.ts",
+            "status": "reviewed"
+          }
+        ]
+      },
+      "code-review": {
+        "providers": {
+          "research": {
+            "id": "local",
+            "model": "example-model"
+          },
+          "lenses": {
+            "real": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "introduced": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "consequential": {
+              "id": "local",
+              "model": "example-model"
+            }
+          }
+        },
+        "policy": {
+          "high": 3,
+          "medium": 2,
+          "low": 1
+        },
+        "failOn": "none",
+        "gating": false,
+        "invalidFindings": 0,
+        "rules": {
+          "listed": 0,
+          "sent": 0
+        },
+        "invalidRules": 0,
+        "research": {
+          "parts": 1,
+          "listed": 1,
+          "panel": 1,
+          "capped": 0,
+          "saturated": 0
+        },
+        "stages": {
+          "research": 1200,
+          "dedup": 5,
+          "panel": 2900
+        },
+        "coverage": [
+          {
+            "file": "src/handler.ts",
+            "status": "reviewed"
+          }
+        ]
+      },
+      "best-practices": {
+        "providers": {
+          "research": {
+            "id": "local",
+            "model": "example-model"
+          },
+          "lenses": {
+            "asked": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "absent": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "introduced": {
+              "id": "local",
+              "model": "example-model"
+            }
+          }
+        },
+        "policy": {
+          "high": 3,
+          "medium": 2,
+          "low": 1
+        },
+        "failOn": "none",
+        "gating": false,
+        "invalidFindings": 0,
+        "rules": {
+          "listed": 4,
+          "sent": 4
+        },
+        "invalidRules": 0,
+        "research": {
+          "parts": 1,
+          "listed": 1,
+          "panel": 1,
+          "capped": 0,
+          "saturated": 0
+        },
+        "stages": {
+          "research": 1200,
+          "dedup": 5,
+          "panel": 2900
+        },
+        "coverage": [
+          {
+            "file": "src/files/save.ts",
+            "status": "reviewed"
+          }
+        ]
+      },
+      "performance": {
+        "providers": {
+          "research": {
+            "id": "local",
+            "model": "example-model"
+          },
+          "lenses": {
+            "visible": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "hot": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "unmitigated": {
+              "id": "local",
+              "model": "example-model"
+            }
+          }
+        },
+        "policy": {
+          "high": 3,
+          "medium": 2,
+          "low": 1
+        },
+        "failOn": "none",
+        "gating": false,
+        "invalidFindings": 0,
+        "rules": {
+          "listed": 6,
+          "sent": 6
+        },
+        "invalidRules": 0,
+        "research": {
+          "parts": 1,
+          "listed": 1,
+          "panel": 1,
+          "capped": 0,
+          "saturated": 0
+        },
+        "stages": {
+          "research": 1200,
+          "dedup": 5,
+          "panel": 2900
+        },
+        "coverage": [
+          {
+            "file": "src/report/build.ts",
+            "status": "reviewed"
+          }
+        ]
+      },
+      "team-style": {
+        "providers": {
+          "research": {
+            "id": "local",
+            "model": "example-model"
+          },
+          "lenses": {
+            "style": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "consistent": {
+              "id": "local",
+              "model": "example-model"
+            }
+          }
+        },
+        "policy": {
+          "high": 3,
+          "medium": 2,
+          "low": 1
+        },
+        "failOn": "none",
+        "gating": false,
+        "invalidFindings": 0,
+        "rules": {
+          "listed": 0,
+          "sent": 0
+        },
+        "invalidRules": 0,
+        "research": {
+          "parts": 1,
+          "listed": 1,
+          "panel": 1,
+          "capped": 0,
+          "saturated": 0
+        },
+        "stages": {
+          "research": 1200,
+          "dedup": 5,
+          "panel": 2900
+        },
+        "coverage": [
+          {
+            "file": "src/names.ts",
+            "status": "reviewed"
+          }
+        ]
+      },
+      "security-strict": {
+        "providers": {
+          "research": {
+            "id": "local",
+            "model": "example-model"
+          },
+          "lenses": {
+            "reachability": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "impact": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "defenses": {
+              "id": "local",
+              "model": "example-model"
+            }
+          }
+        },
+        "policy": {
+          "high": 3,
+          "medium": 2,
+          "low": 1
+        },
+        "failOn": "none",
+        "gating": false,
+        "invalidFindings": 0,
+        "rules": {
+          "listed": 0,
+          "sent": 0
+        },
+        "invalidRules": 0,
+        "research": {
+          "parts": 1,
+          "listed": 1,
+          "panel": 1,
+          "capped": 0,
+          "saturated": 0
+        },
+        "stages": {
+          "research": 1200,
+          "dedup": 5,
+          "panel": 2900
+        },
+        "coverage": [
+          {
+            "file": "src/auth/token.ts",
+            "status": "reviewed"
+          }
+        ]
+      }
+    },
+    "calls": {},
+    "incomplete": [
+      {
+        "profile": "security",
+        "reason": "vote-failed",
+        "file": "src/net/fetch.ts",
+        "detail": "three votes on a finding of src/net/fetch.ts failed"
+      }
+    ],
+    "leftOut": [],
+    "flags": [],
+    "context": {
+      "documents": [],
+      "reports": [
+        {
+          "format": "sarif",
+          "profile": "security",
+          "scanner": "example-scanner",
+          "status": "read",
+          "problems": []
+        }
+      ]
+    },
+    "adaptations": []
+  }
+}

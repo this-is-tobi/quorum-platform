@@ -128,8 +128,9 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (InsertRun
 }
 
 const insertRunFiles = `-- name: InsertRunFiles :exec
-insert into run_files (org_id, run_id, profile, path, status, reason, has_left, has_gap)
-select app_org(), $1::uuid, f.profile, f.path, f.status, nullif(f.reason, ''), f.has_left, f.has_gap
+insert into run_files (org_id, run_id, profile, path, status, reason, has_left, has_gap, gap_reason)
+select app_org(), $1::uuid, f.profile, f.path, f.status, nullif(f.reason, ''), f.has_left, f.has_gap,
+       nullif(f.gap_reason, '')
 from (
     select
         unnest($2::text[]) as profile,
@@ -137,24 +138,27 @@ from (
         unnest($4::text[]) as status,
         unnest($5::text[]) as reason,
         unnest($6::boolean[]) as has_left,
-        unnest($7::boolean[]) as has_gap
+        unnest($7::boolean[]) as has_gap,
+        unnest($8::text[]) as gap_reason
 ) as f
 on conflict (run_id, text_sha256(profile), text_sha256(path)) do nothing
 `
 
 type InsertRunFilesParams struct {
-	RunID    uuid.UUID
-	Profiles []string
-	Paths    []string
-	Statuses []string
-	Reasons  []string
-	HasLeft  []bool
-	HasGap   []bool
+	RunID      uuid.UUID
+	Profiles   []string
+	Paths      []string
+	Statuses   []string
+	Reasons    []string
+	HasLeft    []bool
+	HasGap     []bool
+	GapReasons []string
 }
 
 // What a run reviewed of each file, which is what makes "not seen" mean something. A file a
 // coverage lists twice is written once, and so is a second file whose profile and path share
-// the first's digests, which a key of digests cannot tell apart.
+// the first's digests, which a key of digests cannot tell apart. A gap's reason is the first gap's
+// of the profile that names the file.
 func (q *Queries) InsertRunFiles(ctx context.Context, arg InsertRunFilesParams) error {
 	_, err := q.db.Exec(ctx, insertRunFiles,
 		arg.RunID,
@@ -164,6 +168,7 @@ func (q *Queries) InsertRunFiles(ctx context.Context, arg InsertRunFilesParams) 
 		arg.Reasons,
 		arg.HasLeft,
 		arg.HasGap,
+		arg.GapReasons,
 	)
 	return err
 }
@@ -225,25 +230,27 @@ func (q *Queries) LockProject(ctx context.Context, id uuid.UUID) error {
 const markRunRead = `-- name: MarkRunRead :exec
 update runs set
     status = 'read', view = $2, source = $3, profiles = $4, family = $5, meta = $6, counts = $7,
-    started_at = $8, duration_ms = $9, read_at = clock_timestamp(), ingest_ms = $10
+    started_at = $8, duration_ms = $9, read_at = clock_timestamp(), ingest_ms = $10, profile_facts = $11
 where id = $1
 `
 
 type MarkRunReadParams struct {
-	ID         uuid.UUID
-	View       *string
-	Source     []byte
-	Profiles   []string
-	Family     *string
-	Meta       []byte
-	Counts     []byte
-	StartedAt  *time.Time
-	DurationMs *int64
-	IngestMs   *int32
+	ID           uuid.UUID
+	View         *string
+	Source       []byte
+	Profiles     []string
+	Family       *string
+	Meta         []byte
+	Counts       []byte
+	StartedAt    *time.Time
+	DurationMs   *int64
+	IngestMs     *int32
+	ProfileFacts []byte
 }
 
 // What was read of a result: the run is read, with its view, its source, its profiles, its counts, its
-// meta and when it started, and how long reading it took.
+// meta and when it started, and how long reading it took, and what it says of each profile that makes
+// its silence about a finding no evidence.
 func (q *Queries) MarkRunRead(ctx context.Context, arg MarkRunReadParams) error {
 	_, err := q.db.Exec(ctx, markRunRead,
 		arg.ID,
@@ -256,6 +263,7 @@ func (q *Queries) MarkRunRead(ctx context.Context, arg MarkRunReadParams) error 
 		arg.StartedAt,
 		arg.DurationMs,
 		arg.IngestMs,
+		arg.ProfileFacts,
 	)
 	return err
 }

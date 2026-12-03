@@ -669,6 +669,9 @@ func TestALongPathAndALongProfileAreReadAsAnyOther(t *testing.T) {
 	if n := e.count("select count(*) from run_files where profile = $1 and path = $2 and status = 'reviewed'", profile, path); n != 1 {
 		t.Errorf("%d coverage rows of the path, want 1", n)
 	}
+	if n := e.count("select count(*) from findings where profile = $1 and file = $2", profile, path); n != 1 {
+		t.Errorf("%d findings of the path, want 1", n)
+	}
 }
 
 // ingestObservations is how many times the time to read a result was observed.
