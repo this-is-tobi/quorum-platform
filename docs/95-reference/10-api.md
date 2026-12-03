@@ -33,6 +33,9 @@ make generate-check              # fails when api/openapi.json differs from the 
 | `GET /v1/projects/{project}/runs` | `runs.read` | The runs of the project, the newest first: each one's `number`, `source`, `quorumVersion`, `view`, `status` (`read`, `stored-unread` or `refused`), `receivedAt` and `kept` |
 | `GET /v1/projects/{project}/runs/{run}` | `runs.read` | A run by its number: its `provenance`, who it was `uploadedBy`, its `source`, `quorumVersion`, `view` and `status`, its `refusal` (`code` and `title`) when it was refused when read, when it started, how long it took, when it was received and how long reading took, and the result's `meta` as it was stored. Another project's run, or none, is 404 `run.not-found` |
 | `GET /v1/projects/{project}/runs/{run}/result` | `runs.read` | The exact bytes of the run, as they were uploaded, `Content-Disposition: attachment; filename="run-<number>.json"`, checked against their digest before they are served |
+| `GET /v1/projects/{project}/findings` | `findings.read` | The queue: the project's findings as their last occurrence says, in the order of level and then the most recently seen, `q` the filter line as the person typed it, `cursor` and `limit` the page. The `rows`, each with the ids of the decisions that hold its two axes and the run it shows, `shown` of `total`, `discardedHidden`, `lastRun` and `next`. An unknown filter word is 422 `filter.unknown`, a value it does not take, or a line with U+0000 or bytes that are no text in it, 422 `filter.invalid`; a cursor that is none a page gave, 422 `request.invalid`. See [the queue](../20-using/10-the-queue-and-triage.md#the-queue) |
+| `GET /v1/projects/{project}/findings/{finding}` | `findings.read` | A finding by its number: what it is, its last occurrence with its run's number, view, head, `failOn` and related code, its `judgement` and `lifecycle`, its `decisions` and its `history`. Another project's finding, or none, is 404 `finding.not-found` |
+| `POST /v1/projects/{project}/findings/{finding}/decisions` | `decisions.write` | A decision recorded, `{ "axis", "value", "reason", "locations", "note", "follows", "run", "elapsedMs" }`, 201 with the decision; it keeps the occurrence of the run named in `run`, or the last one when none is. The rules answer 422 `decision.invalid`, and a decision that does not follow the one that holds its axis 409 `decision.conflict` with that decision as `current`. See [a decision](../20-using/10-the-queue-and-triage.md#a-decision) |
 
 `GET /auth/login` and `GET /auth/callback` are navigations, not calls of the API, and are not in the document; the other routes are.
 
@@ -77,6 +80,7 @@ Two answers are no problem, and are plain text: a 404 for a `GET` of a path unde
 | `route.method-not-allowed` | 405 | `This route does not take <method>.`, or `that method` where the method is none of HTTP's own |
 | `project.not-found` | 404 | `No such project.` |
 | `run.not-found` | 404 | `No such run.` |
+| `finding.not-found` | 404 | `No such finding.` |
 | `project.slug-taken` | 409 | `Another project of the organization is called <slug>.` |
 | `project.repository-invalid` | 422 | `The repository must read https://<host>/<owner>/<name>, with no credentials, port, query or fragment.` |
 | `upload.too-large` | 413 | `The result is over the platform's cap of <cap>.` |
@@ -87,6 +91,10 @@ Two answers are no problem, and are plain text: a 404 for a `GET` of a path unde
 | `upload.judged` | 422 | `A judgment's result measures the panel, not the code: upload a review's result.` |
 | `upload.not-valid` | 422 | `The result is not one quorum <version> writes, at <path>.`, or, for a rule a schema cannot hold, `The result is not one quorum <version> writes, at <path>: <the rule's words>.` |
 | `upload.busy` | 429 | `The platform is reading 4 results already: try again in a few seconds.`, with `Retry-After: 5` |
+| `filter.unknown` | 422 | `Unknown filter <word>: use status, judgement, profile, list or file.` |
+| `filter.invalid` | 422 | `Filter <word> takes <what it takes>.`, such as `Filter status takes open, resolved or all.`, or `The filter line may not hold U+0000 or bytes that are no text.` |
+| `decision.invalid` | 422 | `<field>: <rule>`, such as `locations: checked-elsewhere needs 1 to 16, each path:start-end` |
+| `decision.conflict` | 409 | `Someone decided this finding since you opened it.`, with `current`, the decision that won |
 | `member.not-found` | 404 | `No such member.` |
 | `member.last-admin` | 409 | `The organization keeps at least one admin.` |
 | `request.cross-site` | 403 | `This request did not come from the platform's own page.` |

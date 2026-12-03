@@ -47,19 +47,20 @@ const (
 // nothing that counts. A run that does not see a finding is a fact about that run, and resolves nothing.
 type HistoryItem struct {
 	// Run is the run's number in the project.
-	Run int
+	Run int `json:"run" doc:"The run's number in the project."`
 	// State is found, not-seen or no-evidence.
-	State string
+	State string `json:"state" enum:"found,not-seen,no-evidence" doc:"found: the run holds a verdict of the finding. not-seen: the run reviewed the finding's file whole and holds none. no-evidence: the run holds none and could not have seen it or did not review the file whole, so its silence says nothing."`
 	// List is the list the run holds the finding's verdict in, for a run that found it: kept, discarded or unreviewed.
-	List string
-	// Why is excluded, partial, absent, unreviewed, gap or withheld, for a run that is no evidence.
-	Why string
-	// Reason is quorum's reason code for a file left unreviewed or for a gap, as the result writes it, and empty otherwise.
-	// The words a person reads for a code are the web app's (Decision 34).
-	Reason string
+	List string `json:"list,omitempty" enum:"kept,discarded,unreviewed" doc:"The list the run holds the verdict in, for a run that found the finding."`
+	// Why is withheld, unasked, profile-gap, no-report, excluded, partial, absent, unreviewed or gap, for a run that
+	// is no evidence.
+	Why string `json:"why,omitempty" enum:"withheld,unasked,profile-gap,no-report,excluded,partial,absent,unreviewed,gap" doc:"Why a run that holds no verdict is no evidence: what it says of the finding's profile (withheld, unasked, profile-gap, no-report) comes before what it says of the file."`
+	// Reason is quorum's reason code for a file left unreviewed or for a gap, as the result writes it, the scanner's
+	// name for no-report, and empty otherwise. The words a person reads for a code are the web app's (Decision 34).
+	Reason string `json:"reason,omitempty" doc:"quorum's reason code for a file left unreviewed or for a gap, as the result writes it, or the scanner's name for no-report."`
 	// File is the finding's file as the run saw it. A fingerprint holds the file, so every run that found the
 	// finding saw this one, and a renamed file is another finding.
-	File string
+	File string `json:"file" doc:"The finding's file."`
 }
 
 // History is a finding's history: one item for each run of its project that was read and ran its profile,

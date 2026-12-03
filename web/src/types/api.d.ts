@@ -190,6 +190,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The queue: a project's findings, as the filter keeps them
+         * @description Each finding is read as its last occurrence says, in the order of level and then the most recently seen. With no filter the queue shows the open findings that are undecided, of every profile, kept or unreviewed: the discarded ones are hidden, and counted.
+         */
+        get: operations["list-findings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/findings/{finding}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A finding: its last occurrence, its decisions and its history */
+        get: operations["get-finding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/findings/{finding}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a decision on a finding
+         * @description A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision.
+         */
+        post: operations["record-decision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project}/runs": {
         parameters: {
             query?: never;
@@ -264,6 +321,23 @@ export interface components {
             /** @description The platform's version. */
             version: string;
         };
+        Conflict: {
+            /** @description A dotted code a program can match on, such as upload.too-large. */
+            code: string;
+            /** @description The decision that holds the axis now. */
+            current: components["schemas"]["Decision"];
+            /** @description What is specific to this occurrence, when a title cannot say it. */
+            detail?: string;
+            /**
+             * Format: int64
+             * @description The HTTP status code.
+             */
+            status: number;
+            /** @description The sentence a person reads. */
+            title: string;
+            /** @description A URI reference naming the kind of problem: always about:blank, the code says the rest. */
+            type: string;
+        };
         CreateInputBody: {
             /** @description The branch results are measured against. Default: main. */
             defaultBranch?: string;
@@ -273,6 +347,264 @@ export interface components {
             repository: string;
             /** @description Lower-case letters, digits, dots, underscores and hyphens, from 1 to 64 characters, starting and ending with a letter or a digit. */
             slug: string;
+        };
+        Decider: {
+            /** @description The person's name, or their subject when the identity provider gave no name. */
+            name: string;
+        };
+        Decision: {
+            /**
+             * @description The axis the decision is on.
+             * @enum {string}
+             */
+            axis: "judgement" | "lifecycle";
+            /**
+             * Format: date-time
+             * @description When it was made.
+             */
+            createdAt: string;
+            /** @description Who made it. */
+            decider: components["schemas"]["Decider"];
+            /**
+             * Format: date-time
+             * @description When it stops holding: a not exploitable judgement's, 180 days after it was made.
+             */
+            expiresAt?: string;
+            /**
+             * Format: uuid
+             * @description The decision's id, which the next decision of its axis names in follows.
+             */
+            id: string;
+            /** @description The places a checked elsewhere judgement names. */
+            locations?: string[];
+            /** @description What the person wrote with it, a person's text. */
+            note?: string;
+            /** @description Why, for a false judgement or a not exploitable one. */
+            reason?: string;
+            /**
+             * Format: uuid
+             * @description The decision that follows it, which only a finding's page shows. Read from the decision that names this one: nothing writes it.
+             */
+            supersededBy?: string;
+            /**
+             * Format: uuid
+             * @description The decision of the axis it followed, when it followed one.
+             */
+            supersedes?: string;
+            /** @description On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved. */
+            value: string;
+        };
+        DecisionInput: {
+            /**
+             * @description The axis the decision is on.
+             * @enum {string}
+             */
+            axis: "judgement" | "lifecycle";
+            /**
+             * Format: int64
+             * @description How long the person took, from the finding's page loading to the decision, in milliseconds. Kept from 0 to 86,400,000.
+             */
+            elapsedMs?: number;
+            /**
+             * Format: uuid
+             * @description The id of the decision of this axis the person was shown, or none when they were shown none. When it is not the decision that holds the axis, the answer is 409 decision.conflict.
+             */
+            follows?: string | null;
+            /** @description For checked-elsewhere alone, 1 to 16 places of the code that refutes the finding, each path:start-end. */
+            locations?: string[] | null;
+            /** @description What the person wants the next to know: at most 2,000 characters, a person's text, to be drawn as text. */
+            note?: string;
+            /** @description Why, for a false judgement wrong-claim or checked-elsewhere, for a not exploitable one not-in-execute-path, not-controllable or mitigated. No other decision takes one. */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description The number of the run whose occurrence of the finding the person was shown: the decision keeps that occurrence as its evidence. When it is left out, the decision keeps the finding's last occurrence at the time it is recorded, which is not what the person saw if a run was read since their page loaded. A run that holds no occurrence of the finding is 422 decision.invalid.
+             */
+            run?: number;
+            /** @description On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved. */
+            value: string;
+        };
+        Expired: {
+            /**
+             * Format: date-time
+             * @description The time the judgement expired.
+             */
+            on: string;
+        };
+        FailedVote: {
+            /** @description quorum's word for the failure: http, timeout, no-answer and the others the result's schema lists. */
+            kind: string;
+            /** @description The lens whose vote failed. */
+            lens: string;
+            /**
+             * Format: int64
+             * @description The HTTP status the provider answered, for a failure that has one.
+             */
+            status?: number;
+        };
+        Failure: {
+            /** @description quorum's word for the failure. */
+            kind: string;
+            /**
+             * @description For a vote that got no answer, what the reply held instead.
+             * @enum {string}
+             */
+            noAnswer?: "reply" | "thinking" | "window" | "empty";
+            /**
+             * Format: int64
+             * @description The HTTP status the provider answered, for a failure that has one.
+             */
+            status?: number;
+        };
+        FindingPage: {
+            /** @description Its category, as the verdict that made it wrote it. */
+            category: string;
+            /** @description Every decision of it, the newest first. */
+            decisions: components["schemas"]["Decision"][];
+            /** @description What names it across runs and branches. */
+            fingerprint: string;
+            /**
+             * Format: int64
+             * @description The first run that found it.
+             */
+            firstRun: number;
+            /** @description The latest function a verdict named. */
+            function?: string;
+            /** @description What each run that ran its profile says of it, in the order of the runs. */
+            history: components["schemas"]["HistoryItem"][];
+            /** @description What holds its judgement now. */
+            judgement: components["schemas"]["JudgementState"];
+            /**
+             * Format: int64
+             * @description The last run that found it.
+             */
+            lastRun: number;
+            /**
+             * @description open until a person resolves it.
+             * @enum {string}
+             */
+            lifecycle: "open" | "resolved";
+            /**
+             * Format: int64
+             * @description The finding's number in its project.
+             */
+            number: number;
+            /** @description Its last occurrence. */
+            occurrence: components["schemas"]["Occurrence"];
+            /** @description The profile that found it. */
+            profile: string;
+            /**
+             * Format: int64
+             * @description How many runs found it.
+             */
+            runs: number;
+        };
+        FindingRow: {
+            /** @description The file it is in. */
+            file: string;
+            /** @description What holds its judgement now. */
+            judgement: components["schemas"]["JudgementState"];
+            /**
+             * Format: uuid
+             * @description The id of the decision that holds its judgement, which the next decision of that axis names in follows. Absent while none was made. An expired not exploitable judgement still has it.
+             */
+            judgementDecision?: string;
+            /**
+             * @description The confidence of a kept finding. Empty for an unreviewed or a discarded one.
+             * @enum {string}
+             */
+            level?: "high" | "medium" | "low";
+            /**
+             * @description open until a person resolves it.
+             * @enum {string}
+             */
+            lifecycle: "open" | "resolved";
+            /**
+             * Format: uuid
+             * @description The id of the decision that holds its lifecycle, which the next decision of that axis names in follows. Absent while none was made.
+             */
+            lifecycleDecision?: string;
+            /**
+             * Format: int64
+             * @description The line of it, as the last run that found it wrote it.
+             */
+            line: number;
+            /**
+             * @description The list the last run that found it holds it in.
+             * @enum {string}
+             */
+            list: "kept" | "discarded" | "unreviewed";
+            /**
+             * Format: int64
+             * @description The finding's number in its project.
+             */
+            number: number;
+            /** @description The profile that found it. */
+            profile: string;
+            /** @description The rule it was found under, when one. */
+            rule?: string;
+            /**
+             * Format: int64
+             * @description The number of the run whose occurrence the row shows, the last run that found the finding: what a decision made from the row sends as run.
+             */
+            run: number;
+            /** @description What the finding claims, as the result's text. */
+            summary: string;
+            /** @description The panel's votes on it. */
+            votes: components["schemas"]["Votes"];
+        };
+        HistoryItem: {
+            /** @description The finding's file. */
+            file: string;
+            /**
+             * @description The list the run holds the verdict in, for a run that found the finding.
+             * @enum {string}
+             */
+            list?: "kept" | "discarded" | "unreviewed";
+            /** @description quorum's reason code for a file left unreviewed or for a gap, as the result writes it, or the scanner's name for no-report. */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description The run's number in the project.
+             */
+            run: number;
+            /**
+             * @description found: the run holds a verdict of the finding. not-seen: the run reviewed the finding's file whole and holds none. no-evidence: the run holds none and could not have seen it or did not review the file whole, so its silence says nothing.
+             * @enum {string}
+             */
+            state: "found" | "not-seen" | "no-evidence";
+            /**
+             * @description Why a run that holds no verdict is no evidence: what it says of the finding's profile (withheld, unasked, profile-gap, no-report) comes before what it says of the file.
+             * @enum {string}
+             */
+            why?: "withheld" | "unasked" | "profile-gap" | "no-report" | "excluded" | "partial" | "absent" | "unreviewed" | "gap";
+        };
+        JudgementState: {
+            /** @description Present when the judgement reads as undecided because a not exploitable one expired. */
+            expired?: components["schemas"]["Expired"];
+            /** @description The places a checked elsewhere judgement names. */
+            locations?: string[];
+            /** @description Why it is false or not exploitable. */
+            reason?: string;
+            /**
+             * @description The judgement: undecided until a person decides, and again once a not exploitable one expired.
+             * @enum {string}
+             */
+            value: "undecided" | "true" | "false" | "not-exploitable";
+        };
+        LastRun: {
+            /** @description The commit its review's diff ended at, when the diff was a range of commits. */
+            head?: string;
+            /**
+             * Format: int64
+             * @description The run's number in its project.
+             */
+            number: number;
+            /**
+             * @description A full result or a public view.
+             * @enum {string}
+             */
+            view: "full" | "public";
         };
         LocalSignInInputBody: {
             /** @description The code the console shows, twelve characters of Crockford's base32 in groups of four. Case, dashes and spaces do not matter. */
@@ -317,6 +649,68 @@ export interface components {
             role: "viewer" | "triager" | "admin" | "none";
             /** @description The person's subject at the issuer: with the issuer, what identifies them. */
             subject: string;
+        };
+        Occurrence: {
+            /** @description The category, as the run wrote it. */
+            category?: string;
+            /**
+             * Format: int64
+             * @description The line the verdict cited before it moved to its quote.
+             */
+            citedLine?: number;
+            /** @description The confidence of a kept finding. */
+            confidence?: string;
+            /** @description The rows of the diff that the finding quotes, as the result's text. */
+            evidence?: string;
+            /**
+             * Format: int64
+             * @description The row of the evidence that the line is.
+             */
+            evidenceRow?: number;
+            /** @description Who found it: a model, or a scanner and its rule. */
+            foundBy?: {
+                [key: string]: unknown;
+            };
+            /** @description The function it is in, as the run named it. */
+            function?: string;
+            /** @description The verdict's id in its result. */
+            id?: string;
+            /**
+             * Format: int64
+             * @description The votes that kept it.
+             */
+            keptVotes?: number;
+            /**
+             * Format: int64
+             * @description The line, as the run wrote it.
+             */
+            line?: number;
+            /**
+             * @description The list the run holds it in.
+             * @enum {string}
+             */
+            list: "kept" | "discarded" | "unreviewed";
+            /** @description Whether the quote matched the line it cites. */
+            quoteMatched?: boolean;
+            /** @description The related code the voters were shown, as the result wrote it. */
+            relatedCode?: {
+                [key: string]: unknown;
+            };
+            /** @description The rule it was found under, when one. */
+            rule?: string;
+            /** @description The run it is of. */
+            run: components["schemas"]["RunInfo"];
+            /** @description What the finding claims, as the result's text. */
+            summary: string;
+            /** @description What the tests cover of the cited line, when it was measured. */
+            testCoverage?: string;
+            /**
+             * Format: int64
+             * @description The votes the panel cast.
+             */
+            totalVotes?: number;
+            /** @description The votes, in the order the result lists the lenses. */
+            votes: components["schemas"]["Vote"][];
         };
         Outcome: {
             /** @description True when these exact bytes are a run of the project already: nothing changed. */
@@ -391,6 +785,29 @@ export interface components {
             /** @description The name its routes and its pages call it by: lower-case letters, digits, dots, underscores and hyphens. */
             slug: string;
         };
+        Queue: {
+            /**
+             * Format: int64
+             * @description How many discarded findings the list the filter asks for hides: those the rest of the filter keeps.
+             */
+            discardedHidden: number;
+            /** @description The latest run that was read. Absent while none was. */
+            lastRun?: components["schemas"]["LastRun"];
+            /** @description The cursor that reads the next page. Absent on the last. */
+            next?: string;
+            /** @description The page's findings, by level and then the most recently seen first. */
+            rows: components["schemas"]["FindingRow"][];
+            /**
+             * Format: int64
+             * @description How many findings the filter shows, over every page.
+             */
+            shown: number;
+            /**
+             * Format: int64
+             * @description How many findings the project holds.
+             */
+            total: number;
+        };
         QuorumRange: {
             /** @description The oldest quorum release this platform reads. */
             first: string;
@@ -402,6 +819,26 @@ export interface components {
             code: string;
             /** @description The problem's title: the sentence a person reads. */
             title: string;
+        };
+        RunInfo: {
+            /** @description The level at which the finding's profile fails a run, as the result's meta states it: none for an advisory profile. */
+            failOn?: string;
+            /** @description The commit its review's diff ended at, when the diff was a range of commits. */
+            head?: string;
+            /**
+             * Format: int64
+             * @description The run's number in the project.
+             */
+            number: number;
+            /** @description The run's meta.relatedCode, as it was stored: what related code was read and how much of it was given. */
+            relatedCode?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description A full result or a public view.
+             * @enum {string}
+             */
+            view: "full" | "public";
         };
         RunRef: {
             /**
@@ -525,6 +962,41 @@ export interface components {
         SignOut: {
             /** @description Where the app sends the browser next: the identity provider's end-session endpoint, which signs the person out there too and sends them back to the platform's root. */
             endSessionUrl: string;
+        };
+        Vote: {
+            /** @description The error of a vote that gave no answer. */
+            error?: string;
+            /** @description Why a vote gave no answer. */
+            failure?: components["schemas"]["Failure"];
+            /** @description Whether it kept the finding. A vote that gave no answer rejects. */
+            keep: boolean;
+            /** @description The lens that voted. */
+            lens: string;
+            /** @description Whether the vote quotes related code. */
+            quotesRelatedCode?: boolean;
+            /** @description Why, as the voter wrote it: a full result's, and a public view holds none. */
+            reasoning?: string;
+            /**
+             * Format: int64
+             * @description The index of the related-code excerpt the vote was shown.
+             */
+            relatedCode?: number;
+        };
+        Votes: {
+            /** @description For a kept finding, the lenses that rejected it, in the order the result lists them. Empty for any other. */
+            dissent: string[];
+            /** @description The votes that gave no answer, with why. */
+            failed: components["schemas"]["FailedVote"][];
+            /**
+             * Format: int64
+             * @description The votes that kept the finding.
+             */
+            kept: number;
+            /**
+             * Format: int64
+             * @description The votes the panel cast.
+             */
+            total: number;
         };
     };
     responses: never;
@@ -858,6 +1330,126 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-findings": {
+        parameters: {
+            query?: {
+                /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list and file, with free text. An unknown word is 422 filter.unknown. */
+                q?: string;
+                /** @description The next of a page before, as that page gave it. */
+                cursor?: string;
+                /** @description How many findings a page holds. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Queue"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-finding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The finding's number in the project. */
+                finding: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "record-decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The finding's number in the project. */
+                finding: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Decision"];
+                };
+            };
+            /** @description Someone else decided this axis of the finding since the person's page loaded: the decision that holds it now is current. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Conflict"];
                 };
             };
             /** @description Error */

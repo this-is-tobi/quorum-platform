@@ -28,6 +28,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
+	"github.com/this-is-tobi/quorum-platform/internal/findings"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/members"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
@@ -35,6 +36,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
+	"github.com/this-is-tobi/quorum-platform/internal/triage"
 	"github.com/this-is-tobi/quorum-platform/internal/web"
 )
 
@@ -87,7 +89,7 @@ type Deps struct {
 	// the routes it registered alone; Run serves the app embedded in the binary.
 	Web http.Handler
 	// Clock is the time the TLS pair's recheck and the policy reports' allowance
-	// are measured by. Default: time.Now.
+	// are measured by, and the time decisions are dated and expire by. Default: time.Now.
 	Clock func() time.Time
 	// AppListener and InternalListener are sockets already bound, as a service
 	// manager or a test hands them over. Default: bind the configured addresses.
@@ -151,6 +153,8 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 	members.Register(a, reg, deps.Store, signInIssuer(cfg))
 	projects.Register(a, reg, deps.Store)
 	ingest.Register(a, reg, deps.Store, deps.Contracts, deps.Metrics, cfg.MaxResultBytes)
+	triage.Register(a, reg, deps.Store, deps.Clock)
+	findings.Register(a, reg, deps.Store, deps.Clock)
 	addWeb(reg, deps.Web)
 	return reg, a
 }
