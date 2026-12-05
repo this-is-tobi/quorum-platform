@@ -1,6 +1,27 @@
 # Your first upload
 
-The platform reads what quorum writes. This page adds the first project and uploads the first result, with the requests the web app's upload page makes: its views arrive with the web app's pages, and until then a terminal does the same. It follows [Try it on one machine](./10-try-it-on-one-machine.md) or [Deploy on Kubernetes](./20-deploy-on-kubernetes.md), and needs a platform that is running and a session of an admin.
+The platform reads what quorum writes. This page signs in, adds the first project and uploads the first result, in the web app, and then shows the requests the app makes, which a terminal can make as well. It follows [Try it on one machine](./10-try-it-on-one-machine.md) or [Deploy on Kubernetes](./20-deploy-on-kubernetes.md), and needs a platform that is running and a person who holds the admin role: the first admin is the one [the bootstrap variable names](../20-using/30-roles-and-members.md#the-first-admin), or the local admin on one machine.
+
+## Sign in
+
+Open the platform's address. A person who is not signed in is sent to the sign-in page, in one of two forms:
+
+- **With an identity provider,** the page reads `Sign in to quorum-platform` and offers one button, `Sign in with <the provider's host>`. It sends you to the provider and brings you back to the page you asked for. When the provider's answer is refused, the page says why, in one line that begins `Sign-in failed:`: `it took longer than 10 minutes, or the link was used already`, `the answer names another identity provider than this platform's`, `the identity provider did not exchange the code`, `the identity provider's token did not verify`, or `the identity provider refused it (<its error code>)`. When the provider did not answer at all, it says `The identity provider did not answer: try again in a few seconds.`
+- **On one machine,** the page reads `Sign in on this machine` and asks for `One-time code`: the code [the platform printed on its console](./10-try-it-on-one-machine.md#the-code). `Sign in` uses it, and `Print a new code` asks for another, once a minute.
+
+A session that ends while you work sends you back to the page with `Your session ended: sign in again.`, and the page you were on is where you return to.
+
+### A person with no role
+
+The first time someone signs in, the organization gives them no role. They see who they are and what an admin needs to give them one:
+
+```text
+No role yet
+You are signed in as <name>, and this organization gives you no role yet.
+An admin can give you one; they need your identity: <the provider's host> · <subject>.
+```
+
+While the organization has no admin at all, the page adds the way to name the first: `No admin exists yet: whoever deploys the platform names the first one with QUORUM_PLATFORM_BOOTSTRAP_ADMIN (the chart's bootstrapAdmin.subject).`
 
 ## Run quorum
 
@@ -12,9 +33,47 @@ git diff origin/main...HEAD | quorum -f json > result.json
 
 A result of a review is what the platform reads. The result of a judgment, which measures the panel and not the code, is refused: see [what each answer means](#what-each-answer-means). The platform reads the releases of quorum that [the releases it holds](../95-reference/30-quorum-releases.md) lists, and says which when it starts.
 
-## Add the project
+## The first run
 
-A project is a repository the organization follows, and what results are uploaded to. Adding one needs the admin role, and the request, like every request that changes something, carries `X-Quorum-Platform: 1`. The session is the cookie that [signing in](./10-try-it-on-one-machine.md#the-code) gave, here kept in `cookies.txt`:
+An admin who signs in to a platform with no project lands on the first run page:
+
+```text
+Welcome. No project yet.
+1. Add a repository: https://<host>/<owner>/<name>
+   Repository, Name, Slug, Default branch          [Add the project]
+2. Upload a first result: run quorum with -f json, then drop the file on Upload.
+Reads results of quorum 0.18.0 to 0.18.0 · your sign-in: <the provider's host>
+```
+
+The name and the slug are filled from the repository as you type it, in lower case, until you write your own; the default branch is `main`. `Add the project` adds it and leads on to the upload. Anyone else sees `Welcome. No project yet: an admin adds the first repository.` The line at the foot says which releases of quorum the platform reads, and how you sign in.
+
+## The upload page
+
+The frame names the page, `quorum · <project> · <view>`, and shows who is signed in with their role, and `Sign out`. `Upload` leads to a page that reads `Upload a result`:
+
+```text
+Run quorum anywhere with -f json, then drop its result here, or choose the file.
+Project: <the project>
+Drop result.json here        [Choose a file]
+```
+
+Choose the project, then drop the file on the zone or choose it with the button. The page says what it is doing, `Reading <file name>…` and `Uploading <size>…`, and then what became of the file, in the platform's own words:
+
+- **Stored.** `Stored run #7 of example-project: range aaaaaaa...ccccccc, quorum 0.18.0, a full result.`, a line for each profile, such as `code-review: 1 kept (1 new, 0 seen before) · 0 unreviewed · 0 discarded`, and a link, `Open run #7`, once the app has the run's page.
+- **A duplicate.** `This result is run #7 already: it was stored once, and nothing changed.`
+- **Stored, not read.** The platform's `note`, as it sent it: `Stored, not read: quorum <version> is newer than this platform, which reads 0.18.0 to 0.18.0. It is read once the platform is updated.`
+- **Refused.** `Refused:` and the title of the platform's problem, as it sent it: [what each answer means](#what-each-answer-means) lists them. The one sentence the app writes itself is for a role that cannot upload, which it says before you try: `Your role, viewer, cannot upload: a triager or an admin can.`
+- **Not reached.** `The upload did not reach the platform: <what failed>. Try again.`
+
+A file name, a project's name and anything else a result or a person wrote is shown as text, with each control character, each invisible formatting character and each unpaired surrogate written as `<U+XXXX>`: what you read is what is there.
+
+## From a terminal
+
+The requests the pages make, for a script or a pipeline. The session is the cookie that signing in gave.
+
+### Add the project
+
+A project is a repository the organization follows, and what results are uploaded to. Adding one needs the admin role, and the request, like every request that changes something, carries `X-Quorum-Platform: 1`. The session is the cookie signing in gave, here kept in `cookies.txt`:
 
 ```bash
 curl -s -b cookies.txt http://localhost:8080/v1/projects -H 'X-Quorum-Platform: 1' \
@@ -31,7 +90,7 @@ curl -s -b cookies.txt http://localhost:8080/v1/projects -H 'X-Quorum-Platform: 
 - **The name** is what people read, from 1 to 100 characters with no control character: one that holds a line break, a tab or U+0000 is 422 `request.invalid`.
 - **The default branch** is `main` when it is left out.
 
-## Upload the result
+### Upload the result
 
 The body is the file's bytes, exactly as quorum wrote them: the platform takes them as they are, and does not need them parsed or reformatted first.
 
@@ -46,7 +105,7 @@ Uploading needs the triager or the admin role. The platform checks the bytes bef
 {"run":{"number":1,"quorumVersion":"0.18.0","view":"full","source":{"kind":"range"},"status":"read"},"status":"read","duplicate":false,"profiles":[{"profile":"code-review","kept":1,"new":1,"seen":0,"unreviewed":0,"discarded":0}]}
 ```
 
-## What each answer means
+### What each answer means
 
 | Answer | It means |
 | --- | --- |
@@ -66,7 +125,7 @@ Uploading needs the triager or the admin role. The platform checks the bytes bef
 
 **A refusal names its cause and nothing of the document.** The place in `upload.not-valid` is written as quorum writes the places of its own refusals: the keys of a result that are a name of its own, such as `kept`, `votes` and `angle`, written as they are, and a key a person chose, of a record, written `*` when it is not 1 to 64 letters, digits, underscores, dollars and hyphens. A value is never repeated, in an answer or in the log.
 
-## What the platform keeps
+### What the platform keeps
 
 - **The exact bytes.** Every run keeps the bytes it was uploaded as, gzipped, with their SHA-256: `GET /v1/projects/example-project/runs/1/result` answers them byte for byte as an attachment named `run-1.json`, whatever was read of them.
 - **What was read.** `GET /v1/projects/example-project/runs/1` answers the run: how it reached the platform, who uploaded it, its source, its release and view, its status, when it started and how long it took, when the platform received it and how long reading it took, and the result's `meta` as it was stored. `GET /v1/projects/example-project/runs` lists the runs, the newest first.

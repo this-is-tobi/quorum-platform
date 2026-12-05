@@ -646,6 +646,10 @@
             "description": "The person's name, as the identity provider gives it.",
             "type": "string"
           },
+          "noAdmin": {
+            "description": "True for a person with no role while the organization has no admin who can sign in: the first one is still to be named, as the deployment's bootstrap setting does.",
+            "type": "boolean"
+          },
           "permissions": {
             "description": "What the role lets the person do, empty while they have none.",
             "items": {
@@ -668,7 +672,8 @@
           "subject",
           "mode",
           "role",
-          "permissions"
+          "permissions",
+          "noAdmin"
         ],
         "type": "object"
       },

@@ -8,6 +8,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/members"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
 
@@ -25,6 +26,23 @@ func wireRoles(cfg config.Config, deps Deps, checker *authz.Checker) {
 	}
 	if s.OnSignIn == nil {
 		s.OnSignIn = bootstrapAtSignIn(cfg, deps.Logger)
+	}
+	if s.NoAdmin == nil && deps.Store != nil {
+		s.NoAdmin = noAdmin(deps.Store, signInIssuer(cfg))
+	}
+}
+
+// noAdmin says whether the organization has no admin among the people the issuer signs in:
+// what a person with no role is told, so that they know the first admin is still to be named.
+func noAdmin(st *store.Store, issuer string) func(context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) {
+		var has bool
+		err := st.WithOrgRead(ctx, func(q *db.Queries) error {
+			var err error
+			has, err = q.OrganizationHasAdmin(ctx, issuer)
+			return err
+		})
+		return !has, err
 	}
 }
 

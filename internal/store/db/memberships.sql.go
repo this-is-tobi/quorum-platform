@@ -169,6 +169,25 @@ func (q *Queries) LockOrganizationAdmins(ctx context.Context, issuer string) ([]
 	return items, nil
 }
 
+const organizationHasAdmin = `-- name: OrganizationHasAdmin :one
+select exists (
+    select 1 from memberships m
+    join principals p on p.id = m.subject_id
+    where m.object_type = 'organization' and m.object_id = app_org() and m.relation = 'admin'
+      and p.issuer = $1
+) as has_admin
+`
+
+// Whether the organization has an admin the issuer signs in, which the bootstrap admin's
+// variable is for: a person with no role is told whether naming the first admin is still
+// what they wait for. An admin of another issuer, whom no one can sign in as, is not counted.
+func (q *Queries) OrganizationHasAdmin(ctx context.Context, issuer string) (bool, error) {
+	row := q.db.QueryRow(ctx, organizationHasAdmin, issuer)
+	var has_admin bool
+	err := row.Scan(&has_admin)
+	return has_admin, err
+}
+
 const setOrganizationRole = `-- name: SetOrganizationRole :exec
 insert into memberships (org_id, subject_id, relation, object_type, object_id, created_by)
 values (app_org(), $1, $2, 'organization', app_org(), $3)

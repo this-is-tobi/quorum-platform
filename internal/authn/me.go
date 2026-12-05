@@ -19,6 +19,7 @@ type Me struct {
 	Mode        string   `json:"mode" enum:"oidc,local" doc:"How the person signed in: through an OIDC provider, or with a one-time code on one machine."`
 	Role        string   `json:"role" doc:"The person's role in the organization, empty while they have none."`
 	Permissions []string `json:"permissions" nullable:"false" doc:"What the role lets the person do, empty while they have none."`
+	NoAdmin     bool     `json:"noAdmin" doc:"True for a person with no role while the organization has no admin who can sign in: the first one is still to be named, as the deployment's bootstrap setting does."`
 }
 
 type meOutput struct{ Body Me }
@@ -50,6 +51,13 @@ func registerMe(a huma.API, reg *routes.Registry, s *Sessions) {
 			if permissions != nil {
 				me.Permissions = permissions
 			}
+		}
+		if me.Role == "" && s.NoAdmin != nil {
+			noAdmin, err := s.NoAdmin(ctx)
+			if err != nil {
+				return nil, err
+			}
+			me.NoAdmin = noAdmin
 		}
 		return &meOutput{Body: me}, nil
 	})

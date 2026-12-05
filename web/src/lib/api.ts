@@ -26,6 +26,18 @@ async function problemOf(response: Response): Promise<ApiProblem> {
   return new ApiProblem(response.status, 'unknown', `The platform answered ${response.status} with no explanation.`)
 }
 
+let sessionEnded: ((problem: ApiProblem) => void) | undefined
+
+/**
+ * What to do when any answer says no session holds, which the app sets once: 401
+ * `auth.session-ended`, and 401 `auth.required`, which a session signed out in another tab
+ * meets. It is given the problem, to tell the two apart, and opens the sign-in page. Called
+ * with nothing, it forgets it.
+ */
+export function onSessionEnded(handler: ((problem: ApiProblem) => void) | undefined): void {
+  sessionEnded = handler
+}
+
 const platform: Middleware = {
   onRequest({ request }) {
     // The custom header the server asks of every request that changes something:
@@ -37,7 +49,11 @@ const platform: Middleware = {
   },
   async onResponse({ response }) {
     if (!response.ok) {
-      throw await problemOf(response)
+      const problem = await problemOf(response)
+      if (problem.status === 401 && (problem.code === 'auth.session-ended' || problem.code === 'auth.required')) {
+        sessionEnded?.(problem)
+      }
+      throw problem
     }
     return undefined
   },

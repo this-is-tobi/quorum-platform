@@ -88,6 +88,9 @@ type Sessions struct {
 	OnSignIn func(context.Context, *db.Queries, Principal) error
 	// RoleOf is the person's role and what it lets them do, for GET /v1/me.
 	RoleOf func(context.Context, Principal) (role string, permissions []string, err error)
+	// NoAdmin says whether the organization has no admin who can sign in, which GET /v1/me
+	// tells a person with no role: the first admin is still to be named. Without it, never.
+	NoAdmin func(context.Context) (bool, error)
 
 	// refreshing holds the refresh under way of each session, so that the requests of
 	// one session on this server share it and wait for it holding no connection.

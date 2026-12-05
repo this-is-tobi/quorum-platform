@@ -76,3 +76,14 @@ from principals p
 left join memberships m
     on m.subject_id = p.id and m.object_type = 'organization' and m.object_id = app_org()
 where p.id = $1;
+
+-- name: OrganizationHasAdmin :one
+-- Whether the organization has an admin the issuer signs in, which the bootstrap admin's
+-- variable is for: a person with no role is told whether naming the first admin is still
+-- what they wait for. An admin of another issuer, whom no one can sign in as, is not counted.
+select exists (
+    select 1 from memberships m
+    join principals p on p.id = m.subject_id
+    where m.object_type = 'organization' and m.object_id = app_org() and m.relation = 'admin'
+      and p.issuer = sqlc.arg(issuer)
+) as has_admin;

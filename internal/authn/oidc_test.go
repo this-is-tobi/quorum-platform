@@ -565,6 +565,15 @@ func TestAnIssuerOfAPrivateCAIsReachedThroughTheCAFile(t *testing.T) {
 		if a.status != http.StatusServiceUnavailable || a.problemCode() != "auth.unavailable" {
 			t.Errorf("GET /auth/login answered %d %q, want 503 auth.unavailable", a.status, a.body)
 		}
+
+		// A browser's navigation is sent to the page that says it, not shown the raw problem.
+		navigation := platformWith(o).browser().do(http.MethodGet, "/auth/login", map[string]string{"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
+		if navigation.status != http.StatusFound || navigation.location() != "/sign-in?failed=unavailable" {
+			t.Errorf("a navigation to /auth/login answered %d to %q (%q), want 302 to /sign-in?failed=unavailable", navigation.status, navigation.location(), navigation.body)
+		}
+		if navigation.cookie("__Host-Http-qp-login") != nil {
+			t.Error("a sign-in that never began set a login cookie")
+		}
 	})
 
 	t.Run("with it, a person signs in", func(t *testing.T) {

@@ -1,0 +1,129 @@
+import type { Stack } from './stack'
+import { expect, test } from '@playwright/test'
+import { beginSignIn, signIn } from './fixtures'
+import { mainPorts, ownPorts, people, providerURL } from './server'
+import { startStack } from './stack'
+
+// The sign-in, in the three browsers: they differ on cookies, which is what the OIDC mode's
+// __Host- prefixed, Secure cookies and the local mode's plain one depend on (PF7).
+
+const issuer = providerURL(mainPorts.provider)
+
+test.describe('the refused callbacks, on the server every spec shares', () => {
+  const causes = [
+    { cause: 'expired', words: 'Sign-in failed: it took longer than 10 minutes, or the link was used already.' },
+    { cause: 'refused', words: 'Sign-in failed: the identity provider refused it (access_denied).' },
+    { cause: 'issuer', words: 'Sign-in failed: the answer names another identity provider than this platform\'s.' },
+    { cause: 'exchange', words: 'Sign-in failed: the identity provider did not exchange the code.' },
+    { cause: 'token', words: 'Sign-in failed: the identity provider\'s token did not verify.' },
+  ]
+
+  for (const { cause, words } of causes) {
+    test(`shows the words of a refused callback, ${cause}`, async ({ page }) => {
+      // Each is the callback the platform really refuses, but the token's: the test provider
+      // signs every token well, so that one is the address the platform redirects to.
+      const callback = async (query: (state: string) => string) => {
+        const { state } = await beginSignIn(page.request)
+        return page.goto(`/auth/callback?${query(state)}`)
+      }
+      switch (cause) {
+        case 'expired':
+          await page.goto('/auth/callback?state=never-begun')
+          break
+        case 'refused':
+          await callback(state => `state=${state}&error=access_denied&iss=${encodeURIComponent(issuer)}`)
+          break
+        case 'issuer':
+          await callback(state => `state=${state}&code=x&iss=${encodeURIComponent('https://other.example.com')}`)
+          break
+        case 'exchange':
+          await callback(state => `state=${state}&code=not-a-code&iss=${encodeURIComponent(issuer)}`)
+          break
+        default:
+          await page.goto('/sign-in?failed=token')
+      }
+
+      await expect(page).toHaveURL(/\/sign-in\?failed=/)
+      await expect(page.getByRole('heading', { name: 'Sign in to quorum-platform' })).toBeVisible()
+      await expect(page.getByRole('alert')).toHaveText(words)
+      await expect(page.getByRole('link', { name: `Sign in with localhost:${mainPorts.provider}` })).toBeVisible()
+    })
+  }
+})
+
+// The first run page and the person with no role need a platform no one has used, so
+// they run against one of their own, over a database of its own.
+test.describe('against a platform of its own, in the OIDC mode', () => {
+  test.describe.configure({ mode: 'serial' })
+  let stack: Stack
+  test.beforeAll(async () => {
+    stack = await startStack({ mode: 'oidc', bootstrapAdmin: people.admin.subject })
+  })
+  test.afterAll(async () => {
+    // A stack whose start failed is unset, and its start cleaned up after itself.
+    await stack?.stop()
+  })
+
+  test('shows a person with no role their identity, and the bootstrap variable while no admin exists', async ({ page }) => {
+    // The bootstrap admin has not signed in, so the organization has no admin yet.
+    await signIn(page, people.newcomer.subject, stack.appURL)
+    await page.goto(stack.appURL)
+
+    await expect(page.getByRole('heading', { name: 'No role yet' })).toBeVisible()
+    await expect(page.getByText(`You are signed in as ${people.newcomer.name}, and this organization gives you no role yet.`)).toBeVisible()
+    await expect(page.getByText(`localhost:${ownPorts.provider} · ${people.newcomer.subject}`)).toBeVisible()
+    await expect(page.getByText('No admin exists yet: whoever deploys the platform names the first one with QUORUM_PLATFORM_BOOTSTRAP_ADMIN')).toBeVisible()
+    await expect(page.getByRole('banner')).toContainText(`${people.newcomer.name} · no role`)
+
+    // Once the bootstrap admin has signed in, the sentence is no longer true, and is gone.
+    const admin = await page.context().browser()!.newContext({ ignoreHTTPSErrors: true })
+    await signIn(await admin.newPage(), people.admin.subject, stack.appURL)
+    await admin.close()
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'No role yet' })).toBeVisible()
+    await expect(page.getByText('No admin exists yet')).toBeHidden()
+  })
+
+  test('signs in through the test provider and lands on the first run page', async ({ page, context }) => {
+    await page.goto(stack.appURL)
+    await expect(page).toHaveURL(`${stack.appURL}/sign-in`)
+
+    await page.getByRole('link', { name: `Sign in with localhost:${ownPorts.provider}` }).click()
+
+    await expect(page).toHaveURL(`${stack.appURL}/`)
+    await expect(page.getByRole('heading', { name: 'Welcome. No project yet.' })).toBeVisible()
+    await expect(page.getByRole('banner')).toContainText(`${people.admin.name} · admin`)
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    const cookies = await context.cookies(stack.appURL)
+    expect(cookies.map(cookie => cookie.name)).toContain('__Host-Http-qp-session')
+
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page.getByRole('heading', { name: 'Sign in to quorum-platform' })).toBeVisible()
+  })
+})
+
+test.describe('against a platform of its own, in the local mode', () => {
+  let stack: Stack
+  test.beforeAll(async () => {
+    stack = await startStack({ mode: 'local' })
+  })
+  test.afterAll(async () => {
+    // A stack whose start failed is unset, and its start cleaned up after itself.
+    await stack?.stop()
+  })
+
+  test('signs the local admin in with the console\'s code', async ({ page, context }) => {
+    const code = await stack.code()
+
+    await page.goto(stack.appURL)
+    await expect(page).toHaveURL(`${stack.appURL}/sign-in/local`)
+    await expect(page.getByRole('heading', { name: 'Sign in on this machine' })).toBeVisible()
+    await page.getByLabel('One-time code').fill(code)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+
+    await expect(page.getByRole('heading', { name: 'Welcome. No project yet.' })).toBeVisible()
+    await expect(page.getByRole('banner')).toContainText('· admin')
+    const cookies = await context.cookies(stack.appURL)
+    expect(cookies.map(cookie => cookie.name)).toContain('qp-session')
+  })
+})

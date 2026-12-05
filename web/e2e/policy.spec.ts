@@ -48,7 +48,7 @@ test('runs the shell under the enforced policy with Trusted Types, with no viola
   expect(policy).toContain('require-trusted-types-for \'script\'; trusted-types vue; report-uri /v1/csp-reports; report-to csp')
   expect(response?.headers()['content-security-policy-report-only']).toBeUndefined()
 
-  await expect(page.getByRole('banner').getByText('quorum-platform')).toBeVisible()
+  await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
   const nonce = await nonceOf(page)
   expect(nonce).toMatch(/^[A-Z0-9+/]{22}$/i)
   expect(policy).toContain(`'nonce-${nonce}'`)
@@ -93,7 +93,7 @@ test('runs the shell under the enforced policy with Trusted Types, with no viola
 // the first one's count of reports must stay zero.
 test('refuses a string written through innerHTML, since Trusted Types are enforced', async ({ page }) => {
   await page.goto(breaking.appURL)
-  await expect(page.getByRole('banner').getByText('quorum-platform')).toBeVisible()
+  await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
 
   // Caught in the page: a browser words the error its own way, and what is the
   // same in all three is its name.
@@ -107,5 +107,5 @@ test('refuses a string written through innerHTML, since Trusted Types are enforc
   })
 
   expect(outcome).toBe('TypeError')
-  await expect(page.getByRole('banner').getByText('quorum-platform')).toBeVisible()
+  await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
 })

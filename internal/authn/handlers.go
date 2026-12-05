@@ -100,6 +100,12 @@ func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 	}
 	d := s.OIDC.current()
 	if d == nil {
+		if navigates(r) {
+			// A person who followed the sign-in button is shown the page that says it, in the
+			// app's words, and not the raw problem the API answers.
+			redirect(w, "/sign-in?failed=unavailable")
+			return
+		}
 		problem.Write(w, unavailable())
 		return
 	}
@@ -136,6 +142,19 @@ func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
 	redirect(w, d.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce)))
+}
+
+// navigates says whether the request is a browser's navigation, which asks for an HTML
+// page: any other caller of the sign-in's address is answered with problems.
+func navigates(r *http.Request) bool {
+	for _, accept := range r.Header.Values("Accept") {
+		for _, kind := range strings.Split(accept, ",") {
+			if strings.EqualFold(strings.TrimSpace(strings.SplitN(kind, ";", 2)[0]), "text/html") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // returnPath is where a sign-in sends the person back to: a path of the platform's

@@ -1,10 +1,10 @@
 import { defineConfig, devices } from '@playwright/test'
-import { breaking, main } from './e2e/server'
+import { binaries, breaking, main, mainPorts, providerArguments, providerURL, tls } from './e2e/server'
 
 // The database comes up and is migrated before each server serves, by the same
 // make targets whoever runs the suite: the test database is started if it is not
 // up, and migrated as its owner, as a deployment's init container does. Both are
-// safe to run again, which the second server does: Playwright starts the two one
+// safe to run again, which the second server does: Playwright starts the servers one
 // after the other, and CI has already run them once.
 const prepare = 'make -C .. --no-print-directory test-db-up test-db-migrate'
 
@@ -20,9 +20,33 @@ function platform(server: typeof main) {
   }
 }
 
-// One worker, against the binary `make build` wrote, which this starts on
-// loopback. Chromium, Firefox and WebKit all run the policy's spec: they differ
-// on Trusted Types, on cookies and on what a policy report holds.
+// The test OIDC provider, first, since the platform asks it for its discovery document
+// as it starts. The command builds the two helpers the suite needs, which no release
+// holds, writes a throwaway certificate authority and the TLS pair it signs for
+// localhost (R4) with the client's secret and the session key into a directory git
+// ignores, and serves the provider over that pair. Only Go and the shell are needed, as
+// `make build` needs them.
+const provider = {
+  command: [
+    'cd ..',
+    `mkdir -p .tools/e2e`,
+    `go build -o ${binaries.testCA} ./internal/oidctest/cmd/test-ca`,
+    `go build -o ${binaries.provider} ./internal/oidctest/cmd/oidc-test-provider`,
+    `${binaries.testCA} --dir ${tls.dir}`,
+    `head -c 24 /dev/urandom | base64 > ${tls.clientSecret}`,
+    `head -c 32 /dev/urandom | base64 > ${tls.sessionKey}`,
+    `exec ${binaries.provider} ${providerArguments(mainPorts).map(word => `'${word}'`).join(' ')}`,
+  ].join(' && '),
+  url: `${providerURL(mainPorts.provider)}/.well-known/openid-configuration`,
+  ignoreHTTPSErrors: true,
+  reuseExistingServer: false,
+  timeout: 240_000,
+  gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 10_000 },
+}
+
+// One worker, against the binary `make build` wrote, which this starts on loopback.
+// Chromium, Firefox and WebKit all run every spec: they differ on Trusted Types, on
+// cookies and on what a policy report holds.
 export default defineConfig({
   testDir: './e2e',
   workers: 1,
@@ -33,6 +57,8 @@ export default defineConfig({
   outputDir: './test-results',
   use: {
     baseURL: main.appURL,
+    // The pair is signed by the suite's own authority, which a browser does not know.
+    ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',
   },
   projects: [
@@ -40,5 +66,7 @@ export default defineConfig({
     { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
-  webServer: [platform(main), platform(breaking)],
+  // The OIDC platform serves https, and Playwright asks its readiness at the internal
+  // port, which is http.
+  webServer: [provider, platform(main), platform(breaking)],
 })
