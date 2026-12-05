@@ -54,6 +54,56 @@ describe('useKeys', () => {
     expect(next).toHaveBeenCalledTimes(1)
   })
 
+  it('leaves a key that something else handled already, as a dialog does an escape it closes on', () => {
+    const scope = effectScope()
+    const close = vi.fn()
+    scope.run(() => useKeys({ escape: close }))
+    const page = make('button')
+    page.addEventListener('keydown', event => event.preventDefault())
+
+    press(page, 'Escape')
+
+    expect(close).not.toHaveBeenCalled()
+    scope.stop()
+  })
+
+  it('gives the action the event, so that it can stop what the browser would do with the key', () => {
+    const scope = effectScope()
+    const focus = vi.fn((event: KeyboardEvent) => event.preventDefault())
+    scope.run(() => useKeys({ '/': focus }))
+    const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true })
+
+    make('button').dispatchEvent(event)
+
+    expect(focus).toHaveBeenCalledWith(event)
+    expect(event.defaultPrevented).toBe(true)
+    scope.stop()
+  })
+
+  it('waits while a dialog, a chooser or a list of choices is open, escape aside', () => {
+    const scope = effectScope()
+    const next = vi.fn()
+    const close = vi.fn()
+    scope.run(() => useKeys({ j: next, escape: close }))
+    const page = make('button')
+    const dialog = make('div')
+    dialog.setAttribute('role', 'dialog')
+
+    press(page, 'j')
+    press(page, 'Escape')
+    expect(next).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalledTimes(1)
+
+    // A dialog on its way out no longer holds the keys, nor does one that is gone.
+    dialog.setAttribute('data-state', 'closed')
+    press(page, 'j')
+    dialog.remove()
+    make('div').setAttribute('role', 'listbox')
+    press(page, 'j')
+    expect(next).toHaveBeenCalledTimes(1)
+    scope.stop()
+  })
+
   it('ignores a key that only names something every object has', () => {
     const scope = effectScope()
     const action = vi.fn()

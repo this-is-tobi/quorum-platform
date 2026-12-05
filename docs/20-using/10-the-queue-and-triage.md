@@ -1,6 +1,6 @@
 # The queue and triage
 
-A project's findings are a queue a person works through, and every decision a person makes of one is kept as a record that is added and never changed. This page is how the queue is read and filtered, what a finding's page holds, the two axes a decision is on and what each code means, when a judgement expires, what happens when two people decide at once, and what a decision keeps: the occurrence of the run its person names, the one they were shown, or the finding's last occurrence when they name none. The queue and the page are answered by the API, which this page names; the views that draw them arrive with the web app's pages.
+A project's findings are a queue a person works through, and every decision a person makes of one is kept as a record that is added and never changed. This page is how the queue is read and filtered, what a finding's page holds, the two axes a decision is on and what each code means, when a judgement expires, what happens when two people decide at once, and what a decision keeps: the occurrence of the run its person names, the one they were shown, or the finding's last occurrence when they name none. The queue and the page are answered by the API, which this page names, and drawn by the web app, whose keys and lines are [below](#in-the-browser).
 
 ## The queue
 
@@ -53,6 +53,79 @@ A page holds at most `limit` rows, 50 by default and 200 at most. When another p
 - **Its judgement and its lifecycle** as they read now.
 - **Its decisions**, the newest first, each with the one it follows and the one that follows it.
 - **Its history**, what each run that ran its profile says of it, as [runs and history](./20-runs-and-history.md#the-history-line) describes.
+
+## In the browser
+
+The web app draws the queue at `/projects/<project>/findings` and a finding at `/projects/<project>/findings/<number>`, and the first page a person with a project lands on is the queue. Everything below is done by keyboard, and a key typed in a field, the filter or a note, is that field's and decides nothing.
+
+### The keys
+
+| Key | In the queue | On a finding's page |
+| --- | --- | --- |
+| `j`, `k` | Select the next or the previous row, loading the next page when `j` passes the last | Open the next or the previous finding of the queue the person came from |
+| `enter` | Open the selected finding | None |
+| `escape` | Leave the filter, or close the chooser | Back to the queue, with the same filter |
+| `/` | Focus the filter, which `enter` applies; the same line applied again reads the queue again | None |
+| `d` | Show or hide the discarded findings, by adding `list:all` to the filter or taking it away | None |
+| `t` | Judge the finding true | The same |
+| `f` | Open the chooser of why it is false: `w` wrong claim, or `c` checked elsewhere, which asks for 1 to 16 places, one a line, each `path:start-end` | The same |
+| `n` | Open the chooser of why it is not exploitable: `p` not in the execute path, `c` not controllable, `m` mitigated | The same |
+| `u` | Set the judgement back to undecided | The same |
+| `r` | Resolve the finding, or reopen it when it is resolved | The same |
+| `?` | Show every key | The same |
+
+A chooser takes a letter for the reason, an optional note, and `enter` to record it; `escape` cancels it. While a chooser, the map of keys or a list of choices is open, no other key of the page acts, `escape` aside, and a decision made in a chooser is recorded on the finding it was opened for. When a chooser closes on the queue, the focus goes back to the selected row, where `enter` opens the finding.
+
+Each decision sends the run the person was shown and the decision it follows, so that two people deciding at once get the [conflict](#two-people-deciding-at-once), and the page says `Someone else decided this finding since you opened it: the page now shows their decision.` and shows it. A toast says what was recorded: `Recorded: false: wrong claim. u sets it back to undecided.`, `Recorded: undecided.`, `Recorded: resolved. r reopens it.` or `Recorded: reopened. r resolves it.` A viewer is told `Your role, viewer, cannot decide: a triager or an admin can.` and nothing is sent.
+
+**A finding decided from the queue stays in it.** Its row stays where it is, still selected, and its `Triage` cell says what holds now, read from the finding's page, so that `u` sets back the judgement that was just recorded and the next decision follows the right one. The same goes for a conflict: the row shows the other person's decision. The queue is not read again by a decision: a decided row leaves it when the queue is read again, by `enter` in the filter, on an unchanged line too, by `d`, by a reload, or by coming back from a finding. `j` moves on to the next row.
+
+The frame's footer says the keys of the view it frames: on the queue `j k move · enter opens · / filters · d shows or hides the discarded · t f n u r decide · ? shows every key`, on a finding `j k next and previous finding · escape goes back to the queue · t f n u r decide · ? shows every key`, and `? shows the keys` on any other.
+
+### The queue's lines
+
+The filter is the line at the top, shown as it is sent, with `<shown> of <total>` beside it. A row has seven columns:
+
+| Column | Holds |
+| --- | --- |
+| Level | `high`, `medium` or `low` for a kept finding, `—` for any other |
+| Profile | The finding's profile |
+| Votes | `3 of 3`, `2 of 3, defenses dissents`, `1 of 3, impact and defenses dissent`, `1 of 3, 1 failed (503)`: how many kept it, then the lenses that rejected it, then the votes that gave no answer with the status or quorum's word for why |
+| Triage | The judgement and the lifecycle: `undecided`, `true`, `false: wrong claim`, `not exploitable: mitigated`, `false: checked elsewhere (2 locations)`, then `, resolved` when it is |
+| Proof | `not validated`, since no validator runs on this platform yet |
+| Where | `<file>:<line>`, then ` · <rule>` when the finding cites one. A file-level finding, at line 0, shows its file alone, and a finding in the part of a diff that no header names shows quorum's `(no path)` for its file |
+| Claim | The summary, after `unreviewed: ` or `discarded: ` for such a finding |
+
+Under the table, one line says what the queue leaves out and which run it reads: `unreviewed findings are always shown · 2 discarded hidden (d shows them) · run #1 of 3333333 is a full result`, or `a public view`, and `discarded findings shown (d hides them)` once `d` shows them. A queue with nothing to show says why: `No result yet. Upload one: run quorum with -f json, then drop the file on Upload.` for a project with no run, `No kept finding in 1 run; 0 discarded, shown with d.` for a run that kept none, and `No finding matches <the filter>. Change the filter with /.` for a filter that keeps none. A refused filter shows the API's title as it was sent.
+
+### The finding's lines
+
+The page opens with a head, `<profile> · <level> · <category> · kept by <k> of <t>`, to which each [profile's](#what-changes-by-profile) own words are added, and `first seen run #<n> · in <r> runs · identity: exact` under it. Then the place, `<file>:<line> · in <function>`, with `(cited at line 86, moved to its quote)` when the quote was found elsewhere than the voters cited, and the file alone or `(no path)` as in the queue's `Where`; the summary; and the evidence, row by row, numbered by quorum's rule (a file-level finding's rows have no number), with the row of the cited line marked `▸` and a line under it, `the quote matched line 88` or `the quote did not match the cited line`. The lines that follow are:
+
+- **Votes**, one for each lens: `reachability  keep  <its reasoning>`, `reject`, or `failed: <quorum's words>`.
+- **Coverage**, when the result measured it: `the cited line: partial`.
+- **Related**, the code the voters were shown beside it: `src/db/client.ts:10-24, the definition of query`, `src/routes/items.ts:31-40, a caller of runQuery (cut)`, and `(read at <commit>, <the merge base | HEAD | the reviewed commit>)` for where it was read, or `none: <quorum's words>`.
+- **Proof**, `not validated: no validator runs on this platform yet`.
+- **Triage**, the judgement as it reads now, the keys, and a button for each.
+- **History**, [the history line](./20-runs-and-history.md#the-history-line), among them `#14 not seen, the run had a gap (<reason>), so no evidence`, `#13 not seen, the profile asked its finder nothing, so no evidence` and `#15 not seen, no <scanner> report was read, so no evidence`.
+- **Decisions**, the newest first, each as `<what it decided> · <who> · <how long ago>`, then `· expires <date>` for a not exploitable one, with its note under it, or `none`.
+
+Every text of a result or of a person, a summary, a path, a rule, a quote, a note, is drawn as text and never read as markup.
+
+### What changes by profile
+
+| Profile | What the page shows |
+| --- | --- |
+| `security` | Its lenses as the result names them (`reachability`, `impact`, `defenses`), a CWE category, and related code when the verdict has it |
+| `code-review` | `real`, `introduced`, `consequential`, and `· advisory`, since its `failOn` is `none` |
+| `best-practices` | `asked`, `absent`, `introduced`; the rule's id (`· rule io-errors`), the result holding no rule's text; the cited line's coverage beside `absent`'s vote; `· unmeasured` |
+| `performance` | `visible`, `hot`, `unmitigated`; its rule's id; related code for `hot`; `· unmeasured` |
+| A profile of the team's own | Its lenses and categories as its result writes them, and `· advisory` when its `failOn` is `none` |
+| A profile that extends another | Its own id and lenses, and nothing of its base, which a result does not record |
+| A scanner's candidate | `from the scanner <scanner>, rule <ruleId>`, then `, file-level` and `, marked suppressed in its report, which quorum does not honour` when so |
+| A public view | `the public view withheld reasoning and the finder's discarded findings` once, in place of the votes' reasoning |
+
+The head says `advisory` for any profile whose `failOn` is `none`, and `unmeasured` for the two built-in profiles whose rules measure nothing yet.
 
 ## Two axes
 

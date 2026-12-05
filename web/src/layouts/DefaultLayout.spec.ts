@@ -8,7 +8,8 @@ import { Select } from '~/components/ui/select'
 import { Toast } from '~/components/ui/toast'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { fakePlatform } from '~/test/platform'
+import { useToast } from '~/composables/useToast'
+import { fakePlatform, problem } from '~/test/platform'
 import DefaultLayout from './DefaultLayout.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -22,19 +23,21 @@ let fake: ReturnType<typeof fakePlatform>
 
 const mounted: VueWrapper[] = []
 const page = { render: () => h('p') }
+// The views of a project, whose address names it.
+const projectViews = ['queue', 'runs', 'summary', 'finding']
 
 const ada = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions: [], noAdmin: false }
 const project = { slug: 'example-project', name: 'Example project', repository: 'https://github.com/example/project', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
 
-async function layout(routes: string[] = ['welcome']) {
+async function layout(routes: string[] = ['welcome'], at = '/') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      ...routes.map(name => ({ path: name === 'welcome' ? '/' : `/${name}`, name, component: page, meta: { view: name === 'welcome' ? 'Welcome' : name } })),
+      ...routes.map(name => ({ path: name === 'welcome' ? '/' : projectViews.includes(name) ? `/${name}/:project` : `/${name}`, name, component: page, meta: { view: name === 'welcome' ? 'Welcome' : name } })),
       { path: '/sign-in', name: 'sign-in', component: page, meta: { view: 'Sign in' } },
     ],
   })
-  await router.push('/')
+  await router.push(at)
   const wrapper = mount(DefaultLayout, { slots: { default: () => h('p', 'the page') }, attachTo: document.body, global: { plugins: [router] } })
   mounted.push(wrapper)
   await flushPromises()
@@ -46,6 +49,7 @@ beforeEach(() => {
   platform.current = fake.fetch
   useSession().reset()
   useProjects().reset()
+  useToast().reset()
 })
 
 function press(key: string, target: EventTarget = document.body): void {
@@ -61,6 +65,16 @@ afterEach(() => {
 })
 
 describe('defaultLayout', () => {
+  it.each([
+    ['queue', '/queue/example-project', 'j k move · enter opens · / filters · d shows or hides the discarded · t f n u r decide · ? shows every key'],
+    ['finding', '/finding/example-project', 'j k next and previous finding · escape goes back to the queue · t f n u r decide · ? shows every key'],
+    ['welcome', '/', '? shows the keys'],
+  ])('shows the keys of the view it frames in its footer: %s', async (name, at, keys) => {
+    const { wrapper } = await layout([name], at)
+
+    expect(wrapper.find('footer').text()).toBe(keys)
+  })
+
   it('frames the page with the platform\'s name, nobody signed in and the two controls', async () => {
     const { wrapper } = await layout()
 
@@ -156,9 +170,27 @@ describe('defaultLayout', () => {
     })
 
     it('links the views that exist, in the frame\'s order, and none that has no page yet', async () => {
-      const { wrapper } = await layout(['welcome', 'upload', 'runs'])
+      const { wrapper } = await layout(['welcome', 'upload', 'queue', 'runs'])
 
-      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Runs', 'Upload'])
+      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Queue', 'Runs', 'Upload'])
+      expect(wrapper.findAll('nav a').map(a => a.attributes('href'))).toEqual(['/queue/example-project', '/runs/example-project', '/upload'])
+    })
+
+    it('names the project of the view\'s address, and links the views of that project', async () => {
+      useProjects().list.value = [project, { ...project, slug: 'other', name: 'Other project' }]
+
+      const { wrapper } = await layout(['welcome', 'queue'], '/queue/other')
+
+      expect(wrapper.find('header').text()).toContain('quorum · Other project · queue')
+      expect(wrapper.findAll('nav a').map(a => a.attributes('href'))).toEqual(['/queue/other'])
+    })
+
+    it('links no view of a project while there is none', async () => {
+      useProjects().list.value = []
+
+      const { wrapper } = await layout(['welcome', 'queue', 'upload'])
+
+      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Upload'])
     })
 
     it('links Admin to an admin alone', async () => {
@@ -192,6 +224,41 @@ describe('defaultLayout', () => {
 
       expect(assign).toHaveBeenCalledWith('https://keycloak.example.com/logout?id_token_hint=x')
       expect(useSession().me.value).toBeNull()
+      vi.unstubAllGlobals()
+    })
+
+    it('says in a toast that the sign-out did not reach the platform, and stays signed in', async () => {
+      const assign = vi.fn()
+      vi.stubGlobal('location', { ...window.location, assign })
+      platform.current = async (request) => {
+        if (request.method === 'POST' && new URL(request.url).pathname === '/auth/logout') {
+          throw new TypeError('Failed to fetch')
+        }
+        return fake.fetch(request)
+      }
+      const { wrapper } = await layout()
+
+      await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.findComponent(Toast).props()).toMatchObject({ open: true, text: 'The sign-out did not reach the platform: Failed to fetch. Try again.' })
+      expect(assign).not.toHaveBeenCalled()
+      expect(useSession().me.value).toEqual(ada)
+      vi.unstubAllGlobals()
+    })
+
+    it('says in a toast that the platform did not sign out, with the problem\'s title as its text', async () => {
+      const assign = vi.fn()
+      vi.stubGlobal('location', { ...window.location, assign })
+      fake.answer('POST /auth/logout', problem(503, 'auth.unavailable', `The identity provider did not answer${String.fromCharCode(0x202E)}: try again in a few seconds.`))
+      const { wrapper } = await layout()
+
+      await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.findComponent(Toast).props()).toMatchObject({ open: true, text: 'The platform did not sign you out: The identity provider did not answer<U+202E>: try again in a few seconds. Try again.' })
+      expect(assign).not.toHaveBeenCalled()
+      expect(useSession().me.value).toEqual(ada)
       vi.unstubAllGlobals()
     })
   })

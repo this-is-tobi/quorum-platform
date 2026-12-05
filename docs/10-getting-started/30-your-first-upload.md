@@ -45,7 +45,7 @@ Welcome. No project yet.
 Reads results of quorum 0.18.0 to 0.18.0 · your sign-in: <the provider's host>
 ```
 
-The name and the slug are filled from the repository as you type it, in lower case, until you write your own; the default branch is `main`. `Add the project` adds it and leads on to the upload. Anyone else sees `Welcome. No project yet: an admin adds the first repository.` The line at the foot says which releases of quorum the platform reads, and how you sign in.
+The name and the slug are filled from the repository as you type it, in lower case, until you write your own; the default branch is `main`. `Add the project` adds it and leads to the project's queue, empty until the first upload, with `Upload` in the frame. Anyone else sees `Welcome. No project yet: an admin adds the first repository.` The line at the foot says which releases of quorum the platform reads, and how you sign in.
 
 ## The upload page
 
