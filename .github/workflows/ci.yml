@@ -165,6 +165,15 @@ jobs:
   # The binary serves from a database, so the job starts the test one and migrates
   # it as its owner before the browsers run, the two make targets the suite's own
   # configuration runs again before each server, which is safe to repeat.
+  #
+  # Each job installs its own browser alone, with the system packages it needs, in
+  # the test command, the one the catalogue hands the matrix's $BROWSER. Those
+  # packages come from the runner's Ubuntu mirror, which some runners reach at a
+  # few hundred kB/s: a job then waited 13 minutes, and once more than 20, for
+  # what takes seconds. `timeout` ends such an install at 15 minutes (killing it
+  # 30 seconds later if it is still there), failing the job for a re-run rather
+  # than holding it for the six hours a job may run; the catalogue's gate then
+  # reports it as the tests failing, and the step's log shows the install cut off.
   e2e-web:
     name: Test web in browsers
     needs: changes
@@ -176,8 +185,8 @@ jobs:
       WORKING_DIRECTORY: web
       BROWSERS: chromium,firefox,webkit
       RUNTIME_VERSION: 1.4.5
-      PRE_COMMAND: bunx playwright install --with-deps chromium firefox webkit && GOTOOLCHAIN=auto make -C .. build && make -C .. test-db-up test-db-migrate
-      TEST_COMMAND: bunx playwright test --project=$BROWSER
+      PRE_COMMAND: GOTOOLCHAIN=auto make -C .. build && make -C .. test-db-up test-db-migrate
+      TEST_COMMAND: timeout -k 30s 15m bunx playwright install --with-deps "$BROWSER" && bunx playwright test --project="$BROWSER"
       ARTIFACT_PATH: web/test-results/
 
   # The tests that read prose, for every pull request the test job skips.

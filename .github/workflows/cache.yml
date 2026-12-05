@@ -1,0 +1,45 @@
+# The caches CI's runs restore.
+#
+# CI runs on pull requests alone, and a run restores a cache saved on its own
+# pull request or on main, nowhere else. With nothing ever saved on main, each
+# pull request's first run built Go's modules, sqlc and the race build from
+# nothing; and its Go jobs, which share setup-go's one key, kept the cache of
+# whichever finished first, never the suite's. This job saves on main what
+# those jobs compile (`make go-cache`, which runs nothing), and every pull
+# request's Go jobs start from it.
+#
+# setup-go keys the cache by the runner's image, Go's version and go.sum's
+# hash, and saves only when no cache holds the key: main keeps one snapshot per
+# key, never refreshed, and a job compiles what changed since it. So this job
+# saves once per key; after each merge it restores and saves nothing, and runs
+# all the same so that a new key (a go.sum change, a Go release, a new runner
+# image) or a snapshot GitHub evicted after a week unused is saved again at the
+# next merge rather than missing until someone notices.
+#
+# Any other workflow on main that sets Go up with setup-go's cache would race
+# this job for the same key, and whichever finished first would be the one
+# snapshot: give it CACHE: false, or the same `make go-cache`.
+name: Cache
+
+on:
+  push:
+    branches:
+    - main
+  workflow_dispatch:
+
+# Two merges in a row: one run is enough to save a missing key.
+concurrency:
+  group: cache-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Fill Go's caches
+    uses: this-is-tobi/github-workflows/.github/workflows/test-go.yml@v0
+    permissions:
+      contents: read
+    with:
+      TEST_COMMAND: make go-cache
