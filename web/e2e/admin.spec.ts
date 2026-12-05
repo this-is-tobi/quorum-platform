@@ -1,6 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, test } from '@playwright/test'
-import { giveRole, signedIn, signIn } from './fixtures'
+import { expect, giveRole, signedIn, signIn, test } from './fixtures'
 import { people } from './server'
 
 // The admin page, in the three browsers: what the platform chose, drawn as the API sends it, and the role of

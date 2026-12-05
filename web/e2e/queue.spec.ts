@@ -1,6 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, test } from '@playwright/test'
-import { changedResult, decide, decisionsOf, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, signIn, upload } from './fixtures'
+import { changedResult, decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // The queue, in the three browsers, as a triager works it: by keyboard alone, the admin adding a project of

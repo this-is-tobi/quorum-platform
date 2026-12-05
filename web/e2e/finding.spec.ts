@@ -1,6 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, test } from '@playwright/test'
-import { changedResult, decide, decisionsOf, freshSlug, giveRole, newProject, queueOf, resultFile, signedIn, signIn, upload } from './fixtures'
+import { changedResult, decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // The finding page, in the three browsers: what each profile's finding shows, where the evidence is read,

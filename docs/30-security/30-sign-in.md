@@ -173,7 +173,9 @@ Reka UI, the library of the app's dialogs, selects, tooltips and toasts, writes 
 
 The app renders text as text. A lint rule makes `v-html` an error, so no string a model, a diff or a person wrote is ever read as markup.
 
-**The browser suite checks it in Chromium, Firefox and WebKit.** It opens each primitive the app uses, the dialog, the selects, the tooltip and the toast, under the enforced policy, and every `securitypolicyviolation` event of the page is recorded: there are none. It then writes a string through `innerHTML` and sees the browser refuse it with a `TypeError`. A browser that does not enforce Trusted Types ignores those two directives, and the rest of the policy holds.
+**The browser suite checks it in Chromium, Firefox and WebKit.** It opens each primitive the app uses, the dialog, the selects, the tooltip and the toast, under the enforced policy. It then writes a string through `innerHTML` and sees the browser refuse it with a `TypeError`. A browser that does not enforce Trusted Types ignores those two directives, and the rest of the policy holds.
+
+Two checks hold the whole suite, not one spec. The first is the page's own: every spec of the suite fails when a page it opened saw a `securitypolicyviolation` event, whatever the spec was about, which is how Chromium is held, since a headless Chromium never delivers its reports. The second is the count of reports: the last spec of each browser reads `quorum_platform_csp_reports_total` and expects none, which holds what Firefox and WebKit sent. The suite also draws a result made of quorum's hostile inputs and of a corpus of markup, scripts and links, and sees that no element, dialog or request off the platform's origin comes of it, and axe finds no WCAG 2.2 AA violation on any view, in both themes and both contrasts, under the same policy.
 
 ## What is reported
 
