@@ -1,6 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, test } from '@playwright/test'
-import { freshSlug, giveRole, newProject, resultFile, signedIn, signIn, upload } from './fixtures'
+import { expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // The upload page, in the three browsers, against the server every spec shares: the admin

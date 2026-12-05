@@ -1,7 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { expect, test } from '@playwright/test'
-import { changedResult, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, upload } from './fixtures'
+import { changedResult, expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // The run view, the runs list and the summary, in the three browsers: what a run says of itself in the words of

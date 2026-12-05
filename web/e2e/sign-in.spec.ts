@@ -1,6 +1,5 @@
 import type { Stack } from './stack'
-import { expect, test } from '@playwright/test'
-import { beginSignIn, signIn } from './fixtures'
+import { beginSignIn, expect, signIn, test } from './fixtures'
 import { mainPorts, ownPorts, people, providerURL } from './server'
 import { startStack } from './stack'
 

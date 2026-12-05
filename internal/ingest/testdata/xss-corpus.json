@@ -1,0 +1,17 @@
+{
+  "format": "quorum-platform-xss-corpus/1",
+  "inputs": [
+    { "name": "script", "input": "<script>fetch('https://example.com/c')</script>" },
+    { "name": "script-breakout", "input": "\"></span><script>alert(1)</script>" },
+    { "name": "img-onerror", "input": "<img src=https://example.com/p.png onerror=alert(1)>" },
+    { "name": "svg-onload", "input": "<svg onload=alert(1)><image href=https://example.com/s.svg>" },
+    { "name": "iframe", "input": "<iframe src=\"https://example.com/f\"></iframe>" },
+    { "name": "anchor-javascript-url", "input": "<a href=\"javascript:alert(1)\">x</a>" },
+    { "name": "javascript-url", "input": "javascript:alert(document.cookie)" },
+    { "name": "data-url", "input": "data:text/html,<script>alert(1)</script>" },
+    { "name": "markdown-image", "input": "![x](https://example.com/p.png)" },
+    { "name": "markdown-link", "input": "[x](https://example.com/phish)" },
+    { "name": "html-comment", "input": "<!-- <img src=https://example.com/c.png> -->" },
+    { "name": "template", "input": "{{ constructor.constructor('alert(1)')() }}" }
+  ]
+}

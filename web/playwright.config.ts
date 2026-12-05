@@ -44,6 +44,15 @@ const provider = {
   gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 10_000 },
 }
 
+// The spec that reads the count of policy reports runs last in each browser, as that browser's
+// teardown: CI selects one browser a job, and a project that depended on all three would never run.
+const zero = 'zz-zero-reports.spec.ts'
+const browsers = [
+  { name: 'chromium', device: 'Desktop Chrome' },
+  { name: 'firefox', device: 'Desktop Firefox' },
+  { name: 'webkit', device: 'Desktop Safari' },
+] as const
+
 // One worker, against the binary `make build` wrote, which this starts on loopback.
 // Chromium, Firefox and WebKit all run every spec: they differ on Trusted Types, on
 // cookies and on what a policy report holds.
@@ -61,11 +70,11 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',
   },
-  projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
-  ],
+  projects: browsers.flatMap(({ name, device }) => [
+    { name, use: { ...devices[device] }, testIgnore: zero, teardown: `${name}-zero` },
+    // Each browser's last spec, run once its project has: a project selected alone runs it too (PF36).
+    { name: `${name}-zero`, use: { ...devices[device] }, testMatch: zero },
+  ]),
   // The OIDC platform serves https, and Playwright asks its readiness at the internal
   // port, which is http.
   webServer: [provider, platform(main), platform(breaking)],

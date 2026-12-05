@@ -1,27 +1,6 @@
-import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, test } from '@playwright/test'
-import { freshSlug, newProject, resultFile, signedIn, signIn, upload } from './fixtures'
-import { breaking, main, people } from './server'
-
-interface Violation {
-  directive: string
-  blocked: string
-  sample: string
-}
-
-// Every securitypolicyviolation event the page sees is kept in window.violations,
-// from before its first script runs.
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    const seen: Violation[] = []
-    Object.assign(window, { violations: seen })
-    document.addEventListener('securitypolicyviolation', (event) => {
-      seen.push({ directive: event.effectiveDirective, blocked: event.blockedURI, sample: event.sample })
-    })
-  })
-})
-
-const violationsOf = (page: Page) => page.evaluate(() => (window as unknown as { violations: Violation[] }).violations)
+import type { Page } from '@playwright/test'
+import { expect, freshSlug, newProject, reportsCounted, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { breaking, main, people, reportBound } from './server'
 
 function nonceOf(page: Page) {
   return page.evaluate(
@@ -37,12 +16,7 @@ function styleNonces(page: Page) {
   )
 }
 
-async function reportsCounted(request: APIRequestContext): Promise<boolean> {
-  const metrics = await (await request.get(`${main.internalURL}/metrics`)).text()
-  return metrics.includes('quorum_platform_csp_reports_total')
-}
-
-test('runs the shell under the enforced policy with Trusted Types, with no violation', async ({ page, request }) => {
+test('runs the shell under the enforced policy with Trusted Types, with no violation', async ({ page, violations }) => {
   const response = await page.goto('/')
   const policy = response?.headers()['content-security-policy'] ?? ''
   expect(policy).toMatch(/^default-src 'none'; script-src 'nonce-[A-Za-z0-9+/]{22}' 'strict-dynamic'; style-src 'self' 'nonce-[A-Za-z0-9+/]{22}'; /)
@@ -84,13 +58,12 @@ test('runs the shell under the enforced policy with Trusted Types, with no viola
   await page.getByRole('banner').getByText('not signed in').hover()
   await expect(page.getByText('Your role decides what you can do here.').first()).toBeVisible()
 
-  expect(await violationsOf(page)).toEqual([])
-  // A browser sends its report as the violation happens: a moment is all it needs.
-  await page.waitForTimeout(500)
-  expect(await reportsCounted(request)).toBe(false)
+  // What holds the policy from here on is not a count read at once: the fixture of every spec fails a
+  // test whose page saw a violation, in the three browsers, and the last spec of each reads the reports.
+  expect(violations).toEqual([])
 })
 
-test('opens and closes the chooser\'s Popover under the policy, with no violation', async ({ page, request, playwright }) => {
+test('opens and closes the chooser\'s Popover under the policy, with no violation', async ({ page, playwright, violations }) => {
   const admin = await signedIn(playwright, people.admin.subject)
   const slug = freshSlug('policy')
   await newProject(admin, slug)
@@ -109,20 +82,48 @@ test('opens and closes the chooser\'s Popover under the policy, with no violatio
     await expect(chooser).toBeHidden()
   }
 
-  expect(await violationsOf(page)).toEqual([])
-  await page.waitForTimeout(500)
-  expect(await reportsCounted(request)).toBe(false)
+  expect(violations).toEqual([])
 })
 
-// This one breaks the policy on purpose, so it runs against the second server:
-// the first one's count of reports must stay zero.
-test('refuses a string written through innerHTML, since Trusted Types are enforced', async ({ page }) => {
-  await page.goto(breaking.appURL)
+// The page's check, in two tests. The first passes, and proves the path: the event a page dispatches is what
+// the fixture's list holds, which the test reads and then empties, so that the fixture has nothing to fail it
+// for. The event is the browser's own kind, dispatched by hand, which no report follows: the count of reports
+// stays zero.
+const violation = { effectiveDirective: 'script-src', blockedURI: 'inline', sample: 'a deliberate event' }
+function dispatchViolation(page: Page) {
+  return page.evaluate((init) => {
+    document.dispatchEvent(new SecurityPolicyViolationEvent('securitypolicyviolation', init))
+  }, violation)
+}
+
+test('hands the fixture the violation a page saw, on the shared server', async ({ page, violations }) => {
+  await page.goto('/')
   await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
 
-  // Caught in the page: a browser words the error its own way, and what is the
-  // same in all three is its name.
-  const outcome = await page.evaluate(() => {
+  await dispatchViolation(page)
+
+  await expect.poll(() => violations.length).toBe(1)
+  expect(violations[0]).toMatchObject({ document: expect.stringContaining(main.appURL), directive: 'script-src', blocked: 'inline', sample: 'a deliberate event' })
+  // Only the deliberate one leaves the list: a real violation a page of this test saw still fails it.
+  const deliberate = violations.findIndex(seen => seen.sample === violation.sample)
+  if (deliberate >= 0) {
+    violations.splice(deliberate, 1)
+  }
+})
+
+// The second is the fixture failing a test, which only a test that fails shows. It passes whatever fails, so
+// the first holds that it fails for this: a violation a page saw.
+test('fails a test whose page saw a violation on the shared server', async ({ page }) => {
+  test.fail()
+  await page.goto('/')
+  await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
+  await dispatchViolation(page)
+})
+
+function writeThroughInnerHTML(page: Page) {
+  return page.evaluate(() => {
+    // Caught in the page: a browser words the error its own way, and what is the
+    // same in all three is its name.
     try {
       document.body.innerHTML = '<b>x</b>'
       return 'written'
@@ -130,7 +131,27 @@ test('refuses a string written through innerHTML, since Trusted Types are enforc
       return (error as Error).name
     }
   })
+}
 
-  expect(outcome).toBe('TypeError')
+// This one breaks the policy on purpose, so it runs against the second server: the first one's count of
+// reports must stay zero. The refusal is a violation, and the browser tells the platform of it: it is also the
+// control of the count the last spec of each browser reads, which shows that the count can go above zero. It
+// is the only write on this server in the test, so a count above what it was before the write is this one's
+// report. Headless Chromium delivers no report to the server here, so there is nothing to count in it: the
+// page's check holds it.
+test('refuses a string written through innerHTML, since Trusted Types are enforced, and has the browser report it', async ({ page, request, browserName }) => {
+  await page.goto(breaking.appURL)
   await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
+  const before = await reportsCounted(request, breaking)
+  const written = Date.now()
+
+  expect(await writeThroughInnerHTML(page)).toBe('TypeError')
+  await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
+
+  if (browserName === 'chromium') {
+    test.info().annotations.push({ type: 'report', description: 'headless Chromium delivers no report to the server here: the page\'s check holds it' })
+    return
+  }
+  await expect.poll(() => reportsCounted(request, breaking), { timeout: reportBound, intervals: [50] }).toBeGreaterThan(before)
+  test.info().annotations.push({ type: 'report', description: `${browserName} delivered its report in ${Date.now() - written} ms` })
 })

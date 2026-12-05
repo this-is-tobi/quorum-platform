@@ -1,0 +1,226 @@
+import type { Cookie, Locator, Page } from '@playwright/test'
+import type { Stack } from './stack'
+import type { View, Where } from './views'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, freshSlug, newProject, queueOf, resultFile, signedIn, test, upload } from './fixtures'
+import { main, people } from './server'
+import { startStack } from './stack'
+import { mainViews, viewNamed, welcome } from './views'
+
+// Decision 36: WCAG 2.2 AA, checked by axe on every view, in both themes and both contrasts, and targets of
+// 24 by 24 CSS pixels at least, with no exemption: every button and link of every view takes the room. The
+// shared server serves every view but the first run's, which needs a platform with no project and so has one
+// of its own. A view is seeded once for the file, and each test takes its sign-in as a cookie, so that none
+// signs in or clicks a control it is not about. Axe checks a view in one page opened with no choice kept, the
+// four combinations of theme and contrast a step each, set as the system's preference the app follows (PF89);
+// the other tests take the theme and the contrast as the two choices the app keeps.
+
+const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+const themes = ['light', 'dark'] as const
+const contrasts = ['standard', 'more'] as const
+
+interface Seed extends Where {
+  appURL: string
+  /** The people's session cookies, by subject. */
+  cookies: Record<string, Cookie[]>
+}
+
+/** Opens a view signed in as its person, and waits until it draws what it has. */
+async function visit(page: Page, view: View, seed: Seed) {
+  if (view.as !== null) {
+    await page.context().addCookies(seed.cookies[view.as]!)
+  }
+  await page.goto(`${seed.appURL}${view.path(seed)}`)
+  await expect(view.ready(page).first()).toBeVisible()
+}
+
+/** Opens a view in the theme and contrast, kept as chosen, signed in as its person, and waits until it draws what it has. */
+async function open(page: Page, view: View, seed: Seed, theme: typeof themes[number] = 'light', contrast: typeof contrasts[number] = 'standard') {
+  // What the controls keep (Decision 32), set before the app starts: the test is not about the controls.
+  await page.addInitScript(([chosenTheme, chosenContrast]) => {
+    localStorage.setItem('qp-theme', chosenTheme!)
+    localStorage.setItem('qp-contrast', chosenContrast!)
+  }, [theme, contrast])
+  await visit(page, view, seed)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+  await expect(page.locator('html')).toHaveAttribute('data-contrast', contrast)
+}
+
+/** Each button and link a person could use, with the size it takes, when it takes less than 24 by 24. */
+function undersized(page: Page) {
+  return page.evaluate(() => {
+    const controls = document.querySelectorAll<HTMLElement>('button, a[href], [role="button"], [role="link"], [role="combobox"], summary')
+    return Array.from(controls)
+      .filter(control => !control.matches(':disabled, [aria-disabled="true"]'))
+      .map((control) => {
+        const { width, height } = control.getBoundingClientRect()
+        const name = (control.getAttribute('aria-label') ?? control.textContent ?? '').trim().replaceAll(/\s+/g, ' ')
+        return { name: `${control.localName} ${JSON.stringify(name)}`, width: Math.round(width), height: Math.round(height) }
+      })
+      // A control that takes no room is not on the page, and a clipped one of 1 pixel is for screen readers alone.
+      .filter(({ width, height }) => width > 1 && height > 1 && (width < 24 || height < 24))
+      .map(({ name, width, height }) => `${name}: ${width} by ${height}`)
+  })
+}
+
+/**
+ * Switches an open view to a theme and a contrast: as the system's preference, which the app follows while no
+ * choice is kept, or, where the emulation of `prefers-contrast` does not reach the app, as the two choices the
+ * app keeps, with the page loaded again. Firefox is that browser: a fresh `matchMedia` sees the contrast at
+ * once, but a query's `change` event, which the app follows, comes one switch late, with the value before.
+ */
+async function switchTo(page: Page, view: View, theme: typeof themes[number], contrast: typeof contrasts[number], emulates: boolean) {
+  if (emulates) {
+    await page.emulateMedia({ colorScheme: theme, contrast: contrast === 'more' ? 'more' : 'no-preference', reducedMotion: 'reduce' })
+    return
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.evaluate(([chosenTheme, chosenContrast]) => {
+    localStorage.setItem('qp-theme', chosenTheme!)
+    localStorage.setItem('qp-contrast', chosenContrast!)
+  }, [theme, contrast])
+  await page.reload()
+  await expect(view.ready(page).first()).toBeVisible()
+}
+
+function rowsOf(views: View[], seed: () => Seed) {
+  for (const view of views) {
+    test(`finds no WCAG 2.2 AA violation on ${view.name}, in both themes and both contrasts`, async ({ page, browserName }) => {
+      await visit(page, view, seed())
+      const emulates = browserName !== 'firefox'
+
+      for (const theme of themes) {
+        for (const contrast of contrasts) {
+          const which = `${view.name}, ${theme}, ${contrast} contrast`
+          await test.step(`${theme}, ${contrast} contrast`, async () => {
+            await switchTo(page, view, theme, contrast, emulates)
+            await expect(page.locator('html'), which).toHaveAttribute('data-theme', theme)
+            await expect(page.locator('html'), which).toHaveAttribute('data-contrast', contrast)
+            // The colours are read once the switch has settled.
+            await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length), which).toBe(0)
+
+            const { violations, passes } = await new AxeBuilder({ page }).withTags(tags).analyze()
+
+            // Axe looked: a page it could not read passes nothing.
+            expect(passes.length, which).toBeGreaterThan(0)
+            expect(violations.map(({ id, help, nodes }) => `${id}: ${help}\n${nodes.map(node => `  ${node.target.join(' ')}: ${node.failureSummary}`).join('\n')}`), which).toEqual([])
+          })
+        }
+      }
+    })
+  }
+}
+
+let shared: Seed
+
+test.describe('the views of the shared server', () => {
+  test.beforeAll(async ({ playwright }) => {
+    const cookies: Seed['cookies'] = {}
+    let project = ''
+    let finding = 0
+    for (const { subject } of [people.admin, people.newcomer]) {
+      const person = await signedIn(playwright, subject)
+      cookies[subject] = (await person.storageState()).cookies
+      if (subject === people.admin.subject) {
+        project = freshSlug('a11y')
+        await newProject(person, project)
+        for (const name of ['all-profiles', 'public-view']) {
+          const stored = await upload(person, project, resultFile(name))
+          expect(stored.status(), await stored.text()).toBe(201)
+        }
+        finding = (await queueOf(person, project))[0]!.number
+      }
+      await person.dispose()
+    }
+    shared = { appURL: main.appURL, cookies, project, finding }
+  })
+
+  rowsOf(mainViews, () => shared)
+
+  test('gives every button and link 24 by 24 pixels at least', async ({ page }) => {
+    const small: Record<string, string[]> = {}
+    for (const view of mainViews) {
+      await open(page, view, shared)
+      const found = await undersized(page)
+      if (found.length > 0) {
+        small[view.name] = found
+      }
+    }
+
+    expect(small).toEqual({})
+  })
+
+  test('moves the focus into a dialog and back, and closes it on escape', async ({ page }) => {
+    await open(page, viewNamed('queue'), shared)
+    const row = page.locator('tr[aria-selected="true"]')
+
+    // The map of keys, from its button by keyboard (a click does not focus a button in WebKit, so there is no
+    // focus to give back): the focus goes into it, Escape closes it, and the focus is on the button again.
+    const keysButton = page.getByRole('button', { name: '?', exact: true })
+    await keysButton.focus()
+    await page.keyboard.press('Enter')
+    const keys = page.getByRole('dialog', { name: 'Keys', exact: true })
+    await expect(keys).toBeVisible()
+    await expectFocusIn(keys)
+    await page.keyboard.press('Escape')
+    await expect(keys).toBeHidden()
+    await expect(keysButton).toBeFocused()
+
+    // A chooser is named by its heading, takes the focus in, and gives it back to the selected row.
+    for (const [key, title] of [['f', 'Why false?'], ['n', 'Why not exploitable?']] as const) {
+      await page.locator(`button[aria-keyshortcuts="${key}"]`).click()
+      const chooser = page.getByRole('dialog', { name: title, exact: true })
+      await expect(chooser).toBeVisible()
+      await expect(chooser).toHaveAccessibleName(title)
+      await expectFocusIn(chooser)
+      if (key === 'f') {
+        // Its content is drawn again once a reason that asks for more is picked, and the name stays its heading's.
+        await page.keyboard.press('c')
+        await expect(chooser.getByText('Where is that code?')).toBeVisible()
+        await expect(chooser).toHaveAccessibleName(title)
+      }
+      await page.keyboard.press('Escape')
+      await expect(chooser).toBeHidden()
+      await expect(row).toBeFocused()
+    }
+  })
+
+  test('leaves the focus where a click outside a chooser lands', async ({ page }) => {
+    await open(page, viewNamed('queue'), shared)
+
+    await page.locator('button[aria-keyshortcuts="f"]').click()
+    await expect(page.getByRole('dialog', { name: 'Why false?', exact: true })).toBeVisible()
+    const filter = page.getByLabel('Filter')
+    await filter.click()
+
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(filter).toBeFocused()
+  })
+})
+
+/** The focus is somewhere inside the element: a dialog takes it in when it opens. */
+function expectFocusIn(dialog: Locator) {
+  return expect.poll(() => dialog.evaluate(element => element.contains(document.activeElement)), 'the focus is inside the dialog').toBe(true)
+}
+
+test.describe('the first run page, on a platform of its own', () => {
+  let stack: Stack
+  let own: Seed
+  test.beforeAll(async ({ playwright }) => {
+    stack = await startStack({ mode: 'oidc', bootstrapAdmin: people.admin.subject })
+    const person = await signedIn(playwright, people.admin.subject, stack.appURL)
+    own = { appURL: stack.appURL, cookies: { [people.admin.subject]: (await person.storageState()).cookies }, project: '', finding: 0 }
+    await person.dispose()
+  })
+  test.afterAll(async () => {
+    // A stack whose start failed is unset, and its start cleaned up after itself.
+    await stack?.stop()
+  })
+
+  rowsOf([welcome], () => own)
+
+  test('gives every button and link 24 by 24 pixels at least, on the first run page', async ({ page }) => {
+    await open(page, welcome, own)
+    expect(await undersized(page)).toEqual([])
+  })
+})

@@ -1,7 +1,7 @@
 import type { APIRequestContext, APIResponse, Page, PlaywrightWorkerArgs } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { expect } from '@playwright/test'
-import { main, root } from './server'
+import { test as base, expect } from '@playwright/test'
+import { breaking, main, root } from './server'
 
 // What the specs do through the API, at `localhost` and never `127.0.0.1`, whose cookie
 // Playwright's request context would drop (PF7). A person is signed in the way a browser
@@ -9,6 +9,56 @@ import { main, root } from './server'
 // its login_hint names, the first of its people when it names none.
 
 type Playwright = PlaywrightWorkerArgs['playwright']
+
+/** What the browser says of a request or a script the page's policy refused. */
+export interface Violation {
+  /** The document the event fired in. */
+  document: string
+  directive: string
+  blocked: string
+  sample: string
+}
+
+// The page's own check of its policy, in every browser. A browser sends its reports as it likes: Chromium's
+// headless one never delivers them to the server here, so the count of reports (the last spec of each browser)
+// cannot see its violations, and this check exists for them. The three browsers enforce Trusted Types, and a
+// `securitypolicyviolation` event fires in all three. The listener is installed in every document of the
+// context before its scripts run, and reports through a binding that outlives the navigations of a test, so
+// that no violation is lost with a page.
+const bridge = 'qpPolicyViolation'
+
+function listen(name: string) {
+  document.addEventListener('securitypolicyviolation', (event) => {
+    const report = (window as unknown as Record<string, ((violation: Violation) => void) | undefined>)[name]
+    report?.({ document: location.href, directive: event.effectiveDirective, blocked: event.blockedURI, sample: event.sample })
+  })
+}
+
+/**
+ * The suite's `test`: every spec takes it, and with it one automatic fixture, `violations`, that fails a test
+ * whose pages saw a `securitypolicyviolation` event, on every origin but the one a spec breaks the policy on
+ * purpose at (`breaking`). A test may read the list to assert on it as well.
+ */
+export const test = base.extend<{ violations: Violation[] }>({
+  violations: [async ({ context }, use) => {
+    const seen: Violation[] = []
+    const deliberate = new URL(breaking.appURL).origin
+    await context.exposeFunction(bridge, (violation: Violation) => {
+      if (new URL(violation.document).origin !== deliberate) {
+        seen.push(violation)
+      }
+    })
+    await context.addInitScript(listen, bridge)
+
+    await use(seen)
+
+    // An event reaches the binding a moment after it fires: a page still open is asked for one more answer.
+    await Promise.all(context.pages().map(page => page.evaluate(() => true).catch(() => false)))
+    expect(seen, 'the policy refused something the pages did').toEqual([])
+  }, { auto: true }],
+})
+
+export { expect }
 
 const header = { 'X-Quorum-Platform': '1' }
 
@@ -103,11 +153,27 @@ export function changedResult(name: string, edit: (result: Record<string, unknow
   return { name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(result)) }
 }
 
+/**
+ * The count of policy reports a server has received, from its internal port's metrics: the sum of
+ * `quorum_platform_csp_reports_total` over its directives, 0 while the metric is absent. The answer must be the
+ * platform's own metrics, which another `quorum_platform_` line says, so that a wrong port or an error page is no zero.
+ */
+export async function reportsCounted(request: APIRequestContext, server: { internalURL: string }): Promise<number> {
+  const response = await request.get(`${server.internalURL}/metrics`)
+  expect(response.ok(), `${server.internalURL}/metrics answered ${response.status()}`).toBe(true)
+  const lines = (await response.text()).split('\n').filter(line => line.startsWith('quorum_platform_'))
+  const [reports, others] = [lines.filter(line => line.startsWith('quorum_platform_csp_reports_total')), lines.filter(line => !line.startsWith('quorum_platform_csp_reports_total'))]
+  expect(others.length, `${server.internalURL}/metrics holds no other quorum_platform_ line: it is not the platform's`).toBeGreaterThan(0)
+  return reports.reduce((sum, line) => sum + Number(line.slice(line.lastIndexOf(' ') + 1)), 0)
+}
+
 /** What a queue row says, as the API sends it: the number and the words a spec follows a finding by. */
 export interface QueueRow {
   number: number
   profile: string
   list: string
+  file: string
+  line: number
   summary: string
   judgement: { value: string, reason?: string }
   lifecycle: string

@@ -151,3 +151,12 @@ export const main = server({ ports: mainPorts, mode: 'oidc', database: sharedDat
  * never reach the first server's count.
  */
 export const breaking = server({ ports: breakingPorts, mode: 'local', database: sharedDatabase })
+
+/**
+ * How long the suite waits for a policy report to reach a server's count, in milliseconds: the control of
+ * `policy.spec.ts` polls for one up to it, and the last spec of each browser waits it out before it reads the
+ * count. A report is sent by the browser, so only the wait can say it is not on its way. Measured on the
+ * control, over five runs each: Firefox delivered in 31 to 137 ms, WebKit in 9 to 22 ms, so the bound is
+ * about forty times the slowest; headless Chromium delivers none.
+ */
+export const reportBound = 5_000
