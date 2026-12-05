@@ -3,11 +3,13 @@ package ingest_test
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -451,10 +453,14 @@ func TestARunIsListedNewestFirstWithItsWords(t *testing.T) {
 
 	rec := e.get("/v1/projects/alpha/runs")
 
-	var rows []map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil || rec.Code != http.StatusOK || len(rows) != 4 {
-		t.Fatalf("answered %d %q (%v), want the four runs", rec.Code, rec.Body, err)
+	var page struct {
+		Rows []map[string]any
+		Next string
 	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK || len(page.Rows) != 4 || page.Next != "" {
+		t.Fatalf("answered %d %q (%v), want the four runs and no next page", rec.Code, rec.Body, err)
+	}
+	rows := page.Rows
 	var numbers []float64
 	for _, row := range rows {
 		numbers = append(numbers, row["number"].(float64))
@@ -471,9 +477,80 @@ func TestARunIsListedNewestFirstWithItsWords(t *testing.T) {
 	if rows[1]["status"] != "read" || rows[1]["kept"] != 1.0 || rows[1]["view"] != "full" || at(rows[1], "source", "kind") != "range" || rows[1]["receivedAt"] == nil {
 		t.Errorf("run #3 is %v, want read, full, 1 kept, with its source and the time it was received", rows[1])
 	}
-	if rec := e.get("/v1/projects/beta/runs"); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
-		t.Errorf("another project's runs answered %d %q, want an empty list", rec.Code, rec.Body)
+	if rec := e.get("/v1/projects/beta/runs"); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"rows":[]}` {
+		t.Errorf("another project's runs answered %d %q, want an empty page", rec.Code, rec.Body)
 	}
+}
+
+// runsPage reads a page of a project's runs, the numbers it lists and the cursor it gives.
+func (e *env) runsPage(query string) (numbers []int, next string, rec *httptest.ResponseRecorder) {
+	e.T.Helper()
+	rec = e.get("/v1/projects/alpha/runs" + query)
+	var page struct {
+		Rows []struct{ Number int }
+		Next string
+	}
+	if rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+			e.T.Fatalf("body %q: %v", rec.Body, err)
+		}
+	}
+	for _, r := range page.Rows {
+		numbers = append(numbers, r.Number)
+	}
+	return numbers, page.Next, rec
+}
+
+func TestTheRunsAreBoundedAndReadAPageAtATime(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	for n := 1; n <= 5; n++ {
+		if rec := e.upload("alpha", distinct(t, "minimal.json", n)); rec.Code != http.StatusCreated {
+			t.Fatal(rec.Body)
+		}
+	}
+
+	first, next, _ := e.runsPage("?limit=2")
+	if fmt.Sprint(first) != "[5 4]" || next == "" {
+		t.Fatalf("the first page lists %v with the cursor %q, want runs 5 and 4 and a next page", first, next)
+	}
+	second, next, _ := e.runsPage("?limit=2&cursor=" + next)
+	if fmt.Sprint(second) != "[3 2]" || next == "" {
+		t.Fatalf("the second page lists %v with the cursor %q, want runs 3 and 2 and a next page", second, next)
+	}
+	last, next, _ := e.runsPage("?limit=2&cursor=" + next)
+	if fmt.Sprint(last) != "[1]" || next != "" {
+		t.Errorf("the last page lists %v with the cursor %q, want run 1 and no next page", last, next)
+	}
+	if exact, next, _ := e.runsPage("?limit=5"); len(exact) != 5 || next != "" {
+		t.Errorf("a page as long as the project's runs lists %v with the cursor %q, want them all and no next page", exact, next)
+	}
+	if all, next, _ := e.runsPage(""); len(all) != 5 || next != "" {
+		t.Errorf("the default page lists %v with the cursor %q, want the five", all, next)
+	}
+
+	t.Run("a limit outside 1 to 200 or a cursor this platform did not give is refused", func(t *testing.T) {
+		for _, query := range []string{"?limit=0", "?limit=201", "?limit=-1", "?limit=many", "?cursor=!!", "?cursor=MA", "?cursor=" + base64.RawURLEncoding.EncodeToString([]byte("x"))} {
+			rec := e.get("/v1/projects/alpha/runs" + query)
+			if rec.Code != http.StatusUnprocessableEntity && rec.Code != http.StatusBadRequest {
+				t.Errorf("%s answered %d %q, want a refusal", query, rec.Code, rec.Body)
+			}
+		}
+		if rec := e.get("/v1/projects/alpha/runs?limit=200"); rec.Code != http.StatusOK {
+			t.Errorf("a limit of 200 answered %d", rec.Code)
+		}
+		requireProblem(t, e.get("/v1/projects/alpha/runs?cursor=MA"), http.StatusUnprocessableEntity, "request.invalid", "The request is not valid: cursor: it is not one this platform gave.")
+	})
+
+	t.Run("a run read between two pages leaves them whole", func(t *testing.T) {
+		_, next, _ := e.runsPage("?limit=2")
+		if rec := e.upload("alpha", distinct(t, "minimal.json", 6)); rec.Code != http.StatusCreated {
+			t.Fatal(rec.Body)
+		}
+		page, _, _ := e.runsPage("?limit=2&cursor=" + next)
+		if fmt.Sprint(page) != "[3 2]" {
+			t.Errorf("the page after the cursor lists %v, want runs 3 and 2 whatever was read since", page)
+		}
+	})
 }
 
 func TestRunNumbersFollowTheOrderTheProjectReceivedThem(t *testing.T) {
@@ -828,6 +905,49 @@ func TestALargeRealisticResultIsStillRead(t *testing.T) {
 		}
 		if got := at(decodeBody(t, rec), "profiles", 0, "kept"); got != 400.0 {
 			t.Errorf("the run holds %v kept findings, want 400", got)
+		}
+	})
+}
+
+func TestARunViewListsEachProfileWithItsCountsAndTheVotesCastOnIt(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	if rec := e.upload("alpha", fixtureBytes(t, "all-profiles.json")); rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body)
+	}
+	run := decodeBody(t, e.get("/v1/projects/alpha/runs/1"))
+	profiles, _ := run["profiles"].([]any)
+	got := map[string][]any{}
+	var order []string
+	for _, p := range profiles {
+		row := p.(map[string]any)
+		id := row["profile"].(string)
+		order = append(order, id)
+		got[id] = []any{row["kept"], row["unreviewed"], row["discarded"], row["votes"]}
+	}
+	meta, _ := run["meta"].(map[string]any)
+	var want []string
+	for id := range at(meta, "profiles").(map[string]any) {
+		want = append(want, id)
+	}
+	slices.Sort(want)
+	if sorted := slices.Sorted(slices.Values(order)); fmt.Sprint(sorted) != fmt.Sprint(want) {
+		t.Fatalf("the view lists the profiles %v, want those of the result: %v", order, want)
+	}
+	// The panel votes on the findings it kept and on those it discarded, and on those it left unreviewed.
+	for id, votes := range map[string]float64{"security": 9, "code-review": 6, "best-practices": 3, "performance": 3, "team-style": 2, "security-strict": 3} {
+		if len(got[id]) != 4 || got[id][3] != votes {
+			t.Errorf("%s holds %v, want %v votes cast on its findings", id, got[id], votes)
+		}
+	}
+
+	t.Run("a run that was not read lists no profile", func(t *testing.T) {
+		rec := e.upload("alpha", fixtureBytes(t, "newer.json"))
+		if rec.Code != http.StatusAccepted {
+			t.Fatal(rec.Body)
+		}
+		stored := decodeBody(t, e.get("/v1/projects/alpha/runs/2"))
+		if profiles, _ := stored["profiles"].([]any); stored["status"] != "stored-unread" || len(profiles) != 0 {
+			t.Errorf("a stored run shows %v profiles, status %v, want none", stored["profiles"], stored["status"])
 		}
 	})
 }

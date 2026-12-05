@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -91,7 +92,19 @@ type Metrics struct {
 
 	requests *prometheus.CounterVec
 	seconds  *prometheus.HistogramVec
+	// cspSeen is how many policy reports came since the metrics were made, which the admin page says.
+	cspSeen atomic.Int64
 }
+
+// CountCSPReport counts a policy report by the directive it names, and in the total since the start that the
+// admin page says.
+func (m *Metrics) CountCSPReport(directive string) {
+	m.CSPReports.WithLabelValues(directive).Inc()
+	m.cspSeen.Add(1)
+}
+
+// CSPReportCount is how many policy reports were counted since the metrics were made.
+func (m *Metrics) CSPReportCount() int { return int(m.cspSeen.Load()) }
 
 // NewMetrics makes the counters of Decision 9, with the Go runtime's and the
 // process's collectors beside them.

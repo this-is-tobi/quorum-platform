@@ -69,6 +69,22 @@ describe('router', () => {
     expect(finding.currentRoute.value.query).toEqual({ q: 'file:src' })
   })
 
+  it('shows a project\'s runs, a run by its number and its summary, and the admin page', async () => {
+    platformOf('oidc', 'admin')
+
+    const runs = await go('/projects/example/runs')
+    expect(runs.currentRoute.value.name).toBe('runs')
+    expect(runs.currentRoute.value.params).toEqual({ project: 'example' })
+
+    const run = await go('/projects/example/runs/3')
+    expect(run.currentRoute.value.name).toBe('run')
+    expect(run.currentRoute.value.params).toEqual({ project: 'example', run: '3' })
+
+    expect((await go('/projects/example/runs/three')).currentRoute.value.name).toBe('welcome')
+    expect((await go('/projects/example/summary')).currentRoute.value.name).toBe('summary')
+    expect((await go('/admin')).currentRoute.value.name).toBe('admin')
+  })
+
   it.each([
     ['oidc', 'sign-in', SignInPage],
     ['local', 'sign-in-local', LocalSignInPage],

@@ -37,6 +37,7 @@ type Project struct {
 	Repository    string    `json:"repository" doc:"The repository's address, https://<host>/<owner>/<name>."`
 	DefaultBranch string    `json:"defaultBranch" doc:"The branch results are measured against."`
 	CreatedAt     time.Time `json:"createdAt" doc:"When the project was added."`
+	Summary       *Summary  `json:"summary,omitempty" doc:"What the project holds, in numbers of one snapshot. Only the route that reads one project answers it."`
 }
 
 type createInput struct {
@@ -110,8 +111,9 @@ func validRepository(raw string) bool {
 }
 
 // Register adds the three routes of the projects: the admin adds one, which needs projects.write,
-// and every role that reads lists them and reads one, which needs projects.read.
-func Register(a huma.API, reg *routes.Registry, s *store.Store) {
+// and every role that reads lists them and reads one, which needs projects.read. The one project's
+// answer carries its summary, as of the clock's time.
+func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
 	api.Register(a, reg, huma.Operation{
 		OperationID:   "create-project",
 		Method:        http.MethodPost,
@@ -176,13 +178,22 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store) {
 		OperationID: "get-project",
 		Method:      http.MethodGet,
 		Path:        "/v1/projects/{project}",
-		Summary:     "A project",
+		Summary:     "A project, with its summary",
+		Description: "The summary counts the open findings by profile, what the judgements say, how long a person takes to decide, the age of the oldest open finding and the trend of the last runs, all of one snapshot of the database.",
 		Tags:        []string{"projects"},
 	}, authz.ProjectsRead, func(ctx context.Context, in *getInput) (*projectOutput, error) {
 		var row db.GetProjectRow
-		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
+		var summary Summary
+		err := s.WithOrgSnapshot(ctx, func(q *db.Queries) error {
 			var err error
-			row, err = q.GetProject(ctx, in.Project)
+			if row, err = q.GetProject(ctx, in.Project); err != nil {
+				return err
+			}
+			id, err := q.ProjectIDBySlug(ctx, in.Project)
+			if err != nil {
+				return err
+			}
+			summary, err = summaryOf(ctx, q, id, store.Timestamp(clock()))
 			return err
 		})
 		if errors.Is(err, store.ErrNoRows) {
@@ -191,6 +202,8 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store) {
 		if err != nil {
 			return nil, err
 		}
-		return &projectOutput{Body: projectOf(row.Slug, row.Name, row.Repository, row.DefaultBranch, row.CreatedAt)}, nil
+		project := projectOf(row.Slug, row.Name, row.Repository, row.DefaultBranch, row.CreatedAt)
+		project.Summary = &summary
+		return &projectOutput{Body: project}, nil
 	})
 }

@@ -54,7 +54,6 @@ const phase = ref<Phase>({ state: 'idle' })
 const busy = computed(() => phase.value.state === 'reading' || phase.value.state === 'uploading')
 const picker = useTemplateRef<HTMLInputElement>('picker')
 const over = ref(false)
-const hasRun = computed(() => router.hasRoute('run'))
 
 function unreached(error: unknown): Phase {
   return { state: 'unreached', words: `The upload did not reach the platform: ${error instanceof Error ? error.message : String(error)}. Try again.` }
@@ -153,12 +152,9 @@ function dropped(event: DragEvent) {
             <ShownText :text="line" />
           </p>
           <p v-if="phase.state === 'stored'">
-            <RouterLink v-if="hasRun" :to="{ name: 'run', params: { project: phase.project, run: phase.run } }" class="underline">
+            <RouterLink :to="{ name: 'run', params: { project: phase.project, run: phase.run } }" class="underline">
               {{ phase.link }}
             </RouterLink>
-            <template v-else>
-              {{ phase.link }}
-            </template>
           </p>
         </template>
         <p v-else-if="phase.state === 'refused' || phase.state === 'unreached'">

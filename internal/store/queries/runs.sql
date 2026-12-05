@@ -70,16 +70,31 @@ for update skip locked
 limit 1;
 
 -- name: ListRuns :many
--- The runs of a project, the newest first.
+-- A page of the runs of a project, the newest first: those numbered below the cursor's when there is one, and at
+-- most the limit's.
 select number, source, quorum_version, view, status, received_at, counts
-from runs where project_id = $1 order by number desc;
+from runs
+where project_id = sqlc.arg(project_id)::uuid and (sqlc.narg(after)::int is null or number < sqlc.narg(after)::int)
+order by number desc
+limit sqlc.arg(row_limit)::int;
 
 -- name: GetRun :one
 -- A run of a project by its number, with the name of the person who uploaded it.
-select r.number, r.provenance, r.quorum_version, r.view, r.source, r.status, r.refusal, r.meta, r.counts,
+select r.number, r.provenance, r.quorum_version, r.view, r.source, r.status, r.refusal, r.meta, r.counts, r.profiles,
        r.started_at, r.duration_ms, r.received_at, r.ingest_ms, coalesce(p.name, '')::text as uploaded_by
 from runs r left join principals p on p.id = r.uploaded_by
 where r.project_id = $1 and r.number = $2;
+
+-- name: RunVotes :many
+-- The votes the panel cast on a run's findings, counted for each profile the findings are of: a vote that gave
+-- no answer is one of them.
+select f.profile, count(*)::int as votes
+from runs r
+join occurrences o on o.run_id = r.id
+join votes v on v.occurrence_id = o.id
+join findings f on f.id = o.finding_id
+where r.project_id = $1 and r.number = $2
+group by f.profile;
 
 -- name: GetRunBytes :one
 -- The bytes of a run as they were uploaded, gzipped, with their digest and size.

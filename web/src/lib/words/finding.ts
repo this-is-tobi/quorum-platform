@@ -1,13 +1,11 @@
 import type { components } from '~/types/api'
 import { decisionWords } from './judgement'
 import { failureWords, noneWords } from './quorum'
-import { plural, timeWords } from './values'
+import { isRecord, plural, timeWords } from './values'
 
 type FindingPage = components['schemas']['FindingPage']
 type FindingRow = components['schemas']['FindingRow']
 type Decision = components['schemas']['Decision']
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The profiles quorum's profiles page calls unmeasured: the built-in ids whose rules measure nothing yet. */
 const unmeasured = new Set(['best-practices', 'performance'])
@@ -203,8 +201,8 @@ function excerptsOf(related: Record<string, unknown>): Excerpt[] {
   })
 }
 
-// How a source names the commit related code is read at, as quorum's reports say it.
-function relatedBasis(source: Record<string, unknown> | undefined): string {
+/** How a source names the commit related code is read at, as quorum's reports say it. */
+export function relatedBasis(source: Record<string, unknown> | undefined): string {
   switch (source?.kind) {
     case 'range':
       return 'the merge base'

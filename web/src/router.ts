@@ -2,11 +2,15 @@ import type { RouteLocationRaw, Router, RouteRecordRaw, RouterHistory } from 'vu
 import type { ApiProblem } from '~/lib/api'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSession } from '~/composables/useSession'
+import AdminPage from '~/pages/AdminPage.vue'
 import FindingPage from '~/pages/FindingPage.vue'
 import LocalSignInPage from '~/pages/LocalSignInPage.vue'
 import NoRolePage from '~/pages/NoRolePage.vue'
 import QueuePage from '~/pages/QueuePage.vue'
+import RunPage from '~/pages/RunPage.vue'
+import RunsPage from '~/pages/RunsPage.vue'
 import SignInPage from '~/pages/SignInPage.vue'
+import SummaryPage from '~/pages/SummaryPage.vue'
 import UploadPage from '~/pages/UploadPage.vue'
 import WelcomePage from '~/pages/WelcomePage.vue'
 
@@ -22,8 +26,8 @@ declare module 'vue-router' {
 /**
  * The app's routes. The shell answers every path that is not the API's, the sign-in's or
  * an asset, so the router decides what a path shows: a project's queue and its findings by number,
- * the upload, and for a path it does not know the first run, which leads on to a project's queue.
- * The other pages arrive with the next tasks.
+ * its runs, a run by number and its summary, the upload, the admin page, and for a path it does not
+ * know the first run, which leads on to a project's queue.
  */
 const routes: RouteRecordRaw[] = [
   { path: '/sign-in', name: 'sign-in', component: SignInPage, meta: { public: true, view: 'Sign in' } },
@@ -31,7 +35,11 @@ const routes: RouteRecordRaw[] = [
   { path: '/no-role', name: 'no-role', component: NoRolePage, meta: { view: 'No role' } },
   { path: '/projects/:project/findings', name: 'queue', component: QueuePage, meta: { view: 'Queue' } },
   { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: FindingPage, meta: { view: 'Finding' } },
+  { path: '/projects/:project/runs', name: 'runs', component: RunsPage, meta: { view: 'Runs' } },
+  { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: RunPage, meta: { view: 'Run' } },
+  { path: '/projects/:project/summary', name: 'summary', component: SummaryPage, meta: { view: 'Summary' } },
   { path: '/upload', name: 'upload', component: UploadPage, meta: { view: 'Upload' } },
+  { path: '/admin', name: 'admin', component: AdminPage, meta: { view: 'Admin' } },
   { path: '/:path(.*)*', name: 'welcome', component: WelcomePage, meta: { view: 'Welcome' } },
 ]
 

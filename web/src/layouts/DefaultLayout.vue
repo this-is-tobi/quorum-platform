@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Ref } from 'vue'
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watchEffect } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import KeysDialog from '~/components/KeysDialog.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
@@ -31,7 +31,6 @@ interface Control {
 }
 
 const route = useRoute()
-const router = useRouter()
 const session = useSession()
 const projects = useProjects()
 const { theme, contrast } = useTheme()
@@ -89,7 +88,7 @@ watchEffect(() => {
   document.title = shownText(title.value)
 })
 
-// The views that exist, in the frame's order: a link arrives with its page, and Admin is an admin's.
+// The views, in the frame's order: Admin is an admin's.
 // A view of a project goes to the project the frame names, and has no link while there is none.
 const links = computed(() => [
   { name: 'queue', label: 'Queue', shown: project.value !== undefined, to: { name: 'queue', params: { project: project.value?.slug ?? '' } } },
@@ -97,7 +96,7 @@ const links = computed(() => [
   { name: 'summary', label: 'Summary', shown: project.value !== undefined, to: { name: 'summary', params: { project: project.value?.slug ?? '' } } },
   { name: 'upload', label: 'Upload', shown: true, to: { name: 'upload' } },
   { name: 'admin', label: 'Admin', shown: me.value?.role === 'admin', to: { name: 'admin' } },
-].filter(link => link.shown && me.value?.role && router.hasRoute(link.name)))
+].filter(link => link.shown && me.value?.role))
 
 // The header is sticky, so a row or a field a key brings into view must stop below it: the
 // document's scroll padding is the header's height (Decision 36).

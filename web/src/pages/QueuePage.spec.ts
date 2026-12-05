@@ -371,4 +371,133 @@ describe('queuePage', () => {
     expect(wrapper.find('[role="status"]').text()).toBe(words)
     expect(wrapper.find('table').exists()).toBe(false)
   })
+
+  describe('the next page', () => {
+    const problemTitle = 'Something went wrong on the platform\'s side; its log holds request abc.'
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json' } })
+    const more = (wrapper: Awaited<ReturnType<typeof page>>['wrapper']) => wrapper.findAll('button').find(button => button.text() === 'Show more findings')!
+    const claims = (wrapper: Awaited<ReturnType<typeof page>>['wrapper']) => wrapper.findAll('tbody tr').map(tr => tr.findAll('td').at(-1)!.text())
+
+    // The queue's answers, by what the request asks: the first page, a page after a cursor, a filter that was applied.
+    function serve(answer: (url: URL) => Response | Promise<Response>) {
+      platform.current = async (request) => {
+        const url = new URL(request.url)
+        return request.method === 'GET' && url.pathname === '/v1/projects/example-project/findings' ? answer(url) : fake.fetch(request)
+      }
+    }
+
+    it('says the next page did not load, keeps the rows and the button, and reads the page at the next click', async () => {
+      let asked = 0
+      serve((url) => {
+        if (!url.searchParams.has('cursor')) {
+          return json(queue([row(1), row(2)], { next: 'c1', total: 3 }))
+        }
+        asked += 1
+        return asked === 1 ? json({ type: 'about:blank', title: problemTitle, status: 500, code: 'internal' }, 500) : json(queue([row(3)]))
+      })
+      const { wrapper } = await page()
+
+      await more(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(wrapper.text()).toContain(`More findings did not load: ${problemTitle} Reload to try again.`)
+      expect(claims(wrapper)).toEqual(['Claim 1.', 'Claim 2.'])
+      expect(more(wrapper).attributes('disabled')).toBeUndefined()
+
+      await more(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(wrapper.text()).not.toContain('did not load')
+      expect(claims(wrapper)).toEqual(['Claim 1.', 'Claim 2.', 'Claim 3.'])
+    })
+
+    it('says so when j goes past the last loaded row and the next page fails, and leaves the selection where it is', async () => {
+      serve(url => url.searchParams.has('cursor')
+        ? json({ type: 'about:blank', title: problemTitle, status: 500, code: 'internal' }, 500)
+        : json(queue([row(1), row(2)], { next: 'c1', total: 3 })))
+      const { wrapper } = await page()
+
+      press('j')
+      await flushPromises()
+      expect(selected(wrapper)).toContain('Claim 2.')
+      press('j')
+      await flushPromises()
+
+      expect(wrapper.text()).toContain(`More findings did not load: ${problemTitle} Reload to try again.`)
+      expect(selected(wrapper)).toContain('Claim 2.')
+      expect(claims(wrapper)).toEqual(['Claim 1.', 'Claim 2.'])
+    })
+
+    it('draws a next page only on the list it continues: one that arrives after the filter was applied is dropped', async () => {
+      let release = () => {}
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      serve(async (url) => {
+        const cursor = url.searchParams.get('cursor')
+        const filtered = url.searchParams.has('q')
+        if (cursor === 'c1') {
+          await held
+          return json(queue([row(7, { summary: 'Claim 7.' })]))
+        }
+        if (cursor === 'c2') {
+          return json(queue([row(13)]))
+        }
+        return filtered ? json(queue([row(11), row(12)], { next: 'c2', total: 3 })) : json(queue([row(1), row(2)], { next: 'c1', total: 3 }))
+      })
+      const { wrapper } = await page()
+
+      await more(wrapper).trigger('click')
+      press('d')
+      await flushPromises()
+      expect(claims(wrapper)).toEqual(['Claim 11.', 'Claim 12.'])
+
+      release()
+      await flushPromises()
+
+      expect(claims(wrapper)).toEqual(['Claim 11.', 'Claim 12.'])
+      expect(wrapper.text()).not.toContain('did not load')
+      expect(more(wrapper).attributes('disabled')).toBeUndefined()
+
+      await more(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(claims(wrapper)).toEqual(['Claim 11.', 'Claim 12.', 'Claim 13.'])
+    })
+
+    it('draws the list of the reading asked last: an older one that arrives after it replaces neither the rows nor the selection', async () => {
+      let release = () => {}
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let readings = 0
+      serve(async (url) => {
+        if (url.searchParams.has('q')) {
+          return json(queue([row(11), row(12)]))
+        }
+        readings += 1
+        if (readings > 1) {
+          await held
+          return json(queue([row(1), row(2), row(3)]))
+        }
+        return json(queue([row(1), row(2)]))
+      })
+      const { wrapper } = await page()
+
+      // The same line applied again reads the queue, whose answer waits; d then applies a new filter, whose list arrives first.
+      await wrapper.find('form').trigger('submit')
+      press('d')
+      await flushPromises()
+      press('j')
+      await flushPromises()
+      expect(claims(wrapper)).toEqual(['Claim 11.', 'Claim 12.'])
+      expect(selected(wrapper)).toContain('Claim 12.')
+
+      release()
+      await flushPromises()
+
+      expect(claims(wrapper)).toEqual(['Claim 11.', 'Claim 12.'])
+      expect(selected(wrapper)).toContain('Claim 12.')
+    })
+  })
 })

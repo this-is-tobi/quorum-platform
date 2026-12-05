@@ -395,7 +395,7 @@ func TestTheLocalSessionCookieIsQpSessionWithNoPrefixAndNoSecure(t *testing.T) {
 		t.Errorf("a request with the OIDC mode's cookie name answered %d %q, want 401 auth.required", me.status, me.body)
 	}
 
-	want := `"name":"sign-in","line":"a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"`
+	want := `"line":"sign-in: a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"`
 	if !strings.Contains(l.logs.String(), want) {
 		t.Errorf("the start log lacks %s:\n%s", want, l.logs.String())
 	}

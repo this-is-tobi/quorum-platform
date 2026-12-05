@@ -67,3 +67,6 @@ export function timeWords(at: Date, now: Date): string {
 export function commitWords(commit: string): string {
   return commit.slice(0, 7)
 }
+
+/** Whether a value is a JSON object: what a result's meta holds is read through this, never assumed. */
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)

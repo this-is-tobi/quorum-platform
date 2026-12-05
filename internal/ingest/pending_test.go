@@ -61,8 +61,8 @@ func TestUploadOfANewerReleaseIsStoredUnreadThenReadAfterAnUpdate(t *testing.T) 
 		t.Errorf("after the update the run is %v, want read, a full result, with its meta", run)
 	}
 	rows := e.get("/v1/projects/alpha/runs")
-	var listed []map[string]any
-	if err := json.Unmarshal(rows.Body.Bytes(), &listed); err != nil || listed[0]["status"] != "read" || listed[0]["kept"] != 1.0 {
+	var listed struct{ Rows []map[string]any }
+	if err := json.Unmarshal(rows.Body.Bytes(), &listed); err != nil || len(listed.Rows) != 1 || listed.Rows[0]["status"] != "read" || listed.Rows[0]["kept"] != 1.0 {
 		t.Errorf("the list is %q (%v), want run #1 read with its 1 kept", rows.Body, err)
 	}
 	if n := e.count("select count(*) from run_files"); n != 1 {
@@ -199,11 +199,14 @@ func TestAPendingRunThatFailsWhenReadIsRefusedAndNeverRetried(t *testing.T) {
 		})
 	}
 	listed := e.get("/v1/projects/alpha/runs")
-	var rows []map[string]any
-	if err := json.Unmarshal(listed.Body.Bytes(), &rows); err != nil {
+	var page struct{ Rows []map[string]any }
+	if err := json.Unmarshal(listed.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range rows {
+	if len(page.Rows) != len(cases) {
+		t.Fatalf("the list holds %d runs, want %d", len(page.Rows), len(cases))
+	}
+	for _, row := range page.Rows {
 		if row["status"] != "refused" || row["kept"] != 0.0 {
 			t.Errorf("the list holds %v, want each run refused, with no kept finding", row)
 		}

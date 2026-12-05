@@ -183,6 +183,13 @@ func (s *Store) WithOrgRead(ctx context.Context, fn func(*db.Queries) error) err
 	return s.within(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly}, fn)
 }
 
+// WithOrgSnapshot is WithOrgRead over one snapshot of the database: every read of fn sees the rows the first
+// one saw, whatever is committed meanwhile, so that numbers read apart add up as numbers read at once. The
+// summary reads through it; the views that read one answer at a time keep to WithOrgRead.
+func (s *Store) WithOrgSnapshot(ctx context.Context, fn func(*db.Queries) error) error {
+	return s.within(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
+}
+
 func (s *Store) within(ctx context.Context, options pgx.TxOptions, fn func(*db.Queries) error) error {
 	tx, err := s.pool.BeginTx(ctx, options)
 	if err != nil {
@@ -320,30 +327,62 @@ func (s *Store) Ready(ctx context.Context) (ready bool, reason string, cause err
 	return true, "", nil
 }
 
-// DatabaseLine says how the platform is connected, for the start log and the
-// admin page: the server, how many tables hold their rows under forced
-// row-level security, who it connects as and whether the connection is
-// encrypted. It states what CheckRole has already found true.
-func (s *Store) DatabaseLine(ctx context.Context) (string, error) {
-	var version, role string
-	var forced int
+// TLS says whether the connection to the database is encrypted, and whether the platform checked who it spoke to.
+type TLS string
+
+// The states of a connection to the database.
+const (
+	// TLSVerified is a connection that is encrypted and checks the server's certificate.
+	TLSVerified TLS = "verified"
+	// TLSUnverified is a connection that is encrypted and does not check it.
+	TLSUnverified TLS = "unverified"
+	// TLSNone is a connection that is not encrypted.
+	TLSNone TLS = "none"
+)
+
+// DatabaseFacts is what the platform found of the database it is connected to: what the admin page and the start
+// log say of it.
+type DatabaseFacts struct {
+	// Version is the server's, such as 16.4.
+	Version string
+	// Tables is how many tables hold their rows under forced row-level security.
+	Tables int
+	// Role is who the platform connects as.
+	Role string
+	// OwnsNone says that the role owns no table and has neither BYPASSRLS nor a superuser's rights, so that the
+	// policies bind it.
+	OwnsNone bool
+	// TLS is how the connection is secured.
+	TLS TLS
+}
+
+// DatabaseFacts reads how the platform is connected: the server, how many tables hold their rows under forced
+// row-level security, who it connects as, whether that role is one the policies bind, and whether the connection
+// is encrypted. CheckRole refuses a role they do not bind before the platform serves, so the page states what
+// that found true, read again.
+func (s *Store) DatabaseFacts(ctx context.Context) (DatabaseFacts, error) {
+	var facts DatabaseFacts
 	var encrypted bool
 	err := s.pool.QueryRow(ctx, `
-		select current_setting('server_version'), current_user,
+		select current_setting('server_version'), r.rolname,
 		       (select count(*) from pg_class c
 		         where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relforcerowsecurity),
-		       coalesce((select ssl from pg_stat_ssl where pid = pg_backend_pid()), false)`).Scan(&version, &role, &forced, &encrypted)
+		       not r.rolsuper and not r.rolbypassrls and not exists (
+		         select 1 from pg_class c
+		         where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relowner = r.oid),
+		       coalesce((select ssl from pg_stat_ssl where pid = pg_backend_pid()), false)
+		from pg_roles r where r.rolname = current_user`).Scan(&facts.Version, &facts.Role, &facts.Tables, &facts.OwnsNone, &encrypted)
 	if err != nil {
-		return "", err
+		return DatabaseFacts{}, err
 	}
-	tls := "not used"
 	switch {
 	case encrypted && s.verifiesTLS:
-		tls = "verified"
+		facts.TLS = TLSVerified
 	case encrypted:
-		tls = "used, not verified"
+		facts.TLS = TLSUnverified
+	default:
+		facts.TLS = TLSNone
 	}
-	version, _, _ = strings.Cut(version, " ")
-	return fmt.Sprintf("PostgreSQL %s, row-level security forced on %d tables; the platform connects as %s, which owns none of them and has no BYPASSRLS; TLS %s",
-		version, forced, role, tls), nil
+	facts.Version, _, _ = strings.Cut(facts.Version, " ")
+	return facts, nil
 }

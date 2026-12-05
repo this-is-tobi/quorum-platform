@@ -308,6 +308,11 @@ func triageSession(t *testing.T, sendJSON func(name, method, target, body string
 		{"a decision that follows none", http.MethodPost, project + "/findings/1/decisions", `{"axis":"judgement","value":"true"}`, http.StatusConflict, "decision.conflict"},
 		{"a decision of a run that holds none", http.MethodPost, project + "/findings/1/decisions", `{"axis":"lifecycle","value":"resolved","run":7}`, http.StatusUnprocessableEntity, "decision.invalid"},
 		{"a decision of no finding", http.MethodPost, project + "/findings/9/decisions", `{"axis":"judgement","value":"true"}`, http.StatusNotFound, "finding.not-found"},
+		{"the project and its summary", http.MethodGet, project, "", http.StatusOK, ""},
+		{"the runs", http.MethodGet, project + "/runs?limit=1", "", http.StatusOK, ""},
+		{"a runs cursor that is none", http.MethodGet, project + "/runs?cursor=nope", "", http.StatusUnprocessableEntity, "request.invalid"},
+		{"the run", http.MethodGet, project + "/runs/1", "", http.StatusOK, ""},
+		{"what the platform chose", http.MethodGet, "/v1/admin/choices", "", http.StatusOK, ""},
 	} {
 		got := sendJSON(call.name, call.method, public+call.target, call.body, session)
 		if got.status != call.status {
@@ -327,7 +332,7 @@ func TestTheStartLogNamesTheSignIn(t *testing.T) {
 	var logs platformtest.LockedBuffer
 	s := startSignIn(t, &logs)
 
-	want := fmt.Sprintf(`"name":"sign-in","line":"the identity provider at %s, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most"`,
+	want := fmt.Sprintf(`"line":"sign-in: the identity provider at %s, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most"`,
 		strings.TrimPrefix(s.provider.URL(), "http://"))
 	if !strings.Contains(logs.String(), want) {
 		t.Errorf("the start log lacks %s:\n%s", want, logs.String())
@@ -543,7 +548,7 @@ func TestTheStartLogNamesTheLocalSignInAndTheConsoleHoldsItsCode(t *testing.T) {
 	var logs, console platformtest.LockedBuffer
 	s := platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Logger: platformtest.NewLogger(&logs), Store: dbtest.New(t).Store(t), Console: &console})
 
-	want := `"name":"sign-in","line":"a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"`
+	want := `"line":"sign-in: a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"`
 	if !strings.Contains(logs.String(), want) {
 		t.Errorf("the start log lacks %s:\n%s", want, logs.String())
 	}

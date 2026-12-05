@@ -1,6 +1,92 @@
 {
   "components": {
     "schemas": {
+      "Bootstrap": {
+        "additionalProperties": false,
+        "properties": {
+          "admins": {
+            "description": "How many admins the organization has among the people who can sign in: once there is one, the variable does nothing.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "admins"
+        ],
+        "type": "object"
+      },
+      "Certificate": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "description": "When it expires.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name the certificate is for.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "Choices": {
+        "additionalProperties": false,
+        "properties": {
+          "bootstrap": {
+            "$ref": "#/components/schemas/Bootstrap",
+            "description": "The first admin's variable, when it is set."
+          },
+          "database": {
+            "$ref": "#/components/schemas/Database",
+            "description": "What the platform found of its database."
+          },
+          "lines": {
+            "description": "What the platform chose, one line for each, in the order a person reads them: what the start log prints and the admin page draws as they come.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy",
+            "description": "What the content security policy does."
+          },
+          "quorum": {
+            "$ref": "#/components/schemas/Quorum",
+            "description": "The releases of quorum it reads."
+          },
+          "signIn": {
+            "$ref": "#/components/schemas/SignIn",
+            "description": "How people sign in."
+          },
+          "storageEncrypted": {
+            "description": "What the deployer states of the volume's encryption. Absent when it states nothing.",
+            "type": "boolean"
+          },
+          "transport": {
+            "$ref": "#/components/schemas/Transport",
+            "description": "How the hop to the pod is served."
+          },
+          "uploads": {
+            "$ref": "#/components/schemas/Uploads",
+            "description": "What an upload may hold."
+          }
+        },
+        "required": [
+          "signIn",
+          "transport",
+          "quorum",
+          "policy",
+          "uploads",
+          "lines"
+        ],
+        "type": "object"
+      },
       "Config": {
         "additionalProperties": false,
         "properties": {
@@ -105,6 +191,45 @@
           "repository",
           "name",
           "slug"
+        ],
+        "type": "object"
+      },
+      "Database": {
+        "additionalProperties": false,
+        "properties": {
+          "ownsNone": {
+            "description": "Whether the role owns none of the tables and has no BYPASSRLS, so that the policies bind it.",
+            "type": "boolean"
+          },
+          "role": {
+            "description": "The role the platform connects as.",
+            "type": "string"
+          },
+          "tables": {
+            "description": "How many tables hold their rows under forced row-level security.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tls": {
+            "description": "verified: encrypted, and the server's certificate checked. unverified: encrypted, not checked. none: not encrypted.",
+            "enum": [
+              "verified",
+              "unverified",
+              "none"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The server's version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "tables",
+          "role",
+          "ownsNone",
+          "tls"
         ],
         "type": "object"
       },
@@ -826,6 +951,56 @@
         ],
         "type": "object"
       },
+      "OldestOpen": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "How many whole days ago the platform first saw it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "level": {
+            "description": "The level it was kept at. Absent for an unreviewed finding.",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "profile": {
+            "description": "The profile that found it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "profile"
+        ],
+        "type": "object"
+      },
+      "OpenCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "byProfile": {
+            "description": "How many each profile holds, the most first, those with none left out.",
+            "items": {
+              "$ref": "#/components/schemas/ProfileCount"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "How many findings are open: the sum of the profiles'.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "byProfile"
+        ],
+        "type": "object"
+      },
       "Outcome": {
         "additionalProperties": false,
         "properties": {
@@ -865,6 +1040,25 @@
         ],
         "type": "object"
       },
+      "Policy": {
+        "additionalProperties": false,
+        "properties": {
+          "enforced": {
+            "description": "Whether the policy is enforced, and not report-only.",
+            "type": "boolean"
+          },
+          "reports": {
+            "description": "How many reports of the policy were received since the platform started.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enforced",
+          "reports"
+        ],
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": false,
         "properties": {
@@ -895,6 +1089,25 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "ProfileCount": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "How many open findings it holds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "profile": {
+            "description": "The profile's id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "count"
         ],
         "type": "object"
       },
@@ -964,6 +1177,10 @@
           "slug": {
             "description": "The name its routes and its pages call it by: lower-case letters, digits, dots, underscores and hyphens.",
             "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Summary",
+            "description": "What the project holds, in numbers of one snapshot. Only the route that reads one project answers it."
           }
         },
         "required": [
@@ -1014,6 +1231,28 @@
           "shown",
           "total",
           "discardedHidden"
+        ],
+        "type": "object"
+      },
+      "Quorum": {
+        "additionalProperties": false,
+        "properties": {
+          "first": {
+            "description": "The oldest release it reads. Absent when it holds none.",
+            "type": "string"
+          },
+          "held": {
+            "description": "How many releases it holds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "last": {
+            "description": "The newest release it reads. Absent when it holds none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "held"
         ],
         "type": "object"
       },
@@ -1086,6 +1325,63 @@
         "required": [
           "number",
           "view"
+        ],
+        "type": "object"
+      },
+      "RunPage": {
+        "additionalProperties": false,
+        "properties": {
+          "next": {
+            "description": "The cursor that reads the next page. Absent on the last.",
+            "type": "string"
+          },
+          "rows": {
+            "description": "The page's runs, the newest first.",
+            "items": {
+              "$ref": "#/components/schemas/RunRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "type": "object"
+      },
+      "RunProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "discarded": {
+            "description": "The findings the panel discarded. In a public view, the count the result states, which includes the finder's, withheld from the view.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kept": {
+            "description": "The findings the panel kept.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "profile": {
+            "description": "The profile's id.",
+            "type": "string"
+          },
+          "unreviewed": {
+            "description": "The findings the review left unreviewed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "votes": {
+            "description": "The votes the panel cast on the findings it was asked about, one for each lens of each finding, a vote that gave no answer included. A public view lists the votes of the findings it holds alone.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile",
+          "kept",
+          "unreviewed",
+          "discarded",
+          "votes"
         ],
         "type": "object"
       },
@@ -1208,6 +1504,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "profiles": {
+            "description": "What the run holds of each profile, in the order the result lists them. Empty while nothing was read of it.",
+            "items": {
+              "$ref": "#/components/schemas/RunProfile"
+            },
+            "type": "array"
+          },
           "provenance": {
             "description": "How the result reached the platform.",
             "enum": [
@@ -1268,6 +1571,7 @@
           "uploadedBy",
           "quorumVersion",
           "status",
+          "profiles",
           "receivedAt"
         ],
         "type": "object"
@@ -1291,6 +1595,37 @@
         ],
         "type": "object"
       },
+      "SignIn": {
+        "additionalProperties": false,
+        "properties": {
+          "idleSeconds": {
+            "description": "How long a session may sit unused before it ends, in seconds. Absent in the local mode.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "issuerHost": {
+            "description": "The host of the identity provider, which names it. Absent in the local mode.",
+            "type": "string"
+          },
+          "maxSeconds": {
+            "description": "How long a session may last at most, in seconds. Absent in the local mode.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "mode": {
+            "description": "oidc: an identity provider; local: a one-time code printed on the console, for this machine alone.",
+            "enum": [
+              "oidc",
+              "local"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
       "SignOut": {
         "additionalProperties": false,
         "properties": {
@@ -1301,6 +1636,178 @@
         },
         "required": [
           "endSessionUrl"
+        ],
+        "type": "object"
+      },
+      "Summary": {
+        "additionalProperties": false,
+        "properties": {
+          "lastRun": {
+            "$ref": "#/components/schemas/SummaryRun",
+            "description": "The latest run that was read. Absent while none was."
+          },
+          "oldestOpen": {
+            "$ref": "#/components/schemas/OldestOpen",
+            "description": "The open finding that was first seen longest ago. Absent while none is open."
+          },
+          "open": {
+            "$ref": "#/components/schemas/OpenCounts",
+            "description": "The findings that are open."
+          },
+          "trend": {
+            "$ref": "#/components/schemas/Trend",
+            "description": "How the findings moved."
+          },
+          "triage": {
+            "$ref": "#/components/schemas/TriageCounts",
+            "description": "What the judgements of the open findings say."
+          }
+        },
+        "required": [
+          "open",
+          "triage",
+          "trend"
+        ],
+        "type": "object"
+      },
+      "SummaryRun": {
+        "additionalProperties": false,
+        "properties": {
+          "head": {
+            "description": "The commit its review's diff ended at, when its source names one.",
+            "type": "string"
+          },
+          "number": {
+            "description": "The run's number in its project.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "receivedAt": {
+            "description": "When the platform received the result.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "view": {
+            "description": "A full result or a public view.",
+            "enum": [
+              "full",
+              "public"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "receivedAt",
+          "view"
+        ],
+        "type": "object"
+      },
+      "Transport": {
+        "additionalProperties": false,
+        "properties": {
+          "certificate": {
+            "$ref": "#/components/schemas/Certificate",
+            "description": "The certificate the pod serves. Present for tls."
+          },
+          "state": {
+            "description": "tls: TLS to the pod. tls-in-front: TLS ends in front of the platform, so the hop to the pod is plaintext. loopback: plaintext on this machine's loopback.",
+            "enum": [
+              "tls",
+              "tls-in-front",
+              "loopback"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "Trend": {
+        "additionalProperties": false,
+        "properties": {
+          "keptPerRun": {
+            "description": "The findings the panel kept in each of the last 8 runs that were read, the oldest first, over every profile.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "newThisWeek": {
+            "description": "The findings first seen in the last 7 days, of those the summary counts.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "resolvedThisWeek": {
+            "description": "The findings resolved in the last 7 days that are still resolved, of those the summary counts.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "keptPerRun",
+          "newThisWeek",
+          "resolvedThisWeek"
+        ],
+        "type": "object"
+      },
+      "TriageCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "false": {
+            "description": "The open findings judged false.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "medianDecisionMs": {
+            "description": "The median time from a finding being shown to a person's judgement of it, in milliseconds, over the judgements of the last 7 days that a time was measured for. Absent while there is none.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "notExploitable": {
+            "description": "The open findings judged not exploitable, and not expired.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "true": {
+            "description": "The open findings judged true.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "undecided": {
+            "description": "The open findings no judgement was made of, or whose not exploitable one expired.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "undecided",
+          "true",
+          "false",
+          "notExploitable"
+        ],
+        "type": "object"
+      },
+      "Uploads": {
+        "additionalProperties": false,
+        "properties": {
+          "atOnce": {
+            "description": "How many results are read at once.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "cap": {
+            "description": "The most bytes a result may hold.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cap",
+          "atOnce"
         ],
         "type": "object"
       },
@@ -1479,6 +1986,39 @@
           "sign-in"
         ],
         "x-permission": "session"
+      }
+    },
+    "/v1/admin/choices": {
+      "get": {
+        "description": "Each choice of the deployment as fields and as the lines that say it, the lines the start log prints. The response holds no secret: no database address or password, no client secret and no session key.",
+        "operationId": "get-choices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Choices"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What the platform chose",
+        "tags": [
+          "admin"
+        ],
+        "x-permission": "settings.read"
       }
     },
     "/v1/admin/members": {
@@ -1759,6 +2299,7 @@
     },
     "/v1/projects/{project}": {
       "get": {
+        "description": "The summary counts the open findings by profile, what the judgements say, how long a person takes to decide, the age of the oldest open finding and the trend of the last runs, all of one snapshot of the database.",
         "operationId": "get-project",
         "parameters": [
           {
@@ -1794,7 +2335,7 @@
             "description": "Error"
           }
         },
-        "summary": "A project",
+        "summary": "A project, with its summary",
         "tags": [
           "projects"
         ],
@@ -2028,6 +2569,31 @@
               "description": "The project's slug.",
               "type": "string"
             }
+          },
+          {
+            "description": "The next of a page before, as that page gave it.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The next of a page before, as that page gave it.",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many runs a page holds.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "How many runs a page holds.",
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -2035,10 +2601,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RunRow"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/RunPage"
                 }
               }
             },
@@ -2055,7 +2618,7 @@
             "description": "Error"
           }
         },
-        "summary": "The runs of a project, the newest first",
+        "summary": "The runs of a project, the newest first, a page at a time",
         "tags": [
           "runs"
         ],

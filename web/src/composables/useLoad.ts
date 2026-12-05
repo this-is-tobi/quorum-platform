@@ -4,7 +4,22 @@ import { ApiProblem } from '~/lib/api'
 import { problemTitle } from '~/lib/words/problems'
 
 /** How long a load runs before the page says it is loading: a fast one never flashes. */
-const slowAfter = 300
+export const slowAfter = 300
+
+/**
+ * The words of a load (Decision 34), one place for every view and every next page: `Loading <what>…` while it
+ * is pending and slow, `<What> did not load: <the problem's title> Reload to try again.` once it failed, the
+ * title as the API sent it but for a 403, which `deniedWords` composes, and nothing otherwise.
+ */
+export function loadWords(what: string, state: { error: unknown, pending: boolean, slow: boolean }, denied?: Denied): string {
+  if (state.error !== undefined) {
+    const reason = state.error instanceof ApiProblem
+      ? problemTitle(state.error, denied)
+      : state.error instanceof Error ? state.error.message : String(state.error)
+    return `${what.charAt(0).toUpperCase()}${what.slice(1)} did not load: ${reason} Reload to try again.`
+  }
+  return state.pending && state.slow ? `Loading ${what}…` : ''
+}
 
 /**
  * A view's load (Decision 34): the data, whether it is pending, and the words the view
@@ -50,15 +65,7 @@ export function useLoad<T>(what: string, load: () => Promise<T>, denied?: Denied
     }
   }
 
-  const words = computed(() => {
-    if (error.value !== undefined) {
-      const reason = error.value instanceof ApiProblem
-        ? problemTitle(error.value, denied)
-        : error.value instanceof Error ? error.value.message : String(error.value)
-      return `${what.charAt(0).toUpperCase()}${what.slice(1)} did not load: ${reason} Reload to try again.`
-    }
-    return pending.value && slow.value ? `Loading ${what}…` : ''
-  })
+  const words = computed(() => loadWords(what, { error: error.value, pending: pending.value, slow: slow.value }, denied))
 
   if (getCurrentScope()) {
     onScopeDispose(() => clearTimeout(timer))

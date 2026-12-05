@@ -76,10 +76,68 @@ A review that does not report a finding has not shown the finding is gone. The p
 
 This version has no rule that closes a finding after some runs of silence. A finding is resolved by a person's decision and by nothing else, and a person reads the history to make it.
 
+## The run view
+
+A run's page, `/projects/<project>/runs/<number>`, says what the result says of itself, in the result's own numbers and in words that never change, so that two runs read side by side:
+
+```text
+Run #3 · example-project · range 1111111...3333333 · quorum 0.18.0 · a full result · uploaded by Ada
+code-review, security · started 10:04:05 UTC on 2026-11-30 · took 7m42s · read in 1.5s
+```
+
+The first line is the run's number, its project, where its diff came from, the release of quorum that wrote it, whether it is a full result or a public view, and how it reached the platform: `uploaded by <name>` for an upload, which is a claim of the person who made it and not a proof of the code (the run keeps its provenance, `upload`, and the uploader on every run), `sent by CI` or `run by a runner` for the ones that arrive in later versions. The second is the profiles in the order the result lists them, when the review started, in UTC as the result gives it and as the line says (`UTC` follows the time of day), how long it took and how long the platform took to read it. Each profile then reads one line, and its stages under it:
+
+```text
+security  research 2 parts · 7 findings listed · panel 18 votes · 2 kept, 4 discarded, 1 unreviewed
+    stages: research 1.2s · dedup 0.0s · panel 2.9s
+    recovered: 1 part split into 3 pieces, 2 hunks unread
+```
+
+`panel <v> votes` is every vote the panel cast on the findings of the profile, those it discarded and those left unreviewed included, a vote that gave no answer too. The `recovered` line is there when a reply was cut off and quorum split the part. A public view has no research to say, and says so: `research withheld from a public view`, with its discarded count read from the number the view states.
+
+Below the profiles come the lines of what the review did, each one `none` when the result holds the field and it is empty, and left out when the result holds no such field:
+
+| Line | What it says |
+| --- | --- |
+| `adapted` | Each setting quorum moved by itself, `<provider>: <setting> from <from> to <to> (<why>)`, in the words of quorum's JSON result page |
+| `lanes` | How many calls ran at once, for each provider: `<provider>: from <start>, between <lowest> and <highest>, <n> cuts` |
+| `tokens` | `<in> in · <out> out`, then ` · $<cost>` when the result states one. A public view says `withheld from a public view` |
+| `calls` | For each provider, `<n> calls, <f> failed, <r> retried`, over its research and its votes. A public view says `withheld from a public view` |
+| `gaps` | What part of the review could not read, by profile and in quorum's words, with the file when there is one |
+| `left out` | Each file the review left out, and why, with the rule that did |
+| `flags` | Each advisory flag, by profile, with the file and the line when it names them |
+| `related` | `read at <commit>, <basis>: <g> of <f> findings given some` when the review read related code, or why it did not |
+
+A run **stored and not read** says `Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.18.0. It is read once the platform is updated.`, or `is a release this platform does not hold` for a pre-release, a build and a version between two held, and offers `Download the result`, the exact bytes it was uploaded as. A run **refused when it was read** says `Run #5 · refused when read:` and the title of the problem the read met.
+
+## The runs list
+
+`/projects/<project>/runs` lists the runs, the newest first, one line each: `Run #4 · range 1111111...3333333 · quorum 0.18.0 · 2h ago · 3 kept`, and `· stored, not read` or `· refused when read` at the end of one that was. A run nothing was read of has no source to say. The platform answers 50 runs at a time and the page's `Show more runs` reads the next page with the cursor it was given, so a project with a thousand runs reads the same few at once.
+
+## The summary
+
+`/projects/<project>/summary` says where a project stands, in a head and five lines:
+
+```text
+example-project · last run #8 of ccccccc (3h ago, a full result)
+open      7: security 5 · code-review 2
+triage    4 undecided · 1 true · 1 false · 1 not exploitable · median 47s to decide, last 7 days
+proofs    none validated: no validator runs on this platform yet
+ageing    oldest open 12 days (security, high) · no due dates set
+trend     kept per run, last 8: 3 1 4 1 5 9 2 6 · new this week 5 · resolved this week 2
+```
+
+- **open** counts the findings whose lifecycle is open and whose last occurrence was kept or unreviewed, by profile, the most first. A discarded finding is not open work.
+- **triage** counts the judgement those findings hold now. A not exploitable judgement whose time has come counts as undecided. The **median** is of the judgements a person made in the last 7 days, from the finding being shown to the decision, over those that a time was measured for: setting a judgement back to undecided undoes a decision and is not one, resolving or reopening is no judgement, and a decision made through the API with no `elapsedMs` has no time to count. With none, the line leaves the median out.
+- **ageing** is the open finding the platform first saw longest ago, in whole days, with the level its last occurrence kept it at, `unreviewed` for one left unreviewed. No finding has a due date in this version.
+- **trend** is the findings the panel kept in each of the last 8 runs that were read, the oldest first, then how many findings were first seen in the last 7 days and how many are resolved by a decision made in them.
+
+The platform counts all of it from one snapshot of its database, so that the open findings are the sum of their profiles and the triage counts add up to them, whatever is uploaded or decided while it counts. A project with no run read says `<project> · no run yet`.
+
 ## How long it takes
 
 Reading a result is one transaction, and the run says how long it took: `ingestMs`, in milliseconds, the time from the start of the upload to the end of its reading. A result of the size of the third run of quorum's real-bug suite, 133 verdicts of 3 votes each, reads in well under two seconds, and a test holds the 95th percentile of twenty such uploads under two seconds. It is run by `make test-perf`, without the race detector that would slow it, and by a job of CI's own.
 
 ## Next
 
-[Sign-in and the policy](../30-security/30-sign-in.md)
+[What the platform bounds](../30-security/10-the-boundary.md)

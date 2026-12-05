@@ -86,7 +86,7 @@ The app's port serves the API. The internal port serves `GET /livez` (`ok` while
 
 **When a certificate and its key are set, the app's port serves TLS**, at Go's defaults and at least TLS 1.2. The platform reads the pair again when its files change, looking at most once a minute, since cert-manager rotates a certificate in place. A pair that does not load, as when the new certificate has arrived and its key has not, leaves the one that worked in place and is tried again at the next look, with a warning in the log. The internal port stays plaintext.
 
-At start, one line says how the hop to the pod is served, and there are three:
+At start, the `transport` line says how the hop to the pod is served, and there are three:
 
 | The line | When |
 | --- | --- |
@@ -96,16 +96,16 @@ At start, one line says how the hop to the pod is served, and there are three:
 
 ## What the platform prints at start
 
-Its choices, one log record each, before it serves: the role, the address it is opened at and the port of its probes, how people sign in, how the hop to the pod is served, how it is connected to the database, what it was told about the volume's encryption, and the releases of quorum it reads ([the releases page](../95-reference/30-quorum-releases.md#the-releases-read) says which). A record beside them names the organization it serves. With an issuer, the sign-in's line names its host and the session's lifetimes:
+Its choices, one log record each, named `choice` and holding the one line that says it, before it serves: the role, when one is set, and the address it is opened at and the port of its probes, then the lines [the admin page](../30-security/10-the-boundary.md) draws, which are the same words written once: how people sign in, how the hop to the pod is served, how it is connected to the database, what it was told about the volume's encryption, what it does not do in this version, the releases of quorum it reads ([the releases page](../95-reference/30-quorum-releases.md#the-releases-read) says which), what the content security policy does, what an upload may hold and, when it is set, how the first admin is named. A record beside them names the organization it serves. With an issuer, the sign-in's line names its host and the session's lifetimes:
 
 ```text
-the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most
+sign-in: the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most
 ```
 
 In the local mode the sign-in's line says what is different there, and the code itself follows the records on the console, as one line of its own and never one of the log's records:
 
 ```text
-a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix
+sign-in: a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix
 ```
 
 Every record follows `QUORUM_PLATFORM_LOG_FORMAT` and `QUORUM_PLATFORM_LOG_LEVEL`, those made outside a request included. When it is stopped with SIGTERM or SIGINT, `/readyz` turns to 503 `not ready: shutting down` at once, the platform keeps answering for 5 seconds so that whatever routes to it stops, and then it lets requests in flight finish, for up to 20 seconds.

@@ -473,18 +473,87 @@ func TestTheAppReadsGoosesVersionTableAndCannotWriteIt(t *testing.T) {
 	}
 }
 
-func TestTheDatabaseLineSaysWhatTheServerChose(t *testing.T) {
+func TestTheDatabaseFactsSayWhatTheServerChose(t *testing.T) {
 	d := dbtest.New(t)
 
-	line, err := d.Store(t).DatabaseLine(context.Background())
+	facts, err := d.Store(t).DatabaseFacts(context.Background())
 
 	if err != nil {
 		t.Fatal(err)
 	}
-	const tail = ", row-level security forced on 15 tables; the platform connects as quorum_platform_app, " +
-		"which owns none of them and has no BYPASSRLS; TLS not used"
-	if !strings.HasPrefix(line, "PostgreSQL 1") || !strings.HasSuffix(line, tail) {
-		t.Errorf("the database line is\n%s\nwant PostgreSQL <version>%s", line, tail)
+	if !strings.HasPrefix(facts.Version, "1") || strings.Contains(facts.Version, " ") {
+		t.Errorf("the version is %q, want the server's number alone", facts.Version)
+	}
+	want := store.DatabaseFacts{Version: facts.Version, Tables: 15, Role: "quorum_platform_app", OwnsNone: true, TLS: store.TLSNone}
+	if facts != want {
+		t.Errorf("the facts are %+v, want %+v", facts, want)
+	}
+}
+
+func TestAnOwnerIsNotSaidToOwnNone(t *testing.T) {
+	d := dbtest.New(t)
+	owner, err := store.Open(context.Background(), d.OwnerConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(owner.Close)
+
+	facts, err := owner.DatabaseFacts(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if facts.OwnsNone {
+		t.Errorf("the owner of the tables is said to own none: %+v", facts)
+	}
+}
+
+func TestASnapshotReadsOneStateWhateverIsCommittedMeanwhile(t *testing.T) {
+	d := dbtest.New(t)
+	s := d.Store(t)
+	owner := d.Connect(t, d.OwnerConfig)
+	ctx := context.Background()
+	count := func(q *db.Queries) (int, error) {
+		projects, err := q.ListProjects(ctx)
+		return len(projects), err
+	}
+
+	var before, after int
+	err := s.WithOrgSnapshot(ctx, func(q *db.Queries) error {
+		var err error
+		if before, err = count(q); err != nil {
+			return err
+		}
+		tx, err := owner.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "select set_config('app.org', $1, true)", s.Org().String()); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "insert into projects (org_id, slug, name) values ($1, 'late', 'late')", s.Org()); err != nil {
+			return err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return err
+		}
+		after, err = count(q)
+		return err
+	})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before != after {
+		t.Errorf("the snapshot read %d projects, then %d after another transaction committed one", before, after)
+	}
+	var now int
+	if err := s.WithOrgRead(ctx, func(q *db.Queries) error {
+		var err error
+		now, err = count(q)
+		return err
+	}); err != nil || now != before+1 {
+		t.Errorf("a read after it sees %d projects (%v), want %d", now, err, before+1)
 	}
 }
 

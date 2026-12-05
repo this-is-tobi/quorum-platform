@@ -59,7 +59,7 @@ Drop result.json here        [Choose a file]
 
 Choose the project, then drop the file on the zone or choose it with the button. The page says what it is doing, `Reading <file name>…` and `Uploading <size>…`, and then what became of the file, in the platform's own words:
 
-- **Stored.** `Stored run #7 of example-project: range aaaaaaa...ccccccc, quorum 0.18.0, a full result.`, a line for each profile, such as `code-review: 1 kept (1 new, 0 seen before) · 0 unreviewed · 0 discarded`, and a link, `Open run #7`, once the app has the run's page.
+- **Stored.** `Stored run #7 of example-project: range aaaaaaa...ccccccc, quorum 0.18.0, a full result.`, a line for each profile, such as `code-review: 1 kept (1 new, 0 seen before) · 0 unreviewed · 0 discarded`, and a link, `Open run #7`, to the run's page in the project the result went to.
 - **A duplicate.** `This result is run #7 already: it was stored once, and nothing changed.`
 - **Stored, not read.** The platform's `note`, as it sent it: `Stored, not read: quorum <version> is newer than this platform, which reads 0.18.0 to 0.18.0. It is read once the platform is updated.`
 - **Refused.** `Refused:` and the title of the platform's problem, as it sent it: [what each answer means](#what-each-answer-means) lists them. The one sentence the app writes itself is for a role that cannot upload, which it says before you try: `Your role, viewer, cannot upload: a triager or an admin can.`
@@ -128,7 +128,7 @@ Uploading needs the triager or the admin role. The platform checks the bytes bef
 ### What the platform keeps
 
 - **The exact bytes.** Every run keeps the bytes it was uploaded as, gzipped, with their SHA-256: `GET /v1/projects/example-project/runs/1/result` answers them byte for byte as an attachment named `run-1.json`, whatever was read of them.
-- **What was read.** `GET /v1/projects/example-project/runs/1` answers the run: how it reached the platform, who uploaded it, its source, its release and view, its status, when it started and how long it took, when the platform received it and how long reading it took, and the result's `meta` as it was stored. `GET /v1/projects/example-project/runs` lists the runs, the newest first.
+- **What was read.** `GET /v1/projects/example-project/runs/1` answers the run: how it reached the platform, who uploaded it, its source, its release and view, its status, when it started and how long it took, when the platform received it and how long reading it took, and the result's `meta` as it was stored. `GET /v1/projects/example-project/runs` lists the runs, the newest first, 50 to a page unless `limit` says otherwise, and answers `next`, the cursor of the page after, while there is one.
 - **U+0000.** A text a table cannot hold, the character U+0000 that a result may hold in a vote's reasoning, an evidence or a gap's detail, is stored as the eight characters `<U+0000>`. The bytes are kept as they were.
 - **A public view.** A result that says it is a public view, with `meta.view` `public`, is checked against the view's schema and marked `public`. Its profiles' discarded counts are the ones the view states, which include the findings it withheld.
 

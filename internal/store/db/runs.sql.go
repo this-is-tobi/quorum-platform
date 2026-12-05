@@ -13,7 +13,7 @@ import (
 )
 
 const getRun = `-- name: GetRun :one
-select r.number, r.provenance, r.quorum_version, r.view, r.source, r.status, r.refusal, r.meta, r.counts,
+select r.number, r.provenance, r.quorum_version, r.view, r.source, r.status, r.refusal, r.meta, r.counts, r.profiles,
        r.started_at, r.duration_ms, r.received_at, r.ingest_ms, coalesce(p.name, '')::text as uploaded_by
 from runs r left join principals p on p.id = r.uploaded_by
 where r.project_id = $1 and r.number = $2
@@ -34,6 +34,7 @@ type GetRunRow struct {
 	Refusal       []byte
 	Meta          []byte
 	Counts        []byte
+	Profiles      []string
 	StartedAt     *time.Time
 	DurationMs    *int64
 	ReceivedAt    time.Time
@@ -55,6 +56,7 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, erro
 		&i.Refusal,
 		&i.Meta,
 		&i.Counts,
+		&i.Profiles,
 		&i.StartedAt,
 		&i.DurationMs,
 		&i.ReceivedAt,
@@ -175,8 +177,17 @@ func (q *Queries) InsertRunFiles(ctx context.Context, arg InsertRunFilesParams) 
 
 const listRuns = `-- name: ListRuns :many
 select number, source, quorum_version, view, status, received_at, counts
-from runs where project_id = $1 order by number desc
+from runs
+where project_id = $1::uuid and ($2::int is null or number < $2::int)
+order by number desc
+limit $3::int
 `
+
+type ListRunsParams struct {
+	ProjectID uuid.UUID
+	After     *int32
+	RowLimit  int32
+}
 
 type ListRunsRow struct {
 	Number        int32
@@ -188,9 +199,10 @@ type ListRunsRow struct {
 	Counts        []byte
 }
 
-// The runs of a project, the newest first.
-func (q *Queries) ListRuns(ctx context.Context, projectID uuid.UUID) ([]ListRunsRow, error) {
-	rows, err := q.db.Query(ctx, listRuns, projectID)
+// A page of the runs of a project, the newest first: those numbered below the cursor's when there is one, and at
+// most the limit's.
+func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsRow, error) {
+	rows, err := q.db.Query(ctx, listRuns, arg.ProjectID, arg.After, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -360,6 +372,48 @@ func (q *Queries) RunByDigest(ctx context.Context, arg RunByDigestParams) (RunBy
 		&i.Counts,
 	)
 	return i, err
+}
+
+const runVotes = `-- name: RunVotes :many
+select f.profile, count(*)::int as votes
+from runs r
+join occurrences o on o.run_id = r.id
+join votes v on v.occurrence_id = o.id
+join findings f on f.id = o.finding_id
+where r.project_id = $1 and r.number = $2
+group by f.profile
+`
+
+type RunVotesParams struct {
+	ProjectID uuid.UUID
+	Number    int32
+}
+
+type RunVotesRow struct {
+	Profile string
+	Votes   int32
+}
+
+// The votes the panel cast on a run's findings, counted for each profile the findings are of: a vote that gave
+// no answer is one of them.
+func (q *Queries) RunVotes(ctx context.Context, arg RunVotesParams) ([]RunVotesRow, error) {
+	rows, err := q.db.Query(ctx, runVotes, arg.ProjectID, arg.Number)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RunVotesRow
+	for rows.Next() {
+		var i RunVotesRow
+		if err := rows.Scan(&i.Profile, &i.Votes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const takeRunNumber = `-- name: TakeRunNumber :one
