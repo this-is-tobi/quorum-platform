@@ -1,19 +1,52 @@
 import type { VueWrapper } from '@vue/test-utils'
-import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import KeysDialog from '~/components/KeysDialog.vue'
 import { Select } from '~/components/ui/select'
 import { Toast } from '~/components/ui/toast'
+import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
+import { fakePlatform } from '~/test/platform'
 import DefaultLayout from './DefaultLayout.vue'
 
-const mounted: VueWrapper[] = []
+const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
 
-function layout() {
-  const wrapper = mount(DefaultLayout, { slots: { default: () => h('p', 'the page') }, attachTo: document.body })
+vi.mock('~/lib/api', async (original) => {
+  const module = await original<typeof import('~/lib/api')>()
+  return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
+
+let fake: ReturnType<typeof fakePlatform>
+
+const mounted: VueWrapper[] = []
+const page = { render: () => h('p') }
+
+const ada = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions: [], noAdmin: false }
+const project = { slug: 'example-project', name: 'Example project', repository: 'https://github.com/example/project', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
+
+async function layout(routes: string[] = ['welcome']) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      ...routes.map(name => ({ path: name === 'welcome' ? '/' : `/${name}`, name, component: page, meta: { view: name === 'welcome' ? 'Welcome' : name } })),
+      { path: '/sign-in', name: 'sign-in', component: page, meta: { view: 'Sign in' } },
+    ],
+  })
+  await router.push('/')
+  const wrapper = mount(DefaultLayout, { slots: { default: () => h('p', 'the page') }, attachTo: document.body, global: { plugins: [router] } })
   mounted.push(wrapper)
-  return wrapper
+  await flushPromises()
+  return { wrapper, router }
 }
+
+beforeEach(() => {
+  fake = fakePlatform()
+  platform.current = fake.fetch
+  useSession().reset()
+  useProjects().reset()
+})
 
 function press(key: string, target: EventTarget = document.body): void {
   target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
@@ -28,11 +61,13 @@ afterEach(() => {
 })
 
 describe('defaultLayout', () => {
-  it('frames the page with the platform\'s name, the role and the two controls', () => {
-    const wrapper = layout()
+  it('frames the page with the platform\'s name, nobody signed in and the two controls', async () => {
+    const { wrapper } = await layout()
 
-    expect(wrapper.find('header').text()).toContain('quorum-platform')
+    expect(wrapper.find('header').text()).toContain('quorum · Welcome')
     expect(wrapper.find('header').text()).toContain('not signed in')
+    expect(wrapper.find('header').text()).not.toContain('Sign out')
+    expect(document.title).toBe('quorum · Welcome')
     expect(wrapper.find('main').text()).toBe('the page')
     const selects = wrapper.findAllComponents(Select)
     expect(selects.map(s => [s.props('label'), s.props('modelValue'), s.props('options')])).toEqual([
@@ -43,7 +78,7 @@ describe('defaultLayout', () => {
   })
 
   it('sets the theme and the contrast on a choice, and says so in a toast', async () => {
-    const wrapper = layout()
+    const { wrapper } = await layout()
     const [theme, contrast] = wrapper.findAllComponents(Select)
     expect(wrapper.findComponent(Toast).props('open')).toBe(false)
 
@@ -64,7 +99,7 @@ describe('defaultLayout', () => {
   })
 
   it('opens the keys on ? and from its button, and never while typing', async () => {
-    const wrapper = layout()
+    const { wrapper } = await layout()
     const dialog = () => wrapper.findComponent(KeysDialog).props('open')
     expect(dialog()).toBe(false)
 
@@ -86,13 +121,15 @@ describe('defaultLayout', () => {
     expect(dialog()).toBe(true)
   })
 
-  it('removes the key listeners it added to the window once it is gone', () => {
+  it('removes the key listeners it added to the window once it is gone', async () => {
     const added = vi.spyOn(window, 'addEventListener')
     const removed = vi.spyOn(window, 'removeEventListener')
     const keydowns = (spy: typeof added) => spy.mock.calls.filter(([type]) => type === 'keydown').map(([, listener]) => listener)
 
     // Not through layout(): this one unmounts itself.
-    const wrapper = mount(DefaultLayout, { slots: { default: () => h('p', 'the page') }, attachTo: document.body })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: page, meta: { view: 'Welcome' } }] })
+    await router.push('/')
+    const wrapper = mount(DefaultLayout, { slots: { default: () => h('p', 'the page') }, attachTo: document.body, global: { plugins: [router] } })
     const listening = keydowns(added)
     expect(listening.length).toBeGreaterThan(0)
     wrapper.unmount()
@@ -100,5 +137,79 @@ describe('defaultLayout', () => {
     for (const listener of listening) {
       expect(keydowns(removed)).toContain(listener)
     }
+  })
+
+  describe('with a person signed in', () => {
+    beforeEach(() => {
+      useSession().me.value = ada
+      useProjects().list.value = [project]
+    })
+
+    it('names the project and the view, the person with their role, and offers to sign out', async () => {
+      const { wrapper } = await layout()
+
+      expect(wrapper.find('header').text()).toContain('quorum · Example project · Welcome')
+      expect(wrapper.find('header').text()).toContain('Ada · admin')
+      expect(wrapper.find('header').text()).not.toContain('not signed in')
+      expect(wrapper.find('header').text()).toContain('Sign out')
+      expect(document.title).toBe('quorum · Example project · Welcome')
+    })
+
+    it('links the views that exist, in the frame\'s order, and none that has no page yet', async () => {
+      const { wrapper } = await layout(['welcome', 'upload', 'runs'])
+
+      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Runs', 'Upload'])
+    })
+
+    it('links Admin to an admin alone', async () => {
+      const { wrapper } = await layout(['welcome', 'upload', 'admin'])
+      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Upload', 'Admin'])
+
+      useSession().me.value = { ...ada, role: 'viewer' }
+      await nextTick()
+      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Upload'])
+    })
+
+    it('draws a name that holds a hidden character, in the title too, as its labels', async () => {
+      useSession().me.value = { ...ada, name: `Ada${String.fromCharCode(0x202E)}` }
+      useProjects().list.value = [{ ...project, name: `Pro${String.fromCharCode(0x202E)}ject` }]
+
+      const { wrapper } = await layout()
+
+      expect(wrapper.find('header').text()).toContain('Ada<U+202E> · admin')
+      expect(wrapper.find('header').text()).toContain('quorum · Pro<U+202E>ject · Welcome')
+      expect(document.title).toBe('quorum · Pro<U+202E>ject · Welcome')
+    })
+
+    it('signs out and goes where the provider says', async () => {
+      const assign = vi.fn()
+      vi.stubGlobal('location', { ...window.location, assign })
+      fake.answer('POST /auth/logout', { body: { endSessionUrl: 'https://keycloak.example.com/logout?id_token_hint=x' } })
+      const { wrapper } = await layout()
+
+      await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
+      await flushPromises()
+
+      expect(assign).toHaveBeenCalledWith('https://keycloak.example.com/logout?id_token_hint=x')
+      expect(useSession().me.value).toBeNull()
+      vi.unstubAllGlobals()
+    })
+  })
+
+  it('says the platform did not load, in the page\'s place', async () => {
+    useSession().failure.value = 'The platform did not load: The identity provider did not answer: try again in a few seconds. Reload to try again.'
+
+    const { wrapper } = await layout()
+
+    expect(wrapper.find('main').text()).toBe('The platform did not load: The identity provider did not answer: try again in a few seconds. Reload to try again.')
+    expect(wrapper.find('main').text()).not.toContain('the page')
+  })
+
+  it('draws a failure that carries a typed word as the text it is', async () => {
+    useSession().failure.value = `The platform did not load: ex${String.fromCharCode(0x202E)}ample. Reload to try again.`
+
+    const { wrapper } = await layout()
+
+    expect(wrapper.find('main [role="alert"]').text()).toBe('The platform did not load: ex<U+202E>ample. Reload to try again.')
   })
 })

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { ApiProblem, createApi } from './api'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiProblem, createApi, onSessionEnded } from './api'
 
 function answering(response: () => Response) {
   const requests: Request[] = []
@@ -17,12 +17,16 @@ function problem(status: number, code: string, title: string) {
   )
 }
 
+afterEach(() => {
+  onSessionEnded(undefined)
+})
+
 describe('the api client', () => {
   it('adds the platform\'s header to every method but GET', async () => {
     const { api, requests } = answering(() => new Response('{}', { status: 204 }))
 
     await api.GET('/v1/config')
-    await api.POST('/v1/csp-reports', { body: '{}' as never })
+    await api.POST('/v1/csp-reports', { body: '{}', headers: { 'content-type': 'application/csp-report' } })
 
     expect(requests.map(r => r.method)).toEqual(['GET', 'POST'])
     expect(requests[0]!.headers.get('X-Quorum-Platform')).toBeNull()
@@ -46,5 +50,29 @@ describe('the api client', () => {
 
     expect(failure).toBeInstanceOf(ApiProblem)
     expect(failure).toMatchObject({ status: 502, code: 'unknown', title: 'The platform answered 502 with no explanation.' })
+  })
+
+  it('tells what listens of each answer that says no session holds, ended or required, with its problem, and of no other', async () => {
+    const ended = vi.fn()
+    onSessionEnded(ended)
+
+    await answering(problem(403, 'authz.denied', 'Your role cannot do this.')).api.GET('/v1/config').catch(() => undefined)
+    expect(ended).not.toHaveBeenCalled()
+
+    const failure = await answering(problem(401, 'auth.session-ended', 'Your session ended: sign in again.')).api.GET('/v1/config').catch((error: unknown) => error)
+    await answering(problem(401, 'auth.required', 'Sign in first.')).api.GET('/v1/config').catch(() => undefined)
+
+    expect(ended.mock.calls.map(([told]) => (told as ApiProblem).code)).toEqual(['auth.session-ended', 'auth.required'])
+    expect(failure).toMatchObject({ code: 'auth.session-ended' })
+  })
+
+  it('sends a body as it is given, with the platform\'s header, for an upload', async () => {
+    const { api, requests } = answering(() => new Response('{}', { status: 201 }))
+    const bytes = new Uint8Array([0xEF, 0xBB, 0xBF, 0x7B, 0x7D])
+
+    await api.POST('/v1/projects/{project}/runs', { params: { path: { project: 'example' } }, body: '', bodySerializer: () => new Blob([bytes]) })
+
+    expect(requests[0]!.headers.get('X-Quorum-Platform')).toBe('1')
+    expect(new Uint8Array(await requests[0]!.arrayBuffer())).toEqual(bytes)
   })
 })

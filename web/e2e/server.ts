@@ -1,46 +1,153 @@
 import { fileURLToPath } from 'node:url'
 
+// The repository's root, with its trailing slash: the binaries and the tools the suite
+// runs are found from it, whoever starts the suite and from wherever.
+export const root = fileURLToPath(new URL('../../', import.meta.url))
+const tools = `${root}.tools/`
+
 // The test database `make test-db-up` starts (compose.test.yaml), as the app's role,
 // `quorum_platform_app`, which owns no table and which row-level security binds. Its
 // password is the file that target writes, since a password is never a setting. The
 // migration the configuration runs before the servers fills the database, as its
-// owner, and both servers serve it.
-const database = {
-  QUORUM_PLATFORM_DATABASE_URL: 'postgres://quorum_platform_app@127.0.0.1:55432/quorum_platform_e2e?sslmode=disable',
-  QUORUM_PLATFORM_DATABASE_PASSWORD_FILE: fileURLToPath(new URL('../../.tools/test-db.password', import.meta.url)),
+// owner, and the servers serve it. A server a spec starts for itself gets a database
+// of its own, since a deployment holds one organization and a spec that needs a
+// platform no one has used yet cannot share one.
+export const databasePasswordFile = `${tools}test-db.password`
+const databaseHost = '127.0.0.1:55432'
+const sharedDatabase = 'quorum_platform_e2e'
+
+export function databaseURL(role: 'quorum_platform' | 'quorum_platform_app', name: string) {
+  return `postgres://${role}@${databaseHost}/${name}?sslmode=disable`
 }
 
-// Where the platform runs under the suite: the binary `make build` wrote, on
-// loopback ports the suite owns. The app is opened at `localhost`, never
-// `127.0.0.1`, since a browser treats the two as different sites and the sign-in
-// specs of later tasks depend on the name.
-//
-// There are two servers, alike but for their ports. The specs run against the first,
-// whose count of policy reports must stay zero: it is what proves the app breaks
-// no rule of its policy. A spec that breaks the policy on purpose runs against the
-// second, so that its reports, which a browser may deliver long after the spec
-// ends, never reach that count.
-function server(port: number, internalPort: number) {
-  const app = `http://localhost:${port}`
-  return {
-    appURL: app,
-    internalURL: `http://127.0.0.1:${internalPort}`,
-    env: {
-      QUORUM_PLATFORM_LISTEN: `127.0.0.1:${port}`,
-      QUORUM_PLATFORM_INTERNAL_LISTEN: `127.0.0.1:${internalPort}`,
-      QUORUM_PLATFORM_PUBLIC_URL: app,
-      // The policy is enforced here whatever the default is: this suite is what
-      // proves the app runs under it.
-      QUORUM_PLATFORM_CSP_REPORT_ONLY: 'false',
-      QUORUM_PLATFORM_LOG_LEVEL: 'warn',
-      ...database,
-    },
-  }
+// The throwaway certificate authority, the TLS pair it signs for localhost, the OIDC
+// client's secret and the key that seals the sessions, written at test time by the
+// command that starts the test provider into a directory git ignores. None of it is
+// committed, and none of it is worth anything outside this run.
+export const tls = {
+  dir: `${tools}e2e-tls/`,
+  ca: `${tools}e2e-tls/ca.crt`,
+  cert: `${tools}e2e-tls/tls.crt`,
+  key: `${tools}e2e-tls/tls.key`,
+  clientSecret: `${tools}e2e-tls/client-secret`,
+  sessionKey: `${tools}e2e-tls/session-key`,
+}
+
+export const binaries = {
+  dir: `${tools}e2e/`,
+  platform: `${root}bin/quorum-platform`,
+  testCA: `${tools}e2e/test-ca`,
+  provider: `${tools}e2e/oidc-test-provider`,
+}
+
+/** The people the test provider signs in, by the subject its login_hint names. The first is the default. */
+export const people = {
+  admin: { subject: 'admin', name: 'Ada Admin', email: 'ada@example.com' },
+  triager: { subject: 'triager', name: 'Tess Triager', email: 'tess@example.com' },
+  viewer: { subject: 'viewer', name: 'Vic Viewer', email: 'vic@example.com' },
+  newcomer: { subject: 'newcomer', name: 'Nora Newcomer', email: 'nora@example.com' },
 }
 
 const first = Number(process.env.QP_E2E_PORT ?? '18080')
 
-/** The server the specs run against, whose count of policy reports must stay zero. */
-export const main = server(first, first + 1000)
-/** The server a spec that breaks the policy on purpose runs against. */
-export const breaking = server(first + 1, first + 1001)
+// An app's port, its internal port and the provider's, for one of the suite's servers:
+// the app and the provider on loopback, opened at `localhost`, never `127.0.0.1`, since a
+// browser treats the two as different sites and the sign-in depends on the name (PF7).
+function ports(offset: number) {
+  return { app: first + offset, internal: first + 1000 + offset, provider: first + 10 + offset }
+}
+
+/** The ports of the server every spec but the sign-in's runs against, offset 0 and 10 for its provider. */
+export const mainPorts = ports(0)
+/** The ports of the server a spec that breaks the policy on purpose runs against. */
+const breakingPorts = ports(1)
+/** The ports the servers a spec starts for itself take, one after the other. */
+export const ownPorts = ports(2)
+
+export function providerURL(port: number) {
+  return `https://localhost:${port}`
+}
+
+export interface Settings {
+  /** The app's port and the internal one, as the suite's servers listen on them. */
+  ports: { app: number, internal: number, provider: number }
+  /** oidc serves https and signs in through the test provider; local serves http, with a code. */
+  mode: 'oidc' | 'local'
+  database: string
+  bootstrapAdmin?: string
+}
+
+/** The address people open the server at. */
+export function appURL(settings: Pick<Settings, 'ports' | 'mode'>) {
+  return `${settings.mode === 'oidc' ? 'https' : 'http'}://localhost:${settings.ports.app}`
+}
+
+/** The settings a server starts with, as the environment says them. */
+export function environment(settings: Settings): Record<string, string> {
+  const env: Record<string, string> = {
+    QUORUM_PLATFORM_LISTEN: `127.0.0.1:${settings.ports.app}`,
+    QUORUM_PLATFORM_INTERNAL_LISTEN: `127.0.0.1:${settings.ports.internal}`,
+    QUORUM_PLATFORM_PUBLIC_URL: appURL(settings),
+    // The policy is enforced here whatever the default is: this suite is what
+    // proves the app runs under it.
+    QUORUM_PLATFORM_CSP_REPORT_ONLY: 'false',
+    QUORUM_PLATFORM_LOG_LEVEL: 'warn',
+    QUORUM_PLATFORM_DATABASE_URL: databaseURL('quorum_platform_app', settings.database),
+    QUORUM_PLATFORM_DATABASE_PASSWORD_FILE: databasePasswordFile,
+  }
+  if (settings.mode === 'oidc') {
+    Object.assign(env, {
+      QUORUM_PLATFORM_TLS_CERT_FILE: tls.cert,
+      QUORUM_PLATFORM_TLS_KEY_FILE: tls.key,
+      QUORUM_PLATFORM_OIDC_ISSUER: providerURL(settings.ports.provider),
+      QUORUM_PLATFORM_OIDC_CA_FILE: tls.ca,
+      QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE: tls.clientSecret,
+      QUORUM_PLATFORM_SESSION_KEY_FILE: tls.sessionKey,
+    })
+    if (settings.bootstrapAdmin) {
+      env.QUORUM_PLATFORM_BOOTSTRAP_ADMIN = settings.bootstrapAdmin
+    }
+  }
+  return env
+}
+
+/** The test provider's command line, for the platform that listens on the app port it is given. */
+export function providerArguments(ports: { app: number, provider: number }): string[] {
+  return [
+    '--listen',
+    `127.0.0.1:${ports.provider}`,
+    '--issuer',
+    providerURL(ports.provider),
+    '--client-secret-file',
+    tls.clientSecret,
+    '--redirect-uri',
+    `https://localhost:${ports.app}/auth/callback`,
+    '--tls-cert-file',
+    tls.cert,
+    '--tls-key-file',
+    tls.key,
+    ...Object.values(people).flatMap(person => ['--user', `${person.subject}:${person.name}:${person.email}`]),
+  ]
+}
+
+function server(settings: Settings) {
+  return {
+    appURL: appURL(settings),
+    internalURL: `http://127.0.0.1:${settings.ports.internal}`,
+    env: environment(settings),
+  }
+}
+
+/**
+ * The server the specs run against, whose count of policy reports must stay zero: the OIDC
+ * mode, over https at `localhost` with the pair of the throwaway authority (R4), signing
+ * people in through the test provider. The first admin is named by the subject `admin`.
+ */
+export const main = server({ ports: mainPorts, mode: 'oidc', database: sharedDatabase, bootstrapAdmin: people.admin.subject })
+
+/**
+ * The server a spec that breaks the policy on purpose runs against: the policy is the
+ * same in both modes, and a report a browser delivers long after the spec ends must
+ * never reach the first server's count.
+ */
+export const breaking = server({ ports: breakingPorts, mode: 'local', database: sharedDatabase })

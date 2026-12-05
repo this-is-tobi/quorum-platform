@@ -590,3 +590,53 @@ func TestGrantLocalAdminWritesForTheLocalAdminAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestMeTellsAPersonWithNoRoleWhetherTheFirstAdminIsStillToBeNamed(t *testing.T) {
+	noAdminOf := func(t *testing.T, p *platformtest.Platform, cookie *http.Cookie) bool {
+		t.Helper()
+		rec := p.Do(http.MethodGet, "/v1/me", cookie, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /v1/me answered %d %q", rec.Code, rec.Body)
+		}
+		var me struct {
+			Role    string `json:"role"`
+			NoAdmin *bool  `json:"noAdmin"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil || me.NoAdmin == nil {
+			t.Fatalf("body %q holds no noAdmin: %v", rec.Body, err)
+		}
+		return *me.NoAdmin
+	}
+
+	t.Run("it is true while the organization has no admin who can sign in", func(t *testing.T) {
+		p := platformtest.New(t, platformtest.Options{})
+		ada, _ := p.SignIn("ada", "")
+
+		if !noAdminOf(t, p, ada) {
+			t.Error("/v1/me says an admin exists, want noAdmin")
+		}
+	})
+
+	t.Run("it is false once an admin exists, and for the admin themselves", func(t *testing.T) {
+		p := platformtest.New(t, platformtest.Options{})
+		ada, _ := p.SignIn("ada", "")
+		grace, _ := p.SignIn("grace", authz.Admin)
+
+		if noAdminOf(t, p, ada) {
+			t.Error("/v1/me says no admin exists although grace is one")
+		}
+		if noAdminOf(t, p, grace) {
+			t.Error("/v1/me says no admin exists to the admin")
+		}
+	})
+
+	t.Run("an admin of another issuer is no admin who can sign in", func(t *testing.T) {
+		p := platformtest.New(t, platformtest.Options{})
+		ada, _ := p.SignIn("ada", "")
+		p.SignInAt("local", "admin", authz.Admin)
+
+		if !noAdminOf(t, p, ada) {
+			t.Error("/v1/me counts an admin whom no one can sign in as")
+		}
+	})
+}

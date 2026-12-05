@@ -620,6 +620,8 @@ export interface components {
             mode: "oidc" | "local";
             /** @description The person's name, as the identity provider gives it. */
             name: string;
+            /** @description True for a person with no role while the organization has no admin who can sign in: the first one is still to be named, as the deployment's bootstrap setting does. */
+            noAdmin: boolean;
             /** @description What the role lets the person do, empty while they have none. */
             permissions: string[];
             /** @description The person's role in the organization, empty while they have none. */

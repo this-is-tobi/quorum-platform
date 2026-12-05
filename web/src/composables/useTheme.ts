@@ -1,11 +1,17 @@
 import type { Ref } from 'vue'
 import { computed, getCurrentScope, onScopeDispose, ref, watchEffect } from 'vue'
 
+/** The themes a person chooses from: the system's own, or one of the two. */
+export const themes = ['system', 'light', 'dark'] as const
+
 /** What a person chooses for the theme: the system's own, or one of the two. */
-export type Theme = 'system' | 'light' | 'dark'
+export type Theme = typeof themes[number]
+
+/** The contrasts a person chooses from: the usual, or more. */
+export const contrasts = ['standard', 'more'] as const
 
 /** What a person chooses for the contrast: the usual, or more. */
-export type Contrast = 'standard' | 'more'
+export type Contrast = typeof contrasts[number]
 
 const themeKey = 'qp-theme'
 const contrastKey = 'qp-contrast'

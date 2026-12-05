@@ -1,0 +1,98 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { useSession } from '~/composables/useSession'
+import { fakePlatform, problem } from '~/test/platform'
+import LocalSignInPage from './LocalSignInPage.vue'
+
+const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
+
+vi.mock('~/lib/api', async (original) => {
+  const module = await original<typeof import('~/lib/api')>()
+  return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
+
+const admin = { name: 'Local admin', issuerHost: '', subject: 'admin', mode: 'local', role: 'admin', permissions: [], noAdmin: false }
+let fake: ReturnType<typeof fakePlatform>
+
+async function page(location = '/sign-in/local') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/sign-in/local', component: LocalSignInPage }, { path: '/:path(.*)*', component: { render: () => null } }],
+  })
+  await router.push(location)
+  const wrapper = mount(LocalSignInPage, { global: { plugins: [router] } })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+beforeEach(() => {
+  fake = fakePlatform()
+  platform.current = fake.fetch
+  useSession().reset()
+  fake.answer('GET /v1/config', { body: { version: '0.1.0', mode: 'local', issuerHost: '', quorum: { first: '0.18.0', last: '0.18.0' }, cspReportOnly: false } })
+})
+
+describe('localSignInPage', () => {
+  it('asks for the code the console shows', async () => {
+    const { wrapper } = await page()
+
+    expect(wrapper.find('h1').text()).toBe('Sign in on this machine')
+    expect(wrapper.text()).toContain('Enter the code the platform printed on its console.')
+    expect(wrapper.find('label').text()).toBe('One-time code')
+    expect(wrapper.findAll('button').map(button => button.text())).toEqual(['Sign in', 'Print a new code'])
+  })
+
+  it('signs in with the code, reads who is signed in, and goes where the person was going', async () => {
+    fake.answer('POST /auth/local', { status: 204 })
+    fake.answer('GET /v1/me', { body: admin })
+    const { wrapper, router } = await page('/sign-in/local?return=%2Fupload')
+
+    await wrapper.find('input').setValue('ABCD-EFGH-JKMN')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(await fake.made('POST /auth/local')[0]!.json()).toEqual({ code: 'ABCD-EFGH-JKMN' })
+    expect(fake.made('POST /auth/local')[0]!.headers.get('X-Quorum-Platform')).toBe('1')
+    expect(useSession().me.value).toEqual(admin)
+    expect(router.currentRoute.value.fullPath).toBe('/upload')
+  })
+
+  it('says a code is not valid in the platform\'s own words, and stays', async () => {
+    fake.answer('POST /auth/local', problem(401, 'auth.code-invalid', 'That code is not valid: it may be used, expired or mistyped.'))
+    const { wrapper, router } = await page()
+
+    await wrapper.find('input').setValue('nope')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"]').text()).toBe('That code is not valid: it may be used, expired or mistyped.')
+    expect(router.currentRoute.value.fullPath).toBe('/sign-in/local')
+  })
+
+  it('prints a new code, and says where it is', async () => {
+    fake.answer('POST /auth/local/code', { status: 204 })
+    const { wrapper } = await page()
+
+    await wrapper.findAll('button')[1]!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"]').text()).toBe('A new code is on the console.')
+  })
+
+  it('says a code was printed less than a minute ago, in the platform\'s words', async () => {
+    fake.answer('POST /auth/local/code', problem(429, 'auth.code-too-soon', 'A new code was printed less than a minute ago.'))
+    const { wrapper } = await page()
+
+    await wrapper.findAll('button')[1]!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"]').text()).toBe('A new code was printed less than a minute ago.')
+  })
+
+  it('says the session ended when the address says it did', async () => {
+    const { wrapper } = await page('/sign-in/local?ended=1')
+
+    expect(wrapper.find('[role="status"]').text()).toBe('Your session ended: sign in again.')
+  })
+})

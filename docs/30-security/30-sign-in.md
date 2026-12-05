@@ -8,7 +8,7 @@ The platform signs people in through your OpenID Connect provider, Keycloak for 
 
 **The client is confidential.** The platform authenticates to the provider's token endpoint with its client's secret, sent as HTTP Basic (`client_secret_basic`), and uses the authorization code flow with PKCE, `S256`. It asks for `openid profile email`, and its redirect URI is the public URL's, exactly: `https://platform.example.com/auth/callback`.
 
-1. The sign-in page's button opens `GET /auth/login?return=<path>`. The platform makes a state, a nonce and a PKCE verifier, keeps them for ten minutes in the database, the state by its hash, gives the browser a cookie that binds the sign-in to it, and sends the browser to the provider's authorization endpoint.
+1. The sign-in page's button opens `GET /auth/login?return=<path>`. The platform makes a state, a nonce and a PKCE verifier, keeps them for ten minutes in the database, the state by its hash, gives the browser a cookie that binds the sign-in to it, and sends the browser to the provider's authorization endpoint. When the provider was not reached at start and the request is a browser's navigation, one that asks for an HTML page, the browser is sent to `/sign-in?failed=unavailable`, which says so in the app's words; any other caller is answered 503 `auth.unavailable` as a problem.
 2. The person signs in at the provider, which sends the browser back to `/auth/callback`.
 3. The platform reads the sign-in it began and deletes it, so a state serves once. It checks that the browser holds the binding cookie and that the answer names the platform's issuer, exchanges the code with the verifier, and verifies the ID token: its signature, issuer, audience, expiry and nonce. It writes the person by issuer and subject, begins a session, and sends the browser back to the path it started from.
 
@@ -112,7 +112,7 @@ The app opens it: the provider ends its own session and sends the person back to
 
 **A person can always sign out.** The sign-out asks for the session's cookie and nothing more, and asks the provider nothing, so it ends the session in whatever state it is: while the provider does not answer a refresh, once the session has been idle too long or reached its end, and even when its row is already gone, in which case the end-session URL names the client, `client_id=quorum-platform`, in place of the hint. The provider's own session is ended either way. A request with no session's cookie at all is answered 401 `auth.required`.
 
-`GET /v1/me` answers who is signed in: the person's `name`, the `issuerHost` they signed in through, their `subject` there, the `mode`, and their `role` and `permissions`, which stay empty while they have none. [Roles and members](../20-using/30-roles-and-members.md) says what each role holds and who gives it.
+`GET /v1/me` answers who is signed in: the person's `name`, the `issuerHost` they signed in through, their `subject` there, the `mode`, and their `role` and `permissions`, which stay empty while they have none, and, only while they have none, `noAdmin`: whether the organization has no admin that this issuer signs in, which is what tells the no-role page to name the bootstrap variable. [Roles and members](../20-using/30-roles-and-members.md) says what each role holds and who gives it.
 
 ## The one-machine sign-in
 
