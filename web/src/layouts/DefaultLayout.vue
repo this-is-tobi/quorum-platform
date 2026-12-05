@@ -133,7 +133,7 @@ async function signOut() {
     <header ref="header" class="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2">
       <span class="font-semibold"><ShownText :text="title" /></span>
       <nav v-if="links.length > 0" aria-label="Views" class="flex gap-3 text-sm">
-        <RouterLink v-for="link in links" :key="link.name" :to="link.to" class="rounded px-1 underline-offset-4 hover:underline">
+        <RouterLink v-for="link in links" :key="link.name" :to="link.to" class="inline-flex min-h-6 items-center rounded px-1 underline-offset-4 hover:underline">
           {{ link.label }}
         </RouterLink>
       </nav>
