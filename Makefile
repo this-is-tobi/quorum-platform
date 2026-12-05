@@ -228,6 +228,15 @@ test: ## Run the tests: race detector, shuffled, uncached, on the PostgreSQL nam
 test-perf: ## Run the timing tests, without the race detector, on the test database as make test does
 	$(MAKE) --no-print-directory test TEST_FLAGS='-count=1 -p 1 -run $(PERF_TESTS)' GOPKGS=$(PERF_PKGS)
 
+# What CI's Go jobs compile, compiled and nothing run, for the Cache workflow to save on main: sqlc,
+# the vet, and the test builds without and with the race detector. `go test -exec=true` builds each
+# test binary and hands it to true, which runs nothing.
+go-cache: ## Compile what CI's Go jobs compile, running nothing, to fill Go's caches
+	$(SQLC) version >/dev/null
+	go vet $(GOPKGS)
+	go test -count=1 -exec=true $(GOPKGS)
+	go test -race -count=1 -exec=true $(GOPKGS)
+
 test-db-up: ## Start the test database on 127.0.0.1:55432 and wait until it answers
 	docker compose -f compose.test.yaml up -d --wait
 	@mkdir -p $(TOOLS) && printf '%s' '$(TEST_DB_PASSWORD)' > $(TEST_DB_PASSWORD_FILE)
@@ -253,4 +262,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf test-db-up test-db-down test-db-migrate ci clean
+.PHONY: help setup download tidy build run generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean
