@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Ref } from 'vue'
-import { computed, ref, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watchEffect } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import KeysDialog from '~/components/KeysDialog.vue'
 import ShownText from '~/components/ShownText.vue'
@@ -12,7 +12,10 @@ import { useKeys } from '~/composables/useKeys'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { contrasts, themes, useTheme } from '~/composables/useTheme'
+import { useToast } from '~/composables/useToast'
+import { ApiProblem } from '~/lib/api'
 import { shownText } from '~/lib/shown-text'
+import { viewKeys } from '~/lib/words/keys'
 
 /**
  * The app's frame (Decision 34): `quorum · <project> · <view>`, the links to the views
@@ -53,11 +56,11 @@ const controls = computed<Control[]>(() => [
   control('Contrast', contrast, contrasts),
 ])
 
-const toast = ref({ open: false, text: '' })
+const { toast, say } = useToast()
 
 function choose(picked: Control, value: string) {
   picked.choose(value)
-  toast.value = { open: true, text: `${picked.label} is now ${value}.` }
+  say(`${picked.label} is now ${value}.`)
 }
 
 const keysOpen = ref(false)
@@ -73,7 +76,13 @@ watchEffect(() => {
   }
 })
 
-const title = computed(() => ['quorum', me.value?.role ? projects.current.value?.name : undefined, route.meta.view]
+// The project a view is of, when its address names one, else the first, which the other views use until they choose.
+const project = computed(() => projects.list.value?.find(candidate => candidate.slug === route.params.project) ?? projects.current.value)
+
+// The footer says the keys of the view it frames.
+const keys = computed(() => viewKeys(route.name))
+
+const title = computed(() => ['quorum', me.value?.role ? project.value?.name : undefined, route.meta.view]
   .filter((part): part is string => part !== undefined && part !== '')
   .join(' · '))
 watchEffect(() => {
@@ -81,25 +90,51 @@ watchEffect(() => {
 })
 
 // The views that exist, in the frame's order: a link arrives with its page, and Admin is an admin's.
+// A view of a project goes to the project the frame names, and has no link while there is none.
 const links = computed(() => [
-  { name: 'queue', label: 'Queue', shown: true },
-  { name: 'runs', label: 'Runs', shown: true },
-  { name: 'summary', label: 'Summary', shown: true },
-  { name: 'upload', label: 'Upload', shown: true },
-  { name: 'admin', label: 'Admin', shown: me.value?.role === 'admin' },
+  { name: 'queue', label: 'Queue', shown: project.value !== undefined, to: { name: 'queue', params: { project: project.value?.slug ?? '' } } },
+  { name: 'runs', label: 'Runs', shown: project.value !== undefined, to: { name: 'runs', params: { project: project.value?.slug ?? '' } } },
+  { name: 'summary', label: 'Summary', shown: project.value !== undefined, to: { name: 'summary', params: { project: project.value?.slug ?? '' } } },
+  { name: 'upload', label: 'Upload', shown: true, to: { name: 'upload' } },
+  { name: 'admin', label: 'Admin', shown: me.value?.role === 'admin', to: { name: 'admin' } },
 ].filter(link => link.shown && me.value?.role && router.hasRoute(link.name)))
 
+// The header is sticky, so a row or a field a key brings into view must stop below it: the
+// document's scroll padding is the header's height (Decision 36).
+const header = useTemplateRef<HTMLElement>('header')
+let watching: ResizeObserver | undefined
+onMounted(() => {
+  const element = header.value
+  if (element && typeof ResizeObserver !== 'undefined') {
+    watching = new ResizeObserver(() => {
+      document.documentElement.style.setProperty('--qp-header', `${element.offsetHeight}px`)
+    })
+    watching.observe(element)
+  }
+})
+onBeforeUnmount(() => watching?.disconnect())
+
+// A sign-out that failed leaves the person signed in, and says why (PF88).
 async function signOut() {
-  window.location.assign(await session.signOut())
+  let target: string
+  try {
+    target = await session.signOut()
+  } catch (error) {
+    say(shownText(error instanceof ApiProblem
+      ? `The platform did not sign you out: ${error.title} Try again.`
+      : `The sign-out did not reach the platform: ${error instanceof Error ? error.message : String(error)}. Try again.`))
+    return
+  }
+  window.location.assign(target)
 }
 </script>
 
 <template>
   <div class="flex min-h-screen flex-col">
-    <header class="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2">
+    <header ref="header" class="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2">
       <span class="font-semibold"><ShownText :text="title" /></span>
       <nav v-if="links.length > 0" aria-label="Views" class="flex gap-3 text-sm">
-        <RouterLink v-for="link in links" :key="link.name" :to="{ name: link.name }" class="rounded px-1 underline-offset-4 hover:underline">
+        <RouterLink v-for="link in links" :key="link.name" :to="link.to" class="rounded px-1 underline-offset-4 hover:underline">
           {{ link.label }}
         </RouterLink>
       </nav>
@@ -144,7 +179,7 @@ async function signOut() {
     </main>
 
     <footer class="border-t border-border px-4 py-2 text-sm text-muted">
-      ? shows the keys
+      {{ keys }}
     </footer>
   </div>
 

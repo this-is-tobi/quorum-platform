@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { breaking, main } from './server'
+import { freshSlug, newProject, resultFile, signedIn, signIn, upload } from './fixtures'
+import { breaking, main, people } from './server'
 
 interface Violation {
   directive: string
@@ -85,6 +86,30 @@ test('runs the shell under the enforced policy with Trusted Types, with no viola
 
   expect(await violationsOf(page)).toEqual([])
   // A browser sends its report as the violation happens: a moment is all it needs.
+  await page.waitForTimeout(500)
+  expect(await reportsCounted(request)).toBe(false)
+})
+
+test('opens and closes the chooser\'s Popover under the policy, with no violation', async ({ page, request, playwright }) => {
+  const admin = await signedIn(playwright, people.admin.subject)
+  const slug = freshSlug('policy')
+  await newProject(admin, slug)
+  expect((await upload(admin, slug, resultFile('all-profiles'))).status()).toBe(201)
+  await admin.dispose()
+  await signIn(page, people.admin.subject)
+  await page.goto(`/projects/${slug}/findings`)
+  await expect(page.locator('tr[aria-selected="true"]')).toBeVisible()
+
+  // The chooser, in Reka's Popover: it takes the focus, the keys are its own, Escape closes it.
+  for (const [key, title] of [['f', 'Why false?'], ['n', 'Why not exploitable?']] as const) {
+    await page.keyboard.press(key)
+    const chooser = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: title }) })
+    await expect(chooser).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(chooser).toBeHidden()
+  }
+
+  expect(await violationsOf(page)).toEqual([])
   await page.waitForTimeout(500)
   expect(await reportsCounted(request)).toBe(false)
 })

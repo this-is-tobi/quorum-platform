@@ -47,12 +47,26 @@ describe('router', () => {
   it('shows the first run for the root and for a path it does not know, to a person with a role', async () => {
     platformOf('oidc', 'admin')
 
-    for (const path of ['/', '/runs/3', '/projects/example/findings/7', '/no/such/page']) {
+    for (const path of ['/', '/runs/3', '/projects/example/findings/seven', '/no/such/page']) {
       const router = await go(path)
 
       expect(router.currentRoute.value.name).toBe('welcome')
       expect(router.currentRoute.value.matched[0]?.components?.default).toBe(WelcomePage)
     }
+  })
+
+  it('shows a project\'s queue and a finding by its number, the filter in the address kept', async () => {
+    platformOf('oidc', 'admin')
+
+    const queue = await go('/projects/example/findings?q=file%3Asrc')
+    expect(queue.currentRoute.value.name).toBe('queue')
+    expect(queue.currentRoute.value.params).toEqual({ project: 'example' })
+    expect(queue.currentRoute.value.query).toEqual({ q: 'file:src' })
+
+    const finding = await go('/projects/example/findings/7?q=file%3Asrc')
+    expect(finding.currentRoute.value.name).toBe('finding')
+    expect(finding.currentRoute.value.params).toEqual({ project: 'example', finding: '7' })
+    expect(finding.currentRoute.value.query).toEqual({ q: 'file:src' })
   })
 
   it.each([

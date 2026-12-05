@@ -14,8 +14,7 @@ import { problemTitle } from '~/lib/words/problems'
 /**
  * The first run (Decision 34): while the organization has no project, an admin is shown how
  * to add the first and how to upload a result to it, and anyone else who to ask. With a project,
- * there is nothing to start: the page leads on to the upload, the one view there is to go to
- * until the others arrive.
+ * there is nothing to start: the page leads on to the first project's queue.
  */
 const router = useRouter()
 const { config, can } = useSession()
@@ -46,9 +45,9 @@ watch(repository, (address) => {
   }
 })
 
-watch(() => projects.list.value?.length, (count) => {
-  if (count) {
-    void router.replace('/upload')
+watch(() => projects.list.value?.[0]?.slug, (first) => {
+  if (first) {
+    void router.replace({ name: 'queue', params: { project: first } })
   }
 }, { immediate: true })
 

@@ -90,3 +90,54 @@ export function upload(request: APIRequestContext, project: string, file: { buff
 export function freshSlug(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
+
+/** The generated result the platform's timing test uploads, 133 verdicts of a security review: the one a long queue is made of. */
+export function runCFile(): { name: string, mimeType: string, buffer: Buffer } {
+  return { name: 'run-c-size.json', mimeType: 'application/json', buffer: readFileSync(`${root}internal/ingest/testdata/run-c-size.json`) }
+}
+
+/** A result the platform's own tests keep, changed by `edit` before it is written: a result as another run of quorum could have made it. */
+export function changedResult(name: string, edit: (result: Record<string, unknown>) => void): { name: string, mimeType: string, buffer: Buffer } {
+  const result = JSON.parse(resultFile(name).buffer.toString()) as Record<string, unknown>
+  edit(result)
+  return { name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(result)) }
+}
+
+/** What a queue row says, as the API sends it: the number and the words a spec follows a finding by. */
+export interface QueueRow {
+  number: number
+  profile: string
+  list: string
+  summary: string
+  judgement: { value: string, reason?: string }
+  lifecycle: string
+}
+
+/** The queue of a project, as the API reads it for a filter line. */
+export async function queueOf(request: APIRequestContext, project: string, q = ''): Promise<QueueRow[]> {
+  const response = await request.get(`/v1/projects/${project}/findings`, { params: q === '' ? {} : { q } })
+  expect(response.ok(), `reading the queue of ${project}: ${response.status()}`).toBe(true)
+  return ((await response.json()) as { rows: QueueRow[] }).rows
+}
+
+/** What a decision of a finding says, as the API reads the chain back, the newest first. */
+export interface DecisionRead {
+  axis: string
+  value: string
+  reason?: string
+  locations?: string[]
+  note?: string
+  decider: { name: string }
+}
+
+/** The decisions of a finding, the newest first, through the API: where a spec reads back what the page recorded. */
+export async function decisionsOf(request: APIRequestContext, project: string, number: number): Promise<DecisionRead[]> {
+  const response = await request.get(`/v1/projects/${project}/findings/${number}`)
+  expect(response.ok(), `reading finding ${number} of ${project}: ${response.status()}`).toBe(true)
+  return ((await response.json()) as { decisions: DecisionRead[] }).decisions
+}
+
+/** Records a decision through the API, as a person of the request context does from another window. */
+export async function decide(request: APIRequestContext, project: string, number: number, body: Record<string, unknown>): Promise<void> {
+  await sent(await request.post(`/v1/projects/${project}/findings/${number}/decisions`, { data: body, headers: header }), `deciding finding ${number}`)
+}
