@@ -188,3 +188,14 @@ const nones: Record<string, string> = {
 export function noneWords(none: string): string {
   return own(nones, none) ?? none
 }
+
+// docs/95-reference/20-json-result.md, "Related code": the `reason` of the `off` record (each code's clause, after its code).
+const relatedOffs: Record<string, string> = {
+  diff: 'a diff names no commit to read code at',
+  'no-commit-yet': 'the local changes of a repository that has no commit yet',
+}
+
+/** Why a review ran without related code, in quorum's words. */
+export function relatedOffWords(reason: string): string {
+  return own(relatedOffs, reason) ?? reason
+}

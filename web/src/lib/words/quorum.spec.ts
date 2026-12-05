@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { causeWords, failureWords, flagWords, gapWords, leftOutWords, noneWords } from './quorum'
+import { causeWords, failureWords, flagWords, gapWords, leftOutWords, noneWords, relatedOffWords } from './quorum'
 
 // Each expected string is copied from the page and section named above its table,
 // of quorum 0.18.0's documentation: the words are quorum's, never the platform's.
@@ -174,5 +174,19 @@ describe('noneWords', () => {
 
   it('words a reason a later release adds by its code word, never as an error', () => {
     expect(noneWords('quota')).toBe('quota')
+  })
+})
+
+// docs/95-reference/20-json-result.md, "Related code": the `off` record's `reason`.
+describe('relatedOffWords', () => {
+  it.each([
+    ['diff', 'a diff names no commit to read code at'],
+    ['no-commit-yet', 'the local changes of a repository that has no commit yet'],
+  ])('words %s as quorum\'s page does', (reason, words) => {
+    expect(relatedOffWords(reason)).toBe(words)
+  })
+
+  it('words a reason a later release adds by its code word, never as an error', () => {
+    expect(relatedOffWords('quota')).toBe('quota')
   })
 })

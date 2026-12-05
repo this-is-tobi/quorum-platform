@@ -42,6 +42,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 - [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
 
 *Security*
+- [The boundary](./docs/30-security/10-the-boundary.md) *- What the admin page states of the deployment, line by line, and what each line says*
 - [Sign-in and the policy](./docs/30-security/30-sign-in.md) *- How a person signs in through the identity provider, the session's cookie, the tokens kept on the server, their refresh and the lifetimes; and the content security policy the web app runs under*
 
 *Reference*

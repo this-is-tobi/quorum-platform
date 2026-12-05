@@ -87,3 +87,12 @@ select exists (
     where m.object_type = 'organization' and m.object_id = app_org() and m.relation = 'admin'
       and p.issuer = sqlc.arg(issuer)
 ) as has_admin;
+
+-- name: CountOrganizationAdmins :one
+-- How many admins of the issuer the organization has, which the admin page says beside the bootstrap
+-- admin's variable: once there is one, the variable does nothing. Counted as OrganizationHasAdmin does.
+select count(*)::int as admins
+from memberships m
+join principals p on p.id = m.subject_id
+where m.object_type = 'organization' and m.object_id = app_org() and m.relation = 'admin'
+  and p.issuer = sqlc.arg(issuer);

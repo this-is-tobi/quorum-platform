@@ -12,6 +12,23 @@ import (
 	"github.com/google/uuid"
 )
 
+const countOrganizationAdmins = `-- name: CountOrganizationAdmins :one
+select count(*)::int as admins
+from memberships m
+join principals p on p.id = m.subject_id
+where m.object_type = 'organization' and m.object_id = app_org() and m.relation = 'admin'
+  and p.issuer = $1
+`
+
+// How many admins of the issuer the organization has, which the admin page says beside the bootstrap
+// admin's variable: once there is one, the variable does nothing. Counted as OrganizationHasAdmin does.
+func (q *Queries) CountOrganizationAdmins(ctx context.Context, issuer string) (int32, error) {
+	row := q.db.QueryRow(ctx, countOrganizationAdmins, issuer)
+	var admins int32
+	err := row.Scan(&admins)
+	return admins, err
+}
+
 const deleteOrganizationRole = `-- name: DeleteOrganizationRole :exec
 delete from memberships
 where subject_id = $1 and object_type = 'organization' and object_id = app_org()

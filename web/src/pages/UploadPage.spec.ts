@@ -31,13 +31,13 @@ let fake: ReturnType<typeof fakePlatform>
 // The run's page, as the app's router names it, for the link to a stored run.
 const runRoute: RouteRecordRaw = { path: '/projects/:project/runs/:run', name: 'run', component: { render: () => null } }
 
-async function page(routes: RouteRecordRaw[] = []) {
+async function page() {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/upload', component: UploadPage },
       { path: '/', component: { render: () => null } },
-      ...routes,
+      runRoute,
     ],
   })
   await router.push('/upload')
@@ -119,20 +119,10 @@ describe('uploadPage', () => {
     expect(wrapper.find('[role="status"]').text()).toContain('Stored run #7')
   })
 
-  it('links the run once there is a page for it', async () => {
-    fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
-    const { wrapper } = await page([runRoute])
-
-    await choose(wrapper, file())
-    await flushPromises()
-
-    expect(wrapper.find('[role="status"] a').text()).toBe('Open run #7')
-  })
-
   it('links the run in the project the result went to, whatever the select holds since', async () => {
     fake.answer('GET /v1/projects', { body: [project, { ...project, slug: 'other-project', name: 'Other' }] })
     fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
-    const { wrapper } = await page([runRoute])
+    const { wrapper } = await page()
     await choose(wrapper, file())
     await flushPromises()
 

@@ -1,0 +1,140 @@
+package projects
+
+import (
+	"context"
+	"errors"
+	"math"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/this-is-tobi/quorum-platform/internal/store"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
+)
+
+const (
+	// trendRuns is how many of the last runs the trend shows the kept findings of.
+	trendRuns = 8
+	// week is how far back the summary's week, and the median's window, reach.
+	week = 7 * 24 * time.Hour
+	day  = 24 * time.Hour
+)
+
+// SummaryRun is the latest run that was read.
+type SummaryRun struct {
+	Number     int       `json:"number" doc:"The run's number in its project."`
+	Head       string    `json:"head,omitempty" doc:"The commit its review's diff ended at, when its source names one."`
+	ReceivedAt time.Time `json:"receivedAt" doc:"When the platform received the result."`
+	View       string    `json:"view" enum:"full,public" doc:"A full result or a public view."`
+}
+
+// ProfileCount is how many open findings a profile holds.
+type ProfileCount struct {
+	Profile string `json:"profile" doc:"The profile's id."`
+	Count   int    `json:"count" doc:"How many open findings it holds."`
+}
+
+// OpenCounts is the findings that are open: those whose lifecycle is open and whose last occurrence was kept or unreviewed.
+type OpenCounts struct {
+	Total     int            `json:"total" doc:"How many findings are open: the sum of the profiles'."`
+	ByProfile []ProfileCount `json:"byProfile" nullable:"false" doc:"How many each profile holds, the most first, those with none left out."`
+}
+
+// TriageCounts is what the judgements of the open findings say, and how long a person takes to make one.
+type TriageCounts struct {
+	Undecided      int    `json:"undecided" doc:"The open findings no judgement was made of, or whose not exploitable one expired."`
+	True           int    `json:"true" doc:"The open findings judged true."`
+	False          int    `json:"false" doc:"The open findings judged false."`
+	NotExploitable int    `json:"notExploitable" doc:"The open findings judged not exploitable, and not expired."`
+	MedianDecision *int64 `json:"medianDecisionMs,omitempty" doc:"The median time from a finding being shown to a person's judgement of it, in milliseconds, over the judgements of the last 7 days that a time was measured for. Absent while there is none."`
+}
+
+// OldestOpen is the open finding that was first seen longest ago.
+type OldestOpen struct {
+	Days    int    `json:"days" doc:"How many whole days ago the platform first saw it."`
+	Profile string `json:"profile" doc:"The profile that found it."`
+	Level   string `json:"level,omitempty" enum:"high,medium,low" doc:"The level it was kept at. Absent for an unreviewed finding."`
+}
+
+// Trend is how the findings moved.
+type Trend struct {
+	KeptPerRun       []int `json:"keptPerRun" nullable:"false" doc:"The findings the panel kept in each of the last 8 runs that were read, the oldest first, over every profile."`
+	NewThisWeek      int   `json:"newThisWeek" doc:"The findings first seen in the last 7 days, of those the summary counts."`
+	ResolvedThisWeek int   `json:"resolvedThisWeek" doc:"The findings resolved in the last 7 days that are still resolved, of those the summary counts."`
+}
+
+// Summary is what a project holds, in numbers that were read from one snapshot of the database.
+type Summary struct {
+	LastRun    *SummaryRun  `json:"lastRun,omitempty" doc:"The latest run that was read. Absent while none was."`
+	Open       OpenCounts   `json:"open" doc:"The findings that are open."`
+	Triage     TriageCounts `json:"triage" doc:"What the judgements of the open findings say."`
+	OldestOpen *OldestOpen  `json:"oldestOpen,omitempty" doc:"The open finding that was first seen longest ago. Absent while none is open."`
+	Trend      Trend        `json:"trend" doc:"How the findings moved."`
+}
+
+// summaryOf reads a project's summary as of now, in the snapshot q belongs to: every number of it is of one
+// state of the database, so that the open total is the sum of its profiles and the triage counts add up to it
+// whatever a result read meanwhile changes.
+func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, now time.Time) (Summary, error) {
+	since := store.Timestamp(now.Add(-week))
+	summary := Summary{Open: OpenCounts{ByProfile: []ProfileCount{}}, Trend: Trend{KeptPerRun: []int{}}}
+
+	counts, err := q.SummaryFindings(ctx, db.SummaryFindingsParams{ProjectID: project, Now: now, WeekStart: since})
+	if err != nil {
+		return Summary{}, err
+	}
+	for _, c := range counts {
+		summary.Trend.NewThisWeek += int(c.NewThisWeek)
+		summary.Trend.ResolvedThisWeek += int(c.ResolvedThisWeek)
+		summary.Triage.Undecided += int(c.Undecided)
+		summary.Triage.True += int(c.IsTrue)
+		summary.Triage.False += int(c.IsFalse)
+		summary.Triage.NotExploitable += int(c.NotExploitable)
+		if c.Open > 0 {
+			summary.Open.Total += int(c.Open)
+			summary.Open.ByProfile = append(summary.Open.ByProfile, ProfileCount{Profile: c.Profile, Count: int(c.Open)})
+		}
+	}
+	slices.SortStableFunc(summary.Open.ByProfile, func(a, b ProfileCount) int { return b.Count - a.Count })
+
+	median, err := q.SummaryMedianDecision(ctx, db.SummaryMedianDecisionParams{ProjectID: project, WeekStart: since, Now: now})
+	if err != nil {
+		return Summary{}, err
+	}
+	if median.Decided > 0 {
+		ms := int64(math.Round(median.MedianMs))
+		summary.Triage.MedianDecision = &ms
+	}
+
+	oldest, err := q.SummaryOldestOpen(ctx, project)
+	switch {
+	case err == nil:
+		summary.OldestOpen = &OldestOpen{Days: max(0, int(now.Sub(oldest.FirstSeenAt)/day)), Profile: oldest.Profile}
+		if oldest.Level != nil {
+			summary.OldestOpen.Level = *oldest.Level
+		}
+	case !errors.Is(err, store.ErrNoRows):
+		return Summary{}, err
+	}
+
+	run, err := q.SummaryLastRun(ctx, project)
+	switch {
+	case err == nil:
+		summary.LastRun = &SummaryRun{Number: int(run.Number), Head: run.Head, ReceivedAt: run.ReceivedAt}
+		if run.View != nil {
+			summary.LastRun.View = *run.View
+		}
+	case !errors.Is(err, store.ErrNoRows):
+		return Summary{}, err
+	}
+
+	kept, err := q.SummaryKeptPerRun(ctx, db.SummaryKeptPerRunParams{ProjectID: project, Limit: trendRuns})
+	if err != nil {
+		return Summary{}, err
+	}
+	for _, n := range slices.Backward(kept) {
+		summary.Trend.KeptPerRun = append(summary.Trend.KeptPerRun, int(n))
+	}
+	return summary, nil
+}

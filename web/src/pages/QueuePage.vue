@@ -10,6 +10,7 @@ import VotesCell from '~/components/VotesCell.vue'
 import { useDecide } from '~/composables/useDecide'
 import { useKeys } from '~/composables/useKeys'
 import { useLoad } from '~/composables/useLoad'
+import { useLoadMore } from '~/composables/useLoadMore'
 import { useQueueOrder } from '~/composables/useQueueOrder'
 import { api, ApiProblem } from '~/lib/api'
 import { rowAfter } from '~/lib/decision'
@@ -43,7 +44,7 @@ const rows = shallowRef<Row[]>([])
 const counts = shallowRef<Omit<Queue, 'rows'>>()
 const selected = ref(0)
 const selectedSince = ref(Date.now())
-const loadingMore = ref(false)
+const loadingMore = useLoadMore('more findings')
 
 const root = useTemplateRef<HTMLElement>('root')
 const filterField = () => root.value?.querySelector<HTMLInputElement>('input[data-filter]')
@@ -68,8 +69,17 @@ function take(queue: Queue, kept: Row[] = []) {
   order.remember(project.value, applied.value, rows.value.map(row => row.number))
 }
 
-const load = useLoad('the queue', async () => {
-  take(await fetchQueue())
+const load = useLoad('the queue', () => {
+  // A next page asked for before the queue was read again is not this queue's.
+  loadingMore.reset()
+  return fetchQueue()
+})
+// The rows and the selection follow the answer `useLoad` kept: a list that a newer reading replaced changes neither.
+watch(load.data, (queue) => {
+  if (queue !== undefined) {
+    loadingMore.reset()
+    take(queue)
+  }
 })
 
 // A new project or a new filter reads the queue again, from its first row.
@@ -125,15 +135,10 @@ async function focusSelected() {
 
 async function more() {
   const after = counts.value?.next
-  if (after === undefined || loadingMore.value) {
+  if (after === undefined) {
     return
   }
-  loadingMore.value = true
-  try {
-    take(await fetchQueue(after), rows.value)
-  } finally {
-    loadingMore.value = false
-  }
+  await loadingMore.run(() => fetchQueue(after), page => take(page, rows.value))
 }
 
 async function move(step: 1 | -1) {
@@ -332,9 +337,12 @@ const under = computed(() => {
       </table>
 
       <div v-if="counts.next" class="mt-3">
-        <Button :disabled="loadingMore" @click="more">
+        <Button :disabled="loadingMore.pending.value" @click="more">
           Show more findings
         </Button>
+        <p v-if="loadingMore.words.value" role="status" class="mt-2 text-sm text-muted">
+          <ShownText :text="loadingMore.words.value" />
+        </p>
       </div>
 
       <p class="mt-4 text-sm text-muted">

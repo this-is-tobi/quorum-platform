@@ -124,7 +124,7 @@ not ready: the database did not answer; the OIDC issuer did not answer
 
 ## What the start log says
 
-One line, in the order of the other choices, says how the platform is connected:
+One line, in the order of the other choices, says how the platform is connected, after `database: `, as the admin page draws it ([the boundary](../30-security/10-the-boundary.md#database)):
 
 ```text
 PostgreSQL 18.7, row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified

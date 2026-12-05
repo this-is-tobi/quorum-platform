@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -1141,63 +1142,24 @@ func mustRead(t *testing.T, file string) []byte {
 	return content
 }
 
-func TestTheTransportLineSaysHowTheHopToThePodIsServed(t *testing.T) {
-	p := writePair(t, t.TempDir(), 1)
-	leaf := parseLeaf(t, p.certPEM)
-	loopback, pod := platformtest.LocalConfig(), platformtest.OIDCConfig()
-	published := platformtest.OIDCConfig()
-	published.OIDC = nil
-	published.LocalPublishedOnLoopback = true
-
-	cases := []struct {
-		name string
-		cfg  config.Config
-		leaf *x509.Certificate
-		want string
-	}{
-		{"a pair", pod, leaf, "TLS to the pod, certificate for localhost, expires " + leaf.NotAfter.UTC().Format("2006-01-02")},
-		{"no pair on a pod's address", pod, nil, "TLS ends in front of the platform: the hop to the pod is plaintext"},
-		{"a loopback listener", loopback, nil, "plaintext on this machine's loopback"},
-		{"a published loopback port", published, nil, "plaintext on this machine's loopback"},
-	}
-	for _, tc := range cases {
-		if got := server.TransportLine(tc.cfg, tc.leaf); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}
-
-func parseLeaf(t *testing.T, certPEM []byte) *x509.Certificate {
-	t.Helper()
-	block, _ := pem.Decode(certPEM)
-	leaf, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return leaf
-}
-
-func TestTheStartLogListsTheChoicesWithTheTransportAmongThem(t *testing.T) {
+func TestTheStartLogPrintsTheLinesTheAdminPageDraws(t *testing.T) {
 	var logs platformtest.LockedBuffer
 	platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Logger: platformtest.NewLogger(&logs)})
 
-	var names []string
+	var lines []string
 	for _, l := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
 		var entry map[string]any
 		if json.Unmarshal([]byte(l), &entry) == nil && entry["msg"] == "choice" {
-			names = append(names, fmt.Sprint(entry["name"]))
-			if entry["name"] == "transport" && entry["line"] != "plaintext on this machine's loopback" {
-				t.Errorf("transport line %v, want the loopback one", entry["line"])
-			}
+			lines = append(lines, fmt.Sprint(entry["line"]))
 		}
 	}
-	for _, want := range []string{"role", "address", "transport", "storage"} {
+	for _, want := range []string{"role: api", "address: ", "transport: plaintext on this machine's loopback", "storage: the volume's encryption is not stated"} {
 		found := false
-		for _, name := range names {
-			found = found || name == want
+		for _, line := range lines {
+			found = found || strings.HasPrefix(line, want)
 		}
 		if !found {
-			t.Errorf("no choice named %s in the start log (choices %v)", want, names)
+			t.Errorf("no choice line starts with %q in the start log (lines %q)", want, lines)
 		}
 	}
 }
@@ -1286,7 +1248,7 @@ func TestTheStartLogSaysWhatTheDatabaseIs(t *testing.T) {
 	var logs platformtest.LockedBuffer
 	platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Store: database, Logger: platformtest.NewLogger(&logs), Console: io.Discard})
 
-	choices := map[string]string{}
+	var choices []string
 	var organization map[string]any
 	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
 		var record map[string]any
@@ -1295,13 +1257,16 @@ func TestTheStartLogSaysWhatTheDatabaseIs(t *testing.T) {
 		}
 		switch record["msg"] {
 		case "choice":
-			choices[record["name"].(string)] = record["line"].(string)
+			choices = append(choices, record["line"].(string))
 		case "organization":
 			organization = record
 		}
 	}
-	if line := choices["database"]; !strings.Contains(line, ", row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS not used") {
-		t.Errorf("the database choice is %q, want the line of Decision 31", line)
+	if !slices.ContainsFunc(choices, func(line string) bool {
+		return strings.HasPrefix(line, "database: PostgreSQL ") &&
+			strings.HasSuffix(line, ", row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS not used")
+	}) {
+		t.Errorf("the choices are %q, want a database line of Decision 31", choices)
 	}
 	if organization["name"] != "default" || organization["id"] != database.Org().String() {
 		t.Errorf("the organization record is %v, want the default organization and its id", organization)

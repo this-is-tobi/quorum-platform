@@ -15,7 +15,8 @@ import { cn } from '~/lib/cn'
 /**
  * A select over a list of strings, composed from Reka UI's parts. `label` is
  * drawn before the value and names the control, with the value, for a screen
- * reader: `Theme: dark`. The attributes that are not props go to the trigger.
+ * reader: `Theme: dark`. The attributes that are not props go to the trigger, an `aria-label` of them
+ * in place of that name.
  */
 defineOptions({ inheritAttrs: false })
 
@@ -35,8 +36,8 @@ const name = computed(() => props.label ? `${props.label}: ${modelValue.value}` 
 <template>
   <SelectRoot v-model="modelValue" :disabled="props.disabled">
     <SelectTrigger
-      v-bind="$attrs"
       :aria-label="name"
+      v-bind="$attrs"
       :class="cn('inline-flex h-8 items-center gap-1 rounded border border-border bg-bg px-2 text-sm disabled:cursor-not-allowed disabled:opacity-50', props.class)"
     >
       <span v-if="props.label" class="text-muted">{{ props.label }}:</span>

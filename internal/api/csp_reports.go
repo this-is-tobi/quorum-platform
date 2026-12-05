@@ -101,7 +101,7 @@ func RegisterCSPReports(a huma.API, reg *routes.Registry, metrics *obs.Metrics, 
 			return nil, problem.New(http.StatusBadRequest, "request.invalid", "The request is not valid: the body is not a content security policy report.")
 		}
 		for _, report := range reports {
-			metrics.CSPReports.WithLabelValues(report.directive).Inc()
+			metrics.CountCSPReport(report.directive)
 			obs.Log(ctx).Info("csp report", "directive", report.directive, "blocked", report.blocked, "id", obs.RequestID(ctx))
 		}
 		return &struct{}{}, nil

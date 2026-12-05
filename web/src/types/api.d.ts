@@ -61,6 +61,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the platform chose
+         * @description Each choice of the deployment as fields and as the lines that say it, the lines the start log prints. The response holds no secret: no database address or password, no client secret and no session key.
+         */
+        get: operations["get-choices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/members": {
         parameters: {
             query?: never;
@@ -180,7 +200,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A project */
+        /**
+         * A project, with its summary
+         * @description The summary counts the open findings by profile, what the judgements say, how long a person takes to decide, the age of the oldest open finding and the trend of the last runs, all of one snapshot of the database.
+         */
         get: operations["get-project"];
         put?: never;
         post?: never;
@@ -254,7 +277,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The runs of a project, the newest first */
+        /** The runs of a project, the newest first, a page at a time */
         get: operations["list-runs"];
         put?: never;
         /**
@@ -306,6 +329,42 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Bootstrap: {
+            /**
+             * Format: int64
+             * @description How many admins the organization has among the people who can sign in: once there is one, the variable does nothing.
+             */
+            admins: number;
+        };
+        Certificate: {
+            /**
+             * Format: date-time
+             * @description When it expires.
+             */
+            expiresAt: string;
+            /** @description The name the certificate is for. */
+            name: string;
+        };
+        Choices: {
+            /** @description The first admin's variable, when it is set. */
+            bootstrap?: components["schemas"]["Bootstrap"];
+            /** @description What the platform found of its database. */
+            database?: components["schemas"]["Database"];
+            /** @description What the platform chose, one line for each, in the order a person reads them: what the start log prints and the admin page draws as they come. */
+            lines: string[];
+            /** @description What the content security policy does. */
+            policy: components["schemas"]["Policy"];
+            /** @description The releases of quorum it reads. */
+            quorum: components["schemas"]["Quorum"];
+            /** @description How people sign in. */
+            signIn: components["schemas"]["SignIn"];
+            /** @description What the deployer states of the volume's encryption. Absent when it states nothing. */
+            storageEncrypted?: boolean;
+            /** @description How the hop to the pod is served. */
+            transport: components["schemas"]["Transport"];
+            /** @description What an upload may hold. */
+            uploads: components["schemas"]["Uploads"];
+        };
         Config: {
             /** @description Whether the content security policy is reported and not enforced. */
             cspReportOnly: boolean;
@@ -347,6 +406,24 @@ export interface components {
             repository: string;
             /** @description Lower-case letters, digits, dots, underscores and hyphens, from 1 to 64 characters, starting and ending with a letter or a digit. */
             slug: string;
+        };
+        Database: {
+            /** @description Whether the role owns none of the tables and has no BYPASSRLS, so that the policies bind it. */
+            ownsNone: boolean;
+            /** @description The role the platform connects as. */
+            role: string;
+            /**
+             * Format: int64
+             * @description How many tables hold their rows under forced row-level security.
+             */
+            tables: number;
+            /**
+             * @description verified: encrypted, and the server's certificate checked. unverified: encrypted, not checked. none: not encrypted.
+             * @enum {string}
+             */
+            tls: "verified" | "unverified" | "none";
+            /** @description The server's version. */
+            version: string;
         };
         Decider: {
             /** @description The person's name, or their subject when the identity provider gave no name. */
@@ -714,6 +791,29 @@ export interface components {
             /** @description The votes, in the order the result lists the lenses. */
             votes: components["schemas"]["Vote"][];
         };
+        OldestOpen: {
+            /**
+             * Format: int64
+             * @description How many whole days ago the platform first saw it.
+             */
+            days: number;
+            /**
+             * @description The level it was kept at. Absent for an unreviewed finding.
+             * @enum {string}
+             */
+            level?: "high" | "medium" | "low";
+            /** @description The profile that found it. */
+            profile: string;
+        };
+        OpenCounts: {
+            /** @description How many each profile holds, the most first, those with none left out. */
+            byProfile: components["schemas"]["ProfileCount"][];
+            /**
+             * Format: int64
+             * @description How many findings are open: the sum of the profiles'.
+             */
+            total: number;
+        };
         Outcome: {
             /** @description True when these exact bytes are a run of the project already: nothing changed. */
             duplicate: boolean;
@@ -727,6 +827,15 @@ export interface components {
              * @enum {string}
              */
             status: "read" | "stored-unread" | "duplicate";
+        };
+        Policy: {
+            /** @description Whether the policy is enforced, and not report-only. */
+            enforced: boolean;
+            /**
+             * Format: int64
+             * @description How many reports of the policy were received since the platform started.
+             */
+            reports: number;
         };
         Problem: {
             /** @description A dotted code a program can match on, such as upload.too-large. */
@@ -742,6 +851,15 @@ export interface components {
             title: string;
             /** @description A URI reference naming the kind of problem: always about:blank, the code says the rest. */
             type: string;
+        };
+        ProfileCount: {
+            /**
+             * Format: int64
+             * @description How many open findings it holds.
+             */
+            count: number;
+            /** @description The profile's id. */
+            profile: string;
         };
         ProfileCounts: {
             /**
@@ -786,6 +904,8 @@ export interface components {
             repository: string;
             /** @description The name its routes and its pages call it by: lower-case letters, digits, dots, underscores and hyphens. */
             slug: string;
+            /** @description What the project holds, in numbers of one snapshot. Only the route that reads one project answers it. */
+            summary?: components["schemas"]["Summary"];
         };
         Queue: {
             /**
@@ -809,6 +929,17 @@ export interface components {
              * @description How many findings the project holds.
              */
             total: number;
+        };
+        Quorum: {
+            /** @description The oldest release it reads. Absent when it holds none. */
+            first?: string;
+            /**
+             * Format: int64
+             * @description How many releases it holds.
+             */
+            held: number;
+            /** @description The newest release it reads. Absent when it holds none. */
+            last?: string;
         };
         QuorumRange: {
             /** @description The oldest quorum release this platform reads. */
@@ -841,6 +972,36 @@ export interface components {
              * @enum {string}
              */
             view: "full" | "public";
+        };
+        RunPage: {
+            /** @description The cursor that reads the next page. Absent on the last. */
+            next?: string;
+            /** @description The page's runs, the newest first. */
+            rows: components["schemas"]["RunRow"][];
+        };
+        RunProfile: {
+            /**
+             * Format: int64
+             * @description The findings the panel discarded. In a public view, the count the result states, which includes the finder's, withheld from the view.
+             */
+            discarded: number;
+            /**
+             * Format: int64
+             * @description The findings the panel kept.
+             */
+            kept: number;
+            /** @description The profile's id. */
+            profile: string;
+            /**
+             * Format: int64
+             * @description The findings the review left unreviewed.
+             */
+            unreviewed: number;
+            /**
+             * Format: int64
+             * @description The votes the panel cast on the findings it was asked about, one for each lens of each finding, a vote that gave no answer included. A public view lists the votes of the findings it holds alone.
+             */
+            votes: number;
         };
         RunRef: {
             /**
@@ -918,6 +1079,8 @@ export interface components {
              * @description The run's number in its project.
              */
             number: number;
+            /** @description What the run holds of each profile, in the order the result lists them. Empty while nothing was read of it. */
+            profiles: components["schemas"]["RunProfile"][];
             /**
              * @description How the result reached the platform.
              * @enum {string}
@@ -961,9 +1124,121 @@ export interface components {
              */
             role: "viewer" | "triager" | "admin" | "none";
         };
+        SignIn: {
+            /**
+             * Format: int64
+             * @description How long a session may sit unused before it ends, in seconds. Absent in the local mode.
+             */
+            idleSeconds?: number;
+            /** @description The host of the identity provider, which names it. Absent in the local mode. */
+            issuerHost?: string;
+            /**
+             * Format: int64
+             * @description How long a session may last at most, in seconds. Absent in the local mode.
+             */
+            maxSeconds?: number;
+            /**
+             * @description oidc: an identity provider; local: a one-time code printed on the console, for this machine alone.
+             * @enum {string}
+             */
+            mode: "oidc" | "local";
+        };
         SignOut: {
             /** @description Where the app sends the browser next: the identity provider's end-session endpoint, which signs the person out there too and sends them back to the platform's root. */
             endSessionUrl: string;
+        };
+        Summary: {
+            /** @description The latest run that was read. Absent while none was. */
+            lastRun?: components["schemas"]["SummaryRun"];
+            /** @description The open finding that was first seen longest ago. Absent while none is open. */
+            oldestOpen?: components["schemas"]["OldestOpen"];
+            /** @description The findings that are open. */
+            open: components["schemas"]["OpenCounts"];
+            /** @description How the findings moved. */
+            trend: components["schemas"]["Trend"];
+            /** @description What the judgements of the open findings say. */
+            triage: components["schemas"]["TriageCounts"];
+        };
+        SummaryRun: {
+            /** @description The commit its review's diff ended at, when its source names one. */
+            head?: string;
+            /**
+             * Format: int64
+             * @description The run's number in its project.
+             */
+            number: number;
+            /**
+             * Format: date-time
+             * @description When the platform received the result.
+             */
+            receivedAt: string;
+            /**
+             * @description A full result or a public view.
+             * @enum {string}
+             */
+            view: "full" | "public";
+        };
+        Transport: {
+            /** @description The certificate the pod serves. Present for tls. */
+            certificate?: components["schemas"]["Certificate"];
+            /**
+             * @description tls: TLS to the pod. tls-in-front: TLS ends in front of the platform, so the hop to the pod is plaintext. loopback: plaintext on this machine's loopback.
+             * @enum {string}
+             */
+            state: "tls" | "tls-in-front" | "loopback";
+        };
+        Trend: {
+            /** @description The findings the panel kept in each of the last 8 runs that were read, the oldest first, over every profile. */
+            keptPerRun: number[];
+            /**
+             * Format: int64
+             * @description The findings first seen in the last 7 days, of those the summary counts.
+             */
+            newThisWeek: number;
+            /**
+             * Format: int64
+             * @description The findings resolved in the last 7 days that are still resolved, of those the summary counts.
+             */
+            resolvedThisWeek: number;
+        };
+        TriageCounts: {
+            /**
+             * Format: int64
+             * @description The open findings judged false.
+             */
+            false: number;
+            /**
+             * Format: int64
+             * @description The median time from a finding being shown to a person's judgement of it, in milliseconds, over the judgements of the last 7 days that a time was measured for. Absent while there is none.
+             */
+            medianDecisionMs?: number;
+            /**
+             * Format: int64
+             * @description The open findings judged not exploitable, and not expired.
+             */
+            notExploitable: number;
+            /**
+             * Format: int64
+             * @description The open findings judged true.
+             */
+            true: number;
+            /**
+             * Format: int64
+             * @description The open findings no judgement was made of, or whose not exploitable one expired.
+             */
+            undecided: number;
+        };
+        Uploads: {
+            /**
+             * Format: int64
+             * @description How many results are read at once.
+             */
+            atOnce: number;
+            /**
+             * Format: int64
+             * @description The most bytes a result may hold.
+             */
+            cap: number;
         };
         Vote: {
             /** @description The error of a vote that gave no answer. */
@@ -1083,6 +1358,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignOut"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Choices"];
                 };
             };
             /** @description Error */
@@ -1467,7 +1771,12 @@ export interface operations {
     };
     "list-runs": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The next of a page before, as that page gave it. */
+                cursor?: string;
+                /** @description How many runs a page holds. */
+                limit?: number;
+            };
             header?: never;
             path: {
                 /** @description The project's slug. */
@@ -1483,7 +1792,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunRow"][];
+                    "application/json": components["schemas"]["RunPage"];
                 };
             };
             /** @description Error */

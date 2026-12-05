@@ -23,6 +23,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/this-is-tobi/quorum-platform/internal/admin"
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
@@ -88,6 +89,9 @@ type Deps struct {
 	// other route for reaches. Default: none, so that a test of the middleware sees
 	// the routes it registered alone; Run serves the app embedded in the binary.
 	Web http.Handler
+	// Leaf is the certificate the app's port serves now, which the admin page says the name and the expiry of.
+	// Default: none; Run gives the pair it loaded, which a rotation changes.
+	Leaf func() *x509.Certificate
 	// Clock is the time the TLS pair's recheck and the policy reports' allowance
 	// are measured by, and the time decisions are dated and expire by. Default: time.Now.
 	Clock func() time.Time
@@ -151,10 +155,11 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 	api.RegisterCSPReports(a, reg, deps.Metrics, deps.Clock)
 	authn.Register(a, reg, deps.Sessions)
 	members.Register(a, reg, deps.Store, signInIssuer(cfg))
-	projects.Register(a, reg, deps.Store)
+	projects.Register(a, reg, deps.Store, deps.Clock)
 	ingest.Register(a, reg, deps.Store, deps.Contracts, deps.Metrics, cfg.MaxResultBytes)
 	triage.Register(a, reg, deps.Store, deps.Clock)
 	findings.Register(a, reg, deps.Store, deps.Clock)
+	admin.Register(a, reg, choicesSource(cfg, deps))
 	addWeb(reg, deps.Web)
 	return reg, a
 }
@@ -260,19 +265,22 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
 	defer stop()
 
-	var leaf *x509.Certificate
 	var tlsConfig *tls.Config
 	if cfg.TLSCertFile != "" {
 		certs, err := loadCertificates(cfg, deps.Clock, deps.Logger)
 		if err != nil {
 			return err
 		}
-		leaf = certs.leaf()
+		deps.Leaf = certs.leaf
 		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.GetCertificate}
 	}
 	database, err := prepareDatabase(ctx, deps)
 	if err != nil {
 		return err
+	}
+	choices, err := choicesSource(cfg, deps).Choices(ctx)
+	if err != nil {
+		return fmt.Errorf("reading what the platform chose: %w", err)
 	}
 	// The sign-in is the caller's when it gave one, and none without a database to keep
 	// sessions in; else the issuer's, or, with no issuer, the one-machine code's.
@@ -314,7 +322,7 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		_ = appListener.Close()
 		return err
 	}
-	logChoices(deps.Logger, cfg, leaf, database.line, deps.Contracts)
+	logChoices(deps.Logger, cfg, choices)
 	if local != nil {
 		// The first code, on the console and never in the log, once the port it names is bound.
 		if err := local.PrintCode(ctx); err != nil {
@@ -384,8 +392,6 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 
 // databaseStart is what the server found of its database before it bound a port.
 type databaseStart struct {
-	// line is what to say of the connection, empty with no store.
-	line string
 	// ready and reason are what /readyz started from.
 	ready  bool
 	reason string
@@ -393,8 +399,7 @@ type databaseStart struct {
 
 // prepareDatabase is what the server asks of its database before it binds a port:
 // that the role it connects as is one the policies bind, whether it is fit to
-// serve, which readiness starts from, and what to say of the connection. With no
-// store it asks nothing.
+// serve, which readiness starts from. With no store it asks nothing.
 func prepareDatabase(ctx context.Context, deps Deps) (databaseStart, error) {
 	if deps.Store == nil {
 		return databaseStart{ready: true}, nil
@@ -409,13 +414,8 @@ func prepareDatabase(ctx context.Context, deps Deps) (databaseStart, error) {
 	if !start.ready {
 		logNotReady(deps.Logger, start.reason, cause)
 	}
-	line, err := deps.Store.DatabaseLine(ctx)
-	if err != nil {
-		return databaseStart{}, fmt.Errorf("the database did not answer: %w", err)
-	}
-	start.line = line
 	var name string
-	err = deps.Store.WithOrgRead(ctx, func(q *db.Queries) error {
+	err := deps.Store.WithOrgRead(ctx, func(q *db.Queries) error {
 		organization, err := q.GetOrganization(ctx)
 		name = organization.Name
 		return err
@@ -478,49 +478,6 @@ func bind(given net.Listener, address string) (net.Listener, error) {
 	return listener, nil
 }
 
-// TransportLine says how the hop to the pod is served, one of three states: with a
-// pair, TLS and for whom; with none, either that TLS ends in front of the
-// platform, which is allowed and said, or that the listener is the loopback.
-func TransportLine(cfg config.Config, leaf *x509.Certificate) string {
-	switch {
-	case leaf != nil:
-		name := leaf.Subject.CommonName
-		if len(leaf.DNSNames) > 0 {
-			name = leaf.DNSNames[0]
-		}
-		return "TLS to the pod, certificate for " + name + ", expires " + leaf.NotAfter.UTC().Format("2006-01-02")
-	case config.LoopbackAddress(cfg.Listen) || cfg.LocalPublishedOnLoopback:
-		return "plaintext on this machine's loopback"
-	default:
-		return "TLS ends in front of the platform: the hop to the pod is plaintext"
-	}
-}
-
-// signInLine says how people sign in. The issuer's host names the provider: the
-// platform cannot know which product it is. The local mode's line names its cookie's
-// difference, since a browser that refuses the cookie is a person who cannot sign in.
-func signInLine(cfg config.Config) string {
-	if cfg.OIDC == nil {
-		return "a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"
-	}
-	return fmt.Sprintf("the identity provider at %s, a confidential client with PKCE S256; sessions end after %s idle and %s at most",
-		cfg.OIDC.IssuerHost(), config.ShortDuration(cfg.SessionIdle), config.ShortDuration(cfg.SessionMax))
-}
-
-// quorumLine says which releases of quorum the platform reads, and what it does with the others.
-func quorumLine(held *contracts.Contracts) string {
-	first, last := held.Range()
-	if first == "" {
-		return "reads no release of quorum: every result is stored, not read"
-	}
-	n := len(held.Versions())
-	noun := "releases"
-	if n == 1 {
-		noun = "release"
-	}
-	return fmt.Sprintf("reads results of quorum %s to %s (%d %s held); a newer one is stored, not read, until the platform is updated", first, last, n, noun)
-}
-
 // readPending reads what was stored unread for a release the platform now holds, under the cap the
 // platform has now, at once and then at each housekeeping tick until ctx ends, and says so in the log:
 // how it went, never a word of a result. A run uploaded to a server that did not hold its release, as
@@ -538,36 +495,5 @@ func readPending(ctx context.Context, cfg config.Config, deps Deps) {
 			return
 		case <-ticker.C:
 		}
-	}
-}
-
-func storageLine(cfg config.Config) string {
-	switch {
-	case cfg.StorageEncrypted == nil:
-		return "the volume's encryption is not stated: set QUORUM_PLATFORM_STORAGE_ENCRYPTED (the chart's config.storageEncrypted)"
-	case *cfg.StorageEncrypted:
-		return "encrypted at rest, as the deployer states"
-	default:
-		return "not encrypted at rest, as the deployer states"
-	}
-}
-
-// logChoices says what the platform chose, one record each, as the start of a
-// run: what a person reads to know how this one is set up.
-func logChoices(logger *slog.Logger, cfg config.Config, leaf *x509.Certificate, databaseLine string, held *contracts.Contracts) {
-	choices := []struct{ name, line string }{
-		{"role", cfg.Role},
-		{"address", fmt.Sprintf("the app on %s, opened at %s; probes and metrics on %s, never routed", cfg.Listen, cfg.PublicURL, cfg.InternalListen)},
-		{"sign-in", signInLine(cfg)},
-		{"transport", TransportLine(cfg, leaf)},
-		{"database", databaseLine},
-		{"storage", storageLine(cfg)},
-		{"quorum", quorumLine(held)},
-	}
-	for _, c := range choices {
-		if c.line == "" {
-			continue
-		}
-		logger.Info("choice", "name", c.name, "line", c.line)
 	}
 }

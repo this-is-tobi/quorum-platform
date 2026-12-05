@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,8 +26,8 @@ import (
 )
 
 const (
-	// concurrent is how many uploads are read at once: the fifth is told to wait.
-	concurrent = 4
+	// Concurrent is how many uploads are read at once: the fifth is told to wait.
+	Concurrent = 4
 	// bodyReadTimeout is how long an upload's body may take to arrive, over Huma's default of
 	// five seconds, which a result of the cap's size over a slow link would not make.
 	bodyReadTimeout = 2 * time.Minute
@@ -56,6 +57,21 @@ type RunRow struct {
 	Kept          int            `json:"kept" doc:"The findings the panel kept, over every profile."`
 }
 
+// RunProfile is what a run holds of one profile: the counts of its findings, and the votes the panel cast on them.
+type RunProfile struct {
+	Profile    string `json:"profile" doc:"The profile's id."`
+	Kept       int    `json:"kept" doc:"The findings the panel kept."`
+	Unreviewed int    `json:"unreviewed" doc:"The findings the review left unreviewed."`
+	Discarded  int    `json:"discarded" doc:"The findings the panel discarded. In a public view, the count the result states, which includes the finder's, withheld from the view."`
+	Votes      int    `json:"votes" doc:"The votes the panel cast on the findings it was asked about, one for each lens of each finding, a vote that gave no answer included. A public view lists the votes of the findings it holds alone."`
+}
+
+// RunPage is a page of a project's runs, the newest first.
+type RunPage struct {
+	Rows []RunRow `json:"rows" nullable:"false" doc:"The page's runs, the newest first."`
+	Next string   `json:"next,omitempty" doc:"The cursor that reads the next page. Absent on the last."`
+}
+
 // RunView is a run, with its meta as it was stored.
 type RunView struct {
 	Number        int            `json:"number" doc:"The run's number in its project."`
@@ -66,6 +82,7 @@ type RunView struct {
 	View          string         `json:"view,omitempty" enum:"full,public" doc:"A full result or a public view."`
 	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"read, stored unread for a release the platform does not hold yet, or refused when it was read."`
 	Refusal       *Refusal       `json:"refusal,omitempty" doc:"Why the run was refused when it was read, for a run that was."`
+	Profiles      []RunProfile   `json:"profiles" nullable:"false" doc:"What the run holds of each profile, in the order the result lists them. Empty while nothing was read of it."`
 	StartedAt     *time.Time     `json:"startedAt,omitempty" doc:"When the review started, as the result says."`
 	DurationMs    *int64         `json:"durationMs,omitempty" doc:"How long the review took."`
 	ReceivedAt    time.Time      `json:"receivedAt" doc:"When the platform received the result."`
@@ -85,11 +102,11 @@ type uploadOutput struct {
 
 type runsInput struct {
 	Project string `path:"project" doc:"The project's slug."`
+	Cursor  string `query:"cursor" maxLength:"200" doc:"The next of a page before, as that page gave it."`
+	Limit   int32  `query:"limit" default:"50" minimum:"1" maximum:"200" doc:"How many runs a page holds."`
 }
 
-type runsOutput struct {
-	Body []RunRow `nullable:"false"`
-}
+type runsOutput struct{ Body RunPage }
 
 type runInput struct {
 	Project string `path:"project" doc:"The project's slug."`
@@ -106,7 +123,7 @@ type resultOutput struct {
 
 func busy() *problem.Problem {
 	return problem.New(http.StatusTooManyRequests, "upload.busy",
-		"The platform is reading "+strconv.Itoa(concurrent)+" results already: try again in a few seconds.")
+		"The platform is reading "+strconv.Itoa(Concurrent)+" results already: try again in a few seconds.")
 }
 
 func runNotFound() *problem.Problem {
@@ -116,7 +133,7 @@ func runNotFound() *problem.Problem {
 // gate lets four uploads through at once and answers the fifth 429 upload.busy, before its body
 // is read: the platform holds at most four results in memory, whatever is asked of it.
 func gate(metrics *obs.Metrics) func(huma.Context, func(huma.Context)) {
-	places := make(chan struct{}, concurrent)
+	places := make(chan struct{}, Concurrent)
 	return func(ctx huma.Context, next func(huma.Context)) {
 		select {
 		case places <- struct{}{}:
@@ -227,16 +244,21 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 		OperationID: "list-runs",
 		Method:      http.MethodGet,
 		Path:        "/v1/projects/{project}/runs",
-		Summary:     "The runs of a project, the newest first",
+		Summary:     "The runs of a project, the newest first, a page at a time",
 		Tags:        []string{"runs"},
 	}, authz.RunsRead, func(ctx context.Context, in *runsInput) (*runsOutput, error) {
+		after, err := parseRunCursor(in.Cursor)
+		if err != nil {
+			return nil, err
+		}
 		var rows []db.ListRunsRow
-		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
+		err = s.WithOrgRead(ctx, func(q *db.Queries) error {
 			id, err := q.ProjectIDBySlug(ctx, in.Project)
 			if err != nil {
 				return err
 			}
-			rows, err = q.ListRuns(ctx, id)
+			// One row more than the page, to know whether another page follows.
+			rows, err = q.ListRuns(ctx, db.ListRunsParams{ProjectID: id, After: after, RowLimit: in.Limit + 1})
 			return err
 		})
 		if errors.Is(err, store.ErrNoRows) {
@@ -245,8 +267,12 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 		if err != nil {
 			return nil, err
 		}
-		listed := make([]RunRow, len(rows))
-		for i, r := range rows {
+		page := RunPage{Rows: []RunRow{}}
+		if len(rows) > int(in.Limit) {
+			rows = rows[:in.Limit]
+			page.Next = runCursor(rows[len(rows)-1].Number)
+		}
+		for _, r := range rows {
 			row := RunRow{Number: int(r.Number), QuorumVersion: r.QuorumVersion, Status: r.Status, ReceivedAt: r.ReceivedAt}
 			if row.Source, err = objectColumn(r.Source); err != nil {
 				return nil, err
@@ -261,9 +287,9 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 			for _, c := range counts {
 				row.Kept += c.Kept
 			}
-			listed[i] = row
+			page.Rows = append(page.Rows, row)
 		}
-		return &runsOutput{Body: listed}, nil
+		return &runsOutput{Body: page}, nil
 	})
 
 	api.Register(a, reg, huma.Operation{
@@ -274,12 +300,16 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 		Tags:        []string{"runs"},
 	}, authz.RunsRead, func(ctx context.Context, in *runInput) (*runOutput, error) {
 		var row db.GetRunRow
+		var votes []db.RunVotesRow
 		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
 			id, err := q.ProjectIDBySlug(ctx, in.Project)
 			if err != nil {
 				return err
 			}
-			row, err = q.GetRun(ctx, db.GetRunParams{ProjectID: id, Number: in.Run})
+			if row, err = q.GetRun(ctx, db.GetRunParams{ProjectID: id, Number: in.Run}); err != nil {
+				return err
+			}
+			votes, err = q.RunVotes(ctx, db.RunVotesParams{ProjectID: id, Number: in.Run})
 			return err
 		})
 		if errors.Is(err, store.ErrNoRows) {
@@ -289,7 +319,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 		if err != nil {
 			return nil, err
 		}
-		view, err := runViewOf(row)
+		view, err := runViewOf(row, votes)
 		if err != nil {
 			return nil, err
 		}
@@ -364,7 +394,56 @@ func objectColumn(raw []byte) (map[string]any, error) {
 	return object, nil
 }
 
-func runViewOf(row db.GetRunRow) (RunView, error) {
+// runCursor is the place after which a page of runs begins: the number of the last run of the page before.
+func runCursor(number int32) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(int(number))))
+}
+
+func notARunCursor() *problem.Problem {
+	return problem.New(http.StatusUnprocessableEntity, "request.invalid", "The request is not valid: cursor: it is not one this platform gave.")
+}
+
+// parseRunCursor reads a cursor a page gave, and refuses anything else.
+func parseRunCursor(text string) (*int32, error) {
+	if text == "" {
+		return nil, nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(text)
+	if err != nil {
+		return nil, notARunCursor()
+	}
+	number, err := strconv.ParseInt(string(raw), 10, 32)
+	if err != nil || number < 1 || runCursor(int32(number)) != text {
+		return nil, notARunCursor()
+	}
+	after := int32(number)
+	return &after, nil
+}
+
+// runProfilesOf is what a run holds of each profile, in the order its result lists them: the counts the run
+// kept, and the votes the database holds for the profile's findings.
+func runProfilesOf(row db.GetRunRow, votes []db.RunVotesRow) ([]RunProfile, error) {
+	counts, err := countsOf(row.Counts)
+	if err != nil {
+		return nil, err
+	}
+	byProfile := map[string]ProfileCounts{}
+	for _, c := range counts {
+		byProfile[c.Profile] = c
+	}
+	cast := map[string]int{}
+	for _, v := range votes {
+		cast[v.Profile] = int(v.Votes)
+	}
+	profiles := make([]RunProfile, 0, len(row.Profiles))
+	for _, id := range row.Profiles {
+		c := byProfile[id]
+		profiles = append(profiles, RunProfile{Profile: id, Kept: c.Kept, Unreviewed: c.Unreviewed, Discarded: c.Discarded, Votes: cast[id]})
+	}
+	return profiles, nil
+}
+
+func runViewOf(row db.GetRunRow, votes []db.RunVotesRow) (RunView, error) {
 	view := RunView{
 		Number: int(row.Number), Provenance: row.Provenance, UploadedBy: row.UploadedBy, QuorumVersion: row.QuorumVersion,
 		Status: row.Status, StartedAt: row.StartedAt, DurationMs: row.DurationMs, ReceivedAt: row.ReceivedAt, IngestMs: row.IngestMs,
@@ -373,6 +452,9 @@ func runViewOf(row db.GetRunRow) (RunView, error) {
 		view.View = *row.View
 	}
 	var err error
+	if view.Profiles, err = runProfilesOf(row, votes); err != nil {
+		return RunView{}, err
+	}
 	if view.Source, err = objectColumn(row.Source); err != nil {
 		return RunView{}, err
 	}

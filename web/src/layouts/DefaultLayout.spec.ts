@@ -23,17 +23,18 @@ let fake: ReturnType<typeof fakePlatform>
 
 const mounted: VueWrapper[] = []
 const page = { render: () => h('p') }
-// The views of a project, whose address names it.
+// The app's views, and those of a project, whose address names it.
+const views = ['welcome', 'queue', 'runs', 'summary', 'finding', 'upload', 'admin']
 const projectViews = ['queue', 'runs', 'summary', 'finding']
 
 const ada = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions: [], noAdmin: false }
 const project = { slug: 'example-project', name: 'Example project', repository: 'https://github.com/example/project', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
 
-async function layout(routes: string[] = ['welcome'], at = '/') {
+async function layout(at = '/') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      ...routes.map(name => ({ path: name === 'welcome' ? '/' : projectViews.includes(name) ? `/${name}/:project` : `/${name}`, name, component: page, meta: { view: name === 'welcome' ? 'Welcome' : name } })),
+      ...views.map(name => ({ path: name === 'welcome' ? '/' : projectViews.includes(name) ? `/${name}/:project` : `/${name}`, name, component: page, meta: { view: name === 'welcome' ? 'Welcome' : name } })),
       { path: '/sign-in', name: 'sign-in', component: page, meta: { view: 'Sign in' } },
     ],
   })
@@ -69,8 +70,8 @@ describe('defaultLayout', () => {
     ['queue', '/queue/example-project', 'j k move · enter opens · / filters · d shows or hides the discarded · t f n u r decide · ? shows every key'],
     ['finding', '/finding/example-project', 'j k next and previous finding · escape goes back to the queue · t f n u r decide · ? shows every key'],
     ['welcome', '/', '? shows the keys'],
-  ])('shows the keys of the view it frames in its footer: %s', async (name, at, keys) => {
-    const { wrapper } = await layout([name], at)
+  ])('shows the keys of the view it frames in its footer: %s', async (_name, at, keys) => {
+    const { wrapper } = await layout(at)
 
     expect(wrapper.find('footer').text()).toBe(keys)
   })
@@ -169,37 +170,37 @@ describe('defaultLayout', () => {
       expect(document.title).toBe('quorum · Example project · Welcome')
     })
 
-    it('links the views that exist, in the frame\'s order, and none that has no page yet', async () => {
-      const { wrapper } = await layout(['welcome', 'upload', 'queue', 'runs'])
+    it('links the views in the frame\'s order', async () => {
+      const { wrapper } = await layout()
 
-      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Queue', 'Runs', 'Upload'])
-      expect(wrapper.findAll('nav a').map(a => a.attributes('href'))).toEqual(['/queue/example-project', '/runs/example-project', '/upload'])
+      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Queue', 'Runs', 'Summary', 'Upload', 'Admin'])
+      expect(wrapper.findAll('nav a').map(a => a.attributes('href'))).toEqual(['/queue/example-project', '/runs/example-project', '/summary/example-project', '/upload', '/admin'])
     })
 
     it('names the project of the view\'s address, and links the views of that project', async () => {
       useProjects().list.value = [project, { ...project, slug: 'other', name: 'Other project' }]
 
-      const { wrapper } = await layout(['welcome', 'queue'], '/queue/other')
+      const { wrapper } = await layout('/queue/other')
 
       expect(wrapper.find('header').text()).toContain('quorum · Other project · queue')
-      expect(wrapper.findAll('nav a').map(a => a.attributes('href'))).toEqual(['/queue/other'])
+      expect(wrapper.findAll('nav a').map(a => a.attributes('href'))).toEqual(['/queue/other', '/runs/other', '/summary/other', '/upload', '/admin'])
     })
 
     it('links no view of a project while there is none', async () => {
       useProjects().list.value = []
 
-      const { wrapper } = await layout(['welcome', 'queue', 'upload'])
+      const { wrapper } = await layout()
 
-      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Upload'])
+      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Upload', 'Admin'])
     })
 
     it('links Admin to an admin alone', async () => {
-      const { wrapper } = await layout(['welcome', 'upload', 'admin'])
-      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Upload', 'Admin'])
+      const { wrapper } = await layout()
+      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Queue', 'Runs', 'Summary', 'Upload', 'Admin'])
 
       useSession().me.value = { ...ada, role: 'viewer' }
       await nextTick()
-      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Upload'])
+      expect(wrapper.findAll('nav a').map(a => a.text())).toEqual(['Queue', 'Runs', 'Summary', 'Upload'])
     })
 
     it('draws a name that holds a hidden character, in the title too, as its labels', async () => {
