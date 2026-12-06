@@ -8,7 +8,7 @@ A project's findings are a queue a person works through, and every decision a pe
 
 - **Its number**, its profile, its file and line, its rule when one, and its summary, as the last run wrote them.
 - **Its level**: the confidence of a kept finding, `high`, `medium` or `low`. An unreviewed or a discarded finding has none.
-- **Its list**: `kept`, `unreviewed` or `discarded`.
+- **Its list**: `kept`, `unreviewed` or `discarded`. A verdict that reaches a level is kept. One that reaches none is `unreviewed` when counting its failed votes as keeps would reach an enabled level, because the outcome was never decided and it is neither kept nor cleared, and `discarded` otherwise.
 - **Its votes**: how many kept it and how many were cast, then, for a kept finding, the lenses that rejected it, then the votes that gave no answer, each with the lens and quorum's word for why, `timeout` or `http`, with the status the provider answered when there was one. The lenses are the finding's own profile's: a security finding's votes are `reachability`, `impact` and `defenses`, a code review's are `real`, `introduced` and `consequential`.
 - **Its judgement and its lifecycle**, which people decided, below, each with the id of the decision that holds it, `judgementDecision` and `lifecycleDecision`, absent while an axis has none.
 - **Its run**, `run`: the number of the run whose occurrence the row shows, the last run that found the finding.

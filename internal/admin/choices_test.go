@@ -21,9 +21,9 @@ import (
 const (
 	oidcSignIn  = "sign-in: the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most"
 	localSignIn = "sign-in: a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"
-	runner      = "runner: none: this version reads uploaded results only; runners arrive with 9b, after 0.3.0"
+	runner      = "runner: none: this version reads uploaded results only"
 	custody     = "key custody: none: the platform holds no provider key in this version"
-	audit       = "audit: no audit store yet: it arrives in 0.2.0, and the log records each admin action without its content"
+	audit       = "audit: no audit store in this version; the log has a line for each request, with no person and no content"
 	quorum      = "quorum: reads results of quorum 0.18.0 to 0.19.0 (2 releases held); a newer one is stored, not read, until the platform is updated"
 	database    = "database: PostgreSQL 16.4, row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS not used"
 	unstated    = "storage: the volume's encryption is not stated: set QUORUM_PLATFORM_STORAGE_ENCRYPTED (the chart's config.storageEncrypted)"

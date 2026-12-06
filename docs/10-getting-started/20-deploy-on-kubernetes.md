@@ -32,14 +32,15 @@ The issuer is the realm's address, `https://keycloak.example.com/realms/example`
 
 ## The two secrets
 
-The platform reads the client's secret and its session key from files, each mounted from a Secret, and never from the environment:
+The platform reads the client's secret and its session key from files, each mounted from a Secret, and never from the environment. A pod mounts the Secrets of its own namespace alone, so each is made in the namespace the chart is installed in, `quorum-platform` on this page:
 
 ```bash
+kubectl create namespace quorum-platform
 # The client's secret, as Keycloak shows it under Credentials, written to a file first.
-kubectl create secret generic quorum-platform-oidc --from-file=client-secret=./client-secret
+kubectl create secret generic quorum-platform-oidc --namespace quorum-platform --from-file=client-secret=./client-secret
 # 32 random bytes in base64: they seal the tokens each session keeps.
 openssl rand -base64 32 > session-key
-kubectl create secret generic quorum-platform-session --from-file=session-key=./session-key
+kubectl create secret generic quorum-platform-session --namespace quorum-platform --from-file=session-key=./session-key
 rm client-secret session-key
 ```
 
@@ -53,11 +54,29 @@ The platform keeps its data in PostgreSQL, in a database that is UTF8, because t
 
 ```bash
 openssl rand -base64 24 | tr -d '\n' > app-password
-kubectl create secret generic quorum-platform-database-app --type=kubernetes.io/basic-auth \
+kubectl create secret generic quorum-platform-database-app --namespace quorum-platform --type=kubernetes.io/basic-auth \
   --from-literal=username=quorum_platform_app --from-file=password=./app-password
-kubectl label secret quorum-platform-database-app cnpg.io/reload=true
+kubectl label secret quorum-platform-database-app --namespace quorum-platform cnpg.io/reload=true
 rm app-password
 ```
+
+The Secret is named twice, by `database.app.existingSecret`, which the app reads, and by the role the cluster manages, in `cnpg.cluster.roles`: Helm does not template a dependency's values from the chart's own, so a Secret under another name is named in both. The chart refuses to install when the two differ, with `cnpg.cluster.roles must declare quorum_platform_app with passwordSecret.name equal to database.app.existingSecret`. Helm replaces a list whole, so the role is written out in full:
+
+```yaml
+database:
+  app:
+    existingSecret: platform-app-password
+cnpg:
+  cluster:
+    roles:
+      - name: quorum_platform_app
+        ensure: present
+        login: true
+        passwordSecret:
+          name: platform-app-password
+```
+
+The cluster is one instance by default, `cnpg.cluster.instances: 1`, and the `cluster` chart's `enablePDB`, `true` by default, has the operator keep a PodDisruptionBudget on its primary, which blocks a drain of the node it runs on: before that node's maintenance, raise `cnpg.cluster.instances`, or set CloudNativePG's node maintenance window on the `Cluster`, which the `cluster` chart does not template.
 
 **With a PostgreSQL you run** (`database.mode: external`, and `cnpg.enabled: false`), create the two roles and the database, then give each role a password with `\password` in `psql`, so that none is written in a statement or in the history:
 
@@ -67,7 +86,7 @@ CREATE ROLE quorum_platform_app LOGIN;
 CREATE DATABASE quorum_platform OWNER quorum_platform ENCODING 'UTF8' TEMPLATE template0;
 ```
 
-The owner's password goes in a Secret whose key is `password`, named by `database.migrator.existingSecret`, and the app role's in the one `database.app.existingSecret` names. `database.external` holds the server's `host`, `port`, `name` and `sslMode`, which is `verify-full` unless you say otherwise; a server whose certificate chains to your own authority is reached through `database.external.caSecret`.
+The owner's password goes in a Secret of the namespace whose key is `password`, named by `database.migrator.existingSecret`, and the app role's in the one `database.app.existingSecret` names. `database.external` holds the server's `host`, `port`, `name` and `sslMode`, which is `verify-full` unless you say otherwise; a server whose certificate chains to your own authority is reached through `database.external.caSecret`.
 
 ## The chart
 
@@ -93,22 +112,36 @@ tls:
     issuerRef:
       kind: ClusterIssuer
       name: cluster-ca
+  # A ConfigMap of the namespace whose key ca.crt holds the PEM bundle of the authority cluster-ca issues from.
+  caConfigMap: cluster-ca-bundle
 ```
 
 ```bash
 helm install quorum-platform oci://ghcr.io/this-is-tobi/charts/quorum-platform \
-  --version 0.1.0 --namespace quorum-platform --create-namespace --values values.yaml
+  --version 0.1.0 --namespace quorum-platform --values values.yaml
 ```
 
 The version is pinned on purpose, so that an install never moves by itself: 0.1.0 is the first one published. `helm show chart oci://ghcr.io/this-is-tobi/charts/quorum-platform`, with no `--version`, shows the newest, and the `version` it prints is the one to pin.
+
+Do not run `helm test` on the release: its one test is the CloudNativePG `cluster` chart's ping, a Job that reads the database owner's password from an environment variable and runs `alpine:3.17`, an image past its end of life, as root, which a namespace that enforces the `restricted` pod security level refuses.
 
 A value the chart cannot start without is refused when you install, with a sentence that says what to set: the public address, the issuer, the two Secrets, the Gateway the route attaches to. The chart's own README lists every value.
 
 - **The public address.** `config.publicUrl` is the origin people open, `https://` and a host with no path. A request whose `Host` is another is refused, and the sign-in's callback is this origin's: it is the address in the Keycloak client's redirect URI.
 - **The route.** The chart routes through the Gateway API alone, with an `HTTPRoute` that attaches to the Gateway `httpRoute.parentRefs` names. It renders no Ingress.
-- **TLS to the pod.** The app's port serves TLS, so the hop from the Gateway to the pod is encrypted as well. The certificate is either issued by cert-manager (`tls.certManager.issuerRef`) for the Service's name `<service>.<namespace>.svc`, or a `kubernetes.io/tls` Secret of your own (`tls.existingSecret`), and the pod reads it again when its files change. A `BackendTLSPolicy` tells the Gateway to check that certificate: against the bundle in the ConfigMap `tls.caConfigMap` names, else against the certificate's own Secret. The internal port, `/livez`, `/readyz` and `/metrics`, is plaintext and is never routed.
+- **TLS to the pod.** The app's port serves TLS by default, so the hop from the Gateway to the pod is encrypted as well, and the Gateway checks the pod's certificate: [the next section](#tls-to-the-pod) says how.
 - **The Secrets.** Each one is mounted as a file in the container that reads it, and in no other: the OIDC client's secret and the session key in the serve container, the owner's password in the init container. `extraEnv` refuses an entry that reads a Secret.
-- **The network.** `networkPolicy.enabled` renders a policy that denies what it does not name: the peers of the Gateway in `ingressFrom`, of your issuer in `egress.oidc`, and, with `external`, of the server in `database.external.peers`.
+- **The network.** `networkPolicy.enabled` renders a policy that denies what it does not name: the peers of the Gateway in `ingressFrom`, of your issuer in `egress.oidc`, and, with `external`, of the server in `database.external.peers`. With `external`, an empty `database.external.peers` leaves the pods no way to the database, the init container's migration included, so the migration cannot run and no pod becomes ready. With CloudNativePG the policy names the cluster's own pods, and nothing is to be set. The issuer's peers, and an OTLP endpoint's in `egress.otel`, are reached on the port of the issuer's or the endpoint's URL, while a NetworkPolicy matches the port the peer's pod listens on: an issuer in the cluster behind a Service or a Gateway whose port differs from its pod's needs a policy of your own beside the chart's, and policies add up.
+
+## TLS to the pod
+
+TLS does not end at the Gateway: the Gateway connects to the pod's app port over TLS and checks its certificate, so the hop that carries a session's cookie is encrypted as well. The internal port, `/livez`, `/readyz` and `/metrics`, is plaintext and is never routed.
+
+- **The certificate.** `tls.enabled` is `true` by default, and the chart then sets `QUORUM_PLATFORM_TLS_CERT_FILE` and `QUORUM_PLATFORM_TLS_KEY_FILE` to the pair it mounts. You give the pair one way: cert-manager issues it (`tls.certManager.issuerRef`), for the Service's name `<service>.<namespace>.svc`, or it is a `kubernetes.io/tls` Secret of your own (`tls.existingSecret`), valid for that name. The chart refuses to install with both and with neither. The pod reads the pair again when its files change, at most once a minute, so a certificate rotated in place needs no restart.
+- **What the Gateway checks it against.** With `httpRoute.enabled`, the chart renders a `BackendTLSPolicy` for the Service's `http` port, which names the Service's host and the authority the Gateway trusts. **Name that authority in a ConfigMap:** `tls.caConfigMap` is the name of one in the platform's namespace, whose key `ca.crt` holds the PEM bundle of the authority that issued the pod's certificate. That is the one reference Gateway API gives Core support in a `BackendTLSPolicy`: a single ConfigMap, with the bundle in a key named `ca.crt`.
+- **Left empty, `tls.caConfigMap` names a Secret,** the certificate's own, and that is not Core: the Gateway API leaves every kind of reference but a ConfigMap to the implementation. Whether your Gateway reads a Secret there is your Gateway's to say, and one that does not marks the reference invalid, `InvalidKind`, and fails the connections that use it with a 5xx. Set `tls.caConfigMap` unless your Gateway's documentation says it reads a Secret. A ConfigMap with no `ca.crt` is an invalid reference too.
+- **The Gateway API's version.** `BackendTLSPolicy` is `gateway.networking.k8s.io/v1`, which the chart renders. The standard channel of Gateway API v1.7.0, the release the kind test installs, serves it at `v1`, which is also the version it stores. The CRD still lists `v1alpha3`, marked deprecated, and no longer serves it. A cluster whose Gateway API CRDs are older than v1.4.0, the first release whose standard channel serves the policy at `v1`, cannot take it.
+- **Without a certificate** (`tls.enabled: false`), the app's port is plaintext, the chart renders no policy, and the Gateway speaks plaintext to the pod. That is allowed, and it is said: the admin page's `transport` line then reads `TLS ends in front of the platform: the hop to the pod is plaintext`, and with the certificate it reads `TLS to the pod, certificate for <service>.<namespace>.svc, expires <date>`, which the kind test checks. [The configuration page](../20-using/40-configuration.md#the-two-ports-and-tls-to-the-pod) has the three states the line can take.
 
 ## What a start does
 
@@ -118,10 +151,10 @@ The first sign-in is the one `bootstrapAdmin.subject` names: while the organizat
 
 ## What the platform holds
 
-The serve container's memory limit is 1536 MiB, and it is the largest value you are likely to change. A result is read in memory, and the platform reads four at once at most: at the default cap of 16 MiB, one result leaves about 167 MiB live while it is read, and the read keeps re-encoded copies beside it. The container gets `GOMEMLIMIT` from the limit, so that Go collects before the kernel kills. `config.maxResultBytes` raises the cap up to 256 MiB, at which one result takes about 2.6 GB: whoever raises the cap raises `resources.limits.memory` with it.
+The serve container's memory limit is 1536 MiB, and it is the largest value you are likely to change. A result is read in memory, and the platform reads four at once at most: at the default cap of 16 MiB, one result leaves about 167 MiB live while it is read, and the read keeps re-encoded copies beside it. The container gets `GOMEMLIMIT` from the limit, so that Go collects harder as its heap nears it; memory Go does not count, or a live heap over the limit, still ends in the kernel's kill. `config.maxResultBytes` raises the cap up to 256 MiB, at which one result takes about 2.6 GB: whoever raises the cap raises `resources.limits.memory` with it.
 
-An upload takes one of the four read places before its body arrives, and the body may take 2 minutes to arrive. Four slow uploads can hold every place for that long, while the uploads that come after them wait for one to free.
+An upload takes one of the four read places before its body arrives, and the body may take 2 minutes to arrive. Four slow uploads can hold every place for that long. An upload that comes after them does not wait for one to free: it is answered `429` `upload.busy`, with `Retry-After: 5`, at once and before its body is read, and its sender sends it again.
 
 ## Next
 
-[Your first upload](./30-your-first-upload.md)
+[Roles and members](../20-using/30-roles-and-members.md)

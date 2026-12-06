@@ -140,4 +140,4 @@ Reading a result is one transaction, and the run says how long it took: `ingestM
 
 ## Next
 
-[What the platform bounds](../30-security/10-the-boundary.md)
+[Deploy on Kubernetes](../10-getting-started/20-deploy-on-kubernetes.md)

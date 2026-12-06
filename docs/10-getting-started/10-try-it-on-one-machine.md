@@ -13,9 +13,9 @@ make compose-up
 
 `make compose-up` does five things, in this order, and stops at the first that fails:
 
-1. It makes three random passwords in `compose/secrets/`, the database superuser's, the owner's and the app's, when they are absent. The directory is yours alone, and the files in it are readable: Compose mounts each file as it is, and the containers' users are not you, so on Linux a file only you could read would be closed to them. What keeps everyone else on your machine out is the directory, which must stay closed: a `compose/secrets/` that its group or others can reach is refused, with the `chmod 700` that closes it. It never prints the passwords and never makes one again.
+1. It makes three random passwords in `compose/secrets/`, the database superuser's, the owner's and the app's, each one only when its file is missing. The directory is yours alone, and the files in it are readable: Compose mounts each file as it is, and the containers' users are not you, so on Linux a file only you could read would be closed to them. What keeps everyone else on your machine out is the directory, which must stay closed: a `compose/secrets/` that its group or others can reach is refused, with the `chmod 700` that closes it. It never prints a password, and it never replaces a file that is there: a new password beside the volume that holds the old would be a database that refuses the platform. A file it keeps that others cannot read is kept as it is, with a warning on standard error that names the file, its mode and the `chmod 644` that opens it: Docker Desktop reads such a file, and on Linux the containers cannot.
 2. It builds the platform's image from this directory.
-3. It starts PostgreSQL, whose first start makes the two roles, the owner `quorum_platform`, which is no superuser and bypasses no row-level security, and `quorum_platform_app`, the role the platform serves as, and their UTF8 database.
+3. It starts PostgreSQL, whose first start makes the two roles, the owner `quorum_platform`, which is no superuser and bypasses no row-level security, and `quorum_platform_app`, the role the platform serves as, and their UTF8 database. On Linux, the script that makes them, `compose/initdb/10-app-role.sh`, is mounted read-only into the database's container, whose user is not you, so a clone made under a `umask` that closes files to others, such as `077`, stops this first start: `chmod -R o+rX compose/initdb` opens it.
 4. It migrates the database once, as the owner, and the migration ends.
 5. It serves the platform on `http://localhost:8080`, which your machine's loopback alone reaches.
 
@@ -50,11 +50,12 @@ docker compose logs platform
 make compose-down
 ```
 
-`make compose-down` removes the containers and the network, and keeps two things: the database's volume, `quorum-platform_db-data`, which holds your projects, and `compose/secrets/`. They go together, since the passwords were given to the volume when it was made: a new password beside the old volume is a database that refuses the platform. `make compose-up` starts again where you left off: it migrates nothing, and prints a new code. To start from nothing, remove both:
+`make compose-down` removes the containers and the network, and keeps three things: the database's volume, `quorum-platform_db-data`, which holds your projects, `compose/secrets/`, and the image `quorum-platform:compose` that `make compose-up` built. The volume and the passwords go together, since the passwords were given to the volume when it was made: a new password beside the old volume is a database that refuses the platform. `make compose-up` starts again where you left off: it migrates nothing, and prints a new code. To start from nothing, remove all three:
 
 ```bash
 docker compose down --volumes
 rm -r compose/secrets
+docker image rm quorum-platform:compose
 ```
 
 ### What Compose runs
@@ -64,6 +65,7 @@ rm -r compose/secrets
 - **No container is more than it needs to be.** Each runs as a user that is not root, on a read-only root file system, with every capability dropped and no way to gain one. PostgreSQL is given two places to write besides its volume, `/tmp` and its sockets' directory, and nothing else.
 - **No secret is in an environment.** The three passwords are files under `/run/secrets`, and a setting that ends in `_FILE` names each. The superuser's password is read by the PostgreSQL image alone: the platform never connects as the superuser, which only makes the roles and the database.
 - **The build never sees the passwords:** `compose/secrets/` is in `.dockerignore` as it is in `.gitignore`.
+- **The page is served under the enforced policy.** Compose sets no `QUORUM_PLATFORM_CSP_REPORT_ONLY`, and the binary run by hand sets none either, so the default holds: [the policy](../30-security/30-sign-in.md#the-policy) says what it holds the app to.
 
 [The boundary](../30-security/10-the-boundary.md) says what each line of the admin page promises. What the one-machine mode bounds is [below](#what-is-different-here): one person, on this machine, with no identity provider to answer for them.
 
@@ -82,8 +84,10 @@ The same platform, without Docker for the platform itself: you build it, and you
 git clone https://github.com/this-is-tobi/quorum-platform.git && cd quorum-platform
 mise trust && mise install
 mise exec -- make build          # the web app, then bin/quorum-platform with it inside
-./bin/quorum-platform version    # quorum-platform dev
+./bin/quorum-platform version    # quorum-platform dev, with no tag in reach
 ```
+
+`make build` stamps the build with `git describe --tags --dirty`, so a clone with no tag in reach prints `quorum-platform dev`, and one with a tag prints its name. A release's image prints the version and the commit it was built from, as `quorum-platform <version> (<commit>)`.
 
 ### A database of your own
 
@@ -101,8 +105,10 @@ As the database's superuser, make both roles and the database:
 ```sql
 create role quorum_platform login nosuperuser nobypassrls password '<the owner password>';
 create role quorum_platform_app login nosuperuser nobypassrls password '<the app password>';
-create database quorum_platform owner quorum_platform;
+create database quorum_platform owner quorum_platform template template0 encoding 'UTF8';
 ```
+
+The database is made UTF8 from `template0`, since the history's text digests rest on the encoding, as [the deploy page](./20-deploy-on-kubernetes.md#the-database)'s statement and Compose's script make it.
 
 The platform never reads a password from its environment: each is a file, which only you can read.
 
@@ -176,4 +182,4 @@ The first answers 204 and sets the session's cookie. A code that signs no one in
 
 ## Next
 
-[Deploy on Kubernetes](./20-deploy-on-kubernetes.md)
+[Your first upload](./30-your-first-upload.md)

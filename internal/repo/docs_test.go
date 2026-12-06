@@ -4,12 +4,17 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/this-is-tobi/quorum-platform/internal/config"
 )
 
 // The docs are read as tracks, and prose rots in ways nothing else here
@@ -286,4 +291,405 @@ func TestTheStartPageIsTitledAsTheReadme(t *testing.T) {
 			t.Errorf("%s opens with %q, want %q", page, title, startTitle)
 		}
 	}
+}
+
+// A name the docs give a setting is one a reader types into a chart's values or a unit file, so
+// the docs are held to what the configuration reads: a variable that was renamed or never was
+// stays in a page until someone finds it by trying it. The names the platform refuses are named
+// on purpose, to say what to use in their place, so they are known too.
+func TestEveryVariableTheDocsNameIsOneTheConfigReads(t *testing.T) {
+	known := slices.Concat(config.Variables(), config.Refused())
+
+	if got := unknownVariables("a `QUORUM_PLATFORM_LISTEN`, QUORUM_PLATFORM_LISTENING and `QUORUM_PLATFORM_*`\n", known); !slices.Equal(got, []string{"QUORUM_PLATFORM_LISTENING"}) {
+		t.Errorf("unknownVariables found %v, want QUORUM_PLATFORM_LISTENING alone: a name that only begins like a variable is none", got)
+	}
+	if got := unknownVariables("QUORUM_PLATFORM_OIDC_CLIENT_SECRET is refused, and QUORUM_PLATFORM_SESSION_KEY_FILE is read\n", known); len(got) != 0 {
+		t.Errorf("unknownVariables found %v, want none: a refused variable is named to be refused", got)
+	}
+
+	root := repoRoot(t)
+	named := 0
+	for _, page := range pages(t, root) {
+		body := readFile(t, root, page)
+		named += len(variableName.FindAllString(body, -1))
+		for _, name := range unknownVariables(body, known) {
+			t.Errorf("%s names %s, which the configuration does not read: is it renamed?", page, name)
+		}
+	}
+	if named == 0 {
+		t.Fatal("found no QUORUM_PLATFORM_ variable in the docs, which cannot be right")
+	}
+}
+
+var variableName = regexp.MustCompile(`QUORUM_PLATFORM_[A-Z0-9_]*[A-Z0-9]`)
+
+// unknownVariables are the variables a text names that known does not hold, in the order they stand.
+func unknownVariables(body string, known []string) []string {
+	var unknown []string
+	for _, name := range variableName.FindAllString(body, -1) {
+		if !slices.Contains(known, name) && !slices.Contains(unknown, name) {
+			unknown = append(unknown, name)
+		}
+	}
+	return unknown
+}
+
+// The other way: a setting nobody wrote down is one no operator finds. The configuration page
+// lists each variable the configuration reads, in the order the configuration lists them.
+func TestEveryVariableTheConfigReadsIsDocumented(t *testing.T) {
+	const page = "docs/20-using/40-configuration.md"
+
+	table := "## Every setting\n\n| Variable | Default | Holds |\n| --- | --- | --- |\n" +
+		"| `QUORUM_PLATFORM_A`, `QUORUM_PLATFORM_B` | x | y |\n| `QUORUM_PLATFORM_C` | x | y |\n| `OTEL_*` | x | y |\n\n## Next\n"
+	if got := documentedVariables(table); !slices.Equal(got, []string{"QUORUM_PLATFORM_A", "QUORUM_PLATFORM_B", "QUORUM_PLATFORM_C"}) {
+		t.Errorf("documentedVariables read %v from the table, want its three variables in order", got)
+	}
+
+	documented := documentedVariables(readFile(t, repoRoot(t), page))
+	for _, name := range config.Variables() {
+		if !slices.Contains(documented, name) {
+			t.Errorf("%s has no row in %s's table of every setting", name, page)
+		}
+	}
+	if !slices.Equal(documented, config.Variables()) {
+		t.Errorf("%s lists the variables as\n%v\nwant the configuration's order\n%v", page, documented, config.Variables())
+	}
+}
+
+// documentedVariables are the variables in the first column of a page's table of every setting.
+func documentedVariables(body string) []string {
+	_, after, found := strings.Cut("\n"+body, "\n## Every setting\n")
+	if !found {
+		return nil
+	}
+	if before, _, found := strings.Cut(after, "\n## "); found {
+		after = before
+	}
+	var names []string
+	for _, line := range strings.Split(after, "\n") {
+		if !strings.HasPrefix(line, "| `") {
+			continue
+		}
+		cell, _, _ := strings.Cut(strings.TrimPrefix(line, "|"), "|")
+		names = append(names, variableName.FindAllString(cell, -1)...)
+	}
+	return names
+}
+
+// The migrations are numbered by their files, and three sentences of the docs quote that number:
+// what migrate prints the first time, what it prints on every start after, and the schema the
+// readiness check compares. Each is true of today's files and false at the next, with nothing in
+// the page to say so, so a test counts the files and holds the pages to the count.
+func TestTheMigrationNumberTheDocsQuoteIsTheNumberOfMigrations(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		count      int
+		want       []string
+	}{
+		{"the first run and the later one", "migrated the database from 0 to 7; organization default\nthe database is already at 7; organization default\n", 7, nil},
+		{"a first run that is one migration short", "migrated the database from 0 to 6; organization default\n", 7, []string{"migrated the database from 0 to 6"}},
+		{"a later run that is one migration ahead", "the database is already at 8; organization default\n", 7, []string{"the database is already at 8"}},
+		{"the schema the binary holds", "the database's schema 0006 is older than this binary's 0007: run it\n", 7, nil},
+		{"the schema the binary holds, when it is not this one", "schema 0008 is newer than this binary's 0009\n", 7, []string{"this binary's 0009"}},
+		{"the count in words", "built by seven migrations embedded in the binary\n", 7, nil},
+		{"the count in words, when it is not this one", "built by six migrations embedded in the binary\n", 7, []string{"built by six migrations"}},
+	} {
+		if got := wrongMigrationNumbers(tc.body, tc.count); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: wrongMigrationNumbers = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	root := repoRoot(t)
+	entries, err := os.ReadDir(filepath.Join(root, "internal", "store", "migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, entry := range entries {
+		if migrationFile.MatchString(entry.Name()) {
+			count++
+		}
+	}
+	if count == 0 {
+		t.Fatal("found no migration under internal/store/migrations, which cannot be right")
+	}
+	for _, page := range pages(t, root) {
+		for _, wrong := range wrongMigrationNumbers(readFile(t, root, page), count) {
+			t.Errorf("%s says %q, and the platform holds %d migrations", page, wrong, count)
+		}
+	}
+}
+
+var (
+	migrationFile     = regexp.MustCompile(`^\d+_.+\.sql$`)
+	migrationSentence = regexp.MustCompile(`migrated the database from 0 to (\d+)|the database is already at (\d+)|this binary's (\d{4})|built by (\w+) migrations`)
+	numberWords       = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"}
+)
+
+// wrongMigrationNumbers are the sentences of a text that name another number of migrations than
+// count, as the words are written: the number migrate prints, the schema of the binary, the count.
+func wrongMigrationNumbers(body string, count int) []string {
+	var wrong []string
+	for _, m := range migrationSentence.FindAllStringSubmatch(body, -1) {
+		said := ""
+		switch {
+		case m[1] != "":
+			said = m[1]
+		case m[2] != "":
+			said = m[2]
+		case m[3] != "":
+			said = strings.TrimLeft(m[3], "0")
+		default:
+			said = fmt.Sprint(slices.Index(numberWords, m[4]))
+		}
+		if said != fmt.Sprint(count) {
+			wrong = append(wrong, m[0])
+		}
+	}
+	return wrong
+}
+
+// The threat model names, for each threat the platform tests, the tests that hold its control, so
+// that the page cannot say a control is tested when its test was renamed or never written. A
+// name is a Go test function or the title of a spec, found in the tree; and the threats this
+// version tests each cite at least one.
+func TestTheThreatModelNamesATestThatExistsForEachRow(t *testing.T) {
+	index := testIndex{goTests: map[string]bool{"TestOne": true}, titles: map[string]bool{"does the thing": true, "keeps the owner's word": true}}
+	required := []string{"T1", "T2"}
+	for _, tc := range []struct {
+		name string
+		rows []string
+		want []string
+	}{
+		{"every threat cites tests that exist", []string{"| T1 | a | b | `TestOne`, `does the thing` |", "| T2 | a | b | `keeps the owner's word` |"}, nil},
+		{"a Go test that is not there", []string{"| T1 | a | b | `TestTwo` |", "| T2 | a | b | `TestOne` |"}, []string{"T1 cites `TestTwo`, which is no Go test and no spec's title in the tree"}},
+		{"a title that is not there", []string{"| T1 | a | b | `TestOne`, `does another thing` |", "| T2 | a | b | `TestOne` |"}, []string{"T1 cites `does another thing`, which is no Go test and no spec's title in the tree"}},
+		{"a threat that cites no test", []string{"| T1 | a | b | `TestOne` |", "| T2 | a | b | none |"}, []string{"T2 cites no test"}},
+		{"a threat with no row", []string{"| T1 | a | b | `TestOne` |"}, []string{"T2 cites no test"}},
+		{"a threat that is held to say it is not held, and needs no test", []string{"| T1 | a | b | `TestOne` |", "| T2 | a | b | `TestOne` |", "| T3 | a | b | none |"}, nil},
+	} {
+		page := "| Threat | What | Control | Tests |\n| --- | --- | --- | --- |\n" + strings.Join(tc.rows, "\n") + "\n"
+		if got := threatModelProblems(page, index, required); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: threatModelProblems = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	root := repoRoot(t)
+	page := readFile(t, root, "docs/30-security/20-threat-model.md")
+	for _, problem := range threatModelProblems(page, indexTests(t, root), []string{"T1", "T2", "T5", "T6", "T10", "T15", "T19", "T24"}) {
+		t.Error(problem)
+	}
+}
+
+// testIndex is what the tree holds a test as: the names of its Go test functions, and the titles
+// its specs give their tests.
+type testIndex struct{ goTests, titles map[string]bool }
+
+func (i testIndex) has(name string) bool { return i.goTests[name] || i.titles[name] }
+
+var (
+	goTest    = regexp.MustCompile(`(?m)^func (Test\w+)\(`)
+	specTitle = regexp.MustCompile(`\b(?:test|it|describe)(?:\.[A-Za-z]+)*\(\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")`)
+	threatRow = regexp.MustCompile(`^\|\s*(T\d+)\s*\|`)
+	citation  = regexp.MustCompile("`([^`]+)`")
+)
+
+// indexTests reads the tests of the tree: the Go ones of every package, and the specs of the web
+// app's unit tests and browser suite.
+func indexTests(t *testing.T, root string) testIndex {
+	t.Helper()
+	index := testIndex{goTests: map[string]bool{}, titles: map[string]bool{}}
+	skip := map[string]bool{"node_modules": true, ".git": true, ".local": true, ".superpowers": true, ".tools": true, "bin": true, "dist": true}
+	err := filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if skip[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		switch {
+		case strings.HasSuffix(file, "_test.go"):
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				return err
+			}
+			for _, m := range goTest.FindAllStringSubmatch(string(raw), -1) {
+				index.goTests[m[1]] = true
+			}
+		case strings.HasSuffix(file, ".spec.ts"):
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				return err
+			}
+			for _, m := range specTitle.FindAllStringSubmatch(string(raw), -1) {
+				title := m[1] + m[2]
+				index.titles[strings.NewReplacer(`\'`, `'`, `\"`, `"`).Replace(title)] = true
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(index.goTests) == 0 || len(index.titles) == 0 {
+		t.Fatalf("found %d Go tests and %d spec titles in the tree, which cannot be right", len(index.goTests), len(index.titles))
+	}
+	return index
+}
+
+// threatModelProblems are what is wrong with a threat model's table of threats: a test a row cites
+// that the tree does not hold, a row that cites none, and a threat that must be tested and has no
+// row. A row begins with the threat's name and cites its tests in backticks in its last column.
+func threatModelProblems(page string, index testIndex, required []string) []string {
+	var problems []string
+	rows := map[string]bool{}
+	for _, line := range strings.Split(page, "\n") {
+		m := threatRow.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		cells := strings.Split(strings.TrimSuffix(strings.TrimSpace(line), "|"), "|")
+		cited := citation.FindAllStringSubmatch(cells[len(cells)-1], -1)
+		rows[m[1]] = true
+		if len(cited) == 0 && slices.Contains(required, m[1]) {
+			problems = append(problems, m[1]+" cites no test")
+		}
+		for _, name := range cited {
+			if !index.has(name[1]) {
+				problems = append(problems, fmt.Sprintf("%s cites `%s`, which is no Go test and no spec's title in the tree", m[1], name[1]))
+			}
+		}
+	}
+	for _, threat := range required {
+		if !rows[threat] {
+			problems = append(problems, threat+" cites no test")
+		}
+	}
+	return problems
+}
+
+// No file the repository tracks hides a character: the docs are read for it above, and a source
+// file is read for it by a person who sees what a renderer draws and not what a compiler reads.
+// A bidi override makes a comment visibly end before code that is still in it, and a zero-width
+// character makes two names that look the same different, and neither is seen in a review. Every
+// tracked file is read whatever it is called; a file is passed over only by its exact path or its
+// extension, each with its reason, and none is needed while every tracked file is text.
+func TestNoTrackedFileHidesACharacter(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Fatalf("no git on the PATH: the test lists the tracked files with it, and a test that finds none of what it needs fails: %v", err)
+	}
+	rlo, zwsp := string(rune(0x202e)), string(rune(0x200b))
+	write := func(rel, content string) {
+		t.Helper()
+		file := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := gitIn(dir, args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	write("main.go", "package main\n\n// ends "+rlo+" here\n")
+	write("charts/x/templates/_helpers.tpl", "{{/* "+zwsp+" */}}\n")
+	write("mise.toml", "[tools]\ngo = \"1."+rlo+"\"\n")
+	write("README", "plain\n")
+	write("bad.bin", "a\x00b\x80")
+	write("kept.bin", "a"+rlo+"\x00")
+	write("other.dat", "a"+rlo+"\n")
+	write("vendored/release.json", "{\"a\": \""+zwsp+"\"}\n")
+	run("add", "--", "main.go", "charts/x/templates/_helpers.tpl", "mise.toml", "README", "bad.bin", "kept.bin", "other.dat", "vendored/release.json")
+	write("untracked.md", "an override "+rlo+" nobody added\n")
+
+	found, err := hiddenInTrackedFiles(dir, map[string]string{"kept.bin": "a test's own binary", ".dat": "every file of this extension is data", "vendored/release.json": "a vendored file, whose bytes are what they are"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"bad.bin", "charts/x/templates/_helpers.tpl", "main.go", "mise.toml"}
+	if len(found) != len(want) {
+		t.Fatalf("found %q, want a finding in each of %q and in no other file: an untracked file, and a file passed over by its path, are not read", found, want)
+	}
+	for i, file := range want {
+		if !strings.HasPrefix(found[i], file+":") {
+			t.Errorf("found %q, want a finding in %s", found[i], file)
+		}
+	}
+	if !strings.HasPrefix(found[3], "mise.toml:2 holds U+202E") {
+		t.Errorf("found %q, want the line and the character of the override in mise.toml", found[3])
+	}
+
+	real, err := hiddenInTrackedFiles(repoRoot(t), trackedFilesLeftUnread)
+	if err != nil {
+		t.Fatalf("git did not list the repository's tracked files: %v", err)
+	}
+	for _, finding := range real {
+		t.Error(finding)
+	}
+}
+
+// trackedFilesLeftUnread are the files git tracks that this test does not read, each by its exact
+// path or by its extension (".png"), with the reason beside it. A file that holds a character
+// nobody sees is fixed when it is ours and never listed here to pass.
+var trackedFilesLeftUnread = map[string]string{}
+
+// hiddenInTrackedFiles says, one entry each and sorted by file, where a file git tracks under root
+// holds a character no reader can see, or is no UTF-8 at all.
+func hiddenInTrackedFiles(root string, unread map[string]string) ([]string, error) {
+	listed, err := gitIn(root, "ls-files", "-z").Output()
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, rel := range strings.Split(string(listed), "\x00") {
+		if rel == "" {
+			continue
+		}
+		if _, byPath := unread[rel]; byPath {
+			continue
+		}
+		if _, byExtension := unread[path.Ext(rel)]; byExtension && path.Ext(rel) != "" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			// Deleted in the working tree and not yet committed: nothing there to read.
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
+		}
+		if !utf8.Valid(data) {
+			found = append(found, rel+": is no valid UTF-8")
+			continue
+		}
+		for _, hidden := range hiddenCharacters(string(data)) {
+			found = append(found, rel+":"+strings.Replace(hidden, "line ", "", 1))
+		}
+	}
+	slices.Sort(found)
+	return found, nil
+}
+
+// gitIn is git run in dir, whatever repository the environment names: a hook that runs the tests
+// may export GIT_DIR, and that would list its files rather than dir's. It trusts dir whoever owns
+// it: a checkout mounted into a container that runs as root is another user's, which git refuses
+// as of dubious ownership unless told otherwise.
+func gitIn(dir string, args ...string) *exec.Cmd {
+	cmd := exec.Command("git", append([]string{"-c", "safe.directory=*", "-C", dir}, args...)...)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	return cmd
 }

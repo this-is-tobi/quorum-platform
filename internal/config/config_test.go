@@ -114,8 +114,8 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 		if cfg.MaxResultBytes != 16777216 {
 			t.Errorf("result cap %d, want 16777216", cfg.MaxResultBytes)
 		}
-		if !cfg.CSPReportOnly {
-			t.Error("CSP report-only false, want true until the policy is enforced")
+		if cfg.CSPReportOnly {
+			t.Error("CSP report-only true, want false: the policy is enforced unless someone asks for it to be reported")
 		}
 		if cfg.StorageEncrypted != nil {
 			t.Errorf("storage encrypted %v, want unstated", *cfg.StorageEncrypted)
@@ -149,7 +149,7 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 			"QUORUM_PLATFORM_BOOTSTRAP_ADMIN":             "subject-1",
 			"QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK": "true",
 			"QUORUM_PLATFORM_MAX_RESULT_BYTES":            "33554432",
-			"QUORUM_PLATFORM_CSP_REPORT_ONLY":             "false",
+			"QUORUM_PLATFORM_CSP_REPORT_ONLY":             "true",
 			"QUORUM_PLATFORM_STORAGE_ENCRYPTED":           "true",
 			"QUORUM_PLATFORM_LOG_FORMAT":                  "text",
 			"QUORUM_PLATFORM_LOG_LEVEL":                   "debug",
@@ -193,7 +193,7 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 		if cfg.BootstrapAdmin != "subject-1" || !cfg.LocalPublishedOnLoopback {
 			t.Errorf("bootstrap admin %q, loopback word %v", cfg.BootstrapAdmin, cfg.LocalPublishedOnLoopback)
 		}
-		if cfg.MaxResultBytes != 33554432 || cfg.CSPReportOnly {
+		if cfg.MaxResultBytes != 33554432 || !cfg.CSPReportOnly {
 			t.Errorf("result cap %d, report-only %v", cfg.MaxResultBytes, cfg.CSPReportOnly)
 		}
 		if cfg.StorageEncrypted == nil || !*cfg.StorageEncrypted {
@@ -203,6 +203,74 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 			t.Errorf("log %q at %q", cfg.LogFormat, cfg.LogLevel)
 		}
 	})
+}
+
+// The docs' tests read Variables and Refused to say which names a page may use, so the two
+// lists are held to what Load does and never kept beside it by hand: every name the loader
+// asks its environment for is in one of them, and each of them is asked for.
+func TestVariablesAndRefusedAreEveryNameLoadAsksFor(t *testing.T) {
+	asked := map[string]bool{}
+	recording := func(vars map[string]string) func(string) (string, bool) {
+		return func(name string) (string, bool) {
+			asked[name] = true
+			value, ok := vars[name]
+			return value, ok
+		}
+	}
+	certificate := certificatePEM(t)
+	read := func(string) ([]byte, error) { return certificate, nil }
+
+	// The local mode reaches the branches an issuer does not, and the OIDC mode with every
+	// optional group set reaches the rest.
+	Load(recording(nil), anyFile, noRead)
+	Load(recording(oidcEnv(map[string]string{
+		"QUORUM_PLATFORM_TLS_CERT_FILE":          "/run/tls/tls.crt",
+		"QUORUM_PLATFORM_TLS_KEY_FILE":           "/run/tls/tls.key",
+		"QUORUM_PLATFORM_DATABASE_URL":           "postgres://app@db.example.com:5432/quorum_platform",
+		"QUORUM_PLATFORM_DATABASE_PASSWORD_FILE": "/run/secrets/db-password",
+		"QUORUM_PLATFORM_OIDC_CA_FILE":           "/run/ca/ca.crt",
+		"QUORUM_PLATFORM_OIDC_CLIENT_ID":         "platform",
+		"QUORUM_PLATFORM_STORAGE_ENCRYPTED":      "true",
+	})), anyFile, read)
+	LoadMigrator(recording(nil), anyFile)
+
+	listed := map[string]bool{}
+	for _, name := range slices.Concat(Variables(), Refused()) {
+		if listed[name] {
+			t.Errorf("%s is listed twice", name)
+		}
+		listed[name] = true
+	}
+	for name := range asked {
+		if !listed[name] {
+			t.Errorf("Load asks for %s, which neither Variables nor Refused lists", name)
+		}
+	}
+	for name := range listed {
+		if !asked[name] {
+			t.Errorf("%s is listed, and Load never asks for it", name)
+		}
+	}
+	for _, name := range Variables() {
+		if !strings.HasPrefix(name, "QUORUM_PLATFORM_") {
+			t.Errorf("%s is a variable of the platform and does not begin QUORUM_PLATFORM_", name)
+		}
+	}
+}
+
+// A name Refused lists is one the platform reads to say no: set to anything, it is a problem
+// of its own, which no setting is.
+func TestEveryVariableRefusedIsRefusedAsASecretInTheEnvironment(t *testing.T) {
+	for _, name := range Refused() {
+		_, problems := Load(env(map[string]string{name: "x"}), anyFile, noRead)
+		found := false
+		for _, p := range problemsOf(name, problems) {
+			found = found || strings.Contains(p.What, "secret in the environment")
+		}
+		if !found {
+			t.Errorf("%s is set and is not refused as a secret in the environment: %v", name, problems)
+		}
+	}
 }
 
 func TestLoadListsEveryProblemAtOnce(t *testing.T) {
@@ -721,7 +789,7 @@ func TestLoadNamesTheRolesOfLaterVersions(t *testing.T) {
 		t.Run(role, func(t *testing.T) {
 			_, problems := Load(env(map[string]string{"QUORUM_PLATFORM_ROLE": role}), anyFile, noRead)
 
-			want := "QUORUM_PLATFORM_ROLE: is " + role + ", which arrives with the runners (9b), in a later release: " +
+			want := "QUORUM_PLATFORM_ROLE: is " + role + ", which is not in this version: " +
 				"this release serves the role api alone: unset it or set api"
 			if len(problems) != 1 || problems[0].String() != want {
 				t.Fatalf("problems %v, want exactly %q", problems, want)
@@ -736,7 +804,7 @@ func TestLoadNamesTheRolesOfLaterVersions(t *testing.T) {
 }
 
 func TestLaterRoleGivesTheWordsTheCommandLineAndTheVariableShare(t *testing.T) {
-	const want = "arrives with the runners (9b), in a later release; this release serves the role api alone"
+	const want = "is not in this version; this release serves the role api alone"
 	for _, role := range []string{"gateway", "guard", "scheduler"} {
 		if got, ok := LaterRole(role); !ok || got != want {
 			t.Errorf("LaterRole(%q) = %q, %v, want %q", role, got, ok, want)

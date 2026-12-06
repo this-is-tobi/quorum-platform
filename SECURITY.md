@@ -14,6 +14,6 @@ The project is pre-1.0 and under active development. Only the latest release is 
 
 ## Scope
 
-In scope: the `quorum-platform` binary and its API, the sign-in and the sessions it keeps, the tenancy that separates one organization's rows from another's, how an uploaded result is checked before it is stored, and the container image and Helm chart this repository releases. The boundary page of the docs says what the platform claims to guarantee: a report that a documented tradeoff behaves as documented isn't a vulnerability, but a gap between what is documented and what actually happens is.
+In scope: the `quorum-platform` binary and its API, the sign-in and the sessions it keeps, the tenancy that separates one organization's rows from another's, how an uploaded result is checked before it is stored, and the container image and Helm chart this repository releases. The boundary page of the docs (`docs/30-security/10-the-boundary.md`) says what the platform claims to guarantee, and the limits it says it has, which the threat model beside it ties to tests: a report that a documented tradeoff behaves as documented isn't a vulnerability, but a gap between what is documented and what actually happens is.
 
 Out of scope: quorum itself, the code-review CLI whose results the platform reads, which has its own repository, and the identity provider or the database a deployment points the platform at.

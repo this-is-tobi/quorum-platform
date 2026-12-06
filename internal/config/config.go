@@ -93,16 +93,16 @@ const (
 	maxResultBytes        = 256 << 20
 )
 
-// laterRoles are the roles of the binary that later releases serve. The three
-// are the runners' execution plane, which arrives with 9b, so one phrase says
-// when for all of them. They are known, so that a person who asks for one is
-// told when, and refused, so that nothing starts as a role that is not there.
+// laterRoles are the roles of the binary that this version does not serve. The
+// three are the runners' execution plane, so one phrase says it for all of them.
+// They are known, so that a person who asks for one is told it is not in this
+// version, and refused, so that nothing starts as a role that is not there.
 var laterRoles = map[string]bool{"gateway": true, "guard": true, "scheduler": true}
 
-const laterRoleWhen = "arrives with the runners (9b), in a later release"
+const laterRoleWhen = "is not in this version"
 
-// LaterRole says why a role cannot be served yet, in the words the command
-// line and the environment variable share, when it is one a later release will.
+// LaterRole says why a role cannot be served, in the words the command line and
+// the environment variable share, when it is one this version does not serve.
 func LaterRole(role string) (string, bool) {
 	if !laterRoles[role] {
 		return "", false
@@ -173,12 +173,38 @@ func Load(env func(string) (string, bool), checkFile func(string) error, readFil
 	cfg.BootstrapAdmin = l.get("BOOTSTRAP_ADMIN")
 	cfg.LocalPublishedOnLoopback = l.boolean("LOCAL_PUBLISHED_ON_LOOPBACK", false)
 	cfg.MaxResultBytes = l.resultBytes()
-	cfg.CSPReportOnly = l.boolean("CSP_REPORT_ONLY", true)
+	cfg.CSPReportOnly = l.boolean("CSP_REPORT_ONLY", false)
 	cfg.StorageEncrypted = l.optionalBoolean("STORAGE_ENCRYPTED")
 	cfg.LogFormat = l.oneOf("LOG_FORMAT", "json", "json", "text")
 	cfg.LogLevel = l.oneOf("LOG_LEVEL", "info", "debug", "info", "warn", "error")
 
 	return cfg, l.problems
+}
+
+// Variables is every variable Load reads as a setting, in the order the configuration page lists
+// them. A test holds it to what Load asks its environment for, so that the list the docs are read
+// against is never a second one kept by hand.
+func Variables() []string {
+	names := []string{
+		"LISTEN", "INTERNAL_LISTEN", "PUBLIC_URL", "TLS_CERT_FILE", "TLS_KEY_FILE", "ROLE",
+		"DATABASE_URL", "DATABASE_PASSWORD_FILE", "ORGANIZATION",
+		"OIDC_ISSUER", "OIDC_CA_FILE", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET_FILE", "SESSION_KEY_FILE",
+		"SESSION_IDLE", "SESSION_MAX", "BOOTSTRAP_ADMIN", "LOCAL_PUBLISHED_ON_LOOPBACK",
+		"MAX_RESULT_BYTES", "CSP_REPORT_ONLY", "STORAGE_ENCRYPTED", "LOG_FORMAT", "LOG_LEVEL",
+	}
+	for i, name := range names {
+		names[i] = prefix + name
+	}
+	return names
+}
+
+// Refused is every variable Load asks for only to say no: a secret as the variable itself, where
+// the setting wants a file that holds it. Setting one is a problem, never a setting.
+func Refused() []string {
+	return []string{
+		prefix + "TLS_KEY", prefix + "DATABASE_PASSWORD", prefix + "OIDC_CLIENT_SECRET", prefix + "SESSION_KEY",
+		"PGPASSWORD", "PGSSLPASSWORD",
+	}
 }
 
 // Migrator is the settings migrate reads: the database it connects to as the owner, and

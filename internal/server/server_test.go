@@ -348,6 +348,31 @@ func TestEveryRouteThatChangesSomethingNeedsTheCustomHeader(t *testing.T) {
 	}
 }
 
+// The policy is the platform's own protection of the page, and a platform that sends it as a
+// report is one an operator has to know to harden: with no variable set, it is enforced.
+func TestThePolicyIsEnforcedByDefault(t *testing.T) {
+	cfg, problems := config.Load(func(string) (string, bool) { return "", false }, func(string) error { return nil }, nil)
+	if len(problems) != 0 {
+		t.Fatalf("an environment with no variable has problems %v, want none", problems)
+	}
+	app, err := web.New(fstest.MapFS{
+		"index.html": {Data: []byte(`<!doctype html><meta property="csp-nonce" nonce="QP_CSP_NONCE"><div id="app"></div>`)},
+	}, web.Policy{ReportOnly: cfg.CSPReportOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := do(server.Handler(cfg, server.Deps{Web: app}), "GET", "http://"+cfg.PublicURL.Host+"/", nil)
+
+	policies := rec.Header().Values("Content-Security-Policy")
+	if rec.Code != http.StatusOK || len(policies) != 1 || !strings.Contains(policies[0], "'nonce-") || !strings.Contains(policies[0], "require-trusted-types-for 'script'") {
+		t.Errorf("the shell answered %d with the policies %q, want 200 and the whole policy enforced", rec.Code, policies)
+	}
+	if reported := rec.Header().Get("Content-Security-Policy-Report-Only"); reported != "" {
+		t.Errorf("the shell reports a policy %q beside the enforced one, want none", reported)
+	}
+}
+
 func TestTheWebAppAnswersWhereTheRegistryHoldsNoRoute(t *testing.T) {
 	app, err := web.New(fstest.MapFS{
 		"index.html":       {Data: []byte(`<!doctype html><meta property="csp-nonce" nonce="QP_CSP_NONCE"><div id="app"></div>`)},
@@ -506,8 +531,8 @@ func TestRunServesTheAppEmbeddedInTheBinary(t *testing.T) {
 	// shell's own answer: never a 404, which would be the API's.
 	switch resp.StatusCode {
 	case http.StatusOK:
-		if !strings.Contains(resp.Header.Get("Content-Security-Policy-Report-Only"), "'nonce-") {
-			t.Errorf("the shell carries no nonce policy: %v", resp.Header)
+		if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "'nonce-") || resp.Header.Get("Content-Security-Policy-Report-Only") != "" {
+			t.Errorf("the shell carries no enforced nonce policy: %v", resp.Header)
 		}
 	case http.StatusServiceUnavailable:
 		if string(body) != "the web app is not in this build: run make web, then make build" {
@@ -826,6 +851,15 @@ func TestTheRequestLineHoldsTheRoutePatternAndNoQuery(t *testing.T) {
 	}
 	if _, found := line["duration_ms"]; !found {
 		t.Errorf("request line %v has no duration_ms", line)
+	}
+	// The admin page says the log has a line for each request, with no person and no content: the
+	// line holds these fields and no other, so no one's name or subject can be among them.
+	for key := range line {
+		switch key {
+		case "time", "level", "msg", "method", "route", "status", "duration_ms", "id":
+		default:
+			t.Errorf("request line holds %q, which the admin page's audit line says it does not: no person, no content", key)
+		}
 	}
 	for _, secret := range []string{"query-secret", "cookie-secret", "bearer-secret", "acme", "token="} {
 		if strings.Contains(logs.String(), secret) {

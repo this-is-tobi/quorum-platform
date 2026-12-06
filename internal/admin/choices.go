@@ -195,9 +195,9 @@ func ChoiceLines(c Choices) []string {
 	}
 	lines = append(lines,
 		"storage: "+c.storageLine(),
-		"runner: none: this version reads uploaded results only; runners arrive with 9b, after 0.3.0",
+		"runner: none: this version reads uploaded results only",
 		"key custody: none: the platform holds no provider key in this version",
-		"audit: no audit store yet: it arrives in 0.2.0, and the log records each admin action without its content",
+		"audit: no audit store in this version; the log has a line for each request, with no person and no content",
 		"quorum: "+c.Quorum.line(),
 		"policy: "+c.Policy.line(),
 		"uploads: results up to "+api.Size(c.Uploads.Cap)+fmt.Sprintf(", %d read at once", c.Uploads.AtOnce),

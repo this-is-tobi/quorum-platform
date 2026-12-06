@@ -172,7 +172,7 @@ func newPlatform(t *testing.T, s setup) *platform {
 	p.cfg = config.Config{
 		Listen: ln.Addr().String(), InternalListen: "127.0.0.1:0", PublicURL: p.url, Role: "api",
 		OIDC:        &config.OIDC{Issuer: p.issuer, ClientID: clientID},
-		SessionIdle: s.idle, SessionMax: s.max, CSPReportOnly: true,
+		SessionIdle: s.idle, SessionMax: s.max,
 	}
 	p.useKey(platformtest.NewKey(t))
 	platformtest.Serve(t, ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*p.handler.Load()).ServeHTTP(w, r) }))
