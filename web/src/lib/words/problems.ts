@@ -31,3 +31,15 @@ export function deniedWords(denied: Denied): string {
 export function problemTitle(problem: ApiProblem, denied?: Denied): string {
   return problem.code === 'authz.denied' && denied ? deniedWords(denied) : problem.title
 }
+
+/**
+ * What a failure that never reached the platform says: `<lead>: <what was caught>. Try again.` The
+ * caught value is an `Error`'s message, or the value as text, trimmed, with one final period taken off,
+ * since some browsers end a failed fetch's message with one (`NetworkError when attempting to fetch
+ * resource.`) and the sentence must not double it. The text is a browser's: draw the sentence through
+ * `shownText`.
+ */
+export function failureWords(lead: string, caught: unknown): string {
+  const message = (caught instanceof Error ? caught.message : String(caught)).trim()
+  return `${lead}: ${message.endsWith('.') ? message.slice(0, -1) : message}. Try again.`
+}

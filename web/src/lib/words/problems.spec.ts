@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiProblem } from '~/lib/api'
-import { deniedWords, problemTitle, rolesWords } from './problems'
+import { deniedWords, failureWords, problemTitle, rolesWords } from './problems'
 
 describe('problemTitle', () => {
   it.each([
@@ -51,5 +51,18 @@ describe('rolesWords', () => {
     [['viewer', 'triager', 'admin'], 'a viewer, a triager or an admin'],
   ])('writes %j as %s', (roles, words) => {
     expect(rolesWords(roles)).toBe(words)
+  })
+})
+
+describe('failureWords', () => {
+  it.each([
+    ['a message with no final period', new TypeError('Failed to fetch'), 'The upload did not reach the platform: Failed to fetch. Try again.'],
+    ['a message with a final period', new TypeError('NetworkError when attempting to fetch resource.'), 'The upload did not reach the platform: NetworkError when attempting to fetch resource. Try again.'],
+    ['a message with spaces after its period', new TypeError('NetworkError when attempting to fetch resource.  '), 'The upload did not reach the platform: NetworkError when attempting to fetch resource. Try again.'],
+    ['a value that is not an Error', 'offline.', 'The upload did not reach the platform: offline. Try again.'],
+    ['a value that is not text', 42, 'The upload did not reach the platform: 42. Try again.'],
+    ['a message that ends in two periods', new Error('Cut off..'), 'The upload did not reach the platform: Cut off.. Try again.'],
+  ])('takes the doubled period away of %s', (_name, caught, sentence) => {
+    expect(failureWords('The upload did not reach the platform', caught)).toBe(sentence)
   })
 })

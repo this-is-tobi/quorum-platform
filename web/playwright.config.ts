@@ -54,8 +54,9 @@ const browsers = [
 ] as const
 
 // One worker, against the binary `make build` wrote, which this starts on loopback.
-// Chromium, Firefox and WebKit all run every spec: they differ on Trusted Types, on
-// cookies and on what a policy report holds.
+// Chromium, Firefox and WebKit all run every spec, and all three enforce Trusted Types: they
+// differ on cookies, on what a policy report holds, and on whether a report is delivered at all
+// (headless Chromium delivers none here).
 export default defineConfig({
   testDir: './e2e',
   workers: 1,

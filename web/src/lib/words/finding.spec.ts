@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { claimWords, coverageWords, decisionLine, evidenceRows, findingHead, levelWords, relatedLines, rowWhere, voteLines, whereWords, withheldWords } from './finding'
+import { claimWords, coverageWords, decisionLine, evidenceRows, findingHead, levelWords, quoteWords, relatedLines, rowWhere, voteLines, whereWords, withheldWords } from './finding'
 
 type Page = components['schemas']['FindingPage']
 type Occurrence = components['schemas']['Occurrence']
@@ -115,6 +115,19 @@ describe('the queue\'s words', () => {
     expect(claimWords(row())).toBe('The claim.')
     expect(claimWords(row({ list: 'unreviewed' }))).toBe('unreviewed: The claim.')
     expect(claimWords(row({ list: 'discarded' }))).toBe('discarded: The claim.')
+  })
+})
+
+describe('quoteWords', () => {
+  it.each([
+    [true, 88, 'the quote matched line 88'],
+    [false, 88, 'the quote did not match the cited line'],
+    [true, 0, 'the quote matched'],
+    [false, 0, 'the quote did not match'],
+    [true, undefined, 'the quote matched'],
+    [false, -3, 'the quote did not match'],
+  ])('says, for a quote that matched: %s at line %s, "%s"', (matched, line, words) => {
+    expect(quoteWords(matched, line)).toBe(words)
   })
 })
 

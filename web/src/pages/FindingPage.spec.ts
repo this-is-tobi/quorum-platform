@@ -234,6 +234,32 @@ describe('findingPage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/findings?q=file:src')
   })
 
+  it('names the source of the run of the finding shown last: the older run\'s source that arrives after it changes nothing', async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const newer = '9d3e5a1'.padEnd(40, '0')
+    fake.answer('GET /v1/projects/example-project/findings/9', { body: { ...found, number: 9, occurrence: { ...found.occurrence, run: { ...found.occurrence.run, number: 5, relatedCode: { status: 'on', commit: newer } } } } })
+    fake.answer('GET /v1/projects/example-project/runs/5', { body: { number: 5, source: { kind: 'local' } } })
+    platform.current = async (request) => {
+      if (request.method === 'GET' && new URL(request.url).pathname === '/v1/projects/example-project/runs/4') {
+        await held
+      }
+      return fake.fetch(request)
+    }
+    const { wrapper, router } = await page()
+
+    await router.push('/projects/example-project/findings/9')
+    await flushPromises()
+    expect(labelled(wrapper, 'Related')).toBe('src/db/client.ts:10-24, the definition of query (read at 9d3e5a1, HEAD)')
+
+    release()
+    await flushPromises()
+
+    expect(labelled(wrapper, 'Related')).toBe('src/db/client.ts:10-24, the definition of query (read at 9d3e5a1, HEAD)')
+  })
+
   it('reads the queue\'s first page to go through when the page was opened by its address', async () => {
     const { router } = await page()
 

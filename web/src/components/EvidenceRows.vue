@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import ShownText from '~/components/ShownText.vue'
-import { evidenceRows } from '~/lib/words/finding'
+import { evidenceRows, quoteWords } from '~/lib/words/finding'
 
 /**
  * The evidence of a finding, row by row: the row that shows the cited line marked `▸`, the added and
- * context rows numbered by quorum's rule, and under them whether the quote matched. The rows are a
- * diff's text, drawn through `ShownText`.
+ * context rows numbered by quorum's rule, and under them whether the quote matched, in the words of
+ * `quoteWords`. The rows are a diff's text, drawn through `ShownText`.
  */
 const props = defineProps<{
   evidence?: string
@@ -35,12 +35,7 @@ const rows = computed(() => evidenceRows(props.evidence, props.evidenceRow, prop
       </li>
     </ol>
     <p v-if="props.quoteMatched !== undefined" class="mt-1 text-sm text-muted">
-      <template v-if="props.quoteMatched">
-        the quote matched line {{ props.line }}
-      </template>
-      <template v-else>
-        the quote did not match the cited line
-      </template>
+      {{ quoteWords(props.quoteMatched, props.line) }}
     </p>
   </div>
 </template>

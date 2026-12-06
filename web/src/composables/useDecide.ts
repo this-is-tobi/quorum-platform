@@ -9,7 +9,7 @@ import { overlayOpen } from '~/lib/keys'
 import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
 import { judgementValueWords } from '~/lib/words/judgement'
-import { deniedWords, problemTitle } from '~/lib/words/problems'
+import { deniedWords, failureWords, problemTitle } from '~/lib/words/problems'
 
 type Decision = components['schemas']['Decision']
 
@@ -87,7 +87,7 @@ export function useDecide(target: Target) {
         chooser.value = ''
         await target.done('conflict', finding)
       } else {
-        refusal.value = shownText(error instanceof ApiProblem ? problemTitle(error, denied.value) : `The decision did not reach the platform: ${error instanceof Error ? error.message : String(error)}. Try again.`)
+        refusal.value = shownText(error instanceof ApiProblem ? problemTitle(error, denied.value) : failureWords('The decision did not reach the platform', error))
         if (chooser.value === '') {
           say(refusal.value)
         }

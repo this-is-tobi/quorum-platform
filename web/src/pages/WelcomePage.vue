@@ -9,7 +9,7 @@ import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
 import { slugOf } from '~/lib/repository'
-import { problemTitle } from '~/lib/words/problems'
+import { failureWords, problemTitle } from '~/lib/words/problems'
 
 /**
  * The first run (Decision 34): while the organization has no project, an admin is shown how
@@ -59,7 +59,7 @@ async function add() {
   try {
     await projects.add({ repository: repository.value, name: name.value, slug: slug.value, defaultBranch: defaultBranch.value })
   } catch (error) {
-    refusal.value = error instanceof ApiProblem ? problemTitle(error) : `The platform did not answer: ${error instanceof Error ? error.message : String(error)}. Try again.`
+    refusal.value = error instanceof ApiProblem ? problemTitle(error) : failureWords('The platform did not answer', error)
   } finally {
     busy.value = false
   }

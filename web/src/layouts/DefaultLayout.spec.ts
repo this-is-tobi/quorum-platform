@@ -262,6 +262,38 @@ describe('defaultLayout', () => {
       expect(useSession().me.value).toEqual(ada)
       vi.unstubAllGlobals()
     })
+
+    it.each([
+      ['auth.required', 'Sign in first.'],
+      ['auth.session-ended', 'Your session ended: sign in again.'],
+    ])('says nothing of a sign-out answered 401 %s: the session was over, and the router opens the sign-in page', async (code, title) => {
+      const assign = vi.fn()
+      vi.stubGlobal('location', { ...window.location, assign })
+      fake.answer('POST /auth/logout', problem(401, code, title))
+      const { wrapper } = await layout()
+
+      await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.findComponent(Toast).props('open')).toBe(false)
+      expect(useToast().toast.text).toBe('')
+      expect(assign).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
+    it('still says in a toast that a sign-out answered 500 did not sign out', async () => {
+      const assign = vi.fn()
+      vi.stubGlobal('location', { ...window.location, assign })
+      fake.answer('POST /auth/logout', problem(500, 'internal', 'Something went wrong on the platform\'s side; its log holds request 3fa.'))
+      const { wrapper } = await layout()
+
+      await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.findComponent(Toast).props()).toMatchObject({ open: true, text: 'The platform did not sign you out: Something went wrong on the platform\'s side; its log holds request 3fa. Try again.' })
+      expect(assign).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
   })
 
   it('says the platform did not load, in the page\'s place', async () => {

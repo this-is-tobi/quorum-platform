@@ -55,13 +55,18 @@ watch([project, number], () => {
   void load.reload()
 })
 
-// Related code is read at a commit its run's source names, which the page's own answer does not carry.
+// Related code is read at a commit its run's source names, which the page's own answer does not carry. Each
+// answer takes a number, and a source read for one that another has replaced is dropped, as `useLoad` does.
+let latestSource = 0
 watch(load.data, async (answer) => {
+  const mine = ++latestSource
   source.value = undefined
   if (answer?.page.occurrence.run.relatedCode?.status === 'on') {
     try {
       const { data } = await api.GET('/v1/projects/{project}/runs/{run}', { params: { path: { project: answer.project, run: answer.page.occurrence.run.number } } })
-      source.value = data?.source
+      if (mine === latestSource) {
+        source.value = data?.source
+      }
     } catch {
       // Without the source the line says the commit alone.
     }

@@ -6,7 +6,7 @@ import { Button } from '~/components/ui/button'
 import { Field } from '~/components/ui/field'
 import { useSession } from '~/composables/useSession'
 import { api, ApiProblem } from '~/lib/api'
-import { problemTitle } from '~/lib/words/problems'
+import { failureWords, problemTitle } from '~/lib/words/problems'
 import { returnPath, signInNotice } from '~/lib/words/sign-in'
 
 /**
@@ -26,7 +26,7 @@ function words(error: unknown): string {
   if (error instanceof ApiProblem) {
     return problemTitle(error)
   }
-  return `The platform did not answer: ${error instanceof Error ? error.message : String(error)}. Try again.`
+  return failureWords('The platform did not answer', error)
 }
 
 async function signIn() {
