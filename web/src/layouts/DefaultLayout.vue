@@ -16,6 +16,7 @@ import { useToast } from '~/composables/useToast'
 import { ApiProblem } from '~/lib/api'
 import { shownText } from '~/lib/shown-text'
 import { viewKeys } from '~/lib/words/keys'
+import { failureWords } from '~/lib/words/problems'
 
 /**
  * The app's frame (Decision 34): `quorum · <project> · <view>`, the links to the views
@@ -113,15 +114,19 @@ onMounted(() => {
 })
 onBeforeUnmount(() => watching?.disconnect())
 
-// A sign-out that failed leaves the person signed in, and says why (PF88).
+// A sign-out that failed leaves the person signed in, and says why (PF88). One the platform answered 401 found
+// the session over already: the router's handler has opened the sign-in page, and there is nothing to say.
 async function signOut() {
   let target: string
   try {
     target = await session.signOut()
   } catch (error) {
+    if (error instanceof ApiProblem && error.status === 401) {
+      return
+    }
     say(shownText(error instanceof ApiProblem
       ? `The platform did not sign you out: ${error.title} Try again.`
-      : `The sign-out did not reach the platform: ${error instanceof Error ? error.message : String(error)}. Try again.`))
+      : failureWords('The sign-out did not reach the platform', error)))
     return
   }
   window.location.assign(target)

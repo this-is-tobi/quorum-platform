@@ -9,7 +9,7 @@ import { useToast } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
-import { problemTitle } from '~/lib/words/problems'
+import { failureWords, problemTitle } from '~/lib/words/problems'
 import { timeWords } from '~/lib/words/values'
 
 /**
@@ -65,7 +65,7 @@ async function setRole(member: Member, word: string) {
     say(shownText(`${data.name} is now ${wordOf(data.role)}.`))
   } catch (error) {
     const changing = { role: me.value?.role ?? '', action: 'set a role', can: rolesWith('members.write') }
-    refusal.value = shownText(error instanceof ApiProblem ? problemTitle(error, changing) : `The role did not reach the platform: ${error instanceof Error ? error.message : String(error)}. Try again.`)
+    refusal.value = shownText(error instanceof ApiProblem ? problemTitle(error, changing) : failureWords('The role did not reach the platform', error))
   }
 }
 </script>

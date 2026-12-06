@@ -150,4 +150,39 @@ describe('runsPage', () => {
 
     expect(wrapper.findAll('li').map(li => li.text().slice(0, 6))).toEqual(['Run #9', 'Run #8'])
   })
+
+  it('draws the list of the reading asked last: an older one that arrives after it changes neither the rows nor the next page', async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let readings = 0
+    const answer = (rows: Row[], next?: string) => new Response(JSON.stringify({ rows, next }), { headers: { 'content-type': 'application/json' } })
+    platform.current = async (request) => {
+      const url = new URL(request.url)
+      const cursor = url.searchParams.get('cursor')
+      if (cursor !== null) {
+        return cursor === 'newer' ? answer([row(7)]) : answer([row(99)])
+      }
+      readings += 1
+      // The second reading, the older of the two that follow the first, waits.
+      return readings === 2 ? held.then(() => answer([row(3)], 'older')) : answer([row(readings === 1 ? 9 : 8)], readings === 1 ? undefined : 'newer')
+    }
+    const { wrapper, router } = await page()
+
+    await router.push('/projects/other/runs')
+    await router.push('/projects/third/runs')
+    await flushPromises()
+    expect(wrapper.findAll('li').map(li => li.text().slice(0, 6))).toEqual(['Run #8'])
+
+    release()
+    await flushPromises()
+
+    expect(wrapper.findAll('li').map(li => li.text().slice(0, 6))).toEqual(['Run #8'])
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('li').map(li => li.text().slice(0, 6))).toEqual(['Run #8', 'Run #7'])
+  })
 })

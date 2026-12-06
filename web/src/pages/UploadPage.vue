@@ -11,7 +11,7 @@ import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
 import { uploadResult } from '~/lib/upload'
-import { deniedWords as deniedSentence, problemTitle } from '~/lib/words/problems'
+import { deniedWords as deniedSentence, failureWords, problemTitle } from '~/lib/words/problems'
 import { uploadWords } from '~/lib/words/upload'
 import { sizeWords } from '~/lib/words/values'
 
@@ -56,7 +56,7 @@ const picker = useTemplateRef<HTMLInputElement>('picker')
 const over = ref(false)
 
 function unreached(error: unknown): Phase {
-  return { state: 'unreached', words: `The upload did not reach the platform: ${error instanceof Error ? error.message : String(error)}. Try again.` }
+  return { state: 'unreached', words: failureWords('The upload did not reach the platform', error) }
 }
 
 async function send(file: File) {

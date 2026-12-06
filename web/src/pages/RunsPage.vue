@@ -35,7 +35,14 @@ async function fetchRuns(cursor?: string): Promise<Page> {
 const load = useLoad('the runs', async () => {
   // A next page asked for before the list was read again is not this list's.
   more.reset()
-  const page = await fetchRuns()
+  return fetchRuns()
+})
+
+// The list is drawn from the answer `useLoad` kept: one a newer reading replaced never reaches it.
+watch(load.data, (page) => {
+  if (page === undefined) {
+    return
+  }
   more.reset()
   now.value = new Date()
   rows.value = page.rows

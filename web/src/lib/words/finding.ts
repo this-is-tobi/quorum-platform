@@ -147,6 +147,19 @@ export function evidenceRows(evidence: string | undefined, evidenceRow: number |
   })
 }
 
+/**
+ * What a finding's evidence says of its quote, under the rows: `the quote matched line <n>` or `the quote
+ * did not match the cited line`, and, for a finding with no line (below 1, or none: a file-level finding),
+ * `the quote matched` or `the quote did not match`, which name no line that does not exist (PF98).
+ */
+export function quoteWords(matched: boolean, line: number | undefined): string {
+  const lined = line !== undefined && line >= 1
+  if (matched) {
+    return lined ? `the quote matched line ${line}` : 'the quote matched'
+  }
+  return lined ? 'the quote did not match the cited line' : 'the quote did not match'
+}
+
 /** What the tests did to the cited line, in the words of a finding's `Coverage` line. */
 export function coverageWords(state: string): string {
   return `the cited line: ${state === 'not-measured' ? 'not measured' : state}`

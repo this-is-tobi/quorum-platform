@@ -12,7 +12,8 @@ import { mainViews, viewNamed, welcome } from './views'
 // shared server serves every view but the first run's, which needs a platform with no project and so has one
 // of its own. A view is seeded once for the file, and each test takes its sign-in as a cookie, so that none
 // signs in or clicks a control it is not about. Axe checks a view in one page opened with no choice kept, the
-// four combinations of theme and contrast a step each, set as the system's preference the app follows (PF89);
+// four combinations of theme and contrast a step each, set as the system's preference the app follows (PF89),
+// but in Firefox, where they are set as the two choices the app keeps, with a reload (`switchTo` says why);
 // the other tests take the theme and the contrast as the two choices the app keeps.
 
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
