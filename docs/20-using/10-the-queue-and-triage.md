@@ -38,7 +38,7 @@ The answer holds, besides the rows:
 
 - **`shown`**, how many findings the filter keeps, over every page, and **`total`**, how many the project holds.
 - **`discardedHidden`**, how many discarded findings the filter hides: those that the rest of the filter keeps and the `list` it asks for leaves out. Discarded findings are hidden unless asked for, and counted, so that a person who sees none knows that some are there; unreviewed findings are never hidden by default.
-- **`lastRun`**, the latest run that was read, with its number, its `view` (`full` or `public`) and the commit its diff ended at, `head`, when the diff was a range of commits. It is absent until a run was read.
+- **`lastRun`**, the latest run that was read, with its number, its `view` (`full` or `public`) and the commit its review's diff ended at, `head`, when its source names one. It is absent until a run was read.
 
 ### Pages
 

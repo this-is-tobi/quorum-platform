@@ -73,7 +73,7 @@ type FindingRow struct {
 // LastRun is the latest run that was read, which the queue says it shows.
 type LastRun struct {
 	Number int    `json:"number" doc:"The run's number in its project."`
-	Head   string `json:"head,omitempty" doc:"The commit its review's diff ended at, when the diff was a range of commits."`
+	Head   string `json:"head,omitempty" doc:"The commit its review's diff ended at, when its source names one."`
 	View   string `json:"view" enum:"full,public" doc:"A full result or a public view."`
 }
 
@@ -108,7 +108,7 @@ type Vote struct {
 // RunInfo is the run an occurrence is of, and what its result says that the occurrence's page needs.
 type RunInfo struct {
 	Number      int            `json:"number" doc:"The run's number in the project."`
-	Head        string         `json:"head,omitempty" doc:"The commit its review's diff ended at, when the diff was a range of commits."`
+	Head        string         `json:"head,omitempty" doc:"The commit its review's diff ended at, when its source names one."`
 	View        string         `json:"view" enum:"full,public" doc:"A full result or a public view."`
 	FailOn      string         `json:"failOn,omitempty" doc:"The level at which the finding's profile fails a run, as the result's meta states it: none for an advisory profile."`
 	RelatedCode map[string]any `json:"relatedCode,omitempty" doc:"The run's meta.relatedCode, as it was stored: what related code was read and how much of it was given."`

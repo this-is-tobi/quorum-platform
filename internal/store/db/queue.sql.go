@@ -225,7 +225,7 @@ type QueueLastRunRow struct {
 }
 
 // The latest run of a project that was read: its number, its view and the commit its review's diff ended
-// at, which a diff that is no range of commits does not have.
+// at, when its source names one.
 func (q *Queries) QueueLastRun(ctx context.Context, projectID uuid.UUID) (QueueLastRunRow, error) {
 	row := q.db.QueryRow(ctx, queueLastRun, projectID)
 	var i QueueLastRunRow
