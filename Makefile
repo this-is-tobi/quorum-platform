@@ -209,6 +209,22 @@ e2e-kind-test: ## Run test/e2e against the kind cluster kubectl's current contex
 	set -a; . ci/kind/versions.env; set +a; \
 	E2E_PROBE_IMAGE="$$PROBE_IMAGE" go test -tags e2e -count=1 -p 1 -timeout 20m -v ./test/e2e/
 
+##@ One machine
+
+# The three passwords are made when they are absent and never again, since a new password beside the old
+# volume is a database that refuses the platform. Compose reads them as secret files; none is printed.
+compose-secrets: ## Make the three database passwords in compose/secrets, when they are absent
+	sh compose/make-secrets.sh compose/secrets
+
+# In the foreground, so that the console shows the sign-in code; compose-down from another terminal ends it.
+compose-up: compose-secrets ## Build the image, start PostgreSQL, migrate, and serve on http://localhost:8080 (the console prints the sign-in code)
+	docker compose up --build
+
+# What stays is what holds the data and its passwords, which go together: the one command that removes
+# both is in docs/10-getting-started/10-try-it-on-one-machine.md.
+compose-down: ## Stop and remove the containers; the database's volume and compose/secrets stay
+	docker compose down --remove-orphans
+
 ##@ Generate
 
 OPENAPI := api/openapi.json
@@ -346,4 +362,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean
+.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test compose-secrets compose-up compose-down generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean
