@@ -187,12 +187,12 @@ A browser that breaks a rule of the policy tells the platform, at `POST /v1/csp-
 
 The route is public and takes no header from the page: the browser sends a report itself, from whichever page broke the policy, so it is one of the two paths that the rule of [the API](../95-reference/10-api.md#what-every-request-goes-through) exempts from the custom header.
 
-## Report-only until the release
+## Report-only, to debug a page
 
-`QUORUM_PLATFORM_CSP_REPORT_ONLY` is `true` by default. The platform then sends the same policy under `Content-Security-Policy-Report-Only`: a browser reports what it would have refused, and refuses nothing, so a page the policy would break is a line in the metric and not a blank screen. The shell keeps one directive enforced, `frame-ancestors 'none'`, which a report-only policy cannot hold and which no page of the app can break.
+`QUORUM_PLATFORM_CSP_REPORT_ONLY` is `false` by default: the policy above is enforced, on one machine, in a container and on a cluster alike, and the chart sets it `false` too. The browser suite runs with it `false`, in Chromium, Firefox and WebKit, and the last spec of each browser holds that the whole suite caused no report.
 
-The release turns the default to `false`, after the app's suites have run with no report. The variable stays after that, for someone who has to debug a page the policy breaks: set it to `true`, read the reports, and set it back.
+The variable is there for someone who has to debug a page the policy breaks. Set it to `true` and the platform sends the same policy under `Content-Security-Policy-Report-Only`: a browser reports what it would have refused, and refuses nothing, so a page the policy would break is a line in the metric and not a blank screen. The shell keeps one directive enforced, `frame-ancestors 'none'`, which a report-only policy cannot hold and which no page of the app can break. Read the reports, fix the page, and set it back: while it is `true` the page is not protected, and the admin page's `policy` line says `report-only`.
 
 ## Next
 
-[Roles and members](../20-using/30-roles-and-members.md)
+[How the platform is built](../95-reference/40-architecture.md)

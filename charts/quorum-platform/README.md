@@ -12,6 +12,10 @@ Kubernetes: `>=1.29.0-0`
 |------------|------|---------|
 | oci://ghcr.io/cloudnative-pg/charts | cnpg(cluster) | 0.9.0 |
 
+## `helm test`
+
+Do not run `helm test` on a release of this chart: its one test is the CloudNativePG `cluster` chart's ping, a Job that reads the database owner's password from an environment variable and runs `alpine:3.17`, an image past its end of life, as root, which a namespace that enforces the `restricted` pod security level refuses.
+
 ## Values
 
 ### General
@@ -26,7 +30,7 @@ Kubernetes: `>=1.29.0-0`
 | nameOverride | string | `""` | Provide a name in place of the chart's name. |
 | podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | The pod's security context: no root, the nonroot user and group of the image, and the group a mounted Secret is readable by. |
 | replicaCount | int | `2` | How many pods serve. There is no HorizontalPodAutoscaler in this release: two pods behind the disruption budget, and one autoscaler arrives with the runners' load. |
-| resources | object | `{"limits":{"cpu":"500m","memory":"1536Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | The serve container's resources. `limits.memory` holds the worst result the platform accepts: at the default cap of 16 MiB, one result leaves about 167 MiB live while it is read, four are read at once at most, and the read keeps re-encoded copies beside it. It grows with `config.maxResultBytes`: one result at a cap of 256 MiB takes about 2.6 GB, so whoever raises the cap raises this limit. The container gets `GOMEMLIMIT` from it, so that Go collects before the kernel kills. |
+| resources | object | `{"limits":{"cpu":"500m","memory":"1536Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | The serve container's resources. `limits.memory` holds the worst result the platform accepts: at the default cap of 16 MiB, one result leaves about 167 MiB live while it is read, four are read at once at most, and the read keeps re-encoded copies beside it. It grows with `config.maxResultBytes`: one result at a cap of 256 MiB takes about 2.6 GB, so whoever raises the cap raises this limit. The container gets `GOMEMLIMIT` from it, so that Go collects harder as its heap nears the limit; memory Go does not count, or a live heap over the limit, still ends in the kernel's kill. |
 | securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Each container's security context: nothing is writable, nothing is gained, and no capability is kept. |
 
 ### BootstrapAdmin
@@ -61,7 +65,7 @@ Kubernetes: `>=1.29.0-0`
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| config.cspReportOnly | bool | `false` | Whether the web app's content security policy is sent as report-only, where a browser reports what it would refuse and refuses nothing. The platform's own default is `true`; this chart enforces the policy. |
+| config.cspReportOnly | bool | `false` | Whether the web app's content security policy is sent as report-only, where a browser reports what it would refuse and refuses nothing. The platform's own default is `false` too: the policy is enforced. `true` is for debugging a page it breaks. |
 | config.logFormat | string | `"json"` | The log's format: `json` or `text`. |
 | config.logLevel | string | `"info"` | The log's level: `debug`, `info`, `warn` or `error`. |
 | config.maxResultBytes | int | `16777216` | The largest result an upload may be, in bytes: 1048576 (1 MiB) to 268435456 (256 MiB). A result is read in memory, so raise `resources.limits.memory` with it. |
@@ -93,7 +97,7 @@ Kubernetes: `>=1.29.0-0`
 | database.external.caSecret.name | string | `""` | A Secret holding the certificate authority the server's certificate chains to, beside the system's roots. Only the key below is mounted. Empty trusts the system's roots alone. |
 | database.external.host | string | `""` | Required with `external`. The PostgreSQL server's address. |
 | database.external.name | string | `"quorum_platform"` | The database's name. |
-| database.external.peers | list | `[]` | The peers the pods may reach the server at, as NetworkPolicy peers (`ipBlock`, `podSelector`, `namespaceSelector`). Read when `networkPolicy.enabled` is true. |
+| database.external.peers | list | `[]` | The peers the pods may reach the server at, as NetworkPolicy peers (`ipBlock`, `podSelector`, `namespaceSelector`). Read with `external` when `networkPolicy.enabled` is true, and then an empty list leaves the pods, the init container's migration included, no way to the database. |
 | database.external.port | int | `5432` | The server's port. |
 | database.external.sslMode | string | `"verify-full"` | libpq's `sslmode`, which the platform reads from `PGSSLMODE`. `verify-full` checks the certificate and its name. |
 
@@ -150,8 +154,8 @@ Kubernetes: `>=1.29.0-0`
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | networkPolicy.egress.dns | bool | `true` | Whether the pods reach the cluster's DNS, port 53. |
-| networkPolicy.egress.oidc | list | `[]` | The peers the pods reach the issuer at, on the issuer's port. With none, nobody can sign in. |
-| networkPolicy.egress.otel | list | `[]` | The peers the pods reach the OTLP endpoint at, on the endpoint's port. Read with `otel.endpoint`. |
+| networkPolicy.egress.oidc | list | `[]` | The peers the pods reach the issuer at, on the port of the issuer's URL. With none, nobody can sign in. A NetworkPolicy matches the port the peer's pod listens on, so an issuer in the cluster behind a Service or a Gateway whose port differs from its pod's needs a policy of your own beside this one: policies add up. |
+| networkPolicy.egress.otel | list | `[]` | The peers the pods reach the OTLP endpoint at, on the port of the endpoint's URL, which a NetworkPolicy matches as for `egress.oidc`. Read with `otel.endpoint`. |
 
 ### Oidc
 
@@ -222,7 +226,7 @@ Kubernetes: `>=1.29.0-0`
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| tls.caConfigMap | string | `""` | A ConfigMap holding the trust bundle the Gateway checks the pod's certificate against, such as one trust-manager distributes. Empty names the certificate's own Secret in the `BackendTLSPolicy`. |
+| tls.caConfigMap | string | `""` | A ConfigMap of the release's namespace whose key `ca.crt` holds the trust bundle the Gateway checks the pod's certificate against, such as one trust-manager distributes. Empty names the certificate's own Secret in the `BackendTLSPolicy`, a reference the Gateway API leaves to each implementation. The policy needs the Gateway API's CRDs at v1.4.0 or later. |
 | tls.enabled | bool | `true` | Whether the app's port serves TLS, so the hop from the Gateway to the pod is encrypted too. When true, the chart requires a certificate: `tls.certManager.issuerRef` or `tls.existingSecret`. |
 | tls.existingSecret | string | `""` | A `kubernetes.io/tls` Secret of your own, instead of a Certificate: it must be valid for `<service>.<namespace>.svc`. The pod reads it again when its files change. |
 

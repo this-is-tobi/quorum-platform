@@ -190,7 +190,8 @@ func Bootstrap(ctx context.Context, q *db.Queries, p authn.Principal, subject st
 		return err
 	}
 	if written > 0 {
-		log.Info("the first admin is " + p.Subject + ", from QUORUM_PLATFORM_BOOTSTRAP_ADMIN")
+		// The deployer wrote the subject in the variable: the log does not repeat it, and names no person.
+		log.Info("the first admin was made from QUORUM_PLATFORM_BOOTSTRAP_ADMIN")
 	}
 	return nil
 }

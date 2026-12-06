@@ -68,7 +68,14 @@ func Log(ctx context.Context) *slog.Logger {
 
 // InternalError logs a failure's cause, under the request's id, and returns the
 // problem the response carries instead: one that names the request and nothing
-// of the cause, which can hold a host, a statement or a credential.
+// of the cause, which names the platform's inside. The cause is the error as the
+// database, the network or Go word it, in the platform's wrapping: a host and its
+// port, the database's user and name, a table, a column or a constraint, a
+// project's slug, a run's number or a release, and for a panic the value it was
+// given and the stack. It holds no password, since the database's URL cannot
+// carry one and pgx's connection error leaves it out, and none of the values
+// PostgreSQL reports of a row, which are in the error's detail that pgx's message
+// does not print.
 func InternalError(ctx context.Context, cause error) *problem.Problem {
 	id := RequestID(ctx)
 	Log(ctx).Error("internal error", "id", id, "error", cause)

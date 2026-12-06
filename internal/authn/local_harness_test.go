@@ -59,7 +59,7 @@ func startLocal(t *testing.T, s localSetup) *localServer {
 	l := &localServer{t: t, clock: platformtest.NewClock(time.Now()), console: &platformtest.LockedBuffer{}, logs: &platformtest.LockedBuffer{}}
 	l.db = dbtest.New(t)
 	l.store = l.db.Store(t)
-	running := platformtest.Start(t, config.Config{Role: "api", SessionIdle: s.idle, SessionMax: s.max, CSPReportOnly: true}, server.Deps{
+	running := platformtest.Start(t, config.Config{Role: "api", SessionIdle: s.idle, SessionMax: s.max}, server.Deps{
 		Logger: platformtest.NewLogger(l.logs), Store: l.store, Console: l.console, Clock: l.clock.Now,
 	})
 	var err error

@@ -6,6 +6,10 @@
 
 {{ template "chart.requirementsSection" . }}
 
+## `helm test`
+
+Do not run `helm test` on a release of this chart: its one test is the CloudNativePG `cluster` chart's ping, a Job that reads the database owner's password from an environment variable and runs `alpine:3.17`, an image past its end of life, as root, which a namespace that enforces the `restricted` pod security level refuses.
+
 ## Values
 
 {{- $allValues := .Values }}

@@ -58,10 +58,10 @@ A person the organization does not know is answered 404 `member.not-found`, with
 
 ## The first admin
 
-The first admin is named by the deployment, in `QUORUM_PLATFORM_BOOTSTRAP_ADMIN`, as a subject at the configured issuer. At that person's sign-in, while the organization has no admin of that issuer, the platform gives them the `admin` role, whatever they held, and logs one line:
+The first admin is named by the deployment, in `QUORUM_PLATFORM_BOOTSTRAP_ADMIN`, as a subject at the configured issuer. At that person's sign-in, while the organization has no admin of that issuer, the platform gives them the `admin` role, whatever they held, and logs one line, which names no person, since the variable already holds the subject:
 
 ```text
-the first admin is ada, from QUORUM_PLATFORM_BOOTSTRAP_ADMIN
+the first admin was made from QUORUM_PLATFORM_BOOTSTRAP_ADMIN
 ```
 
 **It happens once, and for that person only.** Once an admin of that issuer exists, the variable does nothing: leaving it set does not bring an admin back after they were lowered, and another person who has the same subject at another issuer is not the one named. A person who signs in under any other subject is untouched. A deployment that names no one has no admin, and then nobody can give a role: name the subject, and sign in as them.
@@ -85,9 +85,9 @@ The check holds when two admins lower each other at once. The platform decides t
 - **From the local mode to an issuer,** the local admin is still an admin row, and no one can sign in as them. It does not stop `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` from naming the first admin of the issuer, and it does not stand in for the last one: the issuer's one admin cannot be lowered because the local admin exists. An admin of the issuer may take the local admin's role away.
 - **From an issuer to the local mode,** the issuer's admins are on the list and no one can sign in as them, and the local admin is given the `admin` role at every sign-in all the same. The local admin is then the one admin the organization keeps: they cannot be lowered while they are the only admin who can sign in, and an issuer's admin can be.
 
-## What a later version adds
+## What this version does not hold
 
-This release holds roles at the organization's level alone. Version 0.2.0 adds teams, memberships of a project, which a person holds beside the organization's role, and a step-up for the admin, a fresh sign-in asked before an admin's change. The function that decides already takes the project a request names, so a project's membership changes what it reads and no route.
+This release holds roles at the organization's level alone: no team, no membership of a project beside the organization's role, and no step-up for the admin, a fresh sign-in asked before an admin's change. The function that decides already takes the project a request names, and answers the same for every project of the organization.
 
 Four permissions are named and granted to no role yet, so that no route can name one before its version needs it: `findings.export`, `proofs.view`, `keys.manage` and `audit.read`.
 

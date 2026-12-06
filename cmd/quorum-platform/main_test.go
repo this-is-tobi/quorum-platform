@@ -117,7 +117,7 @@ func TestServeRefusesTheRolesOfLaterVersions(t *testing.T) {
 
 			code := run([]string{"serve", "--role", role}, noEnv, &stdout, &stderr)
 
-			want := "--role " + role + ": arrives with the runners (9b), in a later release; this release serves the role api alone\n"
+			want := "--role " + role + ": is not in this version; this release serves the role api alone\n"
 			if code != 2 {
 				t.Fatalf("exit code %d, want 2", code)
 			}

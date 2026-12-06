@@ -67,7 +67,7 @@ func startSignIn(t *testing.T, logs io.Writer) *signInServer {
 		OIDC: &config.OIDC{
 			Issuer: s.provider.URL(), ClientID: "quorum-platform", ClientSecretFile: secretFile, SessionKeyFile: keyFile,
 		},
-		SessionIdle: time.Hour, SessionMax: 12 * time.Hour, CSPReportOnly: true,
+		SessionIdle: time.Hour, SessionMax: 12 * time.Hour,
 		// The person who signs in is the organization's first admin, who may add a project, upload and decide.
 		BootstrapAdmin: "ada",
 	}

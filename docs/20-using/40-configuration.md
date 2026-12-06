@@ -46,7 +46,7 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 | `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` | unset | The subject at the issuer who becomes the first admin, at their sign-in and while the organization has no admin of the issuer. Once an admin of the issuer exists it does nothing, and the local mode does not read it. See [roles and members](./30-roles-and-members.md#the-first-admin) |
 | `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` | `false` | The deployer's word that the container's port is published on the host's loopback alone |
 | `QUORUM_PLATFORM_MAX_RESULT_BYTES` | `16777216` | The largest result an upload may be: 1 MiB (`1048576`) to 256 MiB (`268435456`). The cap also bounds what a result holds: at most one JSON value for each 32 bytes of it, and 128 levels, since a result decoded costs far more memory than its bytes, and four are read at once. A lowered cap binds a result stored unread too: one over it is refused when it is read. Memory is sized from it: [the releases page](../95-reference/30-quorum-releases.md#what-is-checked-and-in-what-order) says how much |
-| `QUORUM_PLATFORM_CSP_REPORT_ONLY` | `true` | Whether the web app's content security policy is sent as report-only: a browser reports what it would refuse, and refuses nothing. [The policy](../30-security/30-sign-in.md#report-only-until-the-release) says when the default changes |
+| `QUORUM_PLATFORM_CSP_REPORT_ONLY` | `false` | Whether the web app's content security policy is only reported: a browser then reports what it would refuse, and refuses nothing. It is enforced unless this is `true`, which is for debugging a page the policy breaks: [the policy](../30-security/30-sign-in.md#report-only-to-debug-a-page) says how |
 | `QUORUM_PLATFORM_STORAGE_ENCRYPTED` | unset | `true` or `false`, as the deployer states whether the volume is encrypted at rest. The platform cannot see it, so it says what it was told, and says when it was told nothing |
 | `QUORUM_PLATFORM_LOG_FORMAT` | `json` | `json` or `text` |
 | `QUORUM_PLATFORM_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -96,6 +96,8 @@ At start, the `transport` line says how the hop to the pod is served, and there 
 | `TLS ends in front of the platform: the hop to the pod is plaintext` | No pair, and an address that is not the loopback. This is allowed, and it is said |
 | `plaintext on this machine's loopback` | A loopback listener, or `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` |
 
+`GET /v1/admin/choices` answers the same three as the `state` of its transport: `tls`, `tls-in-front` and `loopback`. On a cluster the chart sets the two variables to the pair it mounts while `tls.enabled` is `true`, which is its default, so the line reads the first row; with `tls.enabled: false` it reads the second. [Deploy on Kubernetes](../10-getting-started/20-deploy-on-kubernetes.md#tls-to-the-pod) says what the certificate is and what the Gateway checks it against.
+
 ## What the platform prints at start
 
 Its choices, one log record each, named `choice` and holding the one line that says it, before it serves: the role, when one is set, and the address it is opened at and the port of its probes, then the lines [the admin page](../30-security/10-the-boundary.md) draws, which are the same words written once: how people sign in, how the hop to the pod is served, how it is connected to the database, what it was told about the volume's encryption, what it does not do in this version, the releases of quorum it reads ([the releases page](../95-reference/30-quorum-releases.md#the-releases-read) says which), what the content security policy does, what an upload may hold and, when it is set, how the first admin is named. A record beside them names the organization it serves. With an issuer, the sign-in's line names its host and the session's lifetimes:
@@ -114,4 +116,4 @@ Every record follows `QUORUM_PLATFORM_LOG_FORMAT` and `QUORUM_PLATFORM_LOG_LEVEL
 
 ## Next
 
-[The API](../95-reference/10-api.md)
+[What the platform bounds](../30-security/10-the-boundary.md)

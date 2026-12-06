@@ -58,7 +58,7 @@ config:
   # @section -- Config
   storageEncrypted: ""
   # -- Whether the web app's content security policy is sent as report-only, where a browser reports what it would refuse and
-  # refuses nothing. The platform's own default is `true`; this chart enforces the policy.
+  # refuses nothing. The platform's own default is `false` too: the policy is enforced. `true` is for debugging a page it breaks.
   # @section -- Config
   cspReportOnly: false
   # -- The log's format: `json` or `text`.
@@ -142,8 +142,9 @@ database:
       # -- The Secret's key that holds the authority's certificate.
       # @section -- Database
       key: ca.crt
-    # -- The peers the pods may reach the server at, as NetworkPolicy peers (`ipBlock`, `podSelector`, `namespaceSelector`). Read when
-    # `networkPolicy.enabled` is true.
+    # -- The peers the pods may reach the server at, as NetworkPolicy peers (`ipBlock`, `podSelector`, `namespaceSelector`). Read with
+    # `external` when `networkPolicy.enabled` is true, and then an empty list leaves the pods, the init container's migration included,
+    # no way to the database.
     # @section -- Database
     peers: []
 
@@ -179,8 +180,9 @@ tls:
   # again when its files change.
   # @section -- TLS
   existingSecret: ""
-  # -- A ConfigMap holding the trust bundle the Gateway checks the pod's certificate against, such as one trust-manager distributes. Empty
-  # names the certificate's own Secret in the `BackendTLSPolicy`.
+  # -- A ConfigMap of the release's namespace whose key `ca.crt` holds the trust bundle the Gateway checks the pod's certificate against,
+  # such as one trust-manager distributes. Empty names the certificate's own Secret in the `BackendTLSPolicy`, a reference the Gateway
+  # API leaves to each implementation. The policy needs the Gateway API's CRDs at v1.4.0 or later.
   # @section -- TLS
   caConfigMap: ""
 
@@ -196,10 +198,13 @@ networkPolicy:
   # @section -- Network policy
   metricsFrom: []
   egress:
-    # -- The peers the pods reach the issuer at, on the issuer's port. With none, nobody can sign in.
+    # -- The peers the pods reach the issuer at, on the port of the issuer's URL. With none, nobody can sign in. A NetworkPolicy matches
+    # the port the peer's pod listens on, so an issuer in the cluster behind a Service or a Gateway whose port differs from its pod's
+    # needs a policy of your own beside this one: policies add up.
     # @section -- Network policy
     oidc: []
-    # -- The peers the pods reach the OTLP endpoint at, on the endpoint's port. Read with `otel.endpoint`.
+    # -- The peers the pods reach the OTLP endpoint at, on the port of the endpoint's URL, which a NetworkPolicy matches as for
+    # `egress.oidc`. Read with `otel.endpoint`.
     # @section -- Network policy
     otel: []
     # -- Whether the pods reach the cluster's DNS, port 53.
@@ -233,7 +238,8 @@ otel:
 # -- The serve container's resources. `limits.memory` holds the worst result the platform accepts: at the default cap of 16 MiB, one
 # result leaves about 167 MiB live while it is read, four are read at once at most, and the read keeps re-encoded copies beside
 # it. It grows with `config.maxResultBytes`: one result at a cap of 256 MiB takes about 2.6 GB, so whoever raises the cap raises this
-# limit. The container gets `GOMEMLIMIT` from it, so that Go collects before the kernel kills.
+# limit. The container gets `GOMEMLIMIT` from it, so that Go collects harder as its heap nears the limit; memory Go does not count,
+# or a live heap over the limit, still ends in the kernel's kill.
 # @section -- Resources
 resources:
   requests:

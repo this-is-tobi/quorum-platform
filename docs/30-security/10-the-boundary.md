@@ -1,12 +1,80 @@
 # What quorum-platform actually bounds
 
-A deployment is a set of choices, and a platform that says what it holds without saying what was chosen asks to be believed. The admin page, `GET /v1/admin/choices` and the start log say the same thing in the same words, each line written once, so that what an admin reads is what the log kept the day the platform started. This page is what each line says of the deployment, what it promises and what it does not.
+A platform that says what it holds without saying what was measured asks to be believed. This page says what this version bounds, with the tests that hold each bound and the commands that run them again, and then what it does not bound, in plain words. The last part, [the lines](#the-lines), is what the admin page says of a deployment, each line and what it promises. [The threat model](./20-threat-model.md) is the same account, threat by threat.
+
+## The short answer
+
+This version holds four things, each by a control that a test runs against:
+
+- **One organization's rows are not read through another's.** Row-level security is forced on every table and the role the platform connects as owns none of them, so a transaction bound to one organization reads and writes that organization's rows alone, whatever its queries ask, and one bound to none reads nothing.
+- **Text is drawn as text.** A result, a diff and a person's reason never become markup, an image or a request, under a content security policy that is enforced.
+- **No token reaches the browser.** The browser holds one cookie that no script reads, every token the provider issues stays on the server, and a session ends when idle, at its absolute end and when the provider no longer stands behind it.
+- **An upload is bounded.** A result is read through a cap, four at a time. Only a result of a release the platform holds is read, once it passes that release's schemas; any other is refused or stored unread, as [what the platform does with a version](../95-reference/30-quorum-releases.md#what-the-platform-does-with-a-version) says.
+
+It does not hold, in this version: a second proof from an admin at the action, that a result is true, a tamper-evident record of who did what, and the removal of what was uploaded. [What it does not bound](#what-it-does-not-bound) says each of them, and what the platform trusts without checking.
+
+## What was measured
+
+Four runs hold the bounds, and each runs again with one command. The counts are those of the four runs on the tree 0.1.0 is released from.
+
+| What | Rerun | What it showed |
+| --- | --- | --- |
+| The tenancy suite, `internal/store/tenancy_test.go`: six tests over a real PostgreSQL | `make test`, which starts a throwaway database from `compose.test.yaml` and needs Docker | 6 tests passed, 51 with their subtests |
+| The Go suite as a whole, with the race detector | `make test` | 413 tests passed, 1429 with their subtests, none failed or skipped |
+| The browser suite, in Chromium, Firefox and WebKit, against the binary with the web app inside | `make e2e-web` | 168 specs passed: those of each browser, and in each the last, which read zero policy reports |
+| The kind test: the chart installed in a cluster of its own, with a test identity provider, a CloudNativePG database and a certificate for the pod | `make e2e-kind`, which makes the cluster and deletes it | 8 tests passed, 12 with their subtests; the whole of `make e2e-kind` took 105 seconds, its images mostly from the build cache |
+
+What each measures:
+
+- **The tenancy suite** reads the database's own catalogue and then queries it as the app's role: every table forces row-level security with its policy, no organization bound reads zero rows of every table, another organization's rows are invisible and unwritable, the app's role owns nothing and can neither bypass nor disable the policies, a decision can be neither updated nor deleted by it, and its grants are exactly those of the matrix.
+- **The browser suite** runs the whole web app under the enforced policy. Every spec fails when its page saw a policy violation, and the last spec of each browser reads the platform's count of reports and expects none. It draws quorum's hostile inputs and a corpus of markup and scripts as the app shows them, and sees that no element, dialog or request off the platform's origin comes of them. [Sign-in and the policy](./30-sign-in.md#trusted-types) has the rest.
+- **The kind test** reads what a deployment shows: its pods are restricted and ready with the schema migrated, the shell carries the enforced policy with a fresh nonce for each response, the first admin signs in and uploads a result, the route and the policy of the Gateway API name the Service and its port, the platform connects to the database as the app's role over TLS it verified, the app's port serves TLS with a certificate of a throwaway authority the test makes, since the cluster has no cert-manager, the `transport` line reads `TLS to the pod`, and the network policy refuses a pod that is not one of its peers. No Gateway controller runs in that cluster: the test reads the objects the chart renders for one and the certificate the pod serves, and sends no request through a Gateway.
+
+## What it bounds
+
+### Tenants' data
+
+The platform serves one organization for each deployment, and the database holds every row to it all the same, so that a defect in a query is a refusal of the database and not a leak. Row-level security is forced on every table, which binds an owner too. The role the platform connects as owns none of the tables, has no `BYPASSRLS` and is no superuser, and every query goes through one door that binds the organization for the transaction. A query with no organization bound reads nothing. The admin page's [database line](#database) says whether the database the platform found is what this paragraph says, from what it asked and not from what it was told.
+
+### Rendered text
+
+Every string a result, a diff, a scanner or a person wrote reaches the page as text: a lint rule makes `v-html` an error, the control, format and invisible characters are shown as `<U+XXXX>`, and the app draws no image and no link out of such a string. The policy that the shell carries allows scripts that hold its nonce and requests to its own origin alone, and it is **enforced** by default, on one machine, in a container and on a cluster. [The policy](./30-sign-in.md#the-policy) says each directive.
+
+### Sessions and sign-in
+
+People sign in through the identity provider, which the platform asks as a confidential client with PKCE `S256`, and the platform keeps every token it gets: the browser holds a cookie that names a session, `HttpOnly`, `SameSite=Strict` and, with a provider, `Secure` and held to the platform's own origin by the `__Host-` prefix. A session ends when idle, at its absolute end and when the provider no longer stands behind it. A request that changes something carries a header that only the platform's own page adds. On one machine a one-time code signs in the one local admin, and the platform answers on the loopback's names alone. [Sign-in and the policy](./30-sign-in.md) is the whole account.
+
+### Uploads
+
+A result is read in memory through a cap, 16 MiB unless the deployment says otherwise, by at most four reads at once, and the fifth is refused at once with `429` `upload.busy`. A document that holds more values than its size allows or nests deeper than 128 levels is refused before it is decoded. What passes is read only when the platform holds the release of quorum that wrote it, and then against that release's schemas; a result of an older release is refused, and any other is stored, byte for byte, unread, and said ([what the platform does with a version](../95-reference/30-quorum-releases.md#what-the-platform-does-with-a-version)). [The releases it reads](../95-reference/30-quorum-releases.md#what-is-checked-and-in-what-order) lists the checks in their order.
+
+## What it does not bound
+
+Each is true of this version as it stands. None of them is promised to a later one.
+
+- **An admin's actions are not stepped up.** The platform asks the identity provider to sign a person in and nothing more at the action: an admin who is signed in makes a role change or adds a project with the session they have, with no second proof that the person is at the keyboard. What the provider asks for at its own sign-in, a passkey for one, is the provider's.
+- **A result is a claim of whoever uploads it.** The platform checks that a result is a result of a release it reads, and not that it is true or that it was made of the code it names. Nothing submits from CI. Every run names how it reached the platform, `upload`, and the person who uploaded it, and [the run view](../20-using/20-runs-and-history.md#the-run-view) shows both.
+- **The one-time code reaches as far as the console does.** On one machine, the code is printed on standard error, and whatever keeps standard error, a terminal's scrollback, `docker logs` or the journal, keeps it. Whoever reads the line within its ten minutes holds the local admin's session, which is the admin role. Whoever only reaches the loopback port has five tries, at 60 bits for each code, before every code ends. The session's cookie has no `__Host-` prefix and no `Secure`, since a browser may drop one on `http://localhost`. The one-machine mode is for one person's machine.
+- **A deployment without a certificate sends the session's cookie over a plaintext hop.** With `tls.enabled: false`, or a binary run behind a front that ends TLS, the hop between the Gateway and the pod is in the clear, and anyone who can read the cluster's network reads it. The platform allows this, and says so: the admin page's `transport` line reads `TLS ends in front of the platform: the hop to the pod is plaintext`. The chart serves TLS to the pod by default.
+- **The Trusted Types policy of the web app lets anything through.** `require-trusted-types-for 'script'` makes the browser refuse a string turned into markup anywhere but through a policy, and the one policy that may exist, `vue`, is made by Vue and returns the string it is given. What holds a hostile string out of the page is that the app never gives it one, and that is the lint rule on `v-html` and the browser suite's corpus, not the policy.
+- **A cluster admin holds what the platform holds.** Whoever can read the cluster's Secrets, run a command in a pod or read the database's volume reads the session key, the client's secret, the database's passwords and every result. The platform holds no key against them.
+- **The identity provider's own security is the provider's.** The platform believes the provider's word about who a person is. Whoever controls the provider, or a client of it, signs in as any person it names, and the first admin is named by a subject the provider issues.
+- **Backups are the deployer's.** The chart makes no backup of the database and encrypts none: the volume's encryption is what the deployer states, which the admin page repeats and cannot check, and a copy of the database holds what the database holds.
+- **There is no tamper-evident record.** The platform keeps no audit store. Its log has one line for each request, with the method, the route's pattern, the status, the duration and the request's id, and the platform's own lines, among them what it chose at its start, its warnings, what it did with a stored result or a report of the policy, and the cause of each request that failed on its side, under the request's id. A cause is the error as the database, the network or Go word it: it can name a host, the database's user and name, a table or a constraint, a project's slug, a run's number or a release, and for a panic the value it was given and the stack, and it holds no password and none of the values PostgreSQL reports of a row. No line names a person, and a log can be edited by whoever holds it. A decision keeps who made it and when, and the app's role can add one and never change or delete it, and a membership keeps who first gave it and when; the database's owner can rewrite either. The admin page's `audit` line says the same: no store, and a line for each request with no person.
+- **Nothing can be deleted from the platform.** No route deletes a project, a run, a finding, a decision or a person, and the app's role holds no `delete` on their tables. What the platform deletes is what ended: sessions, sign-ins and one-time codes. A person's data cannot be erased from the platform itself.
+
+## The worlds of this version
+
+- **One machine.** One person, the loopback, a one-time code and no provider, which [Try it on one machine](../10-getting-started/10-try-it-on-one-machine.md) runs with Docker Compose or from the binary. The page is served under the same enforced policy.
+- **A cluster without runners.** The chart, a Gateway, an identity provider and a PostgreSQL, which [Deploy on Kubernetes](../10-getting-started/20-deploy-on-kubernetes.md) installs. People upload results of quorum, run elsewhere, in the browser. No code of a reviewed repository runs in the platform, no provider key is held and no model decides anything: what the platform shows of a finding is what quorum wrote, and what a person decided.
+
+## The lines
+
+A deployment is a set of choices. The admin page, `GET /v1/admin/choices` and the start log say the same thing in the same words, each line written once, so that what an admin reads is what the log kept the day the platform started. This part is what each line says of the deployment, what it promises and what it does not.
 
 The page is an admin's alone: its route needs `settings.read`, which only the admin role holds ([roles and members](../20-using/30-roles-and-members.md)), and it answers no secret: no database address or password, no client secret, no session key and no provider key. A person of another role who opens it is told `The admin page did not load: Your role, triager, cannot open the admin page: an admin can. Reload to try again.`
 
 Each line is a name, a colon and what it says. A line the deployment has nothing for is left out: the database's, with no database, and the first admin's, when the variable is not set.
-
-## The lines
 
 ### Sign-in
 
@@ -51,12 +119,12 @@ The platform cannot see whether the volume under its database is encrypted, so i
 ### Runner, key custody and audit
 
 ```text
-runner: none: this version reads uploaded results only; runners arrive with 9b, after 0.3.0
+runner: none: this version reads uploaded results only
 key custody: none: the platform holds no provider key in this version
-audit: no audit store yet: it arrives in 0.2.0, and the log records each admin action without its content
+audit: no audit store in this version; the log has a line for each request, with no person and no content
 ```
 
-What this version does not do, said where an admin looks. It runs no reviewed code and no runner, so a result is a claim of whoever uploaded it, and every run names its provenance, `upload`, and its uploader ([the run view](../20-using/20-runs-and-history.md#the-run-view)). It holds no key of a model provider, so there is none to leak. It keeps no audit store yet: the log records each admin action, without its content, until the store arrives.
+What this version does not do, said where an admin looks. It runs no reviewed code and no runner, so a result is a claim of whoever uploaded it, and every run names its provenance, `upload`, and its uploader ([the run view](../20-using/20-runs-and-history.md#the-run-view)). It holds no key of a model provider, so there is none to leak. It keeps no audit store, and the log it has is a line for each request with the method, the route's pattern, the status, the duration and the request's id: no person and no content. Beside those are the platform's own lines, the cause of a request that failed on its side among them, and none of them names a person either, as [what it does not bound](#what-it-does-not-bound) says.
 
 ### Quorum
 
@@ -90,10 +158,10 @@ first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; 1 a
 
 Present when the variable is set. It names the first person who may sign in as an admin, and does nothing once an organization has one: it is a way in, not a standing role. With no admin yet, the line says `no admin yet`.
 
-## What the page does not say
+### What the lines do not say
 
-It says what the platform chose and found, and it is not a proof. It does not say that the identity provider is well run, that the gateway in front of the platform ends TLS properly or that the volume is encrypted when the deployer says so. It says nothing yet of what arrives with a later version: the audit store, the runners, the deletion of what was uploaded.
+They say what the platform chose and found, and they are not a proof. They do not say that the identity provider is well run, that the gateway in front of the platform ends TLS properly or that the volume is encrypted when the deployer says so.
 
 ## Next
 
-[Sign-in and the policy](./30-sign-in.md)
+[The threat model](./20-threat-model.md)

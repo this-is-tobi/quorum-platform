@@ -27,7 +27,6 @@ func LocalConfig() config.Config {
 		InternalListen: "127.0.0.1:9090",
 		PublicURL:      &url.URL{Scheme: "http", Host: LocalHost},
 		Role:           "api",
-		CSPReportOnly:  true,
 	}
 }
 

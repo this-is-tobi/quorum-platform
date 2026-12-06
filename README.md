@@ -13,12 +13,12 @@ git clone https://github.com/this-is-tobi/quorum-platform.git && cd quorum-platf
 make compose-up      # three random passwords in compose/secrets, then the image, the database, the migration and the platform
 ```
 
-Open <http://localhost:8080> once the console prints `sign in at http://localhost:8080/sign-in/local with the code ...`, and type the code. `make compose-down` stops it and keeps the database and its passwords; the page says how to remove them. The same page runs the platform from its binary instead, here with the throwaway database the tests use, which needs Docker too:
+Open <http://localhost:8080> once the console prints `sign in at http://localhost:8080/sign-in/local with the code ...`, and type the code. `make compose-down` stops it and keeps the database, its passwords and the image; the page says how to remove them. The same page runs the platform from its binary instead, here with the throwaway database the tests use, which needs Docker too:
 
 ```bash
 mise trust && mise install                 # the Go and Bun versions it builds with
 mise exec -- make build                    # the web app, then bin/quorum-platform with it inside
-./bin/quorum-platform version              # quorum-platform dev
+./bin/quorum-platform version              # quorum-platform dev, with no tag in reach; a release prints quorum-platform <version> (<commit>)
 make test-db-up test-db-migrate            # a throwaway PostgreSQL on 127.0.0.1:55432 (it needs Docker), migrated
 QUORUM_PLATFORM_DATABASE_URL='postgres://quorum_platform_app@127.0.0.1:55432/quorum_platform_e2e?sslmode=disable' \
 QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
@@ -34,11 +34,11 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 **Table of Contents** *- md sources*:
 
 *Start here*
-- [Introduction](./docs/01-readme.md) *- What the platform is, and what it does with a result*
+- [Introduction](./docs/01-readme.md) *- What the platform is, four tracks into the pages, and what it is made of*
 
 *Getting started*
 - [Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) *- Docker Compose, or the binary and a PostgreSQL of your own, and the one-time code the console prints to sign in, for this machine alone*
-- [Deploy on Kubernetes](./docs/10-getting-started/20-deploy-on-kubernetes.md) *- The Keycloak client the platform signs people in through, and the two secrets it reads*
+- [Deploy on Kubernetes](./docs/10-getting-started/20-deploy-on-kubernetes.md) *- The Keycloak client the platform signs people in through, the database, the chart and TLS to the pod*
 - [Your first upload](./docs/10-getting-started/30-your-first-upload.md) *- Adding a project, uploading a quorum result, and what each answer means*
 
 *Using it*
@@ -48,7 +48,8 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 - [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
 
 *Security*
-- [The boundary](./docs/30-security/10-the-boundary.md) *- What the admin page states of the deployment, line by line, and what each line says*
+- [The boundary](./docs/30-security/10-the-boundary.md) *- What was measured, what the platform bounds and what it does not, and what the admin page states of the deployment, line by line*
+- [The threat model](./docs/30-security/20-threat-model.md) *- Each threat this version defends, what holds against it and the tests that hold it, and the threats it does not hold*
 - [Sign-in and the policy](./docs/30-security/30-sign-in.md) *- How a person signs in through the identity provider, the session's cookie, the tokens kept on the server, their refresh and the lifetimes; and the content security policy the web app runs under*
 
 *Reference*
@@ -56,3 +57,4 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 - [The data model](./docs/95-reference/20-data-model.md) *- The tables, the row-level security that holds every row to one organization, the two roles that connect, and the migrations*
 - [The quorum releases it reads](./docs/95-reference/30-quorum-releases.md) *- The releases held, what is done with a version it does not hold, the checks a result passes, and how a release is vendored*
 - [How the platform is built](./docs/95-reference/40-architecture.md) *- The binary, its two ports, the web app inside it and the packages*
+- [Glossary](./docs/95-reference/50-glossary.md) *- The words the pages use in one particular way, and the acronyms they assume*

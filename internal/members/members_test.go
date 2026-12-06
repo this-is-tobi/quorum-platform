@@ -360,7 +360,7 @@ func TestTheLastAdminCannotBeRemovedOrLowered(t *testing.T) {
 }
 
 func TestTheBootstrapAdminIsWrittenOnceWhileNoAdminExists(t *testing.T) {
-	const line = "the first admin is ada, from QUORUM_PLATFORM_BOOTSTRAP_ADMIN"
+	const line = "the first admin was made from QUORUM_PLATFORM_BOOTSTRAP_ADMIN"
 	announced := func(p *platformtest.Platform) int { return strings.Count(p.Logs.String(), line) }
 
 	t.Run("it is written at that subject's sign-in and logged once", func(t *testing.T) {
@@ -374,15 +374,21 @@ func TestTheBootstrapAdminIsWrittenOnceWhileNoAdminExists(t *testing.T) {
 		if role, _ := meOf(t, p, cookie); role != "admin" {
 			t.Errorf("/v1/me shows %q, want admin", role)
 		}
-		if got := announced(p); got != 1 {
-			t.Fatalf("the log says it %d times, want once: %s", got, p.Logs)
-		}
 		var record map[string]any
 		for _, raw := range strings.Split(strings.TrimSpace(p.Logs.String()), "\n") {
 			var r map[string]any
 			if json.Unmarshal([]byte(raw), &r) == nil && strings.HasPrefix(fmt.Sprint(r["msg"]), "the first admin") {
 				record = r
 			}
+		}
+		// The deployer wrote the subject in the variable, and the log does not repeat it (PF120).
+		for key, value := range record {
+			if strings.Contains(fmt.Sprint(value), "ada") {
+				t.Errorf("the record's %s is %q, which names the subject: the log names no person", key, value)
+			}
+		}
+		if got := announced(p); got != 1 {
+			t.Fatalf("the log says it %d times, want once: %s", got, p.Logs)
 		}
 		if record == nil || record["msg"] != line || record["level"] != "INFO" {
 			t.Errorf("the record is %v, want the line at info", record)
@@ -508,7 +514,7 @@ func TestTheBootstrapAdminIsWrittenOnceWhileNoAdminExists(t *testing.T) {
 				t.Errorf("%s: %s holds %q, want %q", tc.name, tc.who.Subject, got, tc.want)
 			}
 		}
-		if got := strings.Count(logs.String(), "the first admin is"); got != 1 {
+		if got := strings.Count(logs.String(), "the first admin was made"); got != 1 {
 			t.Errorf("Bootstrap said it %d times, want once: %s", got, logs)
 		}
 	})
@@ -530,7 +536,7 @@ func TestAnAdminNoOneCanSignInAsIsNoAdminOfTheIssuer(t *testing.T) {
 		if role, _ := meOf(t, p, cookie); role != "admin" {
 			t.Errorf("/v1/me shows %q, want admin", role)
 		}
-		if got := strings.Count(p.Logs.String(), "the first admin is ada, from QUORUM_PLATFORM_BOOTSTRAP_ADMIN"); got != 1 {
+		if got := strings.Count(p.Logs.String(), "the first admin was made from QUORUM_PLATFORM_BOOTSTRAP_ADMIN"); got != 1 {
 			t.Errorf("the log says it %d times, want once: %s", got, p.Logs)
 		}
 	})

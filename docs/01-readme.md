@@ -4,10 +4,66 @@
 
 It is one binary, `quorum-platform`, with its web app inside, over PostgreSQL, where every row is read under row-level security. People sign in through your OpenID Connect provider, Keycloak for one, and on one machine with a one-time code, with no provider at all.
 
+Nothing needs reading in order. Pick what you came to do. Each track lists its pages in reading order, and every page outside the reference section ends by naming the one that follows it.
+
 ## The rule between the two
 
 **quorum needs nothing of the platform.** The CLI runs, and its result is the same, with or without one. The platform reads quorum's files and never imports its code, runs it or fetches anything of it while it is serving: what it reads of a release is that release's JSON Schemas, vendored with their digests, and an upload is checked against the schemas of the release that wrote it.
 
-## Where it stands
+## Four tracks
 
-The build, the checks, the release and the docs conventions are in place, and the binary serves the first of its API: its configuration is checked before a port is bound, its probes and metrics have a port of their own, and every route it answers is registered with the permission it needs. The web app is inside it, a frame under a content security policy with a nonce and Trusted Types, which a suite checks in Chromium, Firefox and WebKit. The database is there too, [PostgreSQL with row-level security forced on every table](95-reference/20-data-model.md): the role the server connects as owns none of them, and every query goes through one door that binds the organization. People sign in through the identity provider, [as a backend-for-frontend that keeps every token on the server](30-security/30-sign-in.md), with a session that ends when idle, at its absolute end, or when the provider no longer stands behind it; or, on one machine with no provider, [with a one-time code the console prints](10-getting-started/10-try-it-on-one-machine.md), which signs in the one local admin. [Three roles](20-using/30-roles-and-members.md), viewer, triager and admin, are held at the organization's level, and one checked function decides every request against the permission its route names; the first admin is named by the deployment, and the last admin stays. The pages for each part, the queue and the roles, arrive with the part they describe.
+| Track | You want to | Read | Afterwards you can |
+| --- | --- | --- | --- |
+| **A. Try it** | See the platform on your own machine, with a result of your own | Two pages | Have the platform running on your loopback, signed in with a code the console printed, and a project holding one run of quorum |
+| **B. Work through findings** | Read a queue, decide what is real, and follow a finding across runs | Two pages | Filter the queue, decide a finding by keyboard with a reason that is kept, and read why a run that did not see a finding resolved nothing |
+| **C. Run it for a team** | Put it on a cluster, sign people in through your provider and give them roles | Three pages | Have a chart installed, people who sign in through your identity provider holding a viewer's, a triager's or an admin's role, and every setting known |
+| **D. Know what it bounds** | Decide whether to trust it with your results | Three pages, and the reference | Say what the platform holds, with the test that holds it, and what it does not hold |
+
+### A. Try it
+
+1. [Try it on one machine](./10-getting-started/10-try-it-on-one-machine.md) — Docker Compose, or the binary and a PostgreSQL of your own, and the one-time code the console prints to sign in.
+2. [Your first upload](./10-getting-started/30-your-first-upload.md) — add a project, upload a result of quorum, and read what each answer means.
+
+### B. Work through findings
+
+1. [The queue and triage](./20-using/10-the-queue-and-triage.md) — the queue and its filter, the finding's page, the two axes a person decides on, and the evidence a decision keeps.
+2. [Runs and history](./20-using/20-runs-and-history.md) — how a verdict becomes a finding of the project, what makes two verdicts one finding, and the history of a finding run by run.
+
+### C. Run it for a team
+
+1. [Deploy on Kubernetes](./10-getting-started/20-deploy-on-kubernetes.md) — the Keycloak client, the database, the chart and TLS to the pod.
+2. [Roles and members](./20-using/30-roles-and-members.md) — the three roles, the first admin, the last admin, and how a role is given.
+3. [Configuration](./20-using/40-configuration.md) — every setting, why secrets are files, and what the platform refuses at start.
+
+### D. Know what it bounds
+
+1. [What the platform bounds](./30-security/10-the-boundary.md) — what was measured, what the platform holds and what it does not, and what each line of the admin page says of a deployment.
+2. [The threat model](./30-security/20-threat-model.md) — each threat this version defends, what holds against it, and the tests that hold it.
+3. [Sign-in and the policy](./30-security/30-sign-in.md) — how a person signs in and stays signed in, and the content security policy the web app runs under.
+
+The reference stands apart: [the API](./95-reference/10-api.md), [the data model](./95-reference/20-data-model.md), [the quorum releases it reads](./95-reference/30-quorum-releases.md), [how the platform is built](./95-reference/40-architecture.md) and [the glossary](./95-reference/50-glossary.md).
+
+A word that seems to mean something particular, a finding, an occurrence, a run, a judgement, is defined once in the [glossary](./95-reference/50-glossary.md#terms), with the acronyms these pages assume.
+
+## What you are about to use
+
+quorum runs wherever you run it, and writes a result file. The platform is where a person uploads that file and reads it:
+
+```mermaid
+flowchart LR
+    B["browser<br/>a person"]
+    G["Gateway<br/>in a cluster"]
+    P["quorum-platform<br/>one binary, web app inside"]
+    D[("PostgreSQL<br/>every row under<br/>row-level security")]
+    I["identity provider<br/>OpenID Connect"]
+    B --> G --> P
+    B -. "on one machine" .-> P
+    P --> D
+    P --> I
+```
+
+On a cluster, people reach the platform through your Gateway and sign in at your identity provider. On one machine there is no Gateway and no provider: the browser reaches the loopback, and a code the console prints signs you in. Three things are worth knowing early:
+
+- **A result is a file, and the platform reads it with the release of quorum that wrote it.** A result of a pre-release or a build of quorum is stored, byte for byte, and never read. Of another release the platform does not hold, a result older than every release held is refused, and a newer one, or one between two held, is stored, then read or refused once the platform holds its release. [What the platform does with a version](./95-reference/30-quorum-releases.md#what-the-platform-does-with-a-version) has each case.
+- **A finding is its fingerprint, within a project.** The same finding in a later run is the same finding, with its number and its history, and a run that does not see a finding resolves nothing: a person resolves it. [Runs and history](./20-using/20-runs-and-history.md) has the rules.
+- **A decision is a record that is added and never changed.** Each is kept with who made it, when, and the occurrence of the run the person was shown. [The queue and triage](./20-using/10-the-queue-and-triage.md#a-decision) says what one holds.
