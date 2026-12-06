@@ -187,6 +187,61 @@ func TestTheAggregateCheckNeedsEveryOtherJob(t *testing.T) {
 	}
 }
 
+// TestEveryPublishingJobWaitsForTheReleaseCheck holds cd.yml to the two checks
+// that make a release come from the commit it tags. release-please releases any
+// merged release pull request still waiting, tagging that pull request's merge
+// commit, whatever commit the run is on, and a queued run is replaced by a newer
+// one. So release needs the guard, which fails while another commit waits to be
+// released, and every job that builds or publishes needs the check, which fails
+// when the commit release-please tagged is not this run's.
+func TestEveryPublishingJobWaitsForTheReleaseCheck(t *testing.T) {
+	cd := workflows(t, repoRoot(t))[filepath.Join(".github", "workflows", "cd.yml")]
+	for _, id := range []string{"release-guard", "release", "release-check"} {
+		if _, ok := cd.Jobs[id]; !ok {
+			t.Fatalf("cd.yml has no %s job: a release must come from the commit it tags, or not at all", id)
+		}
+	}
+	if !slices.Contains(cd.Jobs["release"].needs(), "release-guard") {
+		t.Errorf("release needs %v, want release-guard among them: release-please would otherwise release "+
+			"another commit's release pull request from this run", cd.Jobs["release"].needs())
+	}
+	if !slices.Contains(cd.Jobs["release-check"].needs(), "release") {
+		t.Errorf("release-check needs %v, want release among them: it reads the commit release-please tagged",
+			cd.Jobs["release-check"].needs())
+	}
+
+	reaches := func(id string) bool {
+		seen := map[string]bool{}
+		var walk func(string) bool
+		walk = func(at string) bool {
+			if at == "release-check" {
+				return true
+			}
+			if seen[at] {
+				return false
+			}
+			seen[at] = true
+			for _, next := range cd.Jobs[at].needs() {
+				if walk(next) {
+					return true
+				}
+			}
+			return false
+		}
+		return walk(id)
+	}
+	for id := range cd.Jobs {
+		switch id {
+		case "release-guard", "release", "release-check":
+			continue
+		}
+		if !reaches(id) {
+			t.Errorf("cd.yml job %s does not wait for release-check, through its needs or theirs: it would build "+
+				"or publish from a commit the release may not be tagged on", id)
+		}
+	}
+}
+
 // webJobs are the jobs of ci.yml that run the web app: the catalogue's JavaScript
 // workflows take the Bun to run from RUNTIME_VERSION, and with none they run the
 // latest, which is no release anything here pins.

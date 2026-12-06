@@ -1,0 +1,76 @@
+{{- /*
+Values validation only: this template renders no object. It runs on every `helm template`, `helm lint` and
+`helm install`, so that a value the pod cannot start without is refused at the install, in a sentence that names
+the value and what to put in it, and not twenty seconds later as a pod that never becomes ready. What a JSON schema
+can say is the schema's (values.schema.json); what it cannot, a value that is required, or required with another,
+is said here. Each refusal has its file in tests/invalid and its row in the chart's tests.
+*/ -}}
+{{- if .Values.enabled }}
+{{- if not .Values.config.publicUrl }}
+{{- fail "config.publicUrl is required: the https:// address people open" }}
+{{- end }}
+{{- if not (hasPrefix "https://" .Values.config.publicUrl) }}
+{{- fail (printf "config.publicUrl is %s, which is not an https:// address: set the https:// address people open, since the sign-in's cookies need https" .Values.config.publicUrl) }}
+{{- end }}
+{{- if not .Values.oidc.issuer }}
+{{- fail "oidc.issuer is required: a pod never listens on loopback, so it signs people in through an OIDC provider" }}
+{{- end }}
+{{- if not .Values.oidc.existingSecret }}
+{{- fail "oidc.existingSecret is required: a Secret whose key client-secret holds the OIDC client's secret" }}
+{{- end }}
+{{- if not .Values.session.existingSecret }}
+{{- fail "session.existingSecret is required: a Secret whose key session-key holds 32 random bytes in base64" }}
+{{- end }}
+{{- if and .Values.httpRoute.enabled (not .Values.httpRoute.parentRefs) }}
+{{- fail "httpRoute.parentRefs is required when httpRoute.enabled is true: the Gateway the route attaches to" }}
+{{- end }}
+{{- if and .Values.image.digest (not (regexMatch "^sha256:[0-9a-f]{64}$" (toString .Values.image.digest))) }}
+{{- fail "image.digest must be sha256: followed by 64 hexadecimal characters" }}
+{{- end }}
+
+{{- if .Values.tls.enabled }}
+{{- if and .Values.tls.certManager.issuerRef.name .Values.tls.existingSecret }}
+{{- fail "tls.certManager.issuerRef and tls.existingSecret are both set: set one, the certificate cert-manager issues or the Secret you made" }}
+{{- end }}
+{{- if not (or .Values.tls.certManager.issuerRef.name .Values.tls.existingSecret) }}
+{{- fail "tls.certManager.issuerRef or tls.existingSecret is required when tls.enabled is true: the certificate the pod serves" }}
+{{- end }}
+{{- end }}
+
+{{- if not (has .Values.database.mode (list "cnpg" "external")) }}
+{{- fail "database.mode must be cnpg or external" }}
+{{- end }}
+{{- if not .Values.database.app.existingSecret }}
+{{- fail "database.app.existingSecret is required: a Secret whose key password holds the app role's password" }}
+{{- end }}
+{{- if eq .Values.database.mode "cnpg" }}
+{{- if not .Values.cnpg.enabled }}
+{{- fail "database.mode is cnpg, and cnpg.enabled is false: set cnpg.enabled to true so the cluster is created, or database.mode to external" }}
+{{- end }}
+{{- $role := dict }}
+{{- range ((.Values.cnpg.cluster).roles | default list) }}
+{{- if eq .name "quorum_platform_app" }}
+{{- $role = . }}
+{{- end }}
+{{- end }}
+{{- if ne (dig "passwordSecret" "name" "" $role) .Values.database.app.existingSecret }}
+{{- fail (printf "cnpg.cluster.roles must declare quorum_platform_app with passwordSecret.name equal to database.app.existingSecret (%s): the cluster creates the role with the password the app reads" .Values.database.app.existingSecret) }}
+{{- end }}
+{{- else }}
+{{- if .Values.cnpg.enabled }}
+{{- fail "database.mode is external, and cnpg.enabled is true: set cnpg.enabled to false so no cluster is created, or database.mode to cnpg" }}
+{{- end }}
+{{- if not .Values.database.external.host }}
+{{- fail "database.external.host is required when database.mode is external: the address of the PostgreSQL server" }}
+{{- end }}
+{{- if not .Values.database.migrator.existingSecret }}
+{{- fail "database.migrator.existingSecret is required when database.mode is external: a Secret whose key password holds the migrator's password" }}
+{{- end }}
+{{- end }}
+
+{{- range .Values.extraEnv }}
+{{- if (.valueFrom | default dict).secretKeyRef }}
+{{- fail (printf "extraEnv entry %s reads a Secret: a secret is never an environment variable, since every child process inherits it and /proc shows it, so remove the entry" .name) }}
+{{- end }}
+{{- end }}
+{{- end }}

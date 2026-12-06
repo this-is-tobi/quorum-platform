@@ -1,0 +1,3 @@
+# The sign-in's cookies need https.
+config:
+  publicUrl: http://platform.example.com

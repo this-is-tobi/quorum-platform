@@ -1,0 +1,67 @@
+{{- if and .Values.enabled .Values.networkPolicy.enabled }}
+{{- $policy := .Values.networkPolicy }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "quorum-platform.fullname" . }}
+  labels: {{- include "quorum-platform.labels" . | nindent 4 }}
+spec:
+  {{- /* Never omitted: an absent podSelector is `{}`, which selects every pod of the namespace and would apply these rules to all of them. */}}
+  podSelector:
+    matchLabels: {{- include "quorum-platform.selectorLabels" . | nindent 6 }}
+  policyTypes:
+  - Ingress
+  - Egress
+  {{- /* A rule that names a port and no peer admits every source, so a port with no peers gets no rule: nothing reaches it. */}}
+  {{- if or $policy.ingressFrom $policy.metricsFrom }}
+  ingress:
+  {{- with $policy.ingressFrom }}
+  - from: {{- toYaml . | nindent 4 }}
+    ports:
+    - protocol: TCP
+      port: 8080
+  {{- end }}
+  {{- with $policy.metricsFrom }}
+  - from: {{- toYaml . | nindent 4 }}
+    ports:
+    - protocol: TCP
+      port: 9090
+  {{- end }}
+  {{- end }}
+  egress:
+  {{- if $policy.egress.dns }}
+  - to:
+    - namespaceSelector: {}
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+  {{- end }}
+  {{- if include "quorum-platform.database.cnpg" . }}
+  - to:
+    - podSelector:
+        matchLabels:
+          cnpg.io/cluster: {{ include "quorum-platform.cnpgName" . }}
+    ports:
+    - protocol: TCP
+      port: 5432
+  {{- else if .Values.database.external.peers }}
+  - to: {{- toYaml .Values.database.external.peers | nindent 4 }}
+    ports:
+    - protocol: TCP
+      port: {{ .Values.database.external.port }}
+  {{- end }}
+  {{- with $policy.egress.oidc }}
+  - to: {{- toYaml . | nindent 4 }}
+    ports:
+    - protocol: TCP
+      port: {{ include "quorum-platform.urlPort" $.Values.oidc.issuer }}
+  {{- end }}
+  {{- if and $policy.egress.otel .Values.otel.endpoint }}
+  - to: {{- toYaml $policy.egress.otel | nindent 4 }}
+    ports:
+    - protocol: TCP
+      port: {{ include "quorum-platform.urlPort" .Values.otel.endpoint }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,29 @@
+{{- if not .Values.enabled }}
+This release is rendered with enabled: false, so it deployed nothing.
+{{- else }}
+{{ .Chart.Name }} {{ .Chart.Version }} is installed as {{ .Release.Name }} in the namespace {{ .Release.Namespace }}.
+
+People open {{ .Values.config.publicUrl }}
+{{- if .Values.httpRoute.enabled }}, which the HTTPRoute {{ include "quorum-platform.fullname" . }} routes through the Gateway you named to the Service {{ include "quorum-platform.fullname" . }}.
+{{- else }}.
+Nothing routes there yet: httpRoute.enabled is false. Route the address to the Service {{ include "quorum-platform.fullname" . }}, port 8080{{ if .Values.tls.enabled }}, which serves TLS{{ end }}.
+{{- end }}
+
+Each pod migrates the database in an init container, then serves. The init container waits up to 5 minutes for the
+database{{ if eq .Values.database.mode "cnpg" }}, which CloudNativePG is creating: its operator must be installed in the cluster{{ end }}.
+Watch it with:
+
+  kubectl --namespace {{ .Release.Namespace }} rollout status deployment/{{ include "quorum-platform.fullname" . }}
+  kubectl --namespace {{ .Release.Namespace }} logs deployment/{{ include "quorum-platform.fullname" . }} --container migrate
+
+The first sign-in:
+{{- if .Values.bootstrapAdmin.subject }}
+  The person whose subject at {{ .Values.oidc.issuer }} is {{ .Values.bootstrapAdmin.subject }} (QUORUM_PLATFORM_BOOTSTRAP_ADMIN,
+  from bootstrapAdmin.subject) becomes the organization's first admin when they sign in, while it has no admin of that issuer.
+{{- else }}
+  Nobody is named the first admin. Set bootstrapAdmin.subject (QUORUM_PLATFORM_BOOTSTRAP_ADMIN) to the subject at
+  {{ .Values.oidc.issuer }} of the person who administers, and upgrade the release: that person becomes the first
+  admin at their sign-in, while the organization has no admin of that issuer.
+{{- end }}
+  Then they sign in at {{ .Values.config.publicUrl }} and invite the others.
+{{- end }}

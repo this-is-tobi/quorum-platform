@@ -90,8 +90,9 @@ func printOpenAPI(stdout, stderr io.Writer) int {
 
 // migrate brings the database's schema to this build's, as the owner, and writes
 // the organization the settings name. `migrate down-to <version>` rolls the
-// schema back to a version, by hand. It lists every setting it refuses before it
-// touches the database, as serve does, and waits for a database that is not
+// schema back to a version, by hand. It reads the database's settings and the
+// organization's name alone, the ones an init container holds, and lists every one
+// it refuses before it touches the database. It waits for a database that is not
 // there yet, which a signal ends.
 func migrate(args []string, env func(string) (string, bool), stdout, stderr io.Writer) int {
 	downTo, ok := downToVersion(args, stderr)
@@ -99,7 +100,7 @@ func migrate(args []string, env func(string) (string, bool), stdout, stderr io.W
 		return 2
 	}
 
-	cfg, problems := config.Load(env, config.CheckFile, config.ReadFile)
+	cfg, problems := config.LoadMigrator(env, config.CheckFile)
 	if len(problems) > 0 {
 		for _, p := range problems {
 			fmt.Fprintln(stderr, p)

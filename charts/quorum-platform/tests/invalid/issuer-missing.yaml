@@ -1,0 +1,3 @@
+# Without an issuer the platform would sign in with the one-machine code, which a pod must never offer.
+oidc:
+  issuer: ""

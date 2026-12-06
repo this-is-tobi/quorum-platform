@@ -4,8 +4,8 @@
 # Everything below is a call into the shared workflow catalogue rather than a
 # script kept here. The gates are the ones `make ci` runs, expressed as that
 # catalogue's inputs or, for the suite, as the make target it is made of. The
-# jobs that belong to parts of the platform this repository does not hold yet
-# (the image, the chart) are added with those parts.
+# image and the chart that deploys it are built, linted and scanned here too, so
+# that what a release publishes has been through these gates before it is cut.
 name: CI
 
 on:
@@ -58,7 +58,15 @@ jobs:
   #
   # The prose list is stated here rather than taken from the catalogue's
   # default: the reference floats with @v0, and what counts as prose decides
-  # which of this repository's gates run.
+  # which of this repository's gates run. It is that default and the chart.
+  #
+  # The chart is on it because nothing the linters, the suite, the image or the
+  # dependency scan read lives under charts/, and a change only there has no
+  # use for them. Its own gates read it through the chart group below, which is
+  # matched on every changed file, prose or not. What reads the chart on the Go
+  # side is the chart tests, a Go test of the repo package under a build tag: they
+  # run in chart-test, whenever the chart or the code changes. Without Helm, the
+  # tests that read prose, including the Dockerfile's, still run in test-prose.
   changes:
     name: Detect changed paths
     uses: this-is-tobi/github-workflows/.github/workflows/classify-changes.yml@v0
@@ -66,12 +74,18 @@ jobs:
       pull-requests: read
     with:
       PROSE_PATTERNS: >-
-        ["docs/*", "*.md", "LICENSE", "NOTICE", ".release-please-manifest.json"]
+        ["docs/*", "*.md", "LICENSE", "NOTICE", ".release-please-manifest.json",
+        "charts/*", ".github/ct.yaml"]
+      # Two groups, each matched on every changed file, prose or not.
+      #
+      # chart: everything chart-testing, helm-docs and the chart's own tests
+      # read, for lint-chart, lint-chart-schema and chart-test.
+      #
       # workflows: everything zizmor and actionlint read here, for
-      # scan-workflows and lint-actions. A group is matched on every changed
-      # file, prose or not.
+      # scan-workflows and lint-actions.
       GROUPS: >-
-        {"workflows": [".github/workflows/*", ".github/zizmor.yml"]}
+        {"chart": ["charts/*", ".github/ct.yaml"],
+        "workflows": [".github/workflows/*", ".github/zizmor.yml"]}
 
   lint:
     name: Lint
@@ -189,6 +203,137 @@ jobs:
       TEST_COMMAND: timeout -k 30s 15m bunx playwright install --with-deps "$BROWSER" && bunx playwright test --project="$BROWSER"
       ARTIFACT_PATH: web/test-results/
 
+  # The image a release publishes, built from the Dockerfile that release builds
+  # from, for both architectures it ships, each on its own native runner (the
+  # catalogue's matrix, with no QEMU): the arm64 leg would otherwise run for the
+  # first time on release day. PUSH: false exports each as a tarball artifact
+  # instead of pushing it, so nothing is published from a pull request, and the
+  # scan below reads the artifact. Nothing in CI runs the image yet: the kind
+  # test, which arrives next, is the first job that does.
+  #
+  # `packages: write` is required by the called workflow, not an extra: its job
+  # declares it, GitHub refuses to start a workflow whose nested job asks for
+  # more than its caller grants, and a permissions block cannot be conditional.
+  # Nothing is pushed, but the job logs in to ghcr.io with its token whenever
+  # the image's name is there (REGISTRY_LOGIN), so the token is on the runner
+  # during the build. It is named ghcr.io/this-is-tobi/quorum-platform on
+  # purpose: the kind test then loads the image under the name the chart's
+  # defaults ask for.
+  build-image:
+    name: Build image
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/build-docker.yml@v0
+    permissions:
+      packages: write
+      contents: read
+    with:
+      IMAGE_NAME: ghcr.io/this-is-tobi/quorum-platform
+      IMAGE_TAG: pr-${{ github.event.pull_request.number }}
+      IMAGE_CONTEXT: ./
+      IMAGE_DOCKERFILE: ./Dockerfile
+      PUSH: false
+      BUILD_AMD64: true
+      BUILD_ARM64: true
+      BUILD_ARGS: |
+        VERSION=pr-${{ github.event.pull_request.number }}
+        COMMIT=${{ github.sha }}
+
+  # Trivy reads the image the job above built: the operating system's packages
+  # the base brings and the Go standard library the binary was compiled with.
+  # A vulnerability rated HIGH or CRITICAL that has a fix fails the pull
+  # request (the scan ignores what has none), and the table is in the job's
+  # summary. The amd64 image stands for both: the base and the binary differ by
+  # architecture alone.
+  scan-image:
+    name: Scan image
+    needs: build-image
+    uses: this-is-tobi/github-workflows/.github/workflows/scan-trivy.yml@v0
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+      pull-requests: write
+    with:
+      IMAGE_ARTIFACT: ${{ needs.build-image.outputs.artifact-prefix }}-amd64
+      FORMAT: table
+      SEVERITY: HIGH,CRITICAL
+      FAIL_ON_ERROR: true
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+
+  # The chart deploys the platform, so a chart that renders wrong is a platform
+  # that does not start. `ct lint` renders and lints it against the values in
+  # charts/quorum-platform/ci/, and the docs half of the same workflow runs
+  # helm-docs again, so that a values.yaml change not written into the chart's
+  # README fails here instead of shipping a table that lies.
+  lint-chart:
+    name: Lint chart
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.groups).chart }}
+    uses: this-is-tobi/github-workflows/.github/workflows/lint-helm.yml@v0
+    permissions:
+      contents: read
+    with:
+      CT_CONF_PATH: .github/ct.yaml
+      CHARTS_DIR: charts
+
+  # values.schema.json is what turns a bad value into a refusal at install
+  # rather than a pod that never starts, which only holds while the schema and
+  # the values files agree. Both are checked: values.yaml, from which a person
+  # starts, and the fixture the other gates render.
+  lint-chart-schema:
+    name: Lint chart schema
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.groups).chart }}
+    uses: this-is-tobi/github-workflows/.github/workflows/lint-helm-schema.yml@v0
+    permissions:
+      contents: read
+    with:
+      CHART_PATH: charts/quorum-platform
+      VALUES_FILES: values.yaml,ci/test-values.yaml
+
+  # What the chart renders, tested: the pods' hardening, each container's own
+  # Secrets, the probes, TLS to the pod and each refusal of the validation.
+  # They are Go tests that run `helm template`, which `make chart-test` runs
+  # with the chart's dependency fetched, so the job needs Go and Helm and no
+  # workflow of the catalogue has both. It is inline, and each action is pinned
+  # by commit with its version in a comment, as the catalogue's workflows pin
+  # theirs; Renovate moves a pin and its comment together. Helm is the latest
+  # release, as the catalogue's chart jobs install it.
+  #
+  # It runs for the chart and for the code: the tests are Go, and a change to
+  # one that leaves the chart as it was is the one a chart gate must not skip.
+  chart-test:
+    name: Test chart
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.groups).chart || needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - name: Checks-out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # Nothing here pushes, and the tests run the pull request's own code: a
+        # token left in .git/config is one more thing that code could read.
+        persist-credentials: false
+
+    - name: Set up Go
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+        # The Go jobs share setup-go's one cache key, and on a pull request that
+        # changes go.sum the job that finishes first writes the snapshot the
+        # others then restore (cache.yml says the same of main). This job
+        # compiles one package: its snapshot must never be the one kept.
+        cache: false
+
+    - name: Set up Helm
+      uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+
+    - name: Test the chart
+      run: make chart-test
+
   # The tests that read prose, for every pull request the test job skips.
   #
   # internal/repo holds the tests that hold the docs to the repository: every
@@ -278,6 +423,11 @@ jobs:
     - lint-web
     - test-web
     - e2e-web
+    - build-image
+    - scan-image
+    - lint-chart
+    - lint-chart-schema
+    - chart-test
     - test-prose
     - scan-secrets
     - scan-deps

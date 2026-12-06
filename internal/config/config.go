@@ -181,6 +181,27 @@ func Load(env func(string) (string, bool), checkFile func(string) error, readFil
 	return cfg, l.problems
 }
 
+// Migrator is the settings migrate reads: the database it connects to as the owner, and
+// the organization it writes. Nothing else the platform serves with is its business.
+type Migrator struct {
+	Database     Database
+	Organization string
+}
+
+// LoadMigrator reads the settings migrate uses and returns every problem with them at once.
+// It reads them as Load does, through the same code, so that the two cannot drift: a secret
+// in the environment is refused exactly as there. The public URL, the issuer, the TLS pair and
+// the rest are the app's, and an init container holds none of them.
+func LoadMigrator(env func(string) (string, bool), checkFile func(string) error) (Migrator, []Problem) {
+	l := &loader{env: env, checkFile: checkFile}
+	var m Migrator
+
+	m.Database = l.database()
+	m.Organization = l.organization()
+
+	return m, l.problems
+}
+
 type loader struct {
 	env       func(string) (string, bool)
 	checkFile func(string) error

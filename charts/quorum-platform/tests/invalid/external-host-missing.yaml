@@ -1,0 +1,6 @@
+database:
+  mode: external
+  migrator:
+    existingSecret: database-migrator
+cnpg:
+  enabled: false

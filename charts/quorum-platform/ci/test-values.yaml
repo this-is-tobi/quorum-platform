@@ -1,0 +1,17 @@
+# The values the chart is linted and rendered with: `helm lint`, `ct lint` and the chart's tests. The Secrets are
+# named and never made here: a render needs no object of the cluster, and none of these holds a secret.
+# It renders the objects of Gateway API, cert-manager, Prometheus Operator and CloudNativePG, so it is for rendering;
+# a cluster that installs it holds their CRDs.
+config:
+  publicUrl: https://platform.example.com
+oidc:
+  issuer: https://keycloak.example.com/realms/example
+  existingSecret: quorum-platform-oidc
+session:
+  existingSecret: quorum-platform-session
+bootstrapAdmin:
+  subject: 00000000-0000-4000-8000-000000000000
+tls:
+  existingSecret: quorum-platform-tls
+serviceMonitor:
+  enabled: true

@@ -825,3 +825,71 @@ func TestProblemIsAnError(t *testing.T) {
 		t.Errorf("error %q, want the problem's line", err)
 	}
 }
+
+func TestLoadMigratorReadsTheDatabaseAndTheOrganizationAlone(t *testing.T) {
+	// The environment of a pod's init container next to the app's: the pod's address
+	// and settings the migration never reads, each of which Load would refuse.
+	vars := map[string]string{
+		"QUORUM_PLATFORM_DATABASE_URL":           "postgres://quorum_platform@db.example.com:5432/quorum_platform",
+		"QUORUM_PLATFORM_DATABASE_PASSWORD_FILE": "/run/secrets/database/password",
+		"QUORUM_PLATFORM_ORGANIZATION":           "Example Inc",
+		"QUORUM_PLATFORM_LISTEN":                 "0.0.0.0:8080",
+		"QUORUM_PLATFORM_TLS_CERT_FILE":          "/run/secrets/tls/tls.crt",
+		"QUORUM_PLATFORM_LOG_LEVEL":              "loud",
+		"QUORUM_PLATFORM_SESSION_IDLE":           "forever",
+	}
+
+	got, problems := LoadMigrator(env(vars), anyFile)
+
+	if len(problems) != 0 {
+		t.Fatalf("LoadMigrator refused %v, want it to read the database and the organization alone", problems)
+	}
+	want := Migrator{
+		Database:     Database{URL: vars["QUORUM_PLATFORM_DATABASE_URL"], PasswordFile: vars["QUORUM_PLATFORM_DATABASE_PASSWORD_FILE"]},
+		Organization: "Example Inc",
+	}
+	if got != want {
+		t.Errorf("LoadMigrator read %+v, want %+v", got, want)
+	}
+
+	if _, problems := Load(env(vars), anyFile, noRead); len(problems) == 0 {
+		t.Error("Load accepts this environment, so the test shows nothing of what LoadMigrator leaves unread")
+	}
+}
+
+func TestLoadMigratorRefusesTheSecretsAndTheSettingsLoadRefuses(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		vars     map[string]string
+		variable string
+	}{
+		{"a password in the URL", map[string]string{"QUORUM_PLATFORM_DATABASE_URL": "postgres://owner:hunter2@db.example.com/quorum_platform"}, "QUORUM_PLATFORM_DATABASE_URL"},
+		{"a password in the environment", map[string]string{"PGPASSWORD": "hunter2"}, "PGPASSWORD"},
+		{"a password file that is not there", map[string]string{"QUORUM_PLATFORM_DATABASE_PASSWORD_FILE": "/missing"}, "QUORUM_PLATFORM_DATABASE_PASSWORD_FILE"},
+		{"an organization with a control character", map[string]string{"QUORUM_PLATFORM_ORGANIZATION": "Example\x07Inc"}, "QUORUM_PLATFORM_ORGANIZATION"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkFile := func(path string) error {
+				if path == "/missing" {
+					return errors.New("no such file")
+				}
+				return nil
+			}
+			_, migrateProblems := LoadMigrator(env(tc.vars), checkFile)
+			_, loadProblems := Load(env(tc.vars), checkFile, noRead)
+
+			got, want := problemsOf(tc.variable, migrateProblems), problemsOf(tc.variable, loadProblems)
+			if len(want) == 0 {
+				t.Fatalf("Load does not refuse %s here, so the test shows nothing", tc.variable)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("LoadMigrator refuses %v, want what Load refuses, %v", got, want)
+			}
+			for _, p := range migrateProblems {
+				if strings.Contains(p.String(), "hunter2") {
+					t.Errorf("a refusal repeats the secret: %s", p)
+				}
+			}
+		})
+	}
+}

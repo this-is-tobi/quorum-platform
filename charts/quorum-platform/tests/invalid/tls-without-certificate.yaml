@@ -1,0 +1,4 @@
+# TLS to the pod is on by default, and needs a certificate to serve.
+tls:
+  enabled: true
+  existingSecret: ""

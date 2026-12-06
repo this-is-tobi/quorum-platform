@@ -1,0 +1,329 @@
+# -- Master switch for the whole chart. When `false`, every template renders nothing: use it to keep a release
+# registered with a deployment system without deploying anything. It does not turn off the CloudNativePG
+# dependency, which has its own `cnpg.enabled`.
+# @section -- General
+enabled: true
+# -- Provide a name in place of the chart's name.
+# @section -- General
+nameOverride: ""
+# -- String to fully override the names of the release's objects.
+# @section -- General
+fullnameOverride: ""
+# -- Labels added to every object the chart renders.
+# @section -- General
+commonLabels: {}
+
+image:
+  # -- The registry the image is pulled from.
+  # @section -- Image
+  registry: ghcr.io
+  # -- The image's repository, which holds the binary, its web app and nothing else.
+  # @section -- Image
+  repository: this-is-tobi/quorum-platform
+  # -- The image's tag. Empty is the chart's `appVersion`, the release the chart was published with.
+  # @section -- Image
+  tag: ""
+  # -- The image's digest, `sha256:` and 64 hexadecimal characters. It wins over the tag: a tag can be moved, a digest cannot.
+  # @section -- Image
+  digest: ""
+  # -- The image's pull policy.
+  # @section -- Image
+  pullPolicy: IfNotPresent
+
+# -- How many pods serve. There is no HorizontalPodAutoscaler in this release: two pods behind the disruption budget, and
+# one autoscaler arrives with the runners' load.
+# @section -- General
+replicaCount: 2
+
+config:
+  # -- Required. The origin people open, `https://` and a host with no path, such as `https://platform.example.com`. A request
+  # whose `Host` is not this one is refused, and the sign-in's callback is this origin's.
+  # @section -- Config
+  publicUrl: ""
+  # -- The organization's name, 1 to 100 printable characters. The init container writes it, and renames the organization when it changes.
+  # @section -- Config
+  organization: default
+  # -- The largest result an upload may be, in bytes: 1048576 (1 MiB) to 268435456 (256 MiB). A result is read in memory, so raise
+  # `resources.limits.memory` with it.
+  # @section -- Config
+  maxResultBytes: 16777216
+  # -- How long a session lives without a request: 5 minutes to 24 hours, and no longer than `config.sessionMax`.
+  # @section -- Config
+  sessionIdle: 1h
+  # -- How long a session lives at most: `config.sessionIdle` to 7 days (`168h`).
+  # @section -- Config
+  sessionMax: 12h
+  # -- `"true"` or `"false"`, as you state whether the volumes under the database are encrypted at rest. The platform cannot see it, so
+  # it says what it was told. Empty says it was told nothing.
+  # @section -- Config
+  storageEncrypted: ""
+  # -- Whether the web app's content security policy is sent as report-only, where a browser reports what it would refuse and
+  # refuses nothing. The platform's own default is `true`; this chart enforces the policy.
+  # @section -- Config
+  cspReportOnly: false
+  # -- The log's format: `json` or `text`.
+  # @section -- Config
+  logFormat: json
+  # -- The log's level: `debug`, `info`, `warn` or `error`.
+  # @section -- Config
+  logLevel: info
+
+oidc:
+  # -- Required. The OpenID Connect provider's issuer, such as `https://keycloak.example.com/realms/example`. A pod never
+  # listens on the loopback, so it never signs people in with the one-machine code: it signs them in through a provider.
+  # @section -- OIDC
+  issuer: ""
+  # -- The confidential client's ID at the provider.
+  # @section -- OIDC
+  clientId: quorum-platform
+  # -- Required. The Secret whose key `client-secret` holds the client's secret. It is mounted as a file in the serve container alone.
+  # @section -- OIDC
+  existingSecret: ""
+  caBundle:
+    # -- A ConfigMap holding the PEM bundle the issuer's certificate may chain to, beside the system's roots, such as one
+    # trust-manager distributes. Empty trusts the system's roots alone.
+    # @section -- OIDC
+    configMap: ""
+    # -- The ConfigMap's key that holds the bundle.
+    # @section -- OIDC
+    key: ca-bundle.crt
+
+session:
+  # -- Required. The Secret whose key `session-key` holds 32 random bytes in base64, which seal the tokens a session keeps. It
+  # is mounted as a file in the serve container alone.
+  # @section -- Session
+  existingSecret: ""
+
+bootstrapAdmin:
+  # -- The subject at the issuer who becomes the first admin at their sign-in, while the organization has no admin of the issuer.
+  # Empty names nobody.
+  # @section -- Bootstrap admin
+  subject: ""
+
+database:
+  # -- Where the data lives: `cnpg`, a PostgreSQL cluster CloudNativePG runs for this release (its operator must be installed in
+  # the cluster), or `external`, a PostgreSQL you run, described by `database.external` and `database.migrator`. Either way the
+  # database is UTF8, and the app connects as the role `quorum_platform_app`, which owns no table.
+  # @section -- Database
+  mode: cnpg
+  app:
+    # -- The Secret whose key `password` holds the app role's password, mounted in the serve container alone. With `cnpg`, it
+    # is a `kubernetes.io/basic-auth` Secret (keys `username`, which is `quorum_platform_app`, and `password`) that
+    # `cnpg.cluster.roles` names, so rename it in both places.
+    # @section -- Database
+    existingSecret: quorum-platform-database-app
+  migrator:
+    # -- The owner of the database, which migrates it and owns every table. With `cnpg` this is `cnpg.cluster.initdb.owner`, and
+    # this value is read only by `external`.
+    # @section -- Database
+    username: quorum_platform
+    # -- Required with `external`. The Secret whose key `password` holds the owner's password, mounted in the init container alone.
+    # With `cnpg` the owner's password is the one the operator writes in the Secret `<release>-cnpg-app`.
+    # @section -- Database
+    existingSecret: ""
+  external:
+    # -- Required with `external`. The PostgreSQL server's address.
+    # @section -- Database
+    host: ""
+    # -- The server's port.
+    # @section -- Database
+    port: 5432
+    # -- The database's name.
+    # @section -- Database
+    name: quorum_platform
+    # -- libpq's `sslmode`, which the platform reads from `PGSSLMODE`. `verify-full` checks the certificate and its name.
+    # @section -- Database
+    sslMode: verify-full
+    caSecret:
+      # -- A Secret holding the certificate authority the server's certificate chains to, beside the system's roots. Only the
+      # key below is mounted. Empty trusts the system's roots alone.
+      # @section -- Database
+      name: ""
+      # -- The Secret's key that holds the authority's certificate.
+      # @section -- Database
+      key: ca.crt
+    # -- The peers the pods may reach the server at, as NetworkPolicy peers (`ipBlock`, `podSelector`, `namespaceSelector`). Read when
+    # `networkPolicy.enabled` is true.
+    # @section -- Database
+    peers: []
+
+httpRoute:
+  # -- Whether to render an `HTTPRoute`. It is the Gateway API's alone: this chart renders no Ingress.
+  # @section -- Route
+  enabled: false
+  # -- Required when enabled. The Gateway the route attaches to, as `parentRefs` of the Gateway API.
+  # @section -- Route
+  parentRefs: []
+  # -- The route's hostnames. Empty is the host of `config.publicUrl`.
+  # @section -- Route
+  hostnames: []
+  # -- Annotations of the route.
+  # @section -- Route
+  annotations: {}
+
+tls:
+  # -- Whether the app's port serves TLS, so the hop from the Gateway to the pod is encrypted too. When true, the chart requires
+  # a certificate: `tls.certManager.issuerRef` or `tls.existingSecret`.
+  # @section -- TLS
+  enabled: true
+  certManager:
+    issuerRef:
+      # -- `Issuer` or `ClusterIssuer`. With a name, the chart renders a `Certificate` for `<service>.<namespace>.svc` and its shorter names,
+      # which cert-manager writes in the Secret `<release>-tls`.
+      # @section -- TLS
+      kind: ClusterIssuer
+      # -- The issuer's name. Empty renders no Certificate.
+      # @section -- TLS
+      name: ""
+  # -- A `kubernetes.io/tls` Secret of your own, instead of a Certificate: it must be valid for `<service>.<namespace>.svc`. The pod reads it
+  # again when its files change.
+  # @section -- TLS
+  existingSecret: ""
+  # -- A ConfigMap holding the trust bundle the Gateway checks the pod's certificate against, such as one trust-manager distributes. Empty
+  # names the certificate's own Secret in the `BackendTLSPolicy`.
+  # @section -- TLS
+  caConfigMap: ""
+
+networkPolicy:
+  # -- Whether to render a `NetworkPolicy` that selects this release's pods. It denies what it does not name, so name the peers below:
+  # a route's Gateway in `ingressFrom`, your issuer's in `egress.oidc`.
+  # @section -- Network policy
+  enabled: false
+  # -- The peers that reach the app's port (8080), as NetworkPolicy peers: the Gateway's pods. With none, nothing reaches it.
+  # @section -- Network policy
+  ingressFrom: []
+  # -- The peers that reach the internal port (9090), `/metrics` among them: Prometheus's pods. With none, nothing reaches it.
+  # @section -- Network policy
+  metricsFrom: []
+  egress:
+    # -- The peers the pods reach the issuer at, on the issuer's port. With none, nobody can sign in.
+    # @section -- Network policy
+    oidc: []
+    # -- The peers the pods reach the OTLP endpoint at, on the endpoint's port. Read with `otel.endpoint`.
+    # @section -- Network policy
+    otel: []
+    # -- Whether the pods reach the cluster's DNS, port 53.
+    # @section -- Network policy
+    dns: true
+
+podDisruptionBudget:
+  # -- Whether to render a `PodDisruptionBudget`.
+  # @section -- Availability
+  enabled: true
+  # -- How many pods stay available during a voluntary disruption.
+  # @section -- Availability
+  minAvailable: 1
+
+serviceMonitor:
+  # -- Whether to render a `ServiceMonitor` that scrapes `/metrics` on the internal port. It needs the Prometheus Operator's CRDs.
+  # @section -- Observability
+  enabled: false
+  # -- The scrape interval.
+  # @section -- Observability
+  interval: 30s
+  # -- Labels of the `ServiceMonitor`, such as the one your Prometheus selects by.
+  # @section -- Observability
+  labels: {}
+
+otel:
+  # -- An OTLP/HTTP endpoint the traces are exported to, as `OTEL_EXPORTER_OTLP_ENDPOINT`. Empty exports nothing and opens no connection.
+  # @section -- Observability
+  endpoint: ""
+
+# -- The serve container's resources. `limits.memory` holds the worst result the platform accepts: at the default cap of 16 MiB, one
+# result leaves about 167 MiB live while it is read, four are read at once at most, and the read keeps re-encoded copies beside
+# it. It grows with `config.maxResultBytes`: one result at a cap of 256 MiB takes about 2.6 GB, so whoever raises the cap raises this
+# limit. The container gets `GOMEMLIMIT` from it, so that Go collects before the kernel kills.
+# @section -- Resources
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 1536Mi
+
+migrations:
+  # -- The init container's resources. It runs `migrate` once per pod start, and holds no result.
+  # @section -- Resources
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# -- The pod's security context: no root, the nonroot user and group of the image, and the group a mounted Secret is readable by.
+# @section -- Security
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+# -- Each container's security context: nothing is writable, nothing is gained, and no capability is kept.
+# @section -- Security
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+serviceAccount:
+  # -- Whether to create a ServiceAccount for the pods.
+  # @section -- Security
+  create: true
+  # -- The ServiceAccount's name. Empty is the release's name.
+  # @section -- Security
+  name: ""
+  # -- Annotations of the ServiceAccount.
+  # @section -- Security
+  annotations: {}
+  # -- Whether the pods are given the ServiceAccount's token. Nothing in them calls the API server, so it stays false.
+  # @section -- Security
+  automountServiceAccountToken: false
+
+# -- Extra environment variables of the serve container, as Kubernetes writes them. One that reads a Secret is refused: a secret
+# is a file, mounted, and named by a `_FILE` setting.
+# @section -- Extras
+extraEnv: []
+
+# -- Extra objects to render, a map of name to a manifest, either written as YAML or as a string that may use `tpl`.
+# @section -- Extras
+extraObjects: {}
+
+cnpg:
+  # -- Whether CloudNativePG's `cluster` chart is rendered: the cluster, its database and the app's role. It is read with `database.mode`,
+  # which refuses a `cnpg` mode with this off and an `external` mode with it on.
+  # @section -- CloudNativePG
+  enabled: true
+  # -- Names the cluster `<release>-cnpg`, whose Services are `<release>-cnpg-rw` and `-ro`, its Secrets `<release>-cnpg-app` (the owner's
+  # password) and `<release>-cnpg-ca`.
+  # @section -- CloudNativePG
+  nameOverride: cnpg
+  cluster:
+    # -- One instance by default, which a deployment that needs failover raises.
+    # @section -- CloudNativePG
+    instances: 1
+    # -- Whether the operator makes the `postgres` superuser reachable with a password. Nothing here needs it.
+    # @section -- CloudNativePG
+    enableSuperuserAccess: false
+    # -- The database the cluster creates, UTF8 as the history's text digests rest on, and its owner, who migrates it.
+    # @section -- CloudNativePG
+    initdb:
+      database: quorum_platform
+      owner: quorum_platform
+      encoding: UTF8
+    # -- The app's role, declared in the cluster's managed roles, with its password in the Secret `database.app.existingSecret` names.
+    # The role owns no table and holds no privilege beyond its login; the migrations grant it what it reads and writes.
+    # @section -- CloudNativePG
+    roles:
+      - name: quorum_platform_app
+        ensure: present
+        login: true
+        passwordSecret:
+          name: quorum-platform-database-app

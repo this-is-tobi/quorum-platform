@@ -1,0 +1,3 @@
+# A pod cannot know the address people open.
+config:
+  publicUrl: ""

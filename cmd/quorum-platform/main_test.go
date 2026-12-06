@@ -404,13 +404,32 @@ func TestMigrateMigratesTheDatabaseAndSaysWhatItDid(t *testing.T) {
 	}
 }
 
+// The init container of a pod holds the database's settings and the migrator's password, and the
+// pod's address next to them at most: the public URL, the issuer, the TLS pair and the rest are the
+// app container's, and migrate never reads them.
+func TestMigrateReadsTheDatabaseAndTheOrganizationAlone(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	d := dbtest.Unmigrated(t)
+	env := envOf(databaseEnv(d.OwnerConfig, map[string]string{
+		"QUORUM_PLATFORM_LISTEN":        "0.0.0.0:8080",
+		"QUORUM_PLATFORM_TLS_CERT_FILE": "/run/secrets/tls/tls.crt",
+		"QUORUM_PLATFORM_LOG_LEVEL":     "loud",
+	}))
+
+	code := run([]string{"migrate"}, env, &stdout, &stderr)
+
+	if want := "migrated the database from 0 to 7; organization default\n"; code != 0 || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("exit %d, stdout %q, stderr %q, want 0, %q and nothing: migrate reads no public URL, issuer or TLS pair", code, stdout.String(), stderr.String(), want)
+	}
+}
+
 func TestMigrateRefusesEverySettingItDislikesAndAVersionThatIsNone(t *testing.T) {
 	t.Run("a setting", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 
-		code := run([]string{"migrate"}, envOf(map[string]string{"PGPASSWORD": "hunter2", "QUORUM_PLATFORM_LOG_LEVEL": "loud"}), &stdout, &stderr)
+		code := run([]string{"migrate"}, envOf(map[string]string{"PGPASSWORD": "hunter2", "QUORUM_PLATFORM_ORGANIZATION": strings.Repeat("x", 101)}), &stdout, &stderr)
 
-		if code != 2 || !strings.HasPrefix(stderr.String(), "PGPASSWORD: ") || !strings.Contains(stderr.String(), "QUORUM_PLATFORM_LOG_LEVEL: ") {
+		if code != 2 || !strings.HasPrefix(stderr.String(), "PGPASSWORD: ") || !strings.Contains(stderr.String(), "QUORUM_PLATFORM_ORGANIZATION: ") {
 			t.Errorf("exit %d with %q, want 2 and a line for each setting", code, stderr.String())
 		}
 		if strings.Contains(stderr.String(), "hunter2") {

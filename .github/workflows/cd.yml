@@ -1,8 +1,17 @@
-# What a merge to main does. For now, one thing: release-please computes the
-# next version from the conventional commits, keeps the release pull request
-# open and, when the owner merges it, writes the changelog and publishes the
-# release. The image, its attestations and the chart are added with the parts
-# that build them.
+# What a merge to main does. release-please computes the next version from the
+# conventional commits, keeps the release pull request open and, when the owner
+# merges it, writes the changelog and publishes the release. That release then
+# ships three things: the image, signed and attested; the chart, whose version
+# is bumped and committed first; and the chart's own attestation.
+#
+# What waits for what, in this order:
+# - release-guard, then release, then release-check: a release is built from the
+#   commit it tags, or not at all (the comments on concurrency and on the
+#   guard say why).
+# - docker waits for release-check, and attest-docker for docker.
+# - bump-chart waits for attest-docker, so that no chart is bumped, published or
+#   attested while the image it names is unpushed or unsigned.
+# - chart waits for bump-chart, and attest-chart for chart.
 #
 # Published immediately, not as a draft: merging the release pull request into
 # main is the review gate, so a second manual "publish" step afterwards is
@@ -18,9 +27,35 @@ on:
     branches:
     - main
 
-# One release run at a time, and never cancelled. A cancelled release run is a
-# half-published release, and two runs at once would have two release-please
-# invocations racing for the same release pull request.
+# One release run at a time. A running run is never cancelled: a cancelled
+# release run is a half-published release. A run still waiting is another
+# matter: GitHub keeps one pending run per group and replaces an older pending
+# one when a newer arrives, so a run can be dropped before it starts. Nothing
+# here can stop that, and what makes it safe is release-guard and release-check
+# below: release-please releases any merged release pull request still waiting,
+# tagging that pull request's merge commit whatever commit the run is on, and
+# build-docker builds the commit of its own run, so without the two checks a
+# release could be tagged on one commit and its image built from a later one.
+#
+# The second run that the chart's bump starts is the other reason for one group.
+# With APP_CLIENT_ID and APP_PRIVATE_KEY set, bump-chart pushes its commit with
+# the App's token, which starts a run of this workflow while the first is still
+# attesting; with neither, it pushes with the job's own token, which starts
+# nothing. That second run releases nothing, on two conditions: release-please
+# hides `chore` commits (release-please-config.json), and the catalogue's bump
+# is a `chore(chart): ...` commit. It finds no user-facing change and no merged
+# release pull request, release-created is false and every job below skips.
+#
+# When a check fails:
+# - release-guard fails: open the CD run of the release commit, the one the
+#   message names, and use "Re-run all jobs" there, which keeps its commit.
+#   That run failed before release-please or was dropped while it waited, so
+#   nothing of it is published yet.
+# - release-check fails after a release exists: delete the release and its tag
+#   ('gh release delete v<version> --cleanup-tag'), put the label
+#   'autorelease: pending' back on the release pull request in place of
+#   'autorelease: tagged', and use "Re-run all jobs" on the CD run of the
+#   release commit.
 concurrency:
   group: cd
   cancel-in-progress: false
@@ -29,8 +64,56 @@ concurrency:
 permissions: {}
 
 jobs:
+  # release-please releases every merged release pull request still labelled
+  # "autorelease: pending", and tags that pull request's merge commit, whatever
+  # commit this run is on. So when the run of a release commit fails before
+  # release-please, or is dropped while it waits, the next run on the branch
+  # creates that release from its own commit: the tag is on the release commit,
+  # and the image and the chart come from another one. Only a job that runs
+  # before release can refuse that run. A merge in the seconds between this
+  # check and release-please's listing is caught by release-check.
+  release-guard:
+    name: Release guard
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read # lists the merged release pull requests
+      # A merge commit is repository content. On a public repository any token
+      # reads it; this repository starts private, where a token without this
+      # scope may get none, and the check would then refuse the release
+      # commit's own run.
+      contents: read
+    steps:
+    - name: Check that no other release commit waits to be released
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        GITHUB_REF_NAME: ${{ github.ref_name }}
+        GITHUB_SHA: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+
+        # The release pull requests of this branch, as release-app finds them: its head branch is
+        # release-please--branches--<branch>, with a component suffix in a monorepo. A failing call fails the
+        # step, since a plain assignment keeps the exit status of gh, and a merge commit that cannot be read
+        # counts as another commit.
+        export PR_BRANCH_PREFIX="release-please--branches--$GITHUB_REF_NAME"
+        waiting=$(gh pr list --state merged --label "autorelease: pending" --base "$GITHUB_REF_NAME" --limit 100 \
+          --json number,mergeCommit,headRefName \
+          --jq '[ .[]
+                  | select(.headRefName | startswith(env.PR_BRANCH_PREFIX))
+                  | select(.mergeCommit.oid != env.GITHUB_SHA)
+                  | "#\(.number) merged as \(.mergeCommit.oid)" ] | join(", ")')
+
+        if [ -n "$waiting" ]; then
+          echo "::error::Merged and not yet released: $waiting. This run is on $GITHUB_SHA, which is not that commit, so release-please would release it from here: the tag on the release commit, the image and the chart built from this one. Open the CD run of the release commit and use 'Re-run all jobs' there, which keeps its commit."
+          exit 1
+        fi
+
+        echo "No merged release pull request waits to be released from another commit than $GITHUB_SHA"
+
   release:
     name: Release please
+    needs: [release-guard]
     uses: this-is-tobi/github-workflows/.github/workflows/release-app.yml@v0
     permissions:
       contents: write
@@ -43,3 +126,170 @@ jobs:
     secrets:
       APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+
+  # The guard cannot see a merge that lands after it: in the seconds before
+  # release-please lists the pull requests, a run on another commit can still
+  # release this one. release-please reports the commit it tagged, and the jobs
+  # that build and publish wait for it to be this run's own. An empty value
+  # fails too.
+  release-check:
+    name: Release check
+    needs: [release]
+    if: ${{ needs.release.outputs.release-created == 'true' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+    - name: Check that the release is tagged on this run's commit
+      env:
+        RELEASE_SHA: ${{ fromJSON(needs.release.outputs.release-outputs).sha }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "$RELEASE_SHA" ] || [ "$RELEASE_SHA" != "$GITHUB_SHA" ]; then
+          echo "::error::release-please tagged the release on '${RELEASE_SHA:-no commit reported}', and this run is on $GITHUB_SHA, so the image and the chart of this run are not published: they would come from the wrong commit. To recover, delete the release and its tag ('gh release delete v<version> --cleanup-tag'), put the label 'autorelease: pending' back on the release pull request in place of 'autorelease: tagged', and use 'Re-run all jobs' on the CD run of the release commit, which keeps its commit."
+          exit 1
+        fi
+
+        echo "The release is tagged on this run's commit, $GITHUB_SHA"
+
+  # The image is built from this repository's Dockerfile for both architectures
+  # it ships, each on its native runner, and pushed under the release's version,
+  # its minor (0.1) and major (0), latest, and the short commit (TAG_SHORT_SHA
+  # is on by default). VERSION and COMMIT are what `version` prints. The chart's
+  # image.tag is empty by default and falls back to its appVersion, which is this
+  # version, so the tag the chart pulls is the one pushed here.
+  docker:
+    name: Release Docker image
+    needs: [release, release-check]
+    if: ${{ needs.release.outputs.release-created == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/build-docker.yml@v0
+    permissions:
+      packages: write
+      contents: read
+    with:
+      IMAGE_NAME: ghcr.io/this-is-tobi/quorum-platform
+      IMAGE_TAG: ${{ needs.release.outputs.version }}
+      IMAGE_CONTEXT: ./
+      IMAGE_DOCKERFILE: ./Dockerfile
+      LATEST_TAG: true
+      TAG_MAJOR_AND_MINOR: true
+      BUILD_ARGS: |
+        VERSION=${{ needs.release.outputs.version }}
+        COMMIT=${{ github.sha }}
+
+  # Provenance, an SBOM and a signature, all bound to the digest the push
+  # returned and never to a tag, which a later push could move. The SBOM
+  # verifies with cosign and the provenance with `gh attestation verify`:
+  # attest-docker.yml's own notes say why they differ.
+  attest-docker:
+    name: Attest Docker image
+    needs: [docker]
+    uses: this-is-tobi/github-workflows/.github/workflows/attest-docker.yml@v0
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      IMAGE_NAME: ${{ needs.docker.outputs.image }}
+      DIGEST: ${{ needs.docker.outputs.digest }}
+      PROVENANCE: true
+      SBOM: true
+      SIGN: true
+
+  # The chart ships on its own version stream, not the app's: a values default,
+  # a template fix or a new option is a chart release with no new platform in
+  # it. update-helm-chart is the version brain (UPGRADE_TYPE defaults to
+  # 'auto', which mirrors the app's level off the appVersion delta), and it
+  # commits the bump, which keeps Chart.yaml in git saying what was published.
+  # Chart.yaml starts at 0.0.0 for that reason: the first release, 0.1.0, then
+  # differs in its minor and publishes the chart 0.1.0.
+  #
+  # RUN_MODE local commits straight onto main instead of opening a pull
+  # request, as the workflow's own notes describe; the commit starts a second
+  # run of this workflow, which skips, as the comment on concurrency says.
+  #
+  # The chart waits for the image it installs, signed: it needs `attest-docker`,
+  # which needs `docker`, so when the image did not ship or its signing failed,
+  # the bump, the chart and its attestation all skip.
+  #
+  # A half-published release recovers with "Re-run failed jobs" on this run,
+  # which keeps the outputs of the jobs that passed (the image's digest, the
+  # bump's commit), so nothing is built again. There is one exception, below.
+  # What each failure leaves:
+  # - docker fails: the tag and the GitHub release exist, and no image.
+  # - attest-docker fails: an unsigned image is public, and no chart is bumped.
+  # - chart fails: Chart.yaml on main is already bumped, and the chart is not
+  #   attested.
+  # - attest-chart fails: an unsigned chart is public.
+  # The exception is `chart` failing after its push went through: a chart
+  # version already in the registry is never overwritten (ALLOW_OVERWRITE is
+  # off), so the re-run of `chart` is refused and `attest-chart` never runs.
+  # Delete that chart version from the registry, then use "Re-run failed
+  # jobs".
+  # Running the whole workflow again is harmless once the release is tagged,
+  # and repairs nothing: release-please finds the release, release-created is
+  # false and everything skips.
+  bump-chart:
+    name: Bump chart version
+    needs: [release, attest-docker]
+    if: ${{ needs.release.outputs.release-created == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/update-helm-chart.yml@v0
+    permissions:
+      contents: write
+      # Granted and unused: update-helm-chart's job declares it for the pull
+      # request RUN_MODE 'called' opens, a permissions block cannot be
+      # conditional, and GitHub refuses to start a workflow whose nested job
+      # asks for more than its caller grants. Local mode never opens one.
+      pull-requests: write
+    with:
+      RUN_MODE: local
+      CHART_DIR: charts
+      CHART_NAME: quorum-platform
+      APP_VERSION: ${{ needs.release.outputs.version }}
+    secrets:
+      APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+
+  # REPOSITORY is set because the default, github.repository, would publish the
+  # chart at ghcr.io/this-is-tobi/quorum-platform/quorum-platform, next to the
+  # image, while the deploy page tells people to install from
+  # oci://ghcr.io/this-is-tobi/charts/quorum-platform, where every chart of this
+  # owner lives. The workflow fetches the chart's CloudNativePG dependency
+  # itself before it packages, at the exact version Chart.yaml pins.
+  chart:
+    name: Release Helm chart
+    needs: [bump-chart]
+    uses: this-is-tobi/github-workflows/.github/workflows/release-helm-local.yml@v0
+    permissions:
+      contents: read
+      packages: write
+    with:
+      CHARTS_DIR: ./charts
+      CHART_NAME: quorum-platform
+      REPOSITORY: this-is-tobi/charts
+      # The bump commit, not the commit that triggered this run: packaging the
+      # latter would publish the version Chart.yaml held before bump-chart
+      # wrote to it, and the registry and git would disagree about what a chart
+      # version contains.
+      CHECKOUT_REF: ${{ needs.bump-chart.outputs.commit-sha }}
+
+  # A chart names the image, the Secrets, the database and the network posture
+  # of every instance it deploys, so "which pipeline built this, from which
+  # commit" is worth answering for it as much as for the image. Bound to the
+  # digest release-helm-local read back out of `helm push`, never to the tag.
+  #
+  # The provenance names the release's commit, the one this run is on, while the
+  # chart's bytes come from the bump's commit, its child: a verifier that reads
+  # the source commit finds a Chart.yaml one bump behind the chart it verified.
+  attest-chart:
+    name: Attest Helm chart
+    needs: [chart]
+    uses: this-is-tobi/github-workflows/.github/workflows/attest-helm.yml@v0
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      CHARTS: ${{ needs.chart.outputs.published-charts }}
+      PROVENANCE: true
+      SIGN: true

@@ -54,6 +54,8 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 
 Durations are written the way Go writes them, `90m` or `12h`; a number of days is written in hours. A flag outranks a variable in the one place there is a flag: `--role`.
 
+`migrate` reads two of these settings and no other: the database's, `QUORUM_PLATFORM_DATABASE_URL` and `QUORUM_PLATFORM_DATABASE_PASSWORD_FILE` (with libpq's `PG*` variables), and `QUORUM_PLATFORM_ORGANIZATION`. It is an init container's command on a cluster, which holds the migrator's password and none of the app's settings, so a public URL, an issuer or a certificate that is missing or wrong is `serve`'s to refuse, never `migrate`'s. A secret in the environment is refused by both, in the same words.
+
 An idle time is never longer than a session's most, since the session would end at its most before it could be idle that long. An idle time over the default most, with no most set, is refused:
 
 ```text

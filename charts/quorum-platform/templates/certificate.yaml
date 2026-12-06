@@ -1,0 +1,27 @@
+{{- if and .Values.enabled (include "quorum-platform.certificate" .) }}
+{{- $service := include "quorum-platform.fullname" . }}
+{{- /* The Service's host first, `<service>.<namespace>.svc`: the Gateway checks it, and the admin page's transport line names the first name. A client in the namespace may use the shorter ones after it. */}}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $service }}
+  labels: {{- include "quorum-platform.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "quorum-platform.tlsSecretName" . }}
+  dnsNames:
+  - {{ include "quorum-platform.serviceHost" . }}
+  - {{ $service }}
+  - {{ printf "%s.%s" $service .Release.Namespace }}
+  usages:
+  - digital signature
+  - key encipherment
+  - server auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    group: cert-manager.io
+    kind: {{ .Values.tls.certManager.issuerRef.kind }}
+    name: {{ .Values.tls.certManager.issuerRef.name }}
+{{- end }}

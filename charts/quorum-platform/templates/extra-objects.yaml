@@ -1,0 +1,6 @@
+{{- if .Values.enabled }}
+{{- range $name, $object := .Values.extraObjects }}
+---
+{{ tpl (ternary $object (toYaml $object) (typeIs "string" $object)) $ }}
+{{- end }}
+{{- end }}
