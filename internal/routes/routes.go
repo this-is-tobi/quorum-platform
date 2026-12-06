@@ -164,7 +164,7 @@ func checked(route Route, check func(*http.Request, Route) error) http.Handler {
 			if err := check(req, route); err != nil {
 				var p *problem.Problem
 				if !errors.As(err, &p) {
-					p = obs.InternalError(req.Context(), err)
+					p = obs.Failure(req.Context(), err)
 				}
 				problem.Write(w, p)
 				return

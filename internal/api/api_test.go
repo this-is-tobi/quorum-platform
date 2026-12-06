@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -122,6 +123,26 @@ func TestAProblemCarriesItsDottedCode(t *testing.T) {
 		if body[key] != value {
 			t.Errorf("body[%q] = %v, want %v", key, body[key], value)
 		}
+	}
+}
+
+func TestAnOperationItsClientAbandonedAnswers499(t *testing.T) {
+	a, reg := newAPI()
+	api.Register(a, reg, huma.Operation{OperationID: "abandoned", Method: http.MethodGet, Path: "/abandoned"}, routes.Public,
+		func(context.Context, *struct{}) (*okOutput, error) {
+			return nil, fmt.Errorf("reading the queue: %w", context.Canceled)
+		})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	rec := httptest.NewRecorder()
+	reg.Mux(nil).ServeHTTP(rec, httptest.NewRequest("GET", "/abandoned", nil).WithContext(ctx))
+
+	if rec.Code != 499 {
+		t.Fatalf("answered %d %q, want 499", rec.Code, rec.Body.String())
+	}
+	if body := decode(t, rec.Body.Bytes()); body["code"] != "request.abandoned" || body["title"] != "The request was abandoned by its client." {
+		t.Errorf("body %v, want the problem request.abandoned", body)
 	}
 }
 

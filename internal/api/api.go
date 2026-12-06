@@ -88,7 +88,7 @@ func errorFor(ctx context.Context, op *huma.Operation, status int, msg string, e
 		if len(errs) > 0 {
 			cause = fmt.Errorf("%s: %w", msg, errs[0])
 		}
-		return obs.InternalError(ctx, cause)
+		return obs.Failure(ctx, cause)
 	case status == http.StatusRequestEntityTooLarge:
 		return tooLarge(op)
 	case status == http.StatusRequestTimeout:
