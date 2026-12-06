@@ -714,7 +714,7 @@
         "additionalProperties": false,
         "properties": {
           "head": {
-            "description": "The commit its review's diff ended at, when the diff was a range of commits.",
+            "description": "The commit its review's diff ended at, when its source names one.",
             "type": "string"
           },
           "number": {
@@ -1300,7 +1300,7 @@
             "type": "string"
           },
           "head": {
-            "description": "The commit its review's diff ended at, when the diff was a range of commits.",
+            "description": "The commit its review's diff ended at, when its source names one.",
             "type": "string"
           },
           "number": {

@@ -670,7 +670,7 @@ export interface components {
             value: "undecided" | "true" | "false" | "not-exploitable";
         };
         LastRun: {
-            /** @description The commit its review's diff ended at, when the diff was a range of commits. */
+            /** @description The commit its review's diff ended at, when its source names one. */
             head?: string;
             /**
              * Format: int64
@@ -956,7 +956,7 @@ export interface components {
         RunInfo: {
             /** @description The level at which the finding's profile fails a run, as the result's meta states it: none for an advisory profile. */
             failOn?: string;
-            /** @description The commit its review's diff ended at, when the diff was a range of commits. */
+            /** @description The commit its review's diff ended at, when its source names one. */
             head?: string;
             /**
              * Format: int64

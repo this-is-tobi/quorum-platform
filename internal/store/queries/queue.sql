@@ -109,7 +109,7 @@ from m;
 
 -- name: QueueLastRun :one
 -- The latest run of a project that was read: its number, its view and the commit its review's diff ended
--- at, which a diff that is no range of commits does not have.
+-- at, when its source names one.
 select number, view, coalesce(source ->> 'head', '')::text as head
 from runs where project_id = $1 and status = 'read' order by number desc limit 1;
 
