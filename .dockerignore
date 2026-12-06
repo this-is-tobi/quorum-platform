@@ -24,3 +24,6 @@ charts/
 
 docs/
 *.md
+
+# What a person puts beside Compose: the passwords it mounts, which no image may hold
+compose/secrets/

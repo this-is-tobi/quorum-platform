@@ -1,13 +1,82 @@
 # Try it on one machine
 
-With no identity provider set, the platform is made for one person on one machine: it listens on the loopback, and signs in with a code it prints on its console. This page runs it that way, from the binary and a PostgreSQL of your own. A Compose file that runs both arrives with the deployment's pages, and [Deploy on Kubernetes](./20-deploy-on-kubernetes.md) is the way for a team.
+With no identity provider set, the platform is made for one person on one machine: it listens on the loopback, and signs in with a code it prints on its console. The shortest way to it is Docker Compose, which starts PostgreSQL and the platform together. The rest of the page runs it from the binary and a PostgreSQL of your own, and says what is different on one machine. [Deploy on Kubernetes](./20-deploy-on-kubernetes.md) is the way for a team.
 
-## What you need
+## With Docker Compose
+
+You need Docker with Compose, and `make`. Nothing else: the image builds the web app and the binary itself, so no Go or Bun is needed on your machine. The first build takes a few minutes.
+
+```bash
+git clone https://github.com/this-is-tobi/quorum-platform.git && cd quorum-platform
+make compose-up
+```
+
+`make compose-up` does five things, in this order, and stops at the first that fails:
+
+1. It makes three random passwords in `compose/secrets/`, the database superuser's, the owner's and the app's, when they are absent. The directory is yours alone, and the files in it are readable: Compose mounts each file as it is, and the containers' users are not you, so on Linux a file only you could read would be closed to them. What keeps everyone else on your machine out is the directory, which must stay closed: a `compose/secrets/` that its group or others can reach is refused, with the `chmod 700` that closes it. It never prints the passwords and never makes one again.
+2. It builds the platform's image from this directory.
+3. It starts PostgreSQL, whose first start makes the two roles, the owner `quorum_platform`, which is no superuser and bypasses no row-level security, and `quorum_platform_app`, the role the platform serves as, and their UTF8 database.
+4. It migrates the database once, as the owner, and the migration ends.
+5. It serves the platform on `http://localhost:8080`, which your machine's loopback alone reaches.
+
+It runs in the foreground, until `make compose-down` in another terminal ends it. Each line it prints begins with the name of the container that wrote it. The migration says `migrated the database from 0 to 7; organization default` (and, on every later start, `the database is already at 7; organization default`). The first time, PostgreSQL logs one `ERROR` about the relation `goose_db_version`, which does not exist: the migration looks for its own bookkeeping table before it makes it, and nothing is wrong. The platform then logs what it chose, one record for each, and last, on its console and never as one of those records, the line that signs you in:
+
+```text
+platform-1  | sign in at http://localhost:8080/sign-in/local with the code ABCD-EFGH-JKMN (valid 10 minutes, once)
+```
+
+Open that address and type the code: the page `Sign in on this machine` asks for it as `One-time code`. The case, the dashes and the spaces do not matter, [the code](#the-code) says the rest. With the code spent, you are the local admin. The frame's `Admin` page then says what the platform chose, and two of its lines are what Compose makes of this machine:
+
+```text
+transport: plaintext on this machine's loopback
+database: PostgreSQL 18.7, row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS not used
+```
+
+The database line says `TLS not used` because Compose sets `PGSSLMODE=disable`: the platform reaches PostgreSQL on a private network of the project's, which no port of your machine reaches, so there is nothing for TLS to cross. The version and the number of tables are what the database holds, and may differ.
+
+To run it detached, make the passwords and start the project in the background; the console's line is then in the platform's log:
+
+```bash
+make compose-secrets
+docker compose up --build --detach
+docker compose logs platform
+```
+
+[Your first upload](./30-your-first-upload.md) adds a project and uploads a result of quorum.
+
+### Stop it
+
+```bash
+make compose-down
+```
+
+`make compose-down` removes the containers and the network, and keeps two things: the database's volume, `quorum-platform_db-data`, which holds your projects, and `compose/secrets/`. They go together, since the passwords were given to the volume when it was made: a new password beside the old volume is a database that refuses the platform. `make compose-up` starts again where you left off: it migrates nothing, and prints a new code. To start from nothing, remove both:
+
+```bash
+docker compose down --volumes
+rm -r compose/secrets
+```
+
+### What Compose runs
+
+- **Three services, in a project named `quorum-platform`,** so that `make compose-down` removes this project's containers and no other project's. `db` is PostgreSQL 18, from an image pinned by its digest. `migrate` runs the platform's `migrate` once, after `db` answers. `platform` runs `serve`, after `migrate` ends well.
+- **The platform's port is published on `127.0.0.1:8080` alone.** Inside its container the platform listens on every address, which it refuses without an identity provider unless it is told that the port is published on the host's loopback alone: `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK=true` says so, and [the configuration](../20-using/40-configuration.md#the-sign-in-a-setting-chooses) has the refusal. The database and the migration publish no port.
+- **No container is more than it needs to be.** Each runs as a user that is not root, on a read-only root file system, with every capability dropped and no way to gain one. PostgreSQL is given two places to write besides its volume, `/tmp` and its sockets' directory, and nothing else.
+- **No secret is in an environment.** The three passwords are files under `/run/secrets`, and a setting that ends in `_FILE` names each. The superuser's password is read by the PostgreSQL image alone: the platform never connects as the superuser, which only makes the roles and the database.
+- **The build never sees the passwords:** `compose/secrets/` is in `.dockerignore` as it is in `.gitignore`.
+
+[The boundary](../30-security/10-the-boundary.md) says what each line of the admin page promises. What the one-machine mode bounds is [below](#what-is-different-here): one person, on this machine, with no identity provider to answer for them.
+
+## From the binary
+
+The same platform, without Docker for the platform itself: you build it, and you bring a PostgreSQL.
+
+### What you need
 
 - **To build it,** Go and Bun, at the versions `mise.toml` pins: `mise trust && mise install` fetches them.
 - **A PostgreSQL 16 or later,** that you can reach on this machine: one you already run, or a throwaway one in Docker, as below.
 
-## Build
+### Build
 
 ```bash
 git clone https://github.com/this-is-tobi/quorum-platform.git && cd quorum-platform
@@ -16,7 +85,7 @@ mise exec -- make build          # the web app, then bin/quorum-platform with it
 ./bin/quorum-platform version    # quorum-platform dev
 ```
 
-## A database of your own
+### A database of your own
 
 The platform keeps its data in a database that two roles reach. The owner migrates it, and owns every table; the app's role only reads and writes through the grants the migration gives it, and row-level security binds it, so it can never read another organization's rows. [The data model](../95-reference/20-data-model.md#the-two-roles) says why.
 
@@ -43,7 +112,7 @@ printf '%s' '<the owner password>' > owner.password
 printf '%s' '<the app password>' > app.password
 ```
 
-## Migrate, then serve
+### Migrate, then serve
 
 `migrate` builds the schema as the owner, once, and writes the organization:
 
@@ -84,7 +153,7 @@ sign in at http://localhost:8080/sign-in/local with the code ABCD-EFGH-JKMN (val
 - **Another is one request away.** The sign-in page's `Print a new code` asks for one, at most once a minute, and prints it on the console. The codes already printed stay good until they are used, end or die of their tries.
 - **How you type it does not matter.** The case, the dashes and the spaces are ignored, and, as Crockford's base32 has it, an `O` is read as a zero and an `I` or an `L` as a one: the alphabet has no `I`, `L`, `O` or `U` to mistake.
 
-The sign-in page that asks for the code arrives with the web app's views. Until then the two requests it makes sign you in from a terminal, the second to see who you are:
+The sign-in page asks for the code, as the first part of this page shows. The two requests it makes sign you in from a terminal as well, the second to see who you are:
 
 ```bash
 curl -si -c cookies.txt http://localhost:8080/auth/local -H 'X-Quorum-Platform: 1' \
@@ -95,7 +164,7 @@ curl -s -b cookies.txt http://localhost:8080/v1/me
 The first answers 204 and sets the session's cookie. A code that signs no one in, wrong, used, expired or dead, is 401 `auth.code-invalid`, whichever it was; a new code asked for within a minute of the last is 429 `auth.code-too-soon`. The second answers who you are: the local admin, whose issuer is `local`, whose subject is `admin`, and who holds the `admin` role, as the one admin the organization keeps.
 
 ```json
-{"name":"Local admin","issuerHost":"","subject":"admin","mode":"local","role":"admin","permissions":["projects.read","runs.read","findings.read","runs.upload","decisions.write","projects.write","members.read","members.write","settings.read"]}
+{"name":"Local admin","issuerHost":"","subject":"admin","mode":"local","role":"admin","permissions":["projects.read","runs.read","findings.read","runs.upload","decisions.write","projects.write","members.read","members.write","settings.read"],"noAdmin":false}
 ```
 
 ## What is different here

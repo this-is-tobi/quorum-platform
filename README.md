@@ -6,10 +6,16 @@ It is one Go binary with its web app inside, over PostgreSQL. quorum needs nothi
 
 ## Try it
 
-[Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) runs the platform from its binary and a PostgreSQL of your own: it listens on the loopback, and signs you in with a one-time code it prints on its console, standard error, beside its log's records and never as one of them. The short of it uses the throwaway database the tests use, which needs Docker:
+[Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) runs the platform on your machine with Docker Compose and nothing else: PostgreSQL, the platform's image and a migration that runs once. The platform listens on your loopback alone, and signs you in with a one-time code it prints on its console, standard error, beside its log's records and never as one of them.
 
 ```bash
 git clone https://github.com/this-is-tobi/quorum-platform.git && cd quorum-platform
+make compose-up      # three random passwords in compose/secrets, then the image, the database, the migration and the platform
+```
+
+Open <http://localhost:8080> once the console prints `sign in at http://localhost:8080/sign-in/local with the code ...`, and type the code. `make compose-down` stops it and keeps the database and its passwords; the page says how to remove them. The same page runs the platform from its binary instead, here with the throwaway database the tests use, which needs Docker too:
+
+```bash
 mise trust && mise install                 # the Go and Bun versions it builds with
 mise exec -- make build                    # the web app, then bin/quorum-platform with it inside
 ./bin/quorum-platform version              # quorum-platform dev
@@ -31,7 +37,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 - [Introduction](./docs/01-readme.md) *- What the platform is, and what it does with a result*
 
 *Getting started*
-- [Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) *- The binary, a PostgreSQL of your own, and the one-time code the console prints to sign in, for this machine alone*
+- [Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) *- Docker Compose, or the binary and a PostgreSQL of your own, and the one-time code the console prints to sign in, for this machine alone*
 - [Deploy on Kubernetes](./docs/10-getting-started/20-deploy-on-kubernetes.md) *- The Keycloak client the platform signs people in through, and the two secrets it reads*
 - [Your first upload](./docs/10-getting-started/30-your-first-upload.md) *- Adding a project, uploading a quorum result, and what each answer means*
 
