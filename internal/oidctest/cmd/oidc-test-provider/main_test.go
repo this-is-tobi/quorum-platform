@@ -292,6 +292,21 @@ func TestTheCommandServesTLSWhenGivenAPair(t *testing.T) {
 	}
 }
 
+// In a cluster the provider listens on every address of its pod and is reached by a Service's name:
+// with --issuer it names that, and it is served.
+func TestTheCommandServesOnAWildcardAddressWhenItIsToldItsIssuer(t *testing.T) {
+	const issuer = "https://oidc.example.com:9443"
+	certFile, keyFile, _ := throwawayPair(t)
+	args := with(validArgs(t), "--listen", "0.0.0.0:0")
+	args = append(args, "--issuer", issuer, "--tls-cert-file", certFile, "--tls-key-file", keyFile)
+
+	named, _, _ := serve(t, args)
+
+	if named != issuer {
+		t.Errorf("the provider names %q, want the issuer it was given, %q", named, issuer)
+	}
+}
+
 func TestTheCommandRefusesWhatItCannotServeAndSaysEachFix(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -341,6 +356,21 @@ func TestTheCommandRefusesWhatItCannotServeAndSaysEachFix(t *testing.T) {
 			want:   []string{"--issuer:"},
 		},
 		{
+			name:   "an IPv4 wildcard listen address with no issuer",
+			change: func(args []string) []string { return with(args, "--listen", "0.0.0.0:0") },
+			want:   []string{"--listen", "wildcard", "give --issuer the address people reach the provider at"},
+		},
+		{
+			name:   "an IPv6 wildcard listen address with no issuer",
+			change: func(args []string) []string { return with(args, "--listen", "[::]:0") },
+			want:   []string{"--listen", "wildcard", "give --issuer the address people reach the provider at"},
+		},
+		{
+			name:   "a listen address with no host and no issuer",
+			change: func(args []string) []string { return with(args, "--listen", ":0") },
+			want:   []string{"--listen", "wildcard", "give --issuer the address people reach the provider at"},
+		},
+		{
 			name:   "a certificate with no key",
 			change: func(args []string) []string { return append(args, "--tls-cert-file", "cert.pem") },
 			want:   []string{"--tls-cert-file and --tls-key-file: set both or neither"},
@@ -368,8 +398,11 @@ func TestTheCommandRefusesWhatItCannotServeAndSaysEachFix(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var stderr platformtest.LockedBuffer
+			// A command line that is not refused serves, so the run ends by its deadline and the test fails.
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
 
-			code := run(context.Background(), tc.change(validArgs(t)), &stderr)
+			code := run(ctx, tc.change(validArgs(t)), &stderr)
 
 			if code != 2 {
 				t.Fatalf("exit code %d, want 2; stderr:\n%s", code, &stderr)

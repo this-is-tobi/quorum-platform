@@ -34,8 +34,11 @@ GOBUILD := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VE
 
 # The trees that hold Go. Never ./..., which reaches into web/node_modules: a
 # package there that ships a Go file (flatted does) is not this module's to test,
-# vet or lint.
-FMT_PATHS := ./cmd ./internal
+# vet or lint. ./test holds the kind test alone, whose files are built under the tag
+# e2e: it is formatted, vetted and linted with the tag, and `make test` never builds it.
+# Every build tag of the tree is vetted below and linted by .golangci.yml's
+# run.build-tags, and a test holds both to the tree's tags.
+FMT_PATHS := ./cmd ./internal ./test
 GOPKGS := ./cmd/... ./internal/...
 
 # The web app, which Vite builds into the Go package that embeds it.
@@ -82,6 +85,16 @@ HELM_DOCS ?= $(TOOLS)/helm-docs-$(HELM_DOCS_VERSION)
 # workflows install, and which mise.toml does not pin.
 CHART_DIR := charts/quorum-platform
 IMAGE ?= quorum-platform:dev
+
+# The kind test: a cluster of its own, whose name is no other kind cluster's, with a kubeconfig of its own beside
+# the tools, so that the default kubeconfig, which may name real clusters, is never read or written. Both images
+# are named as CI's artifacts name them, and loaded into the node, which never pulls them.
+E2E_CLUSTER := quorum-platform-e2e
+E2E_KUBECONFIG := $(TOOLS)/e2e-kind.kubeconfig
+E2E_LOGS := $(TOOLS)/e2e-kind-logs
+E2E_TAG := e2e
+E2E_PLATFORM_IMAGE := ghcr.io/this-is-tobi/quorum-platform:$(E2E_TAG)
+E2E_PROVIDER_IMAGE := ghcr.io/this-is-tobi/quorum-platform-oidc-test-provider:$(E2E_TAG)
 
 # The test database (compose.test.yaml): PostgreSQL on the loopback alone, whose
 # superuser only creates roles and databases. Its password is the same throwaway
@@ -170,6 +183,32 @@ chart-docs: $(HELM_DOCS) ## Regenerate the chart's README from values.yaml
 chart-test: chart-deps ## Render the chart and test what it renders: pods, Secrets, probes, TLS, refusals
 	go test -tags chart -count=1 -shuffle=on ./internal/repo/
 
+# The chart on a kind cluster, as CI's test-kind job runs it: the images are built and loaded, ci/kind/deploy.sh
+# installs the Gateway API's CRDs, the CloudNativePG operator, the test provider and the chart, and test/e2e tests
+# the deployment from outside. The cluster has a name and a kubeconfig of its own, so no other cluster of this
+# machine is read or changed, and it is deleted whatever the test says; a failed run saves the pods' logs first.
+e2e-kind: ## Build the images, create a kind cluster of its own, deploy the chart on it, run test/e2e and delete the cluster
+	$(MAKE) --no-print-directory image IMAGE=$(E2E_PLATFORM_IMAGE)
+	docker build --target oidc-test-provider -t $(E2E_PROVIDER_IMAGE) .
+	@umask 077; mkdir -p $(TOOLS); \
+	export KUBECONFIG='$(E2E_KUBECONFIG)'; \
+	cleanup() { kind delete cluster --name $(E2E_CLUSTER) --kubeconfig "$$KUBECONFIG" >/dev/null 2>&1; rm -f "$$KUBECONFIG"; }; \
+	trap cleanup EXIT; trap 'exit 130' INT TERM; \
+	cleanup; \
+	status=0; \
+	{ kind create cluster --name $(E2E_CLUSTER) --kubeconfig "$$KUBECONFIG" --config ci/kind/kind-config.yaml --wait 120s \
+	  && kind load docker-image --name $(E2E_CLUSTER) $(E2E_PLATFORM_IMAGE) $(E2E_PROVIDER_IMAGE) \
+	  && E2E_PLATFORM_TAG=$(E2E_TAG) E2E_PROVIDER_IMAGE=$(E2E_PROVIDER_IMAGE) ci/kind/deploy.sh \
+	  && $(MAKE) --no-print-directory e2e-kind-test; } || status=$$?; \
+	if [ $$status -ne 0 ]; then ci/kind/logs.sh $(E2E_LOGS) || true; fi; \
+	exit $$status
+
+# test/e2e against the cluster the current kubectl context names, which the test and the script refuse unless it is
+# a kind cluster's. The probe pods' image is the one ci/kind/versions.env pins.
+e2e-kind-test: ## Run test/e2e against the kind cluster kubectl's current context names
+	set -a; . ci/kind/versions.env; set +a; \
+	E2E_PROBE_IMAGE="$$PROBE_IMAGE" go test -tags e2e -count=1 -p 1 -timeout 20m -v ./test/e2e/
+
 ##@ Generate
 
 OPENAPI := api/openapi.json
@@ -241,8 +280,9 @@ fmt-check: ## Fail if anything is unformatted; `make fmt` fixes it
 	@out=$$(gofmt -l $(FMT_PATHS)); \
 	if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out" | sed 's/^/  /'; exit 1; fi
 
-vet: ## go vet the module
+vet: ## go vet the module and the kind test, with no build tag and with every one
 	go vet $(GOPKGS)
+	go vet -tags chart,e2e $(GOPKGS) ./test/...
 
 $(TOOLS)/golangci-lint-%:
 	GOBIN=$(TOOLS) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$*
@@ -251,9 +291,9 @@ $(TOOLS)/golangci-lint-%:
 # CI lints on linux and most of the work here happens on macOS. A conversion
 # that one port's syscall types need and another's do not is a finding on
 # exactly one of them, so the tree is linted as the host and as linux both.
-lint: $(GOLANGCI) ## golangci-lint, with .golangci.yml's linters, as the host and as linux
-	$(GOLANGCI) run $(GOPKGS)
-	GOOS=linux $(GOLANGCI) run $(GOPKGS)
+lint: $(GOLANGCI) ## golangci-lint, with .golangci.yml's linters and build tags, as the host and as linux
+	$(GOLANGCI) run $(GOPKGS) ./test/...
+	GOOS=linux $(GOLANGCI) run $(GOPKGS) ./test/...
 
 # The tests that need PostgreSQL find it in QUORUM_PLATFORM_TEST_DATABASE_URL.
 # With the variable set, the suite uses that server and starts none; without it,
@@ -306,4 +346,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean
+.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean

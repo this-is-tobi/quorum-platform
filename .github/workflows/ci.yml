@@ -65,8 +65,15 @@ jobs:
   # use for them. Its own gates read it through the chart group below, which is
   # matched on every changed file, prose or not. What reads the chart on the Go
   # side is the chart tests, a Go test of the repo package under a build tag: they
-  # run in chart-test, whenever the chart or the code changes. Without Helm, the
-  # tests that read prose, including the Dockerfile's, still run in test-prose.
+  # run in chart-test, whenever the chart or the code changes. The kind test
+  # installs the chart too, and runs on the same condition: a template that breaks
+  # the restricted level or the network policy, or a bump of a chart dependency,
+  # is a change of the chart alone, and it is that test that finds it. A change
+  # of the chart alone therefore builds both images (one of them for arm64 as
+  # well), which is the price of testing the chart on the image it ships with;
+  # it scans none, the image being the one the code's last change built. Without
+  # Helm, the tests that read prose, including the Dockerfile's, still run in
+  # test-prose.
   changes:
     name: Detect changed paths
     uses: this-is-tobi/github-workflows/.github/workflows/classify-changes.yml@v0
@@ -95,7 +102,12 @@ jobs:
     permissions:
       contents: read
     with:
-      FORMAT_PATHS: ./cmd ./internal
+      FORMAT_PATHS: ./cmd ./internal ./test
+      # go vet runs once for each element, with its tags (the catalogue's
+      # "Run go vet"): the pass with none, and one with the two tags the tree's
+      # //go:build lines name, chart and e2e. golangci-lint reads the same two
+      # from .golangci.yml, and a test holds the three places to the tree's tags.
+      BUILD_TAGS: '["", "chart,e2e"]'
       # golangci-lint runs because .golangci.yml exists. The version is the one
       # `make lint` pins (GOLANGCI_VERSION in the Makefile), so a finding here
       # is a finding there and neither is a surprise about the tool's version;
@@ -208,8 +220,10 @@ jobs:
   # catalogue's matrix, with no QEMU): the arm64 leg would otherwise run for the
   # first time on release day. PUSH: false exports each as a tarball artifact
   # instead of pushing it, so nothing is published from a pull request, and the
-  # scan below reads the artifact. Nothing in CI runs the image yet: the kind
-  # test, which arrives next, is the first job that does.
+  # scan below reads the artifact, and so does the kind test, which loads it into
+  # its cluster and is the job that runs the image. It runs when the code or the
+  # chart changes, as the kind test does: a change of the chart alone has the
+  # test install the chart on an image built from the same tree.
   #
   # `packages: write` is required by the called workflow, not an extra: its job
   # declares it, GitHub refuses to start a workflow whose nested job asks for
@@ -222,7 +236,7 @@ jobs:
   build-image:
     name: Build image
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ fromJSON(needs.changes.outputs.groups).chart || needs.changes.outputs.code == 'true' }}
     uses: this-is-tobi/github-workflows/.github/workflows/build-docker.yml@v0
     permissions:
       packages: write
@@ -239,15 +253,49 @@ jobs:
         VERSION=pr-${{ github.event.pull_request.number }}
         COMMIT=${{ github.sha }}
 
+  # The test OIDC provider the kind test signs people in through, from the
+  # Dockerfile's oidc-test-provider target: a helper of the tests that no release
+  # builds, so it is never pushed (PUSH: false), and amd64 alone, since that is
+  # the runner's architecture and the one test that loads it. Its name starts with
+  # the platform's, so one pattern of the kind test's picks both tarballs, and it
+  # is named under ghcr.io for the same reason the platform's is: the catalogue's
+  # tarballs are named after it, and the tag the kind test deploys is the one it
+  # was built with. It runs when build-image does, for the kind test alone.
+  # `packages: write` is required by the called workflow, as build-image's
+  # comment says, and nothing is pushed.
+  build-test-provider:
+    name: Build test provider
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.groups).chart || needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/build-docker.yml@v0
+    permissions:
+      packages: write
+      contents: read
+    with:
+      IMAGE_NAME: ghcr.io/this-is-tobi/quorum-platform-oidc-test-provider
+      IMAGE_TAG: pr-${{ github.event.pull_request.number }}
+      IMAGE_CONTEXT: ./
+      IMAGE_DOCKERFILE: ./Dockerfile
+      IMAGE_TARGET: oidc-test-provider
+      PUSH: false
+      BUILD_AMD64: true
+      BUILD_ARM64: false
+
   # Trivy reads the image the job above built: the operating system's packages
   # the base brings and the Go standard library the binary was compiled with.
   # A vulnerability rated HIGH or CRITICAL that has a fix fails the pull
   # request (the scan ignores what has none), and the table is in the job's
   # summary. The amd64 image stands for both: the base and the binary differ by
-  # architecture alone.
+  # architecture alone. It runs for the code alone: a change of the chart alone
+  # builds the image for the kind test and leaves the one the last change of the
+  # code built, which needs no second scan. Skipped, it counts as a pass in
+  # all-jobs-passed, as every skipped job does.
   scan-image:
     name: Scan image
-    needs: build-image
+    needs:
+    - changes
+    - build-image
+    if: ${{ needs.changes.outputs.code == 'true' }}
     uses: this-is-tobi/github-workflows/.github/workflows/scan-trivy.yml@v0
     permissions:
       contents: read
@@ -291,6 +339,61 @@ jobs:
     with:
       CHART_PATH: charts/quorum-platform
       VALUES_FILES: values.yaml,ci/test-values.yaml
+
+  # The chart installed, with its images, on a one-node kind cluster, and tested
+  # from outside (test/e2e, which `make e2e-kind` runs the same way): the Gateway
+  # API's CRDs, the CloudNativePG operator, the test OIDC provider and the chart,
+  # with the throwaway CA and the secrets ci/kind/deploy.sh makes at run time, so
+  # that the bootstrap admin signs in and uploads a result over TLS to the pod.
+  #
+  # It runs when the code or the chart changes, as chart-test does: the chart is
+  # what it installs, and a change of the chart alone is prose to the classifier.
+  #
+  # Both images are the pull request's own, handed over as the amd64 tarballs the
+  # two build jobs above made: one glob picks them, under the platform's prefix,
+  # which the test provider's name extends. They are loaded into the node and never
+  # pulled, so the tag the script deploys is the one they were built with, and a
+  # test holds the two equal. The script installs the operator too (it must for
+  # `make e2e-kind`), at the one version ci/kind/versions.env pins: the workflow's
+  # HELM_PREREQS would install it a second time and make a second pin to hold
+  # equal. Go is the version go.mod names, which GOTOOLCHAIN=auto fetches when the
+  # runner's is older.
+  #
+  # The script runs under `timeout`: its own waits add up to about 24 minutes, so
+  # its report of what failed comes first, and a download that never answers is
+  # ended at 30 minutes (and killed 30 seconds later if it is still there). The
+  # step then fails with exit code 124 and no line of its own: 124 is the timeout.
+  # What stays unbounded is the catalogue's own steps (the cluster's creation, the
+  # images' load), the workflow setting no timeout on its job, and in the test
+  # command what comes before and after the tests: Go's download and the compile,
+  # which `go test -timeout` does not count, and the logs' printing. When the test
+  # fails, the pods' state, events and logs are printed (ci/kind/logs.sh -): the
+  # workflow shows only the pods that are not running.
+  #
+  # The workflow's own cluster is named chart-testing. The script accepts that
+  # context and the one `make e2e-kind` makes, and refuses any other; the test
+  # refuses any that is not a kind cluster's. KIND_VERSION is the release the
+  # catalogue installs.
+  test-kind:
+    name: Test on kind
+    needs:
+    - changes
+    - build-image
+    - build-test-provider
+    if: ${{ fromJSON(needs.changes.outputs.groups).chart || needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/test-kube-deployment.yml@v0
+    permissions:
+      contents: read
+      packages: read
+    with:
+      KIND_VERSION: 0.33.0
+      KIND_CONFIG: ci/kind/kind-config.yaml
+      IMAGE_ARTIFACTS: ${{ needs.build-image.outputs.artifact-prefix }}*-amd64
+      DEPLOY_COMMAND: >-
+        E2E_PLATFORM_TAG=pr-${{ github.event.pull_request.number }}
+        E2E_PROVIDER_IMAGE=ghcr.io/this-is-tobi/quorum-platform-oidc-test-provider:pr-${{ github.event.pull_request.number }}
+        timeout -k 30s 30m ci/kind/deploy.sh
+      TEST_COMMAND: GOTOOLCHAIN=auto make e2e-kind-test || { ci/kind/logs.sh -; exit 1; }
 
   # What the chart renders, tested: the pods' hardening, each container's own
   # Secrets, the probes, TLS to the pod and each refusal of the validation.
@@ -424,10 +527,12 @@ jobs:
     - test-web
     - e2e-web
     - build-image
+    - build-test-provider
     - scan-image
     - lint-chart
     - lint-chart-schema
     - chart-test
+    - test-kind
     - test-prose
     - scan-secrets
     - scan-deps

@@ -30,6 +30,25 @@
     },
     {
       "customType": "regex",
+      "description": "The kind release ci.yml hands the catalogue's kind workflow as KIND_VERSION, which the Makefile does not pin: `make e2e-kind` runs the kind on the machine. Kind's tags carry a v the input leaves out.",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.ya?ml$/"],
+      "matchStrings": [
+        "KIND_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "kubernetes-sigs/kind",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "What the kind test installs beside the chart, each pin marked with a 'renovate:' comment on the line above it in ci/kind/versions.env, which names the datasource and the dependency.",
+      "managerFilePatterns": ["/^ci/kind/versions\\.env$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z_]+=(?<currentValue>[^\\s]+)"
+      ]
+    },
+    {
+      "customType": "regex",
       "description": "The linter version ci.yml hands the reusable lint workflow. Matched on the input's own name rather than a marker comment so the workflow file stays untouched, and grouped with the Makefile pin below so the two never disagree.",
       "managerFilePatterns": ["/^\\.github/workflows/ci\\.ya?ml$/"],
       "matchStrings": [
