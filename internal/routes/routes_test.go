@@ -235,6 +235,23 @@ func TestMuxAnswersACheckThatFailedForNoReasonWeSayWithAnInternalProblem(t *test
 	}
 }
 
+func TestMuxAnswersACheckThatItsClientAbandonedWith499(t *testing.T) {
+	var reg routes.Registry
+	reg.Add(routes.Route{Method: "GET", Pattern: "/x", Permission: routes.Public, Handler: ok})
+	check := func(*http.Request, routes.Route) error {
+		return fmt.Errorf("reading the session: %w", context.Canceled)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	rec := httptest.NewRecorder()
+	reg.Mux(check).ServeHTTP(rec, httptest.NewRequest("GET", "/x", nil).WithContext(ctx))
+
+	if rec.Code != 499 || !strings.Contains(rec.Body.String(), `"code":"request.abandoned"`) {
+		t.Errorf("answered %d with %q, want 499 request.abandoned", rec.Code, rec.Body.String())
+	}
+}
+
 // undescribed names each operation of the document that the registry has no
 // route for: a path the document promises and the server does not answer.
 func undescribed(a huma.API, reg *routes.Registry) []string {

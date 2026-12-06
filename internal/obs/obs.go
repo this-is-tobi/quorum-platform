@@ -8,6 +8,7 @@ package obs
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strconv"
@@ -73,6 +74,23 @@ func InternalError(ctx context.Context, cause error) *problem.Problem {
 	Log(ctx).Error("internal error", "id", id, "error", cause)
 	return problem.Internal(id)
 }
+
+// Failure is the problem a request that failed on the platform's side answers with (PF87). A request its client
+// abandoned, whose cause is context.Canceled while its own context is done, is no failure of the platform's: it
+// is logged at INFO under its id and answered 499 `request.abandoned`, which its log line and its count carry, so
+// that an alert on ERROR lines or on 5xx is not woken by a person moving on. Any other cause, a deadline or a
+// cancellation the request's context did not see, is an internal error.
+func Failure(ctx context.Context, cause error) *problem.Problem {
+	if !errors.Is(cause, context.Canceled) || ctx.Err() == nil {
+		return InternalError(ctx, cause)
+	}
+	id := RequestID(ctx)
+	Log(ctx).Info("a request was abandoned by its client", "id", id)
+	return problem.New(StatusAbandoned, "request.abandoned", "The request was abandoned by its client.")
+}
+
+// StatusAbandoned is the status of a request its client abandoned: 499, as operators know it, since HTTP has none.
+const StatusAbandoned = 499
 
 // Metrics are the platform's counters, on a registry of their own that the
 // internal port serves. Every label is drawn from a closed set: a route's

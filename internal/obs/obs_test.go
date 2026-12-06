@@ -240,3 +240,66 @@ func TestLoggerFollowsTheConfiguredFormatAndLevel(t *testing.T) {
 		})
 	}
 }
+
+// requestOf is the context of a request whose log is out, and whose own context is done once cancel runs.
+func requestOf(out io.Writer) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	return obs.WithRequest(ctx, "req-7", obs.Logger(config.Config{}, out)), cancel
+}
+
+func TestARequestItsClientAbandonedIsA499AndAnInfoLine(t *testing.T) {
+	var out bytes.Buffer
+	ctx, cancel := requestOf(&out)
+	cancel()
+
+	p := obs.Failure(ctx, fmt.Errorf("reading the queue: %w", context.Canceled))
+
+	if p.Status != 499 || p.Code != "request.abandoned" || p.Title != "The request was abandoned by its client." {
+		t.Errorf("the problem is %+v, want 499 request.abandoned", p)
+	}
+	for _, want := range []string{`"level":"INFO"`, `"msg":"a request was abandoned by its client"`, `"id":"req-7"`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the log %q lacks %s", out.String(), want)
+		}
+	}
+	if strings.Contains(out.String(), `"level":"ERROR"`) {
+		t.Errorf("the log %q holds an ERROR line", out.String())
+	}
+}
+
+func TestAFailureThatNoClientCausedStaysAnInternalError(t *testing.T) {
+	cases := []struct {
+		name     string
+		canceled bool
+		problem  func(context.Context) error
+	}{
+		{"a deadline, the request's context done", true, func(ctx context.Context) error {
+			return obs.Failure(ctx, fmt.Errorf("reading the queue: %w", context.DeadlineExceeded))
+		}},
+		{"a canceled cause while the request's context is alive", false, func(ctx context.Context) error {
+			return obs.Failure(ctx, fmt.Errorf("reading the queue: %w", context.Canceled))
+		}},
+		{"a panic, which the recovery answers as an internal error whatever its context", true, func(ctx context.Context) error {
+			return obs.InternalError(ctx, fmt.Errorf("panic: %w", context.Canceled))
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			ctx, cancel := requestOf(&out)
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+
+			err := tc.problem(ctx)
+
+			if p, ok := err.(interface{ GetStatus() int }); !ok || p.GetStatus() != http.StatusInternalServerError {
+				t.Errorf("the problem is %v, want a 500", err)
+			}
+			if !strings.Contains(out.String(), `"level":"ERROR"`) || !strings.Contains(out.String(), `"msg":"internal error"`) {
+				t.Errorf("the log %q lacks the ERROR line of an internal error", out.String())
+			}
+		})
+	}
+}

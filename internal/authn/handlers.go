@@ -134,7 +134,7 @@ func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, problem.New(http.StatusServiceUnavailable, "auth.unavailable", "Too many sign-ins are under way: try again in a few minutes."))
 		return
 	case err != nil:
-		problem.Write(w, obs.InternalError(ctx, err))
+		problem.Write(w, obs.Failure(ctx, err))
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -206,7 +206,7 @@ func (s *Sessions) callback(w http.ResponseWriter, r *http.Request) {
 	login, found, err := s.takeLogin(ctx, r, query.Get("state"))
 	switch {
 	case err != nil:
-		problem.Write(w, obs.InternalError(ctx, err))
+		problem.Write(w, obs.Failure(ctx, err))
 		return
 	case !found:
 		refuse("expired", "", nil)
@@ -267,7 +267,7 @@ func (s *Sessions) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	p := Principal{Issuer: s.OIDC.issuer, Subject: idToken.Subject, Name: name, Email: claims.Email}
 	if err := s.Begin(ctx, w, p, modeOIDC, token, rawIDToken, claims.Acr, claims.Amr); err != nil {
-		problem.Write(w, obs.InternalError(ctx, err))
+		problem.Write(w, obs.Failure(ctx, err))
 		return
 	}
 	if token.RefreshToken == "" {

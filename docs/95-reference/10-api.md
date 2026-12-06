@@ -105,5 +105,8 @@ Two answers are no problem, and are plain text: a 404 for a `GET` of a path unde
 | `request.invalid` | 400 or 422 | `The request is not valid: <where and why>.` |
 | `request.throttled` | 429 | `Too many reports: try again in a second.`, or, beginning a sign-in, `Too many sign-ins begin at once: try again in a second.` |
 | `internal` | 500 | `Something went wrong on the platform's side; its log holds request <id>.` |
+| `request.abandoned` | 499 | `The request was abandoned by its client.` |
 
 `<cap>` is the operation's limit, written in bytes, KiB or MiB. A refusal of an upload names its cause and nothing of the document: `<path>` is a place in it, written as [the releases page](./30-quorum-releases.md#what-is-checked-and-in-what-order) says, and `<version>` a semantic version of at most 64 characters. `request.invalid` names where the request is wrong and why, as Huma finds it, and never repeats the value the client sent. The codes of the routes that arrive later are added here with them.
+
+A request whose client went away before its answer, as a person who moves on while a page loads, is no failure of the platform's: it is 499 `request.abandoned`, which no client reads, so it is seen in the log and the metric alone. Its log line is at INFO, `a request was abandoned by its client` with the request's id, and the request's own line and `quorum_platform_http_requests_total` carry the code 499, so that an alert on ERROR lines or on 5xx does not count it. A deadline that passed, or a cancellation the request's own context did not see, stays `internal`.
