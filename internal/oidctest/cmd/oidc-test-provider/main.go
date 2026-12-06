@@ -44,7 +44,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	flags := flag.NewFlagSet("oidc-test-provider", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	listen := flags.String("listen", "127.0.0.1:0", "the address to listen on")
-	issuerFlag := flags.String("issuer", "", "the issuer the provider names, which may carry a path (default: the address it listens on)")
+	issuerFlag := flags.String("issuer", "", "the issuer the provider names, which may carry a path (default: the address it listens on; required when that is a wildcard)")
 	clientID := flags.String("client-id", "quorum-platform", "the one client the provider knows")
 	secretFile := flags.String("client-secret-file", "", "the file that holds the client's secret")
 	redirectURI := flags.String("redirect-uri", "", "the client's redirect URI, which the provider matches exactly")
@@ -72,6 +72,9 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	problems = appendProblem(problems, checkAddress("--redirect-uri", *redirectURI, true))
 	if *issuerFlag != "" {
 		problems = appendProblem(problems, checkAddress("--issuer", *issuerFlag, false))
+	}
+	if *issuerFlag == "" {
+		problems = appendProblem(problems, checkListenNamesAnIssuer(*listen))
 	}
 	people, userProblems := parseUsers(userWords)
 	problems = append(problems, userProblems...)
@@ -220,6 +223,21 @@ func checkAddress(flagName, value string, required bool) string {
 		return fmt.Sprintf("%s: %q is no absolute http or https address", flagName, value)
 	}
 	return ""
+}
+
+// checkListenNamesAnIssuer is the problem with a listen address that is a wildcard, "" when it is not. With
+// no --issuer the provider names the address it listens on, and a wildcard (0.0.0.0, [::], or no host at
+// all) is one nobody can reach: every discovery document would send a client to it.
+func checkListenNamesAnIssuer(listen string) string {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return ""
+	}
+	if ip := net.ParseIP(host); host != "" && (ip == nil || !ip.IsUnspecified()) {
+		return ""
+	}
+	return fmt.Sprintf("--listen %q is a wildcard address, so the issuer the provider would name is one nobody can reach: "+
+		"give --issuer the address people reach the provider at", listen)
 }
 
 func parseUsers(words []string) (people []oidctest.User, problems []string) {

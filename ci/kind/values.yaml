@@ -1,0 +1,74 @@
+# The chart's values on the kind cluster, over the chart's own defaults: CloudNativePG's mode, the one the chart
+# starts in, with one instance of 256Mi; the network policy on; a route to a Gateway named e2e, which no controller
+# serves in kind (the test reads the route and the policy back from the API server and speaks to the pod itself).
+# Everything here that names a Secret or a ConfigMap names what ci/kind/deploy.sh makes at run time, and no
+# secret is written in this file. The image's tag is set by deploy.sh, from the image the run built or loaded.
+config:
+  publicUrl: https://platform.e2e.example.com
+
+# The platform's image is loaded into the node by kind and never pulled.
+image:
+  pullPolicy: Never
+
+oidc:
+  # The test provider's Service, whose name its certificate is issued for. The port is the one the provider
+  # listens on, because the chart takes the network policy's egress port for the issuer from this URL, and a
+  # NetworkPolicy matches the port of the pod and not of a Service: ci/kind/oidc-test-provider.yaml gives its
+  # Service and its container the same number.
+  issuer: https://oidc-test-provider.quorum-platform-e2e.svc:8443
+  existingSecret: quorum-platform-oidc
+  # The throwaway authority's certificate, which the Gateway's policy below trusts too, so one key serves both.
+  caBundle:
+    configMap: e2e-ca
+    key: ca.crt
+
+session:
+  existingSecret: quorum-platform-session
+
+bootstrapAdmin:
+  subject: e2e-admin
+
+# kind holds no cert-manager: the pod's certificate is a Secret deploy.sh made, issued by the throwaway authority
+# for the Service's names.
+tls:
+  existingSecret: quorum-platform-tls
+  caConfigMap: e2e-ca
+
+httpRoute:
+  enabled: true
+  parentRefs:
+  - name: e2e
+
+database:
+  app:
+    existingSecret: quorum-platform-database-app
+
+cnpg:
+  cluster:
+    instances: 1
+    storage:
+      size: 1Gi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 256Mi
+    postgresql:
+      parameters:
+        shared_buffers: 32MB
+        max_connections: "60"
+
+networkPolicy:
+  enabled: true
+  # The pods that stand for the Gateway: nothing routes in kind, so the test starts a pod with this label and
+  # another without it, and the policy admits the first alone.
+  ingressFrom:
+  - podSelector:
+      matchLabels:
+        app.kubernetes.io/name: e2e-gateway
+  egress:
+    oidc:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: oidc-test-provider

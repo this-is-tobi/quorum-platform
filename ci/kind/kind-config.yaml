@@ -1,0 +1,7 @@
+# One node, which holds the whole deployment: the platform's two pods, a one-instance CloudNativePG cluster, the
+# CloudNativePG operator and the test OIDC provider. The node image is kind's own default for the kind release in
+# use (make e2e-kind runs the kind on the machine, CI's test-kind job installs the release ci.yml names).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane

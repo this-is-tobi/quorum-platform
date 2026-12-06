@@ -8,6 +8,12 @@ version: "2"
 
 run:
   timeout: 10m
+  # The tags the tree's //go:build lines name, so every file is linted: golangci-lint
+  # sees none otherwise. A test holds this list, the Makefile's vet and the CI lint's
+  # BUILD_TAGS to the tree's tags.
+  build-tags:
+    - chart
+    - e2e
 
 # Every finding, every time: the defaults cap the output per linter and per
 # identical message, which turns one run into several rounds of surprise.
@@ -89,3 +95,9 @@ linters:
           - bodyclose
           - prealloc
           - errorlint
+      # The kind test runs kubectl with arguments its own code builds: that is what it
+      # does, and the binary's name is a literal.
+      - path: ^test/e2e/
+        linters:
+          - gosec
+        text: G204
