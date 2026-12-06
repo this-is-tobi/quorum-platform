@@ -4,6 +4,10 @@
 # ships three things: the image, signed and attested; the chart, whose version
 # is bumped and committed first; and the chart's own attestation.
 #
+# While the repository is private, a release is the tag, the changelog and the
+# GitHub release alone: the image and the chart wait for the repository to be
+# public, as the comment on docker says.
+#
 # What waits for what, in this order:
 # - release-guard, then release, then release-check: a release is built from the
 #   commit it tags, or not at all (the comments on concurrency and on the
@@ -158,10 +162,19 @@ jobs:
   # is on by default). VERSION and COMMIT are what `version` prints. The chart's
   # image.tag is empty by default and falls back to its appVersion, which is this
   # version, so the tag the chart pulls is the one pushed here.
+  #
+  # Only on a public repository. On a private one, attest-docker's signature
+  # would write the repository's name and commits to Sigstore's public
+  # transparency log, and its build provenance would fail: GitHub's artifact
+  # attestations need GitHub Enterprise Cloud on a private repository. A skipped
+  # image skips every job after it (attest-docker, bump-chart, chart and
+  # attest-chart, as the comment on bump-chart says), so the run stays green,
+  # and the first release after the repository goes public ships its image and
+  # its chart.
   docker:
     name: Release Docker image
     needs: [release, release-check]
-    if: ${{ needs.release.outputs.release-created == 'true' }}
+    if: ${{ needs.release.outputs.release-created == 'true' && github.event.repository.visibility == 'public' }}
     uses: this-is-tobi/github-workflows/.github/workflows/build-docker.yml@v0
     permissions:
       packages: write
