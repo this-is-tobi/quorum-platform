@@ -16,6 +16,9 @@ internal/web/dist/app/
 # What a person puts beside Compose: the secrets it mounts, never committed
 compose/secrets/
 
+# The chart's dependency, fetched by `make chart-deps` as Chart.lock pins it
+charts/quorum-platform/charts/
+
 # Editor / OS
 .DS_Store
 

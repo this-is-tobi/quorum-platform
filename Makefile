@@ -69,6 +69,20 @@ GOLANGCI ?= $(TOOLS)/golangci-lint-$(GOLANGCI_VERSION)
 SQLC_VERSION := v1.31.1
 SQLC := go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 
+# helm-docs, built the same way: from source, at the release CI's lint-helm and update-helm-chart
+# workflows build it at, so the README `make chart-docs` writes is the one CI compares against. `go
+# install` verifies the module against the Go checksum database and needs no Docker daemon. The
+# README's footer names the version, and a bare `go install` leaves that stamp empty, so the build
+# carries the -X main.version the upstream release does, or every regeneration would drop it.
+# renovate: datasource=go depName=github.com/norwoodj/helm-docs
+HELM_DOCS_VERSION := v1.14.2
+HELM_DOCS ?= $(TOOLS)/helm-docs-$(HELM_DOCS_VERSION)
+
+# The chart, and the image `make image` builds. Helm is the one on the PATH: Helm 4, which CI's
+# workflows install, and which mise.toml does not pin.
+CHART_DIR := charts/quorum-platform
+IMAGE ?= quorum-platform:dev
+
 # The test database (compose.test.yaml): PostgreSQL on the loopback alone, whose
 # superuser only creates roles and databases. Its password is the same throwaway
 # word as every other role's there, and the browser suite reads it from a file,
@@ -125,6 +139,36 @@ build: web ## Build bin/quorum-platform, web app included
 # variable, which `make run` passes through.
 run: ## Serve on 127.0.0.1:8080 with the defaults, or with the QUORUM_PLATFORM_* variables set
 	go run ./cmd/quorum-platform serve
+
+##@ Image and chart
+
+# The image for this machine's architecture, from the Dockerfile CI builds and a release publishes.
+# What it says it is built from, `docker run --rm $(IMAGE) version` reports.
+image: ## Build the image for this machine's architecture, as IMAGE (quorum-platform:dev)
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$$(git rev-parse --short HEAD 2>/dev/null || true) -t $(IMAGE) .
+
+$(TOOLS)/helm-docs-%:
+	GOBIN=$(TOOLS) go install -trimpath -ldflags "-s -w -X main.version=$(patsubst v%,%,$*)" \
+	  github.com/norwoodj/helm-docs/cmd/helm-docs@$*
+	mv $(TOOLS)/helm-docs $@
+
+# The CloudNativePG chart is Chart.lock's, fetched into $(CHART_DIR)/charts, which git ignores. It is
+# fetched when it is missing and never refreshed, so a bump of Chart.lock is followed by deleting the
+# archive, or by `helm dependency build $(CHART_DIR)`.
+chart-deps: ## Fetch the chart's dependency, as Chart.lock pins it, when it is missing (network)
+	@ls $(CHART_DIR)/charts/cluster-*.tgz >/dev/null 2>&1 || helm dependency build $(CHART_DIR)
+
+chart-lint: chart-deps ## Lint the chart with its test values, and render it
+	helm lint --strict $(CHART_DIR) --values $(CHART_DIR)/ci/test-values.yaml
+	helm template quorum-platform $(CHART_DIR) --namespace quorum-test --values $(CHART_DIR)/ci/test-values.yaml >/dev/null
+
+# The README is the chart's values, as helm-docs reads them: `git diff --exit-code` after it is what CI's lint-chart job asks.
+chart-docs: $(HELM_DOCS) ## Regenerate the chart's README from values.yaml
+	$(HELM_DOCS) --chart-search-root charts
+
+# The chart's tests render it with the helm on the PATH (build tag chart); `make test` needs no Helm.
+chart-test: chart-deps ## Render the chart and test what it renders: pods, Secrets, probes, TLS, refusals
+	go test -tags chart -count=1 -shuffle=on ./internal/repo/
 
 ##@ Generate
 
@@ -262,4 +306,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean
+.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean

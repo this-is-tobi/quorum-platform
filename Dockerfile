@@ -29,9 +29,9 @@ COPY . .
 COPY --from=web /src/internal/web/dist/app ./internal/web/dist/app
 
 # TARGETOS and TARGETARCH are buildx's automatic per-platform ARGs; VERSION and
-# COMMIT arrive from cd.yml so `quorum-platform version` inside the image
-# matches the release it was built from. CGO_ENABLED=0: no dynamic link to
-# discover missing in the static base below.
+# COMMIT arrive from cd.yml, and from ci.yml's build for a pull request, so
+# `quorum-platform version` inside the image matches what it was built from.
+# CGO_ENABLED=0: no dynamic link to discover missing in the static base below.
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
@@ -92,3 +92,7 @@ COPY --from=build /out/quorum-platform /usr/local/bin/quorum-platform
 USER 65532:65532
 
 ENTRYPOINT ["/usr/local/bin/quorum-platform"]
+
+# serve is what a container with no arguments does. The chart runs migrate in an init container
+# beside it, by naming the command, so the image's own default stays the one that serves.
+CMD ["serve"]

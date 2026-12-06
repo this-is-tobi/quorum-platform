@@ -1,0 +1,35 @@
+apiVersion: v2
+name: quorum-platform
+type: application
+# Both are 0.0.0 in the tree, as .release-please-manifest.json starts: a release writes both (update-helm-chart sets the
+# appVersion to the platform's release and bumps the version by the level of that change), so the first release, the
+# platform's 0.1.0, publishes the chart 0.1.0. Starting at 0.1.0 would publish 0.1.1, since nothing would have changed
+# from the appVersion. Until then the default image tag, the appVersion, names an image that does not exist.
+version: 0.0.0
+appVersion: "0.0.0"
+description: Deploy quorum-platform, the server that reads the results of quorum, with CloudNativePG or an existing PostgreSQL.
+# The floor of the CloudNativePG cluster chart below. The Gateway API resources additionally need the
+# gateway.networking.k8s.io CRDs, the Certificate cert-manager's, and the ServiceMonitor the Prometheus Operator's.
+kubeVersion: ">=1.29.0-0"
+home: https://github.com/this-is-tobi/quorum-platform
+deprecated: false
+annotations:
+  artifacthub.io/category: security
+  artifacthub.io/license: Apache-2.0
+keywords:
+  - quorum
+  - code-review
+  - security
+# CloudNativePG's cluster chart (Apache-2.0), pinned exactly and fetched from the project's own OCI registry, so no
+# `helm repo add` is needed. `cnpg.enabled` is the condition: database.mode external turns it off.
+dependencies:
+  - name: cluster
+    alias: cnpg
+    version: 0.9.0
+    repository: oci://ghcr.io/cloudnative-pg/charts
+    condition: cnpg.enabled
+sources:
+  - https://github.com/this-is-tobi/quorum-platform
+maintainers:
+  - name: this-is-tobi
+    url: https://this-is-tobi.com

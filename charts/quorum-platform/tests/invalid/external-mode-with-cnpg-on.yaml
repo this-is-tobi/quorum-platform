@@ -1,0 +1,6 @@
+database:
+  mode: external
+  migrator:
+    existingSecret: database-migrator
+  external:
+    host: db.example.com

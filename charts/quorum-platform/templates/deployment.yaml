@@ -1,0 +1,228 @@
+{{- if .Values.enabled }}
+{{- $caSecret := include "quorum-platform.database.caSecret" . }}
+{{- $caKey := include "quorum-platform.database.caKey" . }}
+{{- /*
+Each container mounts the Secrets it reads, as files, and no other: the init container the owner's password and
+the database's certificate authority, the container that serves the app's password, the client's secret, the
+session key and the pod's own certificate and key. No environment variable reads a Secret, since every child
+process inherits one and /proc shows it. A Secret that holds more than a container reads is projected key by key,
+which is what keeps the cluster's authority's private key out of a pod.
+*/}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quorum-platform.fullname" . }}
+  labels: {{- include "quorum-platform.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels: {{- include "quorum-platform.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "quorum-platform.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quorum-platform.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+      - name: migrate
+        image: {{ include "quorum-platform.image" . | quote }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+        - migrate
+        env:
+        {{- include "quorum-platform.database.env" (dict "root" . "user" (include "quorum-platform.database.migratorUser" .) "passwordDir" "/run/secrets/database-migrator") | nindent 8 }}
+        - name: QUORUM_PLATFORM_ORGANIZATION
+          value: {{ .Values.config.organization | quote }}
+        securityContext: {{- toYaml .Values.securityContext | nindent 10 }}
+        resources: {{- toYaml .Values.migrations.resources | nindent 10 }}
+        volumeMounts:
+        - name: database-migrator
+          mountPath: /run/secrets/database-migrator
+          readOnly: true
+        {{- if $caSecret }}
+        - name: database-ca
+          mountPath: /run/secrets/database-ca
+          readOnly: true
+        {{- end }}
+      containers:
+      - name: serve
+        image: {{ include "quorum-platform.image" . | quote }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+        - serve
+        ports:
+        - name: http
+          containerPort: 8080
+        - name: internal
+          containerPort: 9090
+        env:
+        - name: QUORUM_PLATFORM_LISTEN
+          value: "0.0.0.0:8080"
+        - name: QUORUM_PLATFORM_INTERNAL_LISTEN
+          value: "0.0.0.0:9090"
+        - name: QUORUM_PLATFORM_PUBLIC_URL
+          value: {{ .Values.config.publicUrl | quote }}
+        - name: QUORUM_PLATFORM_ORGANIZATION
+          value: {{ .Values.config.organization | quote }}
+        {{- include "quorum-platform.database.env" (dict "root" . "user" "quorum_platform_app" "passwordDir" "/run/secrets/database-app") | nindent 8 }}
+        - name: QUORUM_PLATFORM_OIDC_ISSUER
+          value: {{ .Values.oidc.issuer | quote }}
+        - name: QUORUM_PLATFORM_OIDC_CLIENT_ID
+          value: {{ .Values.oidc.clientId | quote }}
+        - name: QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE
+          value: /run/secrets/oidc/client-secret
+        {{- if .Values.oidc.caBundle.configMap }}
+        - name: QUORUM_PLATFORM_OIDC_CA_FILE
+          value: {{ printf "/etc/quorum-platform/oidc-ca/%s" .Values.oidc.caBundle.key | quote }}
+        {{- end }}
+        - name: QUORUM_PLATFORM_SESSION_KEY_FILE
+          value: /run/secrets/session/session-key
+        - name: QUORUM_PLATFORM_SESSION_IDLE
+          value: {{ .Values.config.sessionIdle | quote }}
+        - name: QUORUM_PLATFORM_SESSION_MAX
+          value: {{ .Values.config.sessionMax | quote }}
+        {{- with .Values.bootstrapAdmin.subject }}
+        - name: QUORUM_PLATFORM_BOOTSTRAP_ADMIN
+          value: {{ . | quote }}
+        {{- end }}
+        - name: QUORUM_PLATFORM_MAX_RESULT_BYTES
+          value: {{ .Values.config.maxResultBytes | int64 | toString | quote }}
+        - name: QUORUM_PLATFORM_CSP_REPORT_ONLY
+          value: {{ .Values.config.cspReportOnly | toString | quote }}
+        {{- with .Values.config.storageEncrypted }}
+        - name: QUORUM_PLATFORM_STORAGE_ENCRYPTED
+          value: {{ . | quote }}
+        {{- end }}
+        - name: QUORUM_PLATFORM_LOG_FORMAT
+          value: {{ .Values.config.logFormat | quote }}
+        - name: QUORUM_PLATFORM_LOG_LEVEL
+          value: {{ .Values.config.logLevel | quote }}
+        {{- if .Values.tls.enabled }}
+        - name: QUORUM_PLATFORM_TLS_CERT_FILE
+          value: /run/secrets/tls/tls.crt
+        - name: QUORUM_PLATFORM_TLS_KEY_FILE
+          value: /run/secrets/tls/tls.key
+        {{- end }}
+        {{- with .Values.otel.endpoint }}
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: {{ . | quote }}
+        {{- end }}
+        {{- if (.Values.resources.limits | default dict).memory }}
+        - name: GOMEMLIMIT
+          valueFrom:
+            resourceFieldRef:
+              resource: limits.memory
+        {{- end }}
+        {{- with .Values.extraEnv }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        securityContext: {{- toYaml .Values.securityContext | nindent 10 }}
+        resources: {{- toYaml .Values.resources | nindent 10 }}
+        startupProbe:
+          httpGet:
+            path: /readyz
+            port: internal
+          periodSeconds: 5
+          failureThreshold: 60
+        livenessProbe:
+          httpGet:
+            path: /livez
+            port: internal
+          periodSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: internal
+          periodSeconds: 10
+          failureThreshold: 3
+        volumeMounts:
+        - name: database-app
+          mountPath: /run/secrets/database-app
+          readOnly: true
+        {{- if $caSecret }}
+        - name: database-ca
+          mountPath: /run/secrets/database-ca
+          readOnly: true
+        {{- end }}
+        - name: oidc
+          mountPath: /run/secrets/oidc
+          readOnly: true
+        - name: session
+          mountPath: /run/secrets/session
+          readOnly: true
+        {{- if .Values.tls.enabled }}
+        - name: tls
+          mountPath: /run/secrets/tls
+          readOnly: true
+        {{- end }}
+        {{- if .Values.oidc.caBundle.configMap }}
+        - name: oidc-ca
+          mountPath: /etc/quorum-platform/oidc-ca
+          readOnly: true
+        {{- end }}
+      volumes:
+      - name: database-migrator
+        secret:
+          secretName: {{ include "quorum-platform.database.migratorSecret" . }}
+          defaultMode: 0440
+          items:
+          - key: password
+            path: password
+      - name: database-app
+        secret:
+          secretName: {{ .Values.database.app.existingSecret }}
+          defaultMode: 0440
+          items:
+          - key: password
+            path: password
+      {{- if $caSecret }}
+      - name: database-ca
+        secret:
+          secretName: {{ $caSecret }}
+          defaultMode: 0440
+          items:
+          - key: {{ $caKey }}
+            path: {{ $caKey }}
+      {{- end }}
+      - name: oidc
+        secret:
+          secretName: {{ .Values.oidc.existingSecret }}
+          defaultMode: 0440
+          items:
+          - key: client-secret
+            path: client-secret
+      - name: session
+        secret:
+          secretName: {{ .Values.session.existingSecret }}
+          defaultMode: 0440
+          items:
+          - key: session-key
+            path: session-key
+      {{- if .Values.tls.enabled }}
+      - name: tls
+        secret:
+          secretName: {{ include "quorum-platform.tlsSecretName" . }}
+          defaultMode: 0440
+          items:
+          - key: tls.crt
+            path: tls.crt
+          - key: tls.key
+            path: tls.key
+      {{- end }}
+      {{- if .Values.oidc.caBundle.configMap }}
+      - name: oidc-ca
+        configMap:
+          name: {{ .Values.oidc.caBundle.configMap }}
+          defaultMode: 0444
+          items:
+          - key: {{ .Values.oidc.caBundle.key }}
+            path: {{ .Values.oidc.caBundle.key }}
+      {{- end }}
+{{- end }}

@@ -19,5 +19,8 @@ web/test-results/
 web/playwright-report/
 internal/web/dist/app/
 
+# The chart is no part of the image, and its fetched dependency would only fatten the context.
+charts/
+
 docs/
 *.md

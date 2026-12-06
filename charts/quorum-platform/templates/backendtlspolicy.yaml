@@ -1,0 +1,30 @@
+{{- if and .Values.enabled .Values.httpRoute.enabled .Values.tls.enabled }}
+{{- /*
+Gateway API's check of the pod's certificate: the Gateway connects to the Service's http port over TLS and checks the
+certificate against the trust bundle, else against the certificate's own Secret, for the Service's name. Without the
+policy a Gateway speaks plaintext to a port that serves TLS.
+*/}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: {{ include "quorum-platform.fullname" . }}
+  labels: {{- include "quorum-platform.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+  - group: ""
+    kind: Service
+    name: {{ include "quorum-platform.fullname" . }}
+    sectionName: http
+  validation:
+    caCertificateRefs:
+    {{- if .Values.tls.caConfigMap }}
+    - group: ""
+      kind: ConfigMap
+      name: {{ .Values.tls.caConfigMap }}
+    {{- else }}
+    - group: ""
+      kind: Secret
+      name: {{ include "quorum-platform.tlsSecretName" . }}
+    {{- end }}
+    hostname: {{ include "quorum-platform.serviceHost" . }}
+{{- end }}

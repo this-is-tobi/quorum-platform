@@ -1,0 +1,6 @@
+tls:
+  existingSecret: quorum-platform-tls
+  certManager:
+    issuerRef:
+      kind: ClusterIssuer
+      name: cluster-ca

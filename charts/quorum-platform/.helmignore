@@ -1,0 +1,15 @@
+# Patterns to ignore when building packages. This supports shell glob matching, relative path matching, and
+# negation (prefixed with !). Only one pattern per line.
+.DS_Store
+.git/
+.gitignore
+.vscode/
+.idea/
+*.swp
+*.bak
+*.tmp
+*.orig
+# What the chart's tests and its README's template read, never what a release installs.
+ci/
+tests/
+README.md.gotmpl
