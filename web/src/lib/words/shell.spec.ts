@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest'
+import {
+  administrationLabel,
+  allProjects,
+  announce,
+  archivedGroup,
+  archivedSub,
+  awaitingFirstRun,
+  breadcrumbLabel,
+  closeMenu,
+  comfortableLabel,
+  compactLabel,
+  contrastLabel,
+  crumbSeparator,
+  darkLabel,
+  densityLabel,
+  hideSidebar,
+  identityLine,
+  lightLabel,
+  localSignIn,
+  mainNavLabel,
+  moreLabel,
+  navTooltip,
+  noProjectMatches,
+  noProjectYet,
+  numberCrumb,
+  openMenu,
+  organizationLabel,
+  pageNames,
+  platformVersion,
+  productName,
+  projectsFailed,
+  readsQuorum,
+  reloadLabel,
+  searchProjects,
+  showSidebar,
+  signOutLabel,
+  signOutRefused,
+  signOutUnreached,
+  skipToPage,
+  standardLabel,
+  switcherLabel,
+  switcherSub,
+  systemLabel,
+  themeLabel,
+  titleJoiner,
+  undecidedHidden,
+} from './shell'
+
+describe('the shell\'s words', () => {
+  it('names the product and the sidebar\'s groups and foot', () => {
+    expect(productName).toBe('quorum-platform')
+    expect(organizationLabel).toBe('Organization')
+    expect(administrationLabel).toBe('Administration')
+    expect(readsQuorum('0.18.0', '0.21.0')).toBe('Reads quorum 0.18.0–0.21.0')
+    expect(platformVersion('0.2.0')).toBe('quorum-platform 0.2.0')
+  })
+
+  it('names the sidebar\'s buttons', () => {
+    expect([hideSidebar, showSidebar, openMenu, closeMenu]).toEqual(['Hide the sidebar', 'Show the sidebar', 'Open the menu', 'Close the menu'])
+  })
+
+  it('names the landmarks a screen reader lists', () => {
+    expect([skipToPage, mainNavLabel, breadcrumbLabel, switcherLabel]).toEqual(['Skip to the page', 'Main', 'Breadcrumb', 'Choose a project'])
+  })
+
+  it('names the pages the sidebar and the breadcrumbs share', () => {
+    expect(pageNames).toEqual({
+      overview: 'Overview',
+      dashboard: 'Dashboard',
+      findings: 'Findings',
+      runs: 'Runs',
+      upload: 'Upload',
+      members: 'Members',
+      signIn: 'Sign in',
+      noRole: 'No role',
+    })
+  })
+
+  it('hides the count\'s word from the eye, and says it in the tooltip of a collapsed item', () => {
+    expect(undecidedHidden).toBe(' undecided')
+    expect(navTooltip('Findings')).toBe('Findings')
+    expect(navTooltip('Findings', 12)).toBe('Findings, 12 undecided')
+    expect(navTooltip('Findings', 1204)).toBe('Findings, 1,204 undecided')
+  })
+
+  it('names the switcher\'s controls', () => {
+    expect([searchProjects, noProjectMatches, allProjects, archivedGroup, awaitingFirstRun, noProjectYet, archivedSub])
+      .toEqual(['Search projects', 'No project matches.', 'All projects', 'Archived', 'awaiting first run', 'No project yet', 'archived'])
+  })
+
+  it('says what a project\'s last run came to, under its name', () => {
+    const now = new Date('2026-12-07T14:00:00Z')
+    expect(switcherSub('main', { status: 'read', receivedAt: '2026-12-07T12:00:00Z' }, now)).toBe('main · 2h ago')
+    expect(switcherSub('main', { status: 'stored-unread', receivedAt: '2026-12-07T12:00:00Z' }, now)).toBe('main · stored, not read')
+    expect(switcherSub('main', { status: 'refused', receivedAt: '2026-12-07T12:00:00Z' }, now)).toBe('main · refused when read')
+    expect(switcherSub('main', undefined, now)).toBe('awaiting first run')
+  })
+
+  it('names the person\'s menu', () => {
+    expect([themeLabel, contrastLabel, densityLabel]).toEqual(['Theme', 'Contrast', 'Density'])
+    expect([systemLabel, lightLabel, darkLabel]).toEqual(['System', 'Light', 'Dark'])
+    expect([standardLabel, moreLabel]).toEqual(['Standard', 'More'])
+    expect([comfortableLabel, compactLabel]).toEqual(['Comfortable', 'Compact'])
+    expect(signOutLabel).toBe('Sign out')
+    expect(localSignIn).toBe('a one-time code on this machine · admin')
+    expect(identityLine('sso.example.com', 'admin')).toBe('sso.example.com · admin')
+    expect(announce('Theme', 'Dark')).toBe('Theme is now Dark.')
+  })
+
+  it('says a sign-out that did not happen', () => {
+    expect(signOutRefused('The identity provider did not answer.')).toBe('The platform did not sign you out: The identity provider did not answer. Try again.')
+    expect(signOutUnreached).toBe('The sign-out did not reach the platform')
+  })
+
+  it('says the projects did not load, and how to go on', () => {
+    expect(projectsFailed('Something went wrong on the platform\'s side.')).toBe('Projects did not load: Something went wrong on the platform\'s side. Reload to try again.')
+    expect(reloadLabel).toBe('Reload')
+  })
+
+  it('writes the crumbs\' separator, the title\'s joiner and a numbered crumb', () => {
+    expect(crumbSeparator).toBe('›')
+    expect(titleJoiner).toBe(' · ')
+    expect(numberCrumb(12)).toBe('#12')
+  })
+})

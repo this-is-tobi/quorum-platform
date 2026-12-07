@@ -1,0 +1,330 @@
+import type { VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h, ref } from 'vue'
+import { createMemoryHistory } from 'vue-router'
+import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
+import { createAppRouter } from '~/router'
+import { fakePlatform, problem } from '~/test/platform'
+import AppShell from './AppShell.vue'
+
+const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
+const screen = vi.hoisted(() => ({ narrow: false }))
+
+vi.mock('~/lib/api', async (original) => {
+  const module = await original<typeof import('~/lib/api')>()
+  return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
+
+// The sidebar is a sheet under 1,024 px: a spec turns the width, since happy-dom has no screen to measure.
+vi.mock('@vueuse/core', async (original) => {
+  const module = await original<typeof import('@vueuse/core')>()
+  return { ...module, useMediaQuery: () => ref(screen.narrow) }
+})
+
+const config = { version: '0.2.0', mode: 'oidc', issuerHost: 'sso.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false }
+const person = (role: string, name = 'Ada Lovelace') => ({ name, issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role, permissions: [], noAdmin: false })
+function project(slug: string, name: string, undecided = 0) {
+  return {
+    slug,
+    name,
+    repository: `https://github.com/example/${slug}`,
+    defaultBranch: 'main',
+    createdAt: '2026-12-01T10:00:00Z',
+    counts: { open: { count: undecided, filter: '' }, undecided: { count: undecided, filter: 'judgement:undecided' } },
+  }
+}
+
+let fake: ReturnType<typeof fakePlatform>
+const mounted: VueWrapper[] = []
+
+async function shell(path: string, role = 'admin') {
+  fake.answer('GET /v1/me', { body: person(role) })
+  const router = createAppRouter(createMemoryHistory())
+  await router.push(path)
+  const wrapper = mount(AppShell, { slots: { default: () => h('p', 'the page') }, attachTo: document.body, global: { plugins: [router] } })
+  mounted.push(wrapper)
+  await flushPromises()
+  return { wrapper, router }
+}
+
+function groups(wrapper: VueWrapper) {
+  return wrapper.findAll('[data-slot="sidebar-group"]').map(group => ({
+    label: group.find('[data-slot="sidebar-group-label"]').text(),
+    items: group.findAll('a').map(link => link.text()),
+  }))
+}
+
+beforeEach(() => {
+  screen.narrow = false
+  fake = fakePlatform()
+  platform.current = fake.fetch
+  fake.answer('GET /v1/config', { body: config })
+  fake.answer('GET /v1/projects', { body: [project('acme-payments', 'Acme payments', 12), project('acme-web', 'Acme web')] })
+  useSession().reset()
+  useProjects().reset()
+  document.title = ''
+})
+
+afterEach(() => {
+  mounted.splice(0).forEach(wrapper => wrapper.unmount())
+  document.body.replaceChildren()
+  document.title = ''
+})
+
+describe('appShell', () => {
+  it('starts with a link that skips to the page, which is the first stop of the tab order', async () => {
+    const { wrapper } = await shell('/projects/acme-payments/findings')
+
+    const first = wrapper.find('a, button, [tabindex="0"]')
+    expect(first.text()).toBe('Skip to the page')
+    expect(first.attributes('href')).toBe('#main')
+    expect(wrapper.find('main#main').text()).toBe('the page')
+  })
+
+  it('moves the focus to the page when the skip link is followed, without leaving the address', async () => {
+    const { wrapper, router } = await shell('/projects/acme-payments/findings')
+
+    await wrapper.find('a[href="#main"]').trigger('click')
+
+    expect(document.activeElement).toBe(wrapper.find('main#main').element)
+    expect(router.currentRoute.value.hash).toBe('')
+  })
+
+  it('draws three groups for an admin: the organization\'s, the current project\'s and the administration', async () => {
+    const { wrapper } = await shell('/projects/acme-payments/findings')
+
+    expect(groups(wrapper)).toEqual([
+      { label: 'Organization', items: ['Overview', 'Upload'] },
+      { label: 'Acme payments', items: ['Dashboard', 'Findings12 undecided', 'Runs'] },
+      { label: 'Administration', items: ['Members'] },
+    ])
+  })
+
+  it('draws the administration for an admin alone', async () => {
+    const { wrapper } = await shell('/projects/acme-payments/findings', 'viewer')
+
+    expect(groups(wrapper).map(group => group.label)).toEqual(['Organization', 'Acme payments'])
+  })
+
+  it('names the project\'s group as its name is written, and upper-cases it by style alone', async () => {
+    const { wrapper } = await shell('/projects/acme-payments/runs')
+
+    const label = wrapper.findAll('[data-slot="sidebar-group-label"]')[1]!
+    expect(label.text()).toBe('Acme payments')
+    expect(label.classes()).toContain('uppercase')
+  })
+
+  it('draws a project name that holds a hidden character as its labels', async () => {
+    fake.answer('GET /v1/projects', { body: [project('acme', `Ac${String.fromCharCode(0x202E)}me`)] })
+
+    const { wrapper } = await shell('/projects/acme/runs')
+
+    expect(wrapper.findAll('[data-slot="sidebar-group-label"]')[1]!.text()).toBe('Ac<U+202E>me')
+    expect(document.title).toBe('Runs · Ac<U+202E>me · quorum-platform')
+  })
+
+  it('links the project\'s items to the project in the address, and the organization\'s to its pages', async () => {
+    const { wrapper } = await shell('/projects/acme-web/runs')
+
+    expect(wrapper.findAll('[data-slot="sidebar-group"] a').map(link => link.attributes('href'))).toEqual([
+      '/',
+      '/upload',
+      '/projects/acme-web/summary',
+      '/projects/acme-web/findings',
+      '/projects/acme-web/runs',
+      '/admin',
+    ])
+  })
+
+  it('draws no group of a project while there is none to name', async () => {
+    fake.answer('GET /v1/projects', { body: [] })
+
+    const { wrapper } = await shell('/upload')
+
+    expect(groups(wrapper).map(group => group.label)).toEqual(['Organization', 'Administration'])
+  })
+
+  it.each([
+    ['/projects/acme-payments/summary', 'Dashboard'],
+    ['/projects/acme-payments/findings', 'Findings12 undecided'],
+    ['/projects/acme-payments/findings/12', 'Findings12 undecided'],
+    ['/projects/acme-payments/runs', 'Runs'],
+    ['/projects/acme-payments/runs/3', 'Runs'],
+    ['/upload', 'Upload'],
+    ['/admin', 'Members'],
+  ])('marks the item of %s as the current page', async (path, label) => {
+    const { wrapper } = await shell(path)
+
+    const current = wrapper.findAll('[data-slot="sidebar-group"] a[aria-current="page"]')
+    expect(current.map(link => link.text())).toEqual([label])
+  })
+
+  it('says the undecided findings beside Findings, and says what they are to a screen reader alone', async () => {
+    const { wrapper } = await shell('/projects/acme-payments/findings')
+
+    const count = wrapper.findAll('[data-slot="sidebar-group"] a')[3]!.find('span:last-child')
+    expect(count.text()).toBe('12 undecided')
+    expect(count.find('.sr-only').text()).toBe('undecided')
+  })
+
+  it('says the quorum releases it reads at its foot, and its own version in a tooltip', async () => {
+    const { wrapper } = await shell('/projects/acme-payments/findings')
+
+    const foot = wrapper.find('[data-slot="sidebar-footer"]')
+    expect(foot.text()).toBe('Reads quorum 0.18.0–0.21.0')
+
+    await foot.find('[tabindex="0"]').trigger('focus')
+    await flushPromises()
+
+    expect(document.body.querySelector('[data-slot="tooltip-content"]')?.textContent).toContain('quorum-platform 0.2.0')
+  })
+
+  it('hides the sidebar on a press of its button, and shows it on the next, keeping the choice in the browser', async () => {
+    const { wrapper } = await shell('/projects/acme-payments/findings')
+    const button = () => wrapper.find('header button')
+    expect(button().attributes('aria-label')).toBe('Hide the sidebar')
+    expect(wrapper.find('[data-slot="sidebar"]').attributes('data-state')).toBe('expanded')
+
+    await button().trigger('click')
+
+    expect(button().attributes('aria-label')).toBe('Show the sidebar')
+    expect(wrapper.find('[data-slot="sidebar"]').attributes('data-state')).toBe('collapsed')
+    expect(localStorage.getItem('qp-sidebar')).toBe('collapsed')
+
+    await button().trigger('click')
+
+    expect(button().attributes('aria-label')).toBe('Hide the sidebar')
+    expect(localStorage.getItem('qp-sidebar')).toBeNull()
+  })
+
+  it('starts hidden when the person left it so', async () => {
+    localStorage.setItem('qp-sidebar', 'collapsed')
+
+    const { wrapper } = await shell('/projects/acme-payments/findings')
+
+    expect(wrapper.find('header button').attributes('aria-label')).toBe('Show the sidebar')
+  })
+
+  describe('under 1,024 pixels', () => {
+    beforeEach(() => {
+      screen.narrow = true
+    })
+
+    it('opens the sidebar as a sheet from the button, which reads Open the menu', async () => {
+      const { wrapper } = await shell('/projects/acme-payments/findings')
+      expect(wrapper.find('header button').attributes('aria-label')).toBe('Open the menu')
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+
+      await wrapper.find('header button').trigger('click')
+      await flushPromises()
+
+      const sheet = document.body.querySelector('[role="dialog"]')!
+      expect(document.getElementById(sheet.getAttribute('aria-labelledby')!)?.textContent).toBe('Sidebar')
+      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Upload', 'Dashboard', 'Findings12 undecided', 'Runs', 'Members'])
+    })
+
+    it('closes the sheet on a choice of a link, and on its own button', async () => {
+      const { wrapper, router } = await shell('/projects/acme-payments/findings')
+      await wrapper.find('header button').trigger('click')
+      await flushPromises()
+
+      document.body.querySelector<HTMLElement>('[role="dialog"] a[href="/projects/acme-payments/runs"]')!.click()
+      await flushPromises()
+
+      expect(router.currentRoute.value.path).toBe('/projects/acme-payments/runs')
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+
+      await wrapper.find('header button').trigger('click')
+      await flushPromises()
+      const close = [...document.body.querySelectorAll<HTMLElement>('[role="dialog"] button')].find(button => button.getAttribute('aria-label') === 'Close the menu')!
+      close.click()
+      await flushPromises()
+
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    })
+
+    it('keeps the choice of the sidebar of a wide screen out of it', async () => {
+      const { wrapper } = await shell('/projects/acme-payments/findings')
+
+      await wrapper.find('header button').trigger('click')
+
+      expect(localStorage.getItem('qp-sidebar')).toBeNull()
+    })
+  })
+
+  it('draws the breadcrumbs, a link for each step but the last, which is the page', async () => {
+    const { wrapper } = await shell('/projects/acme-payments/findings/12')
+
+    const nav = wrapper.find('header nav')
+    expect(nav.attributes('aria-label')).toBe('Breadcrumb')
+    expect(nav.findAll('a').map(link => [link.text(), link.attributes('href')])).toEqual([
+      ['Overview', '/'],
+      ['Acme payments', '/projects/acme-payments/summary'],
+      ['Findings', '/projects/acme-payments/findings'],
+    ])
+    expect(nav.find('[aria-current="page"]').text()).toBe('#12')
+    expect(nav.findAll('[aria-current="page"]')).toHaveLength(1)
+  })
+
+  it('draws the breadcrumbs of an organization\'s page, with only the page for the overview', async () => {
+    const { wrapper, router } = await shell('/upload')
+    expect(wrapper.find('header nav').text()).toBe('OverviewUpload')
+
+    await router.push('/')
+    await flushPromises()
+
+    expect(wrapper.find('header nav a').exists()).toBe(false)
+    expect(wrapper.find('header nav [aria-current="page"]').text()).toBe('Overview')
+  })
+
+  it('names the document by the crumbs, last first, and follows the project\'s name once it is loaded', async () => {
+    const { router } = await shell('/projects/acme-payments/findings/12')
+    expect(document.title).toBe('#12 · Findings · Acme payments · quorum-platform')
+
+    await router.push('/upload')
+    await flushPromises()
+
+    expect(document.title).toBe('Upload · quorum-platform')
+  })
+
+  it('draws the person\'s menu at the header\'s end', async () => {
+    const { wrapper } = await shell('/projects/acme-payments/findings')
+
+    expect(wrapper.find('header button[aria-haspopup="menu"]').text()).toBe('ALAda Lovelace')
+  })
+
+  it('loads the projects once, however many shells mount', async () => {
+    await shell('/projects/acme-payments/findings')
+    await shell('/projects/acme-payments/runs')
+    await shell('/upload')
+
+    expect(fake.made('GET /v1/projects')).toHaveLength(1)
+  })
+
+  it('asks for no project of a person with no role', async () => {
+    const { wrapper } = await shell('/no-role', '')
+
+    expect(fake.made('GET /v1/projects')).toHaveLength(0)
+    expect(groups(wrapper)).toEqual([])
+  })
+
+  it('says the projects did not load in the switcher, and draws no group of a project', async () => {
+    fake.answer('GET /v1/projects', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+
+    const { wrapper } = await shell('/projects/acme-payments/findings')
+
+    expect(wrapper.text()).toContain('Projects did not load: Something went wrong on the platform\'s side. Reload to try again.')
+    expect(groups(wrapper).map(group => group.label)).toEqual(['Organization', 'Administration'])
+  })
+
+  it('names the project last visited in the address, on the pages that are no project\'s', async () => {
+    await shell('/projects/acme-web/runs')
+    expect(localStorage.getItem('qp-project')).toBe('acme-web')
+
+    const { wrapper } = await shell('/upload')
+
+    expect(wrapper.findAll('[data-slot="sidebar-group-label"]')[1]!.text()).toBe('Acme web')
+  })
+})

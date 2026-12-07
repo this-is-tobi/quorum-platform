@@ -36,8 +36,7 @@ test('lists what the platform chose', async ({ page }) => {
   await expect(page.getByLabel('Choices')).toContainText('sign-in: the identity provider at localhost:')
   await expect(page.getByLabel('Choices')).toContainText('quorum: reads results of quorum 0.18.0')
   expect(JSON.stringify(lines)).not.toMatch(/postgres:\/\/|password/i)
-  await expect(page.getByRole('banner')).toContainText('quorum · ')
-  await expect(page.getByRole('banner')).toContainText('Admin')
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Members')
 })
 
 test('sets a member\'s role, and keeps the last admin', async ({ page }) => {
@@ -73,5 +72,5 @@ test('tells a triager which role opens the page', async ({ page }) => {
   await page.goto('/admin')
 
   await expect(page.getByText('The admin page did not load: Your role, ')).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Admin' })).toBeHidden()
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Members' })).toBeHidden()
 })

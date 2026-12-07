@@ -18,7 +18,7 @@ const login = computed(() => `/auth/login?return=${encodeURIComponent(returnPath
 </script>
 
 <template>
-  <section class="mx-auto max-w-2xl py-8">
+  <section>
     <h1 class="text-2xl font-semibold">
       Sign in to quorum-platform
     </h1>

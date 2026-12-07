@@ -36,8 +36,6 @@ const selectedRow = (page: Page) => page.locator('tr[aria-selected="true"]')
 const chooserOf = (page: Page, title: string) => page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: title }) })
 const toast = (page: Page) => page.getByRole('region', { name: /Notifications/ })
 
-const queueKeys = 'j k move · enter opens · / filters · d shows or hides the discarded · t f n u r decide · ? shows every key'
-const findingKeys = 'j k next and previous finding · escape goes back to the queue · t f n u r decide · ? shows every key'
 const rowOf = (page: Page, summary: string) => page.locator('tbody tr', { hasText: summary })
 const triageOf = (page: Page, summary: string) => rowOf(page, summary).locator('td').nth(3)
 // A toast's whole text: Reka also announces it in a live region of its own, which this does not read.
@@ -50,7 +48,6 @@ test('triages a queue by keyboard alone: j, k, enter, t, f then w, n then p, u a
   const [first, second, third, fourth, fifth] = queue
   await openQueue(page, slug)
   await expect(selectedRow(page)).toContainText(first!.summary)
-  await expect(page.getByRole('contentinfo')).toHaveText(queueKeys)
 
   // j and k move the selection, enter opens the finding and escape comes back to the queue.
   await page.keyboard.press('j')
@@ -60,7 +57,6 @@ test('triages a queue by keyboard alone: j, k, enter, t, f then w, n then p, u a
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(`/projects/${slug}/findings/${first!.number}`)
   await expect(page.getByRole('heading', { level: 1 })).toContainText(first!.profile)
-  await expect(page.getByRole('contentinfo')).toHaveText(findingKeys)
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(`/projects/${slug}/findings`)
   await expect(selectedRow(page)).toContainText(first!.summary)

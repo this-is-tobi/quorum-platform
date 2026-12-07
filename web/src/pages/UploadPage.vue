@@ -2,10 +2,10 @@
 import type { UploadOutcome } from '~/lib/words/upload'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Select } from '~/components/ui/select'
-import { useLoad } from '~/composables/useLoad'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
@@ -32,7 +32,6 @@ type Phase
 const router = useRouter()
 const { me, can } = useSession()
 const projects = useProjects()
-const load = useLoad('the projects', () => projects.load())
 
 const slugs = computed(() => (projects.list.value ?? []).map(project => project.slug))
 const chosen = ref('')
@@ -113,9 +112,7 @@ function dropped(event: DragEvent) {
       Run quorum anywhere with -f json, then drop its result here, or choose the file.
     </p>
 
-    <p v-if="load.words.value" role="status" class="mt-4 text-sm text-muted-foreground">
-      <ShownText :text="load.words.value" />
-    </p>
+    <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" class="mt-4" />
     <template v-else-if="slugs.length > 0">
       <div class="mt-4">
         <Select v-model="chosen" label="Project" :options="slugs" :disabled="busy" />

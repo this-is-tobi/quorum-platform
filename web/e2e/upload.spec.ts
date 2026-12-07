@@ -30,13 +30,13 @@ async function openUpload(page: Page, subject: string, slug: string) {
   await expect(page.getByRole('combobox', { name: `Project: ${slug}` })).toBeVisible()
 }
 
-const outcome = (page: Page) => page.getByRole('status')
+const outcome = (page: Page) => page.getByRole('main').getByRole('status')
 
 test('uploads a result chosen with the button and shows its run\'s lines', async ({ page }) => {
   const slug = freshSlug('chosen')
   await newProject(admin, slug)
   await openUpload(page, people.triager.subject, slug)
-  await expect(page.getByRole('banner')).toContainText(`${people.triager.name} · triager`)
+  await expect(page.getByRole('button', { name: people.triager.name })).toBeVisible()
 
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Choose a file' }).click()
@@ -107,5 +107,5 @@ test('tells a viewer that their role cannot upload', async ({ page }) => {
 
   await expect(page.getByText('Your role, viewer, cannot upload: a triager or an admin can.')).toBeVisible()
   await expect(page.getByTestId('drop-zone')).toBeHidden()
-  await expect(page.getByRole('banner')).toContainText(`${people.viewer.name} · viewer`)
+  await expect(page.getByRole('button', { name: people.viewer.name })).toBeVisible()
 })

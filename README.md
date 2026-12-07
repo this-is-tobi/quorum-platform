@@ -46,6 +46,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 - [Runs and history](./docs/20-using/20-runs-and-history.md) *- How a verdict becomes a finding of the project, what makes two verdicts one finding, the history of a finding run by run, and why a run that does not see a finding resolves nothing*
 - [Roles and members](./docs/20-using/30-roles-and-members.md) *- The three roles and what each holds, the first admin, the last admin, and how a role is given*
 - [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
+- [Themes and accessibility](./docs/20-using/45-themes-and-accessibility.md) *- The theme, the contrast and the density a person chooses, where they are kept, what the system chooses, and the sidebar on wide and narrow screens*
 
 *Security*
 - [The boundary](./docs/30-security/10-the-boundary.md) *- What was measured, what the platform bounds and what it does not, and what the admin page states of the deployment, line by line*

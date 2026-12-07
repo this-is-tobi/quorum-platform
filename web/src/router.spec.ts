@@ -1,13 +1,14 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createMemoryHistory } from 'vue-router'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { api, ApiProblem, onSessionEnded } from '~/lib/api'
 import LocalSignInPage from '~/pages/LocalSignInPage.vue'
 import SignInPage from '~/pages/SignInPage.vue'
 import WelcomePage from '~/pages/WelcomePage.vue'
 import { fakePlatform, problem } from '~/test/platform'
-import { createAppRouter, openSignInWhenTheSessionEnds } from './router'
+import { createAppRouter, documentTitle, openSignInWhenTheSessionEnds } from './router'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
 
@@ -37,6 +38,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   useSession().reset()
+  useProjects().reset()
 })
 
 afterEach(() => {
@@ -209,5 +211,80 @@ describe('openSignInWhenTheSessionEnds', () => {
 
     expect(fake.made('GET /v1/me')).toHaveLength(1)
     expect(tried).toEqual(['/sign-in?return=/upload'])
+  })
+})
+
+describe('route meta', () => {
+  // The app's routes without its guard, which asks the platform: a route is read where it lands.
+  const router = createRouter({ history: createMemoryHistory(), routes: createAppRouter(createMemoryHistory()).options.routes })
+
+  async function crumbsAt(path: string) {
+    await router.push(path)
+    const route = router.currentRoute.value
+    return route.meta.crumbs(route)
+  }
+
+  it('gives every route a layout, bare for the sign-in pages and the no-role page alone', () => {
+    const layouts = Object.fromEntries(router.getRoutes().map(route => [String(route.name), route.meta.layout]))
+
+    expect(Object.values(layouts).every(layout => layout === 'app' || layout === 'bare')).toBe(true)
+    expect(Object.entries(layouts).filter(([, layout]) => layout === 'bare').map(([name]) => name).sort()).toEqual(['no-role', 'sign-in', 'sign-in-local'])
+  })
+
+  it('opens the sign-in pages to anyone, and the no-role page to a signed-in person only', () => {
+    const publicRoutes = router.getRoutes().filter(route => route.meta.public).map(route => String(route.name)).sort()
+
+    expect(publicRoutes).toEqual(['sign-in', 'sign-in-local'])
+  })
+
+  it.each([
+    ['/', ['Overview']],
+    ['/sign-in', ['Sign in']],
+    ['/no-role', ['No role']],
+    ['/projects/acme/findings', ['Overview', 'acme', 'Findings']],
+    ['/projects/acme/findings/12', ['Overview', 'acme', 'Findings', '#12']],
+    ['/projects/acme/runs', ['Overview', 'acme', 'Runs']],
+    ['/projects/acme/runs/3', ['Overview', 'acme', 'Runs', '#3']],
+    ['/projects/acme/summary', ['Overview', 'acme', 'Dashboard']],
+    ['/upload', ['Overview', 'Upload']],
+    ['/admin', ['Overview', 'Members']],
+  ])('names the crumbs of %s', async (path, labels) => {
+    expect((await crumbsAt(path)).map(crumb => crumb.label)).toEqual(labels)
+  })
+
+  it('links every crumb but the last, the project\'s to its dashboard and a finding\'s to its queue', async () => {
+    const crumbs = await crumbsAt('/projects/acme/findings/12')
+
+    expect(crumbs.map(crumb => crumb.to === undefined ? undefined : router.resolve(crumb.to).path)).toEqual([
+      '/',
+      '/projects/acme/summary',
+      '/projects/acme/findings',
+      undefined,
+    ])
+  })
+
+  it('names the project as its list names it, and by its slug until the list is loaded', async () => {
+    expect((await crumbsAt('/projects/acme/runs'))[1]!.label).toBe('acme')
+
+    useProjects().list.value = [{ slug: 'acme', name: 'Acme payments', repository: 'https://github.com/example/acme', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }]
+
+    expect((await crumbsAt('/projects/acme/runs'))[1]!.label).toBe('Acme payments')
+  })
+})
+
+describe('documentTitle', () => {
+  it('writes the crumbs last first, without the overview they all start from, then the product', () => {
+    expect(documentTitle([{ label: 'Overview' }, { label: 'acme-payments' }, { label: 'Findings' }, { label: '#12' }])).toBe('#12 · Findings · acme-payments · quorum-platform')
+    expect(documentTitle([{ label: 'Overview' }, { label: 'Upload' }])).toBe('Upload · quorum-platform')
+  })
+
+  it('keeps the only crumb of a page that has no overview before it', () => {
+    expect(documentTitle([{ label: 'Overview' }])).toBe('Overview · quorum-platform')
+    expect(documentTitle([{ label: 'Sign in' }])).toBe('Sign in · quorum-platform')
+    expect(documentTitle([])).toBe('quorum-platform')
+  })
+
+  it('draws a crumb that holds a hidden character as its label', () => {
+    expect(documentTitle([{ label: 'Overview' }, { label: `Pro${String.fromCharCode(0x202E)}ject` }])).toBe('Pro<U+202E>ject · quorum-platform')
   })
 })

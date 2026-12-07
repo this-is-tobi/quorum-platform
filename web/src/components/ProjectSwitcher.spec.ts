@@ -1,0 +1,273 @@
+import type { VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { SidebarProvider } from '~/components/ui/sidebar'
+import { useProjects } from '~/composables/useProjects'
+import ProjectSwitcher from './ProjectSwitcher.vue'
+
+const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
+
+vi.mock('~/lib/api', async (original) => {
+  const module = await original<typeof import('~/lib/api')>()
+  return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
+
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+const project = (slug: string, name: string, extra: object = {}) => ({ slug, name, repository: `https://github.com/example/${slug}`, defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z', ...extra })
+
+const payments = project('acme-payments', 'Acme payments', { counts: { lastRun: { status: 'read', receivedAt: hoursAgo(2), number: 4 }, open: { count: 5, filter: '' }, undecided: { count: 3, filter: '' } } })
+const web = project('acme-web', 'Acme web', { counts: { lastRun: { status: 'stored-unread', receivedAt: hoursAgo(30), number: 2 }, open: { count: 0, filter: '' }, undecided: { count: 0, filter: '' } } })
+const docs = project('acme-docs', 'Acme docs')
+const legacy = project('acme-legacy', 'Acme legacy', { archivedAt: '2026-11-01T10:00:00Z' })
+
+const page = { render: () => null }
+const mounted: VueWrapper[] = []
+
+async function switcher(path = '/projects/acme-payments/findings', extraRoutes: string[] = []) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'welcome', component: page },
+      { path: '/upload', name: 'upload', component: page },
+      { path: '/projects/:project/findings', name: 'queue', component: page },
+      { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: page },
+      { path: '/projects/:project/runs', name: 'runs', component: page },
+      { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: page },
+      { path: '/projects/:project/summary', name: 'summary', component: page },
+      ...extraRoutes.map(name => ({ path: `/${name}`, name, component: page })),
+    ],
+  })
+  await router.push(path)
+  const wrapper = mount(defineComponent({ render: () => h(SidebarProvider, null, { default: () => h(ProjectSwitcher) }) }), { attachTo: document.body, global: { plugins: [router] } })
+  mounted.push(wrapper)
+  await flushPromises()
+  return { wrapper, router }
+}
+
+const trigger = (wrapper: VueWrapper) => wrapper.find('button[role="combobox"], button[aria-haspopup]')
+
+async function open(wrapper: VueWrapper) {
+  await trigger(wrapper).trigger('click')
+  await flushPromises()
+}
+
+const options = () => [...document.body.querySelectorAll('[data-slot="combobox-item"]')]
+const names = () => options().map(option => option.querySelector('span span')?.textContent)
+
+async function typeIn(text: string) {
+  const input = document.body.querySelector<HTMLInputElement>('input')!
+  input.value = text
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushPromises()
+}
+
+beforeEach(() => {
+  useProjects().reset()
+  useProjects().list.value = [payments, web, docs, legacy] as never
+})
+
+afterEach(() => {
+  localStorage.removeItem('qp-sidebar')
+  mounted.splice(0).forEach(wrapper => wrapper.unmount())
+  document.body.replaceChildren()
+})
+
+describe('projectSwitcher', () => {
+  it('shows the current project\'s name and its sub line: the default branch and when its last run came', async () => {
+    const { wrapper } = await switcher()
+
+    expect(trigger(wrapper).text()).toBe('Acme paymentsmain · 2h ago')
+  })
+
+  it('is named by what it shows, never by the combobox\'s own label, and opens a list', async () => {
+    const { wrapper } = await switcher()
+
+    expect(trigger(wrapper).attributes('aria-label')).toBeUndefined()
+    expect(trigger(wrapper).attributes('aria-haspopup')).toBe('listbox')
+    expect(trigger(wrapper).attributes('aria-expanded')).toBe('false')
+    expect(trigger(wrapper).attributes('tabindex')).toBe('0')
+
+    await open(wrapper)
+
+    expect(trigger(wrapper).attributes('aria-expanded')).toBe('true')
+  })
+
+  it('shows the project in the address, and a project that awaits its first run says so', async () => {
+    const { wrapper } = await switcher('/projects/acme-docs/runs')
+
+    expect(trigger(wrapper).text()).toBe('Acme docsawaiting first run')
+  })
+
+  it('shows the project last visited outside the project\'s pages', async () => {
+    useProjects().remember('acme-web')
+
+    const { wrapper } = await switcher('/upload')
+
+    expect(trigger(wrapper).text()).toBe('Acme webmain · stored, not read')
+  })
+
+  it('invites a choice while the list holds projects and none is current, and says there is none while it holds none', async () => {
+    const { wrapper } = await switcher('/upload')
+    expect(trigger(wrapper).text()).toBe('Choose a project')
+
+    useProjects().list.value = []
+    await flushPromises()
+
+    expect(trigger(wrapper).text()).toBe('No project yet')
+  })
+
+  it('draws a name that holds a hidden character as its labels', async () => {
+    useProjects().list.value = [project('acme', `Ac${String.fromCharCode(0x202E)}me`)] as never
+
+    const { wrapper } = await switcher('/projects/acme/runs')
+
+    expect(trigger(wrapper).text()).toBe('Ac<U+202E>meawaiting first run')
+  })
+
+  it('draws a name that holds a hidden character as its labels in the tooltip of the collapsed trigger too', async () => {
+    localStorage.setItem('qp-sidebar', 'collapsed')
+    useProjects().list.value = [project('acme', `Ac${String.fromCharCode(0x202E)}me`)] as never
+
+    const { wrapper } = await switcher('/projects/acme/runs')
+    await trigger(wrapper).trigger('focus')
+    await flushPromises()
+
+    expect(document.body.querySelector('[data-slot="tooltip-content"]')?.textContent).toContain('Ac<U+202E>me')
+    expect(document.body.querySelector('[data-slot="tooltip-content"]')?.textContent).not.toContain(String.fromCharCode(0x202E))
+  })
+
+  it('lists the projects with the current one checked, and the archived ones under their own heading', async () => {
+    const { wrapper } = await switcher()
+
+    await open(wrapper)
+
+    expect(names()).toEqual(['Acme payments', 'Acme web', 'Acme docs', 'Acme legacy'])
+    expect(options().map(option => option.textContent)).toEqual([
+      'Acme paymentsmain · 2h ago',
+      'Acme webmain · stored, not read',
+      'Acme docsawaiting first run',
+      'Acme legacyarchived',
+    ])
+    expect(options().map(option => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false'])
+    const groups = [...document.body.querySelectorAll('[role="group"]')]
+    expect(groups.map(group => [...group.querySelectorAll('[role="option"]')].length)).toEqual([3, 1])
+    expect(groups[1]!.textContent).toContain('Archived')
+    expect(groups[0]!.textContent).not.toContain('Archived')
+  })
+
+  it('searches by name and by slug', async () => {
+    const { wrapper } = await switcher()
+    await open(wrapper)
+    expect(document.body.querySelector('input')!.getAttribute('placeholder')).toBe('Search projects')
+
+    await typeIn('web')
+    expect(names()).toEqual(['Acme web'])
+
+    await typeIn('ACME-PAY')
+    expect(names()).toEqual(['Acme payments'])
+
+    await typeIn('legacy')
+    expect(names()).toEqual(['Acme legacy'])
+    expect(document.body.textContent).toContain('Archived')
+  })
+
+  it('says no project matches when the search holds none', async () => {
+    const { wrapper } = await switcher()
+    await open(wrapper)
+
+    await typeIn('zzz')
+
+    expect(options()).toEqual([])
+    expect(document.body.textContent).toContain('No project matches.')
+  })
+
+  it('ends with All projects only when the router has the projects page', async () => {
+    const without = await switcher()
+    await open(without.wrapper)
+    expect(document.body.textContent).not.toContain('All projects')
+    without.wrapper.unmount()
+    document.body.replaceChildren()
+
+    const { wrapper } = await switcher('/projects/acme-payments/findings', ['projects'])
+    await open(wrapper)
+
+    const link = [...document.body.querySelectorAll('a')].find(anchor => anchor.textContent?.trim() === 'All projects')!
+    expect(link.getAttribute('href')).toBe('/projects')
+  })
+
+  it.each([
+    ['/projects/acme-payments/summary', 'summary', '/projects/acme-web/summary'],
+    ['/projects/acme-payments/findings', 'queue', '/projects/acme-web/findings'],
+    ['/projects/acme-payments/findings/12', 'finding', '/projects/acme-web/findings'],
+    ['/projects/acme-payments/runs', 'runs', '/projects/acme-web/runs'],
+    ['/projects/acme-payments/runs/3', 'run', '/projects/acme-web/runs'],
+    ['/upload', 'upload', '/projects/acme-web/summary'],
+    ['/', 'welcome', '/projects/acme-web/summary'],
+  ])('goes from %s (%s) to the same page of the project chosen, and keeps the choice', async (from, _name, to) => {
+    const { wrapper, router } = await switcher(from)
+    await open(wrapper)
+
+    options()[1]!.dispatchEvent(new Event('click', { bubbles: true }))
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe(to)
+    expect(localStorage.getItem('qp-project')).toBe('acme-web')
+  })
+
+  it('closes after a choice', async () => {
+    const { wrapper } = await switcher()
+    await open(wrapper)
+
+    options()[1]!.dispatchEvent(new Event('click', { bubbles: true }))
+    await flushPromises()
+
+    expect(options()).toEqual([])
+  })
+
+  describe('when the projects did not load', () => {
+    let asked: string[]
+
+    beforeEach(() => {
+      useProjects().list.value = null
+      useProjects().failure.value = 'Something went wrong on the platform\'s side.'
+      asked = []
+      platform.current = async (request) => {
+        asked.push(request.url)
+        return new Response(JSON.stringify([payments]), { headers: { 'content-type': 'application/json' } })
+      }
+    })
+
+    it('says so with the problem\'s title and a Reload that asks again', async () => {
+      const { wrapper } = await switcher()
+
+      expect(wrapper.text()).toContain('Projects did not load: Something went wrong on the platform\'s side. Reload to try again.')
+      expect(wrapper.find('[role="combobox"]').exists()).toBe(false)
+
+      await wrapper.findAll('button').find(button => button.text() === 'Reload')!.trigger('click')
+      await flushPromises()
+
+      expect(asked).toHaveLength(1)
+      expect(useProjects().failure.value).toBeNull()
+      expect(useProjects().list.value).toEqual([payments])
+    })
+
+    it('draws the title as the text it is', async () => {
+      useProjects().failure.value = `Something${String.fromCharCode(0x202E)} went wrong.`
+
+      const { wrapper } = await switcher()
+
+      expect(wrapper.text()).toContain('Projects did not load: Something<U+202E> went wrong. Reload to try again.')
+    })
+  })
+
+  it('draws a placeholder in the trigger, and opens nothing, while the list loads', async () => {
+    useProjects().list.value = null
+
+    const { wrapper } = await switcher()
+
+    expect(wrapper.text()).toBe('')
+    expect(trigger(wrapper).attributes('disabled')).toBeDefined()
+  })
+})

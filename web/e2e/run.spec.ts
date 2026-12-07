@@ -139,19 +139,20 @@ test('leads to the runs, a run and the summary from the frame and from the uploa
   expect((await upload(triager, slug, resultFile('newer'))).status()).toBe(202)
 
   await open(page, people.admin.subject, `/projects/${slug}/findings`)
-  const views = page.getByRole('navigation', { name: 'Views' })
-  await expect(views.getByRole('link')).toHaveText(['Queue', 'Runs', 'Summary', 'Upload', 'Admin'])
+  const views = page.getByRole('navigation', { name: 'Main' })
+  await expect(views.getByRole('link')).toHaveText(['Overview', 'Upload', 'Dashboard', /^Findings/, 'Runs', 'Members'])
 
-  await views.getByRole('link', { name: 'Runs' }).click()
+  await views.getByRole('link', { name: 'Runs', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs$`))
-  await expect(page.getByRole('banner')).toContainText(`quorum · ${slug} · Runs`)
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(`${slug}`)
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current="page"]')).toHaveText('Runs')
   await expect(page.getByRole('listitem').filter({ hasText: 'Run #' })).toHaveCount(2)
   await expect(page.getByRole('link', { name: /^Run #2 · / })).toBeVisible()
   await page.getByRole('link', { name: /^Run #1 · range 1111111\.\.\.3333333/ }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs/1$`))
   await expect(head(page)).toContainText(`Run #1 · ${slug}`)
 
-  await views.getByRole('link', { name: 'Summary' }).click()
+  await views.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/summary$`))
   await expect(page.getByText(new RegExp(`^${slug} · last run #1 of 3333333 \\(.*, a full result\\)$`))).toBeVisible()
   await expect(detail(page, 'open')).toHaveText('1: code-review 1')
@@ -161,7 +162,7 @@ test('leads to the runs, a run and the summary from the frame and from the uploa
   await expect(detail(page, 'trend')).toHaveText('kept per run, last 8: 1 · new this week 1 · resolved this week 0')
 
   // The upload page's last line leads to the run it stored.
-  await views.getByRole('link', { name: 'Upload' }).click()
+  await views.getByRole('link', { name: 'Upload', exact: true }).click()
   await page.getByRole('combobox', { name: /^Project/ }).click()
   await page.keyboard.type(slug)
   await page.keyboard.press('Enter')

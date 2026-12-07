@@ -81,7 +81,10 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
 /** What a page holds that could act: an element that fetches, frames or runs, or a link that is not the app's own. */
 function reachable(page: Page) {
   return page.evaluate(() => ({
-    fetching: Array.from(document.querySelectorAll('img, iframe, svg, object, embed, video, audio, picture, source, base, form[action]'), element => element.localName),
+    // The app's own svg (the icons of its header and sidebar, the chart patterns) lies outside the page's main, where a result's text lands.
+    fetching: Array.from(document.querySelectorAll('img, iframe, svg, object, embed, video, audio, picture, source, base, form[action]'))
+      .filter(element => element.localName !== 'svg' || element.closest('main') !== null)
+      .map(element => element.localName),
     // The one inline script is the display choices' own, at the head of index.html: it carries the nonce and reads the three keys.
     scripts: Array.from(document.scripts, script => script.src === '' ? (script.textContent.includes('qp-') ? 'the display choices' : 'inline') : new URL(script.src).pathname.replace(/[^/]+$/, '')),
     links: Array.from(document.querySelectorAll('a'), anchor => new URL(anchor.href, location.href)).filter(url => url.origin !== location.origin).map(url => url.href),

@@ -116,4 +116,4 @@ Every record follows `QUORUM_PLATFORM_LOG_FORMAT` and `QUORUM_PLATFORM_LOG_LEVEL
 
 ## Next
 
-[What the platform bounds](../30-security/10-the-boundary.md)
+[Themes and accessibility](./45-themes-and-accessibility.md)

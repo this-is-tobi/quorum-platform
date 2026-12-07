@@ -1,26 +1,57 @@
-import type { RouteLocationRaw, Router, RouteRecordRaw, RouterHistory } from 'vue-router'
+import type { RouteLocationNormalized, RouteLocationRaw, Router, RouteRecordRaw, RouterHistory } from 'vue-router'
 import type { ApiProblem } from '~/lib/api'
 import { createRouter, createWebHistory } from 'vue-router'
+import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import AdminPage from '~/pages/AdminPage.vue'
-import FindingPage from '~/pages/FindingPage.vue'
-import LocalSignInPage from '~/pages/LocalSignInPage.vue'
-import NoRolePage from '~/pages/NoRolePage.vue'
-import QueuePage from '~/pages/QueuePage.vue'
-import RunPage from '~/pages/RunPage.vue'
-import RunsPage from '~/pages/RunsPage.vue'
-import SignInPage from '~/pages/SignInPage.vue'
-import SummaryPage from '~/pages/SummaryPage.vue'
-import UploadPage from '~/pages/UploadPage.vue'
-import WelcomePage from '~/pages/WelcomePage.vue'
+import { shownText } from '~/lib/shown-text'
+import { numberCrumb, pageNames, productName, titleJoiner } from '~/lib/words/shell'
+
+/** One step of the breadcrumbs: what it says, and where it goes unless it is the page itself. */
+export interface Crumb {
+  label: string
+  to?: RouteLocationRaw
+}
 
 declare module 'vue-router' {
   interface RouteMeta {
     /** A page a person may open without signing in. */
     public?: boolean
-    /** What the frame calls the page: `quorum · <project> · <view>`. */
-    view: string
+    /** The layout that frames the page: the app's shell, or a bare card for the pages before a person has a role. */
+    layout: 'app' | 'bare'
+    /** The steps from the overview to the page, which are the breadcrumbs and, last first, the document's title. */
+    crumbs: (route: RouteLocationNormalized) => Crumb[]
   }
+}
+
+/**
+ * The document's title: the crumbs, last first, then the product. The overview every crumb list starts
+ * from is left out of a longer list, since every page of the app would say it. Each label is drawn as the
+ * text it is, as a person or a result may have written it.
+ */
+export function documentTitle(crumbs: Crumb[]): string {
+  const named = crumbs.length > 1 ? crumbs.slice(1) : crumbs
+  return shownText([...named.map(crumb => crumb.label).reverse(), productName].join(titleJoiner))
+}
+
+const overview: Crumb = { label: pageNames.overview, to: { name: 'welcome' } }
+
+// A project's crumb is its name once the list is loaded, and its slug until then; it leads to its dashboard.
+function projectCrumb(route: RouteLocationNormalized): Crumb {
+  const slug = String(route.params.project)
+  const name = useProjects().list.value?.find(project => project.slug === slug)?.name
+  return { label: name ?? slug, to: { name: 'summary', params: { project: slug } } }
+}
+
+const projectPage = (label: string) => (route: RouteLocationNormalized): Crumb[] => [overview, projectCrumb(route), { label }]
+
+// A page numbered within one of the project's lists: the list's crumb leads back to it.
+function numberedPage(list: 'queue' | 'runs', label: string, param: 'finding' | 'run') {
+  return (route: RouteLocationNormalized): Crumb[] => [
+    overview,
+    projectCrumb(route),
+    { label, to: { name: list, params: { project: String(route.params.project) } } },
+    { label: numberCrumb(Number(route.params[param])) },
+  ]
 }
 
 /**
@@ -30,17 +61,17 @@ declare module 'vue-router' {
  * know the first run, which leads on to a project's queue.
  */
 const routes: RouteRecordRaw[] = [
-  { path: '/sign-in', name: 'sign-in', component: SignInPage, meta: { public: true, view: 'Sign in' } },
-  { path: '/sign-in/local', name: 'sign-in-local', component: LocalSignInPage, meta: { public: true, view: 'Sign in' } },
-  { path: '/no-role', name: 'no-role', component: NoRolePage, meta: { view: 'No role' } },
-  { path: '/projects/:project/findings', name: 'queue', component: QueuePage, meta: { view: 'Queue' } },
-  { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: FindingPage, meta: { view: 'Finding' } },
-  { path: '/projects/:project/runs', name: 'runs', component: RunsPage, meta: { view: 'Runs' } },
-  { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: RunPage, meta: { view: 'Run' } },
-  { path: '/projects/:project/summary', name: 'summary', component: SummaryPage, meta: { view: 'Summary' } },
-  { path: '/upload', name: 'upload', component: UploadPage, meta: { view: 'Upload' } },
-  { path: '/admin', name: 'admin', component: AdminPage, meta: { view: 'Admin' } },
-  { path: '/:path(.*)*', name: 'welcome', component: WelcomePage, meta: { view: 'Welcome' } },
+  { path: '/sign-in', name: 'sign-in', component: () => import('~/pages/SignInPage.vue'), meta: { public: true, layout: 'bare', crumbs: () => [{ label: pageNames.signIn }] } },
+  { path: '/sign-in/local', name: 'sign-in-local', component: () => import('~/pages/LocalSignInPage.vue'), meta: { public: true, layout: 'bare', crumbs: () => [{ label: pageNames.signIn }] } },
+  { path: '/no-role', name: 'no-role', component: () => import('~/pages/NoRolePage.vue'), meta: { layout: 'bare', crumbs: () => [{ label: pageNames.noRole }] } },
+  { path: '/projects/:project/findings', name: 'queue', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.findings) } },
+  { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: () => import('~/pages/FindingPage.vue'), meta: { layout: 'app', crumbs: numberedPage('queue', pageNames.findings, 'finding') } },
+  { path: '/projects/:project/runs', name: 'runs', component: () => import('~/pages/RunsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.runs) } },
+  { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: () => import('~/pages/RunPage.vue'), meta: { layout: 'app', crumbs: numberedPage('runs', pageNames.runs, 'run') } },
+  { path: '/projects/:project/summary', name: 'summary', component: () => import('~/pages/SummaryPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.dashboard) } },
+  { path: '/upload', name: 'upload', component: () => import('~/pages/UploadPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.upload }] } },
+  { path: '/admin', name: 'admin', component: () => import('~/pages/AdminPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.members }] } },
+  { path: '/:path(.*)*', name: 'welcome', component: () => import('~/pages/WelcomePage.vue'), meta: { layout: 'app', crumbs: () => [{ label: pageNames.overview }] } },
 ]
 
 /**
