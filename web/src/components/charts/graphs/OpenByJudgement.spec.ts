@@ -2,6 +2,8 @@ import type { VueWrapper } from '@vue/test-utils'
 import type { components } from '~/types/api'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
 import { mountGraph } from '~/test/charts'
 import { fakePlatform, problem } from '~/test/platform'
 import BarStack from '../BarStack.vue'
@@ -53,7 +55,21 @@ beforeEach(() => {
 afterEach(() => {
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.replaceChildren()
+  useProjects().reset()
+  useSession().reset()
 })
+
+function listed(slug: string, lastRun?: { number: number }) {
+  return {
+    slug,
+    name: slug,
+    repository: `https://code.example.com/acme/${slug}`,
+    defaultBranch: 'main',
+    createdAt: '2026-12-01T10:00:00Z',
+    counts: { open: { count: 0 }, undecided: { count: 0 }, lastRun: lastRun === undefined ? undefined : { ...lastRun, receivedAt: '2026-12-07T10:00:00Z', status: 'read' as const } },
+  }
+}
+const uploader = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', noAdmin: false, permissions: ['runs.upload'], role: 'admin', subject: 'ada' }
 
 describe('openByJudgement', () => {
   it('reads the open findings of the project\'s profiles, and titles, describes and captions them in the design\'s words', async () => {
@@ -140,7 +156,7 @@ describe('openByJudgement', () => {
 
     fake.answer('GET /v1/stats/open', answer([]))
     const empty = await graph()
-    expect(empty.text()).toContain('No open finding')
+    expect(empty.find('[data-slot="empty"]').text()).toBe('This project has no open finding.')
     expect(empty.findComponent(BarStack).exists()).toBe(false)
   })
 
@@ -155,5 +171,46 @@ describe('openByJudgement', () => {
 
     expect(fake.made('GET /v1/stats/open')).toHaveLength(2)
     expect(wrapper.findComponent(BarStack).exists()).toBe(true)
+  })
+
+  it('opens the project from its bar and its line on the overview, and a piece of the bar opens the queue it counts', async () => {
+    const byProject = (key: string) => {
+      const counted = (count: number, q: string) => ({ count, filter: { project: key, q: `status:open ${q}` } })
+      return { key, label: `Project ${key}`, open: counted(13, 'judgement:all'), undecided: counted(7, 'judgement:undecided'), true: counted(3, 'judgement:true'), notExploitable: counted(3, 'judgement:not-exploitable'), false: counted(0, 'judgement:false'), unreviewed: counted(0, 'judgement:all list:unreviewed') }
+    }
+    fake.answer('GET /v1/stats/open', answer([byProject('acme-web')], 'project'))
+    const wrapper = await graph({})
+    const [row] = wrapper.findComponent(BarStack).props('rows')
+
+    expect(row!.to).toEqual({ name: 'dashboard', params: { project: 'acme-web' } })
+    expect(row!.segments[0]!.to).toEqual({ name: 'queue', params: { project: 'acme-web' }, query: { q: 'status:open judgement:undecided' } })
+    expect(wrapper.find('a.qp-bar-label').attributes('href')).toBe('/projects/acme-web')
+
+    await wrapper.findAll('[data-slot="toggle-group-item"]')[1]!.trigger('click')
+    const cells = wrapper.findComponent(ChartTable).findAll('tbody tr')[0]!.findAll('td')
+    expect(cells[0]!.find('a').attributes('href')).toBe('/projects/acme-web')
+    expect(cells[0]!.text()).toBe('Project acme-web')
+    expect(cells[2]!.find('a').attributes('href')).toContain('/projects/acme-web/findings')
+  })
+
+  it('says no run came to any project, with the upload, when projects exist and none has a run', async () => {
+    useProjects().list.value = [listed('acme-web'), listed('acme-api')]
+    useSession().me.value = uploader
+    fake.answer('GET /v1/stats/open', answer([], 'project'))
+    const wrapper = await graph({})
+
+    expect(wrapper.find('[data-slot="empty"]').text()).toBe('No run yet in any project.Upload a result')
+    expect(wrapper.find('[data-slot="empty"] a').attributes('href')).toBe('/upload')
+    expect(wrapper.text()).not.toContain('this project')
+  })
+
+  it('says no open finding of any project, never of this one, when runs came and none is open', async () => {
+    useProjects().list.value = [listed('acme-web', { number: 2 })]
+    fake.answer('GET /v1/stats/open', answer([], 'project'))
+    const wrapper = await graph({})
+
+    expect(wrapper.find('[data-slot="empty"]').text()).toBe('No project has an open finding.')
+    expect(wrapper.text()).not.toContain('this project')
+    expect(wrapper.find('[data-slot="empty"] a').exists()).toBe(false)
   })
 })

@@ -10,6 +10,7 @@ import { Separator } from '~/components/ui/separator'
 import { SidebarProvider } from '~/components/ui/sidebar'
 import { useDocumentTitle } from '~/composables/useDocumentTitle'
 import { useProjects } from '~/composables/useProjects'
+import { useRefreshWhenStale } from '~/composables/useRefreshWhenStale'
 import { useSession } from '~/composables/useSession'
 import { breadcrumbLabel, skipToPage } from '~/lib/words/shell'
 import { crumbsOf } from '~/router'
@@ -17,8 +18,9 @@ import { crumbsOf } from '~/router'
 /**
  * The frame of every signed-in page (Decision 16): the sidebar, a sticky header with the sidebar's button, the
  * breadcrumbs and the person's menu, and the page in a main region up to 1,440 px wide. It loads the list of
- * projects, once, for the sidebar, the switcher and the pages to read, and names the document by the
- * breadcrumbs.
+ * projects, for the sidebar, the switcher and the pages to read, and reads them again, quietly, on each page it
+ * reaches and when the tab comes back to a list more than 5 minutes old, so that the counts of the sidebar and the
+ * switcher follow what was uploaded and decided. It names the document by the breadcrumbs.
  */
 const route = useRoute()
 const session = useSession()
@@ -33,6 +35,14 @@ watch(() => session.me.value?.role, (role) => {
     void projects.load()
   }
 }, { immediate: true })
+
+// Revalidated as SWR and TanStack Query do: on each page reached and when the tab comes back, keeping what is shown.
+watch(() => route.path, () => {
+  if (session.me.value?.role) {
+    void projects.refresh()
+  }
+})
+useRefreshWhenStale(() => projects.readAt.value, () => void projects.refresh(), () => projects.refreshing.value)
 
 // The project in the address is the one visited last, which the pages that are no project's name.
 watch([() => route.params.project, projects.list], ([slug, list]) => {

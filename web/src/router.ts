@@ -6,7 +6,8 @@ import { watchPageLoads } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { shownText } from '~/lib/shown-text'
-import { numberCrumb, pageNames, productName, titleJoiner } from '~/lib/words/shell'
+import { pageNames, productName, titleJoiner } from '~/lib/words/shell'
+import { numbered } from '~/lib/words/values'
 
 /** One step of the breadcrumbs: what it says, and where it goes unless it is the page itself. */
 export interface Crumb {
@@ -62,7 +63,7 @@ function numberedPage(list: 'queue' | 'runs', label: string, param: 'finding' | 
     overview,
     projectCrumb(route),
     { label, to: { name: list, params: { project: String(route.params.project) } } },
-    { label: numberCrumb(Number(route.params[param])) },
+    { label: numbered(Number(route.params[param])) },
   ]
 }
 
@@ -99,7 +100,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/sign-in', name: 'sign-in', component: () => import('~/pages/SignInPage.vue'), meta: { public: true, layout: 'bare', crumbs: () => [{ label: pageNames.signIn }] } },
   { path: '/sign-in/local', name: 'sign-in-local', component: () => import('~/pages/LocalSignInPage.vue'), meta: { public: true, layout: 'bare', crumbs: () => [{ label: pageNames.signIn }] } },
   { path: '/no-role', name: 'no-role', component: () => import('~/pages/NoRolePage.vue'), meta: { layout: 'bare', crumbs: () => [{ label: pageNames.noRole }] } },
-  { path: '/', name: 'overview', component: () => import('~/pages/WelcomePage.vue'), meta: { layout: 'app', crumbs: () => [{ label: pageNames.overview }] } },
+  { path: '/', name: 'overview', component: () => import('~/pages/OverviewPage.vue'), meta: { layout: 'app', crumbs: () => [{ label: pageNames.overview }] } },
   { path: '/projects/:project', name: 'dashboard', component: () => import('~/pages/DashboardPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.dashboard) } },
   { path: '/projects/:project/summary', redirect: { name: 'dashboard' } },
   { path: '/projects/:project/findings', name: 'queue', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.findings) } },

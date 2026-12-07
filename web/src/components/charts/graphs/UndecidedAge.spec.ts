@@ -2,6 +2,8 @@ import type { VueWrapper } from '@vue/test-utils'
 import type { components } from '~/types/api'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
 import { mountGraph } from '~/test/charts'
 import { fakePlatform, problem } from '~/test/platform'
 import ChartTable from '../ChartTable.vue'
@@ -45,7 +47,21 @@ beforeEach(() => {
 afterEach(() => {
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.replaceChildren()
+  useProjects().reset()
+  useSession().reset()
 })
+
+function listed(slug: string, lastRun?: { number: number }) {
+  return {
+    slug,
+    name: slug,
+    repository: `https://code.example.com/acme/${slug}`,
+    defaultBranch: 'main',
+    createdAt: '2026-12-01T10:00:00Z',
+    counts: { open: { count: 0 }, undecided: { count: 0 }, lastRun: lastRun === undefined ? undefined : { ...lastRun, receivedAt: '2026-12-07T10:00:00Z', status: 'read' as const } },
+  }
+}
+const uploader = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', noAdmin: false, permissions: ['runs.upload'], role: 'admin', subject: 'ada' }
 
 describe('undecidedAge', () => {
   it('reads the age of the project\'s undecided findings, and titles, describes and captions it in the design\'s words', async () => {
@@ -110,5 +126,24 @@ describe('undecidedAge', () => {
     await flushPromises()
 
     expect(wrapper.findComponent(ColumnStack).exists()).toBe(true)
+  })
+
+  it('says no run came to any project, with the upload, instead of four empty bins, on the overview', async () => {
+    useProjects().list.value = [listed('acme-web'), listed('acme-api')]
+    useSession().me.value = uploader
+    const wrapper = await graph({})
+
+    expect(wrapper.find('[data-slot="empty"]').text()).toBe('No run yet in any project.Upload a result')
+    expect(wrapper.find('[data-slot="empty"] a').attributes('href')).toBe('/upload')
+    expect(wrapper.findComponent(ColumnStack).exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('this project')
+  })
+
+  it('draws its bins on the overview once a run came to a project, and on a project\'s own dashboard whatever the list says', async () => {
+    useProjects().list.value = [listed('acme-web', { number: 2 })]
+    expect((await graph({})).findComponent(ColumnStack).exists()).toBe(true)
+
+    useProjects().list.value = [listed('acme-web')]
+    expect((await graph()).findComponent(ColumnStack).exists()).toBe(true)
   })
 })

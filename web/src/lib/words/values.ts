@@ -80,11 +80,20 @@ function localDate(at: Date): string {
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
 }
 
+/** Whether a time is one: a moment that was not read, as an empty `asOf` of a card that has no figures yet, is none. */
+export function isTime(at: string | Date): boolean {
+  return !Number.isNaN(new Date(at).getTime())
+}
+
 /**
  * When a thing happened, as a person says it, in the browser's zone: `just now`, `<n>m ago`,
- * `<n>h ago`, `yesterday`, `<n> days ago` up to 30 days, then the date, `YYYY-MM-DD`.
+ * `<n>h ago`, `yesterday`, `<n> days ago` up to 30 days, then the date, `YYYY-MM-DD`. A time that is none draws
+ * nothing, as every format here.
  */
 export function relativeTime(at: string | Date, now: Date): string {
+  if (!isTime(at)) {
+    return ''
+  }
   const when = new Date(at)
   const elapsed = now.getTime() - when.getTime()
   if (elapsed < minute) {
@@ -105,17 +114,28 @@ export function relativeTime(at: string | Date, now: Date): string {
   return localDate(when)
 }
 
-/** The moment a card's figures were read, as `as of 14:02` on the browser's 24-hour clock. */
+/** The moment a card's figures were read, as `as of 14:02` on the browser's 24-hour clock; nothing for a time that is none. */
 export function asOf(at: string | Date): string {
+  if (!isTime(at)) {
+    return ''
+  }
   const when = new Date(at)
   return `as of ${pad(when.getHours())}:${pad(when.getMinutes())}`
 }
 
-/** A moment in full, in the browser's zone, with the zone's short name: `2026-11-02 14:02 CET`. */
+/** A moment in full, in the browser's zone, with the zone's short name: `2026-11-02 14:02 CET`; nothing for a time that is none. */
 export function localDateTime(at: string | Date): string {
+  if (!isTime(at)) {
+    return ''
+  }
   const when = new Date(at)
   const zone = new Intl.DateTimeFormat('en', { timeZoneName: 'short' }).formatToParts(when).find(part => part.type === 'timeZoneName')?.value ?? ''
   return `${localDate(when)} ${pad(when.getHours())}:${pad(when.getMinutes())} ${zone}`.trim()
+}
+
+/** A run's or a finding's number as a person says it: `#16`. */
+export function numbered(n: number): string {
+  return `#${n}`
 }
 
 /** A commit as the app shows it: its first 7 characters. */

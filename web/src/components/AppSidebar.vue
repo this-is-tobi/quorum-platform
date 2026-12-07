@@ -8,17 +8,17 @@ import ProjectSwitcher from '~/components/ProjectSwitcher.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '~/components/ui/sidebar'
-import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { itemOf, navItems } from '~/lib/nav'
+import { shownText } from '~/lib/shown-text'
 import { administrationLabel, closeMenu, mainNavLabel, navTooltip, organizationLabel, platformVersion, productName, readsQuorum, undecidedHidden } from '~/lib/words/shell'
 import { count } from '~/lib/words/values'
 
 /**
  * The shell's sidebar (Decision 16): the brand, the project switcher, the groups of `nav.ts` (the
  * organization's, the current project's, and an admin's administration), and the releases of quorum the
- * platform reads at its foot, with its own version in a tooltip. Collapsed to its icons, every item shows its
+ * platform reads at its foot, with its own version as the foot's native title (no tab stop, as every time's). Collapsed to its icons, every item shows its
  * name in a tooltip; under 1,024 px it is a sheet from the left, which a choice of a page closes.
  */
 const route = useRoute()
@@ -65,9 +65,9 @@ watch(() => route.fullPath, () => setOpenMobile(false))
 <template>
   <Sidebar collapsible="icon">
     <SidebarHeader class="h-12 flex-row items-center gap-2 px-4 py-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-      <RouterLink :to="{ name: 'overview' }" class="text-foreground flex min-h-6 items-center gap-2.5 font-semibold tracking-tight whitespace-nowrap hover:no-underline">
+      <RouterLink :to="{ name: 'overview' }" class="text-foreground flex min-h-6 min-w-6 items-center gap-2.5 font-semibold tracking-tight whitespace-nowrap hover:no-underline">
         <BrandMark />
-        <span class="group-data-[collapsible=icon]:hidden">{{ productName }}</span>
+        <span class="group-data-[collapsible=icon]:sr-only">{{ productName }}</span>
       </RouterLink>
       <Button v-if="isMobile" type="button" variant="ghost" size="icon-sm" class="ml-auto" :aria-label="closeMenu" @click="setOpenMobile(false)">
         <X aria-hidden="true" />
@@ -110,16 +110,9 @@ watch(() => route.fullPath, () => setOpenMobile(false))
     </SidebarContent>
 
     <SidebarFooter class="border-t px-4 py-3 group-data-[collapsible=icon]:hidden">
-      <Tooltip v-if="session.config.value">
-        <TooltipTrigger as-child>
-          <p tabindex="0" class="text-muted-foreground w-fit text-xs/4 whitespace-nowrap">
-            {{ readsQuorum(session.config.value.quorum.first, session.config.value.quorum.last) }}
-          </p>
-        </TooltipTrigger>
-        <TooltipContent side="top" align="start">
-          {{ platformVersion(session.config.value.version) }}
-        </TooltipContent>
-      </Tooltip>
+      <p v-if="session.config.value" :title="shownText(platformVersion(session.config.value.version))" class="text-muted-foreground w-fit text-xs/4 whitespace-nowrap">
+        <ShownText :text="readsQuorum(session.config.value.quorum.first, session.config.value.quorum.last)" />
+      </p>
     </SidebarFooter>
   </Sidebar>
 </template>

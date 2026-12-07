@@ -172,11 +172,6 @@ export const crumbSeparator = '›'
 /** What joins the parts of the document's title. */
 export const titleJoiner = ' · '
 
-/** A crumb that names a finding or a run by its number. */
-export function numberCrumb(n: number): string {
-  return `#${n}`
-}
-
 /** The not-found page's heading: the path that was asked for, as the text it is, since a person typed it. */
 export function notFound(path: string): string {
   return `Nothing here: ${shownText(path)} is no page of the platform.`
@@ -187,3 +182,6 @@ export const goToOverview = 'Go to the overview'
 
 /** What the shell says in the page's place when the page's code did not load twice in a row, as after a deploy. */
 export const pageFailed = 'This page did not load. Reload to try again.'
+
+/** What the shell says of a page that did not load at an address off this site, which no reload loads: it offers the way back. */
+export const pageFailedOffSite = 'This page did not load.'

@@ -6,6 +6,7 @@ import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { useLoad } from '~/composables/useLoad'
 import { useLoadMore } from '~/composables/useLoadMore'
+import { useNow } from '~/composables/useNow'
 import { api } from '~/lib/api'
 import { runRowWords } from '~/lib/words/run'
 
@@ -22,7 +23,7 @@ const project = computed(() => String(route.params.project))
 const rows = shallowRef<Page['rows']>([])
 const next = ref<string>()
 const more = useLoadMore('more runs')
-const now = ref(new Date())
+const now = useNow()
 
 async function fetchRuns(cursor?: string): Promise<Page> {
   const { data } = await api.GET('/v1/projects/{project}/runs', { params: { path: { project: project.value }, query: { cursor } } })
@@ -44,7 +45,6 @@ watch(load.data, (page) => {
     return
   }
   more.reset()
-  now.value = new Date()
   rows.value = page.rows
   next.value = page.next
 })

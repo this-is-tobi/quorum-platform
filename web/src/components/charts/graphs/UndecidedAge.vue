@@ -3,6 +3,7 @@ import type { Column, TableColumn, TableRow } from '../types'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCardState } from '~/composables/useCardState'
+import { useNoRunYet } from '~/composables/useNoRunYet'
 import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
 import { ageBinWords, ageColumns, ageDescription, ageTip, graphCaptions, graphTitles, graphWhat, noDueDates } from '~/lib/words/graphs'
@@ -21,7 +22,9 @@ const router = useRouter()
 const stats = useStats('/v1/stats/age', () => ({ project: props.project }))
 // The platform answers the youngest bin first; the graph reads the oldest, which is what needs a person, at the left.
 const bins = computed(() => (stats.data.value?.bins ?? []).toReversed())
-const { state, failure } = useCardState(stats, graphWhat.age, () => false)
+// Four bins of nothing say nothing: on the overview, while no run came to any project, the card says so instead.
+const noRunYet = useNoRunYet()
+const { state, failure } = useCardState(stats, graphWhat.age, () => props.project === undefined && noRunYet.noRun.value)
 
 const columns = computed<Column[]>(() => bins.value.map(bin => ({
   key: bin.key,
@@ -49,6 +52,7 @@ const rows = computed<TableRow[]>(() => bins.value.map(bin => ({
     :as-of="stats.data.value?.asOf ?? ''"
     :state="state"
     :error="failure"
+    :empty="noRunYet.empty.value"
     :plot-height="196"
     @reload="stats.reload()"
   >

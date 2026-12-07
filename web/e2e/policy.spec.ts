@@ -58,9 +58,8 @@ test('runs the shell under the enforced policy with Trusted Types, with no viola
     await expect(page.getByRole('region', { name: /Notifications/ }).getByText(said)).toBeHidden()
   }
 
-  // The tooltip on the sidebar's foot, which the keyboard reaches too: the platform's own version.
-  await page.getByText(/^Reads quorum /).focus()
-  await expect(page.getByRole('tooltip', { name: /^quorum-platform \S/ })).toBeVisible()
+  // The sidebar's foot says the platform's own version as its native title, which is no tab stop.
+  await expect(page.getByText(/^Reads quorum /).locator('xpath=ancestor-or-self::p[@title]')).toHaveAttribute('title', /^quorum-platform \S/)
 
   // What holds the policy from here on is not a count read at once: the fixture of every spec fails a
   // test whose page saw a violation, in the three browsers, and the last spec of each reads the reports.

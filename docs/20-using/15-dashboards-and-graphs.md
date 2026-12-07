@@ -4,7 +4,7 @@ A project's dashboard is the page you land on when you pick the project. It says
 
 ## Every count opens the list it counts
 
-Each figure, each bar segment and each count in a table is a link, and the link opens the queue at the filter the platform wrote for that count. The queue then says `N of M`, and `N` is the number you clicked. The web app never builds a filter of its own: the platform computes the count and the filter from the same reading of its database, so the two cannot disagree. A count of nothing is not a link, since there is no list to open.
+Each figure of a project's dashboard, each bar segment and each count above zero in a table or a card is a link, and the link opens the queue at the filter the platform wrote for that count. The queue then says `N of M`, and `N` is the number you clicked. The web app never builds a filter of its own: the platform computes the count and the filter from the same reading of its database, so the two cannot disagree. A count of nothing is text, since there is no list to open.
 
 The browser draws and the platform computes. The graphs are drawn in the browser from numbers the platform sent, each from one reading, and the time of that reading is shown when you hover or focus a graph's title. A graph that fails to load says why, with a `Reload` button, and the rest of the page is drawn all the same.
 
@@ -16,7 +16,7 @@ The browser draws and the platform computes. The graphs are drawn in the browser
 | Last run | The number of the last run that was read, when it came, how many findings it kept and how many gaps its result lists | The run's page |
 | Judged, last 7 days | The judgements a person made in the last 7 days, and the median time they took, from the finding being shown to the decision | None: it counts decisions, not a list |
 | Oldest undecided | The whole days the oldest open undecided finding has waited, and its profile and level | The queue of the undecided findings, the oldest first |
-| No decision after 14 days | The open findings first seen more than 14 days ago that no person judged, of all those shown 14 days or more | The queue of those findings |
+| No decision after 14 days | The open findings first seen 14 days ago or more that no person judged, of all those shown 14 days or more | The queue of those findings |
 
 The whole tile is one link, named by its label, its value and its line, so that a screen reader reads one stop. The median leaves out what has no time to count: setting a judgement back to undecided undoes a decision and is not one, resolving or reopening is no judgement, and a decision made through the API with no `elapsedMs` has no time. A project no result has reached shows `—` in every tile and one card, `Awaiting first run`, in place of the graphs; the card offers the upload to anyone who may upload.
 
@@ -35,6 +35,23 @@ Each graph has a `Chart` and a `Table` view. The table holds the same numbers as
 ## Needs attention
 
 The card lists at most eight lines, in the order the platform sends them: runs that were refused when read, runs stored and not read, runs with gaps, new findings not yet judged and old undecided ones. Each line links to the run or to the findings it is about. On a project's dashboard the lines leave the project's name out.
+
+## The overview
+
+The overview is the page at `/`, and it reads across every active project (an archived project is left out). Its head says how many projects the figures are of and when they were read. Until a project exists it is the first run's page instead, which says how to add one.
+
+| Tile | What it counts |
+| --- | --- |
+| Undecided | The open findings no person judged, and under it how many findings are open in all |
+| Judged, last 7 days | The judgements a person made in the last 7 days, and the median time they took to decide, or `no decision timed yet` |
+| No decision after 14 days | The open findings first seen 14 days ago or more that no person judged, of all those shown 14 days or more |
+| Runs, last 7 days | The runs received in the last 7 days, and under it how many of those read have a gap and how many were stored and not read, each part left out at zero |
+
+Below the tiles come three graphs, each read across projects: the open findings by judgement with a bar for each project, the age of the undecided findings and the time to a first judgement by week. A project's bar and its row in the table are its dashboard, and each piece of a bar and each count in the table opens that project's queue at the filter the platform wrote. The counts across projects, the tiles' and the age bins', are figures to read and not links, since no list holds the findings of every project for them to open; a count of one project is a link to that project's queue.
+
+**What needs attention** is the same card as on a dashboard, with each line naming its project. The platform sends at most eight lines in this order: runs refused when they were read, runs stored and not read, the last run of each project that lists a gap, the findings each project's last run found first that nobody judged, and the undecided findings older than 30 days. Within a kind they come by project name, and by run number from the newest. A line with a count of zero is not sent.
+
+The last card, **Projects**, lists the eight projects with the most undecided findings, by name among equals: the last run with its time and what became of it (`no gap`, its gaps, `stored, not read` or `refused when read`), the open and the undecided findings, and the days the oldest undecided finding has waited. A project no result has reached says `awaiting first run` and a dash in each count. When projects exist and no run came to any of them, the tiles read `—` and each graph says `No run yet in any project.`, with the upload for anyone who may upload.
 
 ## Next
 

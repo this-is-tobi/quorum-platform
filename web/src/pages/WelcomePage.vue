@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
@@ -14,11 +13,10 @@ import { failureWords, problemTitle } from '~/lib/words/problems'
 
 /**
  * The first run (Decision 34): while the organization has no project, an admin is shown how
- * to add the first and how to upload a result to it, and anyone else who to ask. With a project,
- * there is nothing to start: the page leads on to the first project's queue. The list of projects is the
- * shell's, loaded once: this page reads it, and says so when it did not load.
+ * to add the first and how to upload a result to it, and anyone else who to ask. The overview draws it
+ * only while there is no project, and draws itself once there is one. The list of projects is the
+ * shell's: this page reads it, and says so when it did not load.
  */
-const router = useRouter()
 const { config, can } = useSession()
 const projects = useProjects()
 
@@ -45,12 +43,6 @@ watch(repository, (address) => {
     slug.value = prefilled
   }
 })
-
-watch(() => projects.list.value?.[0]?.slug, (first) => {
-  if (first) {
-    void router.replace({ name: 'queue', params: { project: first } })
-  }
-}, { immediate: true })
 
 const signIn = computed(() => config.value?.mode === 'local' ? 'a one-time code on this machine' : (config.value?.issuerHost ?? ''))
 

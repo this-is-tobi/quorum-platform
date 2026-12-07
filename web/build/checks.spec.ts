@@ -1,8 +1,11 @@
 import type { Rolldown } from 'vite'
 import type { Weights } from './checks'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { budgetLine, limits, measure } from './checks'
+import { budgetLine, buildChecks, limits, measure } from './checks'
 
 type Bundle = Rolldown.OutputBundle
 
@@ -147,6 +150,56 @@ describe('the build\'s budget', () => {
     expect(weights.charts).toBe((gzipped(charts) + gzipped(own)) / 1024)
     expect(weights.shell).toBe((gzipped(entry) + gzipped(shared)) / 1024)
     expect(weights.pages.DashboardPage).toBe((gzipped(page) + gzipped(pageOwn)) / 1024)
+  })
+
+  it('names a chunk that imports the chunk of a page, whichever chunk it is', () => {
+    const bundle = bundleOf(
+      chunk('assets/index.js', 'x', { isEntry: true }),
+      chunk('assets/charts.js', 'y', { name: 'charts', imports: ['assets/DashboardPage.js'] }),
+      chunk('assets/OverviewPage.js', 'z', {
+        isDynamicEntry: true,
+        facadeModuleId: '/work/web/src/pages/OverviewPage.vue',
+        imports: ['assets/charts.js', 'assets/DashboardPage.js'],
+      }),
+      chunk('assets/DashboardPage.js', 'w', {
+        isDynamicEntry: true,
+        facadeModuleId: '/work/web/src/pages/DashboardPage.vue',
+      }),
+    )
+
+    const { problems } = measure(bundle, cleanIndex)
+
+    expect(problems).toEqual([
+      'assets/charts.js imports the page DashboardPage, which no chunk may: a page\'s code is loaded alone, by its route.',
+      'assets/OverviewPage.js imports the page DashboardPage, which no chunk may: a page\'s code is loaded alone, by its route.',
+    ])
+  })
+
+  it('accepts a page that imports the charts and what the pages share', () => {
+    const bundle = bundleOf(
+      chunk('assets/index.js', 'x', { isEntry: true }),
+      chunk('assets/charts.js', 'y', { name: 'charts', imports: ['assets/shared.js'] }),
+      chunk('assets/shared.js', 'v'),
+      chunk('assets/DashboardPage.js', 'w', {
+        isDynamicEntry: true,
+        facadeModuleId: '/work/web/src/pages/DashboardPage.vue',
+        imports: ['assets/charts.js', 'assets/shared.js'],
+      }),
+    )
+
+    expect(measure(bundle, cleanIndex).problems).toEqual([])
+  })
+
+  it('names the shell reaching the charts chunk, which loads with the page that draws it', () => {
+    const bundle = bundleOf(
+      chunk('assets/index.js', 'x', { isEntry: true, imports: ['assets/a.js'] }),
+      chunk('assets/a.js', 'y', { imports: ['assets/charts.js'] }),
+      chunk('assets/charts.js', 'z', { name: 'charts' }),
+    )
+
+    const { problems } = measure(bundle, cleanIndex)
+
+    expect(problems).toEqual(['assets/a.js is of the shell and imports assets/charts.js: the charts load with the page that draws them, not with the shell.'])
   })
 
   it('weighs the css and the fonts', () => {
@@ -325,5 +378,39 @@ describe('the build\'s budget', () => {
 
   it('holds the design\'s budget', () => {
     expect(limits).toEqual({ shellKb: 140, pageKb: 40, chartsKb: 30, cssKb: 30, fontsKb: 140, fontFiles: 4 })
+  })
+})
+
+describe('the build\'s check plugin', () => {
+  type WriteBundle = (options: { dir?: string }, bundle: Bundle) => void
+
+  function output(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'qp-checks-'))
+    mkdirSync(join(dir, 'assets'))
+    writeFileSync(join(dir, 'assets', 'index.js'), 'x')
+    writeFileSync(join(dir, 'index.html'), cleanIndex)
+    return dir
+  }
+
+  it('leaves the output of a build that passes', () => {
+    const dir = output()
+    const bundle = bundleOf(chunk('assets/index.js', 'x', { isEntry: true }), asset('index.html', cleanIndex))
+    const writeBundle = buildChecks().writeBundle as WriteBundle
+
+    writeBundle({ dir }, bundle)
+
+    expect(readdirSync(dir).toSorted()).toEqual(['assets', 'index.html'])
+    rmSync(dir, { recursive: true })
+  })
+
+  it('empties the output of a build that breaks the policy, and throws', () => {
+    const dir = output()
+    const bundle = bundleOf(chunk('assets/index.js', 'x', { isEntry: true }), asset('index.html', '<script type="module" src="/assets/index.js"></script>'))
+    const writeBundle = buildChecks().writeBundle as WriteBundle
+
+    expect(() => writeBundle({ dir }, bundle)).toThrow('without the nonce placeholder')
+    expect(existsSync(dir)).toBe(true)
+    expect(readdirSync(dir)).toEqual([])
+    rmSync(dir, { recursive: true })
   })
 })

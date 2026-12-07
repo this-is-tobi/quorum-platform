@@ -11,8 +11,5 @@ export function loadingChart(title: string): string {
   return `Loading ${title.toLowerCase()}…`
 }
 
-/** The button that asks a card's chart again. */
-export const reloadChart = 'Reload'
-
 /** The x axis of the dot and interval chart, in words and never in percentages: from none to all of the judged findings. */
 export const heldAxis = ['none', '1 in 4', 'half', '3 in 4', 'all'] as const

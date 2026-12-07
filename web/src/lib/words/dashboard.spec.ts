@@ -8,7 +8,6 @@ import {
   lastRunAfterTime,
   lastRunLine,
   lastRunTile,
-  lastRunValue,
   medianLine,
   noSummary,
   nothingUndecided,
@@ -21,6 +20,7 @@ import {
   summaryWhat,
   tileLabels,
   tileName,
+  unknownProject,
   uploadResult,
 } from './dashboard'
 
@@ -52,7 +52,6 @@ describe('the dashboard\'s words', () => {
   })
 
   it('says the last run tile: its number, then its time, what it kept and whether it had a gap', () => {
-    expect(lastRunValue(16)).toBe('#16')
     expect(lastRunTile('2h ago', 4, 0)).toBe('2h ago · 4 kept · no gap')
     expect(lastRunTile('2h ago', 4, 1)).toBe('2h ago · 4 kept · 1 gap')
     expect(lastRunTile('2h ago', 1204, 2)).toBe('2h ago · 1,204 kept · 2 gaps')
@@ -86,11 +85,18 @@ describe('the dashboard\'s words', () => {
   it('names a tile as one link: its label, its value and its line', () => {
     expect(tileName('Open', '24', '12 undecided · 1 unreviewed')).toBe('Open: 24, 12 undecided · 1 unreviewed')
     expect(tileName('Judged, last 7 days', '9', undefined)).toBe('Judged, last 7 days: 9')
+    expect(tileName('Undecided', '22', 'of 51 open findings', 'Open the findings')).toBe('Undecided: 22, of 51 open findings, Open the findings')
+    expect(tileName('Undecided', '22', undefined, 'Open the findings')).toBe('Undecided: 22, Open the findings')
   })
 
   it('says what a project with no run shows', () => {
     expect(emptyTitle).toBe('Awaiting first run')
     expect(emptyDescription('acme-payments')).toBe('No result has reached acme-payments yet. Run quorum with -f json and upload the file.')
+  })
+
+  it('says that a project in the address is none the list holds, as the text the address is', () => {
+    expect(unknownProject('ghost')).toBe('No such project: ghost is not one you can read.')
+    expect(unknownProject(`gh${String.fromCharCode(0x202E)}ost`)).toBe('No such project: gh<U+202E>ost is not one you can read.')
   })
 
   it('names what the page loads, for the words of its failure', () => {

@@ -10,8 +10,10 @@ function graphRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/', component: page },
+      { path: '/projects/:project', name: 'dashboard', component: page },
       { path: '/projects/:project/findings', name: 'queue', component: page },
       { path: '/projects/:project/runs/:run', name: 'run', component: page },
+      { path: '/upload', name: 'upload-chooser', component: page },
     ],
   })
 }

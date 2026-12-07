@@ -25,10 +25,10 @@ import {
   noProjectMatches,
   noProjectYet,
   notFound,
-  numberCrumb,
   openMenu,
   organizationLabel,
   pageFailed,
+  pageFailedOffSite,
   pageNames,
   platformVersion,
   productName,
@@ -131,11 +131,11 @@ describe('the shell\'s words', () => {
 
   it('says a page whose code did not load, and how to go on', () => {
     expect(pageFailed).toBe('This page did not load. Reload to try again.')
+    expect(pageFailedOffSite).toBe('This page did not load.')
   })
 
-  it('writes the crumbs\' separator, the title\'s joiner and a numbered crumb', () => {
+  it('writes the crumbs\' separator and the title\'s joiner', () => {
     expect(crumbSeparator).toBe('›')
     expect(titleJoiner).toBe(' · ')
-    expect(numberCrumb(12)).toBe('#12')
   })
 })

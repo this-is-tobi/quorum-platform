@@ -14,7 +14,7 @@ const tools = `${root}.tools/`
 // platform no one has used yet cannot share one.
 export const databasePasswordFile = `${tools}test-db.password`
 const databaseHost = '127.0.0.1:55432'
-const sharedDatabase = 'quorum_platform_e2e'
+export const sharedDatabase = 'quorum_platform_e2e'
 
 export function databaseURL(role: 'quorum_platform' | 'quorum_platform_app', name: string) {
   return `postgres://${role}@${databaseHost}/${name}?sslmode=disable`

@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import ShownText from '~/components/ShownText.vue'
 import { Select } from '~/components/ui/select'
 import { useLoad } from '~/composables/useLoad'
+import { useNow } from '~/composables/useNow'
 import { useSession } from '~/composables/useSession'
 import { useToast } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
@@ -37,7 +38,7 @@ const { say } = useToast()
 
 const members = ref<Member[]>([])
 const refusal = ref('')
-const now = ref(new Date())
+const now = useNow()
 
 const denied = computed(() => ({ role: me.value?.role ?? '', action: 'open the admin page', can: rolesWith('settings.read') }))
 const load = useLoad('the admin page', async () => {
@@ -45,7 +46,6 @@ const load = useLoad('the admin page', async () => {
   if (chosen.data === undefined || listed.data === undefined) {
     throw new Error('the platform answered the admin page with nothing')
   }
-  now.value = new Date()
   members.value = listed.data
   return chosen.data
 }, denied.value)

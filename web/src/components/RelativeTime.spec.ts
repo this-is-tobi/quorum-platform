@@ -1,6 +1,16 @@
-import { mount } from '@vue/test-utils'
+import type { VueWrapper } from '@vue/test-utils'
+import { mount as mountComponent } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import RelativeTime from './RelativeTime.vue'
+
+const mounted: VueWrapper[] = []
+
+// The shared clock lives while a component is mounted, so each test lets go of its own and the next one starts it again.
+function mount(...args: Parameters<typeof mountComponent<typeof RelativeTime>>) {
+  const wrapper = mountComponent(...args)
+  mounted.push(wrapper)
+  return wrapper
+}
 
 describe('relativeTime', () => {
   const zone = process.env.TZ
@@ -11,6 +21,7 @@ describe('relativeTime', () => {
   })
 
   afterEach(() => {
+    mounted.splice(0).forEach(wrapper => wrapper.unmount())
     if (zone === undefined) {
       delete process.env.TZ
     } else {
@@ -26,6 +37,25 @@ describe('relativeTime', () => {
     expect(wrapper.text()).toBe('5m ago')
     expect(wrapper.attributes('datetime')).toBe('2026-12-07T14:02:00.000Z')
     expect(wrapper.attributes('title')).toBe('2026-12-07 09:02 EST')
+  })
+
+  it('moves on with the shared clock, a minute at a time', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-07T14:07:00Z'))
+    const wrapper = mount(RelativeTime, { props: { at: '2026-12-07T14:02:00Z' } })
+    expect(wrapper.text()).toBe('5m ago')
+
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+
+    expect(wrapper.text()).toBe('7m ago')
+  })
+
+  it('draws no time, no title and no error for a moment that is none', () => {
+    const wrapper = mount(RelativeTime, { props: { at: '', now } })
+
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.attributes('datetime')).toBeUndefined()
+    expect(wrapper.attributes('title')).toBeUndefined()
   })
 
   it('writes the title in the browser\'s zone, whatever zone the API wrote the moment in', () => {

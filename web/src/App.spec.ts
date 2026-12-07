@@ -118,12 +118,12 @@ describe('app', () => {
     await flushPromises()
 
     expect(assign).not.toHaveBeenCalled()
-    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load. Reload to try again.')
-
-    await wrapper.find('main [role="alert"] button').trigger('click')
-
+    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load.')
+    expect(wrapper.find('main [role="alert"]').text()).not.toContain('Reload')
+    expect(wrapper.find('main [role="alert"] button').exists()).toBe(false)
+    expect(wrapper.find('main [role="alert"] a').text()).toBe('Go to the overview')
+    expect(wrapper.find('main [role="alert"] a').attributes('href')).toBe('/')
     expect(assign).not.toHaveBeenCalled()
-    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load. Reload to try again.')
     assign.mockRestore()
   })
 
@@ -139,12 +139,12 @@ describe('app', () => {
     await flushPromises()
 
     expect(assign).not.toHaveBeenCalled()
-    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load. Reload to try again.')
-
-    await wrapper.find('main [role="alert"] button').trigger('click')
-
+    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load.')
+    expect(wrapper.find('main [role="alert"]').text()).not.toContain('Reload')
+    expect(wrapper.find('main [role="alert"] button').exists()).toBe(false)
+    expect(wrapper.find('main [role="alert"] a').text()).toBe('Go to the overview')
+    expect(wrapper.find('main [role="alert"] a').attributes('href')).toBe('/')
     expect(assign).not.toHaveBeenCalled()
-    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load. Reload to try again.')
     assign.mockRestore()
   })
 

@@ -149,6 +149,19 @@ describe('uploadPage', () => {
     expect(fake.made('POST /v1/projects/example-project/runs')).toHaveLength(1)
   })
 
+  it('reads the shell\'s list again once a result is stored, so that no page says the project has no run', async () => {
+    fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
+    const { wrapper } = await page()
+    expect(useProjects().list.value?.[0]?.counts?.lastRun).toBeUndefined()
+
+    fake.answer('GET /v1/projects', { body: [{ ...project, counts: { open: { count: 3 }, undecided: { count: 3 }, lastRun: { number: 7, receivedAt: '2026-12-07T10:00:00Z', status: 'read' } } }] })
+    await choose(wrapper, file())
+    await flushPromises()
+
+    expect(fake.made('GET /v1/projects')).toHaveLength(2)
+    expect(useProjects().list.value?.[0]?.counts?.lastRun?.number).toBe(7)
+  })
+
   it('says what it is doing while it does it', async () => {
     let release: () => void = () => undefined
     const held = new Promise<void>((resolve) => { release = resolve })

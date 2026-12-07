@@ -4,9 +4,10 @@ import type { components } from '~/types/api'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCardState } from '~/composables/useCardState'
+import { useNoRunYet } from '~/composables/useNoRunYet'
 import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
-import { graphCaptions, graphEmpty, graphTitles, graphWhat, judgementNames, openColumns, openDescription, openEnd, openEndTip, openSegmentTip } from '~/lib/words/graphs'
+import { graphCaptions, graphEmpty, graphEmptyAcross, graphTitles, graphWhat, judgementNames, openColumns, openDescription, openEnd, openEndTip, openSegmentTip } from '~/lib/words/graphs'
 import { count } from '~/lib/words/values'
 import BarStack from '../BarStack.vue'
 import ChartFrame from '../ChartFrame.vue'
@@ -15,7 +16,8 @@ import ChartTable from '../ChartTable.vue'
 /**
  * G1, the open findings by judgement (the design's 6): a bar for each profile of the project on its dashboard,
  * or for each project on the overview, its pieces undecided, true, not exploitable and false, each a link to the
- * queue the platform says lists exactly those findings. The table is the same counts, the keyboard's way in.
+ * queue the platform says lists exactly those findings. The table is the same counts, the keyboard's way in. On the
+ * overview a project's name, in the bar and in the table, opens that project's dashboard.
  */
 type Counted = components['schemas']['Counted']
 
@@ -26,6 +28,13 @@ const by = computed(() => props.project === undefined ? 'project' : 'profile')
 const stats = useStats('/v1/stats/open', () => ({ by: by.value, project: props.project }))
 const groups = computed(() => stats.data.value?.groups ?? [])
 const { state, failure } = useCardState(stats, graphWhat.open, () => groups.value.length === 0)
+
+// Drawn for every project, the card never says "this project": it says no run came, or that none is open, of them all.
+const noRunYet = useNoRunYet()
+const empty = computed(() => props.project !== undefined ? graphEmpty.open : noRunYet.noRun.value ? noRunYet.empty.value : graphEmptyAcross.open)
+
+// A group is the project's dashboard on the overview, and the queue of the profile on a project's own.
+const groupLink = (group: typeof groups.value[number]) => by.value === 'project' ? { name: 'dashboard', params: { project: group.key } } : filterLink(group.open.filter, router)
 
 const marks = ['undecided', 'true', 'not-exploitable', 'false'] as const
 const legend: LegendEntry[] = marks.map(mark => ({ mark, label: judgementNames[mark] }))
@@ -40,7 +49,7 @@ const rows = computed<BarRow[]>(() => groups.value.map((group) => {
   return {
     key: group.key,
     label: group.label,
-    to: filterLink(group.open.filter, router),
+    to: groupLink(group),
     segments: [piece('undecided', group.undecided), piece('true', group.true), piece('not-exploitable', group.notExploitable), piece('false', group.false)],
     end: openEnd(group.open.count, group.undecided.count),
     endTip: openEndTip(group.open.count, group.undecided.count, group.unreviewed.count),
@@ -63,7 +72,7 @@ const cell = (counted: Counted) => ({ text: count(counted.count), to: counted.co
 const tableRows = computed<TableRow[]>(() => groups.value.map(group => ({
   key: group.key,
   cells: {
-    group: { text: group.label },
+    group: { text: group.label, to: by.value === 'project' ? groupLink(group) : undefined },
     open: cell(group.open),
     undecided: cell(group.undecided),
     true: cell(group.true),
@@ -85,7 +94,7 @@ const title = computed(() => by.value === 'project' ? graphTitles.openByProject 
     :legend="legend"
     :state="state"
     :error="failure"
-    :empty="graphEmpty.open"
+    :empty="empty"
     :plot-height="Math.max(3, groups.length) * 38"
     @reload="stats.reload()"
   >

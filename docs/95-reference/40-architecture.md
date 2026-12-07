@@ -65,7 +65,7 @@ The shell answers every path that is not the API's, the sign-in's or an asset, s
 
 | Path | Name | Page |
 | --- | --- | --- |
-| `/` | `overview` | The first run page while no project exists, else it leads on to the first project's queue |
+| `/` | `overview` | The overview of every project's findings, runs and judgements, or the first run's page while no project exists |
 | `/projects/:project` | `dashboard` | A project's dashboard |
 | `/projects/:project/findings` | `queue` | A project's queue |
 | `/projects/:project/findings/:finding` | `finding` | A finding, by its number |
@@ -107,7 +107,7 @@ Every `vite build` weighs the bundle against a budget, with a plugin in `web/bui
 Each build prints one line, which names the largest page, and reads like this:
 
 ```text
-budget: shell 121.7 of 140 KB · largest page QueuePage 15.4 of 40 KB · charts 0.0 of 30 KB · css 17.5 of 30 KB · fonts 4 files, 110.6 of 140 KB
+budget: shell 131.6 of 140 KB · largest page OverviewPage 24.3 of 40 KB · charts 6.5 of 30 KB · css 17.9 of 30 KB · fonts 4 files, 110.6 of 140 KB
 ```
 
 The build fails, with every overrun listed, when a part is past its budget. It counts the font files exactly, four, and fails when a font preload of `index.html` names a file the build did not emit.
@@ -116,7 +116,7 @@ The build fails, with every overrun listed, when a part is past its budget. It c
 
 The dashboards' charts are drawn by the app's own templates: SVG elements written in Vue components under `web/src/components/charts/`, over `d3-array` for the two things arithmetic does badly, a nice maximum and its ticks. Nothing else of d3 is used. Positions along x are percentages of the plot's width and along y are pixels, so no code measures the page, and a line is a `<line>` between two neighbouring points. The chunk the build names `charts` holds these components and `d3-array`, so only a page that draws a chart loads them.
 
-Each chart has the same parts: a card with its title, its legend, a sentence for a reader of the plot, its caption, and a switch between the chart and its table. The table is a real `<table>` with every value as text and every count a link to the findings it counts, and it is the keyboard path: the plot's marks are links that no key reaches, so a page of charts does not put dozens of stops between its controls. A pointer's tooltip is text only, stays while the pointer is over its mark or over it, and goes with Escape. Every text a chart draws, a project's name and a profile's id included, goes through the shown text, as every other text a result or a person wrote does.
+Each chart has the same parts: a card with its title, its legend, a sentence for a reader of the plot, its caption, and a switch between the chart and its table. The table is a real `<table>` with every value as text and every count a link to the findings it counts, and it is the keyboard path: the plot is a figure (`role="figure"`, named by the title and described by that sentence) whose marks are links that no key reaches, so a page of charts does not put dozens of stops between its controls. A pointer's tooltip is text only, stays while the pointer is over its mark or over it, and goes with Escape. Every text a chart draws, a project's name and a profile's id included, goes through the shown text, as every other text a result or a person wrote does.
 
 A colour is a class that reads one of the theme's data tokens, never a value a page passes, so the four palettes (light, dark, and each with more contrast) reach every mark from one stylesheet, `web/src/styles/charts.css`. Under forced colours the page's own colours are dropped, so the judgements are told apart by texture instead: the three patterns of `ChartPatterns` (45 degrees for true, minus 45 for false, both for not exploitable) are drawn once by the shell, and the marks fill with them. Charts never animate.
 

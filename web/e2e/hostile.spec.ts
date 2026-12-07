@@ -108,7 +108,7 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
   }
 
   const where = { project, finding: 0 }
-  for (const name of ['queue', 'runs', 'run', 'dashboard']) {
+  for (const name of ['queue', 'runs', 'run', 'dashboard', 'overview']) {
     const view = viewNamed(name)
     // The dashboard links the project's repository, an https address the admin gave, and no other.
     await inspect(view.path(where), [view.ready(page)], name === 'dashboard' ? [`https://github.com/example/${project}`] : [])

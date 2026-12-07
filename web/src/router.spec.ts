@@ -6,8 +6,8 @@ import { useSession } from '~/composables/useSession'
 import { api, ApiProblem, onSessionEnded } from '~/lib/api'
 import LocalSignInPage from '~/pages/LocalSignInPage.vue'
 import NotFoundPage from '~/pages/NotFoundPage.vue'
+import OverviewPage from '~/pages/OverviewPage.vue'
 import SignInPage from '~/pages/SignInPage.vue'
-import WelcomePage from '~/pages/WelcomePage.vue'
 import { fakePlatform, problem } from '~/test/platform'
 import { createAppRouter, documentTitle, openSignInWhenTheSessionEnds, routes, uploadTarget } from './router'
 
@@ -55,7 +55,7 @@ describe('router', () => {
 
     const root = await go('/')
     expect(root.currentRoute.value.name).toBe('overview')
-    expect(root.currentRoute.value.matched[0]?.components?.default).toBe(WelcomePage)
+    expect(root.currentRoute.value.matched[0]?.components?.default).toBe(OverviewPage)
 
     for (const path of ['/runs/3', '/projects/example/findings/seven', '/projects/example/runs/three', '/no/such/page']) {
       const router = await go(path)
