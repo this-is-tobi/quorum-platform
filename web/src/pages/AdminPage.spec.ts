@@ -32,8 +32,8 @@ const setRole = (id: string) => `PUT /v1/admin/members/${id}`
 let fake: ReturnType<typeof fakePlatform>
 let mounted: ReturnType<typeof mount> | undefined
 
-async function page() {
-  mounted = mount(AdminPage, { attachTo: document.body })
+async function page(part: 'members' | 'platform' = 'members') {
+  mounted = mount(AdminPage, { props: { part }, attachTo: document.body })
   await flushPromises()
   return mounted
 }
@@ -55,11 +55,19 @@ afterEach(() => {
 })
 
 describe('adminPage', () => {
-  it('draws the lines the platform sends of what it chose, as they come', async () => {
-    const wrapper = await page()
+  it('draws the lines the platform sends of what it chose, as they come, at the platform part and nothing of the members', async () => {
+    const wrapper = await page('platform')
 
     expect(wrapper.find('h1').text()).toBe('What the platform chose')
     expect(wrapper.findAll('ul[aria-label="Choices"] li').map(li => li.text())).toEqual(lines)
+    expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('names the members part by its heading, with the members and none of the choices', async () => {
+    const wrapper = await page('members')
+
+    expect(wrapper.findAll('h1').map(h1 => h1.text())).toEqual(['Members'])
+    expect(wrapper.find('ul[aria-label="Choices"]').exists()).toBe(false)
   })
 
   it('lists the members with their name, identity, role and when they were last seen', async () => {

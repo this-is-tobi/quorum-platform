@@ -1,4 +1,5 @@
 import type { components } from '~/types/api'
+import { shownText } from '~/lib/shown-text'
 import { sourceWords } from './source'
 
 type Outcome = components['schemas']['Outcome']
@@ -39,3 +40,11 @@ export function uploadWords({ project, outcome }: UploadOutcome): UploadWords {
       }
   }
 }
+
+/** What the upload page says of a project in its address that the list does not hold: the slug is the address's, so shown text. */
+export function unknownUploadProject(slug: string): string {
+  return `No such project: ${shownText(slug)} is not one you can upload to.`
+}
+
+/** The link of that sentence, which leads to the upload that has no project, where one is chosen. */
+export const chooseUploadProject = 'Choose a project'

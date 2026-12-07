@@ -60,7 +60,7 @@ A page holds at most `limit` rows, 50 by default and 200 at most. When another p
 
 ## In the browser
 
-The web app draws the queue at `/projects/<project>/findings` and a finding at `/projects/<project>/findings/<number>`, and the first page a person with a project lands on is the queue. Everything below is done by keyboard, and a key typed in a field, the filter or a note, is that field's and decides nothing.
+The web app draws the queue at `/projects/<project>/findings` and a finding at `/projects/<project>/findings/<number>` ([the routes](../95-reference/40-architecture.md#the-routes) lists every address), and the first page a person with a project lands on is the queue. Everything below is done by keyboard, and a key typed in a field, the filter or a note, is that field's and decides nothing.
 
 ### The keys
 

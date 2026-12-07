@@ -140,7 +140,7 @@ test('leads to the runs, a run and the summary from the frame and from the uploa
 
   await open(page, people.admin.subject, `/projects/${slug}/findings`)
   const views = page.getByRole('navigation', { name: 'Main' })
-  await expect(views.getByRole('link')).toHaveText(['Overview', 'Upload', 'Dashboard', /^Findings/, 'Runs', 'Members'])
+  await expect(views.getByRole('link')).toHaveText(['Overview', 'Dashboard', /^Findings/, 'Runs', 'Upload', 'Members', 'Platform'])
 
   await views.getByRole('link', { name: 'Runs', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs$`))
@@ -153,7 +153,7 @@ test('leads to the runs, a run and the summary from the frame and from the uploa
   await expect(head(page)).toContainText(`Run #1 · ${slug}`)
 
   await views.getByRole('link', { name: 'Dashboard', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/summary$`))
+  await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`))
   await expect(page.getByText(new RegExp(`^${slug} · last run #1 of 3333333 \\(.*, a full result\\)$`))).toBeVisible()
   await expect(detail(page, 'open')).toHaveText('1: code-review 1')
   await expect(detail(page, 'triage')).toHaveText('1 undecided · 0 true · 0 false · 0 not exploitable')

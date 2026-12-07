@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { UploadOutcome } from '~/lib/words/upload'
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
@@ -12,13 +12,15 @@ import { ApiProblem } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
 import { uploadResult } from '~/lib/upload'
 import { deniedWords as deniedSentence, failureWords, problemTitle } from '~/lib/words/problems'
-import { uploadWords } from '~/lib/words/upload'
+import { chooseUploadProject, unknownUploadProject, uploadWords } from '~/lib/words/upload'
 import { sizeWords } from '~/lib/words/values'
 
 /**
  * The upload (Decision 34): a result of quorum, chosen with the button or dropped on the zone,
  * kept exactly as it is, and what became of it in the platform's own words. A person whose role
- * cannot upload is told which role can, in place of the zone.
+ * cannot upload is told which role can, in place of the zone. At `/projects/<project>/upload` the project is the
+ * address's, and a choice in the select moves the address, while a project the list does not hold is said and
+ * never replaced by another; at `/upload`, which no project owns yet, the select chooses.
  */
 type Phase
   = | { state: 'idle' }
@@ -30,19 +32,35 @@ type Phase
     | { state: 'unreached', words: string }
 
 const router = useRouter()
+const route = useRoute()
 const { me, can } = useSession()
 const projects = useProjects()
 
 const slugs = computed(() => (projects.list.value ?? []).map(project => project.slug))
 const chosen = ref('')
-watch(slugs, (known) => {
+const routed = computed(() => typeof route.params.project === 'string' ? route.params.project : undefined)
+watch([slugs, routed], ([known, wanted]) => {
   if (known.length === 0 && projects.list.value) {
     // No project yet: the first run says how to add one.
     void router.replace('/')
+  } else if (wanted !== undefined) {
+    // A project the list does not hold is never swapped for another: the page says so (`unknown`).
+    chosen.value = known.includes(wanted) ? wanted : ''
   } else if (!known.includes(chosen.value)) {
     chosen.value = known[0] ?? ''
   }
 }, { immediate: true })
+
+// The list loaded and does not hold the address's project: nothing here may be uploaded to another in its place.
+const unknown = computed(() => routed.value !== undefined && projects.list.value !== null && !slugs.value.includes(routed.value))
+
+// A choice of the person's, which a project's address follows, so that the crumbs and the sidebar say the same.
+function choose(slug: string) {
+  chosen.value = slug
+  if (routed.value !== undefined && slug !== routed.value) {
+    void router.replace({ name: 'upload', params: { project: slug } })
+  }
+}
 
 const canUpload = computed(() => can('runs.upload'))
 const denied = computed(() => ({ role: me.value?.role ?? '', action: 'upload', can: rolesWith('runs.upload') }))
@@ -113,9 +131,15 @@ function dropped(event: DragEvent) {
     </p>
 
     <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" class="mt-4" />
+    <div v-else-if="routed !== undefined && unknown" class="mt-4 flex flex-col items-start gap-2" role="status">
+      <p><ShownText :text="unknownUploadProject(routed)" /></p>
+      <RouterLink :to="{ name: 'upload-chooser' }" class="underline">
+        {{ chooseUploadProject }}
+      </RouterLink>
+    </div>
     <template v-else-if="slugs.length > 0">
       <div class="mt-4">
-        <Select v-model="chosen" label="Project" :options="slugs" :disabled="busy" />
+        <Select :model-value="chosen" label="Project" :options="slugs" :disabled="busy" @update:model-value="choose" />
       </div>
 
       <p v-if="!canUpload" class="mt-4 rounded-md border border-border bg-card p-3">

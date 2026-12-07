@@ -59,6 +59,39 @@ The other 25 are the registry's, unchanged. Two primitives of the app's own sit 
 
 **The fonts** are Geist Sans (400, 500 and 600) and Geist Mono (400), the latin subset, from `@fontsource` 5.3.0, under the SIL Open Font License, whose text is `web/public/fonts/LICENSE-geist.txt`. The four files are bundled and served from the app's own origin under `font-src 'self'`, and the sans 400 and 600 are preloaded. **The icons** are `@lucide/vue`'s, imported one by one, and drawn as components, never as strings. **The toasts** are `vue-sonner`'s, from its module build alone, drawn by one `Toaster` at the bottom right of the page; `useToast` says a sentence into it.
 
+## The routes
+
+The shell answers every path that is not the API's, the sign-in's or an asset, so the app's router, in `web/src/router.ts`, decides what a path shows. Every page is its own chunk, loaded the first time its address is opened, and every route says its layout and its crumbs: the breadcrumbs and the document's title are both made from them.
+
+| Path | Name | Page |
+| --- | --- | --- |
+| `/` | `overview` | The first run page while no project exists, else it leads on to the first project's queue |
+| `/projects/:project` | `dashboard` | A project's dashboard |
+| `/projects/:project/findings` | `queue` | A project's queue |
+| `/projects/:project/findings/:finding` | `finding` | A finding, by its number |
+| `/projects/:project/runs` | `runs` | A project's runs |
+| `/projects/:project/runs/:run` | `run` | A run, by its number |
+| `/projects/:project/upload` | `upload` | The upload to a project |
+| `/upload` | `upload-chooser` | The upload with no project, whose `Project` field chooses |
+| `/settings/members` | `members` | The members and their roles |
+| `/settings/platform` | `platform` | What the platform chose |
+| `/sign-in`, `/sign-in/local`, `/no-role` | `sign-in`, `sign-in-local`, `no-role` | The pages before a role, in a bare card with no sidebar |
+| Any other path | `not-found` | `Nothing here: <path> is no page of the platform.`, inside the shell, with `Go to the overview` |
+
+The members and the platform are one page component, shown in two parts by a prop. The sign-in pages are the only routes open to a person who is not signed in; the no-role page needs a session. The guard that sends a person where their session says they belong is the one the first version had: the sign-in page of the platform's mode when no one is signed in, the no-role page when they hold no role, and the overview for a person with a role who opens any of the three.
+
+**Addresses of the first version** keep working, each sent to its new address with its query and its hash:
+
+| Address | Goes to |
+| --- | --- |
+| `/projects/:project/summary` | `/projects/:project` |
+| `/admin` | `/settings/members` |
+| `/upload` | `/projects/<project>/upload` when the project last visited, which the browser keeps as `qp-project`, is one the person may read; else it stays, as the upload with no project |
+
+A cold load has no list of projects yet, and a redirect is synchronous, so `/upload` is a route that waits for the list the shell loads once, then chooses. A list that did not load leaves the person on the upload with no project, which says so, and never guesses a project.
+
+**A page whose code did not load** is not left blank. After a deploy, a tab left open still names the files the last build had, and the browser cannot import them: the router's error handler then loads the address afresh, once, with `location.assign`, and notes the address in the tab's `sessionStorage` (`qp-page-retry`). If the same address fails again in that tab, or the tab cannot keep the note, the shell says `This page did not load. Reload to try again.` with a `Reload` button in the page's place, so that nothing loops. A page that loads clears the note. Any other error the router meets is reported as it would be without the handler.
+
 ## The web app's weight
 
 Every `vite build` weighs the bundle against a budget, with a plugin in `web/build/checks.ts`: sizes are gzip at level 9, a KB is 1,024 bytes, and the fonts are weighed raw.
@@ -71,10 +104,10 @@ Every `vite build` weighs the bundle against a budget, with a plugin in `web/bui
 | CSS | Every `.css` file | 30 KB |
 | Fonts | The `.woff2` files, raw | 4 files, 140 KB |
 
-Each build prints one line, which reads like this when no page is loaded lazily:
+Each build prints one line, which names the largest page, and reads like this:
 
 ```text
-budget: shell 119.9 of 140 KB · largest page none · charts 0.0 of 30 KB · css 15.7 of 30 KB · fonts 4 files, 110.6 of 140 KB
+budget: shell 121.7 of 140 KB · largest page QueuePage 15.4 of 40 KB · charts 0.0 of 30 KB · css 17.5 of 30 KB · fonts 4 files, 110.6 of 140 KB
 ```
 
 The build fails, with every overrun listed, when a part is past its budget. It counts the font files exactly, four, and fails when a font preload of `index.html` names a file the build did not emit.

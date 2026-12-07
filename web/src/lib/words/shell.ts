@@ -1,4 +1,5 @@
 import type { components } from '~/types/api'
+import { shownText } from '~/lib/shown-text'
 import { count, relativeTime } from '~/lib/words/values'
 
 type LastRun = Pick<components['schemas']['ProjectLastRun'], 'receivedAt' | 'status'>
@@ -54,6 +55,8 @@ export const pageNames = {
   runs: 'Runs',
   upload: 'Upload',
   members: 'Members',
+  platform: 'Platform',
+  nothingHere: 'Nothing here',
   signIn: 'Sign in',
   noRole: 'No role',
 } as const
@@ -173,3 +176,14 @@ export const titleJoiner = ' · '
 export function numberCrumb(n: number): string {
   return `#${n}`
 }
+
+/** The not-found page's heading: the path that was asked for, as the text it is, since a person typed it. */
+export function notFound(path: string): string {
+  return `Nothing here: ${shownText(path)} is no page of the platform.`
+}
+
+/** The not-found page's button, which leads back to the overview. */
+export const goToOverview = 'Go to the overview'
+
+/** What the shell says in the page's place when the page's code did not load twice in a row, as after a deploy. */
+export const pageFailed = 'This page did not load. Reload to try again.'

@@ -18,17 +18,17 @@ test.afterAll(async () => {
   await admin.dispose()
 })
 
-async function openAdmin(page: Page, subject = people.admin.subject) {
+async function openAdmin(page: Page, part: 'members' | 'platform', subject = people.admin.subject) {
   await signIn(page, subject)
-  await page.goto('/admin')
-  await expect(page.getByRole('heading', { name: 'What the platform chose' })).toBeVisible()
+  await page.goto(`/settings/${part}`)
+  await expect(page.getByRole('heading', { name: part === 'members' ? 'Members' : 'What the platform chose' })).toBeVisible()
 }
 
 const roleOf = (page: Page, name: string) => page.getByRole('combobox', { name: new RegExp(`^Role of ${name}: `) })
 
 test('lists what the platform chose', async ({ page }) => {
   const { lines } = await (await admin.get('/v1/admin/choices')).json() as { lines: string[] }
-  await openAdmin(page)
+  await openAdmin(page, 'platform')
 
   // The page draws the lines the API sends, as they come, and the start log prints the same.
   await expect(page.getByLabel('Choices').getByRole('listitem')).toHaveText(lines)
@@ -36,11 +36,11 @@ test('lists what the platform chose', async ({ page }) => {
   await expect(page.getByLabel('Choices')).toContainText('sign-in: the identity provider at localhost:')
   await expect(page.getByLabel('Choices')).toContainText('quorum: reads results of quorum 0.18.0')
   expect(JSON.stringify(lines)).not.toMatch(/postgres:\/\/|password/i)
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Members')
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Platform')
 })
 
 test('sets a member\'s role, and keeps the last admin', async ({ page }) => {
-  await openAdmin(page)
+  await openAdmin(page, 'members')
   const toast = page.getByRole('region', { name: /Notifications/ })
 
   await expect(page.getByRole('columnheader')).toHaveText(['Name', 'Identity', 'Role', 'Last seen'])
@@ -69,7 +69,7 @@ test('sets a member\'s role, and keeps the last admin', async ({ page }) => {
 
 test('tells a triager which role opens the page', async ({ page }) => {
   await signIn(page, people.triager.subject)
-  await page.goto('/admin')
+  await page.goto('/settings/members')
 
   await expect(page.getByText('The admin page did not load: Your role, ')).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Members' })).toBeHidden()

@@ -28,8 +28,11 @@ export const mainViews: View[] = [
   { name: 'finding', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByText('the quote matched line') },
   { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: heading(/^Run #1 · /) },
   { name: 'runs', path: ({ project }) => `/projects/${project}/runs`, as: people.admin.subject, ready: page => page.getByText(/^Run #1 · /) },
-  { name: 'summary', path: ({ project }) => `/projects/${project}/summary`, as: people.admin.subject, ready: page => page.getByText(/^proofs/) },
-  { name: 'admin', path: () => '/admin', as: people.admin.subject, ready: heading('What the platform chose') },
+  { name: 'project-upload', path: ({ project }) => `/projects/${project}/upload`, as: people.admin.subject, ready: heading('Upload a result') },
+  { name: 'dashboard', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: page => page.getByText(/^proofs/) },
+  { name: 'members', path: () => '/settings/members', as: people.admin.subject, ready: heading('Members') },
+  { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: heading('What the platform chose') },
+  { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },
 ]
 
 /** The first run page, which needs a platform with no project. */

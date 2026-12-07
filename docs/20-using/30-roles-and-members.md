@@ -26,7 +26,7 @@ Each route names the permission it needs, and the permission is one of three kin
 | `runs.upload` | Uploading a result to a project | no | yes | yes |
 | `decisions.write` | Recording a decision on a finding | no | yes | yes |
 | `projects.write` | Adding a project | no | no | yes |
-| `settings.read` | What the platform chose, which [the admin page](../30-security/10-the-boundary.md) shows | no | no | yes |
+| `settings.read` | What the platform chose, which [the platform page](../30-security/10-the-boundary.md), `/settings/platform`, shows | no | no | yes |
 | `members.read` | The list of members and their roles | no | no | yes |
 | `members.write` | Giving a member a role, changing it or taking it away | no | no | yes |
 
@@ -38,7 +38,7 @@ Each route names the permission it needs, and the permission is one of three kin
 
 Anyone the identity provider lets in is written down at their first sign-in, and holds no role until an admin gives them one. They are signed in: `GET /v1/me` answers who they are with an empty `role` and no permissions, and they can sign out. Every route that needs a role is answered 403 `authz.denied`.
 
-They need an admin to give them one, and the admin needs to know who they are: the members' list shows each person's name, the host of the issuer they signed in through and their subject there.
+They need an admin to give them one, and the admin needs to know who they are: the members' list, the `Members` page at `/settings/members`, shows each person's name, the host of the issuer they signed in through and their subject there.
 
 ## Giving a role
 

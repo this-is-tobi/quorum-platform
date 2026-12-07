@@ -14,6 +14,7 @@ import {
   crumbSeparator,
   darkLabel,
   densityLabel,
+  goToOverview,
   hideSidebar,
   identityLine,
   lightLabel,
@@ -23,9 +24,11 @@ import {
   navTooltip,
   noProjectMatches,
   noProjectYet,
+  notFound,
   numberCrumb,
   openMenu,
   organizationLabel,
+  pageFailed,
   pageNames,
   platformVersion,
   productName,
@@ -72,6 +75,8 @@ describe('the shell\'s words', () => {
       runs: 'Runs',
       upload: 'Upload',
       members: 'Members',
+      platform: 'Platform',
+      nothingHere: 'Nothing here',
       signIn: 'Sign in',
       noRole: 'No role',
     })
@@ -116,6 +121,16 @@ describe('the shell\'s words', () => {
   it('says the projects did not load, and how to go on', () => {
     expect(projectsFailed('Something went wrong on the platform\'s side.')).toBe('Projects did not load: Something went wrong on the platform\'s side. Reload to try again.')
     expect(reloadLabel).toBe('Reload')
+  })
+
+  it('says the page that is not there, with its path as the text it is, and the way back', () => {
+    expect(notFound('/nothing/here')).toBe('Nothing here: /nothing/here is no page of the platform.')
+    expect(notFound(`/a${String.fromCharCode(0x202E)}b`)).toBe('Nothing here: /a<U+202E>b is no page of the platform.')
+    expect(goToOverview).toBe('Go to the overview')
+  })
+
+  it('says a page whose code did not load, and how to go on', () => {
+    expect(pageFailed).toBe('This page did not load. Reload to try again.')
   })
 
   it('writes the crumbs\' separator, the title\'s joiner and a numbered crumb', () => {

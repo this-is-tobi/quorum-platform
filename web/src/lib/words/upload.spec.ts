@@ -1,6 +1,6 @@
 import type { UploadOutcome, UploadWords } from './upload'
 import { describe, expect, it } from 'vitest'
-import { uploadWords } from './upload'
+import { chooseUploadProject, unknownUploadProject, uploadWords } from './upload'
 
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
 const security = { profile: 'security', kept: 3, new: 2, seen: 1, unreviewed: 4, discarded: 5 }
@@ -66,5 +66,16 @@ describe('uploadWords', () => {
     })
 
     expect(words).toEqual({ lines: ['This result is run #5 already: it was stored once, and nothing changed.'] })
+  })
+})
+
+describe('unknownUploadProject', () => {
+  it('says the project of the address is not one to upload to, and where to choose', () => {
+    expect(unknownUploadProject('ghost')).toBe('No such project: ghost is not one you can upload to.')
+    expect(chooseUploadProject).toBe('Choose a project')
+  })
+
+  it('draws the slug as the text it is, hidden characters made visible', () => {
+    expect(unknownUploadProject(`gh${String.fromCharCode(0x202E)}ost`)).toBe('No such project: gh<U+202E>ost is not one you can upload to.')
   })
 })

@@ -5,12 +5,13 @@ import { itemOf, navItems } from './nav'
 describe('navItems', () => {
   it('lists the sidebar\'s pages in their order, with the figure beside the findings', () => {
     expect(navItems.map(({ name, label, scope, count }) => ({ name, label, scope, count }))).toEqual([
-      { name: 'welcome', label: 'Overview', scope: 'org', count: undefined },
-      { name: 'summary', label: 'Dashboard', scope: 'project', count: undefined },
+      { name: 'overview', label: 'Overview', scope: 'org', count: undefined },
+      { name: 'dashboard', label: 'Dashboard', scope: 'project', count: undefined },
       { name: 'queue', label: 'Findings', scope: 'project', count: 'undecided' },
       { name: 'runs', label: 'Runs', scope: 'project', count: undefined },
-      { name: 'upload', label: 'Upload', scope: 'org', count: undefined },
-      { name: 'admin', label: 'Members', scope: 'admin', count: undefined },
+      { name: 'upload', label: 'Upload', scope: 'project', count: undefined },
+      { name: 'members', label: 'Members', scope: 'admin', count: undefined },
+      { name: 'platform', label: 'Platform', scope: 'admin', count: undefined },
     ])
   })
 
@@ -27,7 +28,7 @@ describe('navItems', () => {
 
     for (const item of navItems.filter(candidate => candidate.scope === 'project')) {
       expect(() => router.resolve({ name: item.name }), item.name).toThrow()
-      expect(router.resolve({ name: item.name, params: { project: 'acme' } }).href, item.name).toContain('/projects/acme/')
+      expect(router.resolve({ name: item.name, params: { project: 'acme' } }).href, item.name).toMatch(/^\/projects\/acme(\/|$)/)
     }
     for (const item of navItems.filter(candidate => candidate.scope !== 'project')) {
       expect(() => router.resolve({ name: item.name }), item.name).not.toThrow()
@@ -42,10 +43,12 @@ describe('navItems', () => {
 })
 
 describe('itemOf', () => {
-  it('gives a finding to the queue and a run to the runs, and every other route to itself', () => {
+  it('gives a finding to the queue, a run to the runs and the upload with no project to the upload, and every other route to itself', () => {
     expect(itemOf('finding')).toBe('queue')
     expect(itemOf('run')).toBe('runs')
-    expect(itemOf('summary')).toBe('summary')
+    expect(itemOf('upload-chooser')).toBe('upload')
+    expect(itemOf('dashboard')).toBe('dashboard')
+    expect(itemOf('not-found')).toBe('not-found')
     expect(itemOf(undefined)).toBeUndefined()
     expect(itemOf(Symbol('x'))).toBeUndefined()
   })

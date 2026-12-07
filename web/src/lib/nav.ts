@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { ChartColumn, History, LayoutDashboard, ListChecks, Upload, Users } from '@lucide/vue'
+import { ChartColumn, History, LayoutDashboard, ListChecks, ServerCog, Upload, Users } from '@lucide/vue'
 import { pageNames } from '~/lib/words/shell'
 
 /** One entry of the sidebar: the route it names, its words and icon, and which group it belongs to. */
@@ -16,20 +16,20 @@ export interface NavItem {
 
 /**
  * The sidebar's items, in their order. A later task adds the row of a page when the page exists: the
- * overview names the first-run route and the dashboard the summary until their pages replace them, and the
- * upload is the organization's until its page takes a project.
+ * overview names the first-run route until its page replaces it.
  */
 export const navItems: readonly NavItem[] = [
-  { name: 'welcome', label: pageNames.overview, icon: LayoutDashboard, scope: 'org' },
-  { name: 'summary', label: pageNames.dashboard, icon: ChartColumn, scope: 'project' },
+  { name: 'overview', label: pageNames.overview, icon: LayoutDashboard, scope: 'org' },
+  { name: 'dashboard', label: pageNames.dashboard, icon: ChartColumn, scope: 'project' },
   { name: 'queue', label: pageNames.findings, icon: ListChecks, scope: 'project', count: 'undecided' },
   { name: 'runs', label: pageNames.runs, icon: History, scope: 'project' },
-  { name: 'upload', label: pageNames.upload, icon: Upload, scope: 'org' },
-  { name: 'admin', label: pageNames.members, icon: Users, scope: 'admin' },
+  { name: 'upload', label: pageNames.upload, icon: Upload, scope: 'project' },
+  { name: 'members', label: pageNames.members, icon: Users, scope: 'admin' },
+  { name: 'platform', label: pageNames.platform, icon: ServerCog, scope: 'admin' },
 ]
 
-// A page that belongs to another's item: a finding is the queue's, a run is the runs'.
-const owners: Readonly<Record<string, string>> = { finding: 'queue', run: 'runs' }
+// A page that belongs to another's item: a finding is the queue's, a run is the runs', and the upload that has no project yet is the upload's.
+const owners: Readonly<Record<string, string>> = { finding: 'queue', run: 'runs', 'upload-chooser': 'upload' }
 
 /** The item a route belongs to: its own, or the one whose page it opens from. */
 export function itemOf(routeName: unknown): string | undefined {

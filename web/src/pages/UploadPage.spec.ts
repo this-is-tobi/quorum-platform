@@ -31,16 +31,17 @@ let fake: ReturnType<typeof fakePlatform>
 // The run's page, as the app's router names it, for the link to a stored run.
 const runRoute: RouteRecordRaw = { path: '/projects/:project/runs/:run', name: 'run', component: { render: () => null } }
 
-async function page() {
+async function page(path = '/upload') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/upload', component: UploadPage },
+      { path: '/upload', name: 'upload-chooser', component: UploadPage },
+      { path: '/projects/:project/upload', name: 'upload', component: UploadPage },
       { path: '/', component: { render: () => null } },
       runRoute,
     ],
   })
-  await router.push('/upload')
+  await router.push(path)
   // The shell loads the list, once, before any page reads it.
   await useProjects().load()
   const wrapper = mount(UploadPage, { global: { plugins: [router] }, attachTo: document.body })
@@ -74,6 +75,53 @@ describe('uploadPage', () => {
     expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: example-project')
     expect(wrapper.find('[data-testid="drop-zone"]').text()).toContain('Drop result.json here')
     expect(wrapper.findAll('button').map(button => button.text())).toContain('Choose a file')
+  })
+
+  it('takes its project from the address when the route has one, and moves the address with a choice', async () => {
+    fake.answer('GET /v1/projects', { body: [project, { ...project, slug: 'other-project', name: 'Other' }] })
+    const { wrapper, router } = await page('/projects/other-project/upload')
+
+    expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: other-project')
+
+    wrapper.findComponent(Select).vm.$emit('update:modelValue', 'example-project')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/upload')
+    expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: example-project')
+  })
+
+  it('draws no form for a project of the address the list does not hold: it says so, and leads to the chooser', async () => {
+    fake.answer('GET /v1/projects', { body: [project] })
+    const { wrapper, router } = await page(`/projects/gh${encodeURIComponent(String.fromCharCode(0x202E))}ost/upload`)
+
+    expect(wrapper.find('[role="combobox"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No such project: gh<U+202E>ost is not one you can upload to.')
+    const link = wrapper.find('a')
+    expect(link.text()).toBe('Choose a project')
+    expect(link.attributes('href')).toBe('/upload')
+    expect(router.currentRoute.value.fullPath).toBe(`/projects/gh${encodeURIComponent(String.fromCharCode(0x202E))}ost/upload`)
+    expect(fake.made('POST /v1/projects/example-project/runs')).toHaveLength(0)
+  })
+
+  it('preselects the project of the address when the list holds it', async () => {
+    fake.answer('GET /v1/projects', { body: [{ ...project, slug: 'first-project', name: 'First' }, project] })
+    const { wrapper } = await page('/projects/example-project/upload')
+
+    expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: example-project')
+    expect(wrapper.text()).not.toContain('No such project')
+  })
+
+  it('leaves the address alone at /upload, whichever project is chosen', async () => {
+    fake.answer('GET /v1/projects', { body: [project, { ...project, slug: 'other-project', name: 'Other' }] })
+    const { wrapper, router } = await page()
+
+    wrapper.findComponent(Select).vm.$emit('update:modelValue', 'other-project')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/upload')
+    expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: other-project')
   })
 
   it('tells a person whose role cannot upload which can, in place of the zone', async () => {

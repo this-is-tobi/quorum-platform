@@ -1,6 +1,8 @@
-import type { RouteLocationNormalized, RouteLocationRaw, Router, RouteRecordRaw, RouterHistory } from 'vue-router'
+import type { RouteLocationNamedRaw, RouteLocationNormalized, RouteLocationRaw, RouteMeta, Router, RouteRecordRaw, RouterHistory } from 'vue-router'
 import type { ApiProblem } from '~/lib/api'
+import type { components } from '~/types/api'
 import { createRouter, createWebHistory } from 'vue-router'
+import { watchPageLoads } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { shownText } from '~/lib/shown-text'
@@ -33,13 +35,23 @@ export function documentTitle(crumbs: Crumb[]): string {
   return shownText([...named.map(crumb => crumb.label).reverse(), productName].join(titleJoiner))
 }
 
-const overview: Crumb = { label: pageNames.overview, to: { name: 'welcome' } }
+type Project = components['schemas']['Project']
+
+/**
+ * The crumbs of the route the app is on. The route before the first navigation has settled, which a page that
+ * did not load leaves it on, names no page, so it has none.
+ */
+export function crumbsOf(route: RouteLocationNormalized): Crumb[] {
+  return (route.meta.crumbs as RouteMeta['crumbs'] | undefined)?.(route) ?? []
+}
+
+const overview: Crumb = { label: pageNames.overview, to: { name: 'overview' } }
 
 // A project's crumb is its name once the list is loaded, and its slug until then; it leads to its dashboard.
 function projectCrumb(route: RouteLocationNormalized): Crumb {
   const slug = String(route.params.project)
   const name = useProjects().list.value?.find(project => project.slug === slug)?.name
-  return { label: name ?? slug, to: { name: 'summary', params: { project: slug } } }
+  return { label: name ?? slug, to: { name: 'dashboard', params: { project: slug } } }
 }
 
 const projectPage = (label: string) => (route: RouteLocationNormalized): Crumb[] => [overview, projectCrumb(route), { label }]
@@ -54,34 +66,64 @@ function numberedPage(list: 'queue' | 'runs', label: string, param: 'finding' | 
   ]
 }
 
+const chooser = { name: 'upload-chooser' } as const
+
 /**
- * The app's routes. The shell answers every path that is not the API's, the sign-in's or
- * an asset, so the router decides what a path shows: a project's queue and its findings by number,
- * its runs, a run by number and its summary, the upload, the admin page, and for a path it does not
- * know the first run, which leads on to a project's queue.
+ * Where `/upload` goes (Decision 17): the upload of the project last visited when the list holds it, else
+ * the chooser, the upload with no project, whose `Project` select picks one.
  */
-const routes: RouteRecordRaw[] = [
+export function uploadTarget(list: Project[], remembered: string | null): RouteLocationNamedRaw {
+  return remembered !== null && list.some(project => project.slug === remembered)
+    ? { name: 'upload', params: { project: remembered } }
+    : chooser
+}
+
+// A cold load has no list yet, and a redirect is synchronous, so the route waits for the shell's one load. A list
+// that did not load leaves the chooser, which says so.
+async function chooseUpload(to: RouteLocationNormalized): Promise<true | RouteLocationRaw> {
+  const projects = useProjects()
+  await projects.load()
+  const target = uploadTarget(projects.list.value ?? [], projects.visited.value)
+  return target === chooser ? true : { ...target, query: to.query, hash: to.hash }
+}
+
+/**
+ * The app's routes, each page loaded alone when it is first opened. The shell answers every path that is not the
+ * API's, the sign-in's or an asset, so the router decides what a path shows (Decision 17): the overview, a
+ * project's dashboard, queue, findings, runs and upload, the upload that has no project yet, the members and the
+ * platform of the settings, and for a path it does not know the not-found page. 0.1.0's `/projects/:project/summary`
+ * and `/admin` redirect to their new addresses, with the query and the hash kept, and `/upload` to the upload of the
+ * project last visited.
+ */
+export const routes: RouteRecordRaw[] = [
   { path: '/sign-in', name: 'sign-in', component: () => import('~/pages/SignInPage.vue'), meta: { public: true, layout: 'bare', crumbs: () => [{ label: pageNames.signIn }] } },
   { path: '/sign-in/local', name: 'sign-in-local', component: () => import('~/pages/LocalSignInPage.vue'), meta: { public: true, layout: 'bare', crumbs: () => [{ label: pageNames.signIn }] } },
   { path: '/no-role', name: 'no-role', component: () => import('~/pages/NoRolePage.vue'), meta: { layout: 'bare', crumbs: () => [{ label: pageNames.noRole }] } },
+  { path: '/', name: 'overview', component: () => import('~/pages/WelcomePage.vue'), meta: { layout: 'app', crumbs: () => [{ label: pageNames.overview }] } },
+  { path: '/projects/:project', name: 'dashboard', component: () => import('~/pages/SummaryPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.dashboard) } },
+  { path: '/projects/:project/summary', redirect: { name: 'dashboard' } },
   { path: '/projects/:project/findings', name: 'queue', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.findings) } },
   { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: () => import('~/pages/FindingPage.vue'), meta: { layout: 'app', crumbs: numberedPage('queue', pageNames.findings, 'finding') } },
   { path: '/projects/:project/runs', name: 'runs', component: () => import('~/pages/RunsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.runs) } },
   { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: () => import('~/pages/RunPage.vue'), meta: { layout: 'app', crumbs: numberedPage('runs', pageNames.runs, 'run') } },
-  { path: '/projects/:project/summary', name: 'summary', component: () => import('~/pages/SummaryPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.dashboard) } },
-  { path: '/upload', name: 'upload', component: () => import('~/pages/UploadPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.upload }] } },
-  { path: '/admin', name: 'admin', component: () => import('~/pages/AdminPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.members }] } },
-  { path: '/:path(.*)*', name: 'welcome', component: () => import('~/pages/WelcomePage.vue'), meta: { layout: 'app', crumbs: () => [{ label: pageNames.overview }] } },
+  { path: '/projects/:project/upload', name: 'upload', component: () => import('~/pages/UploadPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.upload) } },
+  { path: '/upload', name: 'upload-chooser', component: () => import('~/pages/UploadPage.vue'), beforeEnter: chooseUpload, meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.upload }] } },
+  { path: '/settings/members', name: 'members', component: () => import('~/pages/AdminPage.vue'), props: { part: 'members' }, meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.members }] } },
+  { path: '/settings/platform', name: 'platform', component: () => import('~/pages/AdminPage.vue'), props: { part: 'platform' }, meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.platform }] } },
+  { path: '/admin', redirect: { name: 'members' } },
+  { path: '/:path(.*)*', name: 'not-found', component: () => import('~/pages/NotFoundPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.nothingHere }] } },
 ]
 
 /**
  * A router over the app's routes, whose guard sends a person where their session says they
  * belong: the sign-in page of the platform's mode when no one is signed in, the no-role page
  * when they hold no role, and away from both once they do. When the platform did not load, the
- * frame says so, and the guard lets the navigation be.
+ * frame says so, and the guard lets the navigation be. A page whose code did not load is asked for again, once,
+ * and then said so in the frame.
  */
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {
   const router = createRouter({ history, routes })
+  watchPageLoads(router)
   router.beforeEach(async (to): Promise<boolean | RouteLocationRaw> => {
     const session = useSession()
     await session.load()
