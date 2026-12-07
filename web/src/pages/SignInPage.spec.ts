@@ -14,7 +14,7 @@ async function page(location: string) {
 
 beforeEach(() => {
   useSession().reset()
-  useSession().config.value = { version: '0.1.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.18.0' }, cspReportOnly: false }
+  useSession().config.value = { version: '0.1.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.19.0' }, cspReportOnly: false }
 })
 
 describe('signInPage', () => {

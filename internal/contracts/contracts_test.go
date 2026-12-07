@@ -101,17 +101,22 @@ func TestEveryVendoredFileMatchesItsManifestDigest(t *testing.T) {
 	}
 }
 
-func TestLoadHoldsTheFirstReleaseAndRefusesNothingItVendored(t *testing.T) {
+func TestLoadHoldsEveryReleaseItVendoredAndRefusesNothing(t *testing.T) {
 	c, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	first, last := c.Range()
-	if first != "0.18.0" || last != "0.18.0" {
-		t.Errorf("Range = %q to %q, want 0.18.0 to 0.18.0", first, last)
+	if first != "0.18.0" || last != "0.19.0" {
+		t.Errorf("Range = %q to %q, want 0.18.0 to 0.19.0", first, last)
 	}
-	if got := c.Classify("0.18.0"); got.Kind != Held || got.Family != "v1" {
-		t.Errorf("Classify(0.18.0) = %+v, want held, family v1", got)
+	for _, version := range []string{"0.18.0", "0.19.0"} {
+		if got := c.Classify(version); got.Kind != Held || got.Family != "v1" {
+			t.Errorf("Classify(%s) = %+v, want held, family v1", version, got)
+		}
+	}
+	if got := c.Classify("0.19.1"); got.Kind != Newer {
+		t.Errorf("Classify(0.19.1) = %+v, want newer than the last held", got)
 	}
 	if again, _ := Load(); again != c {
 		t.Error("Load compiled the schemas a second time: they are compiled once")
@@ -293,17 +298,64 @@ func TestEveryFixtureIsValidAgainstItsVendoredSchema(t *testing.T) {
 			if meta, _ := doc["meta"].(map[string]any); meta["view"] == "public" {
 				view = "public"
 			}
-			if err := c.Validate("0.18.0", view, doc); err != nil {
-				t.Errorf("the %s schema refuses %s: %v", view, name, err)
-			}
-			if err := c.Check("0.18.0", view, doc); err != nil {
-				t.Errorf("a cross-check refuses %s: %v", name, err)
+			// The fixtures are written as 0.18.0 writes them, which 0.19.0 only adds optional fields to.
+			for _, version := range []string{"0.18.0", "0.19.0"} {
+				if err := c.Validate(version, view, doc); err != nil {
+					t.Errorf("the %s schema of %s refuses %s: %v", view, version, name, err)
+				}
+				if err := c.Check(version, view, doc); err != nil {
+					t.Errorf("a cross-check of %s refuses %s: %v", version, name, err)
+				}
 			}
 		})
 		checked++
 	}
 	if checked < 4 {
 		t.Errorf("checked %d fixtures, want minimal, public-view, judged and newer at least", checked)
+	}
+}
+
+// withMeta is a fixture with a value put under its meta.
+func withMeta(t *testing.T, name, key string, value any) map[string]any {
+	t.Helper()
+	doc := fixture(t, name)
+	doc["meta"].(map[string]any)[key] = value
+	return doc
+}
+
+func TestAFieldIsReadUnderTheReleaseThatAddsItAndRefusedUnderTheOneBefore(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lane := map[string]any{"local": map[string]any{"limit": "auto", "start": 16.0, "lowest": 16.0, "highest": 16.0, "cuts": 0.0, "headers": false, "slots": 40.0}}
+	budgets := map[string]any{"code-review": map[string]any{
+		"research": map[string]any{"provider": "local", "findings": 8.0, "findingsWithoutThinking": 12.0, "maxFindings": 50.0},
+		"lenses":   map[string]any{},
+	}}
+
+	for _, tc := range []struct {
+		name    string
+		version string
+		view    string
+		doc     map[string]any
+		valid   bool
+	}{
+		{"a lane's slots in a 0.19.0 public view", "0.19.0", "public", withMeta(t, "public-view.json", "concurrency", lane), true},
+		{"a lane's slots in a 0.18.0 public view", "0.18.0", "public", withMeta(t, "public-view.json", "concurrency", lane), false},
+		{"budgets in a 0.19.0 public view, which leaves them out", "0.19.0", "public", withMeta(t, "public-view.json", "budgets", budgets), false},
+		{"budgets in a 0.19.0 result", "0.19.0", "full", withMeta(t, "minimal.json", "budgets", budgets), true},
+		{"budgets in a 0.18.0 result, whose meta is closed", "0.18.0", "full", withMeta(t, "minimal.json", "budgets", budgets), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := c.Validate(tc.version, tc.view, tc.doc)
+			if tc.valid && err != nil {
+				t.Errorf("the %s schema of %s refuses it: %v", tc.view, tc.version, err)
+			}
+			if !tc.valid && err == nil {
+				t.Errorf("the %s schema of %s reads it, want a refusal", tc.view, tc.version)
+			}
+		})
 	}
 }
 

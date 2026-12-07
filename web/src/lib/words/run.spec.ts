@@ -6,7 +6,7 @@ type Run = components['schemas']['RunView']
 type Row = components['schemas']['RunRow']
 
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
-const context = { project: 'example-project', quorum: { first: '0.18.0', last: '0.18.0' } }
+const context = { project: 'example-project', quorum: { first: '0.18.0', last: '0.19.0' } }
 
 const stages = { research: 1200, dedup: 5, panel: 2900 }
 const profileMeta = (research: object | undefined, extra: object = {}) => ({ ...research === undefined ? {} : { research }, stages, ...extra })
@@ -152,7 +152,7 @@ describe('runWords', () => {
   it('words a run stored and not read, newer than the platform, with its download', () => {
     const stored = runWords({ number: 2, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '9.0.0', status: 'stored-unread', profiles: [], receivedAt: '2026-11-30T10:12:00Z' }, context)
 
-    expect(stored.head).toBe('Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.18.0. It is read once the platform is updated.')
+    expect(stored.head).toBe('Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.')
     expect(stored.download).toBe(true)
     expect(stored.profiles).toEqual([])
     expect(stored.details).toEqual([])

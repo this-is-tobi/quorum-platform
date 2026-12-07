@@ -42,7 +42,7 @@ Welcome. No project yet.
 1. Add a repository: https://<host>/<owner>/<name>
    Repository, Name, Slug, Default branch          [Add the project]
 2. Upload a first result: run quorum with -f json, then drop the file on Upload.
-Reads results of quorum 0.18.0 to 0.18.0 · your sign-in: <the provider's host>
+Reads results of quorum 0.18.0 to 0.19.0 · your sign-in: <the provider's host>
 ```
 
 The name and the slug are filled from the repository as you type it, in lower case, until you write your own; the default branch is `main`. `Add the project` adds it and leads to the project's queue, empty until the first upload, with `Upload` in the frame. Anyone else sees `Welcome. No project yet: an admin adds the first repository.` The line at the foot says which releases of quorum the platform reads, and how you sign in.
@@ -61,7 +61,7 @@ Choose the project, then drop the file on the zone or choose it with the button.
 
 - **Stored.** `Stored run #7 of example-project: range aaaaaaa...ccccccc, quorum 0.18.0, a full result.`, a line for each profile, such as `code-review: 1 kept (1 new, 0 seen before) · 0 unreviewed · 0 discarded`, and a link, `Open run #7`, to the run's page in the project the result went to.
 - **A duplicate.** `This result is run #7 already: it was stored once, and nothing changed.`
-- **Stored, not read.** The platform's `note`, as it sent it: `Stored, not read: quorum <version> is newer than this platform, which reads 0.18.0 to 0.18.0. It is read once the platform is updated.`
+- **Stored, not read.** The platform's `note`, as it sent it: `Stored, not read: quorum <version> is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.`
 - **Refused.** `Refused:` and the title of the platform's problem, as it sent it: [what each answer means](#what-each-answer-means) lists them. The one sentence the app writes itself is for a role that cannot upload, which it says before you try: `Your role, viewer, cannot upload: a triager or an admin can.`
 - **Not reached.** `The upload did not reach the platform: <what failed>. Try again.`
 
