@@ -8,6 +8,7 @@ import ShownText from '~/components/ShownText.vue'
 import { Combobox, ComboboxAnchor, ComboboxEmpty, ComboboxGroup, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxList, ComboboxSeparator, ComboboxTrigger, ComboboxViewport } from '~/components/ui/combobox'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '~/components/ui/sidebar'
 import { Skeleton } from '~/components/ui/skeleton'
+import { useNow } from '~/composables/useNow'
 import { useProjects } from '~/composables/useProjects'
 import { itemOf, navItems } from '~/lib/nav'
 import { shownText } from '~/lib/shown-text'
@@ -27,6 +28,7 @@ const route = useRoute()
 const router = useRouter()
 const projects = useProjects()
 const open = ref(false)
+const now = useNow()
 
 const listed = computed(() => (projects.list.value ?? []) as Listed[])
 const active = computed(() => listed.value.filter(project => project.archivedAt === undefined))
@@ -34,7 +36,7 @@ const archived = computed(() => listed.value.filter(project => project.archivedA
 const current = projects.current
 
 function sub(project: Listed): string {
-  return project.archivedAt === undefined ? switcherSub(project.defaultBranch, project.counts?.lastRun) : archivedSub
+  return project.archivedAt === undefined ? switcherSub(project.defaultBranch, project.counts?.lastRun, now.value) : archivedSub
 }
 
 const name = computed(() => current.value?.name ?? (listed.value.length > 0 ? switcherLabel : noProjectYet))
@@ -75,7 +77,7 @@ function choose(value: unknown) {
                   <span class="grid size-8 shrink-0 place-items-center rounded-lg" :class="current ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'">
                     <FolderGit class="size-4" aria-hidden="true" />
                   </span>
-                  <span class="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+                  <span class="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:sr-only">
                     <ShownText :text="name" class="truncate font-semibold" />
                     <ShownText v-if="current" :text="sub(current)" class="text-muted-foreground truncate text-xs/4" />
                   </span>

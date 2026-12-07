@@ -60,6 +60,9 @@ export const usageColumns = { run: 'Run', took: 'Took', tokensIn: 'Tokens in', t
 /** What a judgement is called in a legend and a tooltip, by the mark that draws it. */
 export const judgementNames = { undecided: 'undecided', true: 'true', 'not-exploitable': 'not exploitable', false: 'false' } as const
 
+/** The note under the column of a run that is a public view, and the cell of a run that listed no gap. */
+export const keptWords = { publicView: 'public', noGaps: 'none' } as const
+
 /** The legend of the kept findings: the two pieces of a column. */
 export const keptLegend = { new: 'new', seen: 'seen before' } as const
 
@@ -93,15 +96,18 @@ export const noRunInAnyProject = 'No run yet in any project.'
 /** What G3 says under its axis. */
 export const noDueDates = 'no due dates set'
 
-/** The description of the held graph when no kept finding was judged. */
-export const heldNone = 'No kept finding was judged yet.'
-
-/** What a graph says when its aggregate holds nothing to draw: a title and a sentence for the card's `Empty`. */
+/** What a graph says when its aggregate holds nothing to draw: the sentence of the card's `Empty`. */
 export const graphEmpty = {
-  open: { title: 'No open finding', description: 'No finding of this project is open: each is resolved, discarded or not yet found.' },
+  open: { title: 'This project has no open finding.' },
   kept: { title: 'No run read', description: 'No run of this project was read yet: a run stored and not read is not drawn.' },
-  judgement: { title: 'No finding judged', description: 'No finding of this project was judged by a person yet.' },
-  held: { title: 'No kept finding judged', description: heldNone },
+  judgement: { title: 'No finding of this project has been judged by a person yet.' },
+  held: { title: 'No kept finding judged' },
+} as const
+
+/** What a graph of every project says when it holds nothing to draw: the same cases as `graphEmpty`, said of the organization's projects. */
+export const graphEmptyAcross = {
+  open: { title: 'No project has an open finding.' },
+  judgement: { title: 'No finding has been judged by a person yet.' },
 } as const
 
 const months = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })

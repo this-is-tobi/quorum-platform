@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chartViews, heldAxis, loadingChart, reloadChart, viewLabel } from './charts'
+import { chartViews, heldAxis, loadingChart, viewLabel } from './charts'
 
 describe('the words of a chart card', () => {
   it('names the two views and the switch between them', () => {
@@ -9,10 +9,6 @@ describe('the words of a chart card', () => {
 
   it('says it is loading with the title in lower case, once, with the ellipsis character', () => {
     expect(loadingChart('Open findings by Judgement')).toBe('Loading open findings by judgement…')
-  })
-
-  it('names the button that asks again', () => {
-    expect(reloadChart).toBe('Reload')
   })
 
   it('reads the held axis from none to all, without a percentage', () => {

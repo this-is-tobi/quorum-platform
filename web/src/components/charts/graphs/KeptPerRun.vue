@@ -3,8 +3,8 @@ import type { Column, LegendEntry, TableColumn, TableRow } from '../types'
 import { computed } from 'vue'
 import { useCardState } from '~/composables/useCardState'
 import { useStats } from '~/composables/useStats'
-import { graphCaptions, graphEmpty, graphTitles, graphWhat, keptColumns, keptDescription, keptLegend, keptTip, shortDate } from '~/lib/words/graphs'
-import { compactCount, count } from '~/lib/words/values'
+import { graphCaptions, graphEmpty, graphTitles, graphWhat, keptColumns, keptDescription, keptLegend, keptTip, keptWords, shortDate } from '~/lib/words/graphs'
+import { compactCount, count, numbered } from '~/lib/words/values'
 import ChartFrame from '../ChartFrame.vue'
 import ChartTable from '../ChartTable.vue'
 import ColumnStack from '../ColumnStack.vue'
@@ -26,9 +26,9 @@ const columns = computed<Column[]>(() => runs.value.map((run) => {
   const tip = keptTip(run.kept, run.new, run.seenBefore, run.number, shortDate(new Date(run.receivedAt)), run.gaps, run.view === 'public')
   return {
     key: String(run.number),
-    label: `#${run.number}`,
+    label: numbered(run.number),
     flag: run.gaps > 0 ? 'gap' : undefined,
-    note: run.view === 'public' ? 'public' : undefined,
+    note: run.view === 'public' ? keptWords.publicView : undefined,
     to: { name: 'run', params: { project: props.project, run: run.number } },
     segments: [{ mark: 'ramp-3', value: run.new, tip }, { mark: 'ramp-1', value: run.seenBefore, tip }],
   }
@@ -52,14 +52,14 @@ const tableColumns: TableColumn[] = [
 const rows = computed<TableRow[]>(() => runs.value.toReversed().map(run => ({
   key: String(run.number),
   cells: {
-    run: { text: `#${run.number}`, to: { name: 'run', params: { project: props.project, run: run.number } } },
+    run: { text: numbered(run.number), to: { name: 'run', params: { project: props.project, run: run.number } } },
     received: { text: shortDate(new Date(run.receivedAt)) },
     kept: { text: count(run.kept) },
     new: { text: count(run.new) },
     seen: { text: count(run.seenBefore) },
     wholeAbsent: { text: count(run.notSeenReviewedWhole) },
     noEvidence: { text: count(run.notSeenNoEvidence) },
-    gaps: { text: run.gaps === 0 ? 'none' : count(run.gaps) },
+    gaps: { text: run.gaps === 0 ? keptWords.noGaps : count(run.gaps) },
   },
 })))
 </script>

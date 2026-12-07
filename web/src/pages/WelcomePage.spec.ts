@@ -80,7 +80,7 @@ describe('welcomePage', () => {
       expect(slug!.element.value).toBe('mine')
     })
 
-    it('adds the project with what the fields hold, and leads on to its queue', async () => {
+    it('adds the project with what the fields hold, and stays where it is for the overview to take over', async () => {
       fake.answer('POST /v1/projects', { status: 201, body: project })
       const { wrapper, router } = await page()
       const [repository] = wrapper.findAll('input')
@@ -91,7 +91,7 @@ describe('welcomePage', () => {
       await flushPromises()
 
       expect(await fake.made('POST /v1/projects')[0]!.json()).toEqual({ repository: 'https://github.com/example/project', name: 'example-project', slug: 'example-project', defaultBranch: 'main' })
-      expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/findings')
+      expect(router.currentRoute.value.fullPath).toBe('/')
     })
 
     it('shows a refusal as the platform\'s title', async () => {
@@ -115,13 +115,13 @@ describe('welcomePage', () => {
     expect(wrapper.find('form').exists()).toBe(false)
   })
 
-  it('leads on to the first project\'s queue once there is a project', async () => {
+  it('leaves the address alone once there is a project, since the overview owns it', async () => {
     useSession().me.value = person('admin', ['projects.write'])
     fake.answer('GET /v1/projects', { body: [project] })
 
     const { router } = await page()
 
-    expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/findings')
+    expect(router.currentRoute.value.fullPath).toBe('/')
   })
 
   it('says what did not load, and how to go on', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asOf, commitWords, compactCount, count, duration, durationTick, localDateTime, plural, relativeTime, sizeWords } from './values'
+import { asOf, commitWords, compactCount, count, duration, durationTick, localDateTime, numbered, plural, relativeTime, sizeWords } from './values'
 
 describe('duration', () => {
   it.each([
@@ -117,6 +117,11 @@ describe('relativeTime', () => {
 
     expect(relativeTime(lateEvening, new Date(2026, 11, 20, 12, 0))).toBe('2026-11-02')
   })
+
+  it('draws nothing for a time that is none, never NaN', () => {
+    expect(relativeTime('', now)).toBe('')
+    expect(relativeTime('not a time', now)).toBe('')
+  })
 })
 
 describe('asOf', () => {
@@ -124,11 +129,28 @@ describe('asOf', () => {
     expect(asOf(new Date(2026, 11, 5, 14, 2))).toBe('as of 14:02')
     expect(asOf(new Date(2026, 11, 5, 0, 5).toISOString())).toBe('as of 00:05')
   })
+
+  it('draws nothing for a time that is none, never NaN', () => {
+    expect(asOf('')).toBe('')
+    expect(asOf('not a time')).toBe('')
+    expect(asOf(new Date(Number.NaN))).toBe('')
+  })
 })
 
 describe('localDateTime', () => {
   it('writes the date, the time and the zone\'s short name', () => {
     expect(localDateTime(new Date(2026, 10, 2, 14, 2))).toMatch(/^2026-11-02 14:02 \S+/)
+  })
+
+  it('draws nothing for a time that is none', () => {
+    expect(localDateTime('')).toBe('')
+  })
+})
+
+describe('numbered', () => {
+  it('writes a run\'s or a finding\'s number with its hash', () => {
+    expect(numbered(16)).toBe('#16')
+    expect(numbered(1204)).toBe('#1204')
   })
 })
 

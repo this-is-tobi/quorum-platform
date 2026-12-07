@@ -9,6 +9,7 @@ import {
   coverageDescription,
   graphCaptions,
   graphEmpty,
+  graphEmptyAcross,
   graphTitles,
   graphWhat,
   groupByLabel,
@@ -16,7 +17,6 @@ import {
   heldColumns,
   heldDescription,
   heldGroupings,
-  heldNone,
   heldRange,
   heldText,
   heldTip,
@@ -29,6 +29,7 @@ import {
   keptDescription,
   keptLegend,
   keptTip,
+  keptWords,
   noDueDates,
   noRunInAnyProject,
   openColumns,
@@ -88,6 +89,7 @@ describe('the graphs\' titles, captions and table headers', () => {
   it('gives the legends their words', () => {
     expect(judgementNames).toEqual({ undecided: 'undecided', true: 'true', 'not-exploitable': 'not exploitable', false: 'false' })
     expect(keptLegend).toEqual({ new: 'new', seen: 'seen before' })
+    expect(keptWords).toEqual({ publicView: 'public', noGaps: 'none' })
     expect(judgementLegend(5)).toEqual({ median: 'median', p90: '90th percentile', hollow: 'fewer than 5 judged' })
   })
 
@@ -108,6 +110,14 @@ describe('the graphs\' titles, captions and table headers', () => {
       judgement: 'the time to a first judgement',
       held: 'the findings a person judged',
     })
+  })
+
+  it('says what an empty graph of every project says, never of "this project"', () => {
+    expect(graphEmptyAcross).toEqual({
+      open: { title: 'No project has an open finding.' },
+      judgement: { title: 'No finding has been judged by a person yet.' },
+    })
+    expect(JSON.stringify(graphEmptyAcross)).not.toContain('this project')
   })
 
   it('says there is no run when none came to any project', () => {
@@ -214,9 +224,8 @@ describe('the words of how often the claims held (G5)', () => {
     expect(heldRange(undefined, 3)).toBe('too few judged (3)')
   })
 
-  it('describes the group with the most judged findings, or that none was judged', () => {
+  it('describes the group with the most judged findings', () => {
     expect(heldDescription('all kept', 10, 11)).toBe('all kept: 10 of 11 held.')
-    expect(heldNone).toBe('No kept finding was judged yet.')
   })
 })
 
@@ -227,9 +236,9 @@ describe('the words of the coverage and the usage of runs (G6, G7)', () => {
   })
 
   it('says why a graph has nothing to draw', () => {
-    expect(graphEmpty.open).toEqual({ title: 'No open finding', description: 'No finding of this project is open: each is resolved, discarded or not yet found.' })
+    expect(graphEmpty.open).toEqual({ title: 'This project has no open finding.' })
     expect(graphEmpty.kept.title).toBe('No run read')
-    expect(graphEmpty.judgement.title).toBe('No finding judged')
-    expect(graphEmpty.held).toEqual({ title: 'No kept finding judged', description: heldNone })
+    expect(graphEmpty.judgement).toEqual({ title: 'No finding of this project has been judged by a person yet.' })
+    expect(graphEmpty.held).toEqual({ title: 'No kept finding judged' })
   })
 })

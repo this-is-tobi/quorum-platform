@@ -2,8 +2,9 @@
 import type { LegendEntry, LinePoint, TableColumn, TableRow } from '../types'
 import { computed } from 'vue'
 import { useCardState } from '~/composables/useCardState'
+import { useNoRunYet } from '~/composables/useNoRunYet'
 import { useStats } from '~/composables/useStats'
-import { graphCaptions, graphEmpty, graphTitles, graphWhat, judgementColumns, judgementDescription, judgementLegend, judgementTimeTip, shortDate, weekRow } from '~/lib/words/graphs'
+import { graphCaptions, graphEmpty, graphEmptyAcross, graphTitles, graphWhat, judgementColumns, judgementDescription, judgementLegend, judgementTimeTip, shortDate, weekRow } from '~/lib/words/graphs'
 import { durationTick } from '~/lib/words/values'
 import ChartFrame from '../ChartFrame.vue'
 import ChartTable from '../ChartTable.vue'
@@ -20,6 +21,10 @@ const stats = useStats('/v1/stats/judgement-time', () => ({ project: props.proje
 const weeks = computed(() => stats.data.value?.weeks ?? [])
 const minimum = computed(() => stats.data.value?.minimum ?? 5)
 const { state, failure } = useCardState(stats, graphWhat.judgement, () => weeks.value.every(week => week.judged === 0))
+
+// Drawn for every project, the card never says "this project": it says no run came, or that nobody judged, of them all.
+const noRunYet = useNoRunYet()
+const empty = computed(() => props.project !== undefined ? graphEmpty.judgement : noRunYet.noRun.value ? noRunYet.empty.value : graphEmptyAcross.judgement)
 
 const legend = computed<LegendEntry[]>(() => {
   const words = judgementLegend(minimum.value)
@@ -58,7 +63,7 @@ const rows = computed<TableRow[]>(() => weeks.value.toReversed().map((week) => {
     :legend="legend"
     :state="state"
     :error="failure"
-    :empty="graphEmpty.judgement"
+    :empty="empty"
     :plot-height="190"
     @reload="stats.reload()"
   >

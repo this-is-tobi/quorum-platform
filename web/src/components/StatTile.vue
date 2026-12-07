@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
 import { ChevronRight } from '@lucide/vue'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Skeleton } from '~/components/ui/skeleton'
-import { slowAfter } from '~/composables/useLoad'
+import { useSlowAfter } from '~/composables/useSlowAfter'
 import { cn } from '~/lib/cn'
 import { shownText } from '~/lib/shown-text'
 import { tileName } from '~/lib/words/dashboard'
@@ -21,6 +21,8 @@ const props = defineProps<{
   label: string
   value: string
   line?: string
+  /** The words of what the tile's link does, drawn under the line while the tile is a link. */
+  action?: string
   to?: RouteLocationRaw
   state: 'loading' | 'error' | 'ready'
   error?: string
@@ -28,20 +30,9 @@ const props = defineProps<{
 const emit = defineEmits<{ reload: [] }>()
 
 const linked = computed(() => props.to !== undefined && props.state === 'ready')
-const attributes = computed(() => linked.value ? { to: props.to, 'aria-label': shownText(tileName(props.label, props.value, props.line)) } : {})
+const attributes = computed(() => linked.value ? { to: props.to, 'aria-label': shownText(tileName(props.label, props.value, props.line, props.action)) } : {})
 
-const slow = ref(false)
-let timer: ReturnType<typeof setTimeout> | undefined
-watch(() => props.state, (state) => {
-  clearTimeout(timer)
-  slow.value = false
-  if (state === 'loading') {
-    timer = setTimeout(() => {
-      slow.value = true
-    }, slowAfter)
-  }
-}, { immediate: true })
-onBeforeUnmount(() => clearTimeout(timer))
+const slow = useSlowAfter(() => props.state === 'loading')
 </script>
 
 <template>
@@ -61,6 +52,9 @@ onBeforeUnmount(() => clearTimeout(timer))
       {{ ' ' }}
       <span v-if="line !== undefined" class="mt-0.5 text-sm text-muted-foreground">
         <slot name="line"><ShownText :text="line" /></slot>
+      </span>
+      <span v-if="linked && action !== undefined" class="mt-0.5 text-sm font-medium text-link">
+        <ShownText :text="action" />
       </span>
     </template>
     <template v-else-if="state === 'loading'">

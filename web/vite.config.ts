@@ -33,11 +33,13 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
-            // The charts' own code and the two packages they draw with, in one chunk the budget weighs apart.
-            // No page imports the chart components before the dashboards, so the build drops them and emits no such chunk until then.
+            // The generic chart layer (the frame, the marks, the scales) and the two packages it draws with, in one chunk the
+            // budget weighs apart. The graphs under `charts/graphs/` are parts of the pages that import them, and go with those
+            // pages: a graph in this chunk would make the chunk import the page that holds what only that graph imports, and the
+            // overview would then download and run the dashboard's module. `checks.ts` fails the build when a chunk imports a page.
             // Without `includeDependenciesRecursively: false` the group also takes in everything the charts import (Vue's
             // runtime, the kit), which the shell shares: the chunk then weighs the shell's code as the charts' (72 KB, probed).
-            { name: 'charts', includeDependenciesRecursively: false, test: /[\\/](d3-array|internmap)[\\/]|[\\/]src[\\/]components[\\/]charts[\\/]/ },
+            { name: 'charts', includeDependenciesRecursively: false, test: /[\\/](d3-array|internmap)[\\/]|[\\/]src[\\/]components[\\/]charts[\\/](?!graphs[\\/])/ },
           ],
         },
       },

@@ -91,6 +91,8 @@ async function send(file: File) {
   phase.value = { state: 'uploading', size: sizeWords(file.size) }
   try {
     const uploaded: UploadOutcome = await uploadResult(chosen.value, file)
+    // The list the shell holds has not the run: the sidebar, the switcher and the overview read it again.
+    void projects.refresh()
     const { lines, link } = uploadWords(uploaded)
     // The link leads to the project the result went to, whatever the select holds since.
     phase.value = uploaded.outcome.status === 'read' && link !== undefined

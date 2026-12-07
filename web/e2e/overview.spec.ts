@@ -1,0 +1,203 @@
+import type { APIRequestContext, Page } from '@playwright/test'
+import type { Stack } from './stack'
+import { decide, expect, freshSlug, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { people } from './server'
+import { refuseRun, startStack } from './stack'
+
+// The overview: its tiles say what the platform's summary says, each count of the open findings by project is
+// as many findings as the project's queue lists at its link, and what needs attention lists a refused run, which
+// a person opens. Two projects of results, a decision in one, and a third of quorum's hostile inputs whose run
+// the platform refused when it was read serve them all. The overview counts every project of the shared server,
+// so none of its figures is a number of this file's alone: each is read from the platform and compared.
+//
+// The figures are checked in Chromium alone: the others read the same page, and a run refused for the last of the three would
+// be listed twice. A cold load of the page is drawn in every browser, with a project of its own.
+
+let admin: APIRequestContext
+const projects: string[] = []
+let hostile: string
+
+const refusal = { code: 'result.invalid', title: 'The result does not match its schema.' }
+
+const shown = (page: Page) => page.locator('p[aria-live="polite"]')
+const graph = (page: Page) => page.getByRole('region', { name: 'Open findings by judgement, per project', exact: true })
+const attention = (page: Page) => page.getByRole('region', { name: 'Needs attention', exact: true })
+const grouped = (n: number) => n.toLocaleString('en')
+// A tile's label, its figure and its line are three elements: the words between them are white space.
+const said = (...parts: string[]) => new RegExp(`^${parts.join('\\s+')}$`)
+
+async function openOverview(page: Page) {
+  await signIn(page, people.admin.subject)
+  await page.goto('/')
+  await expect(graph(page).getByRole('figure')).toBeVisible()
+}
+
+test.describe('its figures', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'the overview\'s figures are checked in Chromium')
+
+  test.beforeAll(async ({ playwright }) => {
+    admin = await signedIn(playwright, people.admin.subject)
+    for (const [prefix, file] of [['overview-a', 'all-profiles'], ['overview-b', 'minimal']] as const) {
+      const slug = freshSlug(prefix)
+      await newProject(admin, slug)
+      const stored = await upload(admin, slug, resultFile(file))
+      expect(stored.status(), await stored.text()).toBe(201)
+      projects.push(slug)
+    }
+    const [first] = await queueOf(admin, projects[0]!)
+    await decide(admin, projects[0]!, first!.number, { axis: 'judgement', value: 'true', elapsedMs: 4000 })
+
+    hostile = freshSlug('overview-hostile')
+    await newProject(admin, hostile)
+    const stored = await upload(admin, hostile, resultFile('hostile'))
+    expect(stored.status(), await stored.text()).toBe(201)
+    refuseRun(hostile, 1, refusal)
+  })
+
+  test.afterAll(async () => {
+    await admin?.dispose()
+  })
+
+  test('says in its tiles the figures of the platform\'s summary, as text while no page lists the findings of every project', async ({ page }) => {
+    const read = await (await admin.get('/v1/stats/summary')).json() as {
+      projects: number
+      open: { count: number }
+      undecided: { count: number }
+      judgedLast7Days: number
+      noDecisionAfter14Days: { count: number, of: number }
+      runsLast7Days: { count: number }
+    }
+    expect(read.runsLast7Days.count, 'the uploads of this file were received this week').toBeGreaterThanOrEqual(3)
+    await openOverview(page)
+    const tiles = page.locator('[data-tile]')
+
+    await expect(tiles).toHaveCount(4)
+    await expect(tiles.nth(0)).toHaveText(said('Undecided', grouped(read.undecided.count), `of ${grouped(read.open.count)} open ${read.open.count === 1 ? 'finding' : 'findings'}`))
+    await expect(tiles.nth(1)).toHaveText(said('Judged, last 7 days', grouped(read.judgedLast7Days), '.+'))
+    await expect(tiles.nth(2)).toHaveText(said('No decision after 14 days', grouped(read.noDecisionAfter14Days.count), `of ${grouped(read.noDecisionAfter14Days.of)} shown 14 days or more`))
+    await expect(tiles.nth(3)).toHaveText(new RegExp(`^Runs, last 7 days\\s+${grouped(read.runsLast7Days.count)}(\\s+.+)?$`))
+    await expect(page.locator('header p').first()).toHaveText(new RegExp(`^${read.projects} projects? · as of \\d{2}:\\d{2}$`))
+
+    // No page lists the findings of every project yet: the counts are text, and the tile's link is not drawn.
+    await expect(tiles.locator('a')).toHaveCount(0)
+    await expect(tiles.getByText('Open the findings')).toHaveCount(0)
+  })
+
+  test('lists as many findings as each count of the open findings by project says, in the table of the graph', async ({ page }) => {
+    await openOverview(page)
+    await graph(page).locator('[data-slot="toggle-group-item"]', { hasText: 'Table' }).click()
+    const table = graph(page).getByRole('table')
+    await expect(table.getByRole('columnheader').first()).toHaveText('Project')
+
+    const linked: Array<{ slug: string, column: number, href: string, number: number }> = []
+    for (const slug of projects) {
+      const row = table.locator('tbody tr', { has: page.getByRole('link', { name: slug, exact: true }) })
+      await expect(row).toHaveCount(1)
+      // The project's name opens its dashboard.
+      await expect(row.getByRole('link', { name: slug, exact: true })).toHaveAttribute('href', `/projects/${slug}`)
+      const cells = await row.locator('td').all()
+      for (let column = 1; column < cells.length; column += 1) {
+        const link = cells[column]!.getByRole('link')
+        if (await link.count() > 0) {
+          linked.push({ slug, column, href: (await link.getAttribute('href'))!, number: Number((await link.textContent())!.replaceAll(',', '')) })
+        }
+      }
+    }
+    // Columns: project, open, undecided, true, not exploitable, false, unreviewed.
+    expect(linked.filter(cell => cell.column === 1).map(cell => cell.slug).toSorted()).toEqual(projects.toSorted())
+    for (const { slug, href, number } of linked) {
+      expect(href, 'a count opens its own project\'s queue').toContain(`/projects/${slug}/findings`)
+      await page.goto(href)
+      await expect(shown(page)).toHaveText(new RegExp(`^${number} of \\d+$`))
+    }
+  })
+
+  test('lists a run refused when it was read, as text that opens the run', async ({ page }) => {
+    await openOverview(page)
+    const line = attention(page).locator('li', { hasText: `Run #1 of ${hostile} was refused when read: ${refusal.title}` })
+
+    await expect(line).toHaveCount(1)
+    await line.getByRole('link', { name: 'Open run #1', exact: true }).click()
+
+    await expect(page).toHaveURL(new RegExp(`/projects/${hostile}/runs/1$`))
+    await expect(page.getByRole('heading', { name: `Run #1 · refused when read: ${refusal.title}` })).toBeVisible()
+  })
+})
+
+// The shell's list of projects is read again when a person moves on, so a result uploaded in the app is in the overview the
+// next time it is opened, with no reload of the page. It needs a platform of its own, whose projects have no run: the
+// shared server's other projects hold runs, and the overview would then never say none.
+test.describe('after an upload made in the app', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'the overview\'s figures are checked in Chromium')
+  let stack: Stack
+  let slug: string
+
+  test.beforeAll(async ({ playwright }) => {
+    stack = await startStack({ mode: 'oidc', bootstrapAdmin: people.admin.subject })
+    const own = await signedIn(playwright, people.admin.subject, stack.appURL)
+    slug = freshSlug('overview-uploaded')
+    await newProject(own, slug)
+    await own.dispose()
+  })
+
+  test.afterAll(async () => {
+    await stack?.stop()
+  })
+
+  test('holds figures in its tiles, not dashes, once a result was uploaded', async ({ page }) => {
+    await signIn(page, people.admin.subject, stack.appURL)
+    await page.goto(`${stack.appURL}/`)
+    await expect(page.getByText('No run yet in any project.').first()).toBeVisible()
+
+    // The app is moved through its own links, so that the page is never loaded again.
+    await page.getByRole('link', { name: slug, exact: true }).first().click()
+    const nav = page.getByRole('navigation', { name: 'Main' })
+    await nav.getByRole('link', { name: 'Upload' }).click()
+    await expect(page.getByRole('heading', { name: 'Upload a result' })).toBeVisible()
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Choose a file' }).click()
+    await (await chooser).setFiles(resultFile('minimal'))
+    await expect(page.getByRole('main').getByRole('status')).toContainText(`Stored run #1 of ${slug}`)
+
+    await nav.getByRole('link', { name: 'Overview' }).click()
+    const tiles = page.locator('[data-tile]')
+
+    await expect(tiles).toHaveCount(4)
+    await expect(page.getByText('No run yet in any project.')).toHaveCount(0)
+    await expect(tiles.nth(3)).toHaveText(/^Runs, last 7 days\s+1(\s+(?:\S.*|[\t\v\f \xA0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]))?$/)
+    await expect(tiles.filter({ hasText: '—' })).toHaveCount(0)
+  })
+})
+
+// A page loaded cold draws its first chart with no error from the page, in each browser: the charts' chunk and what the pages
+// share are fetched and run for the first time. The project it draws is this describe's own, so that no other spec's data is needed.
+test.describe('on a cold load', () => {
+  let own: APIRequestContext
+
+  test.beforeAll(async ({ playwright }) => {
+    own = await signedIn(playwright, people.admin.subject)
+    const slug = freshSlug('overview-cold')
+    await newProject(own, slug)
+    const stored = await upload(own, slug, resultFile('minimal'))
+    expect(stored.status(), await stored.text()).toBe(201)
+  })
+
+  test.afterAll(async () => {
+    await own?.dispose()
+  })
+
+  test('draws the first graph, with no error from the page', async ({ page }) => {
+    const failures: string[] = []
+    page.on('pageerror', error => failures.push(`pageerror: ${error.message}`))
+    page.on('console', (message) => {
+      if (message.type() === 'error') {
+        failures.push(`console: ${message.text()}`)
+      }
+    })
+
+    await openOverview(page)
+    await expect(graph(page).locator('.qp-bar').first()).toBeVisible()
+
+    expect(failures).toEqual([])
+  })
+})

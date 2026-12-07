@@ -8,6 +8,7 @@ import ShownText from '~/components/ShownText.vue'
 import { useDecide } from '~/composables/useDecide'
 import { useKeys } from '~/composables/useKeys'
 import { useLoad } from '~/composables/useLoad'
+import { useNow } from '~/composables/useNow'
 import { useQueueOrder } from '~/composables/useQueueOrder'
 import { api } from '~/lib/api'
 import { shownOf } from '~/lib/decision'
@@ -121,7 +122,8 @@ const where = computed(() => page.value && whereWords(page.value))
 const withheld = computed(() => page.value && withheldWords(page.value))
 const votes = computed(() => page.value ? voteLines(page.value) : [])
 const related = computed(() => page.value ? relatedLines(page.value, source.value) : [])
-const decisions = computed(() => (page.value?.decisions ?? []).map(decision => decisionLine(decision, new Date())))
+const now = useNow()
+const decisions = computed(() => (page.value?.decisions ?? []).map(decision => decisionLine(decision, now.value)))
 </script>
 
 <template>

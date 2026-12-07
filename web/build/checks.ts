@@ -1,4 +1,6 @@
 import type { Plugin, Rolldown } from 'vite'
+import { readdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 
 type OutputBundle = Rolldown.OutputBundle
@@ -81,6 +83,27 @@ function over(part: string, weight: number, limit: number, unit: string): string
   return weight > limit ? [`${part}: ${weight.toFixed(1)} KB${unit}, over its ${limit} KB.`] : []
 }
 
+// A page is loaded alone and on its own route: a chunk that imports a page's chunk makes every other page that
+// reaches it download and run that page's module, and a read across the cycle at module scope is a TDZ error on one
+// route only. The weights skip such a chunk on both sides (a page's closure leaves the charts out and the charts leave
+// the pages out), so that nothing else would say it.
+function importsOfAPage(chunks: Map<string, OutputChunk>): string[] {
+  const pages = new Map([...chunks.values()].flatMap((chunk) => {
+    const name = pageName(chunk)
+    return name === undefined ? [] : [[chunk.fileName, name] as const]
+  }))
+  return [...chunks.values()].flatMap(chunk => chunk.imports
+    .filter(name => pages.has(name))
+    .map(name => `${chunk.fileName} imports the page ${pages.get(name)}, which no chunk may: a page's code is loaded alone, by its route.`))
+}
+
+// The charts are loaded with the first page that draws one, never with the shell.
+function shellReachingCharts(shell: OutputChunk[], chunks: Map<string, OutputChunk>, isCharts: (chunk: OutputChunk) => boolean): string[] {
+  return shell.flatMap(chunk => chunk.imports
+    .filter(name => chunks.has(name) && isCharts(chunks.get(name)!))
+    .map(name => `${chunk.fileName} is of the shell and imports ${name}: the charts load with the page that draws them, not with the shell.`))
+}
+
 /** Weighs a bundle and lists what breaks the budget or the policy, each a sentence. */
 export function measure(bundle: OutputBundle, indexHtml: string, given: Limits = limits): { weights: Weights, problems: string[] } {
   const outputs = Object.values(bundle)
@@ -121,6 +144,8 @@ export function measure(bundle: OutputBundle, indexHtml: string, given: Limits =
   }
 
   const problems = [
+    ...importsOfAPage(chunks),
+    ...shellReachingCharts(shellChunks, chunks, isCharts),
     ...over('shell', weights.shell, given.shellKb, ' gzipped'),
     ...Object.entries(pages).flatMap(([name, weight]) => over(`page ${name}`, weight, given.pageKb, ' gzipped')),
     ...over('charts', weights.charts, given.chartsKb, ' gzipped'),
@@ -169,12 +194,25 @@ export function budgetLine(weights: Weights, given: Limits = limits): string {
     + ` · fonts ${weights.fonts.files} files, ${weights.fonts.kb.toFixed(1)} of ${given.fontsKb} KB`
 }
 
-/** The Vite plugin: apply 'build', weighs in writeBundle, fails the build on any problem. */
+// The output is empty when a check fails: what a later `go build` embeds is never a build that broke the budget or the policy.
+function emptyOutput(dir: string | undefined): void {
+  if (dir === undefined) {
+    return
+  }
+  for (const name of readdirSync(dir)) {
+    rmSync(join(dir, name), { recursive: true, force: true })
+  }
+}
+
+/**
+ * The Vite plugin: apply 'build', weighs in writeBundle, where the bytes are the ones written, and fails the build
+ * on any problem after emptying the output, so that no failed build is left for the binary to embed.
+ */
 export function buildChecks(given: Limits = limits): Plugin {
   return {
     name: 'quorum-platform:build-checks',
     apply: 'build',
-    writeBundle(_options, bundle) {
+    writeBundle(options, bundle) {
       const index = bundle['index.html']
       if (index?.type !== 'asset') {
         throw new Error('The build holds no index.html to check.')
@@ -182,6 +220,7 @@ export function buildChecks(given: Limits = limits): Plugin {
       const { weights, problems } = measure(bundle, sourceText(index), given)
       console.log(budgetLine(weights, given))
       if (problems.length > 0) {
+        emptyOutput(options.dir)
         throw new Error(`The build breaks its budget or the policy:\n${problems.map(problem => `- ${problem}`).join('\n')}`)
       }
     },

@@ -68,6 +68,14 @@ describe('statTile', () => {
     expect(wrapper.find('a').attributes('aria-label')).toBe('Open: 24, 2h ago · 4 kept · no gap')
   })
 
+  it('says what the link does under the line, only while it is a link, and names the link by it too', () => {
+    const linked = tile({ to: '/x', line: 'of 51 open findings', action: 'Open the findings' })
+
+    expect(linked.text()).toContain('Open the findings')
+    expect(linked.find('a').attributes('aria-label')).toBe('Open: 24, of 51 open findings, Open the findings')
+    expect(tile({ line: 'of 51 open findings', action: 'Open the findings' }).text()).not.toContain('Open the findings')
+  })
+
   it('draws the text of a result or a person as the text it is', () => {
     const wrapper = tile({ line: `security${String.fromCharCode(0x202E)}, high · no due dates set` })
 

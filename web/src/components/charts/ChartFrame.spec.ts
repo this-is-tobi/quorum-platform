@@ -1,6 +1,6 @@
 import type { VueWrapper } from '@vue/test-utils'
 import { ChartColumn, Table } from '@lucide/vue'
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { anyPathRouter } from '~/test/router'
 import ChartFrame from './ChartFrame.vue'
@@ -84,7 +84,7 @@ describe('chartFrame', () => {
     const plot = wrapper.find('[role="figure"]')
     const description = wrapper.find(`#${plot.attributes('aria-describedby')}`)
 
-    expect(plot.attributes('aria-labelledby')).toBe(wrapper.find('h2').attributes('id'))
+    expect(plot.attributes('aria-label')).toBe(wrapper.find('h2').text())
     expect(plot.find('[data-test="plot"]').exists()).toBe(true)
     expect(description.text()).toBe('security has the most undecided findings: 7 of 13 open.')
     expect(description.classes()).toContain('sr-only')
@@ -121,12 +121,13 @@ describe('chartFrame', () => {
     expect(one.find('.qp-legend').exists()).toBe(false)
   })
 
-  it('shows nothing while a load is young, then a skeleton of the plot\'s height and a polite line', async () => {
+  it('holds an empty polite region while a load is young, then a skeleton of the plot\'s height and its words', async () => {
     const wrapper = mountFrame({ state: 'loading' })
 
     vi.advanceTimersByTime(299)
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
+    expect(wrapper.find('[role="status"]').text()).toBe('')
     expect(wrapper.find('.qp-skeleton').exists()).toBe(false)
     expect(wrapper.find('[role="figure"]').exists()).toBe(false)
 
@@ -169,6 +170,7 @@ describe('chartFrame', () => {
     const link = wrapper.find('a[href="/p/acme/upload"]')
 
     expect(wrapper.find('[data-slot="empty"]').text()).toContain('No run yet')
+    expect(wrapper.find('[data-slot="empty-icon"]').exists()).toBe(true)
     expect(wrapper.find('[data-slot="empty"]').text()).toContain('Upload a result to see it here.')
     expect(link.text()).toBe('Upload a result')
     expect(wrapper.find('[data-test="plot"]').exists()).toBe(false)
@@ -180,29 +182,29 @@ describe('chartFrame', () => {
     expect(wrapper.find('[data-slot="empty"] a').exists()).toBe(false)
   })
 
+  it('says an empty chart that has only a title, without a sentence under it', () => {
+    const wrapper = mountFrame({ state: 'empty', empty: { title: 'No run yet in any project.', action: { label: 'Upload a result', to: '/upload' } } })
+
+    expect(wrapper.find('[data-slot="empty"]').text()).toBe('No run yet in any project.Upload a result')
+    expect(wrapper.find('[data-slot="empty-description"]').exists()).toBe(false)
+  })
+
   it('offers no view switch while there is no chart to switch', () => {
     expect(mountFrame({ state: 'error', error: 'x' }).find('[data-slot="toggle-group"]').exists()).toBe(false)
     expect(mountFrame({ state: 'loading' }).find('[data-slot="toggle-group"]').exists()).toBe(false)
   })
 
-  it('says when its figures were read as the title takes focus', async () => {
-    const wrapper = mountFrame()
-    expect(document.body.textContent).not.toContain('as of 14:02')
+  it('says when its figures were read as the title\'s native title, which is no tab stop', () => {
+    const title = mountFrame().find('h2')
 
-    await wrapper.find('h2').trigger('focus')
-    await flushPromises()
-
-    expect(document.body.textContent).toContain('as of 14:02')
+    expect(title.attributes('title')).toBe('as of 14:02')
+    expect(title.attributes('tabindex')).toBeUndefined()
   })
 
-  it('says when its figures were read as the pointer rests on the title', async () => {
-    const wrapper = mountFrame()
-    expect(document.body.textContent).not.toContain('as of 14:02')
+  it('says nothing of a time while the figures have none, never NaN', () => {
+    const title = mountFrame({ asOf: '', state: 'loading' }).find('h2')
 
-    await wrapper.find('h2').trigger('pointermove')
-    vi.advanceTimersByTime(300)
-    await flushPromises()
-
-    expect(document.body.textContent).toContain('as of 14:02')
+    expect(title.attributes('title')).toBeUndefined()
+    expect(title.html()).not.toContain('NaN')
   })
 })

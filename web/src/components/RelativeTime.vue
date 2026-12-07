@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { localDateTime, relativeTime } from '~/lib/words/values'
+import { useNow } from '~/composables/useNow'
+import { isTime, localDateTime, relativeTime } from '~/lib/words/values'
 
 /**
  * A moment as a person says it (`5m ago`, `yesterday`, then the date), in a `<time>` whose native title holds
  * the date, the time and the zone, as GitHub's relative times do: a title is no tab stop, so no time adds one.
- * Every relative time a page draws is this component's. `now` is the moment it counts from, the present when
- * none is given.
+ * Every relative time a page draws is this component's. `now` is the moment it counts from, the shared clock
+ * (`useNow`, which moves on every minute) when none is given.
  */
 const props = defineProps<{ at: string | Date, now?: Date }>()
+const clock = useNow()
 </script>
 
 <template>
-  <time :datetime="new Date(props.at).toISOString()" :title="localDateTime(props.at)">{{ relativeTime(props.at, props.now ?? new Date()) }}</time>
+  <time :datetime="isTime(props.at) ? new Date(props.at).toISOString() : undefined" :title="localDateTime(props.at) || undefined">{{ relativeTime(props.at, props.now ?? clock) }}</time>
 </template>

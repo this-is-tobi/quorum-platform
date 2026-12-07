@@ -1,3 +1,4 @@
+import { shownText } from '~/lib/shown-text'
 import { commitWords, count, duration, plural } from './values'
 
 /** What a tile reads while its figure is unknown: a project that no run has reached. */
@@ -39,11 +40,6 @@ export function lastRunLine(run: number, head: string | undefined, time: string,
 /** The open tile's line: the undecided findings, and the unreviewed ones when there are any. */
 export function openLine(undecided: number, unreviewed: number): string {
   return `${count(undecided)} undecided${unreviewed > 0 ? ` · ${count(unreviewed)} unreviewed` : ''}`
-}
-
-/** The last run tile's value. */
-export function lastRunValue(run: number): string {
-  return `#${run}`
 }
 
 /** What the last run tile says after the time: its kept findings and whether its result lists a gap. */
@@ -88,9 +84,9 @@ export function staleLine(shown: number): string {
   return `of ${count(shown)} shown 14 days or more`
 }
 
-/** A tile that is one link, named by its label, its value and its line: what a screen reader reads of it. */
-export function tileName(label: string, value: string, line: string | undefined): string {
-  return line === undefined ? `${label}: ${value}` : `${label}: ${value}, ${line}`
+/** A tile that is one link, named by its label, its value, its line and the words of its action: what a screen reader reads of it. */
+export function tileName(label: string, value: string, line: string | undefined, action?: string): string {
+  return [`${label}: ${value}`, line, action].filter(part => part !== undefined).join(', ')
 }
 
 /** The title of what replaces the charts of a project no result has reached. */
@@ -99,6 +95,11 @@ export const emptyTitle = 'Awaiting first run'
 /** The sentence under it. */
 export function emptyDescription(project: string): string {
   return `No result has reached ${project} yet. Run quorum with -f json and upload the file.`
+}
+
+/** What a project's page says of a project in its address that the list does not hold: the slug is the address's, so shown text. */
+export function unknownProject(slug: string): string {
+  return `No such project: ${shownText(slug)} is not one you can read.`
 }
 
 /** What joins the parts of the head's line: the repository, the default branch and the last run. */

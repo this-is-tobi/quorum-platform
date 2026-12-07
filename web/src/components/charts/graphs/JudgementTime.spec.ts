@@ -2,6 +2,8 @@ import type { VueWrapper } from '@vue/test-utils'
 import type { components } from '~/types/api'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
 import { mountGraph } from '~/test/charts'
 import { fakePlatform, problem } from '~/test/platform'
 import ChartTable from '../ChartTable.vue'
@@ -45,7 +47,21 @@ beforeEach(() => {
 afterEach(() => {
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.replaceChildren()
+  useProjects().reset()
+  useSession().reset()
 })
+
+function listed(slug: string, lastRun?: { number: number }) {
+  return {
+    slug,
+    name: slug,
+    repository: `https://code.example.com/acme/${slug}`,
+    defaultBranch: 'main',
+    createdAt: '2026-12-01T10:00:00Z',
+    counts: { open: { count: 0 }, undecided: { count: 0 }, lastRun: lastRun === undefined ? undefined : { ...lastRun, receivedAt: '2026-12-07T10:00:00Z', status: 'read' as const } },
+  }
+}
+const uploader = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', noAdmin: false, permissions: ['runs.upload'], role: 'admin', subject: 'ada' }
 
 describe('judgementTime', () => {
   it('reads the project\'s weeks, and titles, describes and captions them in the design\'s words', async () => {
@@ -114,7 +130,7 @@ describe('judgementTime', () => {
     fake.answer('GET /v1/stats/judgement-time', answer([weeks[0]!]))
     const wrapper = await graph()
 
-    expect(wrapper.text()).toContain('No finding judged')
+    expect(wrapper.find('[data-slot="empty"]').text()).toBe('No finding of this project has been judged by a person yet.')
     expect(wrapper.findComponent(LineSeries).exists()).toBe(false)
   })
 
@@ -128,5 +144,25 @@ describe('judgementTime', () => {
     await flushPromises()
 
     expect(wrapper.findComponent(LineSeries).exists()).toBe(true)
+  })
+
+  it('says no run came to any project, with the upload, when projects exist and none has a run', async () => {
+    useProjects().list.value = [listed('acme-web'), listed('acme-api')]
+    useSession().me.value = uploader
+    fake.answer('GET /v1/stats/judgement-time', answer([{ weekStart: '2026-11-30', judged: 0, belowMinimum: true }]))
+    const wrapper = await graph({})
+
+    expect(wrapper.find('[data-slot="empty"]').text()).toBe('No run yet in any project.Upload a result')
+    expect(wrapper.find('[data-slot="empty"] a').attributes('href')).toBe('/upload')
+    expect(wrapper.text()).not.toContain('this project')
+  })
+
+  it('says no finding of any project was judged, never of this one, when runs came and nobody judged', async () => {
+    useProjects().list.value = [listed('acme-web', { number: 2 })]
+    fake.answer('GET /v1/stats/judgement-time', answer([{ weekStart: '2026-11-30', judged: 0, belowMinimum: true }]))
+    const wrapper = await graph({})
+
+    expect(wrapper.find('[data-slot="empty"]').text()).toBe('No finding has been judged by a person yet.')
+    expect(wrapper.text()).not.toContain('this project')
   })
 })

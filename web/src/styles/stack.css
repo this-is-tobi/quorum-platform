@@ -1,0 +1,63 @@
+/*
+ * A table that stacks (Decision 16): under 640 px each row is a card. The head stays for assistive technology,
+ * visually hidden and never `display: none`; the row's header cell is the card's head; every other cell is one
+ * line, its words the `data-label` the table wrote from its column's word. Unlayered, so no utility of the kit's
+ * table cancels it. Every table of the app that lists projects, runs or members takes the class.
+ */
+@media (max-width: 639.98px) {
+  .qp-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .qp-stack,
+  .qp-stack tbody,
+  .qp-stack tr,
+  .qp-stack th,
+  .qp-stack td {
+    display: block;
+    width: auto;
+  }
+
+  .qp-stack tr {
+    padding: 12px 16px;
+  }
+
+  .qp-stack tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .qp-stack th[scope="row"] {
+    height: auto;
+    padding: 0 0 6px;
+    font-weight: 600;
+    white-space: normal;
+  }
+
+  .qp-stack td {
+    display: flex;
+    gap: 16px;
+    align-items: baseline;
+    justify-content: space-between;
+    height: auto;
+    padding: 3px 0;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .qp-stack td::before {
+    content: attr(data-label) / "";
+    flex: none;
+    color: var(--muted-foreground);
+    text-align: left;
+  }
+
+  .qp-stack td:not([data-label])::before {
+    content: none;
+  }
+}

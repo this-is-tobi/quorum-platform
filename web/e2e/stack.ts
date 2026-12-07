@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { connect } from 'node:net'
-import { appURL, binaries, databasePasswordFile, databaseURL, environment, ownPorts, providerArguments, root } from './server'
+import { appURL, binaries, databasePasswordFile, databaseURL, environment, ownPorts, providerArguments, root, sharedDatabase } from './server'
 
 /**
  * A platform a spec starts for itself, over a database no one has used yet: the first-run
@@ -22,11 +22,22 @@ export interface StackOptions {
   bootstrapAdmin?: string
 }
 
-const compose = ['compose', '-f', `${root}compose.test.yaml`, 'exec', '-T', 'postgres', 'psql', '-U', 'quorum_platform', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c']
+const compose = (database: string, role: string) => ['compose', '-f', `${root}compose.test.yaml`, 'exec', '-T', 'postgres', 'psql', '-U', role, '-d', database, '-v', 'ON_ERROR_STOP=1', '-c']
 
 // The suite's database is the container's, as the owner `quorum_platform`, who may create one.
-function sql(statement: string) {
-  execFileSync('docker', [...compose, statement], { cwd: root, stdio: 'pipe' })
+function sql(statement: string, database = 'postgres', role = 'quorum_platform') {
+  execFileSync('docker', [...compose(database, role), statement], { cwd: root, stdio: 'pipe' })
+}
+
+/**
+ * Marks a run of the shared server's database as refused when it was read, with the problem's code and title.
+ * No upload makes one: a run is refused when the platform reads, after an update, a result it had stored unread,
+ * and the platform that reads it is not one the suite starts. The image's superuser makes it, since forced row-level
+ * security binds the owner to an organization a statement cannot name.
+ */
+export function refuseRun(project: string, run: number, refusal: { code: string, title: string }) {
+  const quoted = (text: string) => `'${text.replaceAll('\'', '\'\'')}'`
+  sql(`update runs set status = 'refused', refusal = ${quoted(JSON.stringify(refusal))}::jsonb where number = ${Number(run)} and project_id = (select id from projects where slug = ${quoted(project)})`, sharedDatabase, 'postgres')
 }
 
 /**

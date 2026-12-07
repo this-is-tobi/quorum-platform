@@ -171,16 +171,48 @@ describe('appShell', () => {
     expect(count.find('.sr-only').text()).toBe('undecided')
   })
 
-  it('says the quorum releases it reads at its foot, and its own version in a tooltip', async () => {
+  it('reads the projects again, quietly, on each page it reaches, so that the counts of the sidebar follow', async () => {
+    const { wrapper, router } = await shell('/projects/acme-payments/findings')
+    const figure = () => wrapper.findAll('[data-slot="sidebar-group"] a')[2]!.find('span:last-child').text()
+    expect(figure()).toBe('12 undecided')
+
+    fake.answer('GET /v1/projects', { body: [project('acme-payments', 'Acme payments', 7), project('acme-web', 'Acme web')] })
+    await router.push('/projects/acme-payments/runs')
+    await flushPromises()
+
+    expect(fake.made('GET /v1/projects')).toHaveLength(2)
+    expect(figure()).toBe('7 undecided')
+    expect(wrapper.find('[data-slot="sidebar-group"] [role="alert"]').exists()).toBe(false)
+  })
+
+  it('does not read the projects again for a change of the query alone', async () => {
+    const { router } = await shell('/projects/acme-payments/findings')
+
+    await router.push('/projects/acme-payments/findings?q=status%3Aopen')
+    await flushPromises()
+
+    expect(fake.made('GET /v1/projects')).toHaveLength(1)
+  })
+
+  it('says the quorum releases it reads at its foot, and its own version as its native title, which is no tab stop', async () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
     const foot = wrapper.find('[data-slot="sidebar-footer"]')
     expect(foot.text()).toBe('Reads quorum 0.18.0–0.21.0')
+    expect(foot.find('p').attributes('title')).toBe('quorum-platform 0.2.0')
+    expect(foot.find('[tabindex]').exists()).toBe(false)
+    expect(foot.find('[data-shown-text]').text()).toBe('Reads quorum 0.18.0–0.21.0')
+  })
 
-    await foot.find('[tabindex="0"]').trigger('focus')
-    await flushPromises()
+  it('names the brand link and the switcher by their words while the sidebar is collapsed to its icons', async () => {
+    const { wrapper } = await shell('/projects/acme-payments/findings')
 
-    expect(document.body.querySelector('[data-slot="tooltip-content"]')?.textContent).toContain('quorum-platform 0.2.0')
+    const brand = wrapper.find('[data-slot="sidebar-header"] a')
+    const switcherName = wrapper.findAll('[data-slot="sidebar"] [data-shown-text]').find(name => name.text() === 'Acme payments')
+    const brandName = brand.findAll('span').find(span => span.text() === 'quorum-platform')
+    expect(brandName?.classes()).toContain('group-data-[collapsible=icon]:sr-only')
+    expect(brandName?.classes()).not.toContain('group-data-[collapsible=icon]:hidden')
+    expect(switcherName?.element.parentElement?.classList.contains('group-data-[collapsible=icon]:sr-only')).toBe(true)
   })
 
   it('hides the sidebar on a press of its button, and shows it on the next, keeping the choice in the browser', async () => {

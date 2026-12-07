@@ -1,0 +1,127 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import JudgementTime from '~/components/charts/graphs/JudgementTime.vue'
+import OpenByJudgement from '~/components/charts/graphs/OpenByJudgement.vue'
+import UndecidedAge from '~/components/charts/graphs/UndecidedAge.vue'
+import NeedsAttention from '~/components/NeedsAttention.vue'
+import ProjectTable from '~/components/ProjectTable.vue'
+import StatTile from '~/components/StatTile.vue'
+import { loadWords } from '~/composables/useLoad'
+import { useNoRunYet } from '~/composables/useNoRunYet'
+import { useProjects } from '~/composables/useProjects'
+import { useStats } from '~/composables/useStats'
+import { filterLink } from '~/lib/filters'
+import {
+  allProjects,
+  medianLine,
+  noValue,
+  openTheFindings,
+  overviewTileLabels,
+  overviewTitle,
+  overviewWhat,
+  projectsAsOf,
+  projectsTitle,
+  runsLine,
+  staleLine,
+  undecidedLine,
+} from '~/lib/words/overview'
+import { count } from '~/lib/words/values'
+import WelcomePage from './WelcomePage.vue'
+
+/**
+ * The overview (the design's 5.1): four tiles read from the organization's summary, the open findings by project,
+ * the age of the undecided ones and the time to a first judgement across projects, what needs attention first,
+ * and the projects with the most undecided findings. While the organization has no project it is the first
+ * run's page, which says how to add one. The counts across projects are text until the findings of every project have
+ * a page to open; a project's name opens its dashboard. Each card loads and fails on its own, and the list of projects
+ * is the shell's, never read again here.
+ */
+const router = useRouter()
+const projects = useProjects()
+const { noRun } = useNoRunYet()
+
+const stats = useStats('/v1/stats/summary', () => ({}))
+const summary = computed(() => stats.data.value ?? undefined)
+const state = computed<'loading' | 'error' | 'ready'>(() => stats.error.value !== undefined ? 'error' : summary.value === undefined ? 'loading' : 'ready')
+const failure = computed(() => stats.error.value === undefined ? '' : loadWords(overviewWhat, { error: stats.error.value, pending: false, slow: false }))
+
+const welcome = computed(() => projects.failure.value !== null || projects.list.value?.length === 0)
+const hasProjectsPage = computed(() => router.hasRoute('projects'))
+
+interface Tile {
+  key: string
+  label: string
+  value: string
+  line?: string
+  action?: string
+  to?: ReturnType<typeof filterLink>
+}
+
+const tiles = computed<Tile[]>(() => {
+  const read = summary.value
+  // A figure no run reached is not a zero: the tiles read a dash until a run comes to a project.
+  if (read === undefined || noRun.value) {
+    return Object.entries(overviewTileLabels).map(([key, label]) => ({ key, label, value: noValue }))
+  }
+  return [
+    { key: 'undecided', label: overviewTileLabels.undecided, value: count(read.undecided.count), line: undecidedLine(read.open.count), action: openTheFindings, to: filterLink(read.undecided.filter, router) },
+    { key: 'judged', label: overviewTileLabels.judged, value: count(read.judgedLast7Days), line: medianLine(read.medianDecisionMs) },
+    { key: 'stale', label: overviewTileLabels.stale, value: count(read.noDecisionAfter14Days.count), line: staleLine(read.noDecisionAfter14Days.of), to: filterLink(read.noDecisionAfter14Days.filter, router) },
+    { key: 'runs', label: overviewTileLabels.runs, value: count(read.runsLast7Days.count), line: runsLine(read.runsLast7Days.withGap, read.runsLast7Days.storedUnread) },
+  ]
+})
+</script>
+
+<template>
+  <WelcomePage v-if="welcome" />
+  <section v-else class="flex flex-col gap-6">
+    <header class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+      <div class="min-w-0">
+        <h1 class="text-xl font-semibold tracking-tight">
+          {{ overviewTitle }}
+        </h1>
+        <p v-if="summary" class="mt-1 text-sm text-muted-foreground">
+          {{ projectsAsOf(summary.projects, summary.asOf) }}
+        </p>
+      </div>
+    </header>
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <StatTile
+        v-for="tile in tiles"
+        :key="tile.key"
+        data-tile
+        :label="tile.label"
+        :value="tile.value"
+        :line="tile.line"
+        :action="tile.action"
+        :to="tile.to"
+        :state="state"
+        :error="failure"
+        @reload="stats.reload()"
+      />
+    </div>
+
+    <OpenByJudgement />
+
+    <div class="grid items-start gap-4 lg:grid-cols-2">
+      <UndecidedAge />
+      <JudgementTime />
+    </div>
+
+    <NeedsAttention />
+
+    <section v-if="projects.list.value" :aria-label="projectsTitle" class="rounded-xl border bg-card text-card-foreground shadow-xs">
+      <header class="flex items-center justify-between gap-3 px-5 pt-5 pb-2">
+        <h2 class="text-sm/5 font-semibold">
+          {{ projectsTitle }}
+        </h2>
+        <RouterLink v-if="hasProjectsPage" :to="{ name: 'projects' }" class="inline-flex min-h-6 items-center font-medium">
+          {{ allProjects }}
+        </RouterLink>
+      </header>
+      <ProjectTable :projects="projects.list.value" variant="overview" :limit="8" />
+    </section>
+  </section>
+</template>

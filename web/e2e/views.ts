@@ -26,6 +26,9 @@ const heading = (name: string | RegExp) => (page: Page) => page.getByRole('headi
 // The last graph of the dashboard is done once its figures are read: a figure its title names, or its empty card.
 const lastGraph = (page: Page) => page.getByRole('figure', { name: /^How often the panel/ }).or(page.getByText('No kept finding judged', { exact: true }))
 
+// The overview is done once its last graph is: the time to a first judgement, or its empty card.
+const lastOverviewGraph = (page: Page) => page.getByRole('figure', { name: 'Time to a first judgement, by week' }).or(page.getByText('No finding has been judged by a person yet.', { exact: true }))
+
 /** Answers the read of the age of undecided findings with the platform's problem, so that one graph fails alone. */
 async function refuseAge(page: Page) {
   await page.route('**/v1/stats/age*', route => route.fulfill({
@@ -48,10 +51,14 @@ export const mainViews: View[] = [
   { name: 'dashboard', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: lastGraph },
   { name: 'dashboard-empty', path: ({ empty }) => `/projects/${empty}`, as: people.admin.subject, ready: page => page.getByText('Awaiting first run', { exact: true }) },
   { name: 'dashboard-failed', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: page => page.getByText('The age of undecided findings did not load', { exact: false }), before: refuseAge },
+  { name: 'overview', path: () => '/', as: people.admin.subject, ready: lastOverviewGraph },
   { name: 'members', path: () => '/settings/members', as: people.admin.subject, ready: heading('Members') },
   { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: heading('What the platform chose') },
   { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },
 ]
+
+/** The overview of projects no run has reached, which needs a platform whose projects have none. */
+export const overviewNoRun: View = { name: 'overview-no-run', path: () => '/', as: people.admin.subject, ready: page => page.getByText('No run yet in any project.').first() }
 
 /** The first run page, which needs a platform with no project. */
 export const welcome: View = { name: 'welcome', path: () => '/', as: people.admin.subject, ready: heading('Welcome. No project yet.') }

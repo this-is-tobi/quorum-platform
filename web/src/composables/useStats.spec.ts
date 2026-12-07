@@ -57,6 +57,17 @@ describe('useStats', () => {
     expect(stats.error.value).toBeUndefined()
   })
 
+  it('reads a project\'s own answer by its slug, which is how the dashboard reads its summary', async () => {
+    const project = { slug: 'acme', name: 'Acme', repository: 'https://github.com/example/acme', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
+    fake.answer('GET /v1/projects/acme', { body: project })
+    const stats = inScope(() => useStats('/v1/projects/{project}', () => ({ project: 'acme' })))
+
+    await flushPromises()
+
+    expect(fake.made('GET /v1/projects/acme')).toHaveLength(1)
+    expect(stats.data.value?.name).toBe('Acme')
+  })
+
   it('reads again once for each change of the query, and not for a change that leaves it the same', async () => {
     const project = ref('acme')
     const stats = inScope(() => useStats('/v1/stats/age', () => ({ project: project.value })))
@@ -145,6 +156,18 @@ describe('useStats', () => {
 
       expect(fake.made('GET /v1/stats/age')).toHaveLength(2)
       expect(stats.data.value).not.toBe(shown)
+    })
+
+    it('counts the age of the figures from their read, not from the time the platform wrote on them', async () => {
+      fake.answer('GET /v1/stats/age', { body: age(new Date(Date.now() - 60 * 60_000).toISOString()) })
+      inScope(() => useStats('/v1/stats/age', () => ({ project: 'acme' })))
+      await flushPromises()
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      visible('visible')
+      await flushPromises()
+
+      expect(fake.made('GET /v1/stats/age')).toHaveLength(1)
     })
 
     it('leaves figures of 5 minutes or less, and a tab that is hidden, as they are', async () => {

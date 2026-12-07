@@ -112,6 +112,71 @@ describe('useProjects', () => {
   })
 })
 
+describe('useProjects().refresh', () => {
+  it('reads the list again without a sign of it: the list stays shown, and the time of the read moves', async () => {
+    fake.answer('GET /v1/projects', { body: [alpha] })
+    const projects = useProjects()
+    await projects.load()
+    const first = projects.readAt.value
+    expect(first).toBeDefined()
+
+    fake.answer('GET /v1/projects', { body: [alpha, beta] })
+    const again = projects.refresh()
+    expect(projects.list.value).toEqual([alpha])
+    expect(projects.failure.value).toBeNull()
+    expect(projects.refreshing.value).toBe(true)
+    await again
+
+    expect(projects.list.value).toEqual([alpha, beta])
+    expect(projects.refreshing.value).toBe(false)
+    expect(projects.readAt.value).toBeGreaterThanOrEqual(first!)
+  })
+
+  it('shares one request among the calls made while it is under way', async () => {
+    fake.answer('GET /v1/projects', { body: [alpha] })
+    const projects = useProjects()
+    await projects.load()
+
+    await Promise.all([projects.refresh(), useProjects().refresh(), projects.refresh()])
+
+    expect(fake.made('GET /v1/projects')).toHaveLength(2)
+  })
+
+  it('leaves the failure alone when the read fails while a list is shown, and says it when none is', async () => {
+    fake.answer('GET /v1/projects', { body: [alpha] })
+    const projects = useProjects()
+    await projects.load()
+    const first = projects.readAt.value
+
+    fake.answer('GET /v1/projects', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    await projects.refresh()
+
+    expect(projects.failure.value).toBeNull()
+    expect(projects.list.value).toEqual([alpha])
+    expect(projects.readAt.value).toBe(first)
+
+    projects.reset()
+    await projects.refresh()
+
+    expect(projects.failure.value).toBe('Something went wrong on the platform\'s side.')
+    expect(projects.list.value).toBeNull()
+  })
+
+  it('keeps a failure that is shown, with no list, while it reads again, and clears it when the list comes', async () => {
+    fake.answer('GET /v1/projects', problem(503, 'auth.unavailable', 'The identity provider did not answer: try again in a few seconds.'))
+    const projects = useProjects()
+    await projects.load()
+
+    fake.answer('GET /v1/projects', { body: [alpha] })
+    const again = projects.refresh()
+    expect(projects.failure.value).not.toBeNull()
+    await again
+
+    expect(projects.failure.value).toBeNull()
+    expect(projects.list.value).toEqual([alpha])
+  })
+})
+
 describe('useProjects().visited', () => {
   it('holds the project last chosen or read, as this browser kept it, and none before', () => {
     localStorage.removeItem('qp-project')
@@ -167,13 +232,13 @@ describe('useProjects().current', () => {
     expect(current.value).toEqual(beta)
   })
 
-  it('falls back to the project last visited when the address names one the list does not hold', async () => {
+  it('names none, and never the project last visited, when the address names one the list does not hold', async () => {
     await useProjects().load()
     useProjects().remember('alpha')
 
     const { current } = await currentAt('/projects/ghost/runs')
 
-    expect(current.value).toEqual(alpha)
+    expect(current.value).toBeUndefined()
   })
 
   it('names none when the visited project is not in the list, and keeps what was visited in the browser', async () => {

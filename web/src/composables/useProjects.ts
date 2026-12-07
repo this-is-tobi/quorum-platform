@@ -27,24 +27,48 @@ function keepVisited(slug: string): void {
   }
 }
 
-// One list for the whole app: the shell loads it once, and every page that needs it reads this one.
+// One list for the whole app: the shell loads it once, keeps it fresh (`refresh`), and every page that needs it reads this one.
 const list = shallowRef<Project[] | null>(null)
 const failure = shallowRef<string | null>(null)
 const visited = shallowRef<string | null>(recallVisited())
+// When the list was last read, in ms, and whether a quiet read of it is under way.
+const readAt = shallowRef<number | undefined>()
+const refreshing = shallowRef(false)
 let loading: Promise<void> | undefined
+let refreshed: Promise<void> | undefined
 
-async function request(): Promise<void> {
-  failure.value = null
+// A read of the list. A quiet one leaves what is shown alone, the failure included, unless there is no list to show.
+async function request(quiet: boolean): Promise<void> {
+  if (!quiet) {
+    failure.value = null
+  }
   try {
     list.value = (await api.GET('/v1/projects')).data ?? []
+    failure.value = null
+    readAt.value = Date.now()
   } catch (error) {
-    failure.value = error instanceof ApiProblem ? problemTitle(error) : failureWords('The platform did not answer', error)
+    if (!quiet || list.value === null) {
+      failure.value = error instanceof ApiProblem ? problemTitle(error) : failureWords('The platform did not answer', error)
+    }
   }
 }
 
 function reload(): Promise<void> {
-  loading = request()
+  loading = request(false)
   return loading
+}
+
+function refresh(): Promise<void> {
+  refreshed ??= (async () => {
+    refreshing.value = true
+    try {
+      await request(true)
+    } finally {
+      refreshed = undefined
+      refreshing.value = false
+    }
+  })()
+  return refreshed
 }
 
 /**
@@ -61,11 +85,14 @@ export function useProjects() {
     list,
     /** The title of the problem the last load failed with, `null` while it did not. */
     failure,
-    /** The project in the address, else the one last visited when the list holds it, else none. */
+    /**
+     * The project in the address; none when the address names one the list does not hold, which is never replaced by
+     * another. Where the address names no project, the one last visited when the list holds it, else none.
+     */
     current: computed(() => {
       const slug = route?.params.project
-      const named = typeof slug === 'string' ? list.value?.find(project => project.slug === slug) : undefined
-      return named ?? list.value?.find(project => project.slug === visited.value)
+      const wanted = typeof slug === 'string' ? slug : visited.value
+      return list.value?.find(project => project.slug === wanted)
     }),
     /** The slug of the project last chosen or read, kept in this browser, whether or not the list holds it; `null` when none. */
     visited,
@@ -73,6 +100,17 @@ export function useProjects() {
     load: () => loading ?? reload(),
     /** Asks for the list again, clearing the failure. */
     reload,
+    /**
+     * Reads the list again without a sign of it: the list stays shown while it is read, and a read that fails leaves the
+     * failure alone while a list is shown (with none it is the failure `load` gives). Calls made while a read is under way
+     * share it. The shell calls it on each page reached, an upload on its success, and a tab coming back to a list read
+     * more than 5 minutes ago.
+     */
+    refresh,
+    /** When the list was last read, in ms; `undefined` until it was. */
+    readAt,
+    /** Whether a `refresh` is under way. */
+    refreshing,
     /** Keeps the project a person chose or read as the one to name outside a project's pages. */
     remember(slug: string) {
       visited.value = slug
@@ -88,7 +126,10 @@ export function useProjects() {
     reset() {
       list.value = null
       failure.value = null
+      readAt.value = undefined
+      refreshing.value = false
       loading = undefined
+      refreshed = undefined
       visited.value = recallVisited()
     },
   }

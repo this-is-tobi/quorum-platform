@@ -76,6 +76,7 @@ async function page(me: Me = admin, listed: Project | null = project) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/', name: 'overview', component },
       { path: '/projects/:project', name: 'dashboard', component },
       { path: '/projects/:project/findings', name: 'queue', component },
       { path: '/projects/:project/runs/:run', name: 'run', component },
@@ -112,6 +113,7 @@ describe('dashboardPage', () => {
     const head = wrapper.find('header p')
     expect(head.find('a').attributes('href')).toBe('https://code.example.com/acme/payments')
     expect(head.find('a').text()).toBe('code.example.com/acme/payments')
+    expect(head.find('a').classes()).toContain('underline')
     expect(head.text()).toBe('code.example.com/acme/payments · default branch main · last run #16 of 7b2e4d0 (2h ago, a full result)')
     expect(head.find('time').text()).toBe('2h ago')
   })
@@ -214,6 +216,7 @@ describe('dashboardPage', () => {
     expect(wrapper.findAll('[data-tile]').map(tile => tile.find('.text-2xl').text())).toEqual(['—', '—', '—', '—', '—'])
     expect(wrapper.find('header p').text()).toContain('awaiting first run')
     expect(wrapper.text()).toContain('Awaiting first run')
+    expect(wrapper.find('[data-slot="empty-icon"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('No result has reached Acme payments yet. Run quorum with -f json and upload the file.')
     expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(2)
     expect(wrapper.find('[role="figure"]').exists()).toBe(false)
@@ -236,17 +239,57 @@ describe('dashboardPage', () => {
     expect(wrapper.findAll('[data-tile]')).toHaveLength(5)
   })
 
-  it('says, on each tile, that the summary did not load when the project\'s read was refused', async () => {
-    fake.answer('GET /v1/projects/acme-payments', problem(404, 'project.not-found', 'No such project.'))
-    const wrapper = await page(admin, null)
+  it('says once, in the tiles\' place, that the summary did not load, and reads it again on Reload', async () => {
+    fake.answer('GET /v1/projects/acme-payments', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    const wrapper = await page()
 
-    expect(wrapper.find('h1').text()).toBe('acme-payments')
-    expect(wrapper.findAll('[data-tile]').every(tile => tile.text().includes('The summary did not load: No such project. Reload to try again.'))).toBe(true)
+    expect(wrapper.find('h1').text()).toBe('Acme payments')
+    expect(wrapper.findAll('[data-tile]')).toHaveLength(0)
+    const alerts = wrapper.findAll('[role="alert"]').filter(alert => alert.text().includes('The summary did not load'))
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]!.text()).toContain('The summary did not load: Something went wrong on the platform\'s side. Reload to try again.')
 
     fake.answer('GET /v1/projects/acme-payments', { body: project })
-    await wrapper.find('[data-tile] button').trigger('click')
+    await alerts[0]!.find('button').trigger('click')
     await flushPromises()
 
     expect(wrapper.findAll('[data-tile]').map(tile => tile.find('.text-2xl').text())).toEqual(['24', '#16', '9', '41 days', '5'])
+  })
+
+  it('reads the summary again when the tab comes back to tiles of more than 5 minutes ago, and keeps them until the new ones come', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const wrapper = await page()
+      expect(fake.made('GET /v1/projects/acme-payments')).toHaveLength(1)
+      fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, judgedLast7Days: 10 } } })
+
+      vi.setSystemTime(Date.now() + 5 * 60_000 + 1)
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(wrapper.findAll('[data-tile]')[2]!.find('.text-2xl').text()).toBe('9')
+      await flushPromises()
+
+      expect(fake.made('GET /v1/projects/acme-payments')).toHaveLength(2)
+      expect(wrapper.findAll('[data-tile]')[2]!.find('.text-2xl').text()).toBe('10')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ends the head after the branch, with no join left hanging, while the summary has not come or did not', async () => {
+    fake.answer('GET /v1/projects/acme-payments', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    const wrapper = await page()
+
+    expect(wrapper.find('header p').text()).toBe('code.example.com/acme/payments · default branch main')
+  })
+
+  it('says one thing for a project the list does not hold, and draws no tile and no card', async () => {
+    fake.answer('GET /v1/projects/acme-payments', problem(404, 'project.not-found', 'No such project.'))
+    const wrapper = await page(admin, null)
+
+    expect(wrapper.find('h1').text()).toBe('No such project: acme-payments is not one you can read.')
+    expect(wrapper.find('a').text()).toBe('Go to the overview')
+    expect(wrapper.findAll('[data-tile]')).toHaveLength(0)
+    expect(wrapper.findAll('section')).toHaveLength(1)
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(0)
   })
 })
