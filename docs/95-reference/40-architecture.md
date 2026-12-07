@@ -37,6 +37,26 @@ The app's types are generated from the API's document, `make generate` writing `
 
 The policy the shell runs under, and how it is checked, is on [the sign-in's page](../30-security/30-sign-in.md).
 
+## The web app's weight
+
+Every `vite build` weighs the bundle against a budget, with a plugin in `web/build/checks.ts`: sizes are gzip at level 9, a KB is 1,024 bytes, and the fonts are weighed raw.
+
+| Part | What it sums | Budget |
+| --- | --- | --- |
+| Shell | The entry chunk and every chunk in the closure of its static imports | 140 KB |
+| A page | Each dynamic entry under `src/pages/`, with the chunks it imports statically that are neither in the shell nor the charts | 40 KB each |
+| Charts | The chunk named `charts` | 30 KB |
+| CSS | Every `.css` file | 30 KB |
+| Fonts | The `.woff2` files, raw | 4 files, 140 KB |
+
+Each build prints one line, which reads like this when no page is loaded lazily:
+
+```text
+budget: shell 115.6 of 140 KB · largest page none · charts 0.0 of 30 KB · css 4.4 of 30 KB · fonts 0 files, 0.0 of 140 KB
+```
+
+The build fails, with every overrun listed, when a part is past its budget. It fails too when an emitted script holds a `style` attribute, when an emitted style sheet holds a `data:` URL, and when a script of `index.html` carries no `nonce="QP_CSP_NONCE"`: the policy refuses each of them in the browser, and the build says so before a browser has to.
+
 ## The packages
 
 | Package | What it is | What it does not know |
