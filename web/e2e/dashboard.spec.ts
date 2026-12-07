@@ -1,0 +1,152 @@
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import { decide, expect, freshSlug, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { people } from './server'
+
+// A project's dashboard: what each figure counts is the list it opens, the graphs swap between the chart and the
+// table, a tooltip shows on hover and goes on escape, the tiles stack on a phone, and the charts' own chunk is
+// drawn on a cold load. One project of two results and three decisions (true, false and not exploitable) serves them all.
+
+let admin: APIRequestContext
+let slug: string
+
+test.beforeAll(async ({ playwright }) => {
+  admin = await signedIn(playwright, people.admin.subject)
+  slug = freshSlug('dash')
+  await newProject(admin, slug)
+  for (const name of ['all-profiles', 'minimal']) {
+    const stored = await upload(admin, slug, resultFile(name))
+    expect(stored.status(), await stored.text()).toBe(201)
+  }
+  const [first, second, third] = await queueOf(admin, slug)
+  await decide(admin, slug, first!.number, { axis: 'judgement', value: 'true', elapsedMs: 4000 })
+  await decide(admin, slug, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
+  await decide(admin, slug, third!.number, { axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path', elapsedMs: 4000 })
+})
+
+test.afterAll(async () => {
+  await admin.dispose()
+})
+
+const openGraph = (page: Page) => page.getByRole('region', { name: 'Open findings by judgement, per profile', exact: true })
+const shown = (page: Page) => page.locator('p[aria-live="polite"]')
+
+async function openDashboard(page: Page) {
+  await signIn(page, people.admin.subject)
+  await page.goto(`/projects/${slug}`)
+  await expect(openGraph(page).getByRole('figure')).toBeVisible()
+}
+
+/** The number a tile or a table cell says, as the list it opens says how many it shows. */
+async function expectListOf(page: Page, link: Locator, number: number) {
+  await link.click()
+  await expect(page.getByRole('textbox', { name: 'Filter' })).toBeVisible()
+  await expect(shown(page)).toHaveText(new RegExp(`^${number} of \\d+$`))
+}
+
+test('lists as many findings as each figure counts, from the tiles and from every cell of the table', async ({ page }) => {
+  const read = await (await admin.get(`/v1/projects/${slug}`)).json() as { summary: { open: { total: number }, noDecisionAfter14Days: { count: number, of: number } } }
+  const { open, noDecisionAfter14Days: stale } = read.summary
+  expect(open.total).toBeGreaterThan(0)
+  expect(stale.count).toBe(0)
+  await openDashboard(page)
+
+  // The Open tile says the summary's number, and opens a list of as many findings.
+  const openTile = page.getByRole('link', { name: new RegExp(`^Open: ${open.total}, `) })
+  await expect(openTile).toBeVisible()
+  await expectListOf(page, openTile, open.total)
+
+  // Nothing of the suite's data can be 14 days old: the tile reads `0 of <m>` and opens a list of none. The server's own test holds a count above 0.
+  await page.goto(`/projects/${slug}`)
+  const staleTile = page.getByRole('link', { name: `No decision after 14 days: 0, of ${stale.of} shown 14 days or more`, exact: true })
+  await expect(staleTile).toBeVisible()
+  await expectListOf(page, staleTile, 0)
+
+  // Every cell of the table: a count of something is a link to a list of as many, a count of nothing is plain text.
+  await page.goto(`/projects/${slug}`)
+  await openGraph(page).locator('[data-slot="toggle-group-item"]', { hasText: 'Table' }).click()
+  const rows = await openGraph(page).getByRole('table').locator('tbody tr').all()
+  const linked: Array<{ column: number, href: string, number: number }> = []
+  let plain = 0
+  for (const row of rows) {
+    const cells = await row.locator('td').all()
+    for (let column = 1; column < cells.length; column += 1) {
+      const cell = cells[column]!
+      const link = cell.getByRole('link')
+      if (await link.count() === 0) {
+        await expect(cell).toHaveText('0')
+        plain += 1
+      } else {
+        linked.push({ column, href: (await link.getAttribute('href'))!, number: Number((await link.textContent())!.replaceAll(',', '')) })
+      }
+    }
+  }
+  expect(plain, 'a count of nothing is no link').toBeGreaterThan(0)
+  // Columns: profile, open, undecided, true, not exploitable, false, unreviewed.
+  for (const column of [1, 2, 3, 4, 5]) {
+    expect(linked.some(cell => cell.column === column), `a linked cell in column ${column}`).toBe(true)
+  }
+  for (const { href, number } of linked) {
+    await page.goto(href)
+    await expect(shown(page)).toHaveText(new RegExp(`^${number} of \\d+$`))
+  }
+})
+
+test('swaps a graph between its chart and its table, and back', async ({ page }) => {
+  await openDashboard(page)
+  const graph = openGraph(page)
+
+  await expect(graph.getByRole('table')).toHaveCount(0)
+  await graph.locator('[data-slot="toggle-group-item"]', { hasText: 'Table' }).click()
+  await expect(graph.getByRole('table')).toBeVisible()
+  await expect(graph.getByRole('figure')).toHaveCount(0)
+
+  await graph.locator('[data-slot="toggle-group-item"]', { hasText: 'Chart' }).click()
+  await expect(graph.getByRole('figure')).toBeVisible()
+  await expect(graph.getByRole('table')).toHaveCount(0)
+})
+
+test('shows a tooltip on hovering a segment, and hides it on escape', async ({ page }) => {
+  await openDashboard(page)
+
+  await openGraph(page).locator('.qp-mark').first().hover()
+  const tip = page.getByRole('tooltip').filter({ hasText: / of \d+ open$/ })
+  await expect(tip).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await expect(tip).toBeHidden()
+})
+
+test.describe('at 375 pixels', () => {
+  test.use({ viewport: { width: 375, height: 800 } })
+
+  test('stacks the tiles and does not scroll sideways', async ({ page }) => {
+    await openDashboard(page)
+
+    const boxes = await page.locator('[data-tile]').evaluateAll(tiles => tiles.map((tile) => {
+      const { x, y, width } = tile.getBoundingClientRect()
+      return { x: Math.round(x), y: Math.round(y), width: Math.round(width) }
+    }))
+    expect(boxes).toHaveLength(5)
+    expect(new Set(boxes.map(({ x }) => x)).size).toBe(1)
+    expect(boxes.map(({ y }) => y)).toEqual([...boxes.map(({ y }) => y)].sort((a, b) => a - b))
+    expect(new Set(boxes.map(({ y }) => y)).size).toBe(5)
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+})
+
+test('draws the first graph on a cold load, with no error from the page, in every browser', async ({ page }) => {
+  const failures: string[] = []
+  page.on('pageerror', error => failures.push(`pageerror: ${error.message}`))
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      failures.push(`console: ${message.text()}`)
+    }
+  })
+
+  await openDashboard(page)
+  await expect(openGraph(page).locator('.qp-bar').first()).toBeVisible()
+
+  expect(failures).toEqual([])
+})

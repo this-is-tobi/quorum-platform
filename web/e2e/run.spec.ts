@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { changedResult, expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
-// The run view, the runs list and the summary, in the three browsers: what a run says of itself in the words of
+// The run view, the runs list and the dashboard, in the three browsers: what a run says of itself in the words of
 // Decision 34, the people who sent it, and how the frame and the upload page lead to them.
 
 let admin: APIRequestContext
@@ -132,7 +132,7 @@ test('names the provenance and the uploader of every run', async ({ page }) => {
   expect(first).toMatchObject({ provenance: 'upload', uploadedBy: people.triager.name })
 })
 
-test('leads to the runs, a run and the summary from the frame and from the upload page', async ({ page }) => {
+test('leads to the runs, a run and the dashboard from the frame and from the upload page', async ({ page }) => {
   const slug = freshSlug('frame')
   await newProject(admin, slug)
   expect((await upload(triager, slug, resultFile('minimal'))).status()).toBe(201)
@@ -141,6 +141,8 @@ test('leads to the runs, a run and the summary from the frame and from the uploa
   await open(page, people.admin.subject, `/projects/${slug}/findings`)
   const views = page.getByRole('navigation', { name: 'Main' })
   await expect(views.getByRole('link')).toHaveText(['Overview', 'Dashboard', /^Findings/, 'Runs', 'Upload', 'Members', 'Platform'])
+  // What was moved off the summary: the queue says that no proof was validated.
+  await expect(page.getByText('Proof: none validated, no validator runs on this platform yet.')).toBeVisible()
 
   await views.getByRole('link', { name: 'Runs', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs$`))
@@ -154,12 +156,11 @@ test('leads to the runs, a run and the summary from the frame and from the uploa
 
   await views.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`))
-  await expect(page.getByText(new RegExp(`^${slug} · last run #1 of 3333333 \\(.*, a full result\\)$`))).toBeVisible()
-  await expect(detail(page, 'open')).toHaveText('1: code-review 1')
-  await expect(detail(page, 'triage')).toHaveText('1 undecided · 0 true · 0 false · 0 not exploitable')
-  await expect(detail(page, 'proofs')).toHaveText('none validated: no validator runs on this platform yet')
-  await expect(detail(page, 'ageing')).toHaveText('oldest open 0 days (code-review, high) · no due dates set')
-  await expect(detail(page, 'trend')).toHaveText('kept per run, last 8: 1 · new this week 1 · resolved this week 0')
+  await expect(head(page)).toHaveText(slug)
+  await expect(page.getByText(new RegExp(`^github\\.com/example/${slug} · default branch main · last run #1 of 3333333 \\(.*, a full result\\)$`))).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open: 1, 1 undecided', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: /^Last run: #1, .* · 1 kept · no gap$/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Oldest undecided: 0 days, code-review, high · no due dates set', exact: true })).toBeVisible()
 
   // The upload page's last line leads to the run it stored.
   await views.getByRole('link', { name: 'Upload', exact: true }).click()

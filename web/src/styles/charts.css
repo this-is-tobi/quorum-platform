@@ -56,7 +56,8 @@
 .qp-hit { fill: transparent; }
 .qp-mark { cursor: pointer; }
 .qp-mark:focus { outline: none; }
-.qp-mark:hover .qp-m { opacity: 0.78; }
+/* On the mark's group, so that the doubled last piece takes the one opacity and not one over the other. */
+.qp-mark:hover { opacity: 0.78; }
 .qp-icon { color: var(--muted-foreground); }
 
 .qp-line {
@@ -108,6 +109,8 @@
 
 .qp-bar-label {
   overflow: hidden;
+  min-height: 24px;
+  line-height: 24px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -184,7 +187,8 @@
  * told by its texture and every other mark by the system's two colours. The legend's swatches are painted the same way.
  */
 @media (forced-colors: active) {
-  .qp-chart, .qp-legend { forced-color-adjust: none; }
+  .qp-chart, .qp-legend { forced-color-adjust: none; color: CanvasText; }
+  .qp-chart a, .qp-legend a { color: LinkText; }
   .qp-m { stroke: CanvasText; stroke-width: 1px; }
   .qp-m-undecided, .qp-m-ramp-1 { fill: Canvas; }
   .qp-m-true, .qp-m-ramp-2 { fill: url(#qp-tx-true); }

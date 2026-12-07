@@ -81,9 +81,13 @@ function isNewer(version: string, last: string): boolean {
   return a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2]
 }
 
+/** Why a run was stored and not read, after `quorum <version>`: its release is newer than the platform's, or one it does not hold. */
+export function storedReason(newer: boolean): string {
+  return newer ? 'is newer than this platform' : 'is a release this platform does not hold'
+}
+
 function storedWords(run: Run, { quorum }: RunContext): string {
-  const reason = isNewer(run.quorumVersion, quorum.last) ? 'is newer than this platform' : 'is a release this platform does not hold'
-  return `Run #${run.number} · stored, not read: quorum ${run.quorumVersion} ${reason}, which reads ${quorum.first} to ${quorum.last}. It is read once the platform is updated.`
+  return `Run #${run.number} · stored, not read: quorum ${run.quorumVersion} ${storedReason(isNewer(run.quorumVersion, quorum.last))}, which reads ${quorum.first} to ${quorum.last}. It is read once the platform is updated.`
 }
 
 // When the review started, as the result says it, in UTC, which the words name: `started 10:04:05 UTC on 2026-11-30`.

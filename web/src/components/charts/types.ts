@@ -30,7 +30,7 @@ export interface TableColumn {
 }
 
 /** A cell of a chart's table: its text, and where it links. */
-export interface TableCell {
+interface TableCell {
   text: string
   to?: RouteLocationRaw
 }
@@ -73,7 +73,7 @@ export interface LinePoint {
   tip: Tip
 }
 
-/** A row of the dots with intervals: the findings judged, those that held, the interval around their share, and the words beside it. */
+/** A row of the dots with intervals: the findings judged, those that held, the interval around their share, the words beside it and what a pointer over it reads. */
 export interface DotRow {
   key: string
   label: string
@@ -81,4 +81,6 @@ export interface DotRow {
   held: number
   interval?: { low: number, high: number }
   text: string
+  /** What a pointer over the row reads. */
+  tip?: Tip
 }

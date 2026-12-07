@@ -14,7 +14,7 @@ const patterns = [
 </script>
 
 <template>
-  <svg class="pointer-events-none absolute size-0 overflow-hidden" width="0" height="0" aria-hidden="true" focusable="false">
+  <svg class="qp-patterns pointer-events-none absolute size-0 overflow-hidden" width="0" height="0" aria-hidden="true" focusable="false">
     <defs>
       <pattern v-for="pattern in patterns" :id="pattern.id" :key="pattern.id" width="6" height="6" patternUnits="userSpaceOnUse">
         <rect width="6" height="6" fill="Canvas" />

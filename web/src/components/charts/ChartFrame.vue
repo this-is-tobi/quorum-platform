@@ -17,7 +17,7 @@ import ChartLegend from './ChartLegend.vue'
 
 /**
  * The card around a chart (Decision 14): its title, with when its figures were read on hover and focus, the view
- * switch between the chart and its table, the legend, the plot as an image a reader is told about in a sentence,
+ * switch between the chart and its table, the legend, the plot as a figure a reader is told about in a sentence,
  * the caption under it, and the states a chart passes through: loading (after 300 ms, never a flash), failed,
  * empty. The chart and the table are the parent's slots.
  */
@@ -101,7 +101,7 @@ onBeforeUnmount(() => clearTimeout(timer))
           <p :id="descriptionId" class="sr-only">
             {{ shownText(description) }}
           </p>
-          <div role="img" :aria-labelledby="titleId" :aria-describedby="descriptionId" class="qp-chart">
+          <div role="figure" :aria-labelledby="titleId" :aria-describedby="descriptionId" class="qp-chart">
             <slot name="chart" />
           </div>
         </div>
@@ -124,7 +124,8 @@ onBeforeUnmount(() => clearTimeout(timer))
         </template>
       </template>
 
-      <Alert v-else-if="state === 'error'" variant="destructive">
+      <!-- The kit's 90 % of the colour on a card falls under 4.5:1 in the dark theme: the words take the whole colour. -->
+      <Alert v-else-if="state === 'error'" variant="destructive" class="*:data-[slot=alert-description]:text-destructive">
         <CircleAlert />
         <AlertDescription>
           <p>{{ shownText(error ?? '') }}</p>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { slugOf } from './repository'
+import { repositoryLink, slugOf } from './repository'
 
 describe('slugOf', () => {
   it.each([
@@ -26,5 +26,25 @@ describe('slugOf', () => {
   it('keeps to the characters of a slug, and at most 64', () => {
     expect(slugOf('https://github.com/exa mple/pro$ject')).toBe('exa-mple-pro-ject')
     expect(slugOf(`https://github.com/${'a'.repeat(50)}/${'b'.repeat(50)}`)).toHaveLength(64)
+  })
+})
+
+describe('repositoryLink', () => {
+  it('links an https repository, named by its host and its path', () => {
+    expect(repositoryLink('https://code.example.com/acme/payments')).toEqual({ href: 'https://code.example.com/acme/payments', label: 'code.example.com/acme/payments' })
+    expect(repositoryLink('https://code.example.com/acme/payments/')).toEqual({ href: 'https://code.example.com/acme/payments/', label: 'code.example.com/acme/payments' })
+    expect(repositoryLink('https://code.example.com:8443/acme/payments')?.label).toBe('code.example.com:8443/acme/payments')
+  })
+
+  it.each([
+    ['http://code.example.com/acme/payments'],
+    ['javascript:alert(1)'],
+    ['data:text/html,x'],
+    ['ssh://git@code.example.com/acme/payments'],
+    ['https://user:secret@code.example.com/acme/payments'],
+    ['not a url'],
+    [''],
+  ])('does not link %s, which is no https address of a repository', (repository) => {
+    expect(repositoryLink(repository)).toBeUndefined()
   })
 })

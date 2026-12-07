@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { runRowWords, runWords } from './run'
+import { runRowWords, runWords, storedReason } from './run'
 
 type Run = components['schemas']['RunView']
 type Row = components['schemas']['RunRow']
@@ -193,5 +193,10 @@ describe('runRowWords', () => {
   it('ends a run that was stored and not read with that, and one that was refused with that', () => {
     expect(runRowWords(row({ status: 'stored-unread', source: undefined, view: undefined, kept: 0, quorumVersion: '9.0.0' }), now)).toBe('Run #4 · quorum 9.0.0 · 2h ago · 0 kept · stored, not read')
     expect(runRowWords(row({ status: 'refused' }), now)).toBe('Run #4 · range aaaaaaa...ccccccc · quorum 0.18.0 · 2h ago · 3 kept · refused when read')
+  })
+
+  it('says why a run was stored and not read, after its quorum version', () => {
+    expect(storedReason(true)).toBe('is newer than this platform')
+    expect(storedReason(false)).toBe('is a release this platform does not hold')
   })
 })

@@ -213,4 +213,4 @@ Beside it, the decision keeps who decided it, a person, when, and how long they 
 
 ## Next
 
-[Runs and history](./20-runs-and-history.md)
+[Dashboards and graphs](./15-dashboards-and-graphs.md)

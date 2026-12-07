@@ -1,6 +1,7 @@
-import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import type { APIRequestContext, Locator } from '@playwright/test'
 import { corpus, vectors } from './corpus'
 import { expect, freshSlug, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { reachable } from './reachable'
 import { main, people } from './server'
 import { viewNamed } from './views'
 
@@ -78,20 +79,6 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
   }
 })
 
-/** What a page holds that could act: an element that fetches, frames or runs, or a link that is not the app's own. */
-function reachable(page: Page) {
-  return page.evaluate(() => ({
-    // The app's own svg (the icons of its header and sidebar, the chart patterns) lies outside the page's main, where a result's text lands.
-    fetching: Array.from(document.querySelectorAll('img, iframe, svg, object, embed, video, audio, picture, source, base, form[action]'))
-      .filter(element => element.localName !== 'svg' || element.closest('main') !== null)
-      .map(element => element.localName),
-    // The one inline script is the display choices' own, at the head of index.html: it carries the nonce and reads the three keys.
-    scripts: Array.from(document.scripts, script => script.src === '' ? (script.textContent.includes('qp-') ? 'the display choices' : 'inline') : new URL(script.src).pathname.replace(/[^/]+$/, '')),
-    links: Array.from(document.querySelectorAll('a'), anchor => new URL(anchor.href, location.href)).filter(url => url.origin !== location.origin).map(url => url.href),
-    handlers: Array.from(document.querySelectorAll('*'), element => element.getAttributeNames().filter(attribute => attribute.startsWith('on')).map(attribute => `${element.localName}[${attribute}]`)).flat(),
-  }))
-}
-
 test('makes no element, no dialog and no request off the platform\'s origin for an XSS corpus', async ({ page }) => {
   const requests: string[] = []
   const dialogs: string[] = []
@@ -104,17 +91,18 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
   const rows = await queueRows()
 
   // A page is inspected once it has drawn what the test is about, and not before: the view's own content, as
-  // every spec that opens the views says it, and on a finding page the input itself, drawn as text.
-  const inspect = async (address: string, ...ready: Locator[]) => {
+  // every spec that opens the views says it, and on a finding page the input itself, drawn as text. `links` is
+  // the one address the page may link that is not the app's own: the repository an admin gave a project.
+  const inspect = async (address: string, ready: Locator[], links: string[] = []) => {
     await page.goto(address)
     for (const drawn of ready) {
       await expect(drawn.first(), address).toBeVisible()
     }
-    expect(await reachable(page), address).toEqual({
+    expect(await page.evaluate(reachable), address).toEqual({
       fetching: [],
       // The script of the display choices, then the app's one module, from its assets, and nothing else inline.
       scripts: ['the display choices', '/assets/'],
-      links: [],
+      links,
       handlers: [],
     })
   }
@@ -122,13 +110,14 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
   const where = { project, finding: 0 }
   for (const name of ['queue', 'runs', 'run', 'dashboard']) {
     const view = viewNamed(name)
-    await inspect(view.path(where), view.ready(page))
+    // The dashboard links the project's repository, an https address the admin gave, and no other.
+    await inspect(view.path(where), [view.ready(page)], name === 'dashboard' ? [`https://github.com/example/${project}`] : [])
   }
   const finding = viewNamed('finding')
   for (const { input } of corpus.inputs) {
     const row = rows.find(candidate => candidate.summary === input)
     expect(row, `no finding holds ${input}`).toBeDefined()
-    await inspect(finding.path({ project, finding: row!.number }), finding.ready(page), page.getByRole('main').getByText(input, { exact: true }))
+    await inspect(finding.path({ project, finding: row!.number }), [finding.ready(page), page.getByRole('main').getByText(input, { exact: true })])
   }
 
   // The inputs are drawn, as text, on the queue the last page of the loop did not visit.
@@ -152,4 +141,26 @@ test('leaves document.cookie empty for the page\'s scripts', async ({ page, cont
   const session = (await context.cookies(main.appURL)).filter(cookie => /qp-session/.test(cookie.name))
   expect(session.map(cookie => cookie.httpOnly)).toEqual([true])
   expect(await page.evaluate(() => document.cookie)).toBe('')
+})
+
+test('counts an svg that is not the app\'s own, and a link inside one, wherever they are', async ({ page }) => {
+  await page.setContent(`
+    <main><p><span>text</span></p>
+      <svg class="lucide lucide-x" aria-hidden="true"><path d="M0 0"/></svg>
+      <svg class="qp-chart-svg" aria-hidden="true"><svg x="1"><rect/></svg></svg>
+    </main>`)
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [] })
+
+  await page.setContent(`
+    <header><svg><circle r="1"/></svg></header>
+    <main><svg class="lucide" aria-hidden="true"></svg>
+      <span><svg class="lucide" aria-hidden="true"></svg></span>
+      <svg><a href="https://evil.example.com/"><text>x</text></a></svg>
+      <span class="font-medium" data-shown-text><svg class="lucide" aria-hidden="true"></svg></span>
+      <svg class="lucide"></svg>
+    </main>`)
+  expect(await page.evaluate(reachable)).toMatchObject({
+    fetching: ['svg', 'svg', 'svg', 'svg'],
+    links: ['https://evil.example.com/'],
+  })
 })

@@ -1,0 +1,252 @@
+import type { VueWrapper } from '@vue/test-utils'
+import type { components } from '~/types/api'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
+import { fakePlatform, problem } from '~/test/platform'
+import DashboardPage from './DashboardPage.vue'
+
+const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
+
+vi.mock('~/lib/api', async (original) => {
+  const module = await original<typeof import('~/lib/api')>()
+  return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
+
+type Project = components['schemas']['Project']
+type Summary = components['schemas']['Summary']
+type Me = components['schemas']['Me']
+
+const hours = 3_600_000
+const filter = (q: string, sort?: 'first-seen') => ({ project: 'acme-payments', q, sort })
+
+const summary: Summary = {
+  lastRun: { number: 16, head: '7b2e4d0'.padEnd(40, '0'), receivedAt: new Date(Date.now() - 2 * hours).toISOString(), view: 'full', kept: 4, gaps: 0 },
+  open: { total: 24, byProfile: [], filter: filter('status:open judgement:all') },
+  triage: { undecided: 12, true: 6, false: 4, notExploitable: 2, medianDecisionMs: 72_000 },
+  trend: { keptPerRun: [3, 4], newThisWeek: 3, resolvedThisWeek: 0 },
+  undecided: { count: 12, filter: filter('status:open judgement:undecided') },
+  unreviewed: { count: 1, filter: filter('status:open judgement:all list:unreviewed') },
+  judgedLast7Days: 9,
+  oldestUndecided: { days: 41, profile: 'security', level: 'medium', filter: filter('status:open judgement:undecided', 'first-seen') },
+  noDecisionAfter14Days: { count: 5, of: 17, filter: filter('status:open judgement:undecided age:14-'), ofFilter: filter('status:all judgement:all age:14-') },
+}
+
+const project: Project = {
+  slug: 'acme-payments',
+  name: 'Acme payments',
+  repository: 'https://code.example.com/acme/payments',
+  defaultBranch: 'main',
+  createdAt: '2026-12-01T10:00:00Z',
+  summary,
+}
+
+const person = (role: string, permissions: string[]): Me => ({ issuerHost: 'sso.example.com', mode: 'oidc', name: 'Ada', noAdmin: false, permissions, role, subject: 'ada' })
+const admin = person('admin', ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write'])
+const viewer = person('viewer', ['projects.read', 'runs.read', 'findings.read'])
+
+const asOf = '2026-12-07T14:02:00'
+const counted = (count: number, q: string) => ({ count, filter: filter(q) })
+const open = { asOf, by: 'profile', groups: [{ key: 'security', label: 'security', open: counted(13, 'status:open'), undecided: counted(7, 'status:open judgement:undecided'), true: counted(3, 'status:open judgement:true'), notExploitable: counted(3, 'status:open judgement:not-exploitable'), false: counted(0, 'status:open judgement:false'), unreviewed: counted(0, 'status:open list:unreviewed') }] }
+const runs = { asOf, runs: [{ number: 16, receivedAt: '2026-12-06T10:00:00', view: 'full', kept: 4, new: 3, seenBefore: 1, notSeenReviewedWhole: 2, notSeenNoEvidence: 17, gaps: 0, files: { whole: 3, part: 0, excluded: 0, unreviewed: 0, gap: 0 } }] }
+const age = { asOf, dueDates: 'none', bins: [{ key: '0-7', fromDays: 0, toDays: 7, undecided: counted(3, 'status:open judgement:undecided age:0-7') }] }
+const judgement = { asOf, minimum: 5, weeks: [{ weekStart: '2026-11-30', judged: 9, medianMs: 100_800_000, p90Ms: 777_600_000, belowMinimum: false }] }
+const held = { asOf, by: 'agreement', minimum: 5, notCounted: { undecided: { count: 11 }, notByAPerson: 0 }, groups: [{ key: 'all-kept', judged: 12, held: 9, interval: { low: 0.4677, high: 0.9111 }, didNotHold: { count: 3 } }] }
+const attention = { asOf, items: [{ kind: 'new-not-judged', project: { slug: 'acme-payments', name: 'Acme payments' }, run: 16, count: 3, filter: filter('status:open judgement:undecided new:16') }] }
+
+let fake: ReturnType<typeof fakePlatform>
+let mounted: VueWrapper | undefined
+
+function answerAll(body: Project = project) {
+  fake.answer('GET /v1/projects/acme-payments', { body })
+  fake.answer('GET /v1/attention', { body: attention })
+  fake.answer('GET /v1/stats/open', { body: open })
+  fake.answer('GET /v1/stats/runs', { body: runs })
+  fake.answer('GET /v1/stats/age', { body: age })
+  fake.answer('GET /v1/stats/judgement-time', { body: judgement })
+  fake.answer('GET /v1/stats/held', { body: held })
+}
+
+async function page(me: Me = admin, listed: Project | null = project) {
+  useSession().me.value = me
+  useProjects().list.value = listed === null ? [] : [listed]
+  const component = { render: () => null }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/projects/:project', name: 'dashboard', component },
+      { path: '/projects/:project/findings', name: 'queue', component },
+      { path: '/projects/:project/runs/:run', name: 'run', component },
+      { path: '/projects/:project/upload', name: 'upload', component },
+    ],
+  })
+  await router.push('/projects/acme-payments')
+  mounted = mount(DashboardPage, { global: { plugins: [router] }, attachTo: document.body })
+  await flushPromises()
+  return mounted
+}
+
+const queryOf = (href: string | undefined) => new URL(href ?? '', 'https://example.com').searchParams
+
+beforeEach(() => {
+  fake = fakePlatform()
+  platform.current = fake.fetch
+  answerAll()
+})
+
+afterEach(() => {
+  mounted?.unmount()
+  mounted = undefined
+  document.body.replaceChildren()
+  useSession().reset()
+  useProjects().reset()
+})
+
+describe('dashboardPage', () => {
+  it('names the project, links its repository, and says its branch and its last run', async () => {
+    const wrapper = await page()
+
+    expect(wrapper.find('h1').text()).toBe('Acme payments')
+    const head = wrapper.find('header p')
+    expect(head.find('a').attributes('href')).toBe('https://code.example.com/acme/payments')
+    expect(head.find('a').text()).toBe('code.example.com/acme/payments')
+    expect(head.text()).toBe('code.example.com/acme/payments · default branch main · last run #16 of 7b2e4d0 (2h ago, a full result)')
+    expect(head.find('time').text()).toBe('2h ago')
+  })
+
+  it('says a public view as one, and a project with no run as awaiting its first', async () => {
+    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, lastRun: { ...summary.lastRun!, view: 'public' } } } })
+    expect((await page()).find('header p').text()).toContain('(2h ago, a public view)')
+  })
+
+  it('draws the repository as text, not a link, when it is no https address', async () => {
+    const wrapper = await page(admin, { ...project, repository: 'javascript:alert(1)' })
+
+    expect(wrapper.find('header p a').exists()).toBe(false)
+    expect(wrapper.find('header p').text()).toContain('javascript:alert(1)')
+  })
+
+  it('draws a project\'s name with the characters a person could not see made visible', async () => {
+    const wrapper = await page(admin, { ...project, name: `Acme${String.fromCharCode(0x202E)}` })
+
+    expect(wrapper.find('h1').text()).toBe('Acme<U+202E>')
+  })
+
+  it('draws the five tiles with their figures, lines and the queue each one opens', async () => {
+    const wrapper = await page()
+    const tiles = wrapper.findAll('[data-tile]')
+
+    expect(tiles.map(tile => tile.find('.text-2xl').text())).toEqual(['24', '#16', '9', '41 days', '5'])
+    expect(tiles.map(tile => tile.attributes('aria-label') ?? '')).toEqual([
+      'Open: 24, 12 undecided · 1 unreviewed',
+      'Last run: #16, 2h ago · 4 kept · no gap',
+      '',
+      'Oldest undecided: 41 days, security, medium · no due dates set',
+      'No decision after 14 days: 5, of 17 shown 14 days or more',
+    ])
+  })
+
+  it('opens the queue at the filter of each tile, the last run at its page, and the judged tile nowhere', async () => {
+    const wrapper = await page()
+    const hrefs = wrapper.findAll('[data-tile]').map(tile => tile.attributes('href'))
+
+    expect(queryOf(hrefs[0]).get('q')).toBe('status:open judgement:all')
+    expect(hrefs[1]).toBe('/projects/acme-payments/runs/16')
+    expect(hrefs[2]).toBeUndefined()
+    expect(hrefs[3]).toContain('/projects/acme-payments/findings')
+    expect(queryOf(hrefs[3]).get('q')).toBe('status:open judgement:undecided')
+    expect(queryOf(hrefs[3]).get('sort')).toBe('first-seen')
+    expect(queryOf(hrefs[4]).get('q')).toBe('status:open judgement:undecided age:14-')
+  })
+
+  it('says a week with no decision timed, and no finding undecided', async () => {
+    fake.answer('GET /v1/projects/acme-payments', {
+      body: { ...project, summary: { ...summary, triage: { ...summary.triage, medianDecisionMs: undefined }, oldestUndecided: undefined, undecided: { count: 0 }, unreviewed: { count: 0 } } },
+    })
+    const wrapper = await page()
+    const tiles = wrapper.findAll('[data-tile]')
+
+    expect(tiles[2]!.text()).toContain('no decision timed yet')
+    expect(tiles[3]!.text()).toContain('—')
+    expect(tiles[3]!.text()).toContain('nothing undecided')
+    expect(tiles[3]!.attributes('href')).toBeUndefined()
+    expect(tiles[0]!.text()).toContain('0 undecided')
+    expect(tiles[0]!.text()).not.toContain('unreviewed')
+  })
+
+  it('says the gaps of the last run', async () => {
+    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, lastRun: { ...summary.lastRun!, gaps: 2 } } } })
+
+    expect((await page()).findAll('[data-tile]')[1]!.text()).toContain('2h ago · 4 kept · 2 gaps')
+  })
+
+  it('draws each graph and what needs attention, each in its own card', async () => {
+    const wrapper = await page()
+
+    expect(wrapper.findAll('h2').map(title => title.text())).toEqual([
+      'Open findings by judgement, per profile',
+      'Kept findings per run, new and seen before',
+      'Needs attention',
+      'Age of undecided findings',
+      'Time to a first judgement, by week',
+      'How often the panel\'s kept claims held, when a person judged them',
+    ])
+    expect(new URL(fake.made('GET /v1/attention')[0]!.url).searchParams.get('project')).toBe('acme-payments')
+    expect(wrapper.text()).toContain('3 new in run #16, not judged yet')
+  })
+
+  it('offers an upload to a triager and an admin, and not to a viewer', async () => {
+    const asAdmin = await page(admin)
+    expect(asAdmin.find('header a[href="/projects/acme-payments/upload"]').text()).toBe('Upload a result')
+    mounted?.unmount()
+
+    const asViewer = await page(viewer)
+    expect(asViewer.find('header a[href="/projects/acme-payments/upload"]').exists()).toBe(false)
+    expect(asViewer.text()).not.toContain('Upload a result')
+  })
+
+  it('reads —, and one empty card in the charts\' place, for a project no run has reached', async () => {
+    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, lastRun: undefined, open: { total: 0, byProfile: [] } } } })
+    const wrapper = await page()
+
+    expect(wrapper.findAll('[data-tile]').map(tile => tile.find('.text-2xl').text())).toEqual(['—', '—', '—', '—', '—'])
+    expect(wrapper.find('header p').text()).toContain('awaiting first run')
+    expect(wrapper.text()).toContain('Awaiting first run')
+    expect(wrapper.text()).toContain('No result has reached Acme payments yet. Run quorum with -f json and upload the file.')
+    expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(2)
+    expect(wrapper.find('[role="figure"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Open findings by judgement')
+  })
+
+  it('does not offer a viewer the upload that the empty card would', async () => {
+    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, lastRun: undefined } } })
+
+    expect((await page(viewer)).text()).not.toContain('Upload a result')
+  })
+
+  it('fails on one card alone: the age says why, and the rest is drawn', async () => {
+    fake.answer('GET /v1/stats/age', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    const wrapper = await page()
+
+    expect(wrapper.text()).toContain('The age of undecided findings did not load: Something went wrong on the platform\'s side. Reload to try again.')
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(1)
+    expect(wrapper.findAll('[role="figure"]').length).toBeGreaterThanOrEqual(4)
+    expect(wrapper.findAll('[data-tile]')).toHaveLength(5)
+  })
+
+  it('says, on each tile, that the summary did not load when the project\'s read was refused', async () => {
+    fake.answer('GET /v1/projects/acme-payments', problem(404, 'project.not-found', 'No such project.'))
+    const wrapper = await page(admin, null)
+
+    expect(wrapper.find('h1').text()).toBe('acme-payments')
+    expect(wrapper.findAll('[data-tile]').every(tile => tile.text().includes('The summary did not load: No such project. Reload to try again.'))).toBe(true)
+
+    fake.answer('GET /v1/projects/acme-payments', { body: project })
+    await wrapper.find('[data-tile] button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-tile]').map(tile => tile.find('.text-2xl').text())).toEqual(['24', '#16', '9', '41 days', '5'])
+  })
+})

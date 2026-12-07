@@ -60,7 +60,7 @@ describe('chartFrame', () => {
     await items[1]?.trigger('click')
 
     expect(wrapper.find('[data-test="plot"]').exists()).toBe(false)
-    expect(wrapper.find('[role="img"]').exists()).toBe(false)
+    expect(wrapper.find('[role="figure"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="rows"]').exists()).toBe(true)
     expect(wrapper.findAll('[data-slot="toggle-group-item"]').map(item => item.attributes('aria-pressed'))).toEqual(['false', 'true'])
 
@@ -81,7 +81,7 @@ describe('chartFrame', () => {
 
   it('draws the plot as an image labelled by the title and described by a sentence a reader hears', () => {
     const wrapper = mountFrame()
-    const plot = wrapper.find('[role="img"]')
+    const plot = wrapper.find('[role="figure"]')
     const description = wrapper.find(`#${plot.attributes('aria-describedby')}`)
 
     expect(plot.attributes('aria-labelledby')).toBe(wrapper.find('h2').attributes('id'))
@@ -117,7 +117,7 @@ describe('chartFrame', () => {
     const one = mountFrame({ legend: [{ mark: 'median', label: 'median' }] })
 
     expect(two.findAll('.qp-legend li')).toHaveLength(2)
-    expect(two.find('.qp-legend').element.compareDocumentPosition(two.find('[role="img"]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(two.find('.qp-legend').element.compareDocumentPosition(two.find('[role="figure"]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(one.find('.qp-legend').exists()).toBe(false)
   })
 
@@ -128,7 +128,7 @@ describe('chartFrame', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
     expect(wrapper.find('.qp-skeleton').exists()).toBe(false)
-    expect(wrapper.find('[role="img"]').exists()).toBe(false)
+    expect(wrapper.find('[role="figure"]').exists()).toBe(false)
 
     vi.advanceTimersByTime(1)
     await wrapper.vm.$nextTick()

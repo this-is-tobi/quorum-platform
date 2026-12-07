@@ -43,6 +43,17 @@ describe('useLoad', () => {
     expect(load.data.value).toEqual(['a'])
   })
 
+  it('tells a view when the load has become slow, for the skeleton it draws', async () => {
+    const load = useLoad('the runs', slow(['a'], 1000))
+
+    expect(load.slow.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(load.slow.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(700)
+    expect(load.slow.value).toBe(false)
+  })
+
   it('says what did not load with the problem\'s title as the API sent it, and how to go on', async () => {
     const load = useLoad('the runs', async () => {
       throw new ApiProblem(503, 'auth.unavailable', 'The identity provider did not answer: try again in a few seconds.')

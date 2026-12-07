@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiProblem } from '~/lib/api'
-import { deniedWords, failureWords, problemTitle, rolesWords } from './problems'
+import { deniedWords, failureWords, noFigures, problemTitle, rolesWords } from './problems'
 
 describe('problemTitle', () => {
   it.each([
@@ -41,6 +41,12 @@ describe('problemTitle', () => {
 describe('deniedWords', () => {
   it('composes the sentence of a 403 authz.denied from what was attempted, with no problem to carry it', () => {
     expect(deniedWords({ role: 'viewer', action: 'upload', can: ['triager', 'admin'] })).toBe('Your role, viewer, cannot upload: a triager or an admin can.')
+  })
+})
+
+describe('noFigures', () => {
+  it('says an aggregate answered with nothing', () => {
+    expect(noFigures).toBe('the platform answered the figures with nothing')
   })
 })
 
