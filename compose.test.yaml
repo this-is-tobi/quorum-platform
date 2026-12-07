@@ -35,8 +35,12 @@ services:
       - full_page_writes=off
       - -c
       - shared_buffers=32MB
+      # The suite's client backends, sampled every 200 ms over six runs (the sampler's own
+      # connection left out), peaked at 52 at once. PostgreSQL keeps 3 of the 60 slots for
+      # superusers, which left 57: within a few of that peak. 100 leaves room for a larger
+      # suite, and the raise cost no measurable memory.
       - -c
-      - max_connections=60
+      - max_connections=100
       # The write-ahead log lives in memory too: a smaller ceiling keeps the
       # clones the tests make from filling the container's limit.
       - -c
@@ -46,7 +50,11 @@ services:
     # PostgreSQL 18's image keeps its data under /var/lib/postgresql.
     tmpfs:
       - /var/lib/postgresql
-    mem_limit: 256m
+    # The data and the WAL live in memory and count against this limit, which
+    # cannot be eased without swap. At 256m each of the four runs of the Go suite reached
+    # the limit, the kernel reclaiming under it. At 512m six runs showed no limit event,
+    # the peak between 50 and 53% of the limit (283.5 MB at most).
+    mem_limit: 512m
     # Over TCP, so that the server the image starts for its init scripts, which
     # listens on a socket alone, is not mistaken for the one that is ready.
     healthcheck:
