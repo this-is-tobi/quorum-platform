@@ -34,8 +34,10 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             // The charts' own code and the two packages they draw with, in one chunk the budget weighs apart.
-            // It matches nothing until the chart components exist.
-            { name: 'charts', test: /[\\/](d3-array|internmap)[\\/]|[\\/]src[\\/]components[\\/]charts[\\/]/ },
+            // No page imports the chart components before the dashboards, so the build drops them and emits no such chunk until then.
+            // Without `includeDependenciesRecursively: false` the group also takes in everything the charts import (Vue's
+            // runtime, the kit), which the shell shares: the chunk then weighs the shell's code as the charts' (72 KB, probed).
+            { name: 'charts', includeDependenciesRecursively: false, test: /[\\/](d3-array|internmap)[\\/]|[\\/]src[\\/]components[\\/]charts[\\/]/ },
           ],
         },
       },

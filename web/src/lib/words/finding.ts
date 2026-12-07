@@ -1,7 +1,7 @@
 import type { components } from '~/types/api'
 import { decisionWords } from './judgement'
 import { failureWords, noneWords } from './quorum'
-import { isRecord, plural, timeWords } from './values'
+import { isRecord, plural, relativeTime } from './values'
 
 type FindingPage = components['schemas']['FindingPage']
 type FindingRow = components['schemas']['FindingRow']
@@ -260,6 +260,6 @@ export function relatedLines(page: FindingPage, source: Record<string, unknown> 
  */
 export function decisionLine(decision: Decision, now: Date): { line: string, note?: string } {
   const expires = decision.expiresAt === undefined ? '' : ` · expires ${new Date(decision.expiresAt).toISOString().slice(0, 10)}`
-  const line = `${decisionWords(decision)} · ${decision.decider.name} · ${timeWords(new Date(decision.createdAt), now)}${expires}`
+  const line = `${decisionWords(decision)} · ${decision.decider.name} · ${relativeTime(decision.createdAt, now)}${expires}`
   return decision.note === undefined || decision.note === '' ? { line } : { line, note: decision.note }
 }

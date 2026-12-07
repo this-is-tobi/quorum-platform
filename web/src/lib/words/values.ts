@@ -6,11 +6,11 @@ const day = 24 * hour
 const pad = (n: number) => String(n).padStart(2, '0')
 
 /**
- * A duration as quorum's reports write it: `1.5s` under ten seconds, `42s` under a
- * minute, then `7m48s`, and `24h00m00s` from an hour. A fraction is cut, never rounded
- * up, so `9.99s` is never `10.0s`.
+ * A duration as the graphs and the lines write it: `0.4s` under ten seconds, `12s` under a minute,
+ * `7m48s` under an hour, `1h05m` under a day, then `2d4h`. A fraction is cut, never rounded up, so
+ * `9.99s` is never `10.0s`.
  */
-export function durationWords(ms: number): string {
+export function duration(ms: number): string {
   if (ms < 10 * second) {
     return `${(Math.floor(ms / 100) / 10).toFixed(1)}s`
   }
@@ -21,12 +21,45 @@ export function durationWords(ms: number): string {
   if (ms < hour) {
     return `${Math.floor(seconds / 60)}m${pad(seconds % 60)}s`
   }
-  return `${Math.floor(seconds / 3600)}h${pad(Math.floor(seconds / 60) % 60)}m${pad(seconds % 60)}s`
+  if (ms < day) {
+    return `${Math.floor(seconds / 3600)}h${pad(Math.floor(seconds / 60) % 60)}m`
+  }
+  return `${Math.floor(ms / day)}d${Math.floor((ms % day) / hour)}h`
+}
+
+const unitMs = { m: minute, h: hour, d: day } as const
+
+/** A tick of a duration axis, in its unit: `30m`, `6h`, `2d`; the origin is a bare `0`. */
+export function durationTick(ms: number, unit: keyof typeof unitMs): string {
+  return ms === 0 ? '0' : `${ms / unitMs[unit]}${unit}`
+}
+
+const fullCount = new Intl.NumberFormat('en')
+
+/** A count as a person reads it in full, in groups of three digits: `1,204`. */
+export function count(n: number): string {
+  return fullCount.format(n)
+}
+
+/** A count on an axis, in the fewest characters: `950`, `1k`, `61k`, `412k`, `1.2M`. */
+export function compactCount(n: number): string {
+  if (n < 1000) {
+    return String(n)
+  }
+  const suffixes = ['k', 'M', 'B']
+  let scaled = n / 1000
+  let unit = 0
+  // 999,500 rounds up to 1000k, which is 1M: the next unit says it.
+  while (unit < suffixes.length - 1 && scaled >= 999.5) {
+    scaled /= 1000
+    unit++
+  }
+  return `${scaled < 10 ? Math.round(scaled * 10) / 10 : Math.round(scaled)}${suffixes[unit]}`
 }
 
 /** A count with its noun, which is plural but at 1: `1 finding`, `2 findings`. */
-export function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`
+export function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`
 }
 
 const tenth = (n: number) => (Math.floor(n * 10) / 10).toFixed(1)
@@ -42,12 +75,18 @@ export function sizeWords(bytes: number): string {
   return `${tenth(bytes / (1024 * 1024))} MiB`
 }
 
+/** The date in the browser's zone, `YYYY-MM-DD`. */
+function localDate(at: Date): string {
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+}
+
 /**
- * When a thing happened, as a person says it: `just now`, `<n>m ago`, `<n>h ago`,
- * `<n> days ago` under 30 days, then the date in UTC, `YYYY-MM-DD`.
+ * When a thing happened, as a person says it, in the browser's zone: `just now`, `<n>m ago`,
+ * `<n>h ago`, `yesterday`, `<n> days ago` up to 30 days, then the date, `YYYY-MM-DD`.
  */
-export function timeWords(at: Date, now: Date): string {
-  const elapsed = now.getTime() - at.getTime()
+export function relativeTime(at: string | Date, now: Date): string {
+  const when = new Date(at)
+  const elapsed = now.getTime() - when.getTime()
   if (elapsed < minute) {
     return 'just now'
   }
@@ -57,10 +96,26 @@ export function timeWords(at: Date, now: Date): string {
   if (elapsed < day) {
     return `${Math.floor(elapsed / hour)}h ago`
   }
-  if (elapsed < 30 * day) {
-    return `${plural(Math.floor(elapsed / day), 'day')} ago`
+  if (elapsed < 2 * day) {
+    return 'yesterday'
   }
-  return at.toISOString().slice(0, 10)
+  if (elapsed < 31 * day) {
+    return `${Math.floor(elapsed / day)} days ago`
+  }
+  return localDate(when)
+}
+
+/** The moment a card's figures were read, as `as of 14:02` on the browser's 24-hour clock. */
+export function asOf(at: string | Date): string {
+  const when = new Date(at)
+  return `as of ${pad(when.getHours())}:${pad(when.getMinutes())}`
+}
+
+/** A moment in full, in the browser's zone, with the zone's short name: `2026-11-02 14:02 CET`. */
+export function localDateTime(at: string | Date): string {
+  const when = new Date(at)
+  const zone = new Intl.DateTimeFormat('en', { timeZoneName: 'short' }).formatToParts(when).find(part => part.type === 'timeZoneName')?.value ?? ''
+  return `${localDate(when)} ${pad(when.getHours())}:${pad(when.getMinutes())} ${zone}`.trim()
 }
 
 /** A commit as the app shows it: its first 7 characters. */

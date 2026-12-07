@@ -67,7 +67,7 @@ Every `vite build` weighs the bundle against a budget, with a plugin in `web/bui
 | --- | --- | --- |
 | Shell | The entry chunk and every chunk in the closure of its static imports | 140 KB |
 | A page | Each dynamic entry under `src/pages/`, with the chunks it imports statically that are neither in the shell nor the charts | 40 KB each |
-| Charts | The chunk named `charts` | 30 KB |
+| Charts | The chunk named `charts`, with the chunks only it imports | 30 KB |
 | CSS | Every `.css` file | 30 KB |
 | Fonts | The `.woff2` files, raw | 4 files, 140 KB |
 
@@ -78,6 +78,16 @@ budget: shell 119.9 of 140 KB · largest page none · charts 0.0 of 30 KB · css
 ```
 
 The build fails, with every overrun listed, when a part is past its budget. It counts the font files exactly, four, and fails when a font preload of `index.html` names a file the build did not emit.
+
+## The charts
+
+The dashboards' charts are drawn by the app's own templates: SVG elements written in Vue components under `web/src/components/charts/`, over `d3-array` for the two things arithmetic does badly, a nice maximum and its ticks. Nothing else of d3 is used. Positions along x are percentages of the plot's width and along y are pixels, so no code measures the page, and a line is a `<line>` between two neighbouring points. The chunk the build names `charts` holds these components and `d3-array`, so only a page that draws a chart loads them.
+
+Each chart has the same parts: a card with its title, its legend, a sentence for a reader of the plot, its caption, and a switch between the chart and its table. The table is a real `<table>` with every value as text and every count a link to the findings it counts, and it is the keyboard path: the plot's marks are links that no key reaches, so a page of charts does not put dozens of stops between its controls. A pointer's tooltip is text only, stays while the pointer is over its mark or over it, and goes with Escape. Every text a chart draws, a project's name and a profile's id included, goes through the shown text, as every other text a result or a person wrote does.
+
+A colour is a class that reads one of the theme's data tokens, never a value a page passes, so the four palettes (light, dark, and each with more contrast) reach every mark from one stylesheet, `web/src/styles/charts.css`. Under forced colours the page's own colours are dropped, so the judgements are told apart by texture instead: the three patterns of `ChartPatterns` (45 degrees for true, minus 45 for false, both for not exploitable) are drawn once by the shell, and the marks fill with them. Charts never animate.
+
+The policy needs nothing of them. A chart is markup the template writes, not a string made into markup, so it needs no `innerHTML`; it has no `style` attribute, and the one object `:style` binding of the charts places the tooltip through the browser's style object; and it loads no image, font or data URL.
 
 ## What holds the policy
 

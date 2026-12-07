@@ -2,7 +2,7 @@ import type { components } from '~/types/api'
 import { relatedBasis } from './finding'
 import { causeWords, flagWords, gapWords, leftOutWords, relatedOffWords } from './quorum'
 import { sourceWords } from './source'
-import { commitWords, durationWords, isRecord, plural, timeWords } from './values'
+import { commitWords, duration, isRecord, plural, relativeTime } from './values'
 
 type Run = components['schemas']['RunView']
 type Row = components['schemas']['RunRow']
@@ -96,8 +96,8 @@ function factsOf(run: Run): string {
   return [
     run.profiles.map(profile => profile.profile).join(', '),
     run.startedAt === undefined ? undefined : startedWords(run.startedAt),
-    run.durationMs === undefined ? undefined : `took ${durationWords(run.durationMs)}`,
-    run.ingestMs === undefined ? undefined : `read in ${durationWords(run.ingestMs)}`,
+    run.durationMs === undefined ? undefined : `took ${duration(run.durationMs)}`,
+    run.ingestMs === undefined ? undefined : `read in ${duration(run.ingestMs)}`,
   ].filter(part => part !== undefined && part !== '').join(' · ')
 }
 
@@ -117,7 +117,7 @@ function profileWords(profile: Run['profiles'][number], meta: Record<string, unk
   const words: ProfileWords = { line }
   const stages = ['research', 'dedup', 'panel'].flatMap((stage) => {
     const took = count(own(record(own(held, 'stages')), stage))
-    return took === undefined ? [] : [`${stage} ${durationWords(took)}`]
+    return took === undefined ? [] : [`${stage} ${duration(took)}`]
   })
   if (stages.length > 0) {
     words.stages = `stages: ${stages.join(' · ')}`
@@ -275,7 +275,7 @@ export function runRowWords(row: Row, now: Date): string {
     `Run #${row.number}`,
     row.source === undefined ? undefined : sourceWords(row.source),
     `quorum ${row.quorumVersion}`,
-    timeWords(new Date(row.receivedAt), now),
+    relativeTime(row.receivedAt, now),
     `${row.kept} kept`,
     Object.hasOwn(rowEnds, row.status) ? rowEnds[row.status] : undefined,
   ].filter(part => part !== undefined).join(' · ')

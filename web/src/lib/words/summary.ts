@@ -1,5 +1,5 @@
 import type { components } from '~/types/api'
-import { commitWords, durationWords, plural, timeWords } from './values'
+import { commitWords, duration, plural, relativeTime } from './values'
 
 type Summary = components['schemas']['Summary']
 
@@ -20,7 +20,7 @@ function headWords(project: string, run: Summary['lastRun'], now: Date): string 
     return `${project} · no run yet`
   }
   const head = run.head === undefined ? '' : ` of ${commitWords(run.head)}`
-  return `${project} · last run #${run.number}${head} (${timeWords(new Date(run.receivedAt), now)}, ${run.view === 'public' ? 'a public view' : 'a full result'})`
+  return `${project} · last run #${run.number}${head} (${relativeTime(run.receivedAt, now)}, ${run.view === 'public' ? 'a public view' : 'a full result'})`
 }
 
 /**
@@ -30,7 +30,7 @@ function headWords(project: string, run: Summary['lastRun'], now: Date): string 
  */
 export function summaryWords(project: string, summary: Summary, now: Date): SummaryWords {
   const { open, triage, oldestOpen, trend } = summary
-  const median = triage.medianDecisionMs === undefined ? [] : [`median ${durationWords(triage.medianDecisionMs)} to decide, last 7 days`]
+  const median = triage.medianDecisionMs === undefined ? [] : [`median ${duration(triage.medianDecisionMs)} to decide, last 7 days`]
   const ageing = oldestOpen === undefined
     ? 'no open finding'
     : `oldest open ${plural(oldestOpen.days, 'day')} (${oldestOpen.profile}, ${oldestOpen.level ?? 'unreviewed'})`

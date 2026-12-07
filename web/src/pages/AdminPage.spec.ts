@@ -72,7 +72,7 @@ describe('adminPage', () => {
       ['Bob', 'this machine · bob'],
       ['Cy', 'keycloak.example.com · cy'],
     ])
-    expect(rows.map(row => row.at(-1))).toEqual([expect.stringMatching(/ago|\d{4}-\d\d-\d\d|just now/), expect.stringMatching(/\d{4}-\d\d-\d\d/), expect.stringMatching(/ago|\d{4}-\d\d-\d\d|just now/)])
+    expect(rows.map(row => row.at(-1))).toEqual([expect.stringMatching(/ago|yesterday|\d{4}-\d\d-\d\d|just now/), expect.stringMatching(/\d{4}-\d\d-\d\d/), expect.stringMatching(/ago|yesterday|\d{4}-\d\d-\d\d|just now/)])
     const selects = wrapper.findAllComponents(Select)
     expect(selects.map(s => [s.props('modelValue'), s.props('options')])).toEqual(Array.from({ length: 3 }, (_, i) => [['admin', 'triager', 'no role'][i], ['viewer', 'triager', 'admin', 'no role']]))
     expect(wrapper.findAll('[role="combobox"]').map(c => c.attributes('aria-label'))).toEqual(['Role of Ada: admin', 'Role of Bob: triager', 'Role of Cy: no role'])

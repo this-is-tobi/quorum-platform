@@ -1,21 +1,69 @@
 import { describe, expect, it } from 'vitest'
-import { commitWords, durationWords, plural, sizeWords, timeWords } from './values'
+import { asOf, commitWords, compactCount, count, duration, durationTick, localDateTime, plural, relativeTime, sizeWords } from './values'
 
-describe('durationWords', () => {
+describe('duration', () => {
   it.each([
     [0, '0.0s'],
+    [400, '0.4s'],
     [1500, '1.5s'],
     [9999, '9.9s'],
     [10_000, '10s'],
+    [12_000, '12s'],
     [42_000, '42s'],
     [59_999, '59s'],
     [60_000, '1m00s'],
+    [65_000, '1m05s'],
     [468_000, '7m48s'],
     [3_599_000, '59m59s'],
-    [3_600_000, '1h00m00s'],
-    [86_400_000, '24h00m00s'],
+    [3_600_000, '1h00m'],
+    [3_900_000, '1h05m'],
+    [86_399_000, '23h59m'],
+    [86_400_000, '1d0h'],
+    [2 * 86_400_000 + 4 * 3_600_000, '2d4h'],
   ])('writes %d ms as %s', (ms, words) => {
-    expect(durationWords(ms)).toBe(words)
+    expect(duration(ms)).toBe(words)
+  })
+})
+
+describe('durationTick', () => {
+  it.each([
+    [0, 'm', '0'],
+    [30 * 60_000, 'm', '30m'],
+    [6 * 3_600_000, 'h', '6h'],
+    [2 * 86_400_000, 'd', '2d'],
+  ] as const)('writes %d ms in %s as %s', (ms, unit, words) => {
+    expect(durationTick(ms, unit)).toBe(words)
+  })
+})
+
+describe('count', () => {
+  it.each([
+    [0, '0'],
+    [999, '999'],
+    [1204, '1,204'],
+    [1_234_567, '1,234,567'],
+  ])('writes %d as %s', (n, words) => {
+    expect(count(n)).toBe(words)
+  })
+})
+
+describe('compactCount', () => {
+  it.each([
+    [0, '0'],
+    [950, '950'],
+    [999, '999'],
+    [1000, '1k'],
+    [1500, '1.5k'],
+    [9960, '10k'],
+    [61_000, '61k'],
+    [412_000, '412k'],
+    [999_500, '1M'],
+    [1_200_000, '1.2M'],
+    [1_260_000, '1.3M'],
+    [12_000_000, '12M'],
+    [3_000_000_000, '3B'],
+  ])('writes %d as %s', (n, words) => {
+    expect(compactCount(n)).toBe(words)
   })
 })
 
@@ -34,8 +82,8 @@ describe('sizeWords', () => {
   })
 })
 
-describe('timeWords', () => {
-  const now = new Date('2026-12-05T12:00:00Z')
+describe('relativeTime', () => {
+  const now = new Date(2026, 11, 5, 12, 0)
   const before = (ms: number) => new Date(now.getTime() - ms)
   const minute = 60_000
   const hour = 60 * minute
@@ -49,13 +97,38 @@ describe('timeWords', () => {
     [59 * minute, '59m ago'],
     [hour, '1h ago'],
     [23 * hour, '23h ago'],
-    [day, '1 day ago'],
+    [day, 'yesterday'],
+    [47 * hour, 'yesterday'],
+    [2 * day, '2 days ago'],
     [3 * day, '3 days ago'],
-    [29 * day, '29 days ago'],
-    [30 * day, '2026-11-05'],
+    [30 * day, '30 days ago'],
+    [31 * day, '2026-11-04'],
     [200 * day, '2026-05-19'],
   ])('writes %d ms before now as %s', (ms, words) => {
-    expect(timeWords(before(ms), now)).toBe(words)
+    expect(relativeTime(before(ms), now)).toBe(words)
+  })
+
+  it('reads a timestamp the API wrote as well as a date', () => {
+    expect(relativeTime(before(5 * minute).toISOString(), now)).toBe('5m ago')
+  })
+
+  it('writes the date in the browser\'s zone, not in UTC', () => {
+    const lateEvening = new Date(2026, 10, 2, 23, 30)
+
+    expect(relativeTime(lateEvening, new Date(2026, 11, 20, 12, 0))).toBe('2026-11-02')
+  })
+})
+
+describe('asOf', () => {
+  it('writes the browser\'s time on a 24-hour clock', () => {
+    expect(asOf(new Date(2026, 11, 5, 14, 2))).toBe('as of 14:02')
+    expect(asOf(new Date(2026, 11, 5, 0, 5).toISOString())).toBe('as of 00:05')
+  })
+})
+
+describe('localDateTime', () => {
+  it('writes the date, the time and the zone\'s short name', () => {
+    expect(localDateTime(new Date(2026, 10, 2, 14, 2))).toMatch(/^2026-11-02 14:02 \S+/)
   })
 })
 

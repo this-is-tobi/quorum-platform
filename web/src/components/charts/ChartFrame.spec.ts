@@ -1,0 +1,208 @@
+import type { VueWrapper } from '@vue/test-utils'
+import { ChartColumn, Table } from '@lucide/vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { anyPathRouter } from '~/test/router'
+import ChartFrame from './ChartFrame.vue'
+
+type Props = InstanceType<typeof ChartFrame>['$props']
+
+const base: Props = {
+  title: 'Open findings by Judgement',
+  description: 'security has the most undecided findings: 7 of 13 open.',
+  caption: 'Open findings whose last occurrence was kept or unreviewed.',
+  asOf: '2026-12-07T14:02:00',
+  state: 'ready',
+  plotHeight: 180,
+}
+
+const mounted: VueWrapper[] = []
+
+function mountFrame(props: Partial<Props> = {}) {
+  const wrapper = mount(ChartFrame, {
+    props: { ...base, ...props },
+    slots: { chart: '<p data-test="plot">the plot</p>', table: '<p data-test="rows">the rows</p>', actions: '<button type="button">Pick</button>' },
+    global: { plugins: [anyPathRouter()] },
+    attachTo: document.body,
+  })
+  mounted.push(wrapper)
+  return wrapper
+}
+
+describe('chartFrame', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    mounted.splice(0).forEach(wrapper => wrapper.unmount())
+    vi.useRealTimers()
+  })
+
+  it('titles the card with a heading and draws the actions beside it', () => {
+    const wrapper = mountFrame()
+
+    expect(wrapper.find('h2').text()).toBe('Open findings by Judgement')
+    expect(wrapper.text()).toContain('Pick')
+  })
+
+  it('switches between the chart and the table with a group of two toggles, the chart pressed first', async () => {
+    const wrapper = mountFrame()
+    const group = wrapper.find('[data-slot="toggle-group"]')
+    const items = wrapper.findAll('[data-slot="toggle-group-item"]')
+
+    expect(group.attributes('aria-label')).toBe('Open findings by Judgement: view')
+    expect(items.map(item => item.text())).toEqual(['Chart', 'Table'])
+    expect(items.map(item => item.attributes('aria-pressed'))).toEqual(['true', 'false'])
+    expect(wrapper.findComponent(ChartColumn).exists()).toBe(true)
+    expect(wrapper.findComponent(Table).exists()).toBe(true)
+
+    await items[1]?.trigger('click')
+
+    expect(wrapper.find('[data-test="plot"]').exists()).toBe(false)
+    expect(wrapper.find('[role="img"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="rows"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-slot="toggle-group-item"]').map(item => item.attributes('aria-pressed'))).toEqual(['false', 'true'])
+
+    await wrapper.findAll('[data-slot="toggle-group-item"]')[0]?.trigger('click')
+
+    expect(wrapper.find('[data-test="plot"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="rows"]').exists()).toBe(false)
+  })
+
+  it('keeps a view chosen when its toggle is pressed again', async () => {
+    const wrapper = mountFrame()
+
+    await wrapper.findAll('[data-slot="toggle-group-item"]')[0]?.trigger('click')
+
+    expect(wrapper.find('[data-test="plot"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-slot="toggle-group-item"]')[0]?.attributes('aria-pressed')).toBe('true')
+  })
+
+  it('draws the plot as an image labelled by the title and described by a sentence a reader hears', () => {
+    const wrapper = mountFrame()
+    const plot = wrapper.find('[role="img"]')
+    const description = wrapper.find(`#${plot.attributes('aria-describedby')}`)
+
+    expect(plot.attributes('aria-labelledby')).toBe(wrapper.find('h2').attributes('id'))
+    expect(plot.find('[data-test="plot"]').exists()).toBe(true)
+    expect(description.text()).toBe('security has the most undecided findings: 7 of 13 open.')
+    expect(description.classes()).toContain('sr-only')
+  })
+
+  it('writes the caption under the plot and under the table', async () => {
+    const wrapper = mountFrame()
+    const caption = () => wrapper.find('.qp-caption')
+
+    expect(caption().text()).toBe('Open findings whose last occurrence was kept or unreviewed.')
+    expect(caption().classes()).toEqual(expect.arrayContaining(['text-xs', 'text-muted-foreground']))
+    expect(wrapper.find('[data-test="plot"]').element.compareDocumentPosition(caption().element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await wrapper.findAll('[data-slot="toggle-group-item"]')[1]?.trigger('click')
+
+    expect(caption().exists()).toBe(true)
+  })
+
+  it('writes the title, the description and the caption through the shown text', () => {
+    const hostile = `x${String.fromCharCode(0x202E)}y`
+    const wrapper = mountFrame({ title: hostile, description: hostile, caption: hostile })
+
+    expect(wrapper.find('h2').text()).toBe('x<U+202E>y')
+    expect(wrapper.find('.sr-only').text()).toBe('x<U+202E>y')
+    expect(wrapper.find('.qp-caption').text()).toBe('x<U+202E>y')
+  })
+
+  it('draws the legend above the plot from two entries, and not for one', () => {
+    const two = mountFrame({ legend: [{ mark: 'undecided', label: 'undecided' }, { mark: 'true', label: 'true' }] })
+    const one = mountFrame({ legend: [{ mark: 'median', label: 'median' }] })
+
+    expect(two.findAll('.qp-legend li')).toHaveLength(2)
+    expect(two.find('.qp-legend').element.compareDocumentPosition(two.find('[role="img"]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(one.find('.qp-legend').exists()).toBe(false)
+  })
+
+  it('shows nothing while a load is young, then a skeleton of the plot\'s height and a polite line', async () => {
+    const wrapper = mountFrame({ state: 'loading' })
+
+    vi.advanceTimersByTime(299)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.find('.qp-skeleton').exists()).toBe(false)
+    expect(wrapper.find('[role="img"]').exists()).toBe(false)
+
+    vi.advanceTimersByTime(1)
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('.qp-skeleton').attributes('height')).toBe('180')
+    expect(wrapper.find('[role="status"]').text()).toBe('Loading open findings by judgement…')
+  })
+
+  it('forgets a slow load when the data arrives, and starts again for the next', async () => {
+    const wrapper = mountFrame({ state: 'loading' })
+    vi.advanceTimersByTime(300)
+    await wrapper.vm.$nextTick()
+
+    await wrapper.setProps({ state: 'ready' })
+    expect(wrapper.find('.qp-skeleton').exists()).toBe(false)
+    expect(wrapper.find('[data-test="plot"]').exists()).toBe(true)
+
+    await wrapper.setProps({ state: 'loading' })
+    expect(wrapper.find('.qp-skeleton').exists()).toBe(false)
+    vi.advanceTimersByTime(300)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.qp-skeleton').exists()).toBe(true)
+  })
+
+  it('says a failure in an alert with a button that asks again', async () => {
+    const wrapper = mountFrame({ state: 'error', error: 'The chart did not load: the platform is down. Reload to try again.' })
+
+    expect(wrapper.find('[role="alert"]').text()).toContain('The chart did not load: the platform is down. Reload to try again.')
+    expect(wrapper.find('[data-test="plot"]').exists()).toBe(false)
+
+    await wrapper.findAll('button').find(button => button.text() === 'Reload')?.trigger('click')
+
+    expect(wrapper.emitted('reload')).toHaveLength(1)
+  })
+
+  it('says an empty chart with its title, its words and a link to what fills it', () => {
+    const wrapper = mountFrame({ state: 'empty', empty: { title: 'No run yet', description: 'Upload a result to see it here.', action: { label: 'Upload a result', to: '/p/acme/upload' } } })
+    const link = wrapper.find('a[href="/p/acme/upload"]')
+
+    expect(wrapper.find('[data-slot="empty"]').text()).toContain('No run yet')
+    expect(wrapper.find('[data-slot="empty"]').text()).toContain('Upload a result to see it here.')
+    expect(link.text()).toBe('Upload a result')
+    expect(wrapper.find('[data-test="plot"]').exists()).toBe(false)
+  })
+
+  it('says an empty chart that has no action without one', () => {
+    const wrapper = mountFrame({ state: 'empty', empty: { title: 'Nothing', description: 'Nothing here.' } })
+
+    expect(wrapper.find('[data-slot="empty"] a').exists()).toBe(false)
+  })
+
+  it('offers no view switch while there is no chart to switch', () => {
+    expect(mountFrame({ state: 'error', error: 'x' }).find('[data-slot="toggle-group"]').exists()).toBe(false)
+    expect(mountFrame({ state: 'loading' }).find('[data-slot="toggle-group"]').exists()).toBe(false)
+  })
+
+  it('says when its figures were read as the title takes focus', async () => {
+    const wrapper = mountFrame()
+    expect(document.body.textContent).not.toContain('as of 14:02')
+
+    await wrapper.find('h2').trigger('focus')
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('as of 14:02')
+  })
+
+  it('says when its figures were read as the pointer rests on the title', async () => {
+    const wrapper = mountFrame()
+    expect(document.body.textContent).not.toContain('as of 14:02')
+
+    await wrapper.find('h2').trigger('pointermove')
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('as of 14:02')
+  })
+})

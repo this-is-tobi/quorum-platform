@@ -1,0 +1,110 @@
+import type { Segment } from './types'
+import { TriangleAlert } from '@lucide/vue'
+import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+import { anyPathRouter } from '~/test/router'
+import ChartTooltip from './ChartTooltip.vue'
+import ColumnStack from './ColumnStack.vue'
+
+const segment = (mark: Segment['mark'], value: number): Segment => ({ mark, value, tip: [`${value} ${mark}`, 'run'], to: `/runs/${mark}` })
+
+const columns = [
+  { key: '1', label: '#1', to: '/runs/1', segments: [segment('ramp-3', 2), segment('ramp-1', 1)] },
+  { key: '2', label: '#2', flag: 'gap' as const, to: '/runs/2', segments: [segment('ramp-3', 4)] },
+  { key: '3', label: '#3', note: 'public', to: '/runs/3', segments: [segment('ramp-3', 0)] },
+]
+
+function mountColumns(props: Partial<InstanceType<typeof ColumnStack>['$props']> = {}) {
+  return mount(ColumnStack, {
+    props: { columns, yFormat: (v: number) => `${v} f`, plotHeight: 228, ...props },
+    global: { plugins: [anyPathRouter()] },
+  })
+}
+
+describe('columnStack', () => {
+  it('writes the ticks of the axis of the tallest stack, each through the format', () => {
+    const wrapper = mountColumns()
+
+    expect(wrapper.find('.qp-yaxis').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.findAll('.qp-yaxis text').map(tick => tick.text())).toEqual(['0 f', '1 f', '2 f', '3 f', '4 f'])
+  })
+
+  it('draws a grid line at each tick, and the axis over the zero', () => {
+    const wrapper = mountColumns()
+    const grid = wrapper.findAll('line.qp-grid')
+
+    expect(grid.map(line => line.attributes('y1'))).toEqual(['168.5', '128.5', '88.5', '48.5', '8.5'])
+    expect(wrapper.find('line.qp-axis').attributes('y1')).toBe('168.5')
+  })
+
+  it('centres the columns on their bands', () => {
+    const wrapper = mountColumns()
+
+    expect(wrapper.findAll('.qp-column').map(column => column.attributes('x'))).toEqual(['16.667%', '50%', '83.333%'])
+  })
+
+  it('stacks the segments bottom up in the order given, the last one drawn twice and rounded', () => {
+    const wrapper = mountColumns()
+    const first = wrapper.findAll('.qp-column')[0]?.findAll('rect.qp-m') ?? []
+
+    expect(first.map(rect => [rect.classes()[1], rect.attributes('y'), rect.attributes('height'), rect.attributes('rx')])).toEqual([
+      ['qp-m-ramp-3', '88', '80', undefined],
+      ['qp-m-ramp-1', '68', '20', undefined],
+      ['qp-m-ramp-1', '48', '40', '4'],
+    ])
+  })
+
+  it('draws nothing for a column of nothing', () => {
+    const wrapper = mountColumns()
+
+    expect(wrapper.findAll('.qp-column')[2]?.find('rect.qp-m').exists()).toBe(false)
+  })
+
+  it('links each segment without putting it in the tab order, and shows its tip', async () => {
+    const wrapper = mountColumns()
+    const mark = wrapper.findAll('.qp-column')[0]?.find('a.qp-mark')
+
+    expect(mark?.attributes('tabindex')).toBe('-1')
+    expect(mark?.attributes('href')).toBe('/runs/ramp-3')
+
+    await mark?.trigger('pointerenter')
+    expect(wrapper.findComponent(ChartTooltip).props('tip')).toEqual(['2 ramp-3', 'run'])
+  })
+
+  it('draws the alert icon under a column with a gap, and the note under its label', () => {
+    const wrapper = mountColumns()
+    const drawn = wrapper.findAll('.qp-column')
+
+    expect(drawn[0]?.findComponent(TriangleAlert).exists()).toBe(false)
+    expect(drawn[1]?.findComponent(TriangleAlert).exists()).toBe(true)
+    expect(drawn[2]?.find('.qp-note').text()).toBe('public')
+    expect(wrapper.findAll('.qp-column .qp-note')).toHaveLength(1)
+  })
+
+  it('writes the labels through the shown text', () => {
+    const wrapper = mountColumns({ columns: [{ ...columns[0]!, label: `#1${String.fromCharCode(0x202E)}` }] })
+
+    expect(wrapper.find('.qp-label').text()).toBe('#1<U+202E>')
+  })
+
+  it('hides every other label under 640 px when it is told to show every second', () => {
+    const wrapper = mountColumns({ labelEvery: 2 })
+
+    expect(wrapper.findAll('.qp-label').map(label => label.classes().includes('qp-alt'))).toEqual([false, true, false])
+    expect(mountColumns().findAll('.qp-label').some(label => label.classes().includes('qp-alt'))).toBe(false)
+  })
+
+  it('leaves room under the labels for the notes and the icons, and no more than the labels when there are none', () => {
+    const bare = mountColumns({ columns: [columns[0]!] })
+
+    expect(bare.find('svg.qp-chart-svg').attributes('height')).toBe('228')
+    expect(bare.find('line.qp-axis').attributes('y1')).toBe('206.5')
+    expect(mountColumns().find('line.qp-axis').attributes('y1')).toBe('168.5')
+  })
+
+  it('draws an axis of 0 to 1 for no columns at all', () => {
+    const wrapper = mountColumns({ columns: [] })
+
+    expect(wrapper.findAll('.qp-yaxis text').map(tick => tick.text())).toEqual(['0 f', '1 f'])
+  })
+})

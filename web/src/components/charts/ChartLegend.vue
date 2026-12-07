@@ -1,0 +1,25 @@
+<script setup lang="ts">
+import type { LegendEntry } from './types'
+import ShownText from '~/components/ShownText.vue'
+
+/**
+ * A legend (Decision 14): a swatch of 10 pixels and the words, one entry for each mark; the median is a solid
+ * line, the 90th percentile a dashed one and a week of too few judgements a hollow point.
+ */
+defineProps<{ entries: LegendEntry[] }>()
+
+const keys = { median: 'qp-key-line', p90: 'qp-key-dash', hollow: 'qp-key-hollow' } as const
+
+function swatch(mark: LegendEntry['mark']): string[] {
+  return mark === 'median' || mark === 'p90' || mark === 'hollow' ? [keys[mark]] : ['qp-sw', `qp-sw-${mark}`]
+}
+</script>
+
+<template>
+  <ul class="qp-legend mb-3.5 flex flex-wrap gap-x-4 gap-y-1.5 text-xs/4 text-muted-foreground">
+    <li v-for="entry in entries" :key="`${entry.mark}-${entry.label}`" class="inline-flex items-center gap-1.5">
+      <span :class="swatch(entry.mark)" aria-hidden="true" />
+      <ShownText :text="entry.label" />
+    </li>
+  </ul>
+</template>

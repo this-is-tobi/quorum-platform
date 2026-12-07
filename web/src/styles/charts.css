@@ -1,0 +1,212 @@
+/*
+ * The marks of the charts (Decision 14): every colour is a class reading a token of tokens.css, never a prop,
+ * so the themes, the more-contrast palettes and forced colours reach each mark from one place. Charts never
+ * animate. Under forced colours a judgement is told by its texture, which ChartPatterns draws once in the shell.
+ */
+
+.qp-chart-svg {
+  display: block;
+  overflow: visible;
+}
+
+.qp-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.qp-axis {
+  stroke: var(--input);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.qp-tick {
+  fill: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qp-seg {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.qp-m-undecided { fill: var(--qp-undecided); }
+.qp-m-true { fill: var(--qp-true); }
+.qp-m-not-exploitable { fill: var(--qp-not-exploitable); }
+.qp-m-false { fill: var(--qp-false); }
+.qp-m-count { fill: var(--qp-count); }
+.qp-m-ramp-1 { fill: var(--qp-ramp-1); }
+.qp-m-ramp-2 { fill: var(--qp-ramp-2); }
+.qp-m-ramp-3 { fill: var(--qp-ramp-3); }
+
+/* The words inside a piece: the tokens give the four judgements theirs; the others take the one that reads on them. */
+.qp-on-undecided { fill: var(--qp-on-undecided); }
+.qp-on-true { fill: var(--qp-on-true); }
+.qp-on-not-exploitable { fill: var(--qp-on-not-exploitable); }
+.qp-on-false { fill: var(--qp-on-false); }
+.qp-on-count, .qp-on-ramp-2 { fill: var(--qp-on-true); }
+.qp-on-ramp-1 { fill: var(--foreground); }
+.qp-on-ramp-3 { fill: var(--background); }
+
+.qp-gap { fill: var(--card); }
+.qp-hit { fill: transparent; }
+.qp-mark { cursor: pointer; }
+.qp-mark:focus { outline: none; }
+.qp-mark:hover .qp-m { opacity: 0.78; }
+.qp-icon { color: var(--muted-foreground); }
+
+.qp-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.qp-median { stroke: var(--qp-ramp-3); }
+.qp-p90 { stroke: var(--qp-ramp-2); }
+.qp-pt { stroke: var(--card); stroke-width: 2; }
+.qp-pt-median { fill: var(--qp-ramp-3); }
+.qp-pt-p90 { fill: var(--qp-ramp-2); }
+.qp-pt-hollow { fill: var(--card); stroke-width: 2; }
+
+.qp-whisker {
+  stroke: var(--foreground);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.qp-dot {
+  fill: var(--foreground);
+  stroke: var(--card);
+  stroke-width: 2;
+}
+
+/* The legend's swatches and keys. */
+.qp-sw { width: 10px; height: 10px; flex: none; border-radius: 2px; }
+.qp-sw-undecided { background: var(--qp-undecided); }
+.qp-sw-true { background: var(--qp-true); }
+.qp-sw-not-exploitable { background: var(--qp-not-exploitable); }
+.qp-sw-false { background: var(--qp-false); }
+.qp-sw-count { background: var(--qp-count); }
+.qp-sw-ramp-1 { background: var(--qp-ramp-1); }
+.qp-sw-ramp-2 { background: var(--qp-ramp-2); }
+.qp-sw-ramp-3 { background: var(--qp-ramp-3); }
+.qp-key-line { width: 18px; height: 0; border-top: 2px solid var(--qp-ramp-3); }
+.qp-key-dash { width: 18px; height: 0; border-top: 2px dashed var(--qp-ramp-2); }
+.qp-key-hollow { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--qp-ramp-3); }
+
+/* Where they are laid out. */
+.qp-bar {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.qp-bar-label {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qp-bar-track {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.qp-bar-track > svg { flex: none; }
+
+.qp-bar-end {
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.qp-cplot {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+}
+
+.qp-dirows { display: grid; gap: 4px; }
+
+.qp-dirow, .qp-dirow-axis {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr) 8.5rem;
+  align-items: center;
+  gap: 12px;
+}
+
+.qp-dirow { min-height: 32px; }
+.qp-dirow-axis { min-height: 20px; }
+
+.qp-dirow-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qp-dirow-val {
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* More contrast: each piece gets the text colour's outline, and the gaps give way to it. */
+:root[data-contrast="more"] .qp-m { stroke: var(--foreground); stroke-width: 1px; }
+:root[data-contrast="more"] .qp-gap { display: none; }
+:root[data-contrast="more"] .qp-sw { box-shadow: 0 0 0 1px var(--foreground); }
+
+@media (prefers-contrast: more) {
+  :root:not([data-contrast]) .qp-m { stroke: var(--foreground); stroke-width: 1px; }
+  :root:not([data-contrast]) .qp-gap { display: none; }
+  :root:not([data-contrast]) .qp-sw { box-shadow: 0 0 0 1px var(--foreground); }
+}
+
+/* Under 640 pixels the counts inside the pieces and every alternate label go: the table keeps them. */
+@media (max-width: 639px) {
+  .qp-seg, .qp-alt { display: none; }
+  .qp-bar { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .qp-dirow, .qp-dirow-axis { grid-template-columns: minmax(0, 1fr) 7rem; gap: 2px 12px; }
+  .qp-dirow-label { grid-column: 1 / -1; }
+  .qp-dirow-axis > span { display: none; }
+}
+
+/*
+ * Forced colours: the marks keep their own paint (`forced-color-adjust: none`) so that each judgement can be
+ * told by its texture and every other mark by the system's two colours. The legend's swatches are painted the same way.
+ */
+@media (forced-colors: active) {
+  .qp-chart, .qp-legend { forced-color-adjust: none; }
+  .qp-m { stroke: CanvasText; stroke-width: 1px; }
+  .qp-m-undecided, .qp-m-ramp-1 { fill: Canvas; }
+  .qp-m-true, .qp-m-ramp-2 { fill: url(#qp-tx-true); }
+  .qp-m-false { fill: url(#qp-tx-false); }
+  .qp-m-not-exploitable { fill: url(#qp-tx-not-exploitable); }
+  .qp-m-count, .qp-m-ramp-3 { fill: CanvasText; }
+  .qp-gap, .qp-seg { display: none; }
+  .qp-tick { fill: CanvasText; }
+  .qp-grid, .qp-axis { stroke: GrayText; }
+  .qp-line, .qp-whisker { stroke: CanvasText; }
+  .qp-dot, .qp-pt { fill: CanvasText; stroke: Canvas; }
+  .qp-pt-hollow { fill: Canvas; stroke: CanvasText; }
+  .qp-icon { color: CanvasText; }
+
+  .qp-sw { border: 1px solid CanvasText; background: Canvas; }
+  .qp-sw-true, .qp-sw-ramp-2 { background: repeating-linear-gradient(45deg, CanvasText 0 1.5px, Canvas 1.5px 4px); }
+  .qp-sw-false { background: repeating-linear-gradient(-45deg, CanvasText 0 1.5px, Canvas 1.5px 4px); }
+  .qp-sw-not-exploitable {
+    background:
+      repeating-linear-gradient(45deg, CanvasText 0 1.5px, transparent 1.5px 4px),
+      repeating-linear-gradient(-45deg, CanvasText 0 1.5px, Canvas 1.5px 4px);
+  }
+  .qp-sw-count, .qp-sw-ramp-3 { background: CanvasText; }
+  .qp-key-line, .qp-key-dash, .qp-key-hollow { border-color: CanvasText; }
+}

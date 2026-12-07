@@ -122,6 +122,33 @@ describe('the build\'s budget', () => {
     expect(weights.pages.DashboardPage).toBe(gzipped(page) / 1024)
   })
 
+  it('weighs what the charts alone import with the charts', () => {
+    const entry = noise(1000, 1)
+    const shared = noise(1100, 2)
+    const charts = noise(1400, 3)
+    const own = noise(900, 4)
+    const page = noise(800, 5)
+    const pageOwn = noise(700, 6)
+    const bundle = bundleOf(
+      chunk('assets/index.js', entry, { isEntry: true, imports: ['assets/shared.js'] }),
+      chunk('assets/shared.js', shared),
+      chunk('assets/charts.js', charts, { name: 'charts', imports: ['assets/shared.js', 'assets/own.js', 'assets/pageOwn.js'] }),
+      chunk('assets/own.js', own),
+      chunk('assets/pageOwn.js', pageOwn),
+      chunk('assets/DashboardPage.js', page, {
+        isDynamicEntry: true,
+        facadeModuleId: '/work/web/src/pages/DashboardPage.vue',
+        imports: ['assets/charts.js', 'assets/pageOwn.js'],
+      }),
+    )
+
+    const { weights } = measure(bundle, cleanIndex)
+
+    expect(weights.charts).toBe((gzipped(charts) + gzipped(own)) / 1024)
+    expect(weights.shell).toBe((gzipped(entry) + gzipped(shared)) / 1024)
+    expect(weights.pages.DashboardPage).toBe((gzipped(page) + gzipped(pageOwn)) / 1024)
+  })
+
   it('weighs the css and the fonts', () => {
     const css = noise(1200, 5)
     const bundle = bundleOf(
