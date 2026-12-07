@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { Field } from '~/components/ui/field'
+import { Field, FieldLabel } from '~/components/ui/field'
+import { Input } from '~/components/ui/input'
 import { useSession } from '~/composables/useSession'
 import { api, ApiProblem } from '~/lib/api'
 import { failureWords, problemTitle } from '~/lib/words/problems'
@@ -57,16 +58,21 @@ async function printNewCode() {
     <h1 class="text-2xl font-semibold">
       Sign in on this machine
     </h1>
-    <p class="mt-2 text-muted">
+    <p class="mt-2 text-muted-foreground">
       Enter the code the platform printed on its console.
     </p>
     <form class="mt-6 flex max-w-xs flex-col gap-3" @submit.prevent="signIn">
-      <Field v-model="code" label="One-time code" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+      <Field>
+        <FieldLabel for="code">
+          One-time code
+        </FieldLabel>
+        <Input id="code" v-model="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+      </Field>
       <div class="flex gap-2">
-        <Button type="submit" variant="primary" :disabled="busy">
+        <Button type="submit" :disabled="busy">
           Sign in
         </Button>
-        <Button @click="printNewCode">
+        <Button type="button" variant="outline" @click="printNewCode">
           Print a new code
         </Button>
       </div>

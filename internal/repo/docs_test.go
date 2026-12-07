@@ -476,7 +476,7 @@ func TestTheThreatModelNamesATestThatExistsForEachRow(t *testing.T) {
 
 	root := repoRoot(t)
 	page := readFile(t, root, "docs/30-security/20-threat-model.md")
-	for _, problem := range threatModelProblems(page, indexTests(t, root), []string{"T1", "T2", "T5", "T6", "T10", "T15", "T19", "T24"}) {
+	for _, problem := range threatModelProblems(page, indexTests(t, root), []string{"T1", "T2", "T5", "T6", "T10", "T15", "T19", "T24", "T26"}) {
 		t.Error(problem)
 	}
 }

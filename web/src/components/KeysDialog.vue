@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '~/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 
 /** The map of keys, in a dialog, open or closed by its `open` model. */
 const open = defineModel<boolean>('open', { required: true })
@@ -23,14 +23,16 @@ const keys = [
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent>
-      <DialogTitle>Keys</DialogTitle>
-      <DialogDescription>
-        A key never acts while a text field has the focus, escape aside, or with Ctrl, Meta or Alt held.
-      </DialogDescription>
-      <table class="mt-3 w-full border-collapse text-left text-sm">
+    <DialogContent class="sm:max-w-2xl">
+      <DialogHeader>
+        <DialogTitle>Keys</DialogTitle>
+        <DialogDescription>
+          A key never acts while a text field has the focus, escape aside, or with Ctrl, Meta or Alt held.
+        </DialogDescription>
+      </DialogHeader>
+      <table class="w-full border-collapse text-left text-sm">
         <thead>
-          <tr class="border-b border-border text-muted">
+          <tr class="border-b border-border text-muted-foreground">
             <th class="py-1 pr-3 font-normal">
               Key
             </th>

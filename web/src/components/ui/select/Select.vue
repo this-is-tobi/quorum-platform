@@ -4,6 +4,7 @@ import {
   SelectItem,
   SelectItemText,
   SelectPortal,
+  // eslint-disable-next-line no-restricted-imports -- 0.1.0's select, which the pages still use; the last page to move to the native select removes it
   SelectRoot,
   SelectTrigger,
   SelectValue,
@@ -38,19 +39,19 @@ const name = computed(() => props.label ? `${props.label}: ${modelValue.value}` 
     <SelectTrigger
       :aria-label="name"
       v-bind="$attrs"
-      :class="cn('inline-flex h-8 items-center gap-1 rounded border border-border bg-bg px-2 text-sm disabled:cursor-not-allowed disabled:opacity-50', props.class)"
+      :class="cn('inline-flex h-8 items-center gap-1 rounded-md border border-input bg-background px-2 text-sm disabled:cursor-not-allowed disabled:opacity-50', props.class)"
     >
-      <span v-if="props.label" class="text-muted">{{ props.label }}:</span>
+      <span v-if="props.label" class="text-muted-foreground">{{ props.label }}:</span>
       <SelectValue :placeholder="props.placeholder" />
     </SelectTrigger>
     <SelectPortal>
-      <SelectContent position="popper" :side-offset="4" class="z-20 min-w-32 rounded border border-border bg-surface p-1 shadow">
+      <SelectContent position="popper" :side-offset="4" class="z-20 min-w-32 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
         <SelectViewport>
           <SelectItem
             v-for="option in props.options"
             :key="option"
             :value="option"
-            class="flex h-8 cursor-default items-center rounded px-2 text-sm outline-none select-none data-highlighted:bg-accent data-highlighted:text-bg"
+            class="flex h-8 cursor-default items-center rounded px-2 text-sm outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
           >
             <SelectItemText>{{ option }}</SelectItemText>
           </SelectItem>

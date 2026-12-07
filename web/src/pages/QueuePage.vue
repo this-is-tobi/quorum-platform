@@ -5,7 +5,8 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import DecisionBar from '~/components/DecisionBar.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { Field } from '~/components/ui/field'
+import { Field, FieldLabel } from '~/components/ui/field'
+import { Input } from '~/components/ui/input'
 import VotesCell from '~/components/VotesCell.vue'
 import { useDecide } from '~/composables/useDecide'
 import { useKeys } from '~/composables/useKeys'
@@ -209,9 +210,8 @@ useKeys({
   ...deciding.keys,
 })
 
-// Whole class names, which Tailwind reads from the source.
-const tints = { high: 'text-high', medium: 'text-medium', low: 'text-low' }
-const tint = (row: Row) => (row.list === 'kept' && row.level ? tints[row.level] : undefined) ?? 'text-muted'
+// A level is words in the text colour (the design's 3.2); a finding with none, or discarded, reads quieter.
+const tint = (row: Row) => row.list === 'kept' && row.level ? 'text-foreground' : 'text-muted-foreground'
 
 const empty = computed(() => {
   const queue = counts.value
@@ -248,8 +248,13 @@ const under = computed(() => {
     </h1>
 
     <form class="flex flex-wrap items-end gap-3" @submit.prevent="apply">
-      <Field v-model="line" label="Filter" data-filter autocomplete="off" spellcheck="false" aria-keyshortcuts="/" class="w-[min(90vw,36rem)] font-mono" />
-      <p class="pb-1 text-sm text-muted" aria-live="polite">
+      <Field class="w-[min(90vw,36rem)]">
+        <FieldLabel for="filter">
+          Filter
+        </FieldLabel>
+        <Input id="filter" v-model="line" data-filter autocomplete="off" spellcheck="false" aria-keyshortcuts="/" class="font-mono" />
+      </Field>
+      <p class="pb-1 text-sm text-muted-foreground" aria-live="polite">
         <template v-if="counts">
           {{ counts.shown }} of {{ counts.total }}
         </template>
@@ -259,7 +264,7 @@ const under = computed(() => {
     <p v-if="filterProblem" role="alert" class="mt-3 text-sm">
       <ShownText :text="filterProblem" />
     </p>
-    <p v-if="loadWords" role="status" class="mt-3 text-sm text-muted">
+    <p v-if="loadWords" role="status" class="mt-3 text-sm text-muted-foreground">
       <ShownText :text="loadWords" />
     </p>
 
@@ -276,7 +281,7 @@ const under = computed(() => {
           Findings
         </caption>
         <thead>
-          <tr class="border-b border-border text-muted">
+          <tr class="border-b border-border text-muted-foreground">
             <th class="py-1 pr-3 font-normal">
               Level
             </th>
@@ -306,7 +311,7 @@ const under = computed(() => {
             :key="row.number"
             :aria-selected="index === selected"
             :tabindex="index === selected ? 0 : -1"
-            class="border-b border-border aria-selected:bg-surface aria-selected:shadow-[inset_3px_0_0_var(--qp-accent)]"
+            class="border-b border-border aria-selected:bg-selected aria-selected:shadow-[inset_3px_0_0_var(--qp-link)]"
             @click="select(index)"
           >
             <td class="py-1 pr-3 pl-2" :class="tint(row)">
@@ -321,7 +326,7 @@ const under = computed(() => {
             <td class="py-1 pr-3 whitespace-nowrap">
               {{ judgementWords(row.judgement, row.lifecycle) }}
             </td>
-            <td class="py-1 pr-3 whitespace-nowrap text-muted">
+            <td class="py-1 pr-3 whitespace-nowrap text-muted-foreground">
               not validated
             </td>
             <td class="py-0 pr-3 whitespace-nowrap">
@@ -337,15 +342,15 @@ const under = computed(() => {
       </table>
 
       <div v-if="counts.next" class="mt-3">
-        <Button :disabled="loadingMore.pending.value" @click="more">
+        <Button variant="outline" :disabled="loadingMore.pending.value" @click="more">
           Show more findings
         </Button>
-        <p v-if="loadingMore.words.value" role="status" class="mt-2 text-sm text-muted">
+        <p v-if="loadingMore.words.value" role="status" class="mt-2 text-sm text-muted-foreground">
           <ShownText :text="loadingMore.words.value" />
         </p>
       </div>
 
-      <p class="mt-4 text-sm text-muted">
+      <p class="mt-4 text-sm text-muted-foreground">
         <ShownText :text="under" />
       </p>
     </template>

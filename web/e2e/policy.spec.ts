@@ -125,6 +125,8 @@ function writeThroughInnerHTML(page: Page) {
     // Caught in the page: a browser words the error its own way, and what is the
     // same in all three is its name.
     try {
+      // The policy's refusal of this write is what the test is of.
+      // eslint-disable-next-line no-restricted-properties
       document.body.innerHTML = '<b>x</b>'
       return 'written'
     } catch (error) {

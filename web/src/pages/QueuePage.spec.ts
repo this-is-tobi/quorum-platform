@@ -2,6 +2,7 @@ import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 import { useQueueOrder } from '~/composables/useQueueOrder'
 import { useSession } from '~/composables/useSession'
 import { useToast } from '~/composables/useToast'
@@ -149,7 +150,7 @@ describe('queuePage', () => {
 
     const [sent] = fake.made(decide(1))
     expect(await sent!.json()).toMatchObject({ axis: 'judgement', value: 'true', follows: '11111111-1111-4111-8111-111111111111', run: 3 })
-    expect(useToast().toast).toEqual({ open: true, text: 'Recorded: true. u sets it back to undecided.' })
+    expect(toast).toHaveBeenLastCalledWith('Recorded: true. u sets it back to undecided.')
 
     press('r')
     await flushPromises()
@@ -214,19 +215,19 @@ describe('queuePage', () => {
 
     press('u')
     await flushPromises()
-    expect(useToast().toast.text).toBe('Recorded: undecided.')
+    expect(toast).toHaveBeenLastCalledWith('Recorded: undecided.')
 
     fake.answer(decide(1), { status: 201, body: decision('y', 'lifecycle', 'resolved') })
     fake.answer(finding(1), held({ value: 'undecided' }, 'resolved', [decision('y', 'lifecycle', 'resolved')]))
     press('r')
     await flushPromises()
-    expect(useToast().toast.text).toBe('Recorded: resolved. r reopens it.')
+    expect(toast).toHaveBeenLastCalledWith('Recorded: resolved. r reopens it.')
 
     fake.answer(decide(1), { status: 201, body: decision('z', 'lifecycle', 'open', { supersedes: 'y' }) })
     fake.answer(finding(1), held({ value: 'undecided' }, 'open', [decision('z', 'lifecycle', 'open')]))
     press('r')
     await flushPromises()
-    expect(useToast().toast.text).toBe('Recorded: reopened. r resolves it.')
+    expect(toast).toHaveBeenLastCalledWith('Recorded: reopened. r resolves it.')
   })
 
   it('waits while a chooser is open, and records its decision on the finding it was opened for', async () => {
@@ -269,7 +270,7 @@ describe('queuePage', () => {
 
     expect(fake.made(decide(1))).toEqual([])
     expect(selected(wrapper)).toContain('Claim 1.')
-    expect(useToast().toast.open).toBe(false)
+    expect(toast).not.toHaveBeenCalled()
   })
 
   it('shows the winner\'s decision in the row when someone else decided first, and the queue is not read again', async () => {
@@ -280,7 +281,7 @@ describe('queuePage', () => {
     press('t')
     await flushPromises()
 
-    expect(useToast().toast.text).toBe('Someone else decided this finding since you opened it: the page now shows their decision.')
+    expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.')
     expect(selected(wrapper)).toContain('Claim 1.')
     expect(wrapper.findAll('tbody tr')[0]!.findAll('td')[3]!.text()).toBe('false: wrong claim')
     expect(fake.made(platformPath)).toHaveLength(1)
@@ -291,13 +292,13 @@ describe('queuePage', () => {
     await page()
     press('u')
     await flushPromises()
-    expect(useToast().toast.text).toBe('reason: false needs wrong-claim or checked-elsewhere')
+    expect(toast).toHaveBeenLastCalledWith('reason: false needs wrong-claim or checked-elsewhere')
 
     useSession().me.value = person('viewer', ['findings.read'])
     useToast().reset()
     press('t')
     await flushPromises()
-    expect(useToast().toast.text).toBe('Your role, viewer, cannot decide: a triager or an admin can.')
+    expect(toast).toHaveBeenLastCalledWith('Your role, viewer, cannot decide: a triager or an admin can.')
     expect(fake.made(decide(1))).toHaveLength(1)
   })
 

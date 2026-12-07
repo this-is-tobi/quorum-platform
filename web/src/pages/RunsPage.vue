@@ -72,7 +72,7 @@ function readMore() {
     <h1 class="sr-only">
       Runs
     </h1>
-    <p v-if="load.words.value" role="status" class="text-sm text-muted">
+    <p v-if="load.words.value" role="status" class="text-sm text-muted-foreground">
       <ShownText :text="load.words.value" />
     </p>
 
@@ -80,7 +80,7 @@ function readMore() {
       <p v-if="rows.length === 0" role="status">
         No run yet. Upload one: run quorum with -f json, then drop the file on Upload.
       </p>
-      <ul v-else aria-label="Runs" class="divide-y divide-border">
+      <ul v-else aria-label="Runs" class="divide-y">
         <li v-for="row in rows" :key="row.number">
           <RouterLink :to="{ name: 'run', params: { project, run: row.number } }" class="inline-flex min-h-8 items-center underline-offset-4 hover:underline">
             <ShownText :text="runRowWords(row, now)" />
@@ -88,10 +88,10 @@ function readMore() {
         </li>
       </ul>
       <div v-if="next" class="mt-3">
-        <Button :disabled="more.pending.value" @click="readMore">
+        <Button variant="outline" :disabled="more.pending.value" @click="readMore">
           Show more runs
         </Button>
-        <p v-if="more.words.value" role="status" class="mt-2 text-sm text-muted">
+        <p v-if="more.words.value" role="status" class="mt-2 text-sm text-muted-foreground">
           <ShownText :text="more.words.value" />
         </p>
       </div>

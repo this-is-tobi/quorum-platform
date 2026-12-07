@@ -41,7 +41,7 @@ const download = computed(() => `/v1/projects/${encodeURIComponent(project.value
 
 <template>
   <section class="mx-auto max-w-4xl py-4">
-    <p v-if="load.words.value" role="status" class="text-sm text-muted">
+    <p v-if="load.words.value" role="status" class="text-sm text-muted-foreground">
       <ShownText :text="load.words.value" />
     </p>
 
@@ -49,7 +49,7 @@ const download = computed(() => `/v1/projects/${encodeURIComponent(project.value
       <h1 class="text-lg font-semibold">
         <ShownText :text="words.head" />
       </h1>
-      <p v-if="words.facts" class="mt-1 text-muted">
+      <p v-if="words.facts" class="mt-1 text-muted-foreground">
         <ShownText :text="words.facts" />
       </p>
       <p v-if="words.download" class="mt-3">
@@ -61,10 +61,10 @@ const download = computed(() => `/v1/projects/${encodeURIComponent(project.value
           <p class="whitespace-pre-wrap">
             <ShownText :text="profile.line" />
           </p>
-          <p v-if="profile.stages" class="pl-4 text-muted">
+          <p v-if="profile.stages" class="pl-4 text-muted-foreground">
             <ShownText :text="profile.stages" />
           </p>
-          <p v-if="profile.recovered" class="pl-4 text-muted">
+          <p v-if="profile.recovered" class="pl-4 text-muted-foreground">
             <ShownText :text="profile.recovered" />
           </p>
         </li>
@@ -72,7 +72,7 @@ const download = computed(() => `/v1/projects/${encodeURIComponent(project.value
 
       <dl v-if="words.details.length > 0" class="mt-4 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
         <template v-for="line in words.details" :key="line.label">
-          <dt class="text-muted">
+          <dt class="text-muted-foreground">
             {{ line.label }}
           </dt>
           <dd>

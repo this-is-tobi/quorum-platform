@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import ShownText from '~/components/ShownText.vue'
-import { buttonClass } from '~/components/ui/button'
+import { buttonVariants } from '~/components/ui/button'
 import { useSession } from '~/composables/useSession'
 import { returnPath, signInNotice } from '~/lib/words/sign-in'
 
@@ -22,14 +22,14 @@ const login = computed(() => `/auth/login?return=${encodeURIComponent(returnPath
     <h1 class="text-2xl font-semibold">
       Sign in to quorum-platform
     </h1>
-    <p class="mt-2 text-muted">
+    <p class="mt-2 text-muted-foreground">
       Your organization's findings, kept across runs and triaged.
     </p>
-    <p v-if="notice" role="alert" class="mt-4 rounded border border-border bg-surface p-3 text-sm">
+    <p v-if="notice" role="alert" class="mt-4 rounded-md border border-border bg-card p-3 text-sm">
       <ShownText :text="notice" />
     </p>
     <p class="mt-6">
-      <a :href="login" :class="buttonClass('primary')">
+      <a :href="login" class="hover:no-underline" :class="[buttonVariants()]">
         Sign in with <ShownText :text="config?.issuerHost ?? ''" />
       </a>
     </p>

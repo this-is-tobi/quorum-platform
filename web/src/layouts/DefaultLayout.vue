@@ -6,12 +6,11 @@ import KeysDialog from '~/components/KeysDialog.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Select } from '~/components/ui/select'
-import { Toast } from '~/components/ui/toast'
-import { Tooltip } from '~/components/ui/tooltip'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '~/components/ui/tooltip'
 import { useKeys } from '~/composables/useKeys'
+import { contrasts, themes, usePreferences } from '~/composables/usePreferences'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { contrasts, themes, useTheme } from '~/composables/useTheme'
 import { useToast } from '~/composables/useToast'
 import { ApiProblem } from '~/lib/api'
 import { shownText } from '~/lib/shown-text'
@@ -34,7 +33,7 @@ interface Control {
 const route = useRoute()
 const session = useSession()
 const projects = useProjects()
-const { theme, contrast } = useTheme()
+const { theme, contrast } = usePreferences()
 
 // A choice is one of the list, so what a select gives back is looked up in it, never cast to it.
 function control<T extends string>(label: string, current: Ref<T>, choices: readonly T[]): Control {
@@ -56,7 +55,7 @@ const controls = computed<Control[]>(() => [
   control('Contrast', contrast, contrasts),
 ])
 
-const { toast, say } = useToast()
+const { say } = useToast()
 
 function choose(picked: Control, value: string) {
   picked.choose(value)
@@ -135,7 +134,7 @@ async function signOut() {
 
 <template>
   <div class="flex min-h-screen flex-col">
-    <header ref="header" class="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2">
+    <header ref="header" class="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-border bg-card px-4 py-2">
       <span class="font-semibold"><ShownText :text="title" /></span>
       <nav v-if="links.length > 0" aria-label="Views" class="flex gap-3 text-sm">
         <RouterLink v-for="link in links" :key="link.name" :to="link.to" class="inline-flex min-h-6 items-center rounded px-1 underline-offset-4 hover:underline">
@@ -143,15 +142,20 @@ async function signOut() {
         </RouterLink>
       </nav>
       <div class="ml-auto flex flex-wrap items-center gap-2">
-        <Tooltip text="Your role decides what you can do here.">
-          <button type="button" class="h-8 rounded border border-border px-2 text-sm text-muted">
-            <ShownText v-if="me" :text="person" />
-            <template v-else>
-              not signed in
-            </template>
-          </button>
-        </Tooltip>
-        <Button v-if="me" @click="signOut">
+        <TooltipProvider :delay-duration="300">
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <button type="button" class="h-8 rounded-md border border-border px-2 text-sm text-muted-foreground">
+                <ShownText v-if="me" :text="person" />
+                <template v-else>
+                  not signed in
+                </template>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>Your role decides what you can do here.</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+        <Button v-if="me" variant="outline" size="sm" @click="signOut">
           Sign out
         </Button>
 
@@ -164,14 +168,9 @@ async function signOut() {
           @update:model-value="choose(picked, $event)"
         />
 
-        <button
-          type="button"
-          class="h-8 min-w-8 rounded border border-border px-2 text-sm"
-          aria-keyshortcuts="?"
-          @click="keysOpen = true"
-        >
+        <Button variant="outline" size="sm" class="min-w-8" aria-keyshortcuts="?" @click="keysOpen = true">
           ?
-        </button>
+        </Button>
       </div>
     </header>
 
@@ -182,11 +181,10 @@ async function signOut() {
       <slot v-else />
     </main>
 
-    <footer class="border-t border-border px-4 py-2 text-sm text-muted">
+    <footer class="border-t border-border px-4 py-2 text-sm text-muted-foreground">
       {{ keys }}
     </footer>
   </div>
 
   <KeysDialog v-model:open="keysOpen" />
-  <Toast v-model:open="toast.open" :text="toast.text" />
 </template>

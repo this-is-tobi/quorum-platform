@@ -1,19 +1,31 @@
 <script setup lang="ts">
-import type { ButtonVariant } from './variants'
-import { buttonClass } from './variants'
+import type { PrimitiveProps } from 'reka-ui'
+import type { HTMLAttributes } from 'vue'
+import type { ButtonVariants } from '.'
+import { Primitive } from 'reka-ui'
+import { cn } from '~/lib/cn'
+import { buttonVariants } from '.'
 
-/** A button with the classes of the platform's buttons; the attributes that are not props go to it. */
-defineOptions({ inheritAttrs: false })
+interface Props extends PrimitiveProps {
+  variant?: ButtonVariants['variant']
+  size?: ButtonVariants['size']
+  class?: HTMLAttributes['class']
+}
 
-const props = withDefaults(defineProps<{
-  variant?: ButtonVariant
-  type?: 'button' | 'submit'
-  class?: string
-}>(), { variant: 'secondary', type: 'button', class: undefined })
+const props = withDefaults(defineProps<Props>(), {
+  as: 'button',
+})
 </script>
 
 <template>
-  <button v-bind="$attrs" :type="props.type" :class="buttonClass(props.variant, props.class)">
+  <Primitive
+    data-slot="button"
+    :data-variant="variant"
+    :data-size="size"
+    :as="as"
+    :as-child="asChild"
+    :class="cn(buttonVariants({ variant, size }), props.class)"
+  >
     <slot />
-  </button>
+  </Primitive>
 </template>

@@ -33,7 +33,7 @@ function choose(draft: Draft) {
     {{ props.deciding.deniedWords.value }}
   </p>
   <div v-else role="group" aria-label="Decide" class="flex flex-wrap gap-2">
-    <Button :disabled="!props.enabled" aria-keyshortcuts="t" @click="props.deciding.keys.t()">
+    <Button variant="outline" :disabled="!props.enabled" aria-keyshortcuts="t" @click="props.deciding.keys.t()">
       t&nbsp;true
     </Button>
     <Chooser
@@ -56,10 +56,10 @@ function choose(draft: Draft) {
       @update:open="setChooser('not-exploitable', $event)"
       @choose="choose"
     />
-    <Button :disabled="!props.enabled" aria-keyshortcuts="u" @click="props.deciding.keys.u()">
+    <Button variant="outline" :disabled="!props.enabled" aria-keyshortcuts="u" @click="props.deciding.keys.u()">
       u&nbsp;undecided
     </Button>
-    <Button :disabled="!props.enabled" aria-keyshortcuts="r" @click="props.deciding.keys.r()">
+    <Button variant="outline" :disabled="!props.enabled" aria-keyshortcuts="r" @click="props.deciding.keys.r()">
       r&nbsp;{{ props.resolved ? 'reopen' : 'resolve' }}
     </Button>
   </div>

@@ -38,7 +38,7 @@ The platform serves one organization for each deployment, and the database holds
 
 ### Rendered text
 
-Every string a result, a diff, a scanner or a person wrote reaches the page as text: a lint rule makes `v-html` an error, the control, format and invisible characters are shown as `<U+XXXX>`, and the app draws no image and no link out of such a string. The policy that the shell carries allows scripts that hold its nonce and requests to its own origin alone, and it is **enforced** by default, on one machine, in a container and on a cluster. [The policy](./30-sign-in.md#the-policy) says each directive.
+Every string a result, a diff, a scanner or a person wrote reaches the page as text: a lint rule makes `v-html` an error, the control, format and invisible characters are shown as `<U+XXXX>`, and the app draws no image and no link out of such a string. The policy that the shell carries allows scripts that hold its nonce and requests to its own origin alone, and it is **enforced** by default, on one machine, in a container and on a cluster. [The policy](./30-sign-in.md#the-policy) says each directive. The build fails on a style attribute, a `data:` URL or a script without its nonce, and the lint refuses the calls that write markup ([what holds the policy](../95-reference/40-architecture.md#what-holds-the-policy) lists them).
 
 ### Sessions and sign-in
 

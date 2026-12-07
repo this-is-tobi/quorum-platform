@@ -2,6 +2,7 @@ import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 import { useQueueOrder } from '~/composables/useQueueOrder'
 import { useSession } from '~/composables/useSession'
 import { useToast } from '~/composables/useToast'
@@ -93,6 +94,8 @@ function press(key: string, target: EventTarget = document.body) {
 }
 
 function labelled(wrapper: Awaited<ReturnType<typeof page>>['wrapper'], label: string) {
+  // Reads the markup to compare the text of the page: nothing is written.
+  // eslint-disable-next-line no-restricted-properties
   return wrapper.findAll('dt').find(dt => dt.text() === label)?.element.nextElementSibling?.innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
@@ -207,7 +210,7 @@ describe('findingPage', () => {
     press('t')
     await flushPromises()
 
-    expect(useToast().toast.text).toBe('Someone else decided this finding since you opened it: the page now shows their decision.')
+    expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.')
     expect(labelled(wrapper, 'Triage')).toContain('false: wrong claim')
   })
 
@@ -277,7 +280,7 @@ describe('findingPage', () => {
     press('t')
     await flushPromises()
 
-    expect(useToast().toast.text).toBe('Your role, viewer, cannot decide: a triager or an admin can.')
+    expect(toast).toHaveBeenLastCalledWith('Your role, viewer, cannot decide: a triager or an admin can.')
     expect(wrapper.text()).toContain('Your role, viewer, cannot decide: a triager or an admin can.')
     expect(fake.made(post)).toEqual([])
   })

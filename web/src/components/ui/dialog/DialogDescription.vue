@@ -1,13 +1,23 @@
 <script setup lang="ts">
-import { DialogDescription } from 'reka-ui'
+import type { DialogDescriptionProps } from 'reka-ui'
+import type { HTMLAttributes } from 'vue'
+import { reactiveOmit } from '@vueuse/core'
+import { DialogDescription, useForwardProps } from 'reka-ui'
 import { cn } from '~/lib/cn'
 
-/** The dialog's description, which a screen reader reads after its name. */
-const props = defineProps<{ class?: string }>()
+const props = defineProps<DialogDescriptionProps & { class?: HTMLAttributes['class'] }>()
+
+const delegatedProps = reactiveOmit(props, 'class')
+
+const forwardedProps = useForwardProps(delegatedProps)
 </script>
 
 <template>
-  <DialogDescription :class="cn('mt-1 text-sm text-muted', props.class)">
+  <DialogDescription
+    data-slot="dialog-description"
+    v-bind="forwardedProps"
+    :class="cn('text-muted-foreground text-sm', props.class)"
+  >
     <slot />
   </DialogDescription>
 </template>

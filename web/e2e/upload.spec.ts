@@ -60,11 +60,11 @@ test('uploads a dropped file', async ({ page }) => {
   }, { name: file.name, text: file.buffer.toString() })
   const zone = page.getByTestId('drop-zone')
   await zone.dispatchEvent('dragover', { dataTransfer: transfer })
-  await expect(zone).toHaveClass(/border-accent/)
+  await expect(zone).toHaveClass(/border-link/)
   await zone.dispatchEvent('drop', { dataTransfer: transfer })
 
   await expect(outcome(page)).toContainText(`Stored run #1 of ${slug}`)
-  await expect(zone).not.toHaveClass(/border-accent/)
+  await expect(zone).not.toHaveClass(/border-link/)
 })
 
 test('shows the duplicate, the stored-unread and each refusal in its words', async ({ page }) => {
