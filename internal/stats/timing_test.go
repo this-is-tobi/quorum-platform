@@ -1,0 +1,95 @@
+//go:build !race
+
+package stats_test
+
+import (
+	"net/http"
+	"os"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
+)
+
+// The race detector slows what it watches by a factor that depends on the machine, so a bound on a time is no
+// bound under it: this test is built without it, and run by `make test-perf` and by a job of CI's own.
+
+func TestStatsAnswerUnder200msAt1000FindingsAnd100Runs(t *testing.T) {
+	const (
+		warm     = 3
+		calls    = 40
+		bound    = 200 * time.Millisecond
+		seedBand = 15 * time.Second
+	)
+	seed, err := os.ReadFile("testdata/seed.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := platformtest.NewClockWithNanoseconds()
+	p := platformtest.New(t, platformtest.Options{Clock: clock.Now})
+	for _, slug := range []string{"acme-payments", "ledger-core", "mobile-app", "docs-site"} {
+		p.AddProject(slug)
+	}
+	started := time.Now()
+	p.AsOwner(func(o platformtest.Owner) {
+		o.Exec("select set_config('seed.now', $1, true)", clock.Now().UTC().Format(time.RFC3339Nano))
+		o.Exec(string(seed))
+	})
+	seeded := time.Since(started)
+	t.Logf("the seed took %v", seeded)
+	if seeded >= seedBand {
+		t.Errorf("the seed took %v, want under %v", seeded, seedBand)
+	}
+	var findings, occurrences, runs int
+	p.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&findings, &occurrences, &runs}, "select (select count(*) from findings), (select count(*) from occurrences), (select count(*) from runs)")
+	})
+	t.Logf("the seed holds %d runs, %d findings and %d occurrences", runs, findings, occurrences)
+	if runs != 130 || findings != 1150 {
+		t.Fatalf("the seed holds %d runs and %d findings, want 130 and 1150", runs, findings)
+	}
+	admin, _ := p.SignIn("ada", authz.Admin)
+
+	paths := []string{
+		"/v1/stats/summary",
+		"/v1/stats/open?by=project",
+		"/v1/stats/open?by=profile&project=acme-payments",
+		"/v1/stats/runs?project=acme-payments",
+		"/v1/stats/age",
+		"/v1/stats/age?project=acme-payments",
+		"/v1/stats/judgement-time",
+		"/v1/stats/judgement-time?project=acme-payments",
+		"/v1/stats/held?project=acme-payments&by=agreement",
+		"/v1/stats/held?project=acme-payments&by=level",
+		"/v1/stats/held?project=acme-payments&by=profile",
+		"/v1/attention",
+		"/v1/attention?project=acme-payments",
+		"/v1/projects",
+		"/v1/projects/acme-payments",
+	}
+	for _, path := range paths {
+		for range warm {
+			if rec := p.Do(http.MethodGet, path, admin, ""); rec.Code != http.StatusOK {
+				t.Fatalf("GET %s answered %d %q", path, rec.Code, rec.Body)
+			}
+		}
+		took := make([]time.Duration, calls)
+		for i := range took {
+			began := time.Now()
+			rec := p.Do(http.MethodGet, path, admin, "")
+			took[i] = time.Since(began)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s answered %d %q", path, rec.Code, rec.Body)
+			}
+		}
+		slices.Sort(took)
+		// The 95th percentile of 40 samples, by the nearest rank: the 38th.
+		p95 := took[calls*95/100-1]
+		t.Logf("%s: median %v, p95 %v", path, took[calls/2], p95)
+		if p95 >= bound {
+			t.Errorf("%s: the 95th percentile is %v, want under %v", path, p95, bound)
+		}
+	}
+}

@@ -50,6 +50,14 @@ type Votes struct {
 	Failed  []FailedVote `json:"failed" nullable:"false" doc:"The votes that gave no answer, with why."`
 }
 
+// ProjectRef names a project beside what is counted of it: its slug, which routes and filters name it by, and the
+// name people read. It is declared here so that the aggregates, which count across projects, import it and this
+// package never imports them.
+type ProjectRef struct {
+	Slug string `json:"slug" doc:"The project's slug."`
+	Name string `json:"name" doc:"The name people read, as the admin who added the project wrote it."`
+}
+
 // FindingRow is a finding as the queue shows it: its last occurrence, and what people decided of it.
 type FindingRow struct {
 	Number    int                   `json:"number" doc:"The finding's number in its project."`
@@ -156,7 +164,7 @@ type FindingPage struct {
 
 type queueInput struct {
 	Project string `path:"project" doc:"The project's slug."`
-	Q       string `query:"q" maxLength:"500" doc:"The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list and file, with free text. An unknown word is 422 filter.unknown."`
+	Q       string `query:"q" maxLength:"500" doc:"The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new and age, with free text. An unknown word is 422 filter.unknown."`
 	Cursor  string `query:"cursor" maxLength:"200" doc:"The next of a page before, as that page gave it."`
 	Limit   int32  `query:"limit" default:"50" minimum:"1" maximum:"200" doc:"How many findings a page holds."`
 }
@@ -294,6 +302,7 @@ func queueParams(project uuid.UUID, f Filter, now time.Time) db.QueueRowsParams 
 	}
 	return db.QueueRowsParams{
 		ProjectID: project, Now: now, Status: f.Status, Judgement: f.Judgement, Profile: f.Profile, File: f.File, Texts: texts, List: f.List,
+		Level: f.Level, Run: f.Run, NewIn: f.New, AgeFrom: f.AgeFrom, AgeTo: f.AgeTo,
 	}
 }
 
@@ -322,7 +331,8 @@ func queueOf(ctx context.Context, s *store.Store, project string, f Filter, afte
 		}
 		counts, err := q.QueueCounts(ctx, db.QueueCountsParams{
 			Now: now, ProjectID: id, Status: params.Status, Judgement: params.Judgement, Profile: params.Profile, File: params.File,
-			Texts: params.Texts, List: params.List,
+			Texts: params.Texts, List: params.List, Level: params.Level, Run: params.Run, NewIn: params.NewIn,
+			AgeFrom: params.AgeFrom, AgeTo: params.AgeTo,
 		})
 		if err != nil {
 			return err

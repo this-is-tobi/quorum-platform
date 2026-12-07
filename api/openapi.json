@@ -1,6 +1,144 @@
 {
   "components": {
     "schemas": {
+      "AgeBin": {
+        "additionalProperties": false,
+        "properties": {
+          "fromDays": {
+            "description": "The first day it covers.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "description": "The days it covers, from and to, whole days since the finding was first seen.",
+            "enum": [
+              "0-7",
+              "8-30",
+              "31-90",
+              "91-"
+            ],
+            "type": "string"
+          },
+          "toDays": {
+            "description": "The last day it covers; absent for the last bin.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "undecided": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Open undecided findings of that age."
+          }
+        },
+        "required": [
+          "key",
+          "fromDays",
+          "undecided"
+        ],
+        "type": "object"
+      },
+      "AgeStats": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "description": "The time every number of the answer is of.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "bins": {
+            "description": "Four bins, the youngest first.",
+            "items": {
+              "$ref": "#/components/schemas/AgeBin"
+            },
+            "type": "array"
+          },
+          "dueDates": {
+            "description": "none: the platform holds no due date, so none is drawn.",
+            "enum": [
+              "none"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "asOf",
+          "bins",
+          "dueDates"
+        ],
+        "type": "object"
+      },
+      "Attention": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "description": "The time every number of the answer is of.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "items": {
+            "description": "At most 8.",
+            "items": {
+              "$ref": "#/components/schemas/AttentionItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asOf",
+          "items"
+        ],
+        "type": "object"
+      },
+      "AttentionItem": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "How many gaps, or how many findings.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/QueueFilter",
+            "description": "The queue that lists the findings, for the kinds that count findings."
+          },
+          "kind": {
+            "description": "What it is.",
+            "enum": [
+              "run-refused",
+              "run-stored-unread",
+              "run-gaps",
+              "new-not-judged",
+              "undecided-old"
+            ],
+            "type": "string"
+          },
+          "newer": {
+            "description": "For a run stored, not read: its release is newer than the newest this platform holds.",
+            "type": "boolean"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRef",
+            "description": "The project it is of."
+          },
+          "reason": {
+            "description": "A refused run's problem title, or the first gap's reason code.",
+            "type": "string"
+          },
+          "run": {
+            "description": "The run it is of.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "description": "The quorum release of a run stored, not read.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "project"
+        ],
+        "type": "object"
+      },
       "Bootstrap": {
         "additionalProperties": false,
         "properties": {
@@ -158,6 +296,23 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "Counted": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/QueueFilter",
+            "description": "The queue that lists exactly these findings; absent when no filter does."
+          }
+        },
+        "required": [
+          "count"
         ],
         "type": "object"
       },
@@ -619,6 +774,87 @@
         ],
         "type": "object"
       },
+      "HeldGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "didNotHold": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Judged false; the queue lists them by level and by profile, and no queue lists them by agreement."
+          },
+          "held": {
+            "description": "Judged true or not exploitable.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "interval": {
+            "$ref": "#/components/schemas/Interval",
+            "description": "The 95% Wilson interval of held over judged, as shares; absent under the minimum."
+          },
+          "judged": {
+            "description": "Kept findings of the group a person judged true, not exploitable or false.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "description": "all-kept, one-dissent, two-or-more-dissent, a-vote-failed; high, medium, low; or a profile's id.",
+            "type": "string"
+          },
+          "label": {
+            "description": "A profile's id; absent for the fixed groups, which the web app words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "judged",
+          "held",
+          "didNotHold"
+        ],
+        "type": "object"
+      },
+      "HeldStats": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "description": "The time every number of the answer is of.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "description": "What the groups are of.",
+            "enum": [
+              "agreement",
+              "level",
+              "profile"
+            ],
+            "type": "string"
+          },
+          "groups": {
+            "description": "The groups with a judged finding, the fixed ones in their order, a profile's by judged and then key.",
+            "items": {
+              "$ref": "#/components/schemas/HeldGroup"
+            },
+            "type": "array"
+          },
+          "minimum": {
+            "description": "5: a group with fewer judged findings has no interval.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "notCounted": {
+            "$ref": "#/components/schemas/NotCounted",
+            "description": "The kept findings the graph leaves out."
+          }
+        },
+        "required": [
+          "asOf",
+          "minimum",
+          "notCounted",
+          "by",
+          "groups"
+        ],
+        "type": "object"
+      },
       "HistoryItem": {
         "additionalProperties": false,
         "properties": {
@@ -676,6 +912,26 @@
         ],
         "type": "object"
       },
+      "Interval": {
+        "additionalProperties": false,
+        "properties": {
+          "high": {
+            "description": "The share the range ends at.",
+            "format": "double",
+            "type": "number"
+          },
+          "low": {
+            "description": "The share the range begins at.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "low",
+          "high"
+        ],
+        "type": "object"
+      },
       "JudgementState": {
         "additionalProperties": false,
         "properties": {
@@ -707,6 +963,69 @@
         },
         "required": [
           "value"
+        ],
+        "type": "object"
+      },
+      "JudgementTimeStats": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "description": "The time every number of the answer is of.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "minimum": {
+            "description": "5: a week with fewer first judgements is drawn hollow.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "weeks": {
+            "description": "The last weeks, the oldest first, the current one included.",
+            "items": {
+              "$ref": "#/components/schemas/JudgementWeek"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asOf",
+          "minimum",
+          "weeks"
+        ],
+        "type": "object"
+      },
+      "JudgementWeek": {
+        "additionalProperties": false,
+        "properties": {
+          "belowMinimum": {
+            "description": "Judged is under the minimum.",
+            "type": "boolean"
+          },
+          "judged": {
+            "description": "Findings whose first judgement by a person was made in the week, batches included.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "medianMs": {
+            "description": "The median of the time from a finding being first seen to its first judgement; present from one judgement on.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "p90Ms": {
+            "description": "The 90th percentile of the same time.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "weekStart": {
+            "description": "Monday, UTC.",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "weekStart",
+          "judged",
+          "belowMinimum"
         ],
         "type": "object"
       },
@@ -848,6 +1167,25 @@
         ],
         "type": "object"
       },
+      "NotCounted": {
+        "additionalProperties": false,
+        "properties": {
+          "notByAPerson": {
+            "description": "Kept findings judged by a rule or a model: none in 0.2.0.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "undecided": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Kept findings whose judgement is undecided, with the queue that lists them."
+          }
+        },
+        "required": [
+          "undecided",
+          "notByAPerson"
+        ],
+        "type": "object"
+      },
       "Occurrence": {
         "additionalProperties": false,
         "properties": {
@@ -979,6 +1317,38 @@
         ],
         "type": "object"
       },
+      "OldestUndecided": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "How many whole days ago the platform first saw it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/QueueFilter",
+            "description": "The queue of the undecided findings, the oldest first."
+          },
+          "level": {
+            "description": "The level it was kept at. Absent for an unreviewed finding.",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "profile": {
+            "description": "The profile that found it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "profile"
+        ],
+        "type": "object"
+      },
       "OpenCounts": {
         "additionalProperties": false,
         "properties": {
@@ -989,6 +1359,10 @@
             },
             "type": "array"
           },
+          "filter": {
+            "$ref": "#/components/schemas/QueueFilter",
+            "description": "The queue that lists exactly the open findings."
+          },
           "total": {
             "description": "How many findings are open: the sum of the profiles'.",
             "format": "int64",
@@ -998,6 +1372,136 @@
         "required": [
           "total",
           "byProfile"
+        ],
+        "type": "object"
+      },
+      "OpenGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "false": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Of those, the ones judged false."
+          },
+          "key": {
+            "description": "The project's slug or the profile's id.",
+            "type": "string"
+          },
+          "label": {
+            "description": "The project's name, or the profile's id.",
+            "type": "string"
+          },
+          "notExploitable": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Of those, the ones judged not exploitable, and not expired."
+          },
+          "open": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Findings whose lifecycle is open and whose last occurrence was kept or unreviewed."
+          },
+          "true": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Of those, the ones judged true."
+          },
+          "undecided": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Of those, the ones no judgement holds, or whose not exploitable one expired."
+          },
+          "unreviewed": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Of those, the ones the panel could not review."
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "open",
+          "undecided",
+          "true",
+          "notExploitable",
+          "false",
+          "unreviewed"
+        ],
+        "type": "object"
+      },
+      "OpenStats": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "description": "The time every number of the answer is of.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "description": "What the groups are of.",
+            "enum": [
+              "project",
+              "profile"
+            ],
+            "type": "string"
+          },
+          "groups": {
+            "description": "Groups with an open finding, by undecided, then open, then key.",
+            "items": {
+              "$ref": "#/components/schemas/OpenGroup"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asOf",
+          "by",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "OrgSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "description": "The time every number of the answer is of.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "judgedLast7Days": {
+            "description": "Findings a person judged (not undecided) in the 7 days before asOf, batches included.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "medianDecisionMs": {
+            "description": "Over the single decisions of those 7 days that kept a time; absent with none.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "noDecisionAfter14Days": {
+            "$ref": "#/components/schemas/Stale",
+            "description": "Findings shown 14 days or more, and how many of them are open and undecided."
+          },
+          "open": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Findings whose lifecycle is open and whose last occurrence was kept or unreviewed."
+          },
+          "projects": {
+            "description": "The active projects.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "runsLast7Days": {
+            "$ref": "#/components/schemas/RunsWeek",
+            "description": "The runs received in the 7 days before asOf."
+          },
+          "undecided": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Of those, the ones no judgement holds, or whose not exploitable one expired."
+          }
+        },
+        "required": [
+          "asOf",
+          "projects",
+          "open",
+          "undecided",
+          "judgedLast7Days",
+          "noDecisionAfter14Days",
+          "runsLast7Days"
         ],
         "type": "object"
       },
@@ -1100,6 +1604,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "filter": {
+            "$ref": "#/components/schemas/QueueFilter",
+            "description": "The queue that lists them."
+          },
           "profile": {
             "description": "The profile's id.",
             "type": "string"
@@ -1157,6 +1665,10 @@
       "Project": {
         "additionalProperties": false,
         "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ProjectCounts",
+            "description": "What the list says of the project, in numbers of one snapshot. Only the route that lists the projects answers it."
+          },
           "createdAt": {
             "description": "When the project was added.",
             "format": "date-time",
@@ -1189,6 +1701,86 @@
           "repository",
           "defaultBranch",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "ProjectCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "lastRun": {
+            "$ref": "#/components/schemas/ProjectLastRun",
+            "description": "The last run received, of any status; absent with none."
+          },
+          "oldestUndecidedDays": {
+            "description": "How many whole days ago the platform first saw the oldest undecided finding. Absent with no undecided finding.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "open": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Findings whose lifecycle is open and whose last occurrence was kept or unreviewed, with the queue that lists them."
+          },
+          "undecided": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "Of those, the ones no judgement holds, or whose not exploitable one expired, with the queue that lists them."
+          }
+        },
+        "required": [
+          "open",
+          "undecided"
+        ],
+        "type": "object"
+      },
+      "ProjectLastRun": {
+        "additionalProperties": false,
+        "properties": {
+          "gaps": {
+            "description": "The gaps a read run's result lists.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "number": {
+            "description": "The run's number in its project.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "receivedAt": {
+            "description": "When the platform received the result.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "What became of the result.",
+            "enum": [
+              "read",
+              "stored-unread",
+              "refused"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "receivedAt",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ProjectRef": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The name people read, as the admin who added the project wrote it.",
+            "type": "string"
+          },
+          "slug": {
+            "description": "The project's slug.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
         ],
         "type": "object"
       },
@@ -1231,6 +1823,33 @@
           "shown",
           "total",
           "discardedHidden"
+        ],
+        "type": "object"
+      },
+      "QueueFilter": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "description": "The project's slug; absent for the queue across projects.",
+            "type": "string"
+          },
+          "q": {
+            "description": "The filter line, in the queue's language.",
+            "type": "string"
+          },
+          "sort": {
+            "description": "The order; absent for the default.",
+            "enum": [
+              "level",
+              "first-seen",
+              "last-seen",
+              "file"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "q"
         ],
         "type": "object"
       },
@@ -1289,6 +1908,44 @@
         "required": [
           "code",
           "title"
+        ],
+        "type": "object"
+      },
+      "RunFiles": {
+        "additionalProperties": false,
+        "properties": {
+          "excluded": {
+            "description": "Left out of the review.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "gap": {
+            "description": "Reviewed, no range left, and a gap of the profile names the file.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "part": {
+            "description": "Partial, or reviewed with a range left.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unreviewed": {
+            "description": "Any other status.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "whole": {
+            "description": "Reviewed, nothing left and no gap.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "whole",
+          "part",
+          "excluded",
+          "unreviewed",
+          "gap"
         ],
         "type": "object"
       },
@@ -1481,6 +2138,122 @@
         ],
         "type": "object"
       },
+      "RunStat": {
+        "additionalProperties": false,
+        "properties": {
+          "costUsd": {
+            "description": "meta.usage.costUsd, only when the result states one.",
+            "format": "double",
+            "type": "number"
+          },
+          "durationMs": {
+            "description": "How long the review took, as the result states it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "$ref": "#/components/schemas/RunFiles",
+            "description": "What the run reviewed of its files, one for each profile's coverage of a path."
+          },
+          "firstGap": {
+            "description": "quorum's reason code of the first gap.",
+            "type": "string"
+          },
+          "gaps": {
+            "description": "The gaps its result lists (meta.incomplete).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kept": {
+            "description": "The run's kept occurrences.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "new": {
+            "description": "Of those, the findings this run found first.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "notSeenNoEvidence": {
+            "description": "The same findings where its silence is no evidence.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "notSeenReviewedWhole": {
+            "description": "Findings found before, of a profile the run ran, that it holds no verdict of while it reviewed their file whole.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "number": {
+            "description": "The run's number in its project.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "receivedAt": {
+            "description": "When the platform received the result.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "seenBefore": {
+            "description": "Of those, the findings an earlier run found.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tokensIn": {
+            "description": "meta.usage.inputTokens; absent in a public view and when the result holds none.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tokensOut": {
+            "description": "meta.usage.outputTokens; absent in a public view and when the result holds none.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "view": {
+            "description": "A full result or a public view.",
+            "enum": [
+              "full",
+              "public"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "receivedAt",
+          "view",
+          "kept",
+          "new",
+          "seenBefore",
+          "notSeenReviewedWhole",
+          "notSeenNoEvidence",
+          "gaps",
+          "files"
+        ],
+        "type": "object"
+      },
+      "RunStats": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "description": "The time every number of the answer is of.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "runs": {
+            "description": "The last runs that were read, the oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/RunStat"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asOf",
+          "runs"
+        ],
+        "type": "object"
+      },
       "RunView": {
         "additionalProperties": false,
         "properties": {
@@ -1576,6 +2349,32 @@
         ],
         "type": "object"
       },
+      "RunsWeek": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "Runs received in the 7 days before asOf.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "storedUnread": {
+            "description": "Of those, the ones stored unread, for a release the platform does not hold.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "withGap": {
+            "description": "Of those read, the ones whose result lists a gap.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "withGap",
+          "storedUnread"
+        ],
+        "type": "object"
+      },
       "SetRoleInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1639,16 +2438,57 @@
         ],
         "type": "object"
       },
+      "Stale": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "Findings shown 14 days or more that are open and undecided.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/QueueFilter",
+            "description": "The queue that lists the count."
+          },
+          "of": {
+            "description": "Findings shown 14 days or more, whatever they hold.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ofFilter": {
+            "$ref": "#/components/schemas/QueueFilter",
+            "description": "The queue that lists the findings the count is of."
+          }
+        },
+        "required": [
+          "count",
+          "of"
+        ],
+        "type": "object"
+      },
       "Summary": {
         "additionalProperties": false,
         "properties": {
+          "judgedLast7Days": {
+            "description": "The findings a person judged in the last 7 days, batches included.",
+            "format": "int64",
+            "type": "integer"
+          },
           "lastRun": {
             "$ref": "#/components/schemas/SummaryRun",
             "description": "The latest run that was read. Absent while none was."
           },
+          "noDecisionAfter14Days": {
+            "$ref": "#/components/schemas/Stale",
+            "description": "The findings shown for 14 days or more, and how many of them are open and undecided."
+          },
           "oldestOpen": {
             "$ref": "#/components/schemas/OldestOpen",
             "description": "The open finding that was first seen longest ago. Absent while none is open."
+          },
+          "oldestUndecided": {
+            "$ref": "#/components/schemas/OldestUndecided",
+            "description": "The open undecided finding that was first seen longest ago. Absent while none is."
           },
           "open": {
             "$ref": "#/components/schemas/OpenCounts",
@@ -1661,21 +2501,43 @@
           "triage": {
             "$ref": "#/components/schemas/TriageCounts",
             "description": "What the judgements of the open findings say."
+          },
+          "undecided": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "The open findings no judgement was made of, or whose not exploitable one expired, with the queue that lists them."
+          },
+          "unreviewed": {
+            "$ref": "#/components/schemas/Counted",
+            "description": "The open findings the panel could not review, with the queue that lists them."
           }
         },
         "required": [
           "open",
           "triage",
-          "trend"
+          "trend",
+          "undecided",
+          "unreviewed",
+          "judgedLast7Days",
+          "noDecisionAfter14Days"
         ],
         "type": "object"
       },
       "SummaryRun": {
         "additionalProperties": false,
         "properties": {
+          "gaps": {
+            "description": "The gaps its result lists.",
+            "format": "int64",
+            "type": "integer"
+          },
           "head": {
             "description": "The commit its review's diff ended at, when its source names one.",
             "type": "string"
+          },
+          "kept": {
+            "description": "The findings the run kept.",
+            "format": "int64",
+            "type": "integer"
           },
           "number": {
             "description": "The run's number in its project.",
@@ -1699,7 +2561,9 @@
         "required": [
           "number",
           "receivedAt",
-          "view"
+          "view",
+          "kept",
+          "gaps"
         ],
         "type": "object"
       },
@@ -2112,6 +2976,51 @@
         "x-permission": "members.write"
       }
     },
+    "/v1/attention": {
+      "get": {
+        "operationId": "get-attention",
+        "parameters": [
+          {
+            "description": "The project's slug; every project when it is left out.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "The project's slug; every project when it is left out.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Attention"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What needs a person's attention first: runs that failed or wait, and findings nobody judged",
+        "tags": [
+          "stats"
+        ],
+        "x-permission": "findings.read"
+      }
+    },
     "/v1/config": {
       "get": {
         "operationId": "get-config",
@@ -2249,7 +3158,7 @@
             "description": "Error"
           }
         },
-        "summary": "The projects of the organization, by slug",
+        "summary": "The projects of the organization, by slug, each with its counts",
         "tags": [
           "projects"
         ],
@@ -2358,12 +3267,12 @@
             }
           },
           {
-            "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list and file, with free text. An unknown word is 422 filter.unknown.",
+            "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new and age, with free text. An unknown word is 422 filter.unknown.",
             "explode": false,
             "in": "query",
             "name": "q",
             "schema": {
-              "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list and file, with free text. An unknown word is 422 filter.unknown.",
+              "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new and age, with free text. An unknown word is 422 filter.unknown.",
               "maxLength": 500,
               "type": "string"
             }
@@ -2824,6 +3733,324 @@
           "runs"
         ],
         "x-permission": "runs.read"
+      }
+    },
+    "/v1/stats/age": {
+      "get": {
+        "operationId": "get-stats-age",
+        "parameters": [
+          {
+            "description": "The project's slug; every project when it is left out.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "The project's slug; every project when it is left out.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgeStats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The open undecided findings by whole days since they were first seen",
+        "tags": [
+          "stats"
+        ],
+        "x-permission": "findings.read"
+      }
+    },
+    "/v1/stats/held": {
+      "get": {
+        "operationId": "get-stats-held",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the groups are of.",
+            "explode": false,
+            "in": "query",
+            "name": "by",
+            "required": true,
+            "schema": {
+              "description": "What the groups are of.",
+              "enum": [
+                "agreement",
+                "level",
+                "profile"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldStats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "How often the panel's kept claims held, of the findings a person judged",
+        "tags": [
+          "stats"
+        ],
+        "x-permission": "findings.read"
+      }
+    },
+    "/v1/stats/judgement-time": {
+      "get": {
+        "operationId": "get-stats-judgement-time",
+        "parameters": [
+          {
+            "description": "The project's slug; every project when it is left out.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "The project's slug; every project when it is left out.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many weeks, the current one included.",
+            "explode": false,
+            "in": "query",
+            "name": "weeks",
+            "schema": {
+              "default": 12,
+              "description": "How many weeks, the current one included.",
+              "format": "int32",
+              "maximum": 52,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JudgementTimeStats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "How long findings wait for a first judgement, by the week of it",
+        "tags": [
+          "stats"
+        ],
+        "x-permission": "findings.read"
+      }
+    },
+    "/v1/stats/open": {
+      "get": {
+        "operationId": "get-stats-open",
+        "parameters": [
+          {
+            "description": "The groups: every project's, or one project's profiles.",
+            "explode": false,
+            "in": "query",
+            "name": "by",
+            "required": true,
+            "schema": {
+              "description": "The groups: every project's, or one project's profiles.",
+              "enum": [
+                "project",
+                "profile"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's slug: required by profile, and not given by project.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "The project's slug: required by profile, and not given by project.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenStats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The open findings by judgement, for each project or each profile of one",
+        "tags": [
+          "stats"
+        ],
+        "x-permission": "findings.read"
+      }
+    },
+    "/v1/stats/runs": {
+      "get": {
+        "operationId": "get-stats-runs",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many runs, the newest that were read.",
+            "explode": false,
+            "in": "query",
+            "name": "last",
+            "schema": {
+              "default": 20,
+              "description": "How many runs, the newest that were read.",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The last runs of a project that were read: what they kept, covered, took and cost",
+        "tags": [
+          "stats"
+        ],
+        "x-permission": "runs.read"
+      }
+    },
+    "/v1/stats/summary": {
+      "get": {
+        "operationId": "get-stats-summary",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The overview's tiles, counted over every project",
+        "tags": [
+          "stats"
+        ],
+        "x-permission": "findings.read"
       }
     }
   }

@@ -118,6 +118,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What needs a person's attention first: runs that failed or wait, and findings nobody judged */
+        get: operations["get-attention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/config": {
         parameters: {
             query?: never;
@@ -179,7 +196,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The projects of the organization, by slug */
+        /** The projects of the organization, by slug, each with its counts */
         get: operations["list-projects"];
         put?: never;
         /**
@@ -325,10 +342,181 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/stats/age": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The open undecided findings by whole days since they were first seen */
+        get: operations["get-stats-age"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/stats/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How often the panel's kept claims held, of the findings a person judged */
+        get: operations["get-stats-held"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/stats/judgement-time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How long findings wait for a first judgement, by the week of it */
+        get: operations["get-stats-judgement-time"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/stats/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The open findings by judgement, for each project or each profile of one */
+        get: operations["get-stats-open"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/stats/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The last runs of a project that were read: what they kept, covered, took and cost */
+        get: operations["get-stats-runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/stats/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The overview's tiles, counted over every project */
+        get: operations["get-stats-summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AgeBin: {
+            /**
+             * Format: int64
+             * @description The first day it covers.
+             */
+            fromDays: number;
+            /**
+             * @description The days it covers, from and to, whole days since the finding was first seen.
+             * @enum {string}
+             */
+            key: "0-7" | "8-30" | "31-90" | "91-";
+            /**
+             * Format: int64
+             * @description The last day it covers; absent for the last bin.
+             */
+            toDays?: number;
+            /** @description Open undecided findings of that age. */
+            undecided: components["schemas"]["Counted"];
+        };
+        AgeStats: {
+            /**
+             * Format: date-time
+             * @description The time every number of the answer is of.
+             */
+            asOf: string;
+            /** @description Four bins, the youngest first. */
+            bins: components["schemas"]["AgeBin"][];
+            /**
+             * @description none: the platform holds no due date, so none is drawn.
+             * @enum {string}
+             */
+            dueDates: "none";
+        };
+        Attention: {
+            /**
+             * Format: date-time
+             * @description The time every number of the answer is of.
+             */
+            asOf: string;
+            /** @description At most 8. */
+            items: components["schemas"]["AttentionItem"][];
+        };
+        AttentionItem: {
+            /**
+             * Format: int64
+             * @description How many gaps, or how many findings.
+             */
+            count?: number;
+            /** @description The queue that lists the findings, for the kinds that count findings. */
+            filter?: components["schemas"]["QueueFilter"];
+            /**
+             * @description What it is.
+             * @enum {string}
+             */
+            kind: "run-refused" | "run-stored-unread" | "run-gaps" | "new-not-judged" | "undecided-old";
+            /** @description For a run stored, not read: its release is newer than the newest this platform holds. */
+            newer?: boolean;
+            /** @description The project it is of. */
+            project: components["schemas"]["ProjectRef"];
+            /** @description A refused run's problem title, or the first gap's reason code. */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description The run it is of.
+             */
+            run?: number;
+            /** @description The quorum release of a run stored, not read. */
+            version?: string;
+        };
         Bootstrap: {
             /**
              * Format: int64
@@ -396,6 +584,12 @@ export interface components {
             title: string;
             /** @description A URI reference naming the kind of problem: always about:blank, the code says the rest. */
             type: string;
+        };
+        Counted: {
+            /** Format: int64 */
+            count: number;
+            /** @description The queue that lists exactly these findings; absent when no filter does. */
+            filter?: components["schemas"]["QueueFilter"];
         };
         CreateInputBody: {
             /** @description The branch results are measured against. Default: main. */
@@ -630,6 +824,47 @@ export interface components {
             /** @description The panel's votes on it. */
             votes: components["schemas"]["Votes"];
         };
+        HeldGroup: {
+            /** @description Judged false; the queue lists them by level and by profile, and no queue lists them by agreement. */
+            didNotHold: components["schemas"]["Counted"];
+            /**
+             * Format: int64
+             * @description Judged true or not exploitable.
+             */
+            held: number;
+            /** @description The 95% Wilson interval of held over judged, as shares; absent under the minimum. */
+            interval?: components["schemas"]["Interval"];
+            /**
+             * Format: int64
+             * @description Kept findings of the group a person judged true, not exploitable or false.
+             */
+            judged: number;
+            /** @description all-kept, one-dissent, two-or-more-dissent, a-vote-failed; high, medium, low; or a profile's id. */
+            key: string;
+            /** @description A profile's id; absent for the fixed groups, which the web app words. */
+            label?: string;
+        };
+        HeldStats: {
+            /**
+             * Format: date-time
+             * @description The time every number of the answer is of.
+             */
+            asOf: string;
+            /**
+             * @description What the groups are of.
+             * @enum {string}
+             */
+            by: "agreement" | "level" | "profile";
+            /** @description The groups with a judged finding, the fixed ones in their order, a profile's by judged and then key. */
+            groups: components["schemas"]["HeldGroup"][];
+            /**
+             * Format: int64
+             * @description 5: a group with fewer judged findings has no interval.
+             */
+            minimum: number;
+            /** @description The kept findings the graph leaves out. */
+            notCounted: components["schemas"]["NotCounted"];
+        };
         HistoryItem: {
             /** @description The finding's file. */
             file: string;
@@ -656,6 +891,18 @@ export interface components {
              */
             why?: "withheld" | "unasked" | "profile-gap" | "no-report" | "excluded" | "partial" | "absent" | "unreviewed" | "gap";
         };
+        Interval: {
+            /**
+             * Format: double
+             * @description The share the range ends at.
+             */
+            high: number;
+            /**
+             * Format: double
+             * @description The share the range begins at.
+             */
+            low: number;
+        };
         JudgementState: {
             /** @description Present when the judgement reads as undecided because a not exploitable one expired. */
             expired?: components["schemas"]["Expired"];
@@ -668,6 +915,44 @@ export interface components {
              * @enum {string}
              */
             value: "undecided" | "true" | "false" | "not-exploitable";
+        };
+        JudgementTimeStats: {
+            /**
+             * Format: date-time
+             * @description The time every number of the answer is of.
+             */
+            asOf: string;
+            /**
+             * Format: int64
+             * @description 5: a week with fewer first judgements is drawn hollow.
+             */
+            minimum: number;
+            /** @description The last weeks, the oldest first, the current one included. */
+            weeks: components["schemas"]["JudgementWeek"][];
+        };
+        JudgementWeek: {
+            /** @description Judged is under the minimum. */
+            belowMinimum: boolean;
+            /**
+             * Format: int64
+             * @description Findings whose first judgement by a person was made in the week, batches included.
+             */
+            judged: number;
+            /**
+             * Format: int64
+             * @description The median of the time from a finding being first seen to its first judgement; present from one judgement on.
+             */
+            medianMs?: number;
+            /**
+             * Format: int64
+             * @description The 90th percentile of the same time.
+             */
+            p90Ms?: number;
+            /**
+             * Format: date
+             * @description Monday, UTC.
+             */
+            weekStart: string;
         };
         LastRun: {
             /** @description The commit its review's diff ended at, when its source names one. */
@@ -728,6 +1013,15 @@ export interface components {
             role: "viewer" | "triager" | "admin" | "none";
             /** @description The person's subject at the issuer: with the issuer, what identifies them. */
             subject: string;
+        };
+        NotCounted: {
+            /**
+             * Format: int64
+             * @description Kept findings judged by a rule or a model: none in 0.2.0.
+             */
+            notByAPerson: number;
+            /** @description Kept findings whose judgement is undecided, with the queue that lists them. */
+            undecided: components["schemas"]["Counted"];
         };
         Occurrence: {
             /** @description The category, as the run wrote it. */
@@ -805,14 +1099,94 @@ export interface components {
             /** @description The profile that found it. */
             profile: string;
         };
+        OldestUndecided: {
+            /**
+             * Format: int64
+             * @description How many whole days ago the platform first saw it.
+             */
+            days: number;
+            /** @description The queue of the undecided findings, the oldest first. */
+            filter?: components["schemas"]["QueueFilter"];
+            /**
+             * @description The level it was kept at. Absent for an unreviewed finding.
+             * @enum {string}
+             */
+            level?: "high" | "medium" | "low";
+            /** @description The profile that found it. */
+            profile: string;
+        };
         OpenCounts: {
             /** @description How many each profile holds, the most first, those with none left out. */
             byProfile: components["schemas"]["ProfileCount"][];
+            /** @description The queue that lists exactly the open findings. */
+            filter?: components["schemas"]["QueueFilter"];
             /**
              * Format: int64
              * @description How many findings are open: the sum of the profiles'.
              */
             total: number;
+        };
+        OpenGroup: {
+            /** @description Of those, the ones judged false. */
+            false: components["schemas"]["Counted"];
+            /** @description The project's slug or the profile's id. */
+            key: string;
+            /** @description The project's name, or the profile's id. */
+            label: string;
+            /** @description Of those, the ones judged not exploitable, and not expired. */
+            notExploitable: components["schemas"]["Counted"];
+            /** @description Findings whose lifecycle is open and whose last occurrence was kept or unreviewed. */
+            open: components["schemas"]["Counted"];
+            /** @description Of those, the ones judged true. */
+            true: components["schemas"]["Counted"];
+            /** @description Of those, the ones no judgement holds, or whose not exploitable one expired. */
+            undecided: components["schemas"]["Counted"];
+            /** @description Of those, the ones the panel could not review. */
+            unreviewed: components["schemas"]["Counted"];
+        };
+        OpenStats: {
+            /**
+             * Format: date-time
+             * @description The time every number of the answer is of.
+             */
+            asOf: string;
+            /**
+             * @description What the groups are of.
+             * @enum {string}
+             */
+            by: "project" | "profile";
+            /** @description Groups with an open finding, by undecided, then open, then key. */
+            groups: components["schemas"]["OpenGroup"][];
+        };
+        OrgSummary: {
+            /**
+             * Format: date-time
+             * @description The time every number of the answer is of.
+             */
+            asOf: string;
+            /**
+             * Format: int64
+             * @description Findings a person judged (not undecided) in the 7 days before asOf, batches included.
+             */
+            judgedLast7Days: number;
+            /**
+             * Format: int64
+             * @description Over the single decisions of those 7 days that kept a time; absent with none.
+             */
+            medianDecisionMs?: number;
+            /** @description Findings shown 14 days or more, and how many of them are open and undecided. */
+            noDecisionAfter14Days: components["schemas"]["Stale"];
+            /** @description Findings whose lifecycle is open and whose last occurrence was kept or unreviewed. */
+            open: components["schemas"]["Counted"];
+            /**
+             * Format: int64
+             * @description The active projects.
+             */
+            projects: number;
+            /** @description The runs received in the 7 days before asOf. */
+            runsLast7Days: components["schemas"]["RunsWeek"];
+            /** @description Of those, the ones no judgement holds, or whose not exploitable one expired. */
+            undecided: components["schemas"]["Counted"];
         };
         Outcome: {
             /** @description True when these exact bytes are a run of the project already: nothing changed. */
@@ -858,6 +1232,8 @@ export interface components {
              * @description How many open findings it holds.
              */
             count: number;
+            /** @description The queue that lists them. */
+            filter?: components["schemas"]["QueueFilter"];
             /** @description The profile's id. */
             profile: string;
         };
@@ -891,6 +1267,8 @@ export interface components {
             unreviewed: number;
         };
         Project: {
+            /** @description What the list says of the project, in numbers of one snapshot. Only the route that lists the projects answers it. */
+            counts?: components["schemas"]["ProjectCounts"];
             /**
              * Format: date-time
              * @description When the project was added.
@@ -906,6 +1284,47 @@ export interface components {
             slug: string;
             /** @description What the project holds, in numbers of one snapshot. Only the route that reads one project answers it. */
             summary?: components["schemas"]["Summary"];
+        };
+        ProjectCounts: {
+            /** @description The last run received, of any status; absent with none. */
+            lastRun?: components["schemas"]["ProjectLastRun"];
+            /**
+             * Format: int64
+             * @description How many whole days ago the platform first saw the oldest undecided finding. Absent with no undecided finding.
+             */
+            oldestUndecidedDays?: number;
+            /** @description Findings whose lifecycle is open and whose last occurrence was kept or unreviewed, with the queue that lists them. */
+            open: components["schemas"]["Counted"];
+            /** @description Of those, the ones no judgement holds, or whose not exploitable one expired, with the queue that lists them. */
+            undecided: components["schemas"]["Counted"];
+        };
+        ProjectLastRun: {
+            /**
+             * Format: int64
+             * @description The gaps a read run's result lists.
+             */
+            gaps?: number;
+            /**
+             * Format: int64
+             * @description The run's number in its project.
+             */
+            number: number;
+            /**
+             * Format: date-time
+             * @description When the platform received the result.
+             */
+            receivedAt: string;
+            /**
+             * @description What became of the result.
+             * @enum {string}
+             */
+            status: "read" | "stored-unread" | "refused";
+        };
+        ProjectRef: {
+            /** @description The name people read, as the admin who added the project wrote it. */
+            name: string;
+            /** @description The project's slug. */
+            slug: string;
         };
         Queue: {
             /**
@@ -930,6 +1349,17 @@ export interface components {
              */
             total: number;
         };
+        QueueFilter: {
+            /** @description The project's slug; absent for the queue across projects. */
+            project?: string;
+            /** @description The filter line, in the queue's language. */
+            q: string;
+            /**
+             * @description The order; absent for the default.
+             * @enum {string}
+             */
+            sort?: "level" | "first-seen" | "last-seen" | "file";
+        };
         Quorum: {
             /** @description The oldest release it reads. Absent when it holds none. */
             first?: string;
@@ -952,6 +1382,33 @@ export interface components {
             code: string;
             /** @description The problem's title: the sentence a person reads. */
             title: string;
+        };
+        RunFiles: {
+            /**
+             * Format: int64
+             * @description Left out of the review.
+             */
+            excluded: number;
+            /**
+             * Format: int64
+             * @description Reviewed, no range left, and a gap of the profile names the file.
+             */
+            gap: number;
+            /**
+             * Format: int64
+             * @description Partial, or reviewed with a range left.
+             */
+            part: number;
+            /**
+             * Format: int64
+             * @description Any other status.
+             */
+            unreviewed: number;
+            /**
+             * Format: int64
+             * @description Reviewed, nothing left and no gap.
+             */
+            whole: number;
         };
         RunInfo: {
             /** @description The level at which the finding's profile fails a run, as the result's meta states it: none for an advisory profile. */
@@ -1059,6 +1516,86 @@ export interface components {
              */
             view?: "full" | "public";
         };
+        RunStat: {
+            /**
+             * Format: double
+             * @description meta.usage.costUsd, only when the result states one.
+             */
+            costUsd?: number;
+            /**
+             * Format: int64
+             * @description How long the review took, as the result states it.
+             */
+            durationMs?: number;
+            /** @description What the run reviewed of its files, one for each profile's coverage of a path. */
+            files: components["schemas"]["RunFiles"];
+            /** @description quorum's reason code of the first gap. */
+            firstGap?: string;
+            /**
+             * Format: int64
+             * @description The gaps its result lists (meta.incomplete).
+             */
+            gaps: number;
+            /**
+             * Format: int64
+             * @description The run's kept occurrences.
+             */
+            kept: number;
+            /**
+             * Format: int64
+             * @description Of those, the findings this run found first.
+             */
+            new: number;
+            /**
+             * Format: int64
+             * @description The same findings where its silence is no evidence.
+             */
+            notSeenNoEvidence: number;
+            /**
+             * Format: int64
+             * @description Findings found before, of a profile the run ran, that it holds no verdict of while it reviewed their file whole.
+             */
+            notSeenReviewedWhole: number;
+            /**
+             * Format: int64
+             * @description The run's number in its project.
+             */
+            number: number;
+            /**
+             * Format: date-time
+             * @description When the platform received the result.
+             */
+            receivedAt: string;
+            /**
+             * Format: int64
+             * @description Of those, the findings an earlier run found.
+             */
+            seenBefore: number;
+            /**
+             * Format: int64
+             * @description meta.usage.inputTokens; absent in a public view and when the result holds none.
+             */
+            tokensIn?: number;
+            /**
+             * Format: int64
+             * @description meta.usage.outputTokens; absent in a public view and when the result holds none.
+             */
+            tokensOut?: number;
+            /**
+             * @description A full result or a public view.
+             * @enum {string}
+             */
+            view: "full" | "public";
+        };
+        RunStats: {
+            /**
+             * Format: date-time
+             * @description The time every number of the answer is of.
+             */
+            asOf: string;
+            /** @description The last runs that were read, the oldest first. */
+            runs: components["schemas"]["RunStat"][];
+        };
         RunView: {
             /**
              * Format: int64
@@ -1117,6 +1654,23 @@ export interface components {
              */
             view?: "full" | "public";
         };
+        RunsWeek: {
+            /**
+             * Format: int64
+             * @description Runs received in the 7 days before asOf.
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description Of those, the ones stored unread, for a release the platform does not hold.
+             */
+            storedUnread: number;
+            /**
+             * Format: int64
+             * @description Of those read, the ones whose result lists a gap.
+             */
+            withGap: number;
+        };
         SetRoleInputBody: {
             /**
              * @description The role to give them, or none to take theirs away.
@@ -1147,21 +1701,60 @@ export interface components {
             /** @description Where the app sends the browser next: the identity provider's end-session endpoint, which signs the person out there too and sends them back to the platform's root. */
             endSessionUrl: string;
         };
+        Stale: {
+            /**
+             * Format: int64
+             * @description Findings shown 14 days or more that are open and undecided.
+             */
+            count: number;
+            /** @description The queue that lists the count. */
+            filter?: components["schemas"]["QueueFilter"];
+            /**
+             * Format: int64
+             * @description Findings shown 14 days or more, whatever they hold.
+             */
+            of: number;
+            /** @description The queue that lists the findings the count is of. */
+            ofFilter?: components["schemas"]["QueueFilter"];
+        };
         Summary: {
+            /**
+             * Format: int64
+             * @description The findings a person judged in the last 7 days, batches included.
+             */
+            judgedLast7Days: number;
             /** @description The latest run that was read. Absent while none was. */
             lastRun?: components["schemas"]["SummaryRun"];
+            /** @description The findings shown for 14 days or more, and how many of them are open and undecided. */
+            noDecisionAfter14Days: components["schemas"]["Stale"];
             /** @description The open finding that was first seen longest ago. Absent while none is open. */
             oldestOpen?: components["schemas"]["OldestOpen"];
+            /** @description The open undecided finding that was first seen longest ago. Absent while none is. */
+            oldestUndecided?: components["schemas"]["OldestUndecided"];
             /** @description The findings that are open. */
             open: components["schemas"]["OpenCounts"];
             /** @description How the findings moved. */
             trend: components["schemas"]["Trend"];
             /** @description What the judgements of the open findings say. */
             triage: components["schemas"]["TriageCounts"];
+            /** @description The open findings no judgement was made of, or whose not exploitable one expired, with the queue that lists them. */
+            undecided: components["schemas"]["Counted"];
+            /** @description The open findings the panel could not review, with the queue that lists them. */
+            unreviewed: components["schemas"]["Counted"];
         };
         SummaryRun: {
+            /**
+             * Format: int64
+             * @description The gaps its result lists.
+             */
+            gaps: number;
             /** @description The commit its review's diff ended at, when its source names one. */
             head?: string;
+            /**
+             * Format: int64
+             * @description The findings the run kept.
+             */
+            kept: number;
             /**
              * Format: int64
              * @description The run's number in its project.
@@ -1465,6 +2058,38 @@ export interface operations {
             };
         };
     };
+    "get-attention": {
+        parameters: {
+            query?: {
+                /** @description The project's slug; every project when it is left out. */
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attention"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "get-config": {
         parameters: {
             query?: never;
@@ -1652,7 +2277,7 @@ export interface operations {
     "list-findings": {
         parameters: {
             query?: {
-                /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list and file, with free text. An unknown word is 422 filter.unknown. */
+                /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new and age, with free text. An unknown word is 422 filter.unknown. */
                 q?: string;
                 /** @description The next of a page before, as that page gave it. */
                 cursor?: string;
@@ -1918,6 +2543,203 @@ export interface operations {
                 };
                 content: {
                     "application/json": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-stats-age": {
+        parameters: {
+            query?: {
+                /** @description The project's slug; every project when it is left out. */
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgeStats"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-stats-held": {
+        parameters: {
+            query: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description What the groups are of. */
+                by: "agreement" | "level" | "profile";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldStats"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-stats-judgement-time": {
+        parameters: {
+            query?: {
+                /** @description The project's slug; every project when it is left out. */
+                project?: string;
+                /** @description How many weeks, the current one included. */
+                weeks?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgementTimeStats"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-stats-open": {
+        parameters: {
+            query: {
+                /** @description The groups: every project's, or one project's profiles. */
+                by: "project" | "profile";
+                /** @description The project's slug: required by profile, and not given by project. */
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenStats"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-stats-runs": {
+        parameters: {
+            query: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description How many runs, the newest that were read. */
+                last?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunStats"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-stats-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgSummary"];
                 };
             };
             /** @description Error */

@@ -137,3 +137,9 @@ func (c *Contracts) Classify(version string) Class {
 	}
 	return Class{Kind: Unknown}
 }
+
+// Newer says whether a stored release is newer than the newest the platform holds: the one place that
+// decides so, which a list of runs and the attention list both read. A version the platform cannot place,
+// one with a pre-release or a build part, or none at all, is not newer: it is unknown, and the platform
+// says no more of it than that.
+func (c *Contracts) Newer(version string) bool { return c.Classify(version).Kind == Newer }

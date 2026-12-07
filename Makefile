@@ -51,8 +51,8 @@ TEST_FLAGS := -race -shuffle=on -count=1 -p 2
 
 # What `make test-perf` runs: the timing tests, which are built only without the race detector (the build
 # tag !race) and are named here, as a pattern of the test names, so that they run with nothing else.
-PERF_TESTS := TestIngestOfRunCSize
-PERF_PKGS := ./internal/ingest/
+PERF_TESTS := TestIngestOfRunCSize|TestStatsAnswerUnder200ms
+PERF_PKGS := ./internal/ingest/ ./internal/stats/
 
 # The linter, at the version CI's reusable lint workflow is told to install
 # (GOLANGCI_LINT_VERSION in ci.yml), so a finding here is a finding there and
@@ -330,7 +330,7 @@ test: ## Run the tests: race detector, shuffled, uncached, on the PostgreSQL nam
 # included, over the packages that hold one, with the flags a measurement wants: no race detector, and one
 # package at a time so that nothing else loads the machine.
 test-perf: ## Run the timing tests, without the race detector, on the test database as make test does
-	$(MAKE) --no-print-directory test TEST_FLAGS='-count=1 -p 1 -run $(PERF_TESTS)' GOPKGS=$(PERF_PKGS)
+	$(MAKE) --no-print-directory test TEST_FLAGS='-count=1 -p 1 -run "$(PERF_TESTS)"' GOPKGS='$(PERF_PKGS)'
 
 # What CI's Go jobs compile, compiled and nothing run, for the Cache workflow to save on main: sqlc,
 # the vet, and the test builds without and with the race detector. `go test -exec=true` builds each

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/this-is-tobi/quorum-platform/internal/stats"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
@@ -27,18 +28,23 @@ type SummaryRun struct {
 	Head       string    `json:"head,omitempty" doc:"The commit its review's diff ended at, when its source names one."`
 	ReceivedAt time.Time `json:"receivedAt" doc:"When the platform received the result."`
 	View       string    `json:"view" enum:"full,public" doc:"A full result or a public view."`
+	Kept       int       `json:"kept" doc:"The findings the run kept."`
+	Gaps       int       `json:"gaps" doc:"The gaps its result lists."`
 }
 
 // ProfileCount is how many open findings a profile holds.
 type ProfileCount struct {
-	Profile string `json:"profile" doc:"The profile's id."`
-	Count   int    `json:"count" doc:"How many open findings it holds."`
+	Profile string             `json:"profile" doc:"The profile's id."`
+	Count   int                `json:"count" doc:"How many open findings it holds."`
+	Filter  *stats.QueueFilter `json:"filter,omitempty" doc:"The queue that lists them."`
 }
 
 // OpenCounts is the findings that are open: those whose lifecycle is open and whose last occurrence was kept or unreviewed.
 type OpenCounts struct {
 	Total     int            `json:"total" doc:"How many findings are open: the sum of the profiles'."`
 	ByProfile []ProfileCount `json:"byProfile" nullable:"false" doc:"How many each profile holds, the most first, those with none left out."`
+	// Filter is the queue that lists them, which a count of findings carries (the queue and its counts agree).
+	Filter *stats.QueueFilter `json:"filter,omitempty" doc:"The queue that lists exactly the open findings."`
 }
 
 // TriageCounts is what the judgements of the open findings say, and how long a person takes to make one.
@@ -71,12 +77,18 @@ type Summary struct {
 	Triage     TriageCounts `json:"triage" doc:"What the judgements of the open findings say."`
 	OldestOpen *OldestOpen  `json:"oldestOpen,omitempty" doc:"The open finding that was first seen longest ago. Absent while none is open."`
 	Trend      Trend        `json:"trend" doc:"How the findings moved."`
+
+	Undecided             stats.Counted          `json:"undecided" doc:"The open findings no judgement was made of, or whose not exploitable one expired, with the queue that lists them."`
+	Unreviewed            stats.Counted          `json:"unreviewed" doc:"The open findings the panel could not review, with the queue that lists them."`
+	JudgedLast7Days       int                    `json:"judgedLast7Days" doc:"The findings a person judged in the last 7 days, batches included."`
+	NoDecisionAfter14Days stats.Stale            `json:"noDecisionAfter14Days" doc:"The findings shown for 14 days or more, and how many of them are open and undecided."`
+	OldestUndecided       *stats.OldestUndecided `json:"oldestUndecided,omitempty" doc:"The open undecided finding that was first seen longest ago. Absent while none is."`
 }
 
 // summaryOf reads a project's summary as of now, in the snapshot q belongs to: every number of it is of one
 // state of the database, so that the open total is the sum of its profiles and the triage counts add up to it
 // whatever a result read meanwhile changes.
-func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, now time.Time) (Summary, error) {
+func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, slug string, now time.Time) (Summary, error) {
 	since := store.Timestamp(now.Add(-week))
 	summary := Summary{Open: OpenCounts{ByProfile: []ProfileCount{}}, Trend: Trend{KeptPerRun: []int{}}}
 
@@ -93,7 +105,7 @@ func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, now time.T
 		summary.Triage.NotExploitable += int(c.NotExploitable)
 		if c.Open > 0 {
 			summary.Open.Total += int(c.Open)
-			summary.Open.ByProfile = append(summary.Open.ByProfile, ProfileCount{Profile: c.Profile, Count: int(c.Open)})
+			summary.Open.ByProfile = append(summary.Open.ByProfile, ProfileCount{Profile: c.Profile, Count: int(c.Open), Filter: stats.ProfileOpenQueue(slug, c.Profile)})
 		}
 	}
 	slices.SortStableFunc(summary.Open.ByProfile, func(a, b ProfileCount) int { return b.Count - a.Count })
@@ -121,7 +133,7 @@ func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, now time.T
 	run, err := q.SummaryLastRun(ctx, project)
 	switch {
 	case err == nil:
-		summary.LastRun = &SummaryRun{Number: int(run.Number), Head: run.Head, ReceivedAt: run.ReceivedAt}
+		summary.LastRun = &SummaryRun{Number: int(run.Number), Head: run.Head, ReceivedAt: run.ReceivedAt, Kept: int(run.Kept), Gaps: int(run.Gaps)}
 		if run.View != nil {
 			summary.LastRun.View = *run.View
 		}
@@ -136,5 +148,13 @@ func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, now time.T
 	for _, n := range slices.Backward(kept) {
 		summary.Trend.KeptPerRun = append(summary.Trend.KeptPerRun, int(n))
 	}
+
+	tiles, err := stats.ProjectTiles(ctx, q, project, slug, now)
+	if err != nil {
+		return Summary{}, err
+	}
+	summary.Open.Filter = tiles.Open.Filter
+	summary.Undecided, summary.Unreviewed = tiles.Undecided, tiles.Unreviewed
+	summary.JudgedLast7Days, summary.NoDecisionAfter14Days, summary.OldestUndecided = tiles.JudgedLast7Days, tiles.NoDecisionAfter14Days, tiles.OldestUndecided
 	return summary, nil
 }

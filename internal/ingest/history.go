@@ -65,7 +65,7 @@ type HistoryItem struct {
 
 // History is a finding's history: one item for each run of its project that was read and ran its profile,
 // from the finding's first run on, in the order of the runs' numbers (Decision 18). It is one query, and each
-// row of it is read in one place, itemOf: a run counts as not seeing a finding only when its coverage of the
+// row of it is read in one place, HistoryItemOf: a run counts as not seeing a finding only when its coverage of the
 // finding's profile reviewed the finding's file whole, with no range left and no gap of the profile naming
 // it, and never in a public view that withheld discarded findings, a run whose profile asked its finder
 // nothing or had a gap that names no file, or, for a scanner's finding, a run that read no report of its
@@ -77,18 +77,19 @@ func History(ctx context.Context, q *db.Queries, finding uuid.UUID) ([]HistoryIt
 	}
 	items := make([]HistoryItem, len(rows))
 	for i, row := range rows {
-		items[i] = itemOf(row)
+		items[i] = HistoryItemOf(row)
 	}
 	return items, nil
 }
 
-// itemOf reads a row of the history, in the order of what is known: a run that holds the finding says so;
+// HistoryItemOf classifies a run's row for a finding: found, not seen, no evidence and the rest (Decision 18 of 0.1.0). It
+// reads a row of the history, in the order of what is known: a run that holds the finding says so;
 // a public view that withheld findings, a profile that asked its finder nothing, a gap of the profile that
 // names no file, and a scanner's finding in a run that read no report of its scanner each say nothing that
 // counts, whatever the run says of the file (PF14, PF62); then the file's own coverage. Only a file
 // reviewed whole, with nothing left and no gap, is not seen, and a status this code does not know is no
 // evidence, never a sight of the file.
-func itemOf(row db.FindingHistoryRow) HistoryItem {
+func HistoryItemOf(row db.FindingHistoryRow) HistoryItem {
 	item := HistoryItem{Run: int(row.Run), File: row.File}
 	switch {
 	case row.FoundIn != nil:

@@ -35,6 +35,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/projects"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
+	"github.com/this-is-tobi/quorum-platform/internal/stats"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 	"github.com/this-is-tobi/quorum-platform/internal/triage"
@@ -159,6 +160,7 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 	ingest.Register(a, reg, deps.Store, deps.Contracts, deps.Metrics, cfg.MaxResultBytes)
 	triage.Register(a, reg, deps.Store, deps.Clock)
 	findings.Register(a, reg, deps.Store, deps.Clock)
+	stats.Register(a, reg, deps.Store, deps.Clock, deps.Contracts)
 	admin.Register(a, reg, choicesSource(cfg, deps))
 	addWeb(reg, deps.Web)
 	return reg, a

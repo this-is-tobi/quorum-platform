@@ -1,0 +1,401 @@
+-- The aggregates the dashboards draw. Every one reads finding_state, which says what a finding is now, or
+-- tables under app_org(); a finding counts as open when its lifecycle is open and its last occurrence was
+-- kept or unreviewed, which is what the queue's default list shows. A not exploitable judgement whose time
+-- has come reads as undecided at the time the caller says it is (effective_judgement), and a finding's age is
+-- the whole days since it was first seen (age_days). A project argument that is none reads every project.
+
+-- name: OrgOpenByProject :many
+-- The projects that hold an open finding, with how many each holds and what its judgement says: undecided
+-- first, then open, then slug. The four judgements add up to open.
+with open_findings as (
+    select
+        fs.project_id, fs.list,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement
+    from finding_state fs
+    where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+)
+select
+    p.slug as key, p.name as label,
+    (count(*))::int as open,
+    (count(*) filter (where o.judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where o.judgement = 'true'))::int as is_true,
+    (count(*) filter (where o.judgement = 'not-exploitable'))::int as not_exploitable,
+    (count(*) filter (where o.judgement = 'false'))::int as is_false,
+    (count(*) filter (where o.list = 'unreviewed'))::int as unreviewed
+from open_findings o
+join projects p on p.id = o.project_id
+group by p.id, p.slug, p.name
+order by undecided desc, open desc, p.slug;
+
+-- name: ProjectOpenByProfile :many
+-- The profiles of a project that hold an open finding, counted as OrgOpenByProject counts projects.
+with open_findings as (
+    select
+        fs.profile, fs.list,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement
+    from finding_state fs
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+)
+select
+    o.profile as key, o.profile as label,
+    (count(*))::int as open,
+    (count(*) filter (where o.judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where o.judgement = 'true'))::int as is_true,
+    (count(*) filter (where o.judgement = 'not-exploitable'))::int as not_exploitable,
+    (count(*) filter (where o.judgement = 'false'))::int as is_false,
+    (count(*) filter (where o.list = 'unreviewed'))::int as unreviewed
+from open_findings o
+group by o.profile
+order by undecided desc, open desc, o.profile;
+
+-- name: OrgSummaryCounts :one
+-- The overview's tiles over every project: how many projects, how many findings are open and how many of
+-- them undecided, and how many findings that were first seen 14 days ago or more are shown, and of them
+-- how many are open and undecided.
+with shown as (
+    select
+        fs.lifecycle,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement,
+        age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
+    from finding_state fs
+    where fs.list in ('kept', 'unreviewed')
+)
+select
+    (select count(*) from projects)::int as projects,
+    (count(*) filter (where lifecycle = 'open'))::int as open,
+    (count(*) filter (where lifecycle = 'open' and judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where lifecycle = 'open' and judgement = 'undecided' and age >= 14))::int as stale,
+    (count(*) filter (where age >= 14))::int as stale_of
+from shown;
+
+-- name: ProjectSummaryCounts :one
+-- The same tiles for one project, with how many of its open findings the panel could not review.
+with shown as (
+    select
+        fs.lifecycle, fs.list,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement,
+        age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
+    from finding_state fs
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.list in ('kept', 'unreviewed')
+)
+select
+    (count(*) filter (where lifecycle = 'open'))::int as open,
+    (count(*) filter (where lifecycle = 'open' and judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where lifecycle = 'open' and list = 'unreviewed'))::int as unreviewed,
+    (count(*) filter (where lifecycle = 'open' and judgement = 'undecided' and age >= 14))::int as stale,
+    (count(*) filter (where age >= 14))::int as stale_of
+from shown;
+
+-- name: JudgedSince :one
+-- How many findings a person judged after the time the caller names and no later than now, batches
+-- included: a finding judged twice counts once, and a judgement set back to undecided is no judgement.
+select count(distinct d.finding_id)::int as judged
+from decisions d
+join findings f on f.id = d.finding_id
+where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided'
+  and d.created_at > sqlc.arg(since)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz
+  and (sqlc.narg(project_id)::uuid is null or f.project_id = sqlc.narg(project_id)::uuid);
+
+-- name: MedianDecisionSince :one
+-- The median time from a finding being shown to a person's judgement of it, in milliseconds, over the
+-- single judgements recorded in the same window that a time was measured for: a batch decision keeps none.
+-- With none of them there is no median, and decided says so.
+select count(*)::int as decided, coalesce(percentile_cont(0.5) within group (order by d.decision_ms), 0)::float8 as median_ms
+from decisions d
+join findings f on f.id = d.finding_id
+where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.decision_ms is not null
+  and d.created_at > sqlc.arg(since)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz
+  and (sqlc.narg(project_id)::uuid is null or f.project_id = sqlc.narg(project_id)::uuid);
+
+-- name: RunsSince :one
+-- The runs the platform received after the time the caller names, whatever became of them: how many, how
+-- many of those read list a gap, and how many are stored unread.
+select
+    count(*)::int as received,
+    (count(*) filter (where status = 'read' and run_gaps(meta) > 0))::int as with_gap,
+    (count(*) filter (where status = 'stored-unread'))::int as stored_unread
+from runs
+where received_at > sqlc.arg(since)::timestamptz;
+
+-- name: RunStatsRows :many
+-- The last runs of a project that were read, the oldest first: what each kept, how many of those findings it
+-- found first and how many it had seen before, the gaps it lists with the reason of the first, how long it
+-- took and its usage as the result states it. A finding is new in the run whose number is its first.
+select
+    r.number, r.received_at, coalesce(r.view, 'full')::text as view,
+    coalesce(k.kept, 0)::int as kept,
+    coalesce(k.found_first, 0)::int as found_first,
+    run_gaps(r.meta) as gaps,
+    coalesce(r.meta #>> '{incomplete,0,reason}', '')::text as first_gap,
+    r.duration_ms,
+    (r.meta -> 'usage')::jsonb as usage
+from (
+    select * from runs
+    where project_id = sqlc.arg(project_id)::uuid and status = 'read'
+    order by number desc
+    limit sqlc.arg(last)::int
+) r
+left join lateral (
+    select
+        count(*) filter (where o.list = 'kept') as kept,
+        count(*) filter (where o.list = 'kept' and f.first_run = r.number) as found_first
+    from occurrences o
+    join findings f on f.id = o.finding_id
+    where o.run_id = r.id
+) k on true
+order by r.number;
+
+-- name: RunFileCounts :many
+-- What the runs named reviewed of their files, one row for each run that has coverage: a file is excluded;
+-- partly reviewed (partial, or reviewed with a range left); reviewed whole but for a gap that names it;
+-- reviewed whole; or, any other status, not reviewed. One row of coverage is one profile's of one path,
+-- and what HistoryItemOf of the history reads of it is read here alike.
+select
+    r.number as run,
+    (count(*) filter (where rf.status = 'excluded'))::int as excluded,
+    (count(*) filter (where rf.status = 'partial' or (rf.status = 'reviewed' and rf.has_left)))::int as part,
+    (count(*) filter (where rf.status = 'reviewed' and not rf.has_left and rf.has_gap))::int as gap,
+    (count(*) filter (where rf.status = 'reviewed' and not rf.has_left and not rf.has_gap))::int as whole,
+    (count(*) filter (where rf.status not in ('excluded', 'partial', 'reviewed')))::int as unreviewed
+from runs r
+join run_files rf on rf.run_id = r.id
+where r.project_id = sqlc.arg(project_id)::uuid and r.number = any(sqlc.arg(runs)::int[])
+group by r.number;
+
+-- name: RunAbsences :many
+-- One row for each finding found before a run, of a profile the run ran, that the run holds no occurrence
+-- of, for each of the runs named that was read: the columns FindingHistory gives for a run that does not hold
+-- the finding but what the run reviewed of its file, which RunCoverage gives, so that what a run says of its
+-- silence is read in one place, ingest.HistoryItemOf. The coverage is read apart because the planner, which
+-- cannot tell how many findings a run lacks, joins it row by row.
+with shown as materialized (
+    select
+        f.id, f.file, f.profile, f.first_run, s.names
+    from findings f
+    left join lateral (
+        select coalesce(array_agg(distinct coalesce(o.found_by ->> 'scanner', '') order by coalesce(o.found_by ->> 'scanner', '')), '{}')::text[] as names
+        from occurrences o
+        where o.finding_id = f.id and o.found_by ->> 'kind' = 'scanner'
+    ) s on true
+    where f.project_id = sqlc.arg(project_id)::uuid
+)
+select
+    r.number as run,
+    f.file,
+    f.profile,
+    coalesce((r.profile_facts -> f.profile ->> 'withheld')::boolean, false)::boolean as withheld,
+    coalesce((r.profile_facts -> f.profile ->> 'asksNothing')::boolean, false)::boolean as asks_nothing,
+    coalesce(r.profile_facts -> f.profile ->> (case when cardinality(f.names) > 0 then 'scannerGap' else 'gap' end), '')::text as profile_gap,
+    (cardinality(f.names) > 0 and not coalesce(r.profile_facts -> f.profile -> 'scanners' ?| f.names, false))::boolean as no_report,
+    coalesce(f.names[1], '')::text as scanner
+from shown f
+join runs r on r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and f.profile = any(r.profiles) and r.number >= f.first_run
+where r.number = any(sqlc.arg(runs)::int[])
+  and not exists (select 1 from occurrences o where o.run_id = r.id and o.finding_id = f.id);
+
+-- name: RunCoverage :many
+-- What the runs named reviewed of each file some finding of the project is in: one row for each profile and path
+-- of a run, for RunAbsences' rows to be read with.
+select r.number as run, rf.profile, rf.path, rf.status, rf.reason, rf.has_left, rf.has_gap, coalesce(rf.gap_reason, '')::text as gap_reason
+from runs r
+join run_files rf on rf.run_id = r.id
+join (select distinct f.profile, f.file from findings f where f.project_id = sqlc.arg(project_id)::uuid) shown
+    on shown.profile = rf.profile and shown.file = rf.path
+where r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and r.number = any(sqlc.arg(runs)::int[]);
+
+-- name: AgeBins :one
+-- The open undecided findings that are shown, in four bins of whole days since they were first seen.
+with undecided as (
+    select age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
+    from finding_state fs
+    where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+      and effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = 'undecided'
+      and (sqlc.narg(project_id)::uuid is null or fs.project_id = sqlc.narg(project_id)::uuid)
+)
+select
+    (count(*) filter (where age <= 7))::int as days_0_7,
+    (count(*) filter (where age between 8 and 30))::int as days_8_30,
+    (count(*) filter (where age between 31 and 90))::int as days_31_90,
+    (count(*) filter (where age >= 91))::int as days_91
+from undecided;
+
+-- name: FirstJudgements :many
+-- For each week, Monday in UTC, from the time the caller names: the findings whose first judgement by a person
+-- was made in it, and the median and the 90th percentile of the milliseconds from the finding being first
+-- seen to that judgement. A first judgement is the earliest of a finding that is not set back to undecided; a
+-- batch decision counts. A judgement dated before the finding was first seen counts as made at once: its time
+-- is 0 ms.
+with first_judgements as (
+    select distinct on (d.finding_id)
+        d.created_at, f.first_seen_at
+    from decisions d
+    join findings f on f.id = d.finding_id
+    where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided'
+      and (sqlc.narg(project_id)::uuid is null or f.project_id = sqlc.narg(project_id)::uuid)
+    order by d.finding_id, d.created_at, d.id
+)
+select
+    (date_trunc('week', fj.created_at at time zone 'UTC'))::date as week_start,
+    count(*)::int as judged,
+    percentile_cont(0.5) within group (order by greatest(0, extract(epoch from (fj.created_at - fj.first_seen_at)) * 1000))::float8 as median_ms,
+    percentile_cont(0.9) within group (order by greatest(0, extract(epoch from (fj.created_at - fj.first_seen_at)) * 1000))::float8 as p90_ms
+from first_judgements fj
+where fj.created_at >= sqlc.arg(window_start)::timestamptz
+group by 1
+order by 1;
+
+-- name: HeldByAgreement :many
+-- The kept findings a person judged true, not exploitable or false, by how the panel's votes on the last
+-- occurrence agreed: a vote that gave no answer, else all kept, one dissent, two or more.
+with judged as (
+    select
+        fs.occurrence_id, fs.kept_votes, fs.total_votes,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement
+    from finding_state fs
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept' and fs.judgement_decider = 'person'
+), grouped as (
+    select
+        j.judgement,
+        (case
+            when exists (select 1 from votes v where v.occurrence_id = j.occurrence_id
+                         and (v.error is not null or (v.failure is not null and v.failure <> 'null'::jsonb))) then 'a-vote-failed'
+            when coalesce(j.total_votes, 0) - coalesce(j.kept_votes, 0) <= 0 then 'all-kept'
+            when coalesce(j.total_votes, 0) - coalesce(j.kept_votes, 0) = 1 then 'one-dissent'
+            else 'two-or-more-dissent' end)::text as key
+    from judged j
+    where j.judgement in ('true', 'not-exploitable', 'false')
+)
+select
+    g.key,
+    (count(*))::int as judged,
+    (count(*) filter (where g.judgement in ('true', 'not-exploitable')))::int as held,
+    (count(*) filter (where g.judgement = 'false'))::int as did_not_hold
+from grouped g
+group by g.key;
+
+-- name: HeldByLevel :many
+-- The same findings by the confidence their last occurrence was kept at.
+select
+    coalesce(fs.confidence, '')::text as key,
+    (count(*))::int as judged,
+    (count(*) filter (where j.judgement in ('true', 'not-exploitable')))::int as held,
+    (count(*) filter (where j.judgement = 'false'))::int as did_not_hold
+from finding_state fs
+cross join lateral (select effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement) j
+where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept' and fs.judgement_decider = 'person'
+  and j.judgement in ('true', 'not-exploitable', 'false')
+group by fs.confidence;
+
+-- name: HeldByProfile :many
+-- The same findings by the profile that found them.
+select
+    fs.profile as key,
+    (count(*))::int as judged,
+    (count(*) filter (where j.judgement in ('true', 'not-exploitable')))::int as held,
+    (count(*) filter (where j.judgement = 'false'))::int as did_not_hold
+from finding_state fs
+cross join lateral (select effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement) j
+where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept' and fs.judgement_decider = 'person'
+  and j.judgement in ('true', 'not-exploitable', 'false')
+group by fs.profile;
+
+-- name: NotCountedHeld :one
+-- The kept findings the held graph leaves out: those whose judgement is undecided, and those a rule or a
+-- model judged.
+with kept as (
+    select
+        fs.judgement_decider,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement
+    from finding_state fs
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept'
+)
+select
+    (count(*) filter (where judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where judgement <> 'undecided' and judgement_decider is distinct from 'person'))::int as not_by_a_person
+from kept;
+
+-- name: AttentionRuns :many
+-- The runs that want a person's eyes, for the project the caller names or every project: those that were
+-- refused, with the problem's title; those stored unread, with the release they name; and each project's last
+-- run that was read when its result lists a gap, with the reason of the first. At most 8 of each kind, which
+-- is as many as the list shows of any, by project name and then the newest run first.
+(
+    select 'run-refused'::text as kind, p.slug, p.name, r.number, r.quorum_version as version,
+           coalesce(r.refusal ->> 'title', '')::text as reason, 0::int as gaps
+    from runs r join projects p on p.id = r.project_id
+    where r.status = 'refused' and (sqlc.narg(project_id)::uuid is null or r.project_id = sqlc.narg(project_id)::uuid)
+    order by p.name, p.slug, r.number desc
+    limit 8
+)
+union all
+(
+    select 'run-stored-unread'::text, p.slug, p.name, r.number, r.quorum_version, ''::text, 0::int
+    from runs r join projects p on p.id = r.project_id
+    where r.status = 'stored-unread' and (sqlc.narg(project_id)::uuid is null or r.project_id = sqlc.narg(project_id)::uuid)
+    order by p.name, p.slug, r.number desc
+    limit 8
+)
+union all
+(
+    select 'run-gaps'::text, p.slug, p.name, r.number, r.quorum_version,
+           coalesce(r.meta #>> '{incomplete,0,reason}', '')::text, run_gaps(r.meta)
+    from projects p
+    join lateral (
+        select * from runs where project_id = p.id and status = 'read' order by number desc limit 1
+    ) r on true
+    where run_gaps(r.meta) > 0 and (sqlc.narg(project_id)::uuid is null or p.id = sqlc.narg(project_id)::uuid)
+    order by p.name, p.slug
+    limit 8
+);
+
+-- name: AttentionCounts :many
+-- For each project, or the one the caller names: the number of its last run that was read, how many open
+-- undecided findings that run found first, and how many open undecided findings were first seen more than 30
+-- days ago. Both counts are of the shown findings.
+select
+    p.slug, p.name, lr.number as last_read_run,
+    (count(fs.id) filter (where fs.first_run = lr.number))::int as new_undecided,
+    (count(fs.id) filter (where age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) >= 31))::int as old_undecided
+from projects p
+left join lateral (
+    select coalesce(max(number), 0)::int as number from runs where project_id = p.id and status = 'read'
+) lr on true
+left join finding_state fs on fs.project_id = p.id and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+    and effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = 'undecided'
+where sqlc.narg(project_id)::uuid is null or p.id = sqlc.narg(project_id)::uuid
+group by p.id, p.slug, p.name, lr.number
+order by p.name, p.slug;
+
+-- name: ProjectCountsAll :many
+-- What the project list says of every project, in one statement: how many findings are open and how many of
+-- those undecided, the days the oldest undecided one has been seen, and the last run received, of any status.
+-- A project with no run reads run 0, and one with no undecided finding reads no days: the columns are
+-- never null, so the caller reads the counts to know.
+select
+    p.slug,
+    coalesce(c.open, 0)::int as open,
+    coalesce(c.undecided, 0)::int as undecided,
+    coalesce(c.oldest_undecided_days, 0)::int as oldest_undecided_days,
+    coalesce(lr.number, 0)::int as last_run, coalesce(lr.received_at, 'epoch'::timestamptz)::timestamptz as last_received_at,
+    coalesce(lr.status, '')::text as last_status, run_gaps(lr.meta) as last_gaps
+from projects p
+left join (
+    select
+        s.project_id,
+        count(*) as open,
+        count(*) filter (where s.judgement = 'undecided') as undecided,
+        max(s.age) filter (where s.judgement = 'undecided') as oldest_undecided_days
+    from (
+        select
+            fs.project_id,
+            effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement,
+            age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
+        from finding_state fs
+        where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+    ) s
+    group by s.project_id
+) c on c.project_id = p.id
+left join lateral (
+    select number, received_at, status, meta from runs where project_id = p.id order by number desc limit 1
+) lr on true
+order by p.slug;
