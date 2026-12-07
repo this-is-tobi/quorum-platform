@@ -44,6 +44,8 @@ docker compose logs platform
 
 [Your first upload](./30-your-first-upload.md) adds a project and uploads a result of quorum.
 
+CI runs this same path on a Linux runner for every change to the code: `make compose-check`.
+
 ### Stop it
 
 ```bash

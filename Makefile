@@ -225,6 +225,10 @@ compose-up: compose-secrets ## Build the image, start PostgreSQL, migrate, and s
 compose-down: ## Stop and remove the containers; the database's volume and compose/secrets stay
 	docker compose down --remove-orphans
 
+# Under a project name of its own, so that it never touches the stack compose-up starts; CI's test-compose runs it.
+compose-check: ## Build and start the Compose stack under its own name, sign the local admin in, and stop it
+	sh ci/compose/check.sh
+
 ##@ Generate
 
 OPENAPI := api/openapi.json
@@ -362,4 +366,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test compose-secrets compose-up compose-down generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean
+.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test compose-secrets compose-up compose-down compose-check generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean

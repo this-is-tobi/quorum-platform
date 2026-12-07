@@ -437,6 +437,33 @@ jobs:
     - name: Test the chart
       run: make chart-test
 
+  # The one-machine path on a Linux runner: Compose builds the image, starts
+  # PostgreSQL, migrates and serves, and the script signs the local admin in
+  # with the code the console prints and reads the policy the page is served
+  # under. No other job runs Compose: the browser suites run the binary and the
+  # chart runs on kind, so a Compose file that only a Linux host refuses (a file
+  # mode the containers' users cannot read, a read-only root) is caught here
+  # alone. The runner's Docker and Compose are used as they are; the script runs
+  # under a project name of its own and removes it when it ends.
+  test-compose:
+    name: Test Compose
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+    - name: Checks-out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # Nothing here pushes, and the script builds the pull request's own code:
+        # a token left in .git/config is one more thing that code could read.
+        persist-credentials: false
+
+    - name: Check Compose
+      run: make compose-check
+
   # The tests that read prose, for every pull request the test job skips.
   #
   # internal/repo holds the tests that hold the docs to the repository: every
@@ -532,6 +559,7 @@ jobs:
     - lint-chart
     - lint-chart-schema
     - chart-test
+    - test-compose
     - test-kind
     - test-prose
     - scan-secrets
