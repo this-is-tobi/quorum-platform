@@ -93,10 +93,21 @@ export function measure(bundle: OutputBundle, indexHtml: string, given: Limits =
   const inShell = new Set(shellChunks)
 
   const pages: Record<string, number> = {}
+  const inPages = new Set<OutputChunk>()
   for (const chunk of chunks.values()) {
     const name = pageName(chunk)
     if (name) {
-      pages[name] = totalKb(closure(chunk, chunks, other => inShell.has(other) || isCharts(other)))
+      const reached = closure(chunk, chunks, other => inShell.has(other) || isCharts(other))
+      reached.forEach(page => inPages.add(page))
+      pages[name] = totalKb(reached)
+    }
+  }
+
+  // The charts weigh the chunk named `charts` and what only it imports: a chunk the shell or a page reaches is weighed there.
+  const inCharts = new Set<OutputChunk>()
+  for (const chunk of chunks.values()) {
+    if (isCharts(chunk)) {
+      closure(chunk, chunks, other => inShell.has(other) || inPages.has(other)).forEach(reached => inCharts.add(reached))
     }
   }
 
@@ -104,7 +115,7 @@ export function measure(bundle: OutputBundle, indexHtml: string, given: Limits =
   const weights: Weights = {
     shell: totalKb(shellChunks),
     pages,
-    charts: totalKb([...chunks.values()].filter(isCharts)),
+    charts: totalKb([...inCharts]),
     css: assets.filter(asset => asset.fileName.endsWith('.css')).reduce((sum, asset) => sum + gzippedKb(sourceText(asset)), 0),
     fonts: { files: fontFiles.length, kb: kilobytes(fontFiles.reduce((sum, asset) => sum + sourceBytes(asset), 0)) },
   }

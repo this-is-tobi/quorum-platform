@@ -10,7 +10,7 @@ import { api, ApiProblem } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
 import { failureWords, problemTitle } from '~/lib/words/problems'
-import { timeWords } from '~/lib/words/values'
+import { relativeTime } from '~/lib/words/values'
 
 /**
  * The admin page (Decisions 31 and 34): what the platform chose, in the lines the API sends and the start log
@@ -129,7 +129,7 @@ async function setRole(member: Member, word: string) {
               />
             </td>
             <td class="py-1 whitespace-nowrap">
-              {{ timeWords(new Date(member.lastSeenAt), now) }}
+              {{ relativeTime(member.lastSeenAt, now) }}
             </td>
           </tr>
         </tbody>
