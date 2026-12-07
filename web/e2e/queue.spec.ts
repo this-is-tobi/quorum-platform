@@ -305,7 +305,7 @@ test('says why the queue is empty, for no run, no kept finding and no match', as
   await expect(page.getByText('No finding matches nothing-matches-this. Change the filter with /.')).toBeVisible()
 
   await page.goto(`/projects/${full}/findings?q=colour:red`)
-  await expect(page.getByRole('alert')).toHaveText('Unknown filter colour: use status, judgement, profile, list or file.')
+  await expect(page.getByRole('alert')).toHaveText('Unknown filter colour: use status, judgement, profile, list, file, level, run, new or age.')
   await page.goto(`/projects/${full}/findings?q=status:closed`)
   await expect(page.getByRole('alert')).toHaveText('Filter status takes open, resolved or all.')
 })

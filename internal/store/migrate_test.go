@@ -39,10 +39,10 @@ func TestMigrateSaysWhatItDid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "migrated the database from 0 to 7; organization default\n"; first != want {
+	if want := "migrated the database from 0 to 8; organization default\n"; first != want {
 		t.Errorf("the first run printed %q, want %q", first, want)
 	}
-	if want := "the database is already at 7; organization default\n"; second != want {
+	if want := "the database is already at 8; organization default\n"; second != want {
 		t.Errorf("the second run printed %q, want %q", second, want)
 	}
 }
@@ -129,7 +129,7 @@ func TestMigrateWritesTheOrganizationOnceAndRenamesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "the database is already at 7; organization Example Inc (renamed from default)\n"; out != want {
+	if want := "the database is already at 8; organization Example Inc (renamed from default)\n"; out != want {
 		t.Errorf("the renaming run printed %q, want %q", out, want)
 	}
 	if renamed, sameID := organization(); renamed != "Example Inc" || sameID != id {
@@ -251,7 +251,7 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "migrated the database down from 7 to 2\n"; out.String() != want {
+	if want := "migrated the database down from 8 to 2\n"; out.String() != want {
 		t.Errorf("MigrateDown printed %q, want %q", out.String(), want)
 	}
 	if n := tableCount(); n != 10 {
@@ -270,7 +270,7 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 	if n := tableCount(); n != 15 {
 		t.Errorf("after migrating up again the database holds %d tables, want 15", n)
 	}
-	if err := store.MigrateDown(ctx, d.OwnerConfig, 9, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is above the database's version 7") {
+	if err := store.MigrateDown(ctx, d.OwnerConfig, 9, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is above the database's version 8") {
 		t.Errorf("MigrateDown to a version above the database's returned %v, want a refusal", err)
 	}
 }

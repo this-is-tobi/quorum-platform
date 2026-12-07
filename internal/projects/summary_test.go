@@ -14,6 +14,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/findings"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/projects"
+	"github.com/this-is-tobi/quorum-platform/internal/stats"
 	"github.com/this-is-tobi/quorum-platform/internal/triage"
 )
 
@@ -145,7 +146,14 @@ func TestTheSummaryCountsOpenFindingsByProfileAndTheTriage(t *testing.T) {
 		{Profile: "security", Count: 2}, {Profile: "best-practices", Count: 1}, {Profile: "code-review", Count: 1},
 		{Profile: "security-strict", Count: 1}, {Profile: "team-style", Count: 1},
 	}
-	if !slices.Equal(got.Open.ByProfile, wantProfiles) {
+	byProfile := make([]projects.ProfileCount, len(got.Open.ByProfile))
+	for i, p := range got.Open.ByProfile {
+		byProfile[i] = projects.ProfileCount{Profile: p.Profile, Count: p.Count}
+		if p.Filter == nil || *p.Filter != (stats.QueueFilter{Project: "alpha", Q: "status:open judgement:all profile:" + p.Profile}) {
+			t.Errorf("the profile %s carries the filter %+v, want its open findings", p.Profile, p.Filter)
+		}
+	}
+	if !slices.Equal(byProfile, wantProfiles) {
 		t.Errorf("the open findings by profile are %v, want %v: the most first, then by name, a profile with none left out", got.Open.ByProfile, wantProfiles)
 	}
 	sum := 0

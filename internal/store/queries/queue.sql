@@ -1,43 +1,30 @@
 -- name: QueueRows :many
 -- The findings of a project that the filter keeps, one row each, in the order of the queue: by level,
 -- the high ones first, then the unreviewed ones, then the discarded; then the most recently seen first.
--- A finding is read as its last occurrence says: the one of the run that numbers its last run. The
--- judgement and the lifecycle are the decisions no other follows, each with its id, the nil one when an axis
--- has none; a not exploitable judgement whose time has come is read as undecided, at the time the caller
--- says it is. The filter is the caller's:
+-- A finding is read as finding_state says: its last occurrence, and the judgement and the lifecycle that
+-- no decision follows; a not exploitable judgement whose time has come is read as undecided, at the time
+-- the caller says it is. The filter is the caller's:
 -- the status and the judgement, either of which may be all; a profile, empty for all; part of the file's
 -- path; the words of free text, each of which the finding's file, category, rule, function or summary
--- holds; and the list, which is empty for the kept and the unreviewed findings, all, or one of the three.
+-- holds; the list, which is empty for the kept and the unreviewed findings, all, or one of the three;
+-- the level, empty for any, high, medium or low for a kept finding of that confidence, or unreviewed;
+-- the findings a run holds an occurrence of; the findings a run found first; and the finding's age in
+-- whole days, from and to, either of which may be none.
 -- A number picks one finding, whatever else is asked of it. The cursor is the last row of the page
 -- before, and the page has at most the limit's rows.
-with q as (
+with m as (
     select
-        f.id, f.number, f.profile, f.file, f.category, f.last_seen_at, f.fingerprint, f.function, f.first_run, f.last_run, f.occurrences,
-        o.id as occurrence_id, o.list, o.line, o.rule, o.summary, o.confidence, o.kept_votes, o.total_votes,
-        (case o.list
-            when 'kept' then (case o.confidence when 'high' then 0 when 'medium' then 1 else 2 end)
-            when 'unreviewed' then 3
-            else 4 end)::int as rank,
-        lower(concat_ws(' ', f.file, f.category, o.rule, f.function, o.summary))::text as haystack,
-        j.id as judgement_id, j.value as judgement, j.reason as judgement_reason, j.locations as judgement_locations,
-        j.expires_at as judgement_expires_at, l.id as lifecycle_id,
-        coalesce(j.value = 'not-exploitable' and j.expires_at <= sqlc.arg(now)::timestamptz, false)::boolean as judgement_expired,
-        coalesce(l.value, 'open')::text as lifecycle
-    from findings f
-    join runs r on r.project_id = f.project_id and r.number = f.last_run
-    join occurrences o on o.run_id = r.id and o.finding_id = f.id
-    left join lateral (
-        select d.id, d.value, d.reason, d.locations, d.expires_at from decisions d
-        where d.finding_id = f.id and d.axis = 'judgement' and not exists (select 1 from decisions s where s.supersedes = d.id)
-    ) j on true
-    left join lateral (
-        select d.id, d.value from decisions d
-        where d.finding_id = f.id and d.axis = 'lifecycle' and not exists (select 1 from decisions s where s.supersedes = d.id)
-    ) l on true
-    where f.project_id = sqlc.arg(project_id)::uuid
-), m as (
-    select q.*, (case when q.judgement_expired then 'undecided' else coalesce(q.judgement, 'undecided') end)::text as effective
-    from q
+        fs.id, fs.number, fs.profile, fs.file, fs.category, fs.last_seen_at, fs.fingerprint, fs.function, fs.first_run, fs.last_run, fs.occurrences,
+        fs.first_seen_at,
+        fs.occurrence_id, fs.list, fs.line, fs.rule, fs.summary, fs.confidence, fs.kept_votes, fs.total_votes, fs.rank,
+        lower(concat_ws(' ', fs.file, fs.category, fs.rule, fs.function, fs.summary))::text as haystack,
+        fs.judgement_id, fs.judgement, fs.judgement_reason, fs.judgement_locations,
+        fs.judgement_expires_at, fs.lifecycle_id,
+        coalesce(fs.judgement = 'not-exploitable' and fs.judgement_expires_at <= sqlc.arg(now)::timestamptz, false)::boolean as judgement_expired,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as effective,
+        fs.lifecycle
+    from finding_state fs
+    where fs.project_id = sqlc.arg(project_id)::uuid
 )
 select
     m.id, m.number, m.profile, m.file, m.category, m.last_seen_at, m.fingerprint, m.function, m.first_run, m.last_run, m.occurrences,
@@ -58,6 +45,14 @@ where (sqlc.narg(number)::int is null or m.number = sqlc.narg(number)::int)
   and (sqlc.arg(file)::text = '' or strpos(lower(m.file), lower(sqlc.arg(file)::text)) > 0)
   and not exists (select 1 from unnest(sqlc.arg(texts)::text[]) as t(word) where strpos(m.haystack, lower(t.word)) = 0)
   and (case sqlc.arg(list)::text when '' then m.list <> 'discarded' when 'all' then true else m.list = sqlc.arg(list)::text end)
+  and (case sqlc.arg(level)::text when '' then true when 'unreviewed' then m.list = 'unreviewed'
+       else m.list = 'kept' and m.confidence = sqlc.arg(level)::text end)
+  and (sqlc.narg(run)::int is null or exists (
+       select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
+       where o2.finding_id = m.id and r2.number = sqlc.narg(run)::int))
+  and (sqlc.narg(new_in)::int is null or m.first_run = sqlc.narg(new_in)::int)
+  and (sqlc.narg(age_from)::int is null or age_days(m.first_seen_at, sqlc.arg(now)::timestamptz) >= sqlc.narg(age_from)::int)
+  and (sqlc.narg(age_to)::int is null or age_days(m.first_seen_at, sqlc.arg(now)::timestamptz) <= sqlc.narg(age_to)::int)
   and (sqlc.narg(after_rank)::int is null
        or m.rank > sqlc.narg(after_rank)::int
        or (m.rank = sqlc.narg(after_rank)::int
@@ -70,36 +65,27 @@ limit sqlc.arg(row_limit)::int;
 -- What the queue says under its table, for the same filter as the rows: how many findings the project
 -- holds, how many the filter shows, and how many discarded findings the list it asks for hides, which
 -- are those the rest of the filter keeps. A project's rows are read here as QueueRows reads them.
-with q as (
+with m as (
     select
-        f.number, f.profile, f.file, o.list,
-        lower(concat_ws(' ', f.file, f.category, o.rule, f.function, o.summary))::text as haystack,
-        j.value as judgement,
-        coalesce(j.value = 'not-exploitable' and j.expires_at <= sqlc.arg(now)::timestamptz, false)::boolean as judgement_expired,
-        coalesce(l.value, 'open')::text as lifecycle
-    from findings f
-    join runs r on r.project_id = f.project_id and r.number = f.last_run
-    join occurrences o on o.run_id = r.id and o.finding_id = f.id
-    left join lateral (
-        select d.value, d.expires_at from decisions d
-        where d.finding_id = f.id and d.axis = 'judgement' and not exists (select 1 from decisions s where s.supersedes = d.id)
-    ) j on true
-    left join lateral (
-        select d.value from decisions d
-        where d.finding_id = f.id and d.axis = 'lifecycle' and not exists (select 1 from decisions s where s.supersedes = d.id)
-    ) l on true
-    where f.project_id = sqlc.arg(project_id)::uuid
-), m as (
-    select
-        q.list,
-        (sqlc.arg(status)::text = 'all' or q.lifecycle = sqlc.arg(status)::text)
+        fs.list,
+        (sqlc.arg(status)::text = 'all' or fs.lifecycle = sqlc.arg(status)::text)
         and (sqlc.arg(judgement)::text = 'all'
-             or (case when q.judgement_expired then 'undecided' else coalesce(q.judgement, 'undecided') end) = sqlc.arg(judgement)::text)
-        and (sqlc.arg(profile)::text = '' or q.profile = sqlc.arg(profile)::text)
-        and (sqlc.arg(file)::text = '' or strpos(lower(q.file), lower(sqlc.arg(file)::text)) > 0)
-        and not exists (select 1 from unnest(sqlc.arg(texts)::text[]) as t(word) where strpos(q.haystack, lower(t.word)) = 0) as matched,
-        (case sqlc.arg(list)::text when '' then q.list <> 'discarded' when 'all' then true else q.list = sqlc.arg(list)::text end) as listed
-    from q
+             or effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = sqlc.arg(judgement)::text)
+        and (sqlc.arg(profile)::text = '' or fs.profile = sqlc.arg(profile)::text)
+        and (sqlc.arg(file)::text = '' or strpos(lower(fs.file), lower(sqlc.arg(file)::text)) > 0)
+        and not exists (select 1 from unnest(sqlc.arg(texts)::text[]) as t(word)
+                        where strpos(lower(concat_ws(' ', fs.file, fs.category, fs.rule, fs.function, fs.summary)), lower(t.word)) = 0)
+        and (case sqlc.arg(level)::text when '' then true when 'unreviewed' then fs.list = 'unreviewed'
+             else fs.list = 'kept' and fs.confidence = sqlc.arg(level)::text end)
+        and (sqlc.narg(run)::int is null or exists (
+             select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
+             where o2.finding_id = fs.id and r2.number = sqlc.narg(run)::int))
+        and (sqlc.narg(new_in)::int is null or fs.first_run = sqlc.narg(new_in)::int)
+        and (sqlc.narg(age_from)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) >= sqlc.narg(age_from)::int)
+        and (sqlc.narg(age_to)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) <= sqlc.narg(age_to)::int) as matched,
+        (case sqlc.arg(list)::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = sqlc.arg(list)::text end) as listed
+    from finding_state fs
+    where fs.project_id = sqlc.arg(project_id)::uuid
 )
 select
     count(*)::int as total,

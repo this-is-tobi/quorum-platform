@@ -218,6 +218,66 @@ func TestTheQueueFiltersByStatusJudgementProfileListFileAndText(t *testing.T) {
 	}
 }
 
+// TestTheQueueListsWhatEachNewWordSays walks level, run, new and age over two runs: the second drops the write's
+// finding and finds one more, and the findings were first seen on days of their own.
+func TestTheQueueListsWhatEachNewWordSays(t *testing.T) {
+	e, n := withEveryProfile(t)
+	const found = "security|kept|src/new.ts"
+	second := fixture(t, "all-profiles.json")
+	second["meta"].(map[string]any)["durationMs"] = 2000.0
+	kept := second["kept"].([]any)
+	added := map[string]any{}
+	for k, v := range kept[0].(map[string]any) {
+		added[k] = v
+	}
+	added["id"], added["fingerprint"], added["file"] = "a10000000099", "aa00000000000099:1", "src/new.ts"
+	second["kept"] = append(slices.Delete(slices.Clone(kept), 2, 3), added)
+	e.upload("alpha", encode(t, second))
+	for key, days := range map[string]int{query: 3, handler: 10, save: 10, build: 45, names: 45, token: 100, fetch: 3, loader: 60, handlerLate: 60} {
+		e.AsOwner(func(o platformtest.Owner) {
+			o.Exec(`update findings set first_seen_at = now() - make_interval(days => $1) - interval '1 hour' where number = $2`, days, n[key])
+		})
+	}
+	rows := []struct {
+		name, q string
+		want    []string
+	}{
+		{"a high level", everything + " level:high", []string{query, handler, build, token, found}},
+		{"a medium level", everything + " level:medium", []string{save, names}},
+		{"a low level, which no finding holds", everything + " level:low", nil},
+		{"the unreviewed level", everything + " level:unreviewed", []string{fetch}},
+		{"a level said twice is the last said", everything + " level:low level:medium", []string{save, names}},
+		{"a level over the default list", "status:all judgement:all level:high", []string{query, handler, build, token, found}},
+		{"the first run holds every finding of it", everything + " run:1", []string{query, handler, save, build, names, token, loader, handlerLate, fetch}},
+		{"the second run drops the write's", everything + " run:2", []string{query, handler, build, names, token, loader, handlerLate, fetch, found}},
+		{"a run no one holds", everything + " run:3", nil},
+		{"new in the first run", everything + " new:1", []string{query, handler, save, build, names, token, loader, handlerLate, fetch}},
+		{"new in the second run", everything + " new:2", []string{found}},
+		{"new in a run that found nothing", everything + " new:3", nil},
+		{"an age from and to", everything + " age:0-7", []string{query, fetch, found}},
+		{"an age from and to, ends included", everything + " age:10-45", []string{handler, save, build, names}},
+		{"an age of one day count", everything + " age:10-10", []string{handler, save}},
+		{"an age with no end", everything + " age:45-", []string{build, names, token, loader, handlerLate}},
+		{"an age no finding has", everything + " age:200-", nil},
+		{"every word at once", "status:all judgement:all list:all level:high run:2 new:1 age:0-10", []string{query, handler}},
+		{"a word said with its default", everything + " level:unreviewed age:0-", []string{fetch}},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			queue := e.queue(row.q)
+			got, want := keysOf(queue), slices.Clone(row.want)
+			sort.Strings(got)
+			sort.Strings(want)
+			if !slices.Equal(got, want) {
+				t.Fatalf("q=%q keeps %v, want %v", row.q, got, want)
+			}
+			if queue.Shown != len(want) || queue.Total != 10 {
+				t.Errorf("q=%q says %d of %d, want %d of 10: the count under the table is the rows' own", row.q, queue.Shown, queue.Total, len(want))
+			}
+		})
+	}
+}
+
 func TestTheQueueHidesDiscardedUnlessAskedAndCountsThem(t *testing.T) {
 	e, _ := withEveryProfile(t)
 	rows := []struct {
@@ -425,7 +485,7 @@ func TestAQueueRowNamesTheDecisionsThatHoldItsAxesAndTheRunItShows(t *testing.T)
 }
 
 func TestParseFilterRefusesAnUnknownWord(t *testing.T) {
-	const title = "Unknown filter colour: use status, judgement, profile, list or file."
+	const title = "Unknown filter colour: use status, judgement, profile, list, file, level, run, new or age."
 	e := newEnv(t)
 	for _, q := range []string{"colour:red", "status:open colour:red", "colour:red  status:open", "status:open  profile:all colour:"} {
 		rec, _ := e.queueAt(url.Values{"q": {q}})

@@ -22,11 +22,15 @@ function project(extra: Partial<Project> = {}): Project {
     defaultBranch: 'main',
     createdAt: '2026-12-01T10:00:00Z',
     summary: {
-      lastRun: { number: 8, head: 'c'.repeat(40), receivedAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(), view: 'full' },
+      lastRun: { number: 8, head: 'c'.repeat(40), receivedAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(), view: 'full', kept: 6, gaps: 0 },
       open: { total: 7, byProfile: [{ profile: 'security', count: 5 }, { profile: 'code-review', count: 2 }] },
       triage: { undecided: 4, true: 1, false: 1, notExploitable: 1, medianDecisionMs: 47000 },
       oldestOpen: { days: 12, profile: 'security', level: 'high' },
       trend: { keptPerRun: [3, 1, 4], newThisWeek: 5, resolvedThisWeek: 2 },
+      undecided: { count: 4 },
+      unreviewed: { count: 0 },
+      judgedLast7Days: 2,
+      noDecisionAfter14Days: { count: 1, of: 3 },
     },
     ...extra,
   }
@@ -76,7 +80,7 @@ describe('summaryPage', () => {
   })
 
   it('says no run yet for a project that has none', async () => {
-    fake.answer(platformPath, { body: project({ summary: { open: { total: 0, byProfile: [] }, triage: { undecided: 0, true: 0, false: 0, notExploitable: 0 }, trend: { keptPerRun: [], newThisWeek: 0, resolvedThisWeek: 0 } } }) })
+    fake.answer(platformPath, { body: project({ summary: { open: { total: 0, byProfile: [] }, triage: { undecided: 0, true: 0, false: 0, notExploitable: 0 }, trend: { keptPerRun: [], newThisWeek: 0, resolvedThisWeek: 0 }, undecided: { count: 4 }, unreviewed: { count: 0 }, judgedLast7Days: 2, noDecisionAfter14Days: { count: 1, of: 3 } } }) })
     const wrapper = await page()
 
     expect(wrapper.text()).toContain('Example project · no run yet')

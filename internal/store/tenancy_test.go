@@ -26,6 +26,10 @@ var knownTables = []string{
 	"sessions", "validations", "votes",
 }
 
+// every view the migrations make, for the same reason: the walk finds a view without the hold,
+// and this list finds one that disappeared.
+var knownViews = []string{"finding_state"}
+
 type tableInfo struct {
 	name   string
 	hasOrg bool
@@ -55,6 +59,40 @@ func tablesOf(t *testing.T, conn *pgx.Conn) []tableInfo {
 		t.Fatal(err)
 	}
 	return tables
+}
+
+// viewsOf is the views of the schema. A view cannot enable row-level security: what holds it is
+// security_invoker, which makes it read its tables with the caller's rights, so their policies apply.
+func viewsOf(t *testing.T, conn *pgx.Conn) []tableInfo {
+	t.Helper()
+	rows, err := conn.Query(context.Background(), `
+		select c.relname,
+		       exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'org_id' and not a.attisdropped)
+		from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		where n.nspname = 'public' and c.relkind in ('v', 'm')
+		order by c.relname`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var views []tableInfo
+	for rows.Next() {
+		var view tableInfo
+		if err := rows.Scan(&view.name, &view.hasOrg); err != nil {
+			t.Fatal(err)
+		}
+		views = append(views, view)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return views
+}
+
+// relationsOf is the tables and the views, which the tests of what a role reads and may do walk alike.
+func relationsOf(t *testing.T, conn *pgx.Conn) []tableInfo {
+	t.Helper()
+	return append(tablesOf(t, conn), viewsOf(t, conn)...)
 }
 
 // tenantTables are the tables the policy `tenant` guards: every table with an
@@ -240,13 +278,41 @@ func policiesOf(t *testing.T, conn *pgx.Conn, table string) map[string]policy {
 	return found
 }
 
+func TestEveryViewIsSecurityInvoker(t *testing.T) {
+	d := dbtest.New(t)
+	conn := d.Connect(t, d.AppConfig)
+	views := viewsOf(t, conn)
+
+	names := make([]string, 0, len(views))
+	for _, view := range views {
+		names = append(names, view.name)
+	}
+	for _, known := range knownViews {
+		if !slices.Contains(names, known) {
+			t.Errorf("the schema holds no view %s, which the migrations make; it holds %v", known, names)
+		}
+	}
+	for _, view := range views {
+		var options []string
+		if err := conn.QueryRow(context.Background(), `select coalesce(reloptions, '{}') from pg_class where oid = $1::regclass`, quoted(view.name)).Scan(&options); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(options, "security_invoker=true") {
+			t.Errorf("the view %s has the options %v, want security_invoker=true: without it the view reads its tables as its owner, past their row-level security", view.name, options)
+		}
+		if !view.hasOrg {
+			t.Errorf("the view %s has no org_id column, which every tenant row carries", view.name)
+		}
+	}
+}
+
 func TestNoTenantBoundReadsZeroRowsOfEveryTable(t *testing.T) {
 	d := dbtest.New(t)
 	org := d.Store(t).Org()
 	seed(t, d, org)
 	owner, app := d.Connect(t, d.OwnerConfig), d.Connect(t, d.AppConfig)
 
-	for _, table := range tenantTables(tablesOf(t, app)) {
+	for _, table := range tenantTables(relationsOf(t, app)) {
 		t.Run(table.name, func(t *testing.T) {
 			query := "select count(*) from " + quoted(table.name)
 			if n := countBound(t, owner, org, query); n == 0 {
@@ -276,7 +342,7 @@ func TestAnotherTenantsRowsAreInvisibleAndUnwritable(t *testing.T) {
 	seed(t, d, theirs)
 	owner, app := d.Connect(t, d.OwnerConfig), d.Connect(t, d.AppConfig)
 
-	for _, table := range tenantTables(tablesOf(t, app)) {
+	for _, table := range tenantTables(relationsOf(t, app)) {
 		t.Run(table.name, func(t *testing.T) {
 			column := "org_id"
 			if table.name == "organizations" {
@@ -421,6 +487,7 @@ var appGrants = map[string][]string{
 	"organizations": {"SELECT"},
 	"deployment":    {"SELECT"},
 	"validations":   {"SELECT"},
+	"finding_state": {"SELECT"},
 	versionTable:    {"SELECT"},
 }
 
@@ -467,7 +534,7 @@ func TestTheAppRoleHoldsExactlyTheGrantsOfTheMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, table := range tablesOf(t, app) {
+	for _, table := range relationsOf(t, app) {
 		want, found := appGrants[table.name]
 		if !found {
 			t.Errorf("table %s has no row in the matrix of the app's grants: add it, with what the app may do to it", table.name)

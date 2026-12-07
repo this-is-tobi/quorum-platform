@@ -1,28 +1,16 @@
 -- name: SummaryFindings :many
 -- What a project's summary counts of its findings, one row for each profile that has any: a finding is read as
--- its last occurrence says, and counts when that occurrence was kept or unreviewed. open is those whose
+-- finding_state says, and counts when its last occurrence was kept or unreviewed. open is those whose
 -- lifecycle is open; of them, how many hold each judgement now, a not exploitable one whose time has come read
 -- as undecided at the time the caller says it is; and, of those the project holds, how many were first seen
 -- after the week began and how many were resolved after it did. Every row is read in one statement, so the
 -- total a caller adds up is the sum of the rows it holds.
 with live as (
     select
-        f.profile, f.first_seen_at,
-        coalesce(l.value, 'open')::text as lifecycle, l.created_at as lifecycle_at,
-        (case when j.value = 'not-exploitable' and j.expires_at <= sqlc.arg(now)::timestamptz then 'undecided'
-              else coalesce(j.value, 'undecided') end)::text as judgement
-    from findings f
-    join runs r on r.project_id = f.project_id and r.number = f.last_run
-    join occurrences o on o.run_id = r.id and o.finding_id = f.id
-    left join lateral (
-        select d.value, d.expires_at from decisions d
-        where d.finding_id = f.id and d.axis = 'judgement' and not exists (select 1 from decisions s where s.supersedes = d.id)
-    ) j on true
-    left join lateral (
-        select d.value, d.created_at from decisions d
-        where d.finding_id = f.id and d.axis = 'lifecycle' and not exists (select 1 from decisions s where s.supersedes = d.id)
-    ) l on true
-    where f.project_id = sqlc.arg(project_id)::uuid and o.list in ('kept', 'unreviewed')
+        fs.profile, fs.first_seen_at, fs.lifecycle, fs.lifecycle_at,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement
+    from finding_state fs
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.list in ('kept', 'unreviewed')
 )
 select
     profile,
@@ -41,16 +29,21 @@ order by profile;
 -- The open finding that was first seen longest ago, the lowest number among those seen together: the same
 -- findings as the summary counts as open, with the level its last occurrence kept it at, none for an
 -- unreviewed one.
-select f.profile, f.first_seen_at, o.confidence as level
-from findings f
-join runs r on r.project_id = f.project_id and r.number = f.last_run
-join occurrences o on o.run_id = r.id and o.finding_id = f.id
-where f.project_id = $1 and o.list in ('kept', 'unreviewed')
-  and coalesce((
-      select d.value from decisions d
-      where d.finding_id = f.id and d.axis = 'lifecycle' and not exists (select 1 from decisions s where s.supersedes = d.id)
-  ), 'open') = 'open'
-order by f.first_seen_at, f.number
+select fs.profile, fs.first_seen_at, fs.confidence as level
+from finding_state fs
+where fs.project_id = $1 and fs.list in ('kept', 'unreviewed') and fs.lifecycle = 'open'
+order by fs.first_seen_at, fs.number
+limit 1;
+
+-- name: SummaryOldestUndecided :one
+-- The open finding no judgement holds, or whose not exploitable one has expired at the time the caller
+-- says it is, that was first seen longest ago, the lowest number among those seen together: with the
+-- level its last occurrence kept it at, none for an unreviewed one.
+select fs.profile, fs.first_seen_at, fs.confidence as level
+from finding_state fs
+where fs.project_id = sqlc.arg(project_id)::uuid and fs.list in ('kept', 'unreviewed') and fs.lifecycle = 'open'
+  and effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = 'undecided'
+order by fs.first_seen_at, fs.number
 limit 1;
 
 -- name: SummaryMedianDecision :one
@@ -67,9 +60,11 @@ where f.project_id = sqlc.arg(project_id)::uuid
 
 -- name: SummaryLastRun :one
 -- The latest run of a project that was read: its number, its view, the commit its review's diff ended at, when
--- its source names one, and when the platform received it.
-select number, view, coalesce(source ->> 'head', '')::text as head, received_at
-from runs where project_id = $1 and status = 'read' order by number desc limit 1;
+-- its source names one, when the platform received it, how many findings it kept and how many gaps it lists.
+select r.number, r.view, coalesce(r.source ->> 'head', '')::text as head, r.received_at,
+       (select count(*) from occurrences o where o.run_id = r.id and o.list = 'kept')::int as kept,
+       run_gaps(r.meta) as gaps
+from runs r where r.project_id = $1 and r.status = 'read' order by r.number desc limit 1;
 
 -- name: SummaryKeptPerRun :many
 -- The findings the panel kept in each of the project's last runs that were read, over every profile, the newest first.

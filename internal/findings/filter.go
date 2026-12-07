@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -17,8 +18,15 @@ const (
 	wordProfile   = "profile"
 	wordList      = "list"
 	wordFile      = "file"
+	wordLevel     = "level"
+	wordRun       = "run"
+	wordNew       = "new"
+	wordAge       = "age"
 	all           = "all"
 )
+
+// maxAgeDays is the oldest age a filter may name, in whole days: a hundred years, past anything a project holds.
+const maxAgeDays = 36500
 
 // Filter is a queue's filter line as the platform reads it. The zero value of a field is its default when
 // the person said nothing: the open findings, the undecided ones, of every profile; the kept and the
@@ -36,6 +44,14 @@ type Filter struct {
 	File string
 	// Text are the words of free text, each of which a finding's file, category, rule, function or summary holds.
 	Text []string
+	// Level is high, medium or low for a kept finding of that confidence, or unreviewed for the list of that name; empty for any.
+	Level string
+	// Run is the number of a run whose occurrence of a finding keeps it in the list; none for any finding.
+	Run *int32
+	// New is the number of the run that found a finding first; none for any finding.
+	New *int32
+	// AgeFrom and AgeTo bound a finding's age in whole days since it was first seen, inclusive; none for no bound.
+	AgeFrom, AgeTo *int32
 }
 
 // keyed is a word of the line that names a filter: a key of letters, digits, underscores and hyphens, a colon
@@ -47,11 +63,19 @@ var values = map[string][]string{
 	wordStatus:    {"open", "resolved", all},
 	wordJudgement: {"undecided", "true", "false", "not-exploitable", all},
 	wordList:      {"kept", "discarded", "unreviewed", all},
+	wordLevel:     {"high", "medium", "low", "unreviewed"},
 }
+
+// number is the digits of a run's number or an age's days, and nothing else: no sign, no space, no exponent.
+var number = regexp.MustCompile(`^[0-9]{1,9}$`)
+
+// ageShape is an age's bounds: the days it begins at, a hyphen and the days it ends at, which a range with no end leaves out.
+var ageShape = regexp.MustCompile(`^([0-9]{1,9})-([0-9]{1,9})?$`)
 
 func unknown(word string) *problem.Problem {
 	return problem.New(http.StatusUnprocessableEntity, "filter.unknown",
-		"Unknown filter "+word+": use "+wordStatus+", "+wordJudgement+", "+wordProfile+", "+wordList+" or "+wordFile+".")
+		"Unknown filter "+word+": use "+wordStatus+", "+wordJudgement+", "+wordProfile+", "+wordList+", "+wordFile+", "+
+			wordLevel+", "+wordRun+", "+wordNew+" or "+wordAge+".")
 }
 
 func unsuitable(word string) *problem.Problem {
@@ -61,6 +85,12 @@ func unsuitable(word string) *problem.Problem {
 		takes = "a profile's id or all"
 	case wordFile:
 		takes = "part of a file's path"
+	case wordLevel:
+		takes = "high, medium, low or unreviewed"
+	case wordRun, wordNew:
+		takes = "a run's number"
+	case wordAge:
+		takes = "<from>-<to> in days, or <from>- for no end"
 	default:
 		takes = strings.Join(values[word][:len(values[word])-1], ", ") + " or " + all
 	}
@@ -76,7 +106,7 @@ func unreadable() *problem.Problem {
 // ParseFilter reads the filter line as the person typed it, the one parser of it: the web app sends the text
 // and parses nothing. The line is words separated by white space, each a filter, `status:open` or
 // `judgement:undecided`, or free text. A filter said twice is the last one said. A word that names a filter
-// the platform does not have is a *problem.Problem, 422 filter.unknown, whose title names the word and the five
+// the platform does not have is a *problem.Problem, 422 filter.unknown, whose title names the word and the nine
 // that exist, and a value a filter does not take, or a line that holds U+0000 or bytes that are no text, is 422
 // filter.invalid: each word is handed to the database as text, which holds neither.
 func ParseFilter(text string) (Filter, error) {
@@ -92,12 +122,20 @@ func ParseFilter(text string) (Filter, error) {
 		}
 		key, value := m[1], m[2]
 		switch key {
-		case wordStatus, wordJudgement, wordList:
+		case wordStatus, wordJudgement, wordList, wordLevel:
 			if !slices.Contains(values[key], value) {
 				return Filter{}, unsuitable(key)
 			}
 		case wordProfile, wordFile:
 			if value == "" {
+				return Filter{}, unsuitable(key)
+			}
+		case wordRun, wordNew:
+			if _, ok := runNumber(value); !ok {
+				return Filter{}, unsuitable(key)
+			}
+		case wordAge:
+			if _, _, ok := ageBounds(value); !ok {
 				return Filter{}, unsuitable(key)
 			}
 		default:
@@ -117,7 +155,52 @@ func ParseFilter(text string) (Filter, error) {
 			}
 		case wordFile:
 			f.File = value
+		case wordLevel:
+			f.Level = value
+		case wordRun:
+			f.Run = runPointer(value)
+		case wordNew:
+			f.New = runPointer(value)
+		case wordAge:
+			f.AgeFrom, f.AgeTo, _ = ageBounds(value)
 		}
 	}
 	return f, nil
+}
+
+// runNumber reads a run's number, which is at least 1.
+func runNumber(value string) (int32, bool) {
+	if !number.MatchString(value) {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(value, 10, 32)
+	return int32(n), err == nil && n >= 1
+}
+
+func runPointer(value string) *int32 {
+	n, _ := runNumber(value)
+	return &n
+}
+
+// ageBounds reads <from>-<to>, or <from>- for no end, in whole days: from is no more than to, and to is no more than
+// the oldest age a filter names.
+func ageBounds(value string) (from, to *int32, ok bool) {
+	m := ageShape.FindStringSubmatch(value)
+	if m == nil {
+		return nil, nil, false
+	}
+	low, err := strconv.ParseInt(m[1], 10, 32)
+	if err != nil || low > maxAgeDays {
+		return nil, nil, false
+	}
+	start := int32(low)
+	if m[2] == "" {
+		return &start, nil, true
+	}
+	high, err := strconv.ParseInt(m[2], 10, 32)
+	if err != nil || high > maxAgeDays || high < low {
+		return nil, nil, false
+	}
+	end := int32(high)
+	return &start, &end, true
 }

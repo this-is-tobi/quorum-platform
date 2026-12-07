@@ -32,12 +32,13 @@ const (
 
 // Project is a repository the organization follows.
 type Project struct {
-	Slug          string    `json:"slug" doc:"The name its routes and its pages call it by: lower-case letters, digits, dots, underscores and hyphens."`
-	Name          string    `json:"name" doc:"The name people read, as the admin who added it wrote it."`
-	Repository    string    `json:"repository" doc:"The repository's address, https://<host>/<owner>/<name>."`
-	DefaultBranch string    `json:"defaultBranch" doc:"The branch results are measured against."`
-	CreatedAt     time.Time `json:"createdAt" doc:"When the project was added."`
-	Summary       *Summary  `json:"summary,omitempty" doc:"What the project holds, in numbers of one snapshot. Only the route that reads one project answers it."`
+	Slug          string         `json:"slug" doc:"The name its routes and its pages call it by: lower-case letters, digits, dots, underscores and hyphens."`
+	Name          string         `json:"name" doc:"The name people read, as the admin who added it wrote it."`
+	Repository    string         `json:"repository" doc:"The repository's address, https://<host>/<owner>/<name>."`
+	DefaultBranch string         `json:"defaultBranch" doc:"The branch results are measured against."`
+	CreatedAt     time.Time      `json:"createdAt" doc:"When the project was added."`
+	Summary       *Summary       `json:"summary,omitempty" doc:"What the project holds, in numbers of one snapshot. Only the route that reads one project answers it."`
+	Counts        *ProjectCounts `json:"counts,omitempty" doc:"What the list says of the project, in numbers of one snapshot. Only the route that lists the projects answers it."`
 }
 
 type createInput struct {
@@ -155,13 +156,17 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		OperationID: "list-projects",
 		Method:      http.MethodGet,
 		Path:        "/v1/projects",
-		Summary:     "The projects of the organization, by slug",
+		Summary:     "The projects of the organization, by slug, each with its counts",
 		Tags:        []string{"projects"},
 	}, authz.ProjectsRead, func(ctx context.Context, _ *struct{}) (*listOutput, error) {
 		var rows []db.ListProjectsRow
-		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
+		var counts map[string]ProjectCounts
+		err := s.WithOrgSnapshot(ctx, func(q *db.Queries) error {
 			var err error
-			rows, err = q.ListProjects(ctx)
+			if rows, err = q.ListProjects(ctx); err != nil {
+				return err
+			}
+			counts, err = countsOf(ctx, q, store.Timestamp(clock()))
 			return err
 		})
 		if err != nil {
@@ -170,6 +175,8 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		listed := make([]Project, len(rows))
 		for i, r := range rows {
 			listed[i] = projectOf(r.Slug, r.Name, r.Repository, r.DefaultBranch, r.CreatedAt)
+			c := counts[r.Slug]
+			listed[i].Counts = &c
 		}
 		return &listOutput{Body: listed}, nil
 	})
@@ -193,7 +200,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 			if err != nil {
 				return err
 			}
-			summary, err = summaryOf(ctx, q, id, store.Timestamp(clock()))
+			summary, err = summaryOf(ctx, q, id, in.Project, store.Timestamp(clock()))
 			return err
 		})
 		if errors.Is(err, store.ErrNoRows) {

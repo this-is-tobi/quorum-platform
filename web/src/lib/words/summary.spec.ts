@@ -8,11 +8,15 @@ const now = new Date('2026-12-05T12:00:00Z')
 
 function summary(extra: Partial<Summary> = {}): Summary {
   return {
-    lastRun: { number: 8, head: 'c'.repeat(40), receivedAt: '2026-12-05T09:00:00Z', view: 'full' },
+    lastRun: { number: 8, head: 'c'.repeat(40), receivedAt: '2026-12-05T09:00:00Z', view: 'full', kept: 6, gaps: 0 },
     open: { total: 7, byProfile: [{ profile: 'security', count: 5 }, { profile: 'code-review', count: 2 }] },
     triage: { undecided: 4, true: 1, false: 1, notExploitable: 1, medianDecisionMs: 47000 },
     oldestOpen: { days: 12, profile: 'security', level: 'high' },
     trend: { keptPerRun: [3, 1, 4, 1, 5, 9, 2, 6], newThisWeek: 5, resolvedThisWeek: 2 },
+    undecided: { count: 4 },
+    unreviewed: { count: 0 },
+    judgedLast7Days: 2,
+    noDecisionAfter14Days: { count: 1, of: 3 },
     ...extra,
   }
 }
@@ -33,7 +37,7 @@ describe('summaryWords', () => {
 
   it('says a public view, a run with no head, and a day in the singular', () => {
     const words = summaryWords('p', summary({
-      lastRun: { number: 1, receivedAt: '2026-12-05T11:59:30Z', view: 'public' },
+      lastRun: { number: 1, receivedAt: '2026-12-05T11:59:30Z', view: 'public', kept: 0, gaps: 0 },
       oldestOpen: { days: 1, profile: 'security' },
     }), now)
 
