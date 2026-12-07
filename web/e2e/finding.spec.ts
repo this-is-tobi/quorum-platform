@@ -55,7 +55,6 @@ test('shows every profile\'s lines of the all-profiles result', async ({ page })
     await expect(page.getByRole('heading', { level: 1 }), head).toHaveText(head)
     await expect(page.getByText('first seen run #1 · in 1 run · identity: exact')).toBeVisible()
   }
-  await expect(page.getByRole('contentinfo')).toHaveText('j k next and previous finding · escape goes back to the queue · t f n u r decide · ? shows every key')
 
   // The lines that only some findings have: the cited line moved to its quote, its coverage and its related code.
   await openFinding(page, slug, heads[0][1])

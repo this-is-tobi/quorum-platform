@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Field, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
-import { useLoad } from '~/composables/useLoad'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
@@ -15,12 +15,12 @@ import { failureWords, problemTitle } from '~/lib/words/problems'
 /**
  * The first run (Decision 34): while the organization has no project, an admin is shown how
  * to add the first and how to upload a result to it, and anyone else who to ask. With a project,
- * there is nothing to start: the page leads on to the first project's queue.
+ * there is nothing to start: the page leads on to the first project's queue. The list of projects is the
+ * shell's, loaded once: this page reads it, and says so when it did not load.
  */
 const router = useRouter()
 const { config, can } = useSession()
 const projects = useProjects()
-const load = useLoad('the projects', () => projects.load())
 
 const isAdmin = computed(() => can('projects.write'))
 
@@ -69,9 +69,7 @@ async function add() {
 
 <template>
   <section class="mx-auto max-w-2xl py-8">
-    <p v-if="load.words.value" role="status" class="text-sm text-muted-foreground">
-      <ShownText :text="load.words.value" />
-    </p>
+    <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
     <template v-else-if="projects.list.value && projects.list.value.length === 0">
       <template v-if="isAdmin">
         <h1 class="text-2xl font-semibold">

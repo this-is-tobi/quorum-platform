@@ -72,7 +72,8 @@ test.describe('against a platform of its own, in the OIDC mode', () => {
     await expect(page.getByText(`You are signed in as ${people.newcomer.name}, and this organization gives you no role yet.`)).toBeVisible()
     await expect(page.getByText(`localhost:${ownPorts.provider} · ${people.newcomer.subject}`)).toBeVisible()
     await expect(page.getByText('No admin exists yet: whoever deploys the platform names the first one with QUORUM_PLATFORM_BOOTSTRAP_ADMIN')).toBeVisible()
-    await expect(page.getByRole('banner')).toContainText(`${people.newcomer.name} · no role`)
+    // The page has no menu around it, so it holds the way out.
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
 
     // Once the bootstrap admin has signed in, the sentence is no longer true, and is gone.
     const admin = await page.context().browser()!.newContext({ ignoreHTTPSErrors: true })
@@ -91,12 +92,13 @@ test.describe('against a platform of its own, in the OIDC mode', () => {
 
     await expect(page).toHaveURL(`${stack.appURL}/`)
     await expect(page.getByRole('heading', { name: 'Welcome. No project yet.' })).toBeVisible()
-    await expect(page.getByRole('banner')).toContainText(`${people.admin.name} · admin`)
-    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    await page.getByRole('button', { name: people.admin.name }).click()
+    await expect(page.getByRole('menu')).toContainText(`localhost:${ownPorts.provider} · admin`)
+    await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
     const cookies = await context.cookies(stack.appURL)
     expect(cookies.map(cookie => cookie.name)).toContain('__Host-Http-qp-session')
 
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
     await expect(page.getByRole('heading', { name: 'Sign in to quorum-platform' })).toBeVisible()
   })
 })
@@ -121,7 +123,9 @@ test.describe('against a platform of its own, in the local mode', () => {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
     await expect(page.getByRole('heading', { name: 'Welcome. No project yet.' })).toBeVisible()
-    await expect(page.getByRole('banner')).toContainText('· admin')
+    await page.locator('header button[aria-haspopup="menu"]').click()
+    await expect(page.getByRole('menu')).toContainText('a one-time code on this machine · admin')
+    await page.keyboard.press('Escape')
     const cookies = await context.cookies(stack.appURL)
     expect(cookies.map(cookie => cookie.name)).toContain('qp-session')
   })

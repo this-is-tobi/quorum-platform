@@ -1,0 +1,83 @@
+<script setup lang="ts">
+import { useTemplateRef, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import AppSidebar from '~/components/AppSidebar.vue'
+import PersonMenu from '~/components/PersonMenu.vue'
+import ShownText from '~/components/ShownText.vue'
+import SidebarToggle from '~/components/SidebarToggle.vue'
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '~/components/ui/breadcrumb'
+import { Separator } from '~/components/ui/separator'
+import { SidebarProvider } from '~/components/ui/sidebar'
+import { useDocumentTitle } from '~/composables/useDocumentTitle'
+import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
+import { breadcrumbLabel, skipToPage } from '~/lib/words/shell'
+
+/**
+ * The frame of every signed-in page (Decision 16): the sidebar, a sticky header with the sidebar's button, the
+ * breadcrumbs and the person's menu, and the page in a main region up to 1,440 px wide. It loads the list of
+ * projects, once, for the sidebar, the switcher and the pages to read, and names the document by the
+ * breadcrumbs.
+ */
+const route = useRoute()
+const session = useSession()
+const projects = useProjects()
+const main = useTemplateRef<HTMLElement>('main')
+
+useDocumentTitle()
+
+// The projects the person may read name the frame; a person with no role reads none.
+watch(() => session.me.value?.role, (role) => {
+  if (role) {
+    void projects.load()
+  }
+}, { immediate: true })
+
+// The project in the address is the one visited last, which the pages that are no project's name.
+watch([() => route.params.project, projects.list], ([slug, list]) => {
+  if (typeof slug === 'string' && list?.some(project => project.slug === slug)) {
+    projects.remember(slug)
+  }
+}, { immediate: true })
+
+// A link of the page is not a route: the browser would add `#main` to the address, so the focus is moved by hand.
+function skip() {
+  main.value?.focus()
+}
+</script>
+
+<template>
+  <SidebarProvider>
+    <a href="#main" class="bg-primary text-primary-foreground focus:ring-ring absolute top-2 left-2 z-100 -translate-y-16 rounded-md px-3 py-2 text-sm font-medium focus:translate-y-0 focus:ring-2 focus:outline-none" @click.prevent="skip">
+      {{ skipToPage }}
+    </a>
+    <AppSidebar />
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header class="bg-background/90 sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b pr-4 pl-3 backdrop-blur-sm backdrop-saturate-150">
+        <SidebarToggle />
+        <Separator orientation="vertical" class="mx-1 data-[orientation=vertical]:h-4" />
+        <Breadcrumb :aria-label="breadcrumbLabel" class="min-w-0 flex-1">
+          <BreadcrumbList class="flex-nowrap gap-1.5 sm:gap-1.5">
+            <template v-for="(crumb, index) in route.meta.crumbs(route)" :key="index">
+              <BreadcrumbSeparator v-if="index > 0" />
+              <BreadcrumbItem class="min-w-0">
+                <BreadcrumbLink v-if="crumb.to" as-child>
+                  <RouterLink :to="crumb.to" class="text-muted-foreground hover:text-foreground inline-flex min-h-6 min-w-6 items-center truncate hover:no-underline">
+                    <ShownText :text="crumb.label" />
+                  </RouterLink>
+                </BreadcrumbLink>
+                <BreadcrumbPage v-else class="truncate font-medium">
+                  <ShownText :text="crumb.label" />
+                </BreadcrumbPage>
+              </BreadcrumbItem>
+            </template>
+          </BreadcrumbList>
+        </Breadcrumb>
+        <PersonMenu />
+      </header>
+      <main id="main" ref="main" tabindex="-1" class="mx-auto w-full max-w-360 flex-1 px-4 pt-6 pb-12 sm:px-8">
+        <slot />
+      </main>
+    </div>
+  </SidebarProvider>
+</template>

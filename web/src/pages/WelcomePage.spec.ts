@@ -26,6 +26,8 @@ async function page(mode: 'oidc' | 'local' = 'oidc') {
     routes: [{ path: '/', component: WelcomePage }, { path: '/projects/:project/findings', name: 'queue', component: { render: () => null } }],
   })
   await router.push('/')
+  // The shell loads the list, once, before any page reads it.
+  await useProjects().load()
   const wrapper = mount(WelcomePage, { global: { plugins: [router] } })
   await flushPromises()
   return { wrapper, router }
@@ -128,7 +130,8 @@ describe('welcomePage', () => {
 
     const { wrapper } = await page()
 
-    expect(wrapper.text()).toContain('The projects did not load: Something went wrong on the platform\'s side; its log holds request 9. Reload to try again.')
+    expect(wrapper.find('[role="alert"] p').text()).toBe('Projects did not load: Something went wrong on the platform\'s side; its log holds request 9. Reload to try again.')
+    expect(wrapper.find('[role="alert"] button').text()).toBe('Reload')
   })
 
   it('draws a word a person typed in the title as the text it is, never as the character', async () => {
@@ -137,6 +140,6 @@ describe('welcomePage', () => {
 
     const { wrapper } = await page()
 
-    expect(wrapper.find('[role="status"]').text()).toBe('The projects did not load: Another project is called ex<U+202E>ample. Reload to try again.')
+    expect(wrapper.find('[role="alert"] p').text()).toBe('Projects did not load: Another project is called ex<U+202E>ample. Reload to try again.')
   })
 })

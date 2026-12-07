@@ -1,4 +1,7 @@
+import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { ApiProblem } from '~/lib/api'
 import { fakePlatform, problem } from '~/test/platform'
 import { useProjects } from './useProjects'
@@ -22,21 +25,21 @@ beforeEach(() => {
 })
 
 describe('useProjects', () => {
-  it('lists the projects, and names the first as the current one', async () => {
+  it('lists the projects, and names none until the route or a visit chooses one', async () => {
     fake.answer('GET /v1/projects', { body: [alpha, beta] })
     const projects = useProjects()
 
     await projects.load()
 
     expect(projects.list.value).toEqual([alpha, beta])
-    expect(projects.current.value).toEqual(alpha)
+    expect(projects.failure.value).toBeNull()
+    expect(projects.current.value).toBeUndefined()
   })
 
-  it('has no current project while there is none, and none before it is loaded', async () => {
+  it('has no list before it is loaded, and an empty one when the organization has no project', async () => {
     fake.answer('GET /v1/projects', { body: [] })
     const projects = useProjects()
     expect(projects.list.value).toBeNull()
-    expect(projects.current.value).toBeUndefined()
 
     await projects.load()
 
@@ -44,15 +47,61 @@ describe('useProjects', () => {
     expect(projects.current.value).toBeUndefined()
   })
 
-  it('adds a project, which it then lists, and throws a refusal as the problem it is', async () => {
+  it('asks once however many times it is asked to load, and however many callers ask', async () => {
+    fake.answer('GET /v1/projects', { body: [alpha] })
+
+    await Promise.all([useProjects().load(), useProjects().load()])
+    await useProjects().load()
+
+    expect(fake.made('GET /v1/projects')).toHaveLength(1)
+  })
+
+  it('says the title of a refusal and keeps the list null, without throwing', async () => {
+    fake.answer('GET /v1/projects', problem(500, 'internal', 'Something went wrong on the platform\'s side; its log holds request 3fa.'))
+    const projects = useProjects()
+
+    await expect(projects.load()).resolves.toBeUndefined()
+
+    expect(projects.failure.value).toBe('Something went wrong on the platform\'s side; its log holds request 3fa.')
+    expect(projects.list.value).toBeNull()
+  })
+
+  it('says a load that never reached the platform in the words of a failure', async () => {
+    platform.current = async () => {
+      throw new TypeError('Failed to fetch')
+    }
+    const projects = useProjects()
+
+    await projects.load()
+
+    expect(projects.failure.value).toBe('The platform did not answer: Failed to fetch. Try again.')
+  })
+
+  it('clears the failure and asks again on a reload', async () => {
+    fake.answer('GET /v1/projects', problem(503, 'auth.unavailable', 'The identity provider did not answer: try again in a few seconds.'))
+    const projects = useProjects()
+    await projects.load()
+    expect(projects.failure.value).not.toBeNull()
+
+    fake.answer('GET /v1/projects', { body: [alpha] })
+    const again = projects.reload()
+    expect(projects.failure.value).toBeNull()
+    await again
+
+    expect(projects.list.value).toEqual([alpha])
+    expect(fake.made('GET /v1/projects')).toHaveLength(2)
+  })
+
+  it('adds a project, which it returns and then lists, and throws a refusal as the problem it is', async () => {
     fake.answer('GET /v1/projects', { body: [] })
     fake.answer('POST /v1/projects', { status: 201, body: alpha })
     const projects = useProjects()
     await projects.load()
 
     fake.answer('GET /v1/projects', { body: [alpha] })
-    await projects.add({ repository: alpha.repository, name: alpha.name, slug: alpha.slug, defaultBranch: 'main' })
+    const added = await projects.add({ repository: alpha.repository, name: alpha.name, slug: alpha.slug, defaultBranch: 'main' })
 
+    expect(added).toEqual(alpha)
     expect(projects.list.value).toEqual([alpha])
     expect(await fake.made('POST /v1/projects')[0]!.json()).toEqual({ repository: alpha.repository, name: 'Alpha', slug: 'alpha', defaultBranch: 'main' })
 
@@ -60,5 +109,88 @@ describe('useProjects', () => {
     const refused = await projects.add({ repository: alpha.repository, name: 'Alpha', slug: 'alpha', defaultBranch: 'main' }).catch((error: unknown) => error)
     expect(refused).toBeInstanceOf(ApiProblem)
     expect(refused).toMatchObject({ code: 'project.slug-taken' })
+  })
+})
+
+describe('useProjects().current', () => {
+  // A component under a router, as the shell is: the route's project is read where it is injected.
+  async function currentAt(path: string) {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/projects/:project/runs', component: { render: () => null } }, { path: '/:rest(.*)*', component: { render: () => null } }] })
+    await router.push(path)
+    let current: ReturnType<typeof useProjects>['current'] | undefined
+    mount(defineComponent({
+      setup() {
+        current = useProjects().current
+        return () => h('p')
+      },
+    }), { global: { plugins: [router] } })
+    await flushPromises()
+    return { current: current!, router }
+  }
+
+  beforeEach(() => {
+    fake.answer('GET /v1/projects', { body: [alpha, beta] })
+  })
+
+  it('follows the project in the address', async () => {
+    await useProjects().load()
+    const { current, router } = await currentAt('/projects/beta/runs')
+    expect(current.value).toEqual(beta)
+
+    await router.push('/projects/alpha/runs')
+
+    expect(current.value).toEqual(alpha)
+  })
+
+  it('falls back to the project last visited when the address names none, and the list holds it', async () => {
+    await useProjects().load()
+    localStorage.setItem('qp-project', 'beta')
+    useProjects().reset()
+    await useProjects().load()
+
+    const { current } = await currentAt('/')
+
+    expect(current.value).toEqual(beta)
+  })
+
+  it('falls back to the project last visited when the address names one the list does not hold', async () => {
+    await useProjects().load()
+    useProjects().remember('alpha')
+
+    const { current } = await currentAt('/projects/ghost/runs')
+
+    expect(current.value).toEqual(alpha)
+  })
+
+  it('names none when the visited project is not in the list, and keeps what was visited in the browser', async () => {
+    await useProjects().load()
+    useProjects().remember('ghost')
+
+    const { current } = await currentAt('/')
+
+    expect(current.value).toBeUndefined()
+    expect(localStorage.getItem('qp-project')).toBe('ghost')
+  })
+
+  it('names none outside a component, where no route is injected, but the project last visited', async () => {
+    await useProjects().load()
+    useProjects().remember('beta')
+
+    expect(useProjects().current.value).toEqual(beta)
+  })
+
+  it('goes on, naming the visited project, while the browser refuses its storage', async () => {
+    await useProjects().load()
+    vi.stubGlobal('localStorage', {
+      getItem: () => { throw new Error('blocked') },
+      setItem: () => { throw new Error('blocked') },
+    })
+
+    useProjects().remember('alpha')
+
+    expect(useProjects().current.value).toEqual(alpha)
+    useProjects().reset()
+    expect(useProjects().current.value).toBeUndefined()
+    vi.unstubAllGlobals()
   })
 })

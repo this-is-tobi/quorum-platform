@@ -1,11 +1,16 @@
-import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSession } from '~/composables/useSession'
 import NoRolePage from './NoRolePage.vue'
+
+const signOut = vi.hoisted(() => vi.fn())
+
+vi.mock('~/composables/useSignOut', () => ({ useSignOut: () => ({ signOut }) }))
 
 const ada = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada-1', mode: 'oidc' as const, role: '', permissions: [], noAdmin: false }
 
 beforeEach(() => {
+  signOut.mockReset()
   useSession().reset()
 })
 
@@ -35,7 +40,21 @@ describe('noRolePage', () => {
     expect(text).toContain('keycloak.example.com · a<U+0000>b.')
   })
 
+  it('holds a Sign out that takes the shared way out, since no menu frames the page', async () => {
+    useSession().me.value = ada
+
+    const wrapper = mount(NoRolePage)
+    const button = wrapper.find('button')
+
+    expect(button.text()).toBe('Sign out')
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(signOut).toHaveBeenCalledTimes(1)
+  })
+
   it('shows nothing while no one is signed in', () => {
     expect(mount(NoRolePage).text()).toBe('')
+    expect(mount(NoRolePage).find('button').exists()).toBe(false)
   })
 })

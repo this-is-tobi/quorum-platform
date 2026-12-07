@@ -155,18 +155,6 @@ test.describe('the views of the shared server', () => {
     await open(page, viewNamed('queue'), shared)
     const row = page.locator('tr[aria-selected="true"]')
 
-    // The map of keys, from its button by keyboard (a click does not focus a button in WebKit, so there is no
-    // focus to give back): the focus goes into it, Escape closes it, and the focus is on the button again.
-    const keysButton = page.getByRole('button', { name: '?', exact: true })
-    await keysButton.focus()
-    await page.keyboard.press('Enter')
-    const keys = page.getByRole('dialog', { name: 'Keys', exact: true })
-    await expect(keys).toBeVisible()
-    await expectFocusIn(keys)
-    await page.keyboard.press('Escape')
-    await expect(keys).toBeHidden()
-    await expect(keysButton).toBeFocused()
-
     // A chooser is named by its heading, takes the focus in, and gives it back to the selected row.
     for (const [key, title] of [['f', 'Why false?'], ['n', 'Why not exploitable?']] as const) {
       await page.locator(`button[aria-keyshortcuts="${key}"]`).click()
@@ -196,6 +184,46 @@ test.describe('the views of the shared server', () => {
 
     await expect(page.getByRole('dialog')).toBeHidden()
     await expect(filter).toBeFocused()
+  })
+
+  test.describe('at 375 pixels', () => {
+    test.use({ viewport: { width: 375, height: 800 } })
+
+    test('finds no WCAG 2.2 AA violation on any view, and gives every button and link 24 by 24 pixels at least', async ({ page }) => {
+      const small: Record<string, string[]> = {}
+      for (const view of mainViews) {
+        await open(page, view, shared)
+        const found = await undersized(page)
+        if (found.length > 0) {
+          small[view.name] = found
+        }
+        const { violations, passes } = await new AxeBuilder({ page }).withTags(tags).analyze()
+        expect(passes.length, view.name).toBeGreaterThan(0)
+        expect(violations.map(({ id, help, nodes }) => `${id}: ${help}\n${nodes.map(node => `  ${node.target.join(' ')}: ${node.failureSummary}`).join('\n')}`), view.name).toEqual([])
+      }
+
+      expect(small).toEqual({})
+    })
+
+    test('opens the sidebar as a sheet that axe finds sound, whose links take the room, and which a choice closes', async ({ page }) => {
+      await open(page, viewNamed('queue'), shared)
+      await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
+
+      await page.getByRole('button', { name: 'Open the menu' }).click()
+      const sheet = page.getByRole('dialog', { name: 'Sidebar', exact: true })
+      await expect(sheet).toBeVisible()
+      await expect(sheet.getByRole('link', { name: 'Runs', exact: true })).toBeVisible()
+      // The sheet slides in: the checks wait for it to settle.
+      await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length)).toBe(0)
+
+      expect(await undersized(page)).toEqual([])
+      const { violations } = await new AxeBuilder({ page }).withTags(tags).analyze()
+      expect(violations.map(({ id, help }) => `${id}: ${help}`)).toEqual([])
+
+      await sheet.getByRole('link', { name: 'Runs', exact: true }).click()
+      await expect(page).toHaveURL(new RegExp(`/projects/${shared.project}/runs$`))
+      await expect(sheet).toBeHidden()
+    })
   })
 })
 

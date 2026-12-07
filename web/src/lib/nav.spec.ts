@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest'
+import { createAppRouter } from '~/router'
+import { itemOf, navItems } from './nav'
+
+describe('navItems', () => {
+  it('lists the sidebar\'s pages in their order, with the figure beside the findings', () => {
+    expect(navItems.map(({ name, label, scope, count }) => ({ name, label, scope, count }))).toEqual([
+      { name: 'welcome', label: 'Overview', scope: 'org', count: undefined },
+      { name: 'summary', label: 'Dashboard', scope: 'project', count: undefined },
+      { name: 'queue', label: 'Findings', scope: 'project', count: 'undecided' },
+      { name: 'runs', label: 'Runs', scope: 'project', count: undefined },
+      { name: 'upload', label: 'Upload', scope: 'org', count: undefined },
+      { name: 'admin', label: 'Members', scope: 'admin', count: undefined },
+    ])
+  })
+
+  it('names a route of the router for every item', () => {
+    const router = createAppRouter()
+
+    for (const item of navItems) {
+      expect(router.hasRoute(item.name), item.name).toBe(true)
+    }
+  })
+
+  it('needs a project for every item of a project: its route takes the project in its address', () => {
+    const router = createAppRouter()
+
+    for (const item of navItems.filter(candidate => candidate.scope === 'project')) {
+      expect(() => router.resolve({ name: item.name }), item.name).toThrow()
+      expect(router.resolve({ name: item.name, params: { project: 'acme' } }).href, item.name).toContain('/projects/acme/')
+    }
+    for (const item of navItems.filter(candidate => candidate.scope !== 'project')) {
+      expect(() => router.resolve({ name: item.name }), item.name).not.toThrow()
+    }
+  })
+
+  it('gives every item an icon', () => {
+    for (const item of navItems) {
+      expect(item.icon, item.name).toBeDefined()
+    }
+  })
+})
+
+describe('itemOf', () => {
+  it('gives a finding to the queue and a run to the runs, and every other route to itself', () => {
+    expect(itemOf('finding')).toBe('queue')
+    expect(itemOf('run')).toBe('runs')
+    expect(itemOf('summary')).toBe('summary')
+    expect(itemOf(undefined)).toBeUndefined()
+    expect(itemOf(Symbol('x'))).toBeUndefined()
+  })
+
+  it('does not take a name of the object\'s prototype for a route', () => {
+    expect(itemOf('constructor')).toBe('constructor')
+  })
+})

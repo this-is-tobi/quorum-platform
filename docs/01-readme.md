@@ -15,7 +15,7 @@ Nothing needs reading in order. Pick what you came to do. Each track lists its p
 | Track | You want to | Read | Afterwards you can |
 | --- | --- | --- | --- |
 | **A. Try it** | See the platform on your own machine, with a result of your own | Two pages | Have the platform running on your loopback, signed in with a code the console printed, and a project holding one run of quorum |
-| **B. Work through findings** | Read a queue, decide what is real, and follow a finding across runs | Two pages | Filter the queue, decide a finding by keyboard with a reason that is kept, and read why a run that did not see a finding resolved nothing |
+| **B. Work through findings** | Read a queue, decide what is real, and follow a finding across runs | Three pages | Filter the queue, decide a finding by keyboard with a reason that is kept, and read why a run that did not see a finding resolved nothing |
 | **C. Run it for a team** | Put it on a cluster, sign people in through your provider and give them roles | Three pages | Have a chart installed, people who sign in through your identity provider holding a viewer's, a triager's or an admin's role, and every setting known |
 | **D. Know what it bounds** | Decide whether to trust it with your results | Three pages, and the reference | Say what the platform holds, with the test that holds it, and what it does not hold |
 
@@ -28,6 +28,7 @@ Nothing needs reading in order. Pick what you came to do. Each track lists its p
 
 1. [The queue and triage](./20-using/10-the-queue-and-triage.md) — the queue and its filter, the finding's page, the two axes a person decides on, and the evidence a decision keeps.
 2. [Runs and history](./20-using/20-runs-and-history.md) — how a verdict becomes a finding of the project, what makes two verdicts one finding, and the history of a finding run by run.
+3. [Themes and accessibility](./20-using/45-themes-and-accessibility.md) — the theme, the contrast and the density a person chooses, where they are kept, and the sidebar on wide and narrow screens.
 
 ### C. Run it for a team
 

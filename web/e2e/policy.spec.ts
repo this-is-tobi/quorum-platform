@@ -2,6 +2,9 @@ import type { Page } from '@playwright/test'
 import { expect, freshSlug, newProject, reportsCounted, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { breaking, main, people, reportBound } from './server'
 
+// What the sign-in page draws, in its own layout (the test servers run in local mode): where a page with no one signed in lands.
+const signInHeading = (page: Page) => page.getByRole('heading', { name: /^Sign in (to quorum-platform|on this machine)$/ })
+
 function nonceOf(page: Page) {
   return page.evaluate(
     () => (document.querySelector('meta[property="csp-nonce"]') as HTMLMetaElement).nonce,
@@ -23,40 +26,41 @@ test('runs the shell under the enforced policy with Trusted Types, with no viola
   expect(policy).toContain('require-trusted-types-for \'script\'; trusted-types vue; report-uri /v1/csp-reports; report-to csp')
   expect(response?.headers()['content-security-policy-report-only']).toBeUndefined()
 
-  await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
+  await expect(signInHeading(page)).toBeVisible()
   const nonce = await nonceOf(page)
   expect(nonce).toMatch(/^[A-Z0-9+/]{22}$/i)
   expect(policy).toContain(`'nonce-${nonce}'`)
 
-  // The keys, in Reka's Dialog.
-  await page.keyboard.press('?')
-  const keys = page.getByRole('dialog', { name: 'Keys' })
-  await expect(keys).toBeVisible()
-  await expect(keys.getByText('the map of keys, in a dialog')).toBeVisible()
+  // The shell, signed in: the switcher is the kit's Combobox, whose <style> element carries the nonce.
+  await signIn(page, people.admin.subject)
+  await page.goto('/')
+  const switcher = page.locator('[data-slot="sidebar"] button[aria-haspopup="listbox"]')
+  await expect(switcher).toBeVisible()
+  await switcher.click()
+  await expect(page.getByRole('listbox')).toBeVisible()
+  const nonces = await styleNonces(page)
+  expect(nonces.length).toBeGreaterThan(0)
+  // Each response carries a nonce of its own: the shell's page is a new response.
+  expect(new Set(nonces)).toEqual(new Set([await nonceOf(page)]))
   await page.keyboard.press('Escape')
-  await expect(keys).toBeHidden()
+  await expect(page.getByRole('listbox')).toBeHidden()
 
-  // Each control, in Reka's Select, whose <style> element carries the nonce, and a toast for each choice.
-  for (const { control, option, toast } of [
-    { control: 'Theme', option: 'dark', toast: 'Theme is now dark.' },
-    { control: 'Contrast', option: 'more', toast: 'Contrast is now more.' },
+  // Each display choice, in the person's menu: applied at once, told to a screen reader in the live region, and no toast.
+  for (const { group, option, attribute, value, said } of [
+    { group: 'Theme', option: 'Dark', attribute: 'data-theme', value: 'dark', said: 'Theme is now Dark.' },
+    { group: 'Contrast', option: 'More', attribute: 'data-contrast', value: 'more', said: 'Contrast is now More.' },
   ]) {
-    await page.getByRole('combobox', { name: control }).click()
-    await expect(page.getByRole('listbox')).toBeVisible()
-    const nonces = await styleNonces(page)
-    expect(nonces.length).toBeGreaterThan(0)
-    expect(new Set(nonces)).toEqual(new Set([nonce]))
-    await page.getByRole('option', { name: option }).click()
-    await expect(page.getByRole('listbox')).toBeHidden()
-    // Scoped to the toasts' region: Reka also announces each toast, for a screen reader, in a live region of its own.
-    await expect(page.getByRole('region', { name: /Notifications/ }).getByText(toast)).toBeVisible()
+    await page.getByRole('button', { name: people.admin.name }).click()
+    await expect(page.getByRole('group', { name: group })).toBeVisible()
+    await page.getByRole('menuitemradio', { name: option }).click()
+    await expect(page.locator('html')).toHaveAttribute(attribute, value)
+    await expect(page.getByRole('status').filter({ hasText: said })).toHaveText(said)
+    await expect(page.getByRole('region', { name: /Notifications/ }).getByText(said)).toBeHidden()
   }
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(page.locator('html')).toHaveAttribute('data-contrast', 'more')
 
-  // The tooltip on the role.
-  await page.getByRole('banner').getByText('not signed in').hover()
-  await expect(page.getByText('Your role decides what you can do here.').first()).toBeVisible()
+  // The tooltip on the sidebar's foot, which the keyboard reaches too: the platform's own version.
+  await page.getByText(/^Reads quorum /).focus()
+  await expect(page.getByRole('tooltip', { name: /^quorum-platform \S/ })).toBeVisible()
 
   // What holds the policy from here on is not a count read at once: the fixture of every spec fails a
   // test whose page saw a violation, in the three browsers, and the last spec of each reads the reports.
@@ -98,7 +102,7 @@ function dispatchViolation(page: Page) {
 
 test('hands the fixture the violation a page saw, on the shared server', async ({ page, violations }) => {
   await page.goto('/')
-  await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
+  await expect(signInHeading(page)).toBeVisible()
 
   await dispatchViolation(page)
 
@@ -116,7 +120,7 @@ test('hands the fixture the violation a page saw, on the shared server', async (
 test('fails a test whose page saw a violation on the shared server', async ({ page }) => {
   test.fail()
   await page.goto('/')
-  await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
+  await expect(signInHeading(page)).toBeVisible()
   await dispatchViolation(page)
 })
 
@@ -143,12 +147,12 @@ function writeThroughInnerHTML(page: Page) {
 // page's check holds it.
 test('refuses a string written through innerHTML, since Trusted Types are enforced, and has the browser report it', async ({ page, request, browserName }) => {
   await page.goto(breaking.appURL)
-  await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
+  await expect(signInHeading(page)).toBeVisible()
   const before = await reportsCounted(request, breaking)
   const written = Date.now()
 
   expect(await writeThroughInnerHTML(page)).toBe('TypeError')
-  await expect(page.getByRole('banner').getByText(/^quorum/)).toBeVisible()
+  await expect(signInHeading(page)).toBeVisible()
 
   if (browserName === 'chromium') {
     test.info().annotations.push({ type: 'report', description: 'headless Chromium delivers no report to the server here: the page\'s check holds it' })

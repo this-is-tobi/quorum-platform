@@ -79,9 +79,9 @@
 }
 
 @layer base {
-  /* The sticky header never covers what a key scrolls into view: the frame sets --qp-header to its height. */
+  /* The sticky header (48 px) never covers what the focus or a link scrolls into view. */
   html {
-    scroll-padding-top: calc(var(--qp-header, 3rem) + 0.5rem);
+    scroll-padding-top: 56px;
   }
 
   * {

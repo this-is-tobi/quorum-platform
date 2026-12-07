@@ -76,15 +76,12 @@ The web app draws the queue at `/projects/<project>/findings` and a finding at `
 | `n` | Open the chooser of why it is not exploitable: `p` not in the execute path, `c` not controllable, `m` mitigated | The same |
 | `u` | Set the judgement back to undecided | The same |
 | `r` | Resolve the finding, or reopen it when it is resolved | The same |
-| `?` | Show every key | The same |
 
-A chooser takes a letter for the reason, an optional note, and `enter` to record it; `escape` cancels it. While a chooser, the map of keys or a list of choices is open, no other key of the page acts, `escape` aside, and a decision made in a chooser is recorded on the finding it was opened for. When a chooser closes on the queue, the focus goes back to the selected row, where `enter` opens the finding.
+A chooser takes a letter for the reason, an optional note, and `enter` to record it; `escape` cancels it. While a chooser or a list of choices is open, no other key of the page acts, `escape` aside, and a decision made in a chooser is recorded on the finding it was opened for. When a chooser closes on the queue, the focus goes back to the selected row, where `enter` opens the finding.
 
 Each decision sends the run the person was shown and the decision it follows, so that two people deciding at once get the [conflict](#two-people-deciding-at-once), and the page says `Someone else decided this finding since you opened it: the page now shows their decision.` and shows it. A toast says what was recorded: `Recorded: false: wrong claim. u sets it back to undecided.`, `Recorded: undecided.`, `Recorded: resolved. r reopens it.` or `Recorded: reopened. r resolves it.` A viewer is told `Your role, viewer, cannot decide: a triager or an admin can.` and nothing is sent.
 
 **A finding decided from the queue stays in it.** Its row stays where it is, still selected, and its `Triage` cell says what holds now, read from the finding's page, so that `u` sets back the judgement that was just recorded and the next decision follows the right one. The same goes for a conflict: the row shows the other person's decision. The queue is not read again by a decision: a decided row leaves it when the queue is read again, by `enter` in the filter, on an unchanged line too, by `d`, by a reload, or by coming back from a finding. `j` moves on to the next row.
-
-The frame's footer says the keys of the view it frames: on the queue `j k move · enter opens · / filters · d shows or hides the discarded · t f n u r decide · ? shows every key`, on a finding `j k next and previous finding · escape goes back to the queue · t f n u r decide · ? shows every key`, and `? shows the keys` on any other.
 
 ### The queue's lines
 

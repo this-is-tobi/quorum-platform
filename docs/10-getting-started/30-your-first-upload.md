@@ -45,11 +45,11 @@ Welcome. No project yet.
 Reads results of quorum 0.18.0 to 0.18.0 · your sign-in: <the provider's host>
 ```
 
-The name and the slug are filled from the repository as you type it, in lower case, until you write your own; the default branch is `main`. `Add the project` adds it and leads to the project's queue, empty until the first upload, with `Upload` in the frame. Anyone else sees `Welcome. No project yet: an admin adds the first repository.` The line at the foot says which releases of quorum the platform reads, and how you sign in.
+The name and the slug are filled from the repository as you type it, in lower case, until you write your own; the default branch is `main`. `Add the project` adds it and leads to the project's queue, empty until the first upload, with `Upload` in the sidebar. Anyone else sees `Welcome. No project yet: an admin adds the first repository.` The line at the foot says which releases of quorum the platform reads, and how you sign in.
 
 ## The upload page
 
-The frame names the page, `quorum · <project> · <view>`, and shows who is signed in with their role, and `Sign out`. `Upload` leads to a page that reads `Upload a result`:
+The sidebar's `Upload` leads to a page that reads `Upload a result`, and the breadcrumbs above it say where you are. Your name, at the right of the header, opens a menu that says how you signed in, with your role, and holds `Sign out`:
 
 ```text
 Run quorum anywhere with -f json, then drop its result here, or choose the file.
