@@ -3,9 +3,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 import KeysDialog from '~/components/KeysDialog.vue'
 import { Select } from '~/components/ui/select'
-import { Toast } from '~/components/ui/toast'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { useToast } from '~/composables/useToast'
@@ -63,6 +63,7 @@ afterEach(() => {
   document.body.replaceChildren()
   delete document.documentElement.dataset.theme
   delete document.documentElement.dataset.contrast
+  delete document.documentElement.dataset.density
 })
 
 describe('defaultLayout', () => {
@@ -95,14 +96,14 @@ describe('defaultLayout', () => {
   it('sets the theme and the contrast on a choice, and says so in a toast', async () => {
     const { wrapper } = await layout()
     const [theme, contrast] = wrapper.findAllComponents(Select)
-    expect(wrapper.findComponent(Toast).props('open')).toBe(false)
+    expect(toast).not.toHaveBeenCalled()
 
     theme!.vm.$emit('update:modelValue', 'dark')
     await nextTick()
 
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(localStorage.getItem('qp-theme')).toBe('dark')
-    expect(wrapper.findComponent(Toast).props()).toMatchObject({ open: true, text: 'Theme is now dark.' })
+    expect(toast).toHaveBeenLastCalledWith('Theme is now dark.')
     expect(wrapper.findAll('[role="combobox"]')[0]!.attributes('aria-label')).toBe('Theme: dark')
 
     contrast!.vm.$emit('update:modelValue', 'more')
@@ -110,7 +111,7 @@ describe('defaultLayout', () => {
 
     expect(document.documentElement.dataset.contrast).toBe('more')
     expect(localStorage.getItem('qp-contrast')).toBe('more')
-    expect(wrapper.findComponent(Toast).props('text')).toBe('Contrast is now more.')
+    expect(toast).toHaveBeenLastCalledWith('Contrast is now more.')
   })
 
   it('opens the keys on ? and from its button, and never while typing', async () => {
@@ -242,7 +243,7 @@ describe('defaultLayout', () => {
       await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
       await flushPromises()
 
-      expect(wrapper.findComponent(Toast).props()).toMatchObject({ open: true, text: 'The sign-out did not reach the platform: Failed to fetch. Try again.' })
+      expect(toast).toHaveBeenLastCalledWith('The sign-out did not reach the platform: Failed to fetch. Try again.')
       expect(assign).not.toHaveBeenCalled()
       expect(useSession().me.value).toEqual(ada)
       vi.unstubAllGlobals()
@@ -257,7 +258,7 @@ describe('defaultLayout', () => {
       await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
       await flushPromises()
 
-      expect(wrapper.findComponent(Toast).props()).toMatchObject({ open: true, text: 'The platform did not sign you out: The identity provider did not answer<U+202E>: try again in a few seconds. Try again.' })
+      expect(toast).toHaveBeenLastCalledWith('The platform did not sign you out: The identity provider did not answer<U+202E>: try again in a few seconds. Try again.')
       expect(assign).not.toHaveBeenCalled()
       expect(useSession().me.value).toEqual(ada)
       vi.unstubAllGlobals()
@@ -275,8 +276,7 @@ describe('defaultLayout', () => {
       await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
       await flushPromises()
 
-      expect(wrapper.findComponent(Toast).props('open')).toBe(false)
-      expect(useToast().toast.text).toBe('')
+      expect(toast).not.toHaveBeenCalled()
       expect(assign).not.toHaveBeenCalled()
       vi.unstubAllGlobals()
     })
@@ -290,7 +290,7 @@ describe('defaultLayout', () => {
       await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
       await flushPromises()
 
-      expect(wrapper.findComponent(Toast).props()).toMatchObject({ open: true, text: 'The platform did not sign you out: Something went wrong on the platform\'s side; its log holds request 3fa. Try again.' })
+      expect(toast).toHaveBeenLastCalledWith('The platform did not sign you out: Something went wrong on the platform\'s side; its log holds request 3fa. Try again.')
       expect(assign).not.toHaveBeenCalled()
       vi.unstubAllGlobals()
     })

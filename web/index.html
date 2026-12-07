@@ -2,6 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Before the first paint, the person's display choices (the theme, the contrast, the density) go to <html>: a module is deferred, so a stored dark theme would flash light. Only the values the app writes are accepted. The build checks this script carries the nonce. -->
+    <script>
+      (function () {
+        var choices = { theme: ['light', 'dark'], contrast: ['standard', 'more'], density: ['compact'] }
+        try {
+          for (var name in choices) {
+            var kept = localStorage.getItem('qp-' + name)
+            if (choices[name].indexOf(kept) !== -1) {
+              document.documentElement.setAttribute('data-' + name, kept)
+            }
+          }
+        } catch (error) {
+          // Storage can be blocked, as in a private window: the system's choice stands.
+        }
+      })()
+    </script>
+    <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/geist-sans/files/geist-sans-latin-400-normal.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/geist-sans/files/geist-sans-latin-600-normal.woff2" crossorigin />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>quorum-platform</title>
   </head>

@@ -3,7 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { Field } from '~/components/ui/field'
+import { Field, FieldLabel } from '~/components/ui/field'
+import { Input } from '~/components/ui/input'
 import { useLoad } from '~/composables/useLoad'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
@@ -68,7 +69,7 @@ async function add() {
 
 <template>
   <section class="mx-auto max-w-2xl py-8">
-    <p v-if="load.words.value" role="status" class="text-sm text-muted">
+    <p v-if="load.words.value" role="status" class="text-sm text-muted-foreground">
       <ShownText :text="load.words.value" />
     </p>
     <template v-else-if="projects.list.value && projects.list.value.length === 0">
@@ -80,12 +81,32 @@ async function add() {
           1. Add a repository: https://&lt;host&gt;/&lt;owner&gt;/&lt;name&gt;
         </p>
         <form class="mt-3 flex max-w-md flex-col gap-3" @submit.prevent="add">
-          <Field v-model="repository" label="Repository" type="url" placeholder="https://github.com/example/project" autocomplete="off" required />
-          <Field v-model="name" label="Name" autocomplete="off" required @input="editedName" />
-          <Field v-model="slug" label="Slug" autocomplete="off" spellcheck="false" required @input="editedSlug" />
-          <Field v-model="defaultBranch" label="Default branch" autocomplete="off" spellcheck="false" required />
+          <Field>
+            <FieldLabel for="repository">
+              Repository
+            </FieldLabel>
+            <Input id="repository" v-model="repository" type="url" placeholder="https://github.com/example/project" autocomplete="off" required />
+          </Field>
+          <Field>
+            <FieldLabel for="name">
+              Name
+            </FieldLabel>
+            <Input id="name" v-model="name" autocomplete="off" required @input="editedName" />
+          </Field>
+          <Field>
+            <FieldLabel for="slug">
+              Slug
+            </FieldLabel>
+            <Input id="slug" v-model="slug" autocomplete="off" spellcheck="false" required @input="editedSlug" />
+          </Field>
+          <Field>
+            <FieldLabel for="default-branch">
+              Default branch
+            </FieldLabel>
+            <Input id="default-branch" v-model="defaultBranch" autocomplete="off" spellcheck="false" required />
+          </Field>
           <div>
-            <Button type="submit" variant="primary" :disabled="busy">
+            <Button type="submit" :disabled="busy">
               Add the project
             </Button>
           </div>
@@ -96,7 +117,7 @@ async function add() {
         <p class="mt-6">
           2. Upload a first result: run quorum with -f json, then drop the file on Upload.
         </p>
-        <p class="mt-6 text-sm text-muted">
+        <p class="mt-6 text-sm text-muted-foreground">
           Reads results of quorum {{ config?.quorum.first }} to {{ config?.quorum.last }} · your sign-in: <ShownText :text="signIn" />
         </p>
       </template>

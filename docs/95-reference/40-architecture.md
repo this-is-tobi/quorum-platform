@@ -19,7 +19,7 @@ A request to the app's port goes through the same steps whatever it asks: its id
 
 ## The web app, inside
 
-The app is a Vue 3 app in TypeScript, in `web/`, built by Vite with Bun, styled with Tailwind, its dialogs, selects, tooltips and toasts Reka UI's, vendored as components under `src/components/ui/`. Its pages are in `src/pages/`, its frame in `src/layouts/`, the state it keeps in `src/composables/`, and what is pure in `src/lib/`. **It is built into the binary**: Vite writes it to `internal/web/dist/app/`, and `//go:embed` takes that folder into `quorum-platform`. There is no web image, no web server beside the platform and no `config.js`: what the app needs to know before anyone signs in, it asks the platform's own origin, at `GET /v1/config`.
+The app is a Vue 3 app in TypeScript, in `web/`, built by Vite with Bun, styled with Tailwind on [the kit](#the-kit), its dialogs, tooltips and menus Reka UI's, vendored as components under `src/components/ui/`. Its pages are in `src/pages/`, its frame in `src/layouts/`, the state it keeps in `src/composables/`, and what is pure in `src/lib/`. **It is built into the binary**: Vite writes it to `internal/web/dist/app/`, and `//go:embed` takes that folder into `quorum-platform`. There is no web image, no web server beside the platform and no `config.js`: what the app needs to know before anyone signs in, it asks the platform's own origin, at `GET /v1/config`.
 
 ```bash
 make web          # builds the app into internal/web/dist/app
@@ -37,6 +37,28 @@ The app's types are generated from the API's document, `make generate` writing `
 
 The policy the shell runs under, and how it is checked, is on [the sign-in's page](../30-security/30-sign-in.md).
 
+## The kit
+
+The app's buttons, dialogs, fields, tables, menus and the rest are shadcn-vue's `new-york-v4` components at **v2.9.0** (commit `39cb0b277f009e47de2dc62c4217755fb9a27eec`), copied by hand into `web/src/components/ui/<name>/`: the registry's command line is never run, since it writes a configuration file and fetches over the network, and a copy by hand keeps the build off the network and every change reviewable in a diff. There are 31 folders: `alert`, `alert-dialog`, `badge`, `breadcrumb`, `button`, `card`, `checkbox`, `collapsible`, `combobox`, `dialog`, `dropdown-menu`, `empty`, `field`, `input`, `label`, `native-select`, `progress`, `radio-group`, `separator`, `sheet`, `sidebar`, `skeleton`, `sonner`, `spinner`, `switch`, `table`, `tabs`, `textarea`, `toggle`, `toggle-group` and `tooltip`. The registry's `chart`, `command`, `kbd`, `pagination`, `scroll-area`, `select` and `data-table` are not vendored.
+
+Every file takes the same three changes: the registry's `cn` package becomes the app's own `~/lib/cn`, its `@/registry/new-york-v4/ui/<name>` imports become `~/components/ui/<name>`, and the app's lint fixes the style. Each folder's `index.ts` opens with one comment that says the version, the commit and the changes beyond those, so what is here can be compared with the registry's release:
+
+| Component | What differs from the registry's |
+| --- | --- |
+| `badge` | The variants `judgement` and `status`, and a `tone` prop that colours the icon with a data colour while the words keep the text colour |
+| `checkbox` | `Minus`, for the box that holds part of a selection |
+| `progress` | The indicator's `:style` is an object, set through the browser's style object, not a string |
+| `sidebar` | The open state is kept in `localStorage` under `qp-sidebar` (`collapsed`, and absent when open) inside a `try`, in place of a cookie; the Ctrl or Cmd with `b` key is removed; the layout turns narrow under 1,024 pixels, in place of 768 |
+| `skeleton`, `spinner` | `motion-reduce:animate-none` |
+
+The other 25 are the registry's, unchanged. Two primitives of the app's own sit beside the kit in the same folder and are not part of it: `ui/select`, a Reka select, and `ui/popover`.
+
+**The tokens** are in `web/src/styles/tokens.css`: the roles of the kit (`--background`, `--card`, `--border`, `--primary`, `--ring` and the rest) and the platform's own (`--qp-link`, `--qp-selected`, the judgements, the counts, the statuses), written as hex, since a browser maps a colour outside sRGB its own way and the contrast table was computed on these values. There are four palettes, light and dark each with standard and with more contrast, written in full in every block that selects one: the four of a person's choices (`data-theme` and `data-contrast` on `<html>`), the three of the system's preferences while a choice is not made (`prefers-color-scheme` and `prefers-contrast`), and the two where one is chosen and the other left to the system. Each block sets `color-scheme`, so a native select or a scrollbar draws in the theme. `web/src/styles/main.css` maps them to Tailwind's colours, sets the radii on one `--radius` and the rows' height (`--qp-row`, 44 pixels, and 32 under the compact density) and holds the reduced-motion rule. The focus outline (2 pixels, solid, in `--ring`) is written outside every CSS layer, so that no utility, such as the kit's `outline-none`, cancels it: it is the one cue every focusable element shares, and a test reads it in each palette. A test holds every value, and the contrast of each pair the design names.
+
+**The display choices** are a person's, kept in the browser and nowhere else: `qp-theme` (`light` or `dark`), `qp-contrast` (`standard` or `more`) and `qp-density` (`compact`). A script at the head of `index.html` reads them before the first paint and sets the attributes, writing only the values it knows, so that a stored dark theme never flashes light; `usePreferences` applies what changes afterwards. The system's theme, a contrast not chosen and the comfortable density leave their attribute off.
+
+**The fonts** are Geist Sans (400, 500 and 600) and Geist Mono (400), the latin subset, from `@fontsource` 5.3.0, under the SIL Open Font License, whose text is `web/public/fonts/LICENSE-geist.txt`. The four files are bundled and served from the app's own origin under `font-src 'self'`, and the sans 400 and 600 are preloaded. **The icons** are `@lucide/vue`'s, imported one by one, and drawn as components, never as strings. **The toasts** are `vue-sonner`'s, from its module build alone, drawn by one `Toaster` at the bottom right of the page; `useToast` says a sentence into it.
+
 ## The web app's weight
 
 Every `vite build` weighs the bundle against a budget, with a plugin in `web/build/checks.ts`: sizes are gzip at level 9, a KB is 1,024 bytes, and the fonts are weighed raw.
@@ -52,10 +74,24 @@ Every `vite build` weighs the bundle against a budget, with a plugin in `web/bui
 Each build prints one line, which reads like this when no page is loaded lazily:
 
 ```text
-budget: shell 115.6 of 140 KB · largest page none · charts 0.0 of 30 KB · css 4.4 of 30 KB · fonts 0 files, 0.0 of 140 KB
+budget: shell 119.9 of 140 KB · largest page none · charts 0.0 of 30 KB · css 15.7 of 30 KB · fonts 4 files, 110.6 of 140 KB
 ```
 
-The build fails, with every overrun listed, when a part is past its budget. It fails too when an emitted script holds a `style` attribute, when an emitted style sheet holds a `data:` URL, and when a script of `index.html` carries no `nonce="QP_CSP_NONCE"`: the policy refuses each of them in the browser, and the build says so before a browser has to.
+The build fails, with every overrun listed, when a part is past its budget. It counts the font files exactly, four, and fails when a font preload of `index.html` names a file the build did not emit.
+
+## What holds the policy
+
+The shell runs under an enforced content security policy with Trusted Types, so a template that would break it must not reach a browser. Two things stop it, one where the code is written and one where it is built, and the browser suite is the last net.
+
+**The lint** (`web/eslint.config.js`) makes these errors, each with a test in `web/src/lint.spec.ts` that fails when the rule is removed:
+
+- a static `style` attribute (an object `:style` binding is allowed, since it is set through the browser's style object), `v-html`, a `<style>` or `<script>` drawn by a template, and a Reka `Primitive` rendered `as` one of them;
+- `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `srcdoc` and `createContextualFragment` on any object, `DOMParser`, and a call to `createPolicy`, since the one Trusted Types policy is Vue's own, `vue`;
+- an import of the `cn` package (the app's is `~/lib/cn`), of `lucide-vue-next` (the app's icons are `@lucide/vue`), of `vue-sonner`'s UMD build, which injects a `<style>` with no nonce, and of Reka's `SelectRoot`.
+
+**The build** (`web/build/checks.ts`, run by every `vite build`, so by every local build and by each CI job that builds the app) fails on a `style="` in an emitted script or in `index.html`, which is what Vue's static markup leaves of a template the lint could not see; on a `url(data:` in emitted CSS, which `img-src` and `font-src` refuse; on a script of `index.html` without `nonce="QP_CSP_NONCE"`; and on a number of font files other than four. `assetsInlineLimit` is 0, so Vite inlines no asset as a `data:` URL.
+
+**The browser suite** installs a listener for `securitypolicyviolation` in every page, and fails a test whose page saw one. Its last spec of each browser reads the platform's count of reports and expects none.
 
 ## The packages
 

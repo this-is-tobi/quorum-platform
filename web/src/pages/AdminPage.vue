@@ -72,7 +72,7 @@ async function setRole(member: Member, word: string) {
 
 <template>
   <section class="mx-auto max-w-4xl py-4">
-    <p v-if="load.words.value" role="status" class="text-sm text-muted">
+    <p v-if="load.words.value" role="status" class="text-sm text-muted-foreground">
       <ShownText :text="load.words.value" />
     </p>
 
@@ -97,7 +97,7 @@ async function setRole(member: Member, word: string) {
           Members
         </caption>
         <thead>
-          <tr class="border-b border-border text-muted">
+          <tr class="border-b border-border text-muted-foreground">
             <th class="py-1 pr-3 font-normal">
               Name
             </th>

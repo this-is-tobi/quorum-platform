@@ -8,7 +8,7 @@ type OutputAsset = Rolldown.OutputAsset
 /** What the build may weigh, gzipped at level 9, in KB of 1,024 bytes; fonts raw. */
 export interface Limits { shellKb: number, pageKb: number, chartsKb: number, cssKb: number, fontsKb: number, fontFiles: number }
 
-/** The design's 3.7 budget. fontFiles is a maximum until task 2 makes it exact. */
+/** The design's 3.7 budget. fontFiles is exact: the four faces of fonts.css, no more and no fewer. */
 export const limits: Limits = { shellKb: 140, pageKb: 40, chartsKb: 30, cssKb: 30, fontsKb: 140, fontFiles: 4 }
 
 /** One build's weights, in KB. */
@@ -22,6 +22,7 @@ const noncePlaceholder = 'QP_CSP_NONCE'
 const styleAttribute = /style=\\?"/
 const dataUrl = /url\(\s*["']?data:/i
 const scriptTag = /<script\b[^>]*>/gi
+const linkTag = /<link\b[^>]*>/gi
 
 function kilobytes(bytes: number): number {
   return bytes / 1024
@@ -115,8 +116,16 @@ export function measure(bundle: OutputBundle, indexHtml: string, given: Limits =
     ...over('css', weights.css, given.cssKb, ' gzipped'),
     ...over('fonts', weights.fonts.kb, given.fontsKb, ''),
   ]
-  if (weights.fonts.files > given.fontFiles) {
-    problems.push(`${weights.fonts.files} font files, over the ${given.fontFiles} the budget allows.`)
+  if (weights.fonts.files !== given.fontFiles) {
+    problems.push(`${weights.fonts.files} font files, where the budget counts exactly ${given.fontFiles}.`)
+  }
+  // A preload that names no emitted file fetches nothing and warns in every browser: the font's path changed.
+  const emitted = new Set(fontFiles.map(asset => asset.fileName))
+  for (const link of indexHtml.match(linkTag) ?? []) {
+    const href = /\bhref="([^"]*)"/.exec(link)?.[1]
+    if (href !== undefined && /\brel="preload"/.test(link) && /\bas="font"/.test(link) && !emitted.has(href.replace(/^\//, ''))) {
+      problems.push(`index.html preloads ${href}, which the build did not emit.`)
+    }
   }
 
   for (const chunk of chunks.values()) {

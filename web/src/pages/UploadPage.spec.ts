@@ -236,14 +236,14 @@ describe('uploadPage', () => {
     const zone = wrapper.find('[data-testid="drop-zone"]')
 
     await zone.trigger('dragover')
-    expect(zone.classes()).toContain('border-accent')
+    expect(zone.classes()).toContain('border-link')
     const drop = new Event('drop', { bubbles: true, cancelable: true })
     Object.defineProperty(drop, 'dataTransfer', { value: { files: [file()] } })
     zone.element.dispatchEvent(drop)
     await flushPromises()
 
     expect(fake.made('POST /v1/projects/example-project/runs')).toHaveLength(1)
-    expect(zone.classes()).not.toContain('border-accent')
+    expect(zone.classes()).not.toContain('border-link')
   })
 
   it('leads to the first run while there is no project', async () => {

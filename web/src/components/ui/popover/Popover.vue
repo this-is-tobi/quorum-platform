@@ -48,7 +48,7 @@ function opened(event: Event) {
         align="start"
         :side-offset="4"
         :aria-label="props.label"
-        :class="cn('z-30 w-[min(90vw,30rem)] rounded border border-border bg-bg p-3 shadow-lg', props.class)"
+        :class="cn('z-30 w-[min(90vw,30rem)] rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-lg', props.class)"
         @open-auto-focus="opened"
         @close-auto-focus="closed"
       >

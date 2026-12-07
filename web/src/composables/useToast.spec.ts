@@ -1,26 +1,26 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { toast } from 'vue-sonner'
 import { useToast } from './useToast'
 
-beforeEach(() => {
-  useToast().reset()
-})
-
 describe('useToast', () => {
-  it('opens the one toast of the app with a text, which a later text replaces', () => {
-    const { toast, say } = useToast()
-    expect(toast).toEqual({ open: false, text: '' })
+  it('shows a sentence', () => {
+    useToast().say('Recorded: true. u sets it back to undecided.')
 
-    say('Recorded: true. u sets it back to undecided.')
-    expect(toast).toEqual({ open: true, text: 'Recorded: true. u sets it back to undecided.' })
-
-    say('Someone else decided this finding since you opened it: the page now shows their decision.')
-    expect(useToast().toast).toEqual({ open: true, text: 'Someone else decided this finding since you opened it: the page now shows their decision.' })
+    expect(toast).toHaveBeenCalledExactlyOnceWith('Recorded: true. u sets it back to undecided.')
   })
 
-  it('forgets the toast, for a test', () => {
-    const { toast, say, reset } = useToast()
-    say('x')
-    reset()
-    expect(toast).toEqual({ open: false, text: '' })
+  it('keeps a toast with an action 8 seconds, and runs the action when it is taken', () => {
+    const run = vi.fn()
+
+    useToast().say('Recorded: true.', { label: 'Undo', run })
+
+    expect(toast).toHaveBeenCalledExactlyOnceWith('Recorded: true.', { action: { label: 'Undo', onClick: run }, duration: 8000 })
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('dismisses every toast, for a test', () => {
+    useToast().reset()
+
+    expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith()
   })
 })

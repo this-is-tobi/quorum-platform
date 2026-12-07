@@ -20,7 +20,7 @@ const { me } = useSession()
     <p class="mt-2">
       An admin can give you one; they need your identity: <ShownText :text="`${me.issuerHost} · ${me.subject}`" />.
     </p>
-    <p v-if="me.noAdmin" class="mt-4 rounded border border-border bg-surface p-3 text-sm">
+    <p v-if="me.noAdmin" class="mt-4 rounded-md border border-border bg-card p-3 text-sm">
       No admin exists yet: whoever deploys the platform names the first one with QUORUM_PLATFORM_BOOTSTRAP_ADMIN (the chart's bootstrapAdmin.subject).
     </p>
   </section>

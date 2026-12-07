@@ -109,11 +109,11 @@ function dropped(event: DragEvent) {
     <h1 class="text-2xl font-semibold">
       Upload a result
     </h1>
-    <p class="mt-2 text-muted">
+    <p class="mt-2 text-muted-foreground">
       Run quorum anywhere with -f json, then drop its result here, or choose the file.
     </p>
 
-    <p v-if="load.words.value" role="status" class="mt-4 text-sm text-muted">
+    <p v-if="load.words.value" role="status" class="mt-4 text-sm text-muted-foreground">
       <ShownText :text="load.words.value" />
     </p>
     <template v-else-if="slugs.length > 0">
@@ -121,20 +121,20 @@ function dropped(event: DragEvent) {
         <Select v-model="chosen" label="Project" :options="slugs" :disabled="busy" />
       </div>
 
-      <p v-if="!canUpload" class="mt-4 rounded border border-border bg-surface p-3">
+      <p v-if="!canUpload" class="mt-4 rounded-md border border-border bg-card p-3">
         {{ deniedWords }}
       </p>
       <div
         v-else
         data-testid="drop-zone"
         :aria-disabled="busy"
-        class="mt-4 flex flex-col items-center gap-3 rounded border-2 border-dashed p-8" :class="[over ? 'border-accent bg-surface' : 'border-border', { 'opacity-50': busy }]"
+        class="mt-4 flex flex-col items-center gap-3 rounded border-2 border-dashed p-8" :class="[over ? 'border-link bg-selected' : 'border-border', { 'opacity-50': busy }]"
         @dragover.prevent="over = !busy"
         @dragleave="over = false"
         @drop.prevent="dropped"
       >
         <p>Drop result.json here</p>
-        <Button variant="primary" :disabled="busy" @click="picker?.click()">
+        <Button :disabled="busy" @click="picker?.click()">
           Choose a file
         </Button>
         <input ref="picker" type="file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-hidden="true" :disabled="busy" @change="chosenFile">

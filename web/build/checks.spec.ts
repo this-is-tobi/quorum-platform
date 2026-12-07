@@ -49,8 +49,14 @@ function asset(fileName: string, source: string | Uint8Array): [string, Rolldown
   return [fileName, { type: 'asset', fileName, source } as unknown as Rolldown.OutputAsset]
 }
 
+const fontNames = ['a', 'b', 'c', 'd'].map(name => `assets/${name}.woff2`)
+
+// A bundle holds the budget's four font files, unless the test gives fonts of its own.
 function bundleOf(...entries: [string, Rolldown.OutputChunk | Rolldown.OutputAsset][]): Bundle {
-  return Object.fromEntries(entries) as Bundle
+  const withFonts = entries.some(([fileName]) => fileName.endsWith('.woff2'))
+    ? entries
+    : [...entries, ...fontNames.map(name => asset(name, new Uint8Array(10)))]
+  return Object.fromEntries(withFonts) as Bundle
 }
 
 describe('the build\'s budget', () => {
@@ -142,7 +148,7 @@ describe('the build\'s budget', () => {
       chunk('assets/QueuePage.js', page, { isDynamicEntry: true, facadeModuleId: '/w/src/pages/QueuePage.vue' }),
       chunk('assets/charts.js', charts, { name: 'charts' }),
       asset('assets/index.css', css),
-      asset('assets/a.woff2', new Uint8Array(2048)),
+      ...fontNames.map(name => asset(name, new Uint8Array(512))),
     )
     const kb = (code: string) => (gzipped(code) / 1024).toFixed(1)
 
@@ -202,19 +208,17 @@ describe('the build\'s budget', () => {
     expect(problems).toEqual([])
   })
 
-  it.each([
-    ['url(data:image/svg+xml;base64,AAAA)'],
-    ['url("data:image/svg+xml;base64,AAAA")'],
-    ['url(\'data:image/svg+xml;base64,AAAA\')'],
-  ])('refuses a data: URL in emitted CSS: %s', (url) => {
-    const bundle = bundleOf(
-      chunk('assets/index.js', 'a', { isEntry: true }),
-      asset('assets/x.css', `.a{background:${url}}`),
-    )
+  it('refuses a data: URL in emitted CSS', () => {
+    for (const url of ['url(data:image/svg+xml;base64,AAAA)', 'url("data:image/svg+xml;base64,AAAA")', 'url(\'data:image/svg+xml;base64,AAAA\')']) {
+      const bundle = bundleOf(
+        chunk('assets/index.js', 'a', { isEntry: true }),
+        asset('assets/x.css', `.a{background:${url}}`),
+      )
 
-    const { problems } = measure(bundle, cleanIndex)
+      const { problems } = measure(bundle, cleanIndex)
 
-    expect(problems).toEqual(['assets/x.css holds a data: URL, which the policy refuses.'])
+      expect(problems, url).toEqual(['assets/x.css holds a data: URL, which the policy refuses.'])
+    }
   })
 
   it('accepts a css url that is no data: URL', () => {
@@ -245,12 +249,29 @@ describe('the build\'s budget', () => {
     expect(problems).toEqual(['index.html has a script without the nonce placeholder.'])
   })
 
-  it('refuses more font files than the budget', () => {
-    const fonts = ['a', 'b', 'c', 'd', 'e'].map(name => asset(`assets/${name}.woff2`, new Uint8Array(10)))
+  it('finds exactly four font files and preloads that name them', () => {
+    const preload = (href: string) => `<link rel="preload" as="font" type="font/woff2" crossorigin nonce="QP_CSP_NONCE" href="${href}">`
+    const four = fontNames.map(name => asset(name, new Uint8Array(10)))
+    const entry = chunk('assets/index.js', 'a', { isEntry: true })
 
-    const { problems } = measure(bundleOf(chunk('assets/index.js', 'a', { isEntry: true }), ...fonts), cleanIndex)
+    const named = measure(bundleOf(entry, ...four), `${preload('/assets/a.woff2')}${preload('/assets/c.woff2')}${cleanIndex}`)
+    const three = measure(bundleOf(entry, ...four.slice(0, 3)), cleanIndex)
+    const five = measure(bundleOf(entry, ...four, asset('assets/e.woff2', new Uint8Array(10))), cleanIndex)
+    const stray = measure(bundleOf(entry, ...four), `${preload('/assets/gone.woff2')}${cleanIndex}`)
 
-    expect(problems).toEqual(['5 font files, over the 4 the budget allows.'])
+    expect(named.problems).toEqual([])
+    expect(three.problems).toEqual(['3 font files, where the budget counts exactly 4.'])
+    expect(five.problems).toEqual(['5 font files, where the budget counts exactly 4.'])
+    expect(stray.problems).toEqual(['index.html preloads /assets/gone.woff2, which the build did not emit.'])
+  })
+
+  it('leaves a link that is no font preload alone', () => {
+    const { problems } = measure(
+      bundleOf(chunk('assets/index.js', 'a', { isEntry: true })),
+      `<link rel="stylesheet" crossorigin href="/assets/index.css"><link rel="modulepreload" href="/assets/x.js">${cleanIndex}`,
+    )
+
+    expect(problems).toEqual([])
   })
 
   it('prints one budget line', () => {

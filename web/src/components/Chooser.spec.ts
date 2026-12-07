@@ -63,6 +63,8 @@ describe('chooser', () => {
     const note = panel().querySelector('input')!
     note.value = 'The guard stops it.'
     note.dispatchEvent(new Event('input', { bubbles: true }))
+    // The kit's input passes what is typed on a tick later.
+    await flushPromises()
     press('Enter')
 
     expect(chosen(wrapper)).toEqual([{ axis: 'judgement', value: 'false', reason: 'wrong-claim', note: 'The guard stops it.' }])

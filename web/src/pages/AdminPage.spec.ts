@@ -1,6 +1,7 @@
 import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'vue-sonner'
 import { Select } from '~/components/ui/select'
 import { useSession } from '~/composables/useSession'
 import { useToast } from '~/composables/useToast'
@@ -86,7 +87,7 @@ describe('adminPage', () => {
 
     const [sent] = fake.made(setRole('2'))
     expect(await sent!.json()).toEqual({ role: 'admin' })
-    expect(useToast().toast).toEqual({ open: true, text: 'Bob is now admin.' })
+    expect(toast).toHaveBeenLastCalledWith('Bob is now admin.')
     expect(wrapper.findAllComponents(Select)[1]!.props('modelValue')).toBe('admin')
   })
 
@@ -98,7 +99,7 @@ describe('adminPage', () => {
     await flushPromises()
 
     expect(await fake.made(setRole('2'))[0]!.json()).toEqual({ role: 'none' })
-    expect(useToast().toast.text).toBe('Bob is now no role.')
+    expect(toast).toHaveBeenLastCalledWith('Bob is now no role.')
   })
 
   it('keeps the last admin: the platform\'s refusal is shown as it was sent, and the role stays', async () => {
@@ -110,7 +111,7 @@ describe('adminPage', () => {
 
     expect(wrapper.find('[role="alert"]').text()).toBe('The organization keeps at least one admin.')
     expect(wrapper.findAllComponents(Select)[0]!.props('modelValue')).toBe('admin')
-    expect(useToast().toast.open).toBe(false)
+    expect(toast).not.toHaveBeenCalled()
   })
 
   it('draws a name or an identity with the characters a person could not see made visible', async () => {

@@ -3,6 +3,7 @@ import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, freshSlug, newProject, queueOf, resultFile, signedIn, test, upload } from './fixtures'
+import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { startStack } from './stack'
 import { mainViews, viewNamed, welcome } from './views'
@@ -95,8 +96,7 @@ function rowsOf(views: View[], seed: () => Seed) {
           const which = `${view.name}, ${theme}, ${contrast} contrast`
           await test.step(`${theme}, ${contrast} contrast`, async () => {
             await switchTo(page, view, theme, contrast, emulates)
-            await expect(page.locator('html'), which).toHaveAttribute('data-theme', theme)
-            await expect(page.locator('html'), which).toHaveAttribute('data-contrast', contrast)
+            await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
             // The colours are read once the switch has settled.
             await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length), which).toBe(0)
 

@@ -20,7 +20,7 @@ const rows = computed(() => evidenceRows(props.evidence, props.evidenceRow, prop
 
 <template>
   <div v-if="rows.length > 0">
-    <ol class="overflow-x-auto rounded border border-border bg-surface py-1 font-mono text-sm" aria-label="Evidence">
+    <ol class="overflow-x-auto rounded-md border border-border bg-muted py-1 font-mono text-sm" aria-label="Evidence">
       <li
         v-for="(row, index) in rows"
         :key="index"
@@ -28,13 +28,13 @@ const rows = computed(() => evidenceRows(props.evidence, props.evidenceRow, prop
         class="flex gap-2 px-2 whitespace-pre"
         :class="{ 'font-semibold': row.cited }"
       >
-        <span class="w-3 text-accent" aria-hidden="true">{{ row.cited ? '▸' : '' }}</span>
-        <span class="min-w-[6ch] text-right text-muted">{{ row.number ?? '' }}</span>
+        <span class="w-3 text-link" aria-hidden="true">{{ row.cited ? '▸' : '' }}</span>
+        <span class="min-w-[6ch] text-right text-muted-foreground">{{ row.number ?? '' }}</span>
         <span>{{ row.marker }}</span>
         <ShownText :text="row.text" />
       </li>
     </ol>
-    <p v-if="props.quoteMatched !== undefined" class="mt-1 text-sm text-muted">
+    <p v-if="props.quoteMatched !== undefined" class="mt-1 text-sm text-muted-foreground">
       {{ quoteWords(props.quoteMatched, props.line) }}
     </p>
   </div>

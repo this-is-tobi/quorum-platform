@@ -126,7 +126,7 @@ const decisions = computed(() => (page.value?.decisions ?? []).map(decision => d
 
 <template>
   <section class="mx-auto max-w-4xl py-4">
-    <p v-if="load.words.value" role="status" class="text-sm text-muted">
+    <p v-if="load.words.value" role="status" class="text-sm text-muted-foreground">
       <ShownText :text="load.words.value" />
     </p>
 
@@ -134,7 +134,7 @@ const decisions = computed(() => (page.value?.decisions ?? []).map(decision => d
       <h1 class="text-lg font-semibold">
         <ShownText :text="head.left" />
       </h1>
-      <p class="text-sm text-muted">
+      <p class="text-sm text-muted-foreground">
         <ShownText :text="head.right" />
       </p>
 
@@ -150,11 +150,11 @@ const decisions = computed(() => (page.value?.decisions ?? []).map(decision => d
       </div>
 
       <dl class="mt-4 grid grid-cols-[6rem_1fr] gap-x-3 gap-y-3 text-sm">
-        <dt class="text-muted">
+        <dt class="text-muted-foreground">
           Votes
         </dt>
         <dd>
-          <p v-if="withheld" class="text-muted">
+          <p v-if="withheld" class="text-muted-foreground">
             <ShownText :text="withheld" />
           </p>
           <ul>
@@ -165,14 +165,14 @@ const decisions = computed(() => (page.value?.decisions ?? []).map(decision => d
         </dd>
 
         <template v-if="page.occurrence.testCoverage !== undefined">
-          <dt class="text-muted">
+          <dt class="text-muted-foreground">
             Coverage
           </dt>
           <dd><ShownText :text="coverageWords(page.occurrence.testCoverage)" /></dd>
         </template>
 
         <template v-if="related.length > 0">
-          <dt class="text-muted">
+          <dt class="text-muted-foreground">
             Related
           </dt>
           <dd>
@@ -182,17 +182,17 @@ const decisions = computed(() => (page.value?.decisions ?? []).map(decision => d
           </dd>
         </template>
 
-        <dt class="text-muted">
+        <dt class="text-muted-foreground">
           Proof
         </dt>
         <dd>not validated: no validator runs on this platform yet</dd>
 
-        <dt class="text-muted">
+        <dt class="text-muted-foreground">
           Triage
         </dt>
         <dd>
           <p>{{ judgementWords(page.judgement, page.lifecycle) }}</p>
-          <p class="text-muted">
+          <p class="text-muted-foreground">
             t true · f false · n not exploitable · u undecided · r resolve
           </p>
           <div class="mt-2">
@@ -200,14 +200,14 @@ const decisions = computed(() => (page.value?.decisions ?? []).map(decision => d
           </div>
         </dd>
 
-        <dt class="text-muted">
+        <dt class="text-muted-foreground">
           History
         </dt>
         <dd>
           <HistoryLine :items="page.history" />
         </dd>
 
-        <dt class="text-muted">
+        <dt class="text-muted-foreground">
           Decisions
         </dt>
         <dd>
@@ -217,7 +217,7 @@ const decisions = computed(() => (page.value?.decisions ?? []).map(decision => d
           <ol v-else class="flex flex-col gap-2">
             <li v-for="(decision, index) in decisions" :key="index">
               <p><ShownText :text="decision.line" /></p>
-              <p v-if="decision.note" class="whitespace-pre-wrap text-muted">
+              <p v-if="decision.note" class="whitespace-pre-wrap text-muted-foreground">
                 <ShownText :text="decision.note" />
               </p>
             </li>

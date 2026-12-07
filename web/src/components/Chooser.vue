@@ -3,7 +3,8 @@ import type { Draft } from '~/lib/decision'
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { Field } from '~/components/ui/field'
+import { Field, FieldLabel } from '~/components/ui/field'
+import { Input } from '~/components/ui/input'
 import { Popover } from '~/components/ui/popover'
 import { cn } from '~/lib/cn'
 import { locationsOf } from '~/lib/decision'
@@ -111,7 +112,7 @@ function onKeys(event: KeyboardEvent) {
 <template>
   <Popover v-model:open="open" :label="chooser.title" :class="props.class" :restore-focus="props.restoreFocus" @keydown="onKeys">
     <template #trigger>
-      <Button :disabled="props.disabled" :aria-keyshortcuts="chooser.key">
+      <Button variant="outline" :disabled="props.disabled" :aria-keyshortcuts="chooser.key">
         {{ chooser.key }}&nbsp;{{ chooser.trigger }}
       </Button>
     </template>
@@ -126,7 +127,7 @@ function onKeys(event: KeyboardEvent) {
         type="button"
         :aria-pressed="reason === option.value"
         :aria-keyshortcuts="option.key"
-        :class="cn('flex min-h-8 items-baseline gap-2 rounded border px-2 py-1 text-left text-sm', reason === option.value ? 'border-accent bg-surface' : 'border-border')"
+        :class="cn('flex min-h-8 items-baseline gap-2 rounded-md border px-2 py-1 text-left text-sm', reason === option.value ? 'border-link bg-selected' : 'border-border')"
         @click="pick(option.value)"
       >
         <kbd class="font-mono" aria-hidden="true">{{ option.key }}</kbd>
@@ -135,28 +136,33 @@ function onKeys(event: KeyboardEvent) {
     </div>
 
     <div v-if="asksLocations && props.kind === 'false'" class="mt-3 flex flex-col gap-1">
-      <label :for="`${titleId}-locations`" class="text-sm text-muted">Where is that code? One location a line: path:start-end (at most 16).</label>
+      <label :for="`${titleId}-locations`" class="text-sm text-muted-foreground">Where is that code? One location a line: path:start-end (at most 16).</label>
       <textarea
         :id="`${titleId}-locations`"
         ref="locationsField"
         v-model="locations"
         rows="3"
         spellcheck="false"
-        class="rounded border border-border bg-bg px-2 py-1 font-mono text-sm text-text"
+        class="rounded-md border border-input bg-background px-2 py-1 font-mono text-sm text-foreground"
       />
     </div>
 
     <div class="mt-3">
-      <Field v-model="note" label="Note (optional)" autocomplete="off" @keydown.enter.prevent="record" />
+      <Field>
+        <FieldLabel :for="`${titleId}-note`">
+          Note (optional)
+        </FieldLabel>
+        <Input :id="`${titleId}-note`" v-model="note" autocomplete="off" @keydown.enter.prevent="record" />
+      </Field>
     </div>
-    <p class="mt-2 text-sm text-muted">
+    <p class="mt-2 text-sm text-muted-foreground">
       Enter records it · Escape cancels
     </p>
     <p v-if="props.refusal" role="alert" class="mt-2 text-sm">
       <ShownText :text="props.refusal" />
     </p>
     <div class="mt-3">
-      <Button variant="primary" :disabled="reason === '' || props.busy" @click="record">
+      <Button :disabled="reason === '' || props.busy" @click="record">
         Record
       </Button>
     </div>

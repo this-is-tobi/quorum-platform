@@ -38,7 +38,7 @@ const words = computed(() => {
     <h1 class="sr-only">
       Summary
     </h1>
-    <p v-if="load.words.value" role="status" class="text-sm text-muted">
+    <p v-if="load.words.value" role="status" class="text-sm text-muted-foreground">
       <ShownText :text="load.words.value" />
     </p>
 
@@ -48,7 +48,7 @@ const words = computed(() => {
       </p>
       <dl class="mt-3 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
         <template v-for="line in words.lines" :key="line.label">
-          <dt class="text-muted">
+          <dt class="text-muted-foreground">
             {{ line.label }}
           </dt>
           <dd>

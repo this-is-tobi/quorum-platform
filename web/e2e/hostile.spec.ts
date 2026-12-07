@@ -82,7 +82,8 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
 function reachable(page: Page) {
   return page.evaluate(() => ({
     fetching: Array.from(document.querySelectorAll('img, iframe, svg, object, embed, video, audio, picture, source, base, form[action]'), element => element.localName),
-    scripts: Array.from(document.scripts, script => script.src === '' ? 'inline' : new URL(script.src).pathname.replace(/[^/]+$/, '')),
+    // The one inline script is the display choices' own, at the head of index.html: it carries the nonce and reads the three keys.
+    scripts: Array.from(document.scripts, script => script.src === '' ? (script.textContent.includes('qp-') ? 'the display choices' : 'inline') : new URL(script.src).pathname.replace(/[^/]+$/, '')),
     links: Array.from(document.querySelectorAll('a'), anchor => new URL(anchor.href, location.href)).filter(url => url.origin !== location.origin).map(url => url.href),
     handlers: Array.from(document.querySelectorAll('*'), element => element.getAttributeNames().filter(attribute => attribute.startsWith('on')).map(attribute => `${element.localName}[${attribute}]`)).flat(),
   }))
@@ -108,8 +109,8 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
     }
     expect(await reachable(page), address).toEqual({
       fetching: [],
-      // The app's one module, from its assets, and nothing inline.
-      scripts: ['/assets/'],
+      // The script of the display choices, then the app's one module, from its assets, and nothing else inline.
+      scripts: ['the display choices', '/assets/'],
       links: [],
       handlers: [],
     })
