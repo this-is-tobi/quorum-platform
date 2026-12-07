@@ -146,6 +146,39 @@ func TestABodyOfExactlyTheCapIsRead(t *testing.T) {
 	}
 }
 
+func TestAResultOfQuorum0190IsReadWithTheBudgetsAndSlotsItAdds(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	body := variant(t, "minimal.json", func(d map[string]any) {
+		put(d, "0.19.0", "meta", "version")
+		put(d, map[string]any{"code-review": map[string]any{
+			"research": map[string]any{
+				"provider": "local", "window": 32768.0, "replyTokens": 14400.0, "findings": 8.0, "findingsWithoutThinking": 12.0, "maxFindings": 50.0,
+				"rooms":     map[string]any{"one": 20000.0, "part": -12.0},
+				"worstPart": map[string]any{"tokens": 9000.0, "holds": 3.0},
+			},
+			"lenses": map[string]any{"real": map[string]any{"provider": "local", "window": 32768.0, "replyTokens": 600.0, "room": 24000.0}},
+		}}, "meta", "budgets")
+		put(d, map[string]any{"local": map[string]any{"limit": "auto", "start": 16.0, "lowest": 16.0, "highest": 16.0, "cuts": 0.0, "headers": false, "slots": 40.0}}, "meta", "concurrency")
+	})
+
+	rec := e.upload("alpha", body)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("answered %d %q, want 201", rec.Code, rec.Body)
+	}
+	out := decodeBody(t, rec)
+	if out["status"] != "read" || at(out, "run", "quorumVersion") != "0.19.0" || at(out, "run", "status") != "read" {
+		t.Errorf("body %v, want a run of quorum 0.19.0, read", out)
+	}
+	if n := e.count("select count(*) from findings"); n != 1 {
+		t.Errorf("%d findings stored, want the result's 1", n)
+	}
+	view := decodeBody(t, e.get("/v1/projects/alpha/runs/1"))
+	if at(view, "meta", "budgets", "code-review", "research", "replyTokens") != 14400.0 || at(view, "meta", "concurrency", "local", "slots") != 40.0 {
+		t.Errorf("meta = %v, want its budgets and its lane's slots kept as they were written", view["meta"])
+	}
+}
+
 func TestAResultIsStoredAsARunOfTheProject(t *testing.T) {
 	e := newEnv(t, platformtest.Options{})
 	body := fixtureBytes(t, "minimal.json")

@@ -7,13 +7,14 @@ The platform reads a result with the contracts of the release of quorum that wro
 | Release | Family | Files |
 | --- | --- | --- |
 | 0.18.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
+| 0.19.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
 
-0.18.0 is the first release the platform reads, the one that ships the contracts. `internal/contracts/quorum/manifest.json` lists every release held, each with the digest of each of its files and its family. A family is a set of releases whose results one adapter reads: the cross-checks below are the adapter of `v1`, and a release that changes the shape of a result in a way `v1` cannot read gets a family and an adapter of its own.
+0.18.0 is the first release the platform reads, the one that ships the contracts. 0.19.0 adds two optional fields, `meta.budgets` in the full result alone and the `slots` of a lane in `meta.concurrency` in both views, and leaves the inert-text vectors as they were: `v1` reads it, and reads the results of 0.18.0 as it did. `internal/contracts/quorum/manifest.json` lists every release held, each with the digest of each of its files and its family. A family is a set of releases whose results one adapter reads: the cross-checks below are the adapter of `v1`, and a release that changes the shape of a result in a way `v1` cannot read gets a family and an adapter of its own.
 
 When it starts, the platform says which releases it holds, on the `quorum` line of what it chose:
 
 ```text
-reads results of quorum 0.18.0 to 0.18.0 (1 release held); a newer one is stored, not read, until the platform is updated
+reads results of quorum 0.18.0 to 0.19.0 (2 releases held); a newer one is stored, not read, until the platform is updated
 ```
 
 `GET /v1/config` answers the same range, `quorum.first` and `quorum.last`, which the web app shows.

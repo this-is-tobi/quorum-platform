@@ -8,6 +8,15 @@
         "public-view.schema.json": "cd39a7ad4588bda2a65610696da610b627f833dea8374c179a22bcab752ce624",
         "result.schema.json": "5a060ac641016ac90d37440d06200918b1a6a5d83fb829f15c5dd8ed6c5a7ce9"
       }
+    },
+    {
+      "version": "0.19.0",
+      "family": "v1",
+      "files": {
+        "inert-text.vectors.json": "f9fcc8e10369f92210c8d1c636f7687f7b89ef91d347a852780834e9031c0792",
+        "public-view.schema.json": "c005e54603d4e3b3160424b5f1f1b6c7c98aca094d17ea3b679459c99a00c2c0",
+        "result.schema.json": "cca3611d67a581417b8dacf28cb280b45c4a75cbb0f5ad331458dacbcddfd0cd"
+      }
     }
   ]
 }

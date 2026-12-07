@@ -60,7 +60,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   useSession().reset()
-  useSession().config.value = { version: '0.1.0', mode: 'oidc', quorum: { first: '0.18.0', last: '0.18.0' }, cspReportOnly: false }
+  useSession().config.value = { version: '0.1.0', mode: 'oidc', quorum: { first: '0.18.0', last: '0.19.0' }, cspReportOnly: false }
   fake.answer(platformPath, { body: run })
 })
 
@@ -87,7 +87,7 @@ describe('runPage', () => {
     fake.answer(platformPath, { body: { number: 3, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '9.0.0', status: 'stored-unread', profiles: [], receivedAt: '2026-11-30T10:12:00Z' } })
     const { wrapper } = await page()
 
-    expect(wrapper.find('h1').text()).toBe('Run #3 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.18.0. It is read once the platform is updated.')
+    expect(wrapper.find('h1').text()).toBe('Run #3 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.')
     const link = wrapper.find('a[download]')
     expect(link.text()).toBe('Download the result')
     expect(link.attributes('href')).toBe('/v1/projects/example-project/runs/3/result')

@@ -108,7 +108,7 @@ Below the profiles come the lines of what the review did, each one `none` when t
 | `flags` | Each advisory flag, by profile, with the file and the line when it names them |
 | `related` | `read at <commit>, <basis>: <g> of <f> findings given some` when the review read related code, or why it did not |
 
-A run **stored and not read** says `Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.18.0. It is read once the platform is updated.`, or `is a release this platform does not hold` for a pre-release, a build and a version between two held, and offers `Download the result`, the exact bytes it was uploaded as. A run **refused when it was read** says `Run #5 · refused when read:` and the title of the problem the read met.
+A run **stored and not read** says `Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.`, or `is a release this platform does not hold` for a pre-release, a build and a version between two held, and offers `Download the result`, the exact bytes it was uploaded as. A run **refused when it was read** says `Run #5 · refused when read:` and the title of the problem the read met.
 
 ## The runs list
 

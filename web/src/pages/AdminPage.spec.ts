@@ -24,7 +24,7 @@ const member = (id: string, name: string, role: Member['role'], extra: Partial<M
 const lines = [
   'sign-in: the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most',
   'transport: TLS 1.3 from the app\'s own certificate',
-  'quorum: reads results of quorum 0.18.0 to 0.18.0 (1 release held)',
+  'quorum: reads results of quorum 0.18.0 to 0.19.0 (2 releases held)',
 ]
 const choices = { lines, signIn: {}, transport: {}, quorum: {}, policy: {}, uploads: {} }
 const setRole = (id: string) => `PUT /v1/admin/members/${id}`

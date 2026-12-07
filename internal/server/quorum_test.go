@@ -23,7 +23,7 @@ func TestTheStartLogSaysWhichReleasesOfQuorumItReads(t *testing.T) {
 
 	platformtest.Start(t, platformtest.LocalConfig(), server.Deps{Logger: platformtest.NewLogger(&logs), Store: dbtest.New(t).Store(t), Console: &platformtest.LockedBuffer{}})
 
-	want := `"line":"quorum: reads results of quorum 0.18.0 to 0.18.0 (1 release held); a newer one is stored, not read, until the platform is updated"`
+	want := `"line":"quorum: reads results of quorum 0.18.0 to 0.19.0 (2 releases held); a newer one is stored, not read, until the platform is updated"`
 	if !strings.Contains(logs.String(), want) {
 		t.Errorf("the start log lacks %s:\n%s", want, logs.String())
 	}
@@ -48,8 +48,8 @@ func TestTheConfigNamesTheReleasesTheServerReads(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if body.Quorum.First != "0.18.0" || body.Quorum.Last != "0.18.0" {
-		t.Errorf("quorum = %+v, want 0.18.0 to 0.18.0", body.Quorum)
+	if body.Quorum.First != "0.18.0" || body.Quorum.Last != "0.19.0" {
+		t.Errorf("quorum = %+v, want 0.18.0 to 0.19.0", body.Quorum)
 	}
 }
 
