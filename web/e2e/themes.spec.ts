@@ -1,4 +1,5 @@
-import { expect, freshSlug, newProject, signedIn, signIn, test } from './fixtures'
+import type { Locator, Page } from '@playwright/test'
+import { expect, freshSlug, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { people } from './server'
 
@@ -49,8 +50,9 @@ for (const system of systems) {
 
 // The focus outline is the one cue every focusable element shares (Decision 5, design 3.1): the kit's classes
 // (`outline-none`) must not cancel it, in each of the four palettes. The default button of the upload page is
-// reached with the keyboard, as `:focus-visible` needs, and its computed outline is read. No page draws a
-// borderless `Toggle` today, so none is tested.
+// reached with the keyboard, as `:focus-visible` needs, and its computed outline is read, and so is the one of
+// a chart card's `Chart`/`Table` toggle-group, the kit's one outlined toggle. No page draws a borderless `Toggle`
+// today, so none is tested.
 const choices = [
   { palette: 'light', theme: 'light', contrast: 'standard' },
   { palette: 'dark', theme: 'dark', contrast: 'standard' },
@@ -65,40 +67,62 @@ function rgbOf(hex: string): string {
   return `rgb(${red}, ${green}, ${blue})`
 }
 
-// The upload page lists the projects there are: one is added, as the admin does.
+// The upload page lists the projects there are: one is added, as the admin does, with a result, so that its dashboard draws a chart.
+let slug: string
 test.beforeAll(async ({ playwright }) => {
   const admin = await signedIn(playwright, people.admin.subject)
-  await newProject(admin, freshSlug('focus'))
+  slug = freshSlug('focus')
+  await newProject(admin, slug)
+  const stored = await upload(admin, slug, resultFile('minimal'))
+  expect(stored.status(), await stored.text()).toBe(201)
   await admin.dispose()
 })
 
+async function choosePalette(page: Page, theme: string, contrast: string) {
+  await page.emulateMedia({ colorScheme: 'light', contrast: 'no-preference', reducedMotion: 'reduce' })
+  await page.addInitScript(([chosenTheme, chosenContrast]) => {
+    localStorage.setItem('qp-theme', chosenTheme!)
+    localStorage.setItem('qp-contrast', chosenContrast!)
+  }, [theme, contrast])
+}
+
+// Tabs until the element has the focus (`.focus()` alone would not match `:focus-visible`), then reads its outline.
+async function expectFocusRing(page: Page, element: Locator) {
+  for (let presses = 0; presses < 60 && !(await element.evaluate(node => node === document.activeElement)); presses++) {
+    await page.keyboard.press('Tab')
+  }
+  await expect(element).toBeFocused()
+
+  const ring = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ring').trim())
+  const outline = () => element.evaluate((node) => {
+    const style = getComputedStyle(node)
+    return { style: style.outlineStyle, width: Number.parseFloat(style.outlineWidth), color: style.outlineColor }
+  })
+  // The kit transitions its colours, the outline's too: the colour is polled until the frame has drawn it.
+  await expect.poll(async () => (await outline()).color, 'the outline colour').toBe(rgbOf(ring))
+  expect((await outline()).style).toBe('solid')
+  expect((await outline()).width).toBeGreaterThanOrEqual(2)
+}
+
 for (const { palette, theme, contrast } of choices) {
   test(`draws a solid 2 px outline in the ring colour on a button the keyboard reaches, in the palette ${palette}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: 'light', contrast: 'no-preference', reducedMotion: 'reduce' })
-    await page.addInitScript(([chosenTheme, chosenContrast]) => {
-      localStorage.setItem('qp-theme', chosenTheme!)
-      localStorage.setItem('qp-contrast', chosenContrast!)
-    }, [theme, contrast])
+    await choosePalette(page, theme, contrast)
     await signIn(page, people.admin.subject)
     await page.goto('/upload')
     await expect(page.getByRole('heading', { name: 'Upload a result' })).toBeVisible()
     await expectPalette(page, palette)
 
-    // Tab until the button has the focus: `.focus()` alone would not match `:focus-visible`.
-    const button = page.getByRole('button', { name: 'Choose a file' })
-    for (let presses = 0; presses < 40 && !(await button.evaluate(element => element === document.activeElement)); presses++) {
-      await page.keyboard.press('Tab')
-    }
-    await expect(button).toBeFocused()
+    await expectFocusRing(page, page.getByRole('button', { name: 'Choose a file' }))
+  })
 
-    const ring = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ring').trim())
-    const outline = () => button.evaluate((element) => {
-      const style = getComputedStyle(element)
-      return { style: style.outlineStyle, width: Number.parseFloat(style.outlineWidth), color: style.outlineColor }
-    })
-    // The buttons transition their colours, the outline's too: the colour is polled until the frame has drawn it.
-    await expect.poll(async () => (await outline()).color, 'the outline colour').toBe(rgbOf(ring))
-    expect((await outline()).style).toBe('solid')
-    expect((await outline()).width).toBeGreaterThanOrEqual(2)
+  test(`draws the same outline on the toggle of a chart card, in the palette ${palette}`, async ({ page }) => {
+    await choosePalette(page, theme, contrast)
+    await signIn(page, people.admin.subject)
+    await page.goto(`/projects/${slug}`)
+    const toggle = page.locator('[data-slot="toggle-group-item"]').first()
+    await expect(toggle).toBeVisible()
+    await expectPalette(page, palette)
+
+    await expectFocusRing(page, toggle)
   })
 }

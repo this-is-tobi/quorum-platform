@@ -32,6 +32,9 @@ export function problemTitle(problem: ApiProblem, denied?: Denied): string {
   return problem.code === 'authz.denied' && denied ? deniedWords(denied) : problem.title
 }
 
+/** What an aggregate's read says when the platform answered it with no figures: the title of its failure, as a card's `Reload` words it. */
+export const noFigures = 'the platform answered the figures with nothing'
+
 /**
  * What a failure that never reached the platform says: `<lead>: <what was caught>. Try again.` The
  * caught value is an `Error`'s message, or the value as text, trimmed, with one final period taken off,

@@ -23,4 +23,13 @@ describe('shownText', () => {
 
     expect(wrapper.text()).toBe('x<U+D800>y')
   })
+
+  it('marks its span, which a class a caller passes does not take away', () => {
+    expect(mount(ShownText, { props: { text: 'a' } }).attributes('data-shown-text')).toBeDefined()
+
+    const classed = mount(ShownText, { props: { text: 'a' }, attrs: { class: 'font-medium' } })
+
+    expect(classed.classes()).toContain('font-medium')
+    expect(classed.attributes('data-shown-text')).toBeDefined()
+  })
 })

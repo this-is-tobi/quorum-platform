@@ -117,6 +117,7 @@ describe('queuePage', () => {
       ['—', 'security', '3 of 3', 'undecided', 'not validated', 'src/file-3.ts:30', 'unreviewed: Claim 3.'],
     ])
     expect(wrapper.text()).toContain('unreviewed findings are always shown · 2 discarded hidden (d shows them) · run #4 of ccccccc is a full result')
+    expect(wrapper.text()).toContain('Proof: none validated, no validator runs on this platform yet.')
   })
 
   it('moves the selected row with j and k, and opens the finding with enter', async () => {

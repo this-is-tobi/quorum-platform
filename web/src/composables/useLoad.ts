@@ -72,5 +72,5 @@ export function useLoad<T>(what: string, load: () => Promise<T>, denied?: Denied
   }
   void reload()
 
-  return { data, error, pending, words, reload }
+  return { data, error, pending, slow, words, reload }
 }

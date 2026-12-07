@@ -32,6 +32,7 @@ async function visit(page: Page, view: View, seed: Seed) {
   if (view.as !== null) {
     await page.context().addCookies(seed.cookies[view.as]!)
   }
+  await view.before?.(page)
   await page.goto(`${seed.appURL}${view.path(seed)}`)
   await expect(view.ready(page).first()).toBeVisible()
 }
@@ -118,6 +119,7 @@ test.describe('the views of the shared server', () => {
   test.beforeAll(async ({ playwright }) => {
     const cookies: Seed['cookies'] = {}
     let project = ''
+    let empty = ''
     let finding = 0
     for (const { subject } of [people.admin, people.newcomer]) {
       const person = await signedIn(playwright, subject)
@@ -130,10 +132,12 @@ test.describe('the views of the shared server', () => {
           expect(stored.status(), await stored.text()).toBe(201)
         }
         finding = (await queueOf(person, project))[0]!.number
+        empty = freshSlug('a11y-empty')
+        await newProject(person, empty)
       }
       await person.dispose()
     }
-    shared = { appURL: main.appURL, cookies, project, finding }
+    shared = { appURL: main.appURL, cookies, project, finding, empty }
   })
 
   rowsOf(mainViews, () => shared)

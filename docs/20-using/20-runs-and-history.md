@@ -114,25 +114,9 @@ A run **stored and not read** says `Run #2 · stored, not read: quorum 9.0.0 is 
 
 `/projects/<project>/runs` lists the runs, the newest first, one line each: `Run #4 · range 1111111...3333333 · quorum 0.18.0 · 2h ago · 3 kept`, and `· stored, not read` or `· refused when read` at the end of one that was. A run nothing was read of has no source to say. The platform answers 50 runs at a time and the page's `Show more runs` reads the next page with the cursor it was given, so a project with a thousand runs reads the same few at once.
 
-## The summary
+## The dashboard
 
-`/projects/<project>` is a project's dashboard, and says where it stands, in a head and five lines (0.1.0's `/projects/<project>/summary` goes there, with its query):
-
-```text
-example-project · last run #8 of ccccccc (3h ago, a full result)
-open      7: security 5 · code-review 2
-triage    4 undecided · 1 true · 1 false · 1 not exploitable · median 47s to decide, last 7 days
-proofs    none validated: no validator runs on this platform yet
-ageing    oldest open 12 days (security, high) · no due dates set
-trend     kept per run, last 8: 3 1 4 1 5 9 2 6 · new this week 5 · resolved this week 2
-```
-
-- **open** counts the findings whose lifecycle is open and whose last occurrence was kept or unreviewed, by profile, the most first. A discarded finding is not open work.
-- **triage** counts the judgement those findings hold now. A not exploitable judgement whose time has come counts as undecided. The **median** is of the judgements a person made in the last 7 days, from the finding being shown to the decision, over those that a time was measured for: setting a judgement back to undecided undoes a decision and is not one, resolving or reopening is no judgement, and a decision made through the API with no `elapsedMs` has no time to count. With none, the line leaves the median out.
-- **ageing** is the open finding the platform first saw longest ago, in whole days, with the level its last occurrence kept it at, `unreviewed` for one left unreviewed. No finding has a due date in this version.
-- **trend** is the findings the panel kept in each of the last 8 runs that were read, the oldest first, then how many findings were first seen in the last 7 days and how many are resolved by a decision made in them.
-
-The platform counts all of it from one snapshot of its database, so that the open findings are the sum of their profiles and the triage counts add up to them, whatever is uploaded or decided while it counts. A project with no run read says `<project> · no run yet`.
+`/projects/<project>` is a project's dashboard (0.1.0's `/projects/<project>/summary` goes there, with its query): five tiles that say where the project stands, five graphs, and what needs attention. [Dashboards and graphs](./15-dashboards-and-graphs.md) says what each counts. The platform answers each read from one snapshot of its database, so that within an answer the open findings are the sum of their profiles and the triage counts add up to them, whatever is uploaded or decided while it counts. The tiles and each graph are separate reads, so two of them may be of moments a little apart.
 
 ## How long it takes
 

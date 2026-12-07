@@ -10,5 +10,5 @@ defineProps<{ text: string }>()
 </script>
 
 <template>
-  <span>{{ shownText(text) }}</span>
+  <span data-shown-text>{{ shownText(text) }}</span>
 </template>

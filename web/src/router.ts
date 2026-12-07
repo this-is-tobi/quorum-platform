@@ -100,7 +100,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/sign-in/local', name: 'sign-in-local', component: () => import('~/pages/LocalSignInPage.vue'), meta: { public: true, layout: 'bare', crumbs: () => [{ label: pageNames.signIn }] } },
   { path: '/no-role', name: 'no-role', component: () => import('~/pages/NoRolePage.vue'), meta: { layout: 'bare', crumbs: () => [{ label: pageNames.noRole }] } },
   { path: '/', name: 'overview', component: () => import('~/pages/WelcomePage.vue'), meta: { layout: 'app', crumbs: () => [{ label: pageNames.overview }] } },
-  { path: '/projects/:project', name: 'dashboard', component: () => import('~/pages/SummaryPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.dashboard) } },
+  { path: '/projects/:project', name: 'dashboard', component: () => import('~/pages/DashboardPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.dashboard) } },
   { path: '/projects/:project/summary', redirect: { name: 'dashboard' } },
   { path: '/projects/:project/findings', name: 'queue', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.findings) } },
   { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: () => import('~/pages/FindingPage.vue'), meta: { layout: 'app', crumbs: numberedPage('queue', pageNames.findings, 'finding') } },

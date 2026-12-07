@@ -37,10 +37,20 @@ describe('columnStack', () => {
     expect(wrapper.find('line.qp-axis').attributes('y1')).toBe('168.5')
   })
 
-  it('centres the columns on their bands', () => {
+  it('gives each column its band, and its marks the centre of it', () => {
     const wrapper = mountColumns()
+    const columns = wrapper.findAll('.qp-column')
 
-    expect(wrapper.findAll('.qp-column').map(column => column.attributes('x'))).toEqual(['16.667%', '50%', '83.333%'])
+    expect(columns.map(column => column.attributes('x'))).toEqual(['0%', '33.333%', '66.667%'])
+    expect(columns.map(column => column.attributes('width'))).toEqual(['33.333%', '33.333%', '33.333%'])
+    expect(columns[0]?.find('a.qp-mark svg').attributes('x')).toBe('50%')
+  })
+
+  it('stretches each hit rect over its band and no further, so that a crowded band never reaches its neighbour', () => {
+    const hits = mountColumns().findAll('.qp-column a.qp-mark rect.qp-hit')
+
+    expect(hits.length).toBeGreaterThan(0)
+    expect(new Set(hits.map(hit => [hit.attributes('x'), hit.attributes('width')].join()))).toEqual(new Set(['0,100%']))
   })
 
   it('stacks the segments bottom up in the order given, the last one drawn twice and rounded', () => {

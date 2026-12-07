@@ -17,6 +17,7 @@ import { api, ApiProblem } from '~/lib/api'
 import { rowAfter } from '~/lib/decision'
 import { claimWords, levelWords, rowWhere } from '~/lib/words/finding'
 import { judgementWords } from '~/lib/words/judgement'
+import { proofsLine } from '~/lib/words/queue'
 import { plural } from '~/lib/words/values'
 
 /**
@@ -352,6 +353,9 @@ const under = computed(() => {
 
       <p class="mt-4 text-sm text-muted-foreground">
         <ShownText :text="under" />
+      </p>
+      <p class="mt-1 text-sm text-muted-foreground">
+        {{ proofsLine }}
       </p>
     </template>
   </section>
