@@ -43,7 +43,7 @@ const hasProjectsPage = computed(() => router.hasRoute('projects'))
 // The page of the project chosen: the one the person is on when it is a project's, else the project's dashboard.
 const target = computed(() => {
   const here = itemOf(route.name)
-  return navItems.find(item => item.name === here && item.scope === 'project')?.name ?? 'summary'
+  return navItems.find(item => item.name === here && item.scope === 'project')?.name ?? 'dashboard'
 })
 
 function choose(value: unknown) {

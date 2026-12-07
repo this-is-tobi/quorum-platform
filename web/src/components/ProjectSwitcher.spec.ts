@@ -29,13 +29,14 @@ async function switcher(path = '/projects/acme-payments/findings', extraRoutes: 
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', name: 'welcome', component: page },
-      { path: '/upload', name: 'upload', component: page },
+      { path: '/', name: 'overview', component: page },
+      { path: '/upload', name: 'upload-chooser', component: page },
+      { path: '/projects/:project/upload', name: 'upload', component: page },
       { path: '/projects/:project/findings', name: 'queue', component: page },
       { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: page },
       { path: '/projects/:project/runs', name: 'runs', component: page },
       { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: page },
-      { path: '/projects/:project/summary', name: 'summary', component: page },
+      { path: '/projects/:project', name: 'dashboard', component: page },
       ...extraRoutes.map(name => ({ path: `/${name}`, name, component: page })),
     ],
   })
@@ -198,13 +199,14 @@ describe('projectSwitcher', () => {
   })
 
   it.each([
-    ['/projects/acme-payments/summary', 'summary', '/projects/acme-web/summary'],
+    ['/projects/acme-payments', 'dashboard', '/projects/acme-web'],
     ['/projects/acme-payments/findings', 'queue', '/projects/acme-web/findings'],
     ['/projects/acme-payments/findings/12', 'finding', '/projects/acme-web/findings'],
     ['/projects/acme-payments/runs', 'runs', '/projects/acme-web/runs'],
     ['/projects/acme-payments/runs/3', 'run', '/projects/acme-web/runs'],
-    ['/upload', 'upload', '/projects/acme-web/summary'],
-    ['/', 'welcome', '/projects/acme-web/summary'],
+    ['/projects/acme-payments/upload', 'upload', '/projects/acme-web/upload'],
+    ['/upload', 'upload-chooser', '/projects/acme-web/upload'],
+    ['/', 'overview', '/projects/acme-web'],
   ])('goes from %s (%s) to the same page of the project chosen, and keeps the choice', async (from, _name, to) => {
     const { wrapper, router } = await switcher(from)
     await open(wrapper)

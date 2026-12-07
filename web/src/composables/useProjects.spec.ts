@@ -112,6 +112,20 @@ describe('useProjects', () => {
   })
 })
 
+describe('useProjects().visited', () => {
+  it('holds the project last chosen or read, as this browser kept it, and none before', () => {
+    localStorage.removeItem('qp-project')
+    useProjects().reset()
+    expect(useProjects().visited.value).toBeNull()
+
+    useProjects().remember('beta')
+    expect(useProjects().visited.value).toBe('beta')
+
+    useProjects().reset()
+    expect(useProjects().visited.value).toBe('beta')
+  })
+})
+
 describe('useProjects().current', () => {
   // A component under a router, as the shell is: the route's project is read where it is injected.
   async function currentAt(path: string) {

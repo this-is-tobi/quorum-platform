@@ -116,7 +116,7 @@ A run **stored and not read** says `Run #2 · stored, not read: quorum 9.0.0 is 
 
 ## The summary
 
-`/projects/<project>/summary` says where a project stands, in a head and five lines:
+`/projects/<project>` is a project's dashboard, and says where it stands, in a head and five lines (0.1.0's `/projects/<project>/summary` goes there, with its query):
 
 ```text
 example-project · last run #8 of ccccccc (3h ago, a full result)

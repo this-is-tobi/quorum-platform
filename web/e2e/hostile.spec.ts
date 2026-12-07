@@ -120,7 +120,7 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
   }
 
   const where = { project, finding: 0 }
-  for (const name of ['queue', 'runs', 'run', 'summary']) {
+  for (const name of ['queue', 'runs', 'run', 'dashboard']) {
     const view = viewNamed(name)
     await inspect(view.path(where), view.ready(page))
   }

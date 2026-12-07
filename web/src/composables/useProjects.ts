@@ -67,6 +67,8 @@ export function useProjects() {
       const named = typeof slug === 'string' ? list.value?.find(project => project.slug === slug) : undefined
       return named ?? list.value?.find(project => project.slug === visited.value)
     }),
+    /** The slug of the project last chosen or read, kept in this browser, whether or not the list holds it; `null` when none. */
+    visited,
     /** Loads the list, once: a later call waits for the same load. A failure is `failure`, never a throw. */
     load: () => loading ?? reload(),
     /** Asks for the list again, clearing the failure. */

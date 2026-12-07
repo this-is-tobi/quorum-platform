@@ -1,0 +1,54 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import NotFoundPage from './NotFoundPage.vue'
+
+let mounted: ReturnType<typeof mount> | undefined
+
+async function page(path: string) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'overview', component: { render: () => null } },
+      { path: '/:path(.*)*', name: 'not-found', component: NotFoundPage },
+    ],
+  })
+  await router.push(path)
+  mounted = mount(NotFoundPage, { global: { plugins: [router] }, attachTo: document.body })
+  await flushPromises()
+  return { wrapper: mounted, router }
+}
+
+afterEach(() => {
+  mounted?.unmount()
+  mounted = undefined
+  document.body.replaceChildren()
+})
+
+describe('notFoundPage', () => {
+  it('says the address that was asked for is no page of the platform, and leads back to the overview', async () => {
+    const { wrapper, router } = await page('/nothing/here')
+
+    expect(wrapper.find('h1').text()).toBe('Nothing here: /nothing/here is no page of the platform.')
+    const back = wrapper.find('a')
+    expect(back.text()).toBe('Go to the overview')
+    expect(back.attributes('href')).toBe('/')
+
+    await back.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('overview')
+  })
+
+  it('draws a path that holds a hidden character with its label, as the text it is', async () => {
+    const { wrapper } = await page(`/a/b${encodeURIComponent(String.fromCharCode(0x202E))}c`)
+
+    expect(wrapper.find('h1').text()).toBe('Nothing here: /a/b<U+202E>c is no page of the platform.')
+  })
+
+  it('draws markup in a path as text', async () => {
+    const { wrapper } = await page('/%3Cimg%20src=x%3E')
+
+    expect(wrapper.find('h1').text()).toBe('Nothing here: /<img src=x> is no page of the platform.')
+    expect(wrapper.find('img').exists()).toBe(false)
+  })
+})

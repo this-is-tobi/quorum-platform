@@ -49,7 +49,7 @@ The name and the slug are filled from the repository as you type it, in lower ca
 
 ## The upload page
 
-The sidebar's `Upload` leads to a page that reads `Upload a result`, and the breadcrumbs above it say where you are. Your name, at the right of the header, opens a menu that says how you signed in, with your role, and holds `Sign out`:
+The sidebar's `Upload` leads to `/projects/<project>/upload`, a page that reads `Upload a result`, and the breadcrumbs above it say where you are. The address `/upload` goes to the upload of the project you visited last, and stays on `/upload`, whose `Project` field chooses, when you visited none. Your name, at the right of the header, opens a menu that says how you signed in, with your role, and holds `Sign out`:
 
 ```text
 Run quorum anywhere with -f json, then drop its result here, or choose the file.

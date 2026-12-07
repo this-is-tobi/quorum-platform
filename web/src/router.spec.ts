@@ -5,10 +5,11 @@ import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { api, ApiProblem, onSessionEnded } from '~/lib/api'
 import LocalSignInPage from '~/pages/LocalSignInPage.vue'
+import NotFoundPage from '~/pages/NotFoundPage.vue'
 import SignInPage from '~/pages/SignInPage.vue'
 import WelcomePage from '~/pages/WelcomePage.vue'
 import { fakePlatform, problem } from '~/test/platform'
-import { createAppRouter, documentTitle, openSignInWhenTheSessionEnds } from './router'
+import { createAppRouter, documentTitle, openSignInWhenTheSessionEnds, routes, uploadTarget } from './router'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
 
@@ -34,9 +35,12 @@ async function go(path: string) {
   return router
 }
 
+const acme = { slug: 'acme', name: 'Acme payments', repository: 'https://github.com/example/acme', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
+
 beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
+  localStorage.removeItem('qp-project')
   useSession().reset()
   useProjects().reset()
 })
@@ -46,15 +50,28 @@ afterEach(() => {
 })
 
 describe('router', () => {
-  it('shows the first run for the root and for a path it does not know, to a person with a role', async () => {
+  it('shows the overview for the root, to a person with a role, and the not-found page for a path it does not know', async () => {
     platformOf('oidc', 'admin')
 
-    for (const path of ['/', '/runs/3', '/projects/example/findings/seven', '/no/such/page']) {
+    const root = await go('/')
+    expect(root.currentRoute.value.name).toBe('overview')
+    expect(root.currentRoute.value.matched[0]?.components?.default).toBe(WelcomePage)
+
+    for (const path of ['/runs/3', '/projects/example/findings/seven', '/projects/example/runs/three', '/no/such/page']) {
       const router = await go(path)
 
-      expect(router.currentRoute.value.name).toBe('welcome')
-      expect(router.currentRoute.value.matched[0]?.components?.default).toBe(WelcomePage)
+      expect(router.currentRoute.value.name, path).toBe('not-found')
+      expect(router.currentRoute.value.matched[0]?.components?.default, path).toBe(NotFoundPage)
     }
+  })
+
+  it('catches the path it does not know, whole, for the not-found page to say', async () => {
+    platformOf('oidc', 'admin')
+
+    const router = await go('/nothing/here')
+
+    expect(router.currentRoute.value.name).toBe('not-found')
+    expect(router.currentRoute.value.params.path).toEqual(['nothing', 'here'])
   })
 
   it('shows a project\'s queue and a finding by its number, the filter in the address kept', async () => {
@@ -71,7 +88,7 @@ describe('router', () => {
     expect(finding.currentRoute.value.query).toEqual({ q: 'file:src' })
   })
 
-  it('shows a project\'s runs, a run by its number and its summary, and the admin page', async () => {
+  it('shows a project\'s runs, a run by its number, its dashboard and its upload, and the members and the platform', async () => {
     platformOf('oidc', 'admin')
 
     const runs = await go('/projects/example/runs')
@@ -82,9 +99,86 @@ describe('router', () => {
     expect(run.currentRoute.value.name).toBe('run')
     expect(run.currentRoute.value.params).toEqual({ project: 'example', run: '3' })
 
-    expect((await go('/projects/example/runs/three')).currentRoute.value.name).toBe('welcome')
-    expect((await go('/projects/example/summary')).currentRoute.value.name).toBe('summary')
-    expect((await go('/admin')).currentRoute.value.name).toBe('admin')
+    const dashboard = await go('/projects/example')
+    expect(dashboard.currentRoute.value.name).toBe('dashboard')
+    expect(dashboard.currentRoute.value.params).toEqual({ project: 'example' })
+
+    const upload = await go('/projects/example/upload')
+    expect(upload.currentRoute.value.name).toBe('upload')
+    expect(upload.currentRoute.value.params).toEqual({ project: 'example' })
+
+    expect((await go('/settings/members')).currentRoute.value.name).toBe('members')
+    expect((await go('/settings/platform')).currentRoute.value.name).toBe('platform')
+  })
+
+  it('resolves /projects/acme/summary?x=1 to the dashboard of acme with x=1', async () => {
+    platformOf('oidc', 'admin')
+
+    const router = await go('/projects/acme/summary?x=1#top')
+
+    expect(router.currentRoute.value.name).toBe('dashboard')
+    expect(router.currentRoute.value.params).toEqual({ project: 'acme' })
+    expect(router.currentRoute.value.fullPath).toBe('/projects/acme?x=1#top')
+  })
+
+  it('resolves /admin to the members page', async () => {
+    platformOf('oidc', 'admin')
+
+    const router = await go('/admin?x=1')
+
+    expect(router.currentRoute.value.name).toBe('members')
+    expect(router.currentRoute.value.fullPath).toBe('/settings/members?x=1')
+  })
+
+  it('opens 0.1.0\'s addresses for a person signed out at the sign-in page, which brings them back to the new address', async () => {
+    platformOf('oidc', null)
+
+    for (const [path, back] of [['/admin', '/settings/members'], ['/projects/acme/summary', '/projects/acme']]) {
+      const router = await go(path!)
+
+      expect(router.currentRoute.value.name).toBe('sign-in')
+      expect(router.currentRoute.value.query).toEqual({ return: back })
+    }
+  })
+
+  describe('/upload', () => {
+    it('goes to the upload of the project last visited when the list holds it, on a cold load, with its query', async () => {
+      platformOf('oidc', 'admin')
+      fake.answer('GET /v1/projects', { body: [acme] })
+      localStorage.setItem('qp-project', 'acme')
+      useProjects().reset()
+
+      const router = await go('/upload?x=1')
+
+      expect(router.currentRoute.value.name).toBe('upload')
+      expect(router.currentRoute.value.fullPath).toBe('/projects/acme/upload?x=1')
+    })
+
+    it('stays on the chooser, the upload with no project, when none was visited, or the list does not hold it', async () => {
+      platformOf('oidc', 'admin')
+      fake.answer('GET /v1/projects', { body: [acme] })
+
+      const none = await go('/upload')
+      expect(none.currentRoute.value.name).toBe('upload-chooser')
+      expect(none.currentRoute.value.fullPath).toBe('/upload')
+
+      localStorage.setItem('qp-project', 'gone')
+      useProjects().reset()
+      const gone = await go('/upload')
+      expect(gone.currentRoute.value.name).toBe('upload-chooser')
+    })
+
+    it('stays on the chooser while the list did not load: a failed read is the page\'s to say, never a guess', async () => {
+      platformOf('oidc', 'admin')
+      fake.answer('GET /v1/projects', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+      localStorage.setItem('qp-project', 'acme')
+      useProjects().reset()
+
+      const router = await go('/upload')
+
+      expect(router.currentRoute.value.name).toBe('upload-chooser')
+      expect(useProjects().failure.value).toBe('Something went wrong on the platform\'s side.')
+    })
   })
 
   it.each([
@@ -138,14 +232,15 @@ describe('router', () => {
     for (const path of ['/sign-in', '/sign-in/local', '/no-role']) {
       const router = await go(path)
 
-      expect(router.currentRoute.value.name).toBe('welcome')
+      expect(router.currentRoute.value.name).toBe('overview')
+      expect(router.currentRoute.value.fullPath).toBe('/')
     }
   })
 
   it('lets the navigation be when the platform did not load, for the frame to say so', async () => {
     fake.answer('GET /v1/config', problem(503, 'auth.unavailable', 'The identity provider did not answer: try again in a few seconds.'))
 
-    const router = await go('/upload')
+    const router = await go('/projects/acme/upload')
 
     expect(router.currentRoute.value.name).toBe('upload')
     expect(useSession().failure.value).toContain('did not load')
@@ -217,6 +312,7 @@ describe('openSignInWhenTheSessionEnds', () => {
 describe('route meta', () => {
   // The app's routes without its guard, which asks the platform: a route is read where it lands.
   const router = createRouter({ history: createMemoryHistory(), routes: createAppRouter(createMemoryHistory()).options.routes })
+  const pages = router.getRoutes().filter(route => route.redirect === undefined)
 
   async function crumbsAt(path: string) {
     await router.push(path)
@@ -224,30 +320,38 @@ describe('route meta', () => {
     return route.meta.crumbs(route)
   }
 
-  it('gives every route a layout, bare for the sign-in pages and the no-role page alone', () => {
-    const layouts = Object.fromEntries(router.getRoutes().map(route => [String(route.name), route.meta.layout]))
+  beforeEach(() => {
+    fake.answer('GET /v1/projects', { body: [] })
+  })
+
+  it('gives every page a layout, bare for the sign-in pages and the no-role page alone', () => {
+    const layouts = Object.fromEntries(pages.map(route => [String(route.name), route.meta.layout]))
 
     expect(Object.values(layouts).every(layout => layout === 'app' || layout === 'bare')).toBe(true)
     expect(Object.entries(layouts).filter(([, layout]) => layout === 'bare').map(([name]) => name).sort()).toEqual(['no-role', 'sign-in', 'sign-in-local'])
   })
 
   it('opens the sign-in pages to anyone, and the no-role page to a signed-in person only', () => {
-    const publicRoutes = router.getRoutes().filter(route => route.meta.public).map(route => String(route.name)).sort()
+    const publicRoutes = pages.filter(route => route.meta.public).map(route => String(route.name)).sort()
 
     expect(publicRoutes).toEqual(['sign-in', 'sign-in-local'])
+    expect(pages.find(route => route.name === 'no-role')?.meta.public).toBeUndefined()
   })
 
   it.each([
     ['/', ['Overview']],
     ['/sign-in', ['Sign in']],
     ['/no-role', ['No role']],
+    ['/projects/acme', ['Overview', 'acme', 'Dashboard']],
     ['/projects/acme/findings', ['Overview', 'acme', 'Findings']],
     ['/projects/acme/findings/12', ['Overview', 'acme', 'Findings', '#12']],
     ['/projects/acme/runs', ['Overview', 'acme', 'Runs']],
     ['/projects/acme/runs/3', ['Overview', 'acme', 'Runs', '#3']],
-    ['/projects/acme/summary', ['Overview', 'acme', 'Dashboard']],
+    ['/projects/acme/upload', ['Overview', 'acme', 'Upload']],
     ['/upload', ['Overview', 'Upload']],
-    ['/admin', ['Overview', 'Members']],
+    ['/settings/members', ['Overview', 'Members']],
+    ['/settings/platform', ['Overview', 'Platform']],
+    ['/nothing/here', ['Overview', 'Nothing here']],
   ])('names the crumbs of %s', async (path, labels) => {
     expect((await crumbsAt(path)).map(crumb => crumb.label)).toEqual(labels)
   })
@@ -257,7 +361,7 @@ describe('route meta', () => {
 
     expect(crumbs.map(crumb => crumb.to === undefined ? undefined : router.resolve(crumb.to).path)).toEqual([
       '/',
-      '/projects/acme/summary',
+      '/projects/acme',
       '/projects/acme/findings',
       undefined,
     ])
@@ -266,9 +370,54 @@ describe('route meta', () => {
   it('names the project as its list names it, and by its slug until the list is loaded', async () => {
     expect((await crumbsAt('/projects/acme/runs'))[1]!.label).toBe('acme')
 
-    useProjects().list.value = [{ slug: 'acme', name: 'Acme payments', repository: 'https://github.com/example/acme', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }]
+    useProjects().list.value = [acme]
 
     expect((await crumbsAt('/projects/acme/runs'))[1]!.label).toBe('Acme payments')
+  })
+})
+
+describe('routes', () => {
+  it('loads every page alone: the component of each page route is a function that imports it', () => {
+    const pages = routes.filter(route => route.redirect === undefined)
+
+    expect(pages.length).toBeGreaterThan(0)
+    for (const route of pages) {
+      expect(typeof (route as { component?: unknown }).component, String(route.name)).toBe('function')
+    }
+  })
+
+  it('names the routes of Decision 17 that have a page, each once', () => {
+    expect(routes.map(route => route.name).filter(Boolean).sort()).toEqual([
+      'dashboard',
+      'finding',
+      'members',
+      'no-role',
+      'not-found',
+      'overview',
+      'platform',
+      'queue',
+      'run',
+      'runs',
+      'sign-in',
+      'sign-in-local',
+      'upload',
+      'upload-chooser',
+    ])
+  })
+})
+
+describe('uploadTarget', () => {
+  const resolver = createRouter({ history: createMemoryHistory(), routes })
+
+  it('is the upload of the project last visited when the list holds it', () => {
+    expect(resolver.resolve(uploadTarget([acme], 'acme')).path).toBe('/projects/acme/upload')
+  })
+
+  it('is the chooser when the project is not in the list, or none was visited, or the list is empty', () => {
+    expect(resolver.resolve(uploadTarget([acme], 'gone')).path).toBe('/upload')
+    expect(resolver.resolve(uploadTarget([acme], null)).path).toBe('/upload')
+    expect(resolver.resolve(uploadTarget([], null)).path).toBe('/upload')
+    expect(uploadTarget([acme], 'gone')).toEqual({ name: 'upload-chooser' })
   })
 })
 

@@ -13,10 +13,13 @@ import { failureWords, problemTitle } from '~/lib/words/problems'
 import { relativeTime } from '~/lib/words/values'
 
 /**
- * The admin page (Decisions 31 and 34): what the platform chose, in the lines the API sends and the start log
- * prints, and the people who signed in with the role each holds, which an admin changes. The organization keeps
- * at least one admin: the platform's refusal to lower the last is shown as it sends it.
+ * The admin page (Decisions 31 and 34), mounted at two addresses, one part each: the `platform` part says what the
+ * platform chose, in the lines the API sends and the start log prints, and the `members` part lists the people who
+ * signed in with the role each holds, which an admin changes. The organization keeps at least one admin: the
+ * platform's refusal to lower the last is shown as it sends it.
  */
+defineProps<{ part: 'members' | 'platform' }>()
+
 type Member = components['schemas']['Member']
 
 // The roles a person can hold, as the page says them: the API's `none` is `no role`.
@@ -77,63 +80,67 @@ async function setRole(member: Member, word: string) {
     </p>
 
     <template v-if="choices && !load.error.value">
-      <h1 class="text-lg font-semibold">
-        What the platform chose
-      </h1>
-      <ul aria-label="Choices" class="mt-2 space-y-1">
-        <li v-for="(line, index) in choices.lines" :key="index">
-          <ShownText :text="line" />
-        </li>
-      </ul>
+      <template v-if="part === 'platform'">
+        <h1 class="text-lg font-semibold">
+          What the platform chose
+        </h1>
+        <ul aria-label="Choices" class="mt-2 space-y-1">
+          <li v-for="(line, index) in choices.lines" :key="index">
+            <ShownText :text="line" />
+          </li>
+        </ul>
+      </template>
 
-      <h2 class="mt-6 text-lg font-semibold">
-        Members
-      </h2>
-      <p v-if="refusal" role="alert" class="mt-2 text-sm">
-        {{ refusal }}
-      </p>
-      <table class="mt-2 w-full border-collapse text-left text-sm">
-        <caption class="sr-only">
+      <template v-else>
+        <h1 class="text-lg font-semibold">
           Members
-        </caption>
-        <thead>
-          <tr class="border-b border-border text-muted-foreground">
-            <th class="py-1 pr-3 font-normal">
-              Name
-            </th>
-            <th class="py-1 pr-3 font-normal">
-              Identity
-            </th>
-            <th class="py-1 pr-3 font-normal">
-              Role
-            </th>
-            <th class="py-1 font-normal">
-              Last seen
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="member in members" :key="member.id" class="border-b border-border">
-            <td class="py-1 pr-3">
-              <ShownText :text="member.name" />
-            </td>
-            <td class="py-1 pr-3">
-              <ShownText :text="identity(member)" />
-            </td>
-            <td class="py-1 pr-3">
-              <Select
-                :options="words"
-                :model-value="wordOf(member.role)"
-                :aria-label="shownText(`Role of ${member.name}: ${wordOf(member.role)}`)"
-                @update:model-value="setRole(member, $event)"
-              />
-            </td>
-            <td class="py-1 whitespace-nowrap">
-              {{ relativeTime(member.lastSeenAt, now) }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+        </h1>
+        <p v-if="refusal" role="alert" class="mt-2 text-sm">
+          {{ refusal }}
+        </p>
+        <table class="mt-2 w-full border-collapse text-left text-sm">
+          <caption class="sr-only">
+            Members
+          </caption>
+          <thead>
+            <tr class="border-b border-border text-muted-foreground">
+              <th class="py-1 pr-3 font-normal">
+                Name
+              </th>
+              <th class="py-1 pr-3 font-normal">
+                Identity
+              </th>
+              <th class="py-1 pr-3 font-normal">
+                Role
+              </th>
+              <th class="py-1 font-normal">
+                Last seen
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="member in members" :key="member.id" class="border-b border-border">
+              <td class="py-1 pr-3">
+                <ShownText :text="member.name" />
+              </td>
+              <td class="py-1 pr-3">
+                <ShownText :text="identity(member)" />
+              </td>
+              <td class="py-1 pr-3">
+                <Select
+                  :options="words"
+                  :model-value="wordOf(member.role)"
+                  :aria-label="shownText(`Role of ${member.name}: ${wordOf(member.role)}`)"
+                  @update:model-value="setRole(member, $event)"
+                />
+              </td>
+              <td class="py-1 whitespace-nowrap">
+                {{ relativeTime(member.lastSeenAt, now) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </template>
     </template>
   </section>
 </template>

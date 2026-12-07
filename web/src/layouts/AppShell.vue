@@ -12,6 +12,7 @@ import { useDocumentTitle } from '~/composables/useDocumentTitle'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { breadcrumbLabel, skipToPage } from '~/lib/words/shell'
+import { crumbsOf } from '~/router'
 
 /**
  * The frame of every signed-in page (Decision 16): the sidebar, a sticky header with the sidebar's button, the
@@ -58,7 +59,7 @@ function skip() {
         <Separator orientation="vertical" class="mx-1 data-[orientation=vertical]:h-4" />
         <Breadcrumb :aria-label="breadcrumbLabel" class="min-w-0 flex-1">
           <BreadcrumbList class="flex-nowrap gap-1.5 sm:gap-1.5">
-            <template v-for="(crumb, index) in route.meta.crumbs(route)" :key="index">
+            <template v-for="(crumb, index) in crumbsOf(route)" :key="index">
               <BreadcrumbSeparator v-if="index > 0" />
               <BreadcrumbItem class="min-w-0">
                 <BreadcrumbLink v-if="crumb.to" as-child>

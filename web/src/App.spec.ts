@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import { useAnnouncer } from '~/composables/useAnnouncer'
+import { usePageFailure } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { fakePlatform } from '~/test/platform'
@@ -40,6 +41,7 @@ beforeEach(() => {
   useSession().reset()
   useProjects().reset()
   useAnnouncer().reset()
+  usePageFailure().reset()
 })
 
 afterEach(() => {
@@ -83,6 +85,67 @@ describe('app', () => {
     const { wrapper } = await app('/upload')
 
     expect(wrapper.find('main [role="alert"]').text()).toBe('The platform did not load: The provider<U+202E> did not answer. Reload to try again.')
+  })
+
+  it('says a page did not load in the frame of the page it was going to, with a button that loads the address afresh', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    router.addRoute({ path: '/stale', name: 'stale', component: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module: https://example.com/assets/StalePage-1a2b3c.js')), meta: { layout: 'app', crumbs: () => [{ label: 'Stale' }] } })
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    mounted.push(wrapper)
+    sessionStorage.setItem('qp-page-retry', '/stale')
+
+    await router.push('/stale').catch(() => undefined)
+    await flushPromises()
+
+    expect(wrapper.find('header').exists()).toBe(true)
+    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load. Reload to try again.')
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+    await wrapper.find('main [role="alert"] button').trigger('click')
+    expect(wrapper.find('main [role="alert"] button').text()).toBe('Reload')
+    expect(assign).toHaveBeenCalledExactlyOnceWith(`${location.origin}/stale`)
+    assign.mockRestore()
+  })
+
+  it('loads no address that leaves the origin, neither by itself nor with Reload: it says the page did not load', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    router.removeRoute('not-found')
+    router.addRoute({ path: '/:path(.*)*', name: 'off-site', component: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module: https://example.com/assets/NotFoundPage-1a2b3c.js')), meta: { layout: 'app', crumbs: () => [{ label: 'Nothing here' }] } })
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    mounted.push(wrapper)
+
+    await router.push('//evil.example.com/x').catch(() => undefined)
+    await flushPromises()
+
+    expect(assign).not.toHaveBeenCalled()
+    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load. Reload to try again.')
+
+    await wrapper.find('main [role="alert"] button').trigger('click')
+
+    expect(assign).not.toHaveBeenCalled()
+    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load. Reload to try again.')
+    assign.mockRestore()
+  })
+
+  it('loads no address the browser cannot parse, neither by itself nor with Reload: it says the page did not load', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    router.removeRoute('not-found')
+    router.addRoute({ path: '/:path(.*)*', name: 'unparsable', component: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module: https://example.com/assets/NotFoundPage-1a2b3c.js')), meta: { layout: 'app', crumbs: () => [{ label: 'Nothing here' }] } })
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    mounted.push(wrapper)
+
+    await router.push('//[').catch(() => undefined)
+    await flushPromises()
+
+    expect(assign).not.toHaveBeenCalled()
+    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load. Reload to try again.')
+
+    await wrapper.find('main [role="alert"] button').trigger('click')
+
+    expect(assign).not.toHaveBeenCalled()
+    expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load. Reload to try again.')
+    assign.mockRestore()
   })
 
   it('draws a polite live region that holds what was announced', async () => {

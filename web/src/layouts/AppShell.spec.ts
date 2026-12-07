@@ -96,9 +96,9 @@ describe('appShell', () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
     expect(groups(wrapper)).toEqual([
-      { label: 'Organization', items: ['Overview', 'Upload'] },
-      { label: 'Acme payments', items: ['Dashboard', 'Findings12 undecided', 'Runs'] },
-      { label: 'Administration', items: ['Members'] },
+      { label: 'Organization', items: ['Overview'] },
+      { label: 'Acme payments', items: ['Dashboard', 'Findings12 undecided', 'Runs', 'Upload'] },
+      { label: 'Administration', items: ['Members', 'Platform'] },
     ])
   })
 
@@ -130,30 +130,32 @@ describe('appShell', () => {
 
     expect(wrapper.findAll('[data-slot="sidebar-group"] a').map(link => link.attributes('href'))).toEqual([
       '/',
-      '/upload',
-      '/projects/acme-web/summary',
+      '/projects/acme-web',
       '/projects/acme-web/findings',
       '/projects/acme-web/runs',
-      '/admin',
+      '/projects/acme-web/upload',
+      '/settings/members',
+      '/settings/platform',
     ])
   })
 
   it('draws no group of a project while there is none to name', async () => {
     fake.answer('GET /v1/projects', { body: [] })
 
-    const { wrapper } = await shell('/upload')
+    const { wrapper } = await shell('/settings/members')
 
     expect(groups(wrapper).map(group => group.label)).toEqual(['Organization', 'Administration'])
   })
 
   it.each([
-    ['/projects/acme-payments/summary', 'Dashboard'],
+    ['/projects/acme-payments', 'Dashboard'],
     ['/projects/acme-payments/findings', 'Findings12 undecided'],
     ['/projects/acme-payments/findings/12', 'Findings12 undecided'],
     ['/projects/acme-payments/runs', 'Runs'],
     ['/projects/acme-payments/runs/3', 'Runs'],
-    ['/upload', 'Upload'],
-    ['/admin', 'Members'],
+    ['/projects/acme-payments/upload', 'Upload'],
+    ['/settings/members', 'Members'],
+    ['/settings/platform', 'Platform'],
   ])('marks the item of %s as the current page', async (path, label) => {
     const { wrapper } = await shell(path)
 
@@ -164,7 +166,7 @@ describe('appShell', () => {
   it('says the undecided findings beside Findings, and says what they are to a screen reader alone', async () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
-    const count = wrapper.findAll('[data-slot="sidebar-group"] a')[3]!.find('span:last-child')
+    const count = wrapper.findAll('[data-slot="sidebar-group"] a')[2]!.find('span:last-child')
     expect(count.text()).toBe('12 undecided')
     expect(count.find('.sr-only').text()).toBe('undecided')
   })
@@ -222,7 +224,7 @@ describe('appShell', () => {
 
       const sheet = document.body.querySelector('[role="dialog"]')!
       expect(document.getElementById(sheet.getAttribute('aria-labelledby')!)?.textContent).toBe('Sidebar')
-      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Upload', 'Dashboard', 'Findings12 undecided', 'Runs', 'Members'])
+      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Members', 'Platform'])
     })
 
     it('closes the sheet on a choice of a link, and on its own button', async () => {
@@ -261,7 +263,7 @@ describe('appShell', () => {
     expect(nav.attributes('aria-label')).toBe('Breadcrumb')
     expect(nav.findAll('a').map(link => [link.text(), link.attributes('href')])).toEqual([
       ['Overview', '/'],
-      ['Acme payments', '/projects/acme-payments/summary'],
+      ['Acme payments', '/projects/acme-payments'],
       ['Findings', '/projects/acme-payments/findings'],
     ])
     expect(nav.find('[aria-current="page"]').text()).toBe('#12')
@@ -269,8 +271,8 @@ describe('appShell', () => {
   })
 
   it('draws the breadcrumbs of an organization\'s page, with only the page for the overview', async () => {
-    const { wrapper, router } = await shell('/upload')
-    expect(wrapper.find('header nav').text()).toBe('OverviewUpload')
+    const { wrapper, router } = await shell('/settings/members')
+    expect(wrapper.find('header nav').text()).toBe('OverviewMembers')
 
     await router.push('/')
     await flushPromises()
@@ -283,10 +285,10 @@ describe('appShell', () => {
     const { router } = await shell('/projects/acme-payments/findings/12')
     expect(document.title).toBe('#12 · Findings · Acme payments · quorum-platform')
 
-    await router.push('/upload')
+    await router.push('/settings/members')
     await flushPromises()
 
-    expect(document.title).toBe('Upload · quorum-platform')
+    expect(document.title).toBe('Members · quorum-platform')
   })
 
   it('draws the person\'s menu at the header\'s end', async () => {

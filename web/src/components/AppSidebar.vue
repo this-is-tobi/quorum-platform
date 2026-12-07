@@ -65,7 +65,7 @@ watch(() => route.fullPath, () => setOpenMobile(false))
 <template>
   <Sidebar collapsible="icon">
     <SidebarHeader class="h-12 flex-row items-center gap-2 px-4 py-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-      <RouterLink :to="{ name: 'welcome' }" class="text-foreground flex min-h-6 items-center gap-2.5 font-semibold tracking-tight whitespace-nowrap hover:no-underline">
+      <RouterLink :to="{ name: 'overview' }" class="text-foreground flex min-h-6 items-center gap-2.5 font-semibold tracking-tight whitespace-nowrap hover:no-underline">
         <BrandMark />
         <span class="group-data-[collapsible=icon]:hidden">{{ productName }}</span>
       </RouterLink>
