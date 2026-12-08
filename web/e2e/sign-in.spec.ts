@@ -123,7 +123,7 @@ test.describe('against a platform of its own, in the local mode', () => {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
     await expect(page.getByRole('heading', { name: 'Welcome. No project yet.' })).toBeVisible()
-    await page.locator('header button[aria-haspopup="menu"]').click()
+    await page.locator('header > button[aria-haspopup="menu"]').click()
     await expect(page.getByRole('menu')).toContainText('a one-time code on this machine · admin')
     await page.keyboard.press('Escape')
     const cookies = await context.cookies(stack.appURL)

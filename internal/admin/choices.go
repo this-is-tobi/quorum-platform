@@ -161,7 +161,7 @@ func (q Quorum) line() string {
 	if q.First == "" {
 		return "reads no release of quorum: every result is stored, not read"
 	}
-	return fmt.Sprintf("reads results of quorum %s to %s (%s held); a newer one is stored, not read, until the platform is updated", q.First, q.Last, plural(q.Held, "release"))
+	return fmt.Sprintf("reads results of quorum %s (%s held); a newer one is stored, not read, until the platform is updated", contracts.Span(q.First, q.Last), plural(q.Held, "release"))
 }
 
 func (p Policy) line() string {

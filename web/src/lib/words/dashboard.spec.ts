@@ -8,6 +8,7 @@ import {
   lastRunAfterTime,
   lastRunLine,
   lastRunTile,
+  lookingForProject,
   medianLine,
   noSummary,
   nothingUndecided,
@@ -15,6 +16,7 @@ import {
   oldestLine,
   oldestValue,
   openLine,
+  projectUnchecked,
   settingsLabel,
   staleLine,
   summaryWhat,
@@ -97,6 +99,10 @@ describe('the dashboard\'s words', () => {
   it('says that a project in the address is none the list holds, as the text the address is', () => {
     expect(unknownProject('ghost')).toBe('No such project: ghost is not one you can read.')
     expect(unknownProject(`gh${String.fromCharCode(0x202E)}ost`)).toBe('No such project: gh<U+202E>ost is not one you can read.')
+    expect(projectUnchecked('ghost')).toBe('Whether ghost is a project you can read is not known: the list of projects did not load. Reload to try again.')
+    expect(projectUnchecked(`gh${String.fromCharCode(0x202E)}ost`)).toContain('Whether gh<U+202E>ost is')
+    expect(lookingForProject('ghost')).toBe('Looking for ghost…')
+    expect(lookingForProject(`gh${String.fromCharCode(0x202E)}ost`)).toBe('Looking for gh<U+202E>ost…')
   })
 
   it('names what the page loads, for the words of its failure', () => {

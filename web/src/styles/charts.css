@@ -173,9 +173,12 @@
   :root:not([data-contrast]) .qp-sw { box-shadow: 0 0 0 1px var(--foreground); }
 }
 
-/* Under 640 pixels the counts inside the pieces and every alternate label go: the table keeps them. */
+/* A label with no room beside its neighbours is not drawn, at any width: the table keeps it. */
+.qp-alt { display: none; }
+
+/* Under 640 pixels the counts inside the pieces go too. */
 @media (max-width: 639px) {
-  .qp-seg, .qp-alt { display: none; }
+  .qp-seg { display: none; }
   .qp-bar { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .qp-dirow, .qp-dirow-axis { grid-template-columns: minmax(0, 1fr) 7rem; gap: 2px 12px; }
   .qp-dirow-label { grid-column: 1 / -1; }

@@ -283,6 +283,7 @@ describe('dashboardPage', () => {
   })
 
   it('says one thing for a project the list does not hold, and draws no tile and no card', async () => {
+    fake.answer('GET /v1/projects', { body: [] })
     fake.answer('GET /v1/projects/acme-payments', problem(404, 'project.not-found', 'No such project.'))
     const wrapper = await page(admin, null)
 
@@ -291,5 +292,160 @@ describe('dashboardPage', () => {
     expect(wrapper.findAll('[data-tile]')).toHaveLength(0)
     expect(wrapper.findAll('section')).toHaveLength(1)
     expect(wrapper.findAll('[role="alert"]')).toHaveLength(0)
+  })
+
+  it('draws the unknown project\'s sentence through the shown text component', async () => {
+    fake.answer('GET /v1/projects', { body: [] })
+    fake.answer('GET /v1/projects/acme-payments', problem(404, 'project.not-found', 'No such project.'))
+    const wrapper = await page(admin, null)
+
+    expect(wrapper.find('h1 [data-shown-text]').text()).toBe('No such project: acme-payments is not one you can read.')
+  })
+
+  describe('while the list is read again after the navigation', () => {
+    // The platform's answer to the list is held back until the test lets it go, as a slow read is.
+    function gated() {
+      let release!: () => void
+      const open = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      platform.current = async (request) => {
+        if (new URL(request.url).pathname === '/v1/projects') {
+          await open
+        }
+        return fake.fetch(request)
+      }
+      return release
+    }
+    const listed = (body: Project[]) => fake.answer('GET /v1/projects', { body })
+
+    it('waits, and says no project is unknown, while the read of the list is under way', async () => {
+      gated()
+      listed([])
+      const wrapper = await page(admin, null)
+
+      expect(wrapper.find('h1').text()).toBe('acme-payments')
+      expect(wrapper.text()).not.toContain('No such project')
+      expect(wrapper.findAll('[data-tile]')).toHaveLength(0)
+      expect(wrapper.find('[role="status"]').exists()).toBe(true)
+    })
+
+    it('says what it waits for once the wait has taken 300 ms, and not before', async () => {
+      vi.useFakeTimers()
+      try {
+        gated()
+        listed([])
+        const wrapper = await page(admin, null)
+        expect(wrapper.find('[role="status"]').text()).toBe('')
+
+        await vi.advanceTimersByTimeAsync(300)
+
+        expect(wrapper.find('[role="status"]').text()).toBe('Looking for acme-payments…')
+        expect(wrapper.find('[data-slot="skeleton"]').exists()).toBe(true)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('draws the dashboard when the read brings a project created elsewhere, and never said it unknown', async () => {
+      const release = gated()
+      listed([project])
+      const wrapper = await page(admin, null)
+      expect(wrapper.text()).not.toContain('No such project')
+
+      release()
+      await flushPromises()
+
+      expect(wrapper.find('h1').text()).toBe('Acme payments')
+      expect(wrapper.text()).not.toContain('No such project')
+      expect(wrapper.findAll('[data-tile]')).toHaveLength(5)
+    })
+
+    it('says the project is unknown once a read of the list that began after the address lacks it', async () => {
+      const release = gated()
+      listed([])
+      fake.answer('GET /v1/projects/acme-payments', problem(404, 'project.not-found', 'No such project.'))
+      const wrapper = await page(admin, null)
+
+      release()
+      await flushPromises()
+
+      expect(wrapper.find('h1').text()).toBe('No such project: acme-payments is not one you can read.')
+      expect(wrapper.find('h1 [data-shown-text]').exists()).toBe(true)
+      expect(fake.made('GET /v1/projects')).toHaveLength(1)
+    })
+
+    it('says the list could not be read, and never that the project is unknown, when the read failed', async () => {
+      fake.answer('GET /v1/projects', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+      fake.answer('GET /v1/projects/acme-payments', problem(404, 'project.not-found', 'No such project.'))
+      const wrapper = await page(admin, null)
+
+      expect(wrapper.text()).not.toContain('No such project')
+      expect(wrapper.find('h1').text()).toBe('acme-payments')
+      const alert = wrapper.find('[role="alert"]')
+      expect(alert.text()).toContain('Whether acme-payments is a project you can read is not known: the list of projects did not load. Reload to try again.')
+      expect(alert.find('button').text()).toBe('Reload')
+      expect(wrapper.findAll('[data-tile]')).toHaveLength(0)
+    })
+
+    it('reads the list again on Reload, and draws the dashboard when the read succeeds', async () => {
+      fake.answer('GET /v1/projects', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+      const wrapper = await page(admin, null)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+
+      listed([project])
+      await wrapper.find('[role="alert"] button').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(wrapper.find('h1').text()).toBe('Acme payments')
+    })
+
+    it('says the list could not be read again when the read of Reload fails too, and unknown when it lacks the project', async () => {
+      fake.answer('GET /v1/projects', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+      const wrapper = await page(admin, null)
+      fake.answer('GET /v1/projects/acme-payments', problem(404, 'project.not-found', 'No such project.'))
+
+      await wrapper.find('[role="alert"] button').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[role="alert"]').text()).toContain('is not known')
+
+      listed([])
+      await wrapper.find('[role="alert"] button').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('h1').text()).toBe('No such project: acme-payments is not one you can read.')
+    })
+
+    it('asks for a read of its own when the one under way began before the address was reached, which may lack the project', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        const release = gated()
+        const answers = [[], [project]]
+        fake.answer('GET /v1/projects', () => ({ body: answers.shift() ?? [project] }))
+        vi.setSystemTime(new Date('2026-12-08T10:00:00Z'))
+        const early = useProjects().refresh()
+        vi.setSystemTime(new Date('2026-12-08T10:00:05Z'))
+        const wrapper = await page(admin, null)
+        expect(wrapper.text()).not.toContain('No such project')
+
+        release()
+        await early
+        await flushPromises()
+
+        expect(fake.made('GET /v1/projects')).toHaveLength(2)
+        expect(wrapper.text()).not.toContain('No such project')
+        expect(wrapper.find('h1').text()).toBe('Acme payments')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('does not read the list for a project the list holds', async () => {
+      const wrapper = await page()
+
+      expect(wrapper.find('h1').text()).toBe('Acme payments')
+      expect(fake.made('GET /v1/projects')).toHaveLength(0)
+    })
   })
 })

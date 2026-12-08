@@ -55,6 +55,14 @@ describe('chartTable', () => {
     expect(wrapper.findAll('tbody tr')[1]?.find('a').exists()).toBe(false)
   })
 
+  it('gives each link the room of 24 by 24 pixels the plot\'s marks stand for, and pushes a number\'s to the right', () => {
+    const [run, kept] = mountTable().findAllComponents(RouterLink)
+
+    expect(run?.classes()).toEqual(expect.arrayContaining(['inline-flex', 'min-h-6', 'min-w-6', 'items-center']))
+    expect(run?.classes()).not.toContain('justify-end')
+    expect(kept?.classes()).toEqual(expect.arrayContaining(['inline-flex', 'min-h-6', 'min-w-6', 'items-center', 'justify-end']))
+  })
+
   it('writes every text through the shown text', () => {
     const hostile = `a${String.fromCharCode(0x202E)}b`
     const wrapper = mountTable({

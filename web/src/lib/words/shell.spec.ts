@@ -14,6 +14,7 @@ import {
   crumbSeparator,
   darkLabel,
   densityLabel,
+  earlierPages,
   goToOverview,
   hideSidebar,
   identityLine,
@@ -34,6 +35,8 @@ import {
   productName,
   projectsFailed,
   readsQuorum,
+  readsResultsOf,
+  releaseRange,
   reloadLabel,
   searchProjects,
   showSidebar,
@@ -59,12 +62,25 @@ describe('the shell\'s words', () => {
     expect(platformVersion('0.2.0')).toBe('quorum-platform 0.2.0')
   })
 
+  it('writes the releases read from the first to the last, and one release once', () => {
+    expect(releaseRange('0.18.0', '0.20.0')).toBe('0.18.0 to 0.20.0')
+    expect(releaseRange('0.18.0', '0.20.0', '–')).toBe('0.18.0–0.20.0')
+    expect(releaseRange('0.18.0', '0.18.0')).toBe('0.18.0')
+    expect(releaseRange('0.18.0', '0.18.0', '–')).toBe('0.18.0')
+  })
+
+  it('names one release once, where the first and the last are one', () => {
+    expect(readsQuorum('0.18.0', '0.18.0')).toBe('Reads quorum 0.18.0')
+    expect(readsResultsOf('0.18.0', '0.19.0')).toBe('Reads results of quorum 0.18.0 to 0.19.0')
+    expect(readsResultsOf('0.18.0', '0.18.0')).toBe('Reads results of quorum 0.18.0')
+  })
+
   it('names the sidebar\'s buttons', () => {
     expect([hideSidebar, showSidebar, openMenu, closeMenu]).toEqual(['Hide the sidebar', 'Show the sidebar', 'Open the menu', 'Close the menu'])
   })
 
   it('names the landmarks a screen reader lists', () => {
-    expect([skipToPage, mainNavLabel, breadcrumbLabel, switcherLabel]).toEqual(['Skip to the page', 'Main', 'Breadcrumb', 'Choose a project'])
+    expect([skipToPage, mainNavLabel, breadcrumbLabel, earlierPages, switcherLabel]).toEqual(['Skip to the page', 'Main', 'Breadcrumb', 'Earlier pages', 'Choose a project'])
   })
 
   it('names the pages the sidebar and the breadcrumbs share', () => {

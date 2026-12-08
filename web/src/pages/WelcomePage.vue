@@ -10,6 +10,7 @@ import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
 import { slugOf } from '~/lib/repository'
 import { failureWords, problemTitle } from '~/lib/words/problems'
+import { readsResultsOf } from '~/lib/words/shell'
 
 /**
  * The first run (Decision 34): while the organization has no project, an admin is shown how
@@ -108,7 +109,7 @@ async function add() {
           2. Upload a first result: run quorum with -f json, then drop the file on Upload.
         </p>
         <p class="mt-6 text-sm text-muted-foreground">
-          Reads results of quorum {{ config?.quorum.first }} to {{ config?.quorum.last }} · your sign-in: <ShownText :text="signIn" />
+          {{ config ? readsResultsOf(config.quorum.first, config.quorum.last) : '' }} · your sign-in: <ShownText :text="signIn" />
         </p>
       </template>
       <template v-else>

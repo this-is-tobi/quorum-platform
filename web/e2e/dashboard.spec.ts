@@ -116,8 +116,73 @@ test('shows a tooltip on hovering a segment, and hides it on escape', async ({ p
   await expect(tip).toBeHidden()
 })
 
+/** The labels an axis draws, as boxes, by plot: none of a plot's drawn labels may overlap another. */
+async function expectLabelsApart(page: Page, width: number) {
+  const plots = await page.locator('[role="figure"]').evaluateAll(figures => figures.map(figure => Array.from(figure.querySelectorAll('.qp-label'))
+    .filter(label => getComputedStyle(label).display !== 'none')
+    .map((label) => {
+      const { left, right } = label.getBoundingClientRect()
+      return { text: label.textContent ?? '', left, right }
+    })))
+  const drawn = plots.filter(labels => labels.length > 0)
+  expect(drawn.length, `plots with labels at ${width} px`).toBeGreaterThan(0)
+  for (const labels of drawn) {
+    for (const [index, label] of labels.entries()) {
+      const next = labels[index + 1]
+      if (next) {
+        expect(label.right, `${label.text} and ${next.text} at ${width} px`).toBeLessThanOrEqual(next.left)
+      }
+    }
+  }
+}
+
+test('keeps each axis label clear of its neighbours at every width, and the first and last of the weeks', async ({ page }) => {
+  for (const width of [1280, 1024, 768, 375]) {
+    await page.setViewportSize({ width, height: 800 })
+    await openDashboard(page)
+    await expectLabelsApart(page, width)
+    const weeks = page.getByRole('region', { name: 'Time to a first judgement, by week', exact: true }).locator('.qp-label')
+    const shownWeeks = await weeks.evaluateAll(labels => labels.filter(label => getComputedStyle(label).display !== 'none').map(label => label.textContent))
+    expect(shownWeeks.at(0), `the first week at ${width} px`).toBe(await weeks.first().textContent())
+    expect(shownWeeks.at(-1), `the last week at ${width} px`).toBe(await weeks.last().textContent())
+  }
+})
+
+test('sets the figures of one row of tiles on one baseline, whether a label wraps or not', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openDashboard(page)
+
+  const tops = await page.locator('[data-tile]').evaluateAll(tiles => tiles.map(tile => ({
+    tile: tile.getBoundingClientRect().top,
+    figure: tile.querySelector('.text-2xl')!.getBoundingClientRect().top,
+    height: tile.getBoundingClientRect().height,
+  })))
+  expect(tops).toHaveLength(5)
+  expect(new Set(tops.map(({ tile }) => Math.round(tile))).size, 'one row of tiles').toBe(1)
+  expect(new Set(tops.map(({ figure }) => Math.round(figure))).size, 'one baseline for the figures').toBe(1)
+  expect(new Set(tops.map(({ height }) => Math.round(height))).size, 'tiles of one height').toBe(1)
+})
+
 test.describe('at 375 pixels', () => {
   test.use({ viewport: { width: 375, height: 800 } })
+
+  test('folds the crumbs before the page behind an ellipsis a finger can hit, and lists them there', async ({ page }) => {
+    await openDashboard(page)
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' })
+
+    await expect(crumbs.getByRole('link', { name: 'Overview', exact: true })).toBeHidden()
+    await expect(crumbs.getByRole('link', { name: slug, exact: true })).toBeHidden()
+    await expect(crumbs.locator('[data-slot="breadcrumb-page"]')).toHaveText('Dashboard')
+    const ellipsis = crumbs.getByRole('button', { name: 'Earlier pages', exact: true })
+    const box = (await ellipsis.boundingBox())!
+    expect(box.width).toBeGreaterThanOrEqual(24)
+    expect(box.height).toBeGreaterThanOrEqual(24)
+
+    await ellipsis.click()
+    await expect(page.getByRole('menuitem')).toHaveText(['Overview', slug])
+    await page.getByRole('menuitem', { name: 'Overview', exact: true }).click()
+    await expect(page).toHaveURL(/\/$/)
+  })
 
   test('stacks the tiles and does not scroll sideways', async ({ page }) => {
     await openDashboard(page)

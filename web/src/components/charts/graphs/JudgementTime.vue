@@ -68,7 +68,7 @@ const rows = computed<TableRow[]>(() => weeks.value.toReversed().map((week) => {
     @reload="stats.reload()"
   >
     <template #chart>
-      <LineSeries :points="points" :y-format="durationTick" :plot-height="190" :label-every="2" />
+      <LineSeries :points="points" :y-format="durationTick" :plot-height="190" />
     </template>
     <template #table>
       <ChartTable :caption="graphTitles.judgement" :columns="tableColumns" :rows="rows" />

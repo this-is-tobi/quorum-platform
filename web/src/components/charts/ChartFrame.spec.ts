@@ -90,6 +90,17 @@ describe('chartFrame', () => {
     expect(description.classes()).toContain('sr-only')
   })
 
+  it('names the card and the plot by the title\'s own words, as the text they are, and never by a reference to the heading', () => {
+    const wrapper = mountFrame({ title: `Open findings of ${String.fromCharCode(0x202E)}acme` })
+    const card = wrapper.find('section')
+
+    expect(card.attributes('aria-label')).toBe('Open findings of <U+202E>acme')
+    expect(card.attributes('aria-label')).toBe(wrapper.find('h2').text())
+    expect(wrapper.find('[role="figure"]').attributes('aria-label')).toBe('Open findings of <U+202E>acme')
+    expect(wrapper.find('section').element.querySelectorAll('[aria-labelledby]')).toHaveLength(0)
+    expect(card.attributes('aria-labelledby')).toBeUndefined()
+  })
+
   it('writes the caption under the plot and under the table', async () => {
     const wrapper = mountFrame()
     const caption = () => wrapper.find('.qp-caption')

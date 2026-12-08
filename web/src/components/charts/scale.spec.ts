@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { axis, bandCentre, durationAxis, percent, yOf } from './scale'
+import { axis, bandCentre, durationAxis, percent, shownLabels, shownNotes, yOf } from './scale'
 
 describe('axis', () => {
   it('gives an empty chart the smallest axis', () => {
@@ -99,5 +99,66 @@ describe('percent', () => {
     [7 / 13, '53.846%'],
   ])('writes the share %d as %s', (share, text) => {
     expect(percent(share)).toBe(text)
+  })
+})
+
+describe('shownLabels', () => {
+  const weeks = Array.from({ length: 12 }, (_, index) => `Sep ${index + 10}`)
+  const drawn = (labels: string[], width: number) => shownLabels(labels, width).flatMap((shown, index) => shown ? [index] : [])
+
+  it('draws every label that has room, and every label of a plot not yet measured', () => {
+    expect(drawn(weeks, 1200)).toEqual(weeks.map((_, index) => index))
+    expect(drawn(weeks, 0)).toEqual(weeks.map((_, index) => index))
+  })
+
+  it('draws every second label when a label and its gap fit in two bands, so that no two touch', () => {
+    // A label of 6 characters takes 54 px; a band of 50 px holds a label every second band.
+    expect(drawn(weeks, 600)).toEqual([0, 2, 4, 6, 8, 11])
+  })
+
+  it('draws fewer as the plot narrows, from the widest label and not a breakpoint', () => {
+    expect(drawn(weeks, 300)).toEqual([0, 3, 6, 11])
+    expect(drawn(weeks.map(week => `${week} 2026`), 400)).toEqual([0, 3, 6, 11])
+  })
+
+  it('keeps the last label by giving way the one before it, when they could not both be drawn', () => {
+    const labels = ['Sep 10', 'Sep 11', 'Sep 12', 'Sep 13', 'Sep 14']
+
+    expect(drawn(labels, 100)).toEqual([0, 4])
+  })
+
+  it('keeps the first label alone when the last cannot fit beside it', () => {
+    expect(drawn(['Sep 10', 'Sep 11'], 40)).toEqual([0])
+    expect(drawn(['Sep 10'], 10)).toEqual([0])
+  })
+
+  it('draws nothing for no labels', () => {
+    expect(shownLabels([], 100)).toEqual([])
+  })
+})
+
+describe('shownNotes', () => {
+  const drawn = (notes: (string | undefined)[], width: number) => shownNotes(notes, width).flatMap((shown, index) => shown ? [index] : [])
+
+  it('draws every note there is while the plot is not measured, and none for a column with no note', () => {
+    expect(drawn(['public', undefined, 'public'], 0)).toEqual([0, 2])
+  })
+
+  it('draws the notes that keep a gap from the one before, and drops those that would touch it', () => {
+    // A note of 6 characters is 42 px wide and wants a gap of 12: bands of 30 px keep every second note, bands of 60 px every one.
+    const notes = Array.from<string>({ length: 10 }).fill('public')
+
+    expect(drawn(notes, 300)).toEqual([0, 2, 4, 6, 8])
+    expect(drawn(notes, 600)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+  })
+
+  it('keeps notes that stand apart whatever the width', () => {
+    expect(drawn(['public', undefined, undefined, undefined, 'public'], 260)).toEqual([0, 4])
+  })
+
+  it('drops a note that would hang further over the plot\'s edge than the card leaves room for', () => {
+    // `withheld` is 56 px wide: centred 25 px in, it hangs 3 px over the left edge and fits; centred 6.5 px in, it hangs 21.5 px and does not.
+    expect(drawn(['withheld', undefined], 100)).toEqual([0])
+    expect(drawn(['withheld', ...Array.from<undefined>({ length: 19 }).fill(undefined)], 260)).toEqual([])
   })
 })

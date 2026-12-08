@@ -84,14 +84,29 @@ async function showTables(page: Page) {
   await expect(page.getByRole('table').first()).toBeVisible()
 }
 
-/** What a view's buttons and links measure under 24 by 24, in its chart view and then in its table view. */
-async function undersizedInBothViews(page: Page) {
-  const found = await undersized(page)
+/**
+ * What a read finds on a view in its chart view and then in its table view, one result for each. A view with no chart
+ * has one. It leaves the page in the Table view: the tables hold the links a chart's marks stand for.
+ */
+async function inBothViews<T>(page: Page, read: () => Promise<T>): Promise<T[]> {
+  const found = [await read()]
   if (await page.locator('[role="figure"]').count() > 0) {
     await showTables(page)
-    found.push(...await undersized(page))
+    found.push(await read())
   }
   return found
+}
+
+/** What a view's buttons and links measure under 24 by 24, in its chart view and then in its table view. */
+async function undersizedInBothViews(page: Page) {
+  return (await inBothViews(page, () => undersized(page))).flat()
+}
+
+/** What axe finds wrong on the view as it is drawn now, after it has read something: a page it could not read passes nothing. */
+async function axeProblems(page: Page, name: string) {
+  const { violations, passes } = await new AxeBuilder({ page }).withTags(tags).analyze()
+  expect(passes.length, name).toBeGreaterThan(0)
+  return violations.map(({ id, help, nodes }) => `${id}: ${help}\n${nodes.map(node => `  ${node.target.join(' ')}: ${node.failureSummary}`).join('\n')}`)
 }
 
 /**
@@ -240,13 +255,13 @@ test.describe('the views of the shared server', () => {
       const small: Record<string, string[]> = {}
       for (const view of mainViews) {
         await open(page, view, shared)
-        const found = await undersizedInBothViews(page)
+        // The chart view is read first, and then the table view, so that axe reads the charts as well as the tables.
+        const read = await inBothViews(page, async () => ({ small: await undersized(page), violations: await axeProblems(page, view.name) }))
+        const found = read.flatMap(one => one.small)
         if (found.length > 0) {
           small[view.name] = found
         }
-        const { violations, passes } = await new AxeBuilder({ page }).withTags(tags).analyze()
-        expect(passes.length, view.name).toBeGreaterThan(0)
-        expect(violations.map(({ id, help, nodes }) => `${id}: ${help}\n${nodes.map(node => `  ${node.target.join(' ')}: ${node.failureSummary}`).join('\n')}`), view.name).toEqual([])
+        expect(read.flatMap(one => one.violations), view.name).toEqual([])
       }
 
       expect(small).toEqual({})

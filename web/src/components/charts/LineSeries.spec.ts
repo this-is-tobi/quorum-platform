@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { durationTick } from '~/lib/words/values'
+import { stubResizeObserver } from '~/test/resize'
 import ChartTooltip from './ChartTooltip.vue'
 import LineSeries from './LineSeries.vue'
 
@@ -84,12 +85,54 @@ describe('lineSeries', () => {
     expect(wrapper.findComponent(ChartTooltip).props('tip')).toEqual(['week 3', 'median'])
   })
 
-  it('writes a label under each week through the shown text, every other one hidden under 640 px when asked', () => {
-    const wrapper = mountLines({ labelEvery: 2, points: [{ ...points[0]!, label: `W${String.fromCharCode(0x202E)}` }, points[1]!] })
+  it('writes a label under each week through the shown text', () => {
+    const wrapper = mountLines({ points: [{ ...points[0]!, label: `W${String.fromCharCode(0x202E)}` }, points[1]!] })
     const labels = wrapper.findAll('.qp-label')
 
     expect(labels.map(label => label.text())).toEqual(['W<U+202E>', 'Week 2'])
-    expect(labels.map(label => label.classes().includes('qp-alt'))).toEqual([false, true])
+    expect(labels.map(label => label.classes().includes('qp-alt'))).toEqual([false, false])
+  })
+
+  describe('with the plot measured', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    // Twelve weeks of 6 characters each take 54 px: a label every second week needs 100 px a band, one in three less.
+    const weeks = Array.from({ length: 12 }, (_, index) => ({ ...point(index + 1, hour, 2 * hour), label: `Sep ${index + 10}` }))
+    const hidden = (wrapper: ReturnType<typeof mountLines>) => wrapper.findAll('.qp-label').flatMap((label, index) => label.classes().includes('qp-alt') ? [index] : [])
+
+    it('draws every week\'s label at a wide width, and thins them at a narrow one, whatever the screen', async () => {
+      const observer = stubResizeObserver()
+      const wrapper = mountLines({ points: weeks })
+      const plot = wrapper.find('svg[width="100%"]').element
+
+      observer.resize(plot, 1200)
+      await wrapper.vm.$nextTick()
+      expect(hidden(wrapper)).toEqual([])
+
+      observer.resize(plot, 600)
+      await wrapper.vm.$nextTick()
+      expect(hidden(wrapper)).toEqual([1, 3, 5, 7, 9, 10])
+
+      observer.resize(plot, 300)
+      await wrapper.vm.$nextTick()
+      expect(hidden(wrapper)).toEqual([1, 2, 4, 5, 7, 8, 9, 10])
+    })
+
+    it('keeps the first and the last week\'s label where they fit', async () => {
+      const observer = stubResizeObserver()
+      const wrapper = mountLines({ points: weeks })
+      await wrapper.vm.$nextTick()
+
+      observer.resize(wrapper.find('svg[width="100%"]').element, 420)
+      await wrapper.vm.$nextTick()
+
+      const shown = wrapper.findAll('.qp-label').filter(label => !label.classes().includes('qp-alt')).map(label => label.text())
+      expect(shown).toHaveLength(6)
+      expect(shown[0]).toBe('Sep 10')
+      expect(shown.at(-1)).toBe('Sep 21')
+    })
   })
 
   it('draws an axis and no mark for weeks with no value at all', () => {

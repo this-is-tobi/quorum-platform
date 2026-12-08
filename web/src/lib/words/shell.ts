@@ -13,9 +13,22 @@ export const organizationLabel = 'Organization'
 /** The sidebar's group of an admin's pages. */
 export const administrationLabel = 'Administration'
 
+/**
+ * The releases of quorum the platform reads, from the first to the last: one release is named once, wherever the
+ * platform says what it reads. `between` joins two.
+ */
+export function releaseRange(first: string, last: string, between = ' to '): string {
+  return first === last ? first : `${first}${between}${last}`
+}
+
 /** The sidebar's foot: the releases of quorum the platform reads, as the platform's config says them. */
 export function readsQuorum(first: string, last: string): string {
-  return `Reads quorum ${first}–${last}`
+  return `Reads quorum ${releaseRange(first, last, '–')}`
+}
+
+/** The first run's page: the releases of quorum whose results the platform reads. */
+export function readsResultsOf(first: string, last: string): string {
+  return `Reads results of quorum ${releaseRange(first, last)}`
 }
 
 /** The tooltip of the sidebar's foot. */
@@ -43,6 +56,9 @@ export const mainNavLabel = 'Main'
 
 /** The name of the header's breadcrumbs. */
 export const breadcrumbLabel = 'Breadcrumb'
+
+/** The name of the button that opens the crumbs a narrow header folds away. */
+export const earlierPages = 'Earlier pages'
 
 /** The name of the switcher's list of projects. */
 export const switcherLabel = 'Choose a project'

@@ -28,7 +28,7 @@ Every pair of text and background the app draws is held to the contrast of WCAG 
 
 On a screen of 1,024 pixels or more, the sidebar is on the left, with the project switcher, the organization's pages, the current project's, and for an admin the administration. The first button of the header hides it to a column of icons, each with its name in a tooltip, and shows it again; the choice is kept in this browser under `qp-sidebar`.
 
-Under 1,024 pixels the sidebar is a sheet. The same button, named `Open the menu`, opens it from the left; a choice of a page closes it, and so does `Close the menu`, `escape` or a press outside it. Under 640 pixels, your name in the header shrinks to your initials. The first link of every page, `Skip to the page`, is the first stop of the keyboard and takes it to the page's content.
+Under 1,024 pixels the sidebar is a sheet. The same button, named `Open the menu`, opens it from the left; a choice of a page closes it, and so does `Close the menu`, `escape` or a press outside it. Under 640 pixels, your name in the header shrinks to your initials, and the breadcrumbs keep the current page alone, with the pages before it behind a button named `Earlier pages`. The first link of every page, `Skip to the page`, is the first stop of the keyboard and takes it to the page's content.
 
 ## Next
 

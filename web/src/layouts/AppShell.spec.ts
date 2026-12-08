@@ -204,6 +204,14 @@ describe('appShell', () => {
     expect(foot.find('[data-shown-text]').text()).toBe('Reads quorum 0.18.0–0.21.0')
   })
 
+  it('names the release once at the sidebar\'s foot while the platform reads one alone', async () => {
+    fake.answer('GET /v1/config', { body: { ...config, quorum: { first: '0.18.0', last: '0.18.0' } } })
+
+    const { wrapper } = await shell('/projects/acme-payments/findings')
+
+    expect(wrapper.find('[data-slot="sidebar-footer"]').text()).toBe('Reads quorum 0.18.0')
+  })
+
   it('names the brand link and the switcher by their words while the sidebar is collapsed to its icons', async () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
@@ -304,13 +312,66 @@ describe('appShell', () => {
 
   it('draws the breadcrumbs of an organization\'s page, with only the page for the overview', async () => {
     const { wrapper, router } = await shell('/settings/members')
-    expect(wrapper.find('header nav').text()).toBe('OverviewMembers')
+    const crumbs = () => wrapper.findAll('header nav [data-slot="breadcrumb-item"]').filter(item => !item.classes().includes('sm:hidden')).map(item => item.text())
+    expect(crumbs()).toEqual(['Overview', 'Members'])
 
     await router.push('/')
     await flushPromises()
 
     expect(wrapper.find('header nav a').exists()).toBe(false)
     expect(wrapper.find('header nav [aria-current="page"]').text()).toBe('Overview')
+    expect(crumbs()).toEqual(['Overview'])
+    expect(wrapper.find('header nav button').exists()).toBe(false)
+  })
+
+  describe('the crumbs under 640 pixels', () => {
+    it('keeps the page and folds the crumbs before it behind an ellipsis, drawn by the stylesheet alone', async () => {
+      const { wrapper } = await shell('/projects/acme-payments/findings/12')
+      const items = wrapper.findAll('header nav [data-slot="breadcrumb-item"]')
+
+      expect(items.map(item => [item.text().replace('More', ''), item.classes().includes('sm:hidden'), item.classes().includes('max-sm:hidden')])).toEqual([
+        ['', true, false],
+        ['Overview', false, true],
+        ['Acme payments', false, true],
+        ['Findings', false, true],
+        ['#12', false, false],
+      ])
+      const separators = wrapper.findAll('header nav [data-slot="breadcrumb-separator"]')
+      expect(separators.map(separator => separator.classes().includes('max-sm:hidden'))).toEqual([true, true, false])
+    })
+
+    it('names the ellipsis by its words, and makes it a target of 24 by 24 pixels', async () => {
+      const { wrapper } = await shell('/projects/acme-payments/findings/12')
+
+      const ellipsis = wrapper.find('header nav button')
+      expect(ellipsis.attributes('aria-label')).toBe('Earlier pages')
+      expect(ellipsis.attributes('aria-haspopup')).toBe('menu')
+      expect(ellipsis.classes()).toContain('size-6')
+    })
+
+    it('lists the earlier crumbs as links in the ellipsis menu, in the order of the crumbs', async () => {
+      const { wrapper } = await shell('/projects/acme-payments/findings/12')
+
+      await wrapper.find('header nav button').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+
+      const links = [...document.body.querySelectorAll('[role="menu"] a')]
+      expect(links.map(link => [link.textContent?.trim(), link.getAttribute('href')])).toEqual([
+        ['Overview', '/'],
+        ['Acme payments', '/projects/acme-payments'],
+        ['Findings', '/projects/acme-payments/findings'],
+      ])
+    })
+
+    it('draws a project name that holds a hidden character as its labels, in the menu too', async () => {
+      fake.answer('GET /v1/projects', { body: [project('acme-payments', `Ac${String.fromCharCode(0x202E)}me`)] })
+      const { wrapper } = await shell('/projects/acme-payments/runs')
+
+      await wrapper.find('header nav button').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+
+      expect([...document.body.querySelectorAll('[role="menu"] a')].map(link => link.textContent?.trim())).toEqual(['Overview', 'Ac<U+202E>me'])
+    })
   })
 
   it('names the document by the crumbs, last first, and follows the project\'s name once it is loaded', async () => {
@@ -326,7 +387,7 @@ describe('appShell', () => {
   it('draws the person\'s menu at the header\'s end', async () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
-    expect(wrapper.find('header button[aria-haspopup="menu"]').text()).toBe('ALAda Lovelace')
+    expect(wrapper.find('header > button[aria-haspopup="menu"]').text()).toBe('ALAda Lovelace')
   })
 
   it('loads the projects once, however many shells mount', async () => {

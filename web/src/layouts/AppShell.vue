@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { useTemplateRef, watch } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppSidebar from '~/components/AppSidebar.vue'
 import PersonMenu from '~/components/PersonMenu.vue'
 import ShownText from '~/components/ShownText.vue'
 import SidebarToggle from '~/components/SidebarToggle.vue'
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '~/components/ui/breadcrumb'
+import { Breadcrumb, BreadcrumbEllipsis, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '~/components/ui/breadcrumb'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { Separator } from '~/components/ui/separator'
 import { SidebarProvider } from '~/components/ui/sidebar'
 import { useDocumentTitle } from '~/composables/useDocumentTitle'
 import { useProjects } from '~/composables/useProjects'
 import { useRefreshWhenStale } from '~/composables/useRefreshWhenStale'
 import { useSession } from '~/composables/useSession'
-import { breadcrumbLabel, skipToPage } from '~/lib/words/shell'
+import { breadcrumbLabel, earlierPages, skipToPage } from '~/lib/words/shell'
 import { crumbsOf } from '~/router'
 
 /**
@@ -20,7 +21,9 @@ import { crumbsOf } from '~/router'
  * breadcrumbs and the person's menu, and the page in a main region up to 1,440 px wide. It loads the list of
  * projects, for the sidebar, the switcher and the pages to read, and reads them again, quietly, on each page it
  * reaches and when the tab comes back to a list more than 5 minutes old, so that the counts of the sidebar and the
- * switcher follow what was uploaded and decided. It names the document by the breadcrumbs.
+ * switcher follow what was uploaded and decided. It names the document by the breadcrumbs. Under 640 px the
+ * header holds the current page alone, and the crumbs before it are one ellipsis away in a menu: drawn by the
+ * stylesheet and not by a measure, so that nothing flashes, and the crumbs stay in the page for the document's title.
  */
 const route = useRoute()
 const session = useSession()
@@ -51,6 +54,9 @@ watch([() => route.params.project, projects.list], ([slug, list]) => {
   }
 }, { immediate: true })
 
+const crumbs = computed(() => crumbsOf(route))
+const earlier = computed(() => crumbs.value.slice(0, -1).flatMap(crumb => crumb.to ? [{ label: crumb.label, to: crumb.to }] : []))
+
 // A link of the page is not a route: the browser would add `#main` to the address, so the focus is moved by hand.
 function skip() {
   main.value?.focus()
@@ -69,9 +75,25 @@ function skip() {
         <Separator orientation="vertical" class="mx-1 data-[orientation=vertical]:h-4" />
         <Breadcrumb :aria-label="breadcrumbLabel" class="min-w-0 flex-1">
           <BreadcrumbList class="flex-nowrap gap-1.5 sm:gap-1.5">
-            <template v-for="(crumb, index) in crumbsOf(route)" :key="index">
-              <BreadcrumbSeparator v-if="index > 0" />
-              <BreadcrumbItem class="min-w-0">
+            <BreadcrumbItem v-if="earlier.length > 0" class="sm:hidden">
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <button type="button" :aria-label="earlierPages" class="hover:bg-accent hover:text-foreground data-[state=open]:bg-accent inline-flex size-6 items-center justify-center rounded-md">
+                    <BreadcrumbEllipsis class="size-6" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem v-for="(crumb, index) in earlier" :key="index" as-child>
+                    <RouterLink :to="crumb.to">
+                      <ShownText :text="crumb.label" />
+                    </RouterLink>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </BreadcrumbItem>
+            <template v-for="(crumb, index) in crumbs" :key="index">
+              <BreadcrumbSeparator v-if="index > 0" :class="index < crumbs.length - 1 && 'max-sm:hidden'" />
+              <BreadcrumbItem :class="index < crumbs.length - 1 ? 'min-w-0 max-sm:hidden' : 'min-w-0'">
                 <BreadcrumbLink v-if="crumb.to" as-child>
                   <RouterLink :to="crumb.to" class="text-muted-foreground hover:text-foreground inline-flex min-h-6 min-w-6 items-center truncate hover:no-underline">
                     <ShownText :text="crumb.label" />

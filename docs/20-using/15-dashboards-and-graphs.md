@@ -4,9 +4,9 @@ A project's dashboard is the page you land on when you pick the project. It says
 
 ## Every count opens the list it counts
 
-Each figure of a project's dashboard, each bar segment and each count above zero in a table or a card is a link, and the link opens the queue at the filter the platform wrote for that count. The queue then says `N of M`, and `N` is the number you clicked. The web app never builds a filter of its own: the platform computes the count and the filter from the same reading of its database, so the two cannot disagree. A count of nothing is text, since there is no list to open.
+Each tile of a project's dashboard that has a list to open, each bar segment and each count above zero in a table or a card is a link, and the link opens the queue at the filter the platform wrote for that count. The queue then says `N of M`, and `N` is the number you clicked. The web app never builds a filter of its own: the platform computes the count and the filter from the same reading of its database, so the two cannot disagree. A count of nothing is text, since there is no list to open.
 
-The browser draws and the platform computes. The graphs are drawn in the browser from numbers the platform sent, each from one reading, and the time of that reading is shown when you hover or focus a graph's title. A graph that fails to load says why, with a `Reload` button, and the rest of the page is drawn all the same.
+The browser draws and the platform computes. The graphs are drawn in the browser from numbers the platform sent, each from one reading, and the time of that reading is shown when you hover a graph's title: it is the browser's own tooltip, which only a pointer opens. A graph that fails to load says why, with a `Reload` button, and the rest of the page is drawn all the same.
 
 ## The five tiles
 

@@ -60,6 +60,14 @@ describe('welcomePage', () => {
       expect((wrapper.findAll('input')[3]!.element).value).toBe('main')
     })
 
+    it('names the release once while the platform reads one alone', async () => {
+      const { wrapper } = await page()
+      useSession().config.value = { ...config('oidc'), quorum: { first: '0.18.0', last: '0.18.0' } }
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('Reads results of quorum 0.18.0 · your sign-in: keycloak.example.com')
+    })
+
     it('says the sign-in is a one-time code in the local mode', async () => {
       const { wrapper } = await page('local')
 

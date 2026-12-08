@@ -179,7 +179,7 @@ func note(c *contracts.Contracts, version string, class contracts.Class) string 
 	if class.Kind != contracts.Newer {
 		reason = "is a release this platform does not hold"
 	}
-	return "Stored, not read: quorum " + version + " " + reason + ", which reads " + first + " to " + last + ". It is read once the platform is updated."
+	return "Stored, not read: quorum " + version + " " + reason + ", which reads " + contracts.Span(first, last) + ". It is read once the platform is updated."
 }
 
 // int32Of is n as a column of four bytes holds it, and whether it fits.
