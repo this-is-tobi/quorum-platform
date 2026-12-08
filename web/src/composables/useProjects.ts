@@ -33,12 +33,15 @@ const failure = shallowRef<string | null>(null)
 const visited = shallowRef<string | null>(recallVisited())
 // When the list was last read, in ms, and whether a quiet read of it is under way.
 const readAt = shallowRef<number | undefined>()
+// When the read behind the list shown was asked for, in ms: a page asks whether the list was read after it was reached.
+const readFrom = shallowRef<number | undefined>()
 const refreshing = shallowRef(false)
 let loading: Promise<void> | undefined
 let refreshed: Promise<void> | undefined
 
 // A read of the list. A quiet one leaves what is shown alone, the failure included, unless there is no list to show.
 async function request(quiet: boolean): Promise<void> {
+  const askedAt = Date.now()
   if (!quiet) {
     failure.value = null
   }
@@ -46,6 +49,7 @@ async function request(quiet: boolean): Promise<void> {
     list.value = (await api.GET('/v1/projects')).data ?? []
     failure.value = null
     readAt.value = Date.now()
+    readFrom.value = askedAt
   } catch (error) {
     if (!quiet || list.value === null) {
       failure.value = error instanceof ApiProblem ? problemTitle(error) : failureWords('The platform did not answer', error)
@@ -109,6 +113,8 @@ export function useProjects() {
     refresh,
     /** When the list was last read, in ms; `undefined` until it was. */
     readAt,
+    /** When the read behind the list shown was asked for, in ms; `undefined` until a read succeeded. A read that failed leaves it. */
+    readFrom,
     /** Whether a `refresh` is under way. */
     refreshing,
     /** Keeps the project a person chose or read as the one to name outside a project's pages. */
@@ -127,6 +133,7 @@ export function useProjects() {
       list.value = null
       failure.value = null
       readAt.value = undefined
+      readFrom.value = undefined
       refreshing.value = false
       loading = undefined
       refreshed = undefined

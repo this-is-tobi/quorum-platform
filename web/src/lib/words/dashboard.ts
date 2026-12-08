@@ -102,6 +102,16 @@ export function unknownProject(slug: string): string {
   return `No such project: ${shownText(slug)} is not one you can read.`
 }
 
+/** What a project's page says while the list is read again, which may hold a project the address names. */
+export function lookingForProject(slug: string): string {
+  return `Looking for ${shownText(slug)}…`
+}
+
+/** What a project's page says when the list that would tell whether the address's project exists did not load: it says nothing of the project. */
+export function projectUnchecked(slug: string): string {
+  return `Whether ${shownText(slug)} is a project you can read is not known: the list of projects did not load. Reload to try again.`
+}
+
 /** What joins the parts of the head's line: the repository, the default branch and the last run. */
 export const headJoin = ' · '
 

@@ -78,7 +78,7 @@ const rows = computed<TableRow[]>(() => runs.value.toReversed().map(run => ({
     @reload="stats.reload()"
   >
     <template #chart>
-      <ColumnStack :columns="columns" :y-format="compactCount" :plot-height="228" :label-every="2" />
+      <ColumnStack :columns="columns" :y-format="compactCount" :plot-height="228" />
     </template>
     <template #table>
       <ChartTable :caption="graphTitles.kept" :columns="tableColumns" :rows="rows" />

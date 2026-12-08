@@ -1,28 +1,31 @@
 <script setup lang="ts">
 import type { LinePoint } from './types'
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { shownText } from '~/lib/shown-text'
 import ChartTooltip from './ChartTooltip.vue'
 import { bandCentre, durationAxis, percent, yOf } from './scale'
 import { useChartTip } from './useChartTip'
+import { useShownLabels } from './useShownLabels'
 
 /**
  * The two lines of the time to a first judgement (Decision 14): the median solid and the 90th percentile dashed, a
  * point of radius 4 for each week with a value, hollow where too few were judged. A line joins two neighbouring
- * weeks only when both have a value and neither is hollow; a week with no value draws nothing.
+ * weeks only when both have a value and neither is hollow; a week with no value draws nothing. A week's label is
+ * drawn when the plot has room for it (`useShownLabels`), the first and the last week's where they fit.
  */
 const props = defineProps<{
   points: LinePoint[]
   /** Writes a tick of the duration axis: its value in ms and the unit the axis is in. */
   yFormat: (ms: number, unit: 'm' | 'h' | 'd') => string
   plotHeight: number
-  labelEvery?: number
 }>()
 
 const top = 8
 const labelsRoom = 22
 
 const chart = useChartTip()
+const plot = useTemplateRef<SVGSVGElement>('plot')
+const shown = useShownLabels(plot, () => props.points.map(point => shownText(point.label)))
 
 const scale = computed(() => durationAxis(Math.max(0, ...props.points.flatMap(point => [point.median ?? 0, point.p90 ?? 0]))))
 const bottom = computed(() => props.plotHeight - labelsRoom)
@@ -37,7 +40,7 @@ const drawn = computed(() => props.points.map((point, index) => ({
   point,
   x: percent(bandCentre(index, props.points.length) / 100),
   band: percent(index / props.points.length),
-  hidden: props.labelEvery !== undefined && index % props.labelEvery !== 0,
+  hidden: !shown.labels.value[index],
 })))
 
 const joins = computed(() => series.flatMap(name => props.points.slice(1).flatMap((point, index) => {
@@ -61,7 +64,7 @@ const dots = computed(() => drawn.value.flatMap(({ point, x }) => series.flatMap
     <svg class="qp-chart-svg qp-yaxis" width="40" :height="plotHeight" aria-hidden="true">
       <text v-for="line in ticks" :key="line.tick" class="qp-tick" x="32" :y="line.y + 4" text-anchor="end">{{ shownText(yFormat(line.tick, scale.unit)) }}</text>
     </svg>
-    <svg class="qp-chart-svg" width="100%" :height="plotHeight" aria-hidden="true">
+    <svg ref="plot" class="qp-chart-svg" width="100%" :height="plotHeight" aria-hidden="true">
       <line v-for="line in ticks" :key="line.tick" class="qp-grid" x1="0" x2="100%" :y1="line.y + 0.5" :y2="line.y + 0.5" />
       <line class="qp-axis" x1="0" x2="100%" :y1="bottom + 0.5" :y2="bottom + 0.5" />
       <line

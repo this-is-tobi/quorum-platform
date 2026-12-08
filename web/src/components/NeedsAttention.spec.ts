@@ -64,6 +64,8 @@ describe('needsAttention', () => {
     const wrapper = await card()
 
     expect(wrapper.find('h2').text()).toBe('Needs attention')
+    expect(wrapper.find('section').attributes('aria-label')).toBe('Needs attention')
+    expect(wrapper.find('section').attributes('aria-labelledby')).toBeUndefined()
     const lines = wrapper.findAll('li')
     expect(lines.map(line => line.find('span').text())).toEqual([
       'Run #9 of acme-api was refused when read: The result is not valid JSON.',

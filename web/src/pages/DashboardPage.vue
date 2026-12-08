@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Upload } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ClaimsHeld from '~/components/charts/graphs/ClaimsHeld.vue'
 import JudgementTime from '~/components/charts/graphs/JudgementTime.vue'
@@ -14,10 +14,12 @@ import ShownText from '~/components/ShownText.vue'
 import StatTile from '~/components/StatTile.vue'
 import { Button } from '~/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '~/components/ui/empty'
+import { Skeleton } from '~/components/ui/skeleton'
 import { loadWords } from '~/composables/useLoad'
 import { useNow } from '~/composables/useNow'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
+import { useSlowAfter } from '~/composables/useSlowAfter'
 import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
 import { repositoryLink } from '~/lib/repository'
@@ -29,6 +31,7 @@ import {
   headJoin,
   lastRunLine,
   lastRunTile,
+  lookingForProject,
   medianLine,
   noSummary,
   nothingUndecided,
@@ -36,6 +39,7 @@ import {
   oldestLine,
   oldestValue,
   openLine,
+  projectUnchecked,
   settingsLabel,
   staleLine,
   summaryWhat,
@@ -63,8 +67,48 @@ const slug = computed(() => String(route.params.project))
 const stats = useStats('/v1/projects/{project}', () => ({ project: slug.value }))
 const now = useNow()
 
-// The list loaded and does not hold the address's project: nothing of another project is drawn in its place.
-const unknown = computed(() => projects.list.value !== null && !projects.list.value.some(listed => listed.slug === slug.value))
+// The list loaded and does not hold the address's project: nothing of another project is drawn in its place. The
+// list shown may be older than the address, so the page says the project is unknown only once a read of the list that
+// was asked for after the address was reached lacks it. Until then it waits, asking for such a read itself (one
+// that was under way when the address was reached may have been asked for before it); a read that failed is no
+// answer, and the page says so, with a `Reload`, and never that the project is unknown.
+const missing = computed(() => projects.list.value !== null && !projects.list.value.some(listed => listed.slug === slug.value))
+const reached = ref(Date.now())
+const unread = ref(false)
+const fresh = computed(() => projects.readFrom.value !== undefined && projects.readFrom.value >= reached.value)
+let checking = false
+
+async function check() {
+  if (checking) {
+    return
+  }
+  checking = true
+  unread.value = false
+  try {
+    await projects.refresh()
+    if (!fresh.value) {
+      await projects.refresh()
+    }
+  } finally {
+    checking = false
+  }
+  unread.value = missing.value && !fresh.value
+}
+
+watch(slug, () => {
+  reached.value = Date.now()
+  unread.value = false
+})
+watch([slug, missing], () => {
+  if (missing.value && !fresh.value && !checking && !unread.value) {
+    void check()
+  }
+}, { immediate: true })
+
+const waiting = computed(() => missing.value && !fresh.value && !unread.value)
+const unreadList = computed(() => missing.value && !fresh.value && unread.value)
+const unknown = computed(() => missing.value && fresh.value)
+const slow = useSlowAfter(() => waiting.value)
 
 const project = computed(() => projects.list.value?.find(listed => listed.slug === slug.value) ?? stats.data.value ?? undefined)
 const name = computed(() => project.value?.name ?? slug.value)
@@ -75,6 +119,7 @@ const lastRun = computed(() => summary.value?.lastRun)
 // An answer with no summary is a failure of the read as much as a refusal is.
 const problem = computed(() => stats.error.value ?? (stats.data.value !== null && stats.data.value.summary === undefined ? noSummary : undefined))
 const state = computed<'loading' | 'error' | 'ready'>(() => problem.value !== undefined ? 'error' : summary.value === undefined ? 'loading' : 'ready')
+const tileState = computed<'loading' | 'ready'>(() => summary.value === undefined ? 'loading' : 'ready')
 const failure = computed(() => problem.value === undefined ? '' : loadWords(summaryWhat, { error: problem.value, pending: false, slow: false }))
 
 const mayUpload = computed(() => session.can('runs.upload'))
@@ -114,13 +159,29 @@ const tiles = computed<Tile[]>(() => {
 <template>
   <section v-if="unknown" class="flex flex-col items-start gap-3">
     <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
-      {{ unknownProject(slug) }}
+      <ShownText :text="unknownProject(slug)" />
     </h1>
     <Button as-child variant="outline" size="sm">
       <RouterLink :to="{ name: 'overview' }">
         {{ goToOverview }}
       </RouterLink>
     </Button>
+  </section>
+  <section v-else-if="unreadList" class="flex flex-col gap-3">
+    <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+      <ShownText :text="slug" />
+    </h1>
+    <ProblemNotice :message="projectUnchecked(slug)" @reload="check()" />
+  </section>
+  <section v-else-if="waiting" class="flex flex-col gap-3">
+    <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+      <ShownText :text="slug" />
+    </h1>
+    <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
+    <p role="status" class="min-h-5 text-sm text-muted-foreground">
+      <ShownText v-if="slow" :text="lookingForProject(slug)" />
+    </p>
+    <Skeleton v-if="slow" class="h-24 w-full" />
   </section>
   <section v-else class="flex flex-col gap-6">
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
@@ -166,7 +227,7 @@ const tiles = computed<Tile[]>(() => {
         :value="tile.value"
         :line="tile.line"
         :to="tile.to"
-        :state="state"
+        :state="tileState"
       >
         <template v-if="tile.key === 'lastRun' && lastRun" #line>
           <ShownText :text="tileTimeParts[0]" /><RelativeTime :at="lastRun.receivedAt" :now="now" /><ShownText :text="tileTimeParts[1]" />

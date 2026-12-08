@@ -1,6 +1,7 @@
 import type { components } from '~/types/api'
 import { relatedBasis } from './finding'
 import { causeWords, flagWords, gapWords, leftOutWords, relatedOffWords } from './quorum'
+import { releaseRange } from './shell'
 import { sourceWords } from './source'
 import { commitWords, duration, isRecord, plural, relativeTime } from './values'
 
@@ -87,7 +88,7 @@ export function storedReason(newer: boolean): string {
 }
 
 function storedWords(run: Run, { quorum }: RunContext): string {
-  return `Run #${run.number} · stored, not read: quorum ${run.quorumVersion} ${storedReason(isNewer(run.quorumVersion, quorum.last))}, which reads ${quorum.first} to ${quorum.last}. It is read once the platform is updated.`
+  return `Run #${run.number} · stored, not read: quorum ${run.quorumVersion} ${storedReason(isNewer(run.quorumVersion, quorum.last))}, which reads ${releaseRange(quorum.first, quorum.last)}. It is read once the platform is updated.`
 }
 
 // When the review started, as the result says it, in UTC, which the words name: `started 10:04:05 UTC on 2026-11-30`.

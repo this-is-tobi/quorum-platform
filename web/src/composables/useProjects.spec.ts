@@ -132,6 +132,32 @@ describe('useProjects().refresh', () => {
     expect(projects.readAt.value).toBeGreaterThanOrEqual(first!)
   })
 
+  it('keeps when the list shown was asked for, which a read that fails does not move', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      fake.answer('GET /v1/projects', { body: [alpha] })
+      vi.setSystemTime(new Date('2026-12-08T10:00:00Z'))
+      const projects = useProjects()
+      expect(projects.readFrom.value).toBeUndefined()
+      await projects.load()
+      expect(projects.readFrom.value).toBe(Date.parse('2026-12-08T10:00:00Z'))
+
+      fake.answer('GET /v1/projects', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+      vi.setSystemTime(new Date('2026-12-08T10:05:00Z'))
+      await projects.refresh()
+      expect(projects.readFrom.value).toBe(Date.parse('2026-12-08T10:00:00Z'))
+
+      fake.answer('GET /v1/projects', { body: [alpha, beta] })
+      await projects.refresh()
+      expect(projects.readFrom.value).toBe(Date.parse('2026-12-08T10:05:00Z'))
+
+      projects.reset()
+      expect(projects.readFrom.value).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shares one request among the calls made while it is under way', async () => {
     fake.answer('GET /v1/projects', { body: [alpha] })
     const projects = useProjects()

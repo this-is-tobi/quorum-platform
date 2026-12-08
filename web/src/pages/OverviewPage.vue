@@ -5,6 +5,7 @@ import JudgementTime from '~/components/charts/graphs/JudgementTime.vue'
 import OpenByJudgement from '~/components/charts/graphs/OpenByJudgement.vue'
 import UndecidedAge from '~/components/charts/graphs/UndecidedAge.vue'
 import NeedsAttention from '~/components/NeedsAttention.vue'
+import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProjectTable from '~/components/ProjectTable.vue'
 import StatTile from '~/components/StatTile.vue'
 import { loadWords } from '~/composables/useLoad'
@@ -34,8 +35,8 @@ import WelcomePage from './WelcomePage.vue'
  * the age of the undecided ones and the time to a first judgement across projects, what needs attention first,
  * and the projects with the most undecided findings. While the organization has no project it is the first
  * run's page, which says how to add one. The counts across projects are text until the findings of every project have
- * a page to open; a project's name opens its dashboard. Each card loads and fails on its own, and the list of projects
- * is the shell's, never read again here.
+ * a page to open; a project's name opens its dashboard. Each card loads and fails on its own, the tiles' one read
+ * says its failure once (as the dashboard's does), and the list of projects is the shell's, never read again here.
  */
 const router = useRouter()
 const projects = useProjects()
@@ -44,6 +45,7 @@ const { noRun } = useNoRunYet()
 const stats = useStats('/v1/stats/summary', () => ({}))
 const summary = computed(() => stats.data.value ?? undefined)
 const state = computed<'loading' | 'error' | 'ready'>(() => stats.error.value !== undefined ? 'error' : summary.value === undefined ? 'loading' : 'ready')
+const tileState = computed<'loading' | 'ready'>(() => summary.value === undefined ? 'loading' : 'ready')
 const failure = computed(() => stats.error.value === undefined ? '' : loadWords(overviewWhat, { error: stats.error.value, pending: false, slow: false }))
 
 const welcome = computed(() => projects.failure.value !== null || projects.list.value?.length === 0)
@@ -76,7 +78,7 @@ const tiles = computed<Tile[]>(() => {
 <template>
   <WelcomePage v-if="welcome" />
   <section v-else class="flex flex-col gap-6">
-    <header class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+    <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div class="min-w-0">
         <h1 class="text-xl font-semibold tracking-tight">
           {{ overviewTitle }}
@@ -87,7 +89,8 @@ const tiles = computed<Tile[]>(() => {
       </div>
     </header>
 
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <ProblemNotice v-if="state === 'error'" :message="failure" @reload="stats.reload()" />
+    <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <StatTile
         v-for="tile in tiles"
         :key="tile.key"
@@ -97,9 +100,7 @@ const tiles = computed<Tile[]>(() => {
         :line="tile.line"
         :action="tile.action"
         :to="tile.to"
-        :state="state"
-        :error="failure"
-        @reload="stats.reload()"
+        :state="tileState"
       />
     </div>
 

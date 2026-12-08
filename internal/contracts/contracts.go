@@ -221,6 +221,15 @@ func (c *Contracts) Range() (first, last string) {
 	return c.releases[0].version, c.releases[len(c.releases)-1].version
 }
 
+// Span writes the releases from first to last as the platform says them wherever it states what it reads: `0.18.0 to
+// 0.19.0`, and one release once, `0.18.0`.
+func Span(first, last string) string {
+	if first == last {
+		return first
+	}
+	return first + " to " + last
+}
+
 // Vectors is the inert-text vectors of a release held, as vendored.
 func (c *Contracts) Vectors(version string) ([]byte, bool) {
 	r, ok := c.byVersion[version]

@@ -42,3 +42,65 @@ export function bandCentre(i: number, n: number): number {
 export function percent(share: number): string {
   return `${Number((share * 100).toFixed(3))}%`
 }
+
+// A label is written in 12px tabular figures: a character takes at most this much, which errs towards fewer labels
+// where it errs, so that two are never drawn into one another.
+const characterWidth = 7
+/** The air kept between two labels drawn side by side. */
+const labelGap = 12
+
+/**
+ * Which of the labels of an axis are drawn so that none touches its neighbour, from the width the plot has. Each
+ * label takes the widest label's estimated width and a gap, so the step is the least number of bands that holds one;
+ * every step-th label from the first is drawn, and the last one too when it fits beyond the one before it (that one
+ * gives way to it), so that the axis ends where the data does. An unmeasured plot (a width of 0) draws them all.
+ */
+export function shownLabels(labels: readonly string[], plotWidth: number): boolean[] {
+  const shown = labels.map(() => true)
+  if (plotWidth <= 0 || labels.length < 2) {
+    return shown
+  }
+  const room = Math.max(...labels.map(label => label.length)) * characterWidth + labelGap
+  const step = Math.ceil(room / (plotWidth / labels.length))
+  if (step <= 1) {
+    return shown
+  }
+  const last = labels.length - 1
+  const thinned = labels.map((_, index) => index % step === 0)
+  const before = Math.floor(last / step) * step
+  if (before > 0 && before !== last) {
+    thinned[before] = false
+    thinned[last] = true
+  }
+  return thinned
+}
+
+// A note under a column hangs over the plot's edge by what the card's padding leaves beside it, never past it.
+const edgeRoom = 16
+
+/**
+ * Which of the notes under the columns of a chart are drawn, centred on their bands: from the left, a note is drawn
+ * when it keeps a gap from the last one drawn and stays within the plot and the room the card leaves at each end. A
+ * column with no note has none, and an unmeasured plot (a width of 0) draws every note there is.
+ */
+export function shownNotes(notes: readonly (string | undefined)[], plotWidth: number): boolean[] {
+  const shown = notes.map(note => note !== undefined)
+  if (plotWidth <= 0) {
+    return shown
+  }
+  const band = plotWidth / notes.length
+  let edge = -Infinity
+  notes.forEach((note, index) => {
+    if (note === undefined) {
+      return
+    }
+    const half = (note.length * characterWidth) / 2
+    const centre = (index + 0.5) * band
+    if (centre - half < edge + labelGap || centre - half < -edgeRoom || centre + half > plotWidth + edgeRoom) {
+      shown[index] = false
+      return
+    }
+    edge = centre + half
+  })
+  return shown
+}

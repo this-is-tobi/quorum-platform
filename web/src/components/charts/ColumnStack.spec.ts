@@ -1,7 +1,8 @@
 import type { Segment } from './types'
 import { TriangleAlert } from '@lucide/vue'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { stubResizeObserver } from '~/test/resize'
 import { anyPathRouter } from '~/test/router'
 import ChartTooltip from './ChartTooltip.vue'
 import ColumnStack from './ColumnStack.vue'
@@ -97,11 +98,60 @@ describe('columnStack', () => {
     expect(wrapper.find('.qp-label').text()).toBe('#1<U+202E>')
   })
 
-  it('hides every other label under 640 px when it is told to show every second', () => {
-    const wrapper = mountColumns({ labelEvery: 2 })
+  describe('with the plot measured', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
 
-    expect(wrapper.findAll('.qp-label').map(label => label.classes().includes('qp-alt'))).toEqual([false, true, false])
-    expect(mountColumns().findAll('.qp-label').some(label => label.classes().includes('qp-alt'))).toBe(false)
+    // Four bins, the widest label of 12 characters: 96 px, a band of 100 px or more holds every one.
+    const bins = ['over 90 days', '31–90 days', '8–30 days', 'up to 7 days'].map((label, index) => ({ ...columns[0]!, key: String(index), label }))
+    const hidden = (wrapper: ReturnType<typeof mountColumns>) => wrapper.findAll('.qp-label').flatMap((label, index) => label.classes().includes('qp-alt') ? [index] : [])
+
+    it('draws every label at a wide width, and thins them at a narrow one, whatever the screen', async () => {
+      const observer = stubResizeObserver()
+      const wrapper = mountColumns({ columns: bins })
+      const plot = wrapper.find('svg[width="100%"]').element
+
+      observer.resize(plot, 700)
+      await wrapper.vm.$nextTick()
+      expect(hidden(wrapper)).toEqual([])
+
+      observer.resize(plot, 280)
+      await wrapper.vm.$nextTick()
+      expect(hidden(wrapper)).toEqual([1, 2])
+    })
+
+    it('keeps the last column\'s label by giving way the one before it', async () => {
+      const observer = stubResizeObserver()
+      const wrapper = mountColumns({ columns: bins })
+      await wrapper.vm.$nextTick()
+
+      observer.resize(wrapper.find('svg[width="100%"]').element, 280)
+      await wrapper.vm.$nextTick()
+
+      const shown = wrapper.findAll('.qp-label').filter(label => !label.classes().includes('qp-alt')).map(label => label.text())
+      expect(shown).toEqual(['over 90 days', 'up to 7 days'])
+    })
+
+    it('thins the notes under the columns by the same room, keeping those that keep apart', async () => {
+      const observer = stubResizeObserver()
+      const noted = Array.from({ length: 10 }, (_, index) => ({ ...columns[0]!, key: String(index), label: `#${index}`, note: 'public' }))
+      const wrapper = mountColumns({ columns: noted })
+      await wrapper.vm.$nextTick()
+      const hiddenNotes = () => wrapper.findAll('.qp-note').flatMap((note, index) => note.classes().includes('qp-alt') ? [index] : [])
+
+      observer.resize(wrapper.find('svg[width="100%"]').element, 600)
+      await wrapper.vm.$nextTick()
+      expect(hiddenNotes()).toEqual([])
+
+      observer.resize(wrapper.find('svg[width="100%"]').element, 300)
+      await wrapper.vm.$nextTick()
+      expect(hiddenNotes()).toEqual([1, 3, 5, 7, 9])
+    })
+
+    it('draws every label while the plot is not measured', () => {
+      expect(hidden(mountColumns({ columns: bins }))).toEqual([])
+    })
   })
 
   it('leaves room under the labels for the notes and the icons, and no more than the labels when there are none', () => {

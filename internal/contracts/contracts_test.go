@@ -535,3 +535,14 @@ func TestAKeyThatBreaksARecordsRuleIsPlacedAtTheRecord(t *testing.T) {
 		})
 	}
 }
+
+func TestSpanNamesOneReleaseOnce(t *testing.T) {
+	for _, tc := range []struct{ first, last, want string }{
+		{"0.18.0", "0.19.0", "0.18.0 to 0.19.0"},
+		{"0.18.0", "0.18.0", "0.18.0"},
+	} {
+		if got := Span(tc.first, tc.last); got != tc.want {
+			t.Errorf("Span(%q, %q) = %q, want %q", tc.first, tc.last, got, tc.want)
+		}
+	}
+}

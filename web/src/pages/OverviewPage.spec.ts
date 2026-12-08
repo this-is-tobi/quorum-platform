@@ -132,6 +132,13 @@ describe('overviewPage', () => {
     expect(wrapper.find('header p').text()).toBe('4 projects · as of 14:02')
   })
 
+  it('keeps the head\'s parts 16 pixels apart across, as the design does, and 12 below', async () => {
+    const wrapper = await page()
+
+    expect(wrapper.find('header').classes()).toEqual(expect.arrayContaining(['gap-x-4', 'gap-y-3']))
+    expect(wrapper.find('header').classes()).not.toContain('gap-x-6')
+  })
+
   it('draws the four tiles from the summary: their values and their lines', async () => {
     const wrapper = await page()
     const tiles = wrapper.findAll('[data-tile]')
@@ -189,6 +196,14 @@ describe('overviewPage', () => {
       'Needs attention',
       'Projects',
     ])
+  })
+
+  it('names the projects section by its heading\'s own words, and never by a reference to the heading', async () => {
+    const wrapper = await page()
+    const section = wrapper.findAll('section').find(candidate => candidate.find('h2').text() === 'Projects')!
+
+    expect(section.attributes('aria-label')).toBe('Projects')
+    expect(section.attributes('aria-labelledby')).toBeUndefined()
   })
 
   it('names the project on each line of what needs attention, and opens it', async () => {
@@ -280,26 +295,24 @@ describe('overviewPage', () => {
   })
 
   describe('a card that does not load', () => {
-    it('shows the tiles\' error on its own, never a zero, and draws the rest', async () => {
+    it('says once, in the tiles\' place, that the summary did not load, never a zero, and draws the rest', async () => {
       fake.answer('GET /v1/stats/summary', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
       const wrapper = await page()
-      const tiles = wrapper.findAll('[data-tile]')
+      const alerts = wrapper.findAll('[role="alert"]').filter(alert => alert.text().includes('The summary of every project did not load'))
 
-      expect(tiles).toHaveLength(4)
-      for (const tile of tiles) {
-        expect(tile.text()).toContain('The summary of every project did not load: Something went wrong on the platform\'s side. Reload to try again.')
-      }
-      expect(wrapper.findAll('[data-tile]').map(tile => tile.text())).not.toContain('0')
+      expect(wrapper.findAll('[data-tile]')).toHaveLength(0)
+      expect(alerts).toHaveLength(1)
+      expect(alerts[0]!.text()).toContain('The summary of every project did not load: Something went wrong on the platform\'s side. Reload to try again.')
       expect(wrapper.find('header p').exists()).toBe(false)
       expect(wrapper.find('[role="figure"]').exists()).toBe(true)
     })
 
-    it('reads the summary again on a tile\'s Reload', async () => {
+    it('reads the summary again on Reload', async () => {
       fake.answer('GET /v1/stats/summary', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
       const wrapper = await page()
       fake.answer('GET /v1/stats/summary', { body: summary })
 
-      await wrapper.find('[data-tile] button').trigger('click')
+      await wrapper.find('[role="alert"] button').trigger('click')
       await flushPromises()
 
       expect(fake.made('GET /v1/stats/summary')).toHaveLength(2)

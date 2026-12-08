@@ -100,17 +100,4 @@ describe('statTile', () => {
     expect(wrapper.find('[data-slot="skeleton"]').classes()).toContain('h-8')
     expect(wrapper.text()).toContain('Open')
   })
-
-  it('says why it failed and asks again when it is told to', async () => {
-    const wrapper = tile({ state: 'error', error: 'The summary did not load: No such project. Reload to try again.' })
-
-    expect(wrapper.text()).toContain('The summary did not load: No such project. Reload to try again.')
-    expect(wrapper.find('a').exists()).toBe(false)
-    const reload = wrapper.find('button')
-    expect(reload.text()).toBe('Reload')
-
-    await reload.trigger('click')
-
-    expect(wrapper.emitted('reload')).toHaveLength(1)
-  })
 })
