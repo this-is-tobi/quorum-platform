@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
-import { describe, expect, it } from 'vitest'
-import { claimWords, coverageWords, decisionLine, evidenceRows, findingHead, levelWords, placeWords, quoteWords, relatedLines, voteLines, whereWords, withheldWords } from './finding'
+import { afterEach, describe, expect, it } from 'vitest'
+import { announceFinding, cards, claimWords, coverageWords, decisionLine, evidenceRows, expiresOn, findingHead, headSeparator, inBatch, levelWords, noSuchFinding, pager, placeWords, quoteWords, relatedBasisOf, relatedLines, triageCard, voteLines, voteWhy, whereParts, whereWords, withheldWords } from './finding'
 
 type Page = components['schemas']['FindingPage']
 type Occurrence = components['schemas']['Occurrence']
@@ -54,7 +54,21 @@ describe('findingHead', () => {
     ['a scanner\'s candidate', page({ occurrence: { foundBy: { kind: 'scanner', scanner: 'example-scanner', ruleId: 'EX-7' } } }), 'security · high · injection · kept by 3 of 3 · from the scanner example-scanner, rule EX-7'],
     ['a public view', page({ occurrence: { run: { ...run, view: 'public' } } }), 'security · high · injection · kept by 3 of 3'],
   ])('heads %s', (_name, given, left) => {
-    expect(findingHead(given)).toEqual({ left, right: 'first seen run #2 · in 3 runs · identity: exact' })
+    const head = findingHead(given)
+    expect(head.right).toBe('first seen run #2 · in 3 runs · identity: exact')
+    expect(head.parts.map(part => `${part.separator}${part.text}`).join('')).toBe(left)
+  })
+
+  it('puts the separator before every part but the first, so that a page draws the head with none of its own', () => {
+    const { parts } = findingHead(page({ occurrence: { rule: 'cwe-89' } }))
+
+    expect(headSeparator).toBe(' · ')
+    expect(parts.map(part => part.separator)).toEqual(['', ' · ', ' · ', ' · ', ' · '])
+  })
+
+  it('gives the level as the second part, which the page draws with its icon', () => {
+    expect(findingHead(page()).parts.slice(0, 2).map(part => part.text)).toEqual(['security', 'high'])
+    expect(findingHead(page({ occurrence: { list: 'discarded', confidence: undefined } })).parts.slice(0, 2).map(part => part.text)).toEqual(['security', 'discarded'])
   })
 
   it('counts one run in the singular', () => {
@@ -81,6 +95,11 @@ describe('whereWords', () => {
     ['a finding with no file and no line', page({ history: [{ run: 4, file: '', state: 'found', list: 'kept' }], occurrence: { line: 0 } }), '(no path)'],
   ])('words %s', (_name, given, words) => {
     expect(whereWords(given)).toBe(words)
+  })
+
+  it('splits the path and its line from what follows', () => {
+    expect(whereParts(page({ function: 'runQuery', occurrence: { citedLine: 86 } }))).toEqual({ place: 'src/db/query.ts:88', rest: ' · in runQuery (cited at line 86, moved to its quote)' })
+    expect(whereParts(page())).toEqual({ place: 'src/db/query.ts:88', rest: '' })
   })
 })
 
@@ -216,6 +235,15 @@ describe('voteLines', () => {
   })
 })
 
+describe('voteWhy', () => {
+  it('puts the reasoning first and the coverage after it, and says whichever there is alone', () => {
+    expect(voteWhy({ lens: 'absent', answer: 'keep', reasoning: 'No test.', coverage: 'the cited line: zero' })).toBe('No test. · the cited line: zero')
+    expect(voteWhy({ lens: 'absent', answer: 'keep', coverage: 'the cited line: zero' })).toBe('the cited line: zero')
+    expect(voteWhy({ lens: 'impact', answer: 'keep', reasoning: 'Yes.' })).toBe('Yes.')
+    expect(voteWhy({ lens: 'impact', answer: 'keep' })).toBe('')
+  })
+})
+
 describe('coverageWords', () => {
   it.each([
     ['covered', 'the cited line: covered'],
@@ -233,35 +261,41 @@ describe('relatedLines', () => {
     { file: 'src/db/client.ts', start: 10, end: 24, kind: 'definition', name: 'query', bytes: 412 },
     { file: 'src/routes/items.ts', start: 31, end: 40, kind: 'caller', name: 'runQuery', bytes: 233, cut: true },
   ]
-  const read = { status: 'on', commit: '0c41d7e'.padEnd(40, '0') }
+  const commit = '0c41d7e'.padEnd(40, '0')
+  const read = { status: 'on', commit }
+  const related = (head?: string) => page({ occurrence: { relatedCode: { excerpts, dropped: {} }, run: { ...run, ...(head === undefined ? {} : { head }), relatedCode: read } } })
 
-  it('words each excerpt, and when and at which commit the code was read', () => {
-    const given = page({ occurrence: { relatedCode: { excerpts, dropped: {} }, run: { ...run, relatedCode: read } } })
-    expect(relatedLines(given, { kind: 'range', base: 'a', mergeBase: 'b', head: 'c', objectFormat: 'sha1' })).toEqual([
+  it('words each excerpt, and when and at which commit the code was read, from the page\'s own fields', () => {
+    expect(relatedLines(related('b'.repeat(40)))).toEqual([
       'src/db/client.ts:10-24, the definition of query',
       'src/routes/items.ts:31-40, a caller of runQuery (cut)',
       '(read at 0c41d7e, the merge base)',
     ])
-    expect(relatedLines(given, { kind: 'local', head: 'c', objectFormat: 'sha1' }).at(-1)).toBe('(read at 0c41d7e, HEAD)')
-    expect(relatedLines(given, { kind: 'paths', commit: 'c', paths: ['.'], skips: true, objectFormat: 'sha1' }).at(-1)).toBe('(read at 0c41d7e, the reviewed commit)')
-    expect(relatedLines(given, undefined).at(-1)).toBe('(read at 0c41d7e)')
-    expect(relatedLines(given, { kind: 'diff' }).at(-1)).toBe('(read at 0c41d7e)')
+    expect(relatedLines(related(commit)).at(-1)).toBe('(read at 0c41d7e, HEAD)')
+    expect(relatedLines(related()).at(-1)).toBe('(read at 0c41d7e, the reviewed commit)')
+  })
+
+  it('names no basis for a run that read no commit', () => {
+    expect(relatedBasisOf(undefined, 'a')).toBe('')
+    expect(relatedBasisOf('', 'a')).toBe('')
+    expect(relatedBasisOf('a', 'b')).toBe('the merge base')
+    expect(relatedBasisOf('a', 'a')).toBe('HEAD')
+    expect(relatedBasisOf('a', undefined)).toBe('the reviewed commit')
   })
 
   it('says why none was read, in quorum\'s words', () => {
-    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: [], dropped: {}, none: 'cited-file' } } }), undefined)).toEqual(['none: the cited file is one related code does not read'])
-    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: [], dropped: {}, none: 'a-later-reason' } } }), undefined)).toEqual(['none: a-later-reason'])
+    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: [], dropped: {}, none: 'cited-file' } } }))).toEqual(['none: the cited file is one related code does not read'])
+    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: [], dropped: {}, none: 'a-later-reason' } } }))).toEqual(['none: a-later-reason'])
   })
 
   it('says nothing for a verdict that was given no related code, and reads a malformed record as none', () => {
-    expect(relatedLines(page(), undefined)).toEqual([])
-    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: 'nonsense' } } }), undefined)).toEqual([])
-    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: [{ file: 1 }, null] } } }), undefined)).toEqual([])
+    expect(relatedLines(page())).toEqual([])
+    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: 'nonsense' } } }))).toEqual([])
+    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: [{ file: 1 }, null] } } }))).toEqual([])
   })
 })
 
 describe('decisionLine', () => {
-  const now = new Date('2026-12-05T12:00:00Z')
   const decision = (extra: Partial<components['schemas']['Decision']>): components['schemas']['Decision'] => ({
     id: 'a',
     axis: 'judgement',
@@ -271,11 +305,65 @@ describe('decisionLine', () => {
     ...extra,
   })
 
-  it('words a decision, who made it and when, with its expiry and its note on their own', () => {
-    expect(decisionLine(decision({}), now)).toEqual({ line: 'true · Tess · 1h ago' })
-    expect(decisionLine(decision({ axis: 'lifecycle', value: 'resolved', createdAt: '2026-12-05T11:59:50Z' }), now)).toEqual({ line: 'resolved · Tess · just now' })
-    expect(decisionLine(decision({ axis: 'lifecycle', value: 'open', createdAt: '2026-12-03T12:00:00Z' }), now)).toEqual({ line: 'reopened · Tess · 2 days ago' })
-    expect(decisionLine(decision({ value: 'not-exploitable', reason: 'mitigated', expiresAt: '2027-06-03T11:00:00Z', note: 'A proxy stops it.' }), now))
-      .toEqual({ line: 'not exploitable: mitigated · Tess · 1h ago · expires 2027-06-03', note: 'A proxy stops it.' })
+  it('words a decision in three parts, who made it, when (which the page draws as a time) and what follows, with its note on its own', () => {
+    expect(decisionLine(decision({}))).toEqual({ head: 'true · Tess · ', at: '2026-12-05T11:00:00Z', tail: '' })
+    expect(decisionLine(decision({ axis: 'lifecycle', value: 'resolved', createdAt: '2026-12-05T11:59:50Z' }))).toEqual({ head: 'resolved · Tess · ', at: '2026-12-05T11:59:50Z', tail: '' })
+    expect(decisionLine(decision({ axis: 'lifecycle', value: 'open', createdAt: '2026-12-03T12:00:00Z' })).head).toBe('reopened · Tess · ')
+    expect(decisionLine(decision({ value: 'not-exploitable', reason: 'mitigated', expiresAt: '2027-06-03T11:00:00Z', note: 'A proxy stops it.' })))
+      .toEqual({ head: 'not exploitable: mitigated · Tess · ', at: '2026-12-05T11:00:00Z', tail: ' · expires 2027-06-03', note: 'A proxy stops it.' })
+  })
+
+  it('says a decision made with others was one of a batch, after its expiry', () => {
+    expect(decisionLine(decision({ batch: { id: 'b', size: 10 } })).tail).toBe(' · in a batch of 10')
+    expect(decisionLine(decision({ value: 'not-exploitable', reason: 'mitigated', expiresAt: '2027-06-03T11:00:00Z', batch: { id: 'b', size: 2 } })).tail)
+      .toBe(' · expires 2027-06-03 · in a batch of 2')
+    expect(inBatch(100)).toBe(' · in a batch of 100')
+  })
+})
+
+describe('expiresOn', () => {
+  const zone = process.env.TZ
+
+  afterEach(() => {
+    if (zone === undefined) {
+      delete process.env.TZ
+    } else {
+      process.env.TZ = zone
+    }
+  })
+
+  it('is the date in the browser\'s zone, which the UTC date of an instant near midnight is not', () => {
+    process.env.TZ = 'Pacific/Auckland'
+    expect(expiresOn('2027-06-03T13:00:00Z')).toBe('2027-06-04')
+    process.env.TZ = 'America/New_York'
+    expect(expiresOn('2027-06-04T02:00:00Z')).toBe('2027-06-03')
+    process.env.TZ = 'UTC'
+    expect(expiresOn('2027-06-03T11:00:00Z')).toBe('2027-06-03')
+  })
+})
+
+describe('the finding page\'s words', () => {
+  it('words the pager, with the count of a list that no longer holds the finding', () => {
+    expect([pager.label, pager.previous, pager.next, pager.title(31)]).toEqual(['Findings in the queue', 'Previous', 'Next', 'Finding #31'])
+    expect(pager.position(3, 12)).toBe('3 of 12')
+    expect(pager.position(1, 1204)).toBe('1 of 1,204')
+    expect(pager.unlisted(12)).toBe('12 in the list')
+  })
+
+  it('announces the finding drawn by its heading and where it stands, never by its claim', () => {
+    expect(announceFinding(31, { position: 3, total: 12 })).toBe('Finding #31, 3 of 12.')
+    expect(announceFinding(31, { position: 1, total: 1204 })).toBe('Finding #31, 1 of 1,204.')
+    expect(announceFinding(31, { total: 12 })).toBe('Finding #31, 12 in the list.')
+    expect(announceFinding(31, undefined)).toBe('Finding #31.')
+  })
+
+  it('words the cards, the triage card and the missing finding', () => {
+    expect(cards.votes(3, 3)).toBe('Votes · kept by 3 of 3')
+    expect([cards.evidence, cards.context, cards.coverage, cards.related, cards.proof, cards.decisions, cards.noDecisions, cards.showAll]).toEqual(['Evidence', 'Context', 'Coverage', 'Related', 'Proof', 'Decisions', 'None yet.', 'Show all'])
+    expect(cards.proofWords).toBe('not validated: no validator runs on this platform yet')
+    expect([triageCard.title, triageCard.judgement, triageCard.lifecycle, triageCard.open, triageCard.resolved, triageCard.recording, triageCard.action]).toEqual(['Triage', 'Judgement', 'Lifecycle', 'open', 'resolved', 'Recording…', 'triage'])
+    expect(triageCard.expires('2027-06-03')).toBe('expires 2027-06-03')
+    expect(triageCard.notUndone).toBe('Not undone: another decision of this finding is still being recorded.')
+    expect(noSuchFinding).toEqual({ title: 'No such finding.', back: 'Back to the findings' })
   })
 })

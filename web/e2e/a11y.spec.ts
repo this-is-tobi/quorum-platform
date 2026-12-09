@@ -2,7 +2,7 @@ import type { Cookie, Locator, Page } from '@playwright/test'
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, expect, freshSlug, giveRole, newProject, queueOf, resultFile, signedIn, test, upload } from './fixtures'
+import { archiveProject, decide, expect, freshSlug, giveRole, newProject, queueOf, resultFile, signedIn, test, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { startStack } from './stack'
@@ -198,6 +198,7 @@ test.describe('the views of the shared server', () => {
     let empty = ''
     let archived = ''
     let finding = 0
+    let decided = 0
     const admin = await signedIn(playwright, people.admin.subject)
     // The viewer reads the projects and a project's settings without the admin's controls.
     await giveRole(playwright, admin, people.viewer.subject, 'viewer')
@@ -211,7 +212,12 @@ test.describe('the views of the shared server', () => {
           const stored = await upload(person, project, resultFile(name))
           expect(stored.status(), await stored.text()).toBe(201)
         }
-        finding = (await queueOf(person, project))[0]!.number
+        const rows = await queueOf(person, project)
+        finding = rows[0]!.number
+        // The last finding of the queue, judged false and resolved: the card that offers Reopen, and a decisions list with two.
+        decided = rows.at(-1)!.number
+        await decide(person, project, decided, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
+        await decide(person, project, decided, { axis: 'lifecycle', value: 'resolved', elapsedMs: 4000 })
         empty = freshSlug('a11y-empty')
         await newProject(person, empty)
         archived = freshSlug('a11y-archived')
@@ -220,7 +226,7 @@ test.describe('the views of the shared server', () => {
       }
       await person.dispose()
     }
-    shared = { appURL: main.appURL, cookies, project, finding, empty, archived }
+    shared = { appURL: main.appURL, cookies, project, finding, decided, empty, archived }
   })
 
   rowsOf(mainViews, () => shared)

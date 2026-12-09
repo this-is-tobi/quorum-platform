@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, freshSlug, newProject, queueOf, reportsCounted, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { expect, reportsCounted, signIn, test } from './fixtures'
 import { breaking, main, people, reportBound } from './server'
 
 // What the sign-in page draws, in its own layout (the test servers run in local mode): where a page with no one signed in lands.
@@ -63,29 +63,6 @@ test('runs the shell under the enforced policy with Trusted Types, with no viola
 
   // What holds the policy from here on is not a count read at once: the fixture of every spec fails a
   // test whose page saw a violation, in the three browsers, and the last spec of each reads the reports.
-  expect(violations).toEqual([])
-})
-
-test('opens and closes the chooser\'s Popover under the policy, with no violation', async ({ page, playwright, violations }) => {
-  const admin = await signedIn(playwright, people.admin.subject)
-  const slug = freshSlug('policy')
-  await newProject(admin, slug)
-  expect((await upload(admin, slug, resultFile('all-profiles'))).status()).toBe(201)
-  const [first] = await queueOf(admin, slug)
-  await admin.dispose()
-  await signIn(page, people.admin.subject)
-  await page.goto(`/projects/${slug}/findings/${first!.number}`)
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-
-  // The chooser, in Reka's Popover: it takes the focus, the keys are its own, Escape closes it.
-  for (const [key, title] of [['f', 'Why false?'], ['n', 'Why not exploitable?']] as const) {
-    await page.keyboard.press(key)
-    const chooser = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: title }) })
-    await expect(chooser).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(chooser).toBeHidden()
-  }
-
   expect(violations).toEqual([])
 })
 

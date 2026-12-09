@@ -83,6 +83,24 @@ describe('filterBar', () => {
     expect([...select('Project').options].map(option => [option.value, option.textContent])).toEqual([['all', 'All'], ['acme', 'Acme'], ['beta', 'Beta']])
   })
 
+  it('offers a project the filter names that the list does not hold, an archived one, so that the select is never blank while it applies', async () => {
+    await bar('/findings?q=status:open+judgement:undecided+project:old', { scope: 'org', projects: [{ slug: 'acme', name: 'Acme' }, { slug: 'beta', name: 'Beta' }] })
+
+    expect(select('Project').value).toBe('old')
+    expect([...select('Project').options].map(option => [option.value, option.textContent])).toEqual([['all', 'All'], ['acme', 'Acme'], ['beta', 'Beta'], ['old', 'old']])
+    mounted!.unmount()
+
+    await bar('/findings?q=project:beta', { scope: 'org', projects: [{ slug: 'acme', name: 'Acme' }, { slug: 'beta', name: 'Beta' }] })
+
+    expect([...select('Project').options].map(option => option.value)).toEqual(['all', 'acme', 'beta'])
+  })
+
+  it('does not call the default words in another order a filter: no Clear filters', async () => {
+    await bar('/projects/acme/findings?q=judgement:undecided+status:open')
+
+    expect([...document.body.querySelectorAll('button')].some(button => button.textContent?.trim() === 'Clear filters')).toBe(false)
+  })
+
   it('writes a control\'s change into the address\' q, one history entry a change, the other words kept', async () => {
     const { router } = await bar('/projects/acme/findings?q=status:open+judgement:undecided+owner:me')
 

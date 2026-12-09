@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ComponentPublicInstance } from 'vue'
 import type { UploadOutcome, UploadWords } from '~/lib/words/upload'
 import { Archive, CircleAlert, Upload } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
@@ -14,6 +15,7 @@ import { useArchiving } from '~/composables/useArchiving'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
+import { focusLost } from '~/lib/focus'
 import { rolesWith } from '~/lib/roles'
 import { uploadResult } from '~/lib/upload'
 import { deniedWords as deniedSentence, failureWords, problemTitle } from '~/lib/words/problems'
@@ -29,7 +31,8 @@ import { sizeWords } from '~/lib/words/values'
  * `/upload`, which no project owns yet, a select of the projects that take results chooses, and a choice goes to that
  * project's upload. Each answer is a card headed by what became of the result, with `Open run #<n>` where it names a run and
  * `Upload another`, which takes the card away and brings the zone back with the focus on its button (the zone's button
- * that was pressed is gone, so the page names the next place); a refusal is the kit's destructive alert.
+ * that was pressed is gone, so the page names the next place); a refusal is the kit's destructive alert. When an answer
+ * takes the zone away under the focus, the focus goes to the card's first action, or to the alert.
  */
 type Phase
   = | { state: 'idle' }
@@ -75,6 +78,8 @@ watch(picked, (slug) => {
 })
 
 const canUpload = computed(() => can('runs.upload'))
+// What the page holds a zone for: a project that takes results, and a person who may send one.
+const takesResults = computed(() => project.value !== undefined && canUpload.value && !archived.value)
 const denied = computed(() => ({ role: me.value?.role ?? '', action: 'upload', can: rolesWith('runs.upload') }))
 const deniedWords = computed(() => deniedSentence(denied.value))
 
@@ -87,6 +92,22 @@ watch(routed, () => {
 const busy = computed(() => phase.value.state === 'reading' || phase.value.state === 'uploading')
 // An answer takes the zone's place until `Upload another`.
 const answered = computed(() => phase.value.state === 'answered' || phase.value.state === 'refused' || phase.value.state === 'unreached')
+const answerCard = useTemplateRef<ComponentPublicInstance>('answerCard')
+const answerAlert = useTemplateRef<ComponentPublicInstance>('answerAlert')
+
+// The zone leaves with the answer, and the `Choose a file` that held the focus (or that WebKit's click would have left it on the page) with it:
+// the focus goes to the card's first action, else to the alert, unless the person has put it somewhere that stays.
+watch(answered, async (now) => {
+  if (!now) {
+    return
+  }
+  await nextTick()
+  if (focusLost()) {
+    const card = answerCard.value?.$el as HTMLElement | undefined
+    const target = card?.querySelector<HTMLElement>('a, button') ?? answerAlert.value?.$el as HTMLElement | undefined
+    target?.focus()
+  }
+})
 const picker = useTemplateRef<HTMLInputElement>('picker')
 const chooseButton = useTemplateRef<InstanceType<typeof Button>>('chooseButton')
 const over = ref(false)
@@ -175,7 +196,7 @@ async function restoreProject() {
       <h1 class="text-xl font-semibold tracking-tight">
         Upload a result
       </h1>
-      <p v-if="canUpload && !archived" class="text-muted-foreground mt-1 text-sm">
+      <p v-if="takesResults" class="text-muted-foreground mt-1 text-sm">
         Run quorum anywhere with -f json, then drop its result here, or choose the file.
       </p>
     </header>
@@ -242,7 +263,7 @@ async function restoreProject() {
         <input ref="picker" type="file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-hidden="true" :disabled="busy" @change="chosenFile">
       </div>
 
-      <template v-if="project && canUpload && !archived">
+      <template v-if="takesResults">
         <div role="status" :class="phase.state === 'idle' || phase.state === 'refused' || phase.state === 'unreached' ? 'sr-only' : 'text-sm'">
           <p v-if="phase.state === 'reading'">
             Reading <ShownText :text="phase.name" />…
@@ -250,7 +271,7 @@ async function restoreProject() {
           <p v-else-if="phase.state === 'uploading'">
             Uploading {{ phase.size }}…
           </p>
-          <Card v-else-if="phase.state === 'answered'" class="gap-3 py-5 shadow-none">
+          <Card v-else-if="phase.state === 'answered'" ref="answerCard" class="gap-3 py-5 shadow-none">
             <CardHeader v-if="phase.words.title">
               <h2 class="leading-snug font-semibold wrap-anywhere">
                 <ShownText :text="phase.words.title" />
@@ -273,7 +294,7 @@ async function restoreProject() {
             </CardFooter>
           </Card>
         </div>
-        <Alert v-if="phase.state === 'refused' || phase.state === 'unreached'" variant="destructive">
+        <Alert v-if="phase.state === 'refused' || phase.state === 'unreached'" ref="answerAlert" variant="destructive" tabindex="-1">
           <CircleAlert aria-hidden="true" />
           <AlertDescription class="wrap-anywhere">
             <ShownText :text="phase.words" />

@@ -43,6 +43,22 @@ describe('the api client', () => {
     expect(failure).toMatchObject({ status: 401, code: 'auth.required', title: 'Sign in first.', message: 'Sign in first.' })
   })
 
+  it('keeps the decision that won, which a conflict carries as current, and no current for any other problem', async () => {
+    const winner = { id: '3b241101-e2bb-4255-8caf-4136c566a962', axis: 'judgement', value: 'false', createdAt: '2026-12-05T11:00:00Z', decider: { name: 'Ada' } }
+    const body = (code: string) => () => new Response(
+      JSON.stringify({ type: 'about:blank', title: 'A title.', status: 409, code, current: winner }),
+      { status: 409, headers: { 'content-type': 'application/problem+json' } },
+    )
+
+    const conflict = await answering(body('decision.conflict')).api.GET('/v1/config').catch((error: unknown) => error)
+    const archived = await answering(body('project.archived')).api.GET('/v1/config').catch((error: unknown) => error)
+    const bare = await answering(problem(409, 'decision.conflict', 'Someone decided this finding.')).api.GET('/v1/config').catch((error: unknown) => error)
+
+    expect(conflict).toMatchObject({ code: 'decision.conflict', current: winner })
+    expect((archived as ApiProblem).current).toBeUndefined()
+    expect((bare as ApiProblem).current).toBeUndefined()
+  })
+
   it('throws an error that is no problem as one that says so', async () => {
     const { api } = answering(() => new Response('<html>bad gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } }))
 

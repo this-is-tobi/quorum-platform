@@ -6,6 +6,8 @@ import { people } from './server'
 export interface Where {
   project: string
   finding: number
+  /** A finding the seed judged and resolved, for the views of one. */
+  decided?: number
   /** A project no result has reached, for the views of one. */
   empty?: string
   /** An archived project, for the views of one. */
@@ -82,6 +84,15 @@ function rowMenu(item?: string) {
   }
 }
 
+/** Opens the dialog of a button of the finding page's triage card, which asks why before it records. */
+function askWhy(button: string) {
+  return async (page: Page) => {
+    const trigger = page.getByRole('button', { name: button, exact: true })
+    await expect(trigger).toBeVisible()
+    await trigger.click()
+  }
+}
+
 /** Answers the read of a project's queue with the platform's problem, so that the queue says it did not load. */
 async function refuseQueue(page: Page) {
   await page.route(/\/v1\/projects\/[^/]+\/findings(\?.*)?$/, route => route.fulfill({
@@ -112,6 +123,11 @@ export const mainViews: View[] = [
   { name: 'queue-failed', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByText(/^The queue did not load/), before: refuseQueue },
   { name: 'findings', path: () => '/findings', as: people.admin.subject, ready: page => page.getByRole('grid', { name: 'Findings across projects', exact: true }) },
   { name: 'finding', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByText('the quote matched line') },
+  { name: 'finding-decided', path: ({ project, decided }) => `/projects/${project}/findings/${decided}`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Reopen', exact: true }) },
+  { name: 'finding-why-false', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: askWhy('Mark false…') },
+  { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why not exploitable?', exact: true }), steps: askWhy('Mark not exploitable…') },
+  { name: 'finding-viewer', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot triage: a triager or an admin can.', { exact: true }) },
+  { name: 'finding-not-found', path: ({ project }) => `/projects/${project}/findings/999999`, as: people.admin.subject, ready: page => page.getByText('No such finding.', { exact: true }) },
   { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: heading(/^Run #1 · /) },
   { name: 'runs', path: ({ project }) => `/projects/${project}/runs`, as: people.admin.subject, ready: page => page.getByText(/^Run #1 · /) },
   { name: 'project-upload', path: ({ project }) => `/projects/${project}/upload`, as: people.admin.subject, ready: page => page.getByTestId('drop-zone') },

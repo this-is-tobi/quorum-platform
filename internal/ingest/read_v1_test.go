@@ -545,6 +545,38 @@ func TestEveryProfileOfAllProfilesIsReadWhole(t *testing.T) {
 	})
 }
 
+// TestTheFixturesOfWhatTheFindingPageSaysAreReadWhole holds the two results the finding page's
+// tests upload: a verdict whose quote did not match its cited line, and a best-practices verdict
+// whose absent lens sits beside the coverage of its line. Each is kept as the result wrote it.
+func TestTheFixturesOfWhatTheFindingPageSaysAreReadWhole(t *testing.T) {
+	for _, row := range []struct {
+		name, file, field string
+		want              any
+	}{
+		{"a quote that did not match its cited line", "quote-moved.json", "quoteMatched", false},
+		{"a best-practices verdict with the coverage of its line", "best-practices-coverage.json", "testCoverage", "zero"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			e := newEnv(t, platformtest.Options{})
+			doc := fixture(t, row.file)
+			verdict, _ := at(doc, "kept", 0).(map[string]any)
+
+			rec := e.upload("alpha", fixtureBytes(t, row.file))
+
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("answered %d %q, want 201", rec.Code, rec.Body)
+			}
+			if verdict[row.field] != row.want {
+				t.Fatalf("the fixture's verdict says %v of %s, want %v: the test reads another result than it names", verdict[row.field], row.field, row.want)
+			}
+			e.requireOccurrence(t, "alpha", 1, verdict, "kept", 0)
+			if got := e.occurrence("alpha", 1, verdict["fingerprint"].(string)); got == nil || got.Fields[row.field] != row.want {
+				t.Errorf("the occurrence keeps %v, want %s to be %v", got, row.field, row.want)
+			}
+		})
+	}
+}
+
 // profileCounts reads the one profile an upload's answer counts.
 func profileCounts(t *testing.T, rec interface{ Bytes() []byte }) (kept, fresh, seen, discarded float64) {
 	t.Helper()

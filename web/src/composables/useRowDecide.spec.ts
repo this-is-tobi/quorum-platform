@@ -71,12 +71,12 @@ describe('useRowDecide', () => {
     expect(deciding.recording.value).toBe(false)
   })
 
-  it('takes a decision back by recording what it replaced, following the new decision, and undecided where it replaced none', async () => {
+  it('takes a decision back in the project it was made in, by recording what it replaced, following the new decision, and undecided where it replaced none', async () => {
     fake.answer('POST /v1/projects/acme/findings/7/decisions', { body: decision('d3', 'judgement', 'undecided') })
-    const deciding = useRowDecide(() => 'acme')
+    const deciding = useRowDecide(() => 'elsewhere')
 
-    await deciding.undo(row(7), decision('d2', 'judgement', 'true'), undefined)
-    await deciding.undo(row(7), decision('d2', 'judgement', 'true'), { value: 'false', reason: 'wrong-claim' })
+    await deciding.undo(row(7), decision('d2', 'judgement', 'true'), undefined, 'acme')
+    await deciding.undo(row(7), decision('d2', 'judgement', 'true'), { value: 'false', reason: 'wrong-claim' }, 'acme')
 
     const bodies = await Promise.all(fake.made('POST /v1/projects/acme/findings/7/decisions').map(request => request.json()))
     expect(bodies).toEqual([
@@ -88,7 +88,7 @@ describe('useRowDecide', () => {
   it('takes a resolve back by reopening, and a reopen by resolving', async () => {
     fake.answer('POST /v1/projects/acme/findings/7/decisions', { body: decision('d3', 'lifecycle', 'open') })
 
-    await useRowDecide(() => 'acme').undo(row(7), decision('l2', 'lifecycle', 'resolved'), undefined)
+    await useRowDecide(() => 'acme').undo(row(7), decision('l2', 'lifecycle', 'resolved'), undefined, 'acme')
 
     expect(await fake.made('POST /v1/projects/acme/findings/7/decisions')[0]!.json()).toEqual({ axis: 'lifecycle', value: 'open', follows: 'l2', run: 4 })
   })

@@ -1,147 +1,100 @@
-import type { Draft, Shown } from '~/lib/decision'
+import type { Draft, Replaced, Shown, TriageAction } from '~/lib/decision'
 import type { components } from '~/types/api'
-import { computed, ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
+import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { useToast } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
 import { decisionInput } from '~/lib/decision'
-import { overlayOpen } from '~/lib/keys'
 import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
-import { judgementValueWords } from '~/lib/words/judgement'
-import { deniedWords, failureWords, problemTitle } from '~/lib/words/problems'
+import { triageCard } from '~/lib/words/finding'
+import { failureWords, problemTitle } from '~/lib/words/problems'
 
 type Decision = components['schemas']['Decision']
 
-/** What a page tells `useDecide` about the finding its keys act on. */
+/** What a finding's page tells `useDecide` about the finding it decides, read when a decision is made. */
 interface Target {
   project: () => string
-  /** The finding's number, none while no finding is selected. */
-  number: () => number | undefined
-  /** What the person was shown of it: its run, the decisions that held each axis and since when. */
-  shown: () => Shown | undefined
-  /** The finding's lifecycle now, which `r` turns the other way. */
-  lifecycle: () => string | undefined
-  /** Called after a decision was recorded, and after a conflict, with the finding it was made on, so that the page shows what holds now. */
-  done: (outcome: 'recorded' | 'conflict', finding: number) => Promise<void> | void
+  finding: () => number
+  /** What the person was shown of it: its run, the decision that held each axis and since when. */
+  shown: () => Shown
 }
 
-/** What the toast says of a decision: what was recorded and, but for an undecided judgement, the key that takes it back. */
-function recordedWords(draft: Draft, data: Decision | undefined): string {
-  if (data === undefined) {
-    return 'Recorded.'
-  }
-  if (draft.axis === 'judgement') {
-    return data.value === 'undecided' ? 'Recorded: undecided.' : `Recorded: ${judgementValueWords(data)}. u sets it back to undecided.`
-  }
-  return data.value === 'resolved' ? 'Recorded: resolved. r reopens it.' : 'Recorded: reopened. r resolves it.'
-}
-
-/** Which chooser is open: none, the reason of a false judgement, or of a not exploitable one. */
-type Chooser = '' | 'false' | 'not-exploitable'
-
-export type Deciding = ReturnType<typeof useDecide>
+/** What became of a decision: recorded, lost to a decision that came first (with the one that holds), refused, or none because one is under way or the finding was left. */
+export type Outcome
+  = | { kind: 'recorded', decision: Decision }
+    | { kind: 'conflict', current: Decision | undefined }
+    | { kind: 'refused', words: string }
+    | { kind: 'busy' }
+    | { kind: 'left' }
 
 /**
- * The decisions of a person on the finding a page has selected (Decisions 33 and 34): one key each,
- * the choosers for the two judgements that need a reason, and the answers: a toast that says what was
- * recorded and how to undo it, or why the platform refused. A decision sends the run the person was
- * shown and the decision it replaces, so that two people deciding at once get a conflict, and the
- * loser is shown the winner's decision (PF61). A key acts only when no dialog or chooser is open, and a
- * decision made in a chooser is recorded on the finding it was opened for, in its project, with what was
- * shown of it then.
+ * The decisions of a person on the finding a page shows (the design's 5.5), made from its buttons: one at a time, the
+ * pressed button's action named in `recording` for as long as the platform takes, so that the page disables every button
+ * and the pressed one says `Recording…`. A decision sends the run the person was shown, the decision it replaces and how
+ * long they took, so that two people deciding at once get a conflict (PF61), which answers with the decision that won,
+ * and the loser is shown it. The sidebar's count is read again after each one. A finding the page has left (the scope
+ * ends) is told no answer: nothing it records or refuses is the page's any more.
  */
 export function useDecide(target: Target) {
-  const { me, can } = useSession()
-  const { say } = useToast()
-  const chooser = ref<Chooser>('')
-  const busy = ref(false)
+  const { me } = useSession()
+  const projects = useProjects()
+  const recording = ref<TriageAction | 'undo' | ''>('')
   const refusal = ref('')
-  // The finding a chooser was opened for, its project, and what was shown of it, which its decision keeps whatever is selected since.
-  let opened: { project: string, finding: number | undefined, shown: Shown | undefined } | undefined
+  let left = false
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      left = true
+    })
+  }
 
-  const denied = computed(() => ({ role: me.value?.role ?? '', action: 'decide', can: rolesWith('decisions.write') }))
-  const canDecide = computed(() => can('decisions.write'))
-
-  async function decide(draft: Draft): Promise<void> {
-    const pinned = chooser.value === '' ? undefined : opened
-    const project = pinned ? pinned.project : target.project()
-    const finding = pinned ? pinned.finding : target.number()
-    const shown = pinned ? pinned.shown : target.shown()
-    if (finding === undefined || shown === undefined || busy.value) {
-      return
+  async function post(action: TriageAction | 'undo', input: components['schemas']['DecisionInput']): Promise<Outcome> {
+    if (left) {
+      return { kind: 'left' }
     }
-    busy.value = true
+    if (recording.value !== '') {
+      return { kind: 'busy' }
+    }
+    recording.value = action
     refusal.value = ''
     try {
       const { data } = await api.POST('/v1/projects/{project}/findings/{finding}/decisions', {
-        params: { path: { project, finding } },
-        body: decisionInput(draft, shown, Date.now()),
+        params: { path: { project: target.project(), finding: target.finding() } },
+        body: input,
       })
-      say(recordedWords(draft, data))
-      chooser.value = ''
-      await target.done('recorded', finding)
+      if (data === undefined) {
+        throw new Error('the platform answered the decision with nothing')
+      }
+      void projects.refresh()
+      return left ? { kind: 'left' } : { kind: 'recorded', decision: data }
     } catch (error) {
+      if (left) {
+        return { kind: 'left' }
+      }
       if (error instanceof ApiProblem && error.code === 'decision.conflict') {
-        say('Someone else decided this finding since you opened it: the page now shows their decision.')
-        chooser.value = ''
-        await target.done('conflict', finding)
-      } else {
-        refusal.value = shownText(error instanceof ApiProblem ? problemTitle(error, denied.value) : failureWords('The decision did not reach the platform', error))
-        if (chooser.value === '') {
-          say(refusal.value)
-        }
+        return { kind: 'conflict', current: error.current }
       }
+      const denied = { role: me.value?.role ?? '', action: triageCard.action, can: rolesWith('decisions.write') }
+      refusal.value = shownText(error instanceof ApiProblem ? problemTitle(error, denied) : failureWords('The decision did not reach the platform', error))
+      return { kind: 'refused', words: refusal.value }
     } finally {
-      busy.value = false
+      recording.value = ''
     }
-  }
-
-  // A key waits for an open dialog or chooser, whose keys are its own, and a viewer's says why it does nothing.
-  function act(action: () => void): () => void {
-    return () => {
-      if (overlayOpen() || busy.value || target.number() === undefined) {
-        return
-      }
-      if (!canDecide.value) {
-        say(deniedWords(denied.value))
-        return
-      }
-      action()
-    }
-  }
-
-  /** Opens a chooser, or closes the one that is open with none, forgetting what the platform refused last. */
-  function setChooser(kind: Chooser) {
-    refusal.value = ''
-    opened = kind === '' ? undefined : { project: target.project(), finding: target.number(), shown: target.shown() }
-    chooser.value = kind
-  }
-
-  const keys = {
-    t: act(() => void decide({ axis: 'judgement', value: 'true' })),
-    f: act(() => setChooser('false')),
-    n: act(() => setChooser('not-exploitable')),
-    u: act(() => void decide({ axis: 'judgement', value: 'undecided' })),
-    r: act(() => void decide({ axis: 'lifecycle', value: target.lifecycle() === 'resolved' ? 'open' : 'resolved' })),
   }
 
   return {
-    /** The chooser that is open, if one is. */
-    chooser,
-    /** Whether a decision is being recorded. */
-    busy,
-    /** Why the platform refused the last decision, in its words, while a chooser is open. */
+    /** The action of the button pressed while its decision is being recorded, `undo` for a decision taken back; none otherwise. */
+    recording,
+    /** Why the platform refused the last decision, in its words, for the dialog that asked it to show under its field. */
     refusal,
-    /** Whether the person's role can decide. */
-    canDecide,
-    /** What a role that cannot decide is told, in place of the buttons. */
-    deniedWords: computed(() => deniedWords(denied.value)),
-    /** Opens a chooser or, with none, closes it. */
-    setChooser,
-    /** Records a decision. */
-    decide,
-    /** The keys of Decision 33 that decide, each held back while a dialog or a chooser is open. */
-    keys,
+    /** Records a decision, which `action` names for the button that asked. */
+    decide: (action: TriageAction, draft: Draft) => post(action, decisionInput(draft, target.shown(), Date.now())),
+    /** Takes a decision back by recording what it replaced (`undecided`, or `open`, for none), following it. It keeps no time. */
+    undo: (made: Decision, replaced: Replaced | undefined, run: number) => {
+      const value = replaced?.value ?? (made.axis === 'judgement' ? 'undecided' : 'open')
+      const follows = made.axis === 'judgement' ? { judgementDecision: made.id } : { lifecycleDecision: made.id }
+      const draft = { axis: made.axis, value, ...(replaced?.reason === undefined ? {} : { reason: replaced.reason }), ...(replaced?.locations === undefined ? {} : { locations: replaced.locations }) }
+      return post('undo', decisionInput(draft, { run, ...follows }, 0))
+    },
   }
 }

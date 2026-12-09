@@ -2,6 +2,7 @@
 import type { components } from '~/types/api'
 import { computed } from 'vue'
 import ShownText from '~/components/ShownText.vue'
+import VotePip from '~/components/VotePip.vue'
 import { votesWords } from '~/lib/words/votes'
 
 /**
@@ -14,22 +15,15 @@ const props = defineProps<{ votes: components['schemas']['Votes'] }>()
 const pips = computed(() => {
   const { kept, total, failed } = props.votes
   const rejected = Math.max(0, total - kept - failed.length)
-  const some = (kind: string, n: number) => Array.from<string>({ length: n }).fill(kind)
+  const some = <K extends 'keep' | 'reject' | 'failed'>(kind: K, n: number) => Array.from<K>({ length: n }).fill(kind)
   return [...some('keep', kept), ...some('failed', failed.length), ...some('reject', rejected)]
 })
-
-const base = 'size-2.5 shrink-0 rounded-full border-[1.5px] border-foreground'
-const looks: Record<string, string> = {
-  keep: 'bg-foreground',
-  reject: '',
-  failed: 'bg-[linear-gradient(135deg,transparent_calc(50%-0.75px),var(--foreground)_calc(50%-0.75px)_calc(50%+0.75px),transparent_calc(50%+0.75px))]',
-}
 </script>
 
 <template>
   <span class="inline-flex items-center gap-2">
     <span data-pips class="inline-flex shrink-0 gap-1" aria-hidden="true">
-      <i v-for="(kind, index) in pips" :key="index" :data-pip="kind" :class="[base, looks[kind]]" />
+      <VotePip v-for="(kind, index) in pips" :key="index" :kind="kind" />
     </span>
     <ShownText :text="votesWords(votes)" />
   </span>

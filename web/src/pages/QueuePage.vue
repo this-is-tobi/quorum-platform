@@ -26,10 +26,11 @@ import { useLoadMore } from '~/composables/useLoadMore'
 import { useProjects } from '~/composables/useProjects'
 import { useRowDecide } from '~/composables/useRowDecide'
 import { useSession } from '~/composables/useSession'
-import { useToast } from '~/composables/useToast'
+import { usePageToasts } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
-import { draftOf, itemKey, replacedBy, rowAfter, rowWith } from '~/lib/decision'
-import { defaultQ, parseQ, parseSort, queueQuery } from '~/lib/filters'
+import { draftOf, itemKey, maxBatch, replacedBy, rowAfter, rowWith } from '~/lib/decision'
+import { defaultQ, isFiltered, parseQ, parseSort, queueQuery, writeQ } from '~/lib/filters'
+import { focusLost } from '~/lib/focus'
 import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
 import { triageLooks } from '~/lib/triage'
@@ -39,6 +40,7 @@ import { decisionWords } from '~/lib/words/judgement'
 import { failureWords, problemTitle } from '~/lib/words/problems'
 import { undo } from '~/lib/words/projects'
 import {
+  batchWords,
   chips,
   columns as columnWords,
   conflictToast,
@@ -46,9 +48,7 @@ import {
   footer,
   gridLabel,
   loadingWhat,
-  notDecided,
   orgLine,
-  partial,
   place,
   projectLine,
   proofsLine,
@@ -79,13 +79,11 @@ type Decision = components['schemas']['Decision']
 type BatchResult = components['schemas']['DecisionBatchResult']
 interface Dialog { value: 'false' | 'not-exploitable', rows: Row[], single: boolean }
 
-const maxBatch = 100
-
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
 const projects = useProjects()
-const { say, reset: forgetToasts } = useToast()
+const { say, forget: forgetToasts } = usePageToasts()
 
 const scope = computed(() => route.meta.scope)
 const slug = computed(() => scope.value === 'project' ? String(route.params.project) : undefined)
@@ -194,6 +192,8 @@ onBeforeUnmount(() => {
 // The profiles the `Profile` select offers: the project's, read once, else those of the rows loaded.
 const profileProject = computed(() => slug.value ?? state.value.project)
 async function readProfiles(project: string | undefined) {
+  // The last project's are not this one's: with none named, the select offers the rows' profiles alone.
+  profiles.value = []
   if (project === undefined) {
     return
   }
@@ -296,16 +296,11 @@ async function selectAllMatching() {
   })
 }
 
-function focusLost() {
-  const held = document.activeElement
-  return held === null || held === document.body || !held.isConnected
-}
-
 // A row or a button the focus was on has gone: the grid takes it, else the filter line, so that it is never left on the page's body.
 // A toast's Undo is one that goes: it is pressed, answers, and its toast is replaced.
 async function settleFocus() {
   await nextTick()
-  if (focusLost() || document.activeElement?.closest('[data-sonner-toast]') !== null) {
+  if (focusLost()) {
     if (grid.value === null) {
       filterBar.value?.focusLine()
     } else {
@@ -344,18 +339,6 @@ function applyBatch(targets: Row[], result: BatchResult) {
   patch(next)
 }
 
-// What a batch's toast says: every finding recorded, some decided by someone else, or some that cannot be decided at all.
-function batchWords(results: BatchResult[], recordedWords: (words: string, total: number) => string): string {
-  const outcomes = results.flatMap(result => result.outcomes)
-  const done = outcomes.filter(outcome => outcome.outcome === 'recorded')
-  const conflicts = outcomes.filter(outcome => outcome.outcome === 'conflict').length
-  if (done.length === outcomes.length) {
-    const words = [...new Set(done.map(outcome => decisionWords(outcome.decision!)))]
-    return recordedWords(words.join(' and '), done.length)
-  }
-  return conflicts === outcomes.length - done.length ? partial(done.length, outcomes.length, conflicts) : notDecided(done.length, outcomes.length, outcomes.length - done.length)
-}
-
 function refusalWords(error: unknown): string {
   return shownText(error instanceof ApiProblem ? problemTitle(error, denied.value) : failureWords('The decision did not reach the platform', error))
 }
@@ -378,9 +361,19 @@ async function rereadFinding(row: Row, mine: number) {
   }
 }
 
-async function undoRow(row: Row, made: Decision, replaced: Replaced | undefined, mine: number) {
+// A batch the platform failed may have recorded some of its findings before it did (a failure part-way leaves the ones before it
+// recorded), and a batch's Undo refused at a later group has taken back the groups before it: the queue is read again, as a new
+// filter reads it (its first page, nothing selected), and the counts with it, so that the page says what was recorded.
+function readAgain() {
+  selected.value = new Set()
+  loadingMore.reset()
+  void projects.refresh()
+  void load.reload()
+}
+
+async function undoRow(row: Row, made: Decision, replaced: Replaced | undefined, project: string, mine: number) {
   try {
-    const back = await rowDecide.undo(row, made, replaced)
+    const back = await rowDecide.undo(row, made, replaced, project)
     void projects.refresh()
     if (mine !== epoch) {
       return
@@ -418,6 +411,7 @@ async function undoBatch(targets: Row[], result: BatchResult, replaced: Map<stri
   } catch (error) {
     if (mine === epoch) {
       say(refusalWords(error))
+      readAgain()
     }
   }
   void settleFocus()
@@ -426,6 +420,8 @@ async function undoBatch(targets: Row[], result: BatchResult, replaced: Map<stri
 // One finding from its row's menu: its decision is a single one, whose conflict is the finding's.
 async function recordOne(row: Row, draft: Draft, mine: number): Promise<boolean> {
   const replaced = replacedBy(row, draft.axis)
+  // The project is fixed with the decision: an Undo of it names this one, whatever the address says by then.
+  const project = projectOf(row)
   try {
     const made = await rowDecide.decide(row, draft)
     void projects.refresh()
@@ -433,7 +429,7 @@ async function recordOne(row: Row, draft: Draft, mine: number): Promise<boolean>
       return true
     }
     patch(new Map([[rowKey(row), rowWith(row, made)]]))
-    say(recorded(decisionWords(made)), { label: undo, run: () => void undoRow(row, made, replaced, mine) })
+    say(recorded(decisionWords(made)), { label: undo, run: () => void undoRow(row, made, replaced, project, mine) })
     return true
   } catch (error) {
     if (mine !== epoch) {
@@ -466,6 +462,7 @@ async function recordMany(targets: Row[], draft: Draft, mine: number): Promise<b
   } catch (error) {
     if (mine === epoch) {
       report(error)
+      readAgain()
     }
     return false
   }
@@ -499,7 +496,8 @@ async function record(targets: Row[], draft: Draft, single: boolean): Promise<bo
 const rowTrigger = (row: Row) => [...document.querySelectorAll<HTMLElement>('tr[data-key]')].find(candidate => candidate.dataset.key === rowKey(row))?.querySelector<HTMLElement>('[data-slot="dropdown-menu-trigger"]')
 
 function start(action: TriageAction, targets: Row[], single: boolean) {
-  if (!mayDecide.value || targets.length === 0) {
+  // A second decision follows what the first has not yet changed: it waits for the platform's answer.
+  if (!mayDecide.value || targets.length === 0 || recording.value) {
     return
   }
   const draft = draftOf(action)
@@ -550,7 +548,7 @@ function recordFromDialog(draft: Draft) {
   }
 }
 
-const filtered = computed(() => rawQ.value !== undefined && rawQ.value.trim().split(/\s+/).join(' ') !== defaultQ)
+const filtered = computed(() => rawQ.value !== undefined && isFiltered(rawQ.value))
 const noResult = computed(() => meta.value !== undefined && (scope.value === 'org' ? meta.value.readRuns === 0 : meta.value.lastRun === undefined))
 const noKept = computed(() => meta.value !== undefined && !filtered.value && (meta.value.total === 0 || meta.value.total === meta.value.discardedHidden))
 
@@ -565,7 +563,9 @@ function showDiscardedFindings() {
 }
 
 const uploadTo = computed(() => slug.value === undefined ? { name: 'upload-chooser' } : { name: 'upload', params: { project: slug.value } })
-const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf(row), finding: row.number }, ...scope.value === 'project' ? { query: route.query } : {} })
+// The finding page walks one project's list: across projects the link carries the person's filter less its `project` words (a finding's neighbours are its own project's) and the sort.
+const walkQuery = computed(() => scope.value === 'project' ? route.query : queueQuery(writeQ({ ...state.value, project: undefined }), sort.value))
+const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf(row), finding: row.number }, query: walkQuery.value })
 </script>
 
 <template>
@@ -664,7 +664,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
               <div v-else-if="column.key === 'finding'" class="min-w-0 text-left">
                 <Tooltip>
                   <TooltipTrigger as-child>
-                    <RouterLink :to="findingTo(row)" class="block truncate leading-6 font-medium">
+                    <RouterLink :to="findingTo(row)" class="block truncate leading-6 font-medium text-foreground hover:text-link max-sm:whitespace-normal">
                       <ShownText :text="claimWords(row)" />
                     </RouterLink>
                   </TooltipTrigger>
@@ -676,7 +676,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
               </div>
               <ShownText v-else-if="column.key === 'profile'" :text="row.profile" />
               <VotePips v-else-if="column.key === 'votes'" :votes="row.votes" />
-              <JudgementBadge v-else-if="column.key === 'triage'" :judgement="row.judgement" :lifecycle="row.lifecycle" />
+              <JudgementBadge v-else-if="column.key === 'triage'" :judgement="row.judgement" :lifecycle="row.lifecycle" class="border-transparent px-0" />
               <span v-else-if="column.key === 'seen'" class="text-muted-foreground">{{ seenCell(row.firstRun, row.run, row.runs) }}</span>
               <DropdownMenu v-else-if="column.key === 'menu'" :modal="false">
                 <DropdownMenuTrigger as-child>
@@ -685,12 +685,12 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem v-for="action in (['true', 'false', 'not-exploitable', 'undecided'] as const)" :key="action" @select="start(action, [row], true)">
+                  <DropdownMenuItem v-for="action in (['true', 'false', 'not-exploitable', 'undecided'] as const)" :key="action" :disabled="recording" @select="start(action, [row], true)">
                     <component :is="triageLooks[action].icon" :class="triageLooks[action].tone" aria-hidden="true" />
                     {{ triageLooks[action].label }}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem @select="start(row.lifecycle === 'resolved' ? 'reopen' : 'resolve', [row], true)">
+                  <DropdownMenuItem :disabled="recording" @select="start(row.lifecycle === 'resolved' ? 'reopen' : 'resolve', [row], true)">
                     <component :is="triageLooks[row.lifecycle === 'resolved' ? 'reopen' : 'resolve'].icon" aria-hidden="true" />
                     {{ triageLooks[row.lifecycle === 'resolved' ? 'reopen' : 'resolve'].label }}
                   </DropdownMenuItem>

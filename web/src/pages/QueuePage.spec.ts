@@ -132,6 +132,11 @@ async function undo() {
   said()[1]!.action!.onClick()
   await flushPromises()
 }
+// The toasts that offered an Undo and that no page has dismissed: the ones a person could still press.
+function standingUndos() {
+  const dismissed = new Set(vi.mocked(toast.dismiss).mock.calls.map(([id]) => id))
+  return vi.mocked(toast).mock.calls.flatMap(([, options], index) => options?.action === undefined ? [] : [vi.mocked(toast).mock.results[index]!.value as string | number]).filter(id => !dismissed.has(id))
+}
 
 async function recordInDialog(reason: string, name: string) {
   const radio = [...document.body.querySelectorAll<HTMLElement>('[role="dialog"] [role="radio"]')].find(candidate => document.querySelector(`label[for="${candidate.id}"]`)?.textContent?.startsWith(reason))!
@@ -184,6 +189,15 @@ describe('queuePage', () => {
     expect(wrapper.text()).toContain('unreviewed findings are always shown · 2 discarded hidden · run #4 of ccccccc is a full result')
     expect(wrapper.text()).toContain('Proof: none validated, no validator runs on this platform yet.')
     expect(wrapper.find('a[href="/projects/acme-payments/findings/2"]').text()).toBe('Claim 2.')
+  })
+
+  it('draws the claim in the text colour, wrapped at 375 px as the mockup\'s is, and the triage with no border of its own', async () => {
+    const { wrapper } = await page()
+
+    const claim = wrapper.find('a[href="/projects/acme-payments/findings/1"]')
+    expect(claim.classes()).toEqual(expect.arrayContaining(['text-foreground', 'hover:text-link', 'max-sm:whitespace-normal']))
+    expect(claim.classes()).not.toContain('text-link')
+    expect(bodyRows(wrapper)[0]!.find('[data-label="Triage"] [data-slot="badge"]').classes()).toEqual(expect.arrayContaining(['border-transparent', 'px-0']))
   })
 
   it('offers to upload a result to a person who can, and to no one else', async () => {
@@ -776,6 +790,14 @@ describe('queuePage', () => {
       expect(wrapper.find('header a').attributes('href')).toBe('/upload')
     })
 
+    it('links each finding with the filter less its project words and the sort, so the finding page walks that finding\'s own project', async () => {
+      const { wrapper } = await page('/findings?q=status%3Aall%20project%3Aacme-web%20file%3Asrc&sort=file')
+
+      const links = bodyRows(wrapper).map(tr => new URL(tr.find('a[href*="/findings/"]').attributes('href')!, 'https://example.com'))
+      expect(links.map(link => link.pathname)).toEqual(['/projects/acme-web/findings/7', '/projects/acme-payments/findings/7'])
+      expect(links.map(link => [link.searchParams.get('q'), link.searchParams.get('sort')])).toEqual([['status:all judgement:undecided file:src', 'file'], ['status:all judgement:undecided file:src', 'file']])
+    })
+
     it('draws the Project select first, which writes the project word', async () => {
       const { wrapper, router } = await page('/findings')
 
@@ -784,6 +806,25 @@ describe('queuePage', () => {
 
       expect(router.currentRoute.value.query.q).toBe('status:open judgement:undecided project:acme-web')
       expect(fake.made('GET /v1/stats/open').at(-1)!.url).toContain('project=acme-web')
+    })
+
+    it('offers the profiles of the project the filter names, and only those of the rows once the word is taken away', async () => {
+      fake.answer('GET /v1/stats/open', { body: { asOf: '2026-12-09T10:00:00Z', by: 'profile', groups: [{ key: 'security' }, { key: 'code-review' }] } })
+      const { wrapper } = await page('/findings?q=status%3Aopen%20judgement%3Aundecided%20project%3Aacme-web')
+      expect(profileSelect(wrapper)).toEqual(['All', 'code-review', 'security'])
+
+      await wrapper.find('select[id$="-project"]').setValue('all')
+      await flushPromises()
+
+      expect(profileSelect(wrapper)).toEqual(['All', 'security'])
+    })
+
+    it('keeps the Project select on an archived project the filter names, which the active list does not hold', async () => {
+      const { wrapper } = await page('/findings?q=status%3Aopen%20judgement%3Aundecided%20project%3Aold-project')
+
+      const select = wrapper.find('select[id$="-project"]')
+      expect((select.element as HTMLSelectElement).value).toBe('old-project')
+      expect(select.findAll('option').map(option => option.text())).toEqual(['All', 'Acme payments', 'Acme web', 'old-project'])
     })
 
     it('records a decision on each finding in the project its row names, and tells two findings with one number apart', async () => {
@@ -817,6 +858,184 @@ describe('queuePage', () => {
     })
   })
 
+  it('does not call the default words in another order a filter: its empty state is the queue\'s, with no Clear filters', async () => {
+    fake.answer(payment, { body: queue([], { shown: 0, total: 2, discardedHidden: 2 }) })
+    const { wrapper } = await page('/projects/acme-payments/findings?q=judgement%3Aundecided%20status%3Aopen')
+
+    expect(wrapper.text()).toContain('No kept finding in 4 read runs; 2 discarded.')
+    expect(wrapper.text()).not.toContain('No finding matches these filters.')
+    expect(wrapper.findAll('button').some(candidate => candidate.text() === 'Clear filters')).toBe(false)
+  })
+
+  describe('while a decision is being recorded', () => {
+    it('sends no second decision from a row\'s menu, disables its items, and shows no conflict', async () => {
+      let release!: () => void
+      const sent: string[] = []
+      gate = {
+        match: (request) => {
+          if (request.method === 'POST') {
+            sent.push(request.url)
+          }
+          return request.method === 'POST'
+        },
+        open: new Promise<void>((resolve) => {
+          release = resolve
+        }),
+      }
+      fake.answer(decideOf('acme-payments', 1), { status: 201, body: decision('j2', 'judgement', 'true') })
+      const { wrapper } = await page()
+      await openMenu(wrapper, 1)
+      menuItem('Mark true').click()
+      await flushPromises()
+      expect(sent).toHaveLength(1)
+
+      await openMenu(wrapper, 2)
+      expect([...document.body.querySelectorAll('[role="menuitem"]')].filter(item => item.getAttribute('href') === null).every(item => item.hasAttribute('data-disabled'))).toBe(true)
+      menuItem('Resolve').click()
+      await flushPromises()
+
+      expect(sent).toHaveLength(1)
+      expect(toast).not.toHaveBeenCalled()
+      release()
+      await flushPromises()
+      expect(said()[0]).toBe('Recorded: true.')
+      expect(sent).toHaveLength(1)
+    })
+  })
+
+  describe('a batch the platform failed', () => {
+    const three = () => queue([row(1), row(2), row(3)])
+    const decided = (value: string, ...numbers: number[]) => numbers.map(n => row(n, { judgement: { value: value as Row['judgement']['value'] }, judgementDecision: `n${n}` }))
+
+    it('reads the queue and the counts again, though the platform answered 500 after it recorded the first findings, and keeps the refusal\'s words', async () => {
+      fake.answer(payment, { body: three() })
+      fake.answer(batch, problem(500, 'internal', 'The platform failed.'))
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2, 3)
+      const records = button(bulkBar()!, 'Mark true')!
+      records.focus()
+      // The platform recorded the first finding before it failed.
+      fake.answer(payment, { body: queue([...decided('true', 1), row(2), row(3)]) })
+
+      records.click()
+      await flushPromises()
+
+      expect(triageCells(wrapper)).toEqual(['true', 'undecided', 'undecided'])
+      expect(fake.made(payment)).toHaveLength(2)
+      expect(fake.made(projectsList)).toHaveLength(1)
+      expect(bulkBar()).toBeNull()
+      expect(said()).toHaveLength(1)
+      expect(said()[0]).toContain('The platform failed.')
+      expect(grid()!.contains(document.activeElement)).toBe(true)
+    })
+
+    it('reads the queue again when the Undo of a batch is refused at its second group, which the first group had recorded', async () => {
+      fake.answer(payment, { body: queue([row(1, { judgement: { value: 'false', reason: 'wrong-claim' }, judgementDecision: 'j1' }), row(2), row(3)]) })
+      fake.answer(batch, { body: { batch: 'b1', recorded: 3, outcomes: [1, 2, 3].map(n => ({ outcome: 'recorded', project: 'acme-payments', finding: n, decision: decision(`n${n}`, 'judgement', 'true') })) } })
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2, 3)
+      button(bulkBar()!, 'Mark true')!.click()
+      await flushPromises()
+      expect(triageCells(wrapper)).toEqual(['true', 'true', 'true'])
+      let posts = 0
+      fake.answer(batch, () => ++posts === 1 ? { body: { batch: 'b2', recorded: 1, outcomes: [{ outcome: 'recorded', project: 'acme-payments', finding: 1, decision: decision('u1', 'judgement', 'false', { reason: 'wrong-claim' }) }] } } : problem(403, 'authz.denied', 'Nope.'))
+      fake.answer(payment, { body: queue([row(1, { judgement: { value: 'false', reason: 'wrong-claim' }, judgementDecision: 'u1' }), ...decided('true', 2, 3)]) })
+      const reads = fake.made(payment).length
+      const counts = fake.made(projectsList).length
+
+      await undo()
+
+      expect(fake.made(batch)).toHaveLength(3)
+      expect(fake.made(payment)).toHaveLength(reads + 1)
+      expect(fake.made(projectsList).length).toBeGreaterThan(counts)
+      expect(triageCells(wrapper)).toEqual(['false: wrong claim', 'true', 'true'])
+      expect(said()[0]).toBe('Your role, triager, cannot decide: a triager or an admin can.')
+    })
+
+    it('reads the queue again after a batch refused before it recorded anything, which the dialog says under its field', async () => {
+      fake.answer(batch, problem(422, 'decision.invalid', 'reason: false needs wrong-claim or checked-elsewhere'))
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2)
+      button(bulkBar()!, 'Mark false…')!.click()
+      await flushPromises()
+
+      await recordInDialog('Wrong claim', 'Record false')
+
+      expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain('reason: false needs wrong-claim or checked-elsewhere')
+      expect(fake.made(payment)).toHaveLength(2)
+      expect(toast).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('leaving the page', () => {
+    const leaving = ['/projects/acme-payments/findings/1', '/upload']
+
+    it.each(leaving)('dismisses the Undo of a row\'s decision when the person goes to %s, and sends nothing', async (to) => {
+      fake.answer(decideOf('acme-payments', 1), { status: 201, body: decision('j2', 'judgement', 'true') })
+      const { wrapper, router } = await page()
+      await openMenu(wrapper, 1)
+      menuItem('Mark true').click()
+      await flushPromises()
+      expect(standingUndos()).toHaveLength(1)
+
+      await router.push(to)
+      await flushPromises()
+
+      expect(standingUndos()).toEqual([])
+      expect(fake.made(decideOf('acme-payments', 1))).toHaveLength(1)
+    })
+
+    it.each(leaving)('dismisses the Undo of a batch when the person goes to %s, and sends nothing', async (to) => {
+      fake.answer(batch, { body: { batch: 'b1', recorded: 1, outcomes: [{ outcome: 'recorded', project: 'acme-payments', finding: 1, decision: decision('n1', 'judgement', 'true') }] } })
+      const { wrapper, router } = await page()
+      await select(wrapper, 1)
+      button(bulkBar()!, 'Mark true')!.click()
+      await flushPromises()
+      expect(standingUndos()).toHaveLength(1)
+
+      await router.push(to)
+      await flushPromises()
+
+      expect(standingUndos()).toEqual([])
+      expect(fake.made(batch)).toHaveLength(1)
+    })
+
+    it('dismisses only the toasts it raised', async () => {
+      const other = useToast().say('Another page\'s sentence.')
+      fake.answer(decideOf('acme-payments', 1), { status: 201, body: decision('j2', 'judgement', 'true') })
+      const { wrapper, router } = await page()
+      await openMenu(wrapper, 1)
+      menuItem('Mark true').click()
+      await flushPromises()
+
+      await router.push('/upload')
+      await flushPromises()
+
+      const dismissed = vi.mocked(toast.dismiss).mock.calls.map(([id]) => id).filter(id => id !== undefined)
+      expect(dismissed).toHaveLength(1)
+      expect(dismissed).not.toContain(other)
+    })
+
+    it('sends an Undo pressed in place to the project its decision was made in, whatever the address says by then', async () => {
+      fake.answer(queueOf('acme-web'), { body: queue([row(1, { summary: 'Web claim.' })]) })
+      fake.answer(decideOf('acme-payments', 1), { status: 201, body: decision('j2', 'judgement', 'true') })
+      const { wrapper, router } = await page()
+      await openMenu(wrapper, 1)
+      menuItem('Mark true').click()
+      await flushPromises()
+      const press = said()[1]!.action!.onClick
+
+      await router.push('/projects/acme-web/findings')
+      await flushPromises()
+      fake.answer(decideOf('acme-payments', 1), { status: 201, body: decision('j3', 'judgement', 'undecided') })
+      press()
+      await flushPromises()
+
+      expect(await fake.made(decideOf('acme-payments', 1))[1]!.json()).toMatchObject({ axis: 'judgement', value: 'undecided', follows: 'j2' })
+      expect(fake.made(decideOf('acme-web', 1))).toHaveLength(0)
+    })
+  })
+
   describe('reused for another project or scope', () => {
     beforeEach(() => {
       fake.answer(queueOf('acme-web'), { body: queue([row(1, { summary: 'Web claim.' })]) })
@@ -824,16 +1043,20 @@ describe('queuePage', () => {
     })
 
     it('forgets the selection, the bar and the toasts of the project it leaves, and shows the new project\'s findings', async () => {
+      fake.answer(decideOf('acme-payments', 3), { status: 201, body: decision('j2', 'judgement', 'true') })
       const { wrapper, router } = await page()
+      await openMenu(wrapper, 3)
+      menuItem('Mark true').click()
+      await flushPromises()
+      expect(standingUndos()).toHaveLength(1)
       await select(wrapper, 1, 2)
       expect(bulkBar()).not.toBeNull()
-      vi.mocked(toast.dismiss).mockClear()
 
       await router.push('/projects/acme-web/findings')
       await flushPromises()
 
       expect(bulkBar()).toBeNull()
-      expect(toast.dismiss).toHaveBeenCalled()
+      expect(standingUndos()).toEqual([])
       expect(bodyRows(wrapper).map(tr => tr.find('th').text())).toEqual(['Web claim.src/file-1.ts:10 · #1'])
       expect(wrapper.find('header p').text()).toBe('Acme web · 3 undecided of 5 open')
       expect(wrapper.findAll('[aria-selected="true"]')).toHaveLength(0)

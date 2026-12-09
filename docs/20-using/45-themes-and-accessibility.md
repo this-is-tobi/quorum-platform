@@ -32,7 +32,7 @@ Under 1,024 pixels the sidebar is a sheet. The same button, named `Open the menu
 
 ## The keyboard
 
-Every control of the app is reached and worked by keyboard, in the order it is read, and a control that has the focus is outlined. There are no single-letter keys outside the finding's page: a letter typed in a field is the field's.
+Every control of the app is reached and worked by keyboard, in the order it is read, and a control that has the focus is outlined. The app binds no single-letter key of its own: a letter typed in a field is the field's, and every decision of a finding is a button, on the queue's rows and on the finding's page, where `Previous` and `Next` are links. Only the kit's widgets (menus, dialogs, selects, tabs, radio groups and the toasts), the grid and a chart's tooltip listen for keys.
 
 ### The queue's grid
 
@@ -49,7 +49,7 @@ The queue is a data grid with one tab stop: `Tab` enters it at the last control 
 | `Shift+Space` | Selects the row from any of its controls |
 | `Enter` | Follows the claim's link, or opens the row's menu from its button |
 
-A click with `Shift` on a row's checkbox selects the rows from the last one ticked. While a menu or a dialog is open, the grid takes none of these keys. Whatever closes (the bulk bar after a decision, a toast's `Undo`, a dialog) leaves the focus on a control that is still there: the grid when what held it is gone, the button that opened a dialog when it is not. While the bulk bar shows, the page keeps room for it, so that a focused control is never under it.
+A click with `Shift` on a row's checkbox selects the rows from the last one ticked. While a menu or a dialog is open, the grid takes none of these keys. Whatever closes (the bulk bar after a decision, a toast's `Undo`, a dialog) leaves the focus on a control that is still there: the grid when what held it is gone, the button that opened a dialog when it is not. On a finding's page, a decision that replaces the button pressed (`Mark true` by `Set back to undecided`, `Resolve` by `Reopen`) leaves the focus on the button that takes its place. While the bulk bar shows, the page keeps room for it, so that a focused control is never under it.
 
 ### Menus, dialogs, selects and toasts
 

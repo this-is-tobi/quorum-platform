@@ -3,10 +3,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
-import { useQueueOrder } from '~/composables/useQueueOrder'
+import { useAnnouncer } from '~/composables/useAnnouncer'
+import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { useToast } from '~/composables/useToast'
-import { fakePlatform } from '~/test/platform'
+import { fakePlatform, problem } from '~/test/platform'
 import FindingPage from './FindingPage.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -17,6 +17,7 @@ vi.mock('~/lib/api', async (original) => {
 })
 
 type Page = components['schemas']['FindingPage']
+type Decision = components['schemas']['Decision']
 
 const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, noAdmin: false })
 const triager = person('triager', ['findings.read', 'decisions.write'])
@@ -32,19 +33,15 @@ const found: Page = {
   firstRun: 2,
   lastRun: 4,
   runs: 3,
-  judgement: { value: 'true' },
-  lifecycle: 'resolved',
-  decisions: [
-    { id: 'newer', axis: 'judgement', value: 'true', createdAt: '2026-12-05T11:00:00Z', decider: { name: 'Tess' }, supersedes: 'older', note: 'Seen in the logs.' },
-    { id: 'older', axis: 'judgement', value: 'false', reason: 'wrong-claim', createdAt: '2026-12-04T11:00:00Z', decider: { name: 'Ada' }, supersededBy: 'newer' },
-    { id: 'opened', axis: 'lifecycle', value: 'resolved', createdAt: '2026-12-03T11:00:00Z', decider: { name: 'Ada' } },
-  ],
+  judgement: { value: 'undecided' },
+  lifecycle: 'open',
+  decisions: [],
   history: [
     { run: 2, file: 'src/db/query.ts', state: 'found', list: 'kept' },
     { run: 3, file: 'src/db/query.ts', state: 'not-seen' },
     { run: 4, file: 'src/db/query.ts', state: 'found', list: 'kept' },
   ],
-  neighbours: { total: 1 },
+  neighbours: { previous: 5, next: 9, position: 2, total: 3 },
   occurrence: {
     list: 'kept',
     summary: 'The query text is built from the request.',
@@ -61,7 +58,7 @@ const found: Page = {
     testCoverage: 'partial',
     foundBy: { kind: 'model' },
     relatedCode: { excerpts: [{ file: 'src/db/client.ts', start: 10, end: 24, kind: 'definition', name: 'query', bytes: 4 }], dropped: {} },
-    run: { number: 4, view: 'full', failOn: 'high', relatedCode: { status: 'on', commit } },
+    run: { number: 4, view: 'full', failOn: 'high', head: 'c'.repeat(40), relatedCode: { status: 'on', commit } },
     votes: [
       { lens: 'reachability', keep: true, reasoning: 'It comes from the request.' },
       { lens: 'impact', keep: true, reasoning: 'A crafted name changes the statement.' },
@@ -69,6 +66,8 @@ const found: Page = {
     ],
   },
 }
+
+const decision = (extra: Partial<Decision>): Decision => ({ id: 'made', axis: 'judgement', value: 'true', createdAt: '2026-12-05T12:00:00Z', decider: { name: 'Tess' }, ...extra })
 
 const route = '/projects/example-project/findings/7'
 const get = 'GET /v1/projects/example-project/findings/7'
@@ -91,14 +90,46 @@ async function page(at = route) {
   return { wrapper: mounted, router }
 }
 
-function press(key: string, target: EventTarget = document.body) {
-  target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+// The page as the app draws it, in a router view: another route takes the page away.
+async function pageInApp(at = route) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'dashboard', component: { render: () => null } },
+      { path: '/projects/:project/findings', name: 'queue', component: { render: () => null } },
+      { path: '/projects/:project/findings/:finding', name: 'finding', component: FindingPage },
+    ],
+  })
+  await router.push(at)
+  mounted = mount({ template: '<RouterView />' }, { global: { plugins: [router] }, attachTo: document.body })
+  await flushPromises()
+  return { wrapper: mounted, router }
 }
 
-function labelled(wrapper: Awaited<ReturnType<typeof page>>['wrapper'], label: string) {
-  // Reads the markup to compare the text of the page: nothing is written.
-  // eslint-disable-next-line no-restricted-properties
-  return wrapper.findAll('dt').find(dt => dt.text() === label)?.element.nextElementSibling?.innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+// The toasts that offered an Undo and that no page has dismissed: the ones a person could still press.
+function standingUndos() {
+  const dismissed = new Set(vi.mocked(toast.dismiss).mock.calls.map(([id]) => id))
+  return vi.mocked(toast).mock.calls.flatMap(([, options], index) => options?.action === undefined ? [] : [vi.mocked(toast).mock.results[index]!.value as string | number]).filter(id => !dismissed.has(id))
+}
+
+const card = (wrapper: ReturnType<typeof mount>, title: string) => wrapper.findAll('section').find(section => section.find('h2').exists() && section.get('h2').text().startsWith(title))!
+const pagerLinks = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav[aria-label="Findings in the queue"] a')
+const dialogButton = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(candidate => candidate.textContent?.trim() === name)!
+
+// Holds the answers to the requests of these keys until the test lets them through, each key apart.
+function holding(...keys: string[]) {
+  const waiting = new Map<string, (() => void)[]>()
+  platform.current = async (request) => {
+    const key = `${request.method} ${new URL(request.url).pathname}`
+    if (keys.includes(key)) {
+      await new Promise<void>(resolve => waiting.set(key, [...waiting.get(key) ?? [], resolve]))
+    }
+    return fake.fetch(request)
+  }
+  return { release: (key?: string) => [...waiting].filter(([held]) => key === undefined || held === key).forEach(([held, resolves]) => {
+    resolves.forEach(resolve => resolve())
+    waiting.delete(held)
+  }) }
 }
 
 beforeEach(() => {
@@ -106,11 +137,10 @@ beforeEach(() => {
   platform.current = fake.fetch
   useSession().reset()
   useSession().me.value = triager
-  useToast().reset()
-  useQueueOrder().reset()
+  useProjects().reset()
+  useAnnouncer().reset()
   fake.answer(get, { body: found })
-  fake.answer('GET /v1/projects/example-project/findings', { body: { rows: [{ number: 5 }, { number: 7 }, { number: 9 }], shown: 3, total: 3, discardedHidden: 0 } })
-  fake.answer('GET /v1/projects/example-project/runs/4', { body: { number: 4, source: { kind: 'range', base: 'a', mergeBase: 'b', head: 'c', objectFormat: 'sha1' } } })
+  fake.answer('GET /v1/projects', { body: [] })
 })
 
 afterEach(() => {
@@ -120,28 +150,61 @@ afterEach(() => {
 })
 
 describe('findingPage', () => {
-  it('shows the head, where the finding is, its claim and its evidence with the row it cites marked', async () => {
+  it('shows the head, the claim as the page\'s heading, where the finding is, and the evidence with the row it cites marked', async () => {
     const { wrapper } = await page()
 
-    expect(wrapper.find('h1').text()).toBe('security · high · injection · kept by 2 of 3 · rule cwe-89')
+    expect(wrapper.get('[data-slot="finding-head"]').text()).toBe('security · high · injection · kept by 2 of 3 · rule cwe-89')
     expect(wrapper.text()).toContain('first seen run #2 · in 3 runs · identity: exact')
+    expect(wrapper.get('h1').text()).toBe('The query text is built from the request.')
     expect(wrapper.text()).toContain('src/db/query.ts:88 · in runQuery (cited at line 86, moved to its quote)')
-    expect(wrapper.text()).toContain('The query text is built from the request.')
+    expect(wrapper.text()).toContain('Finding #7')
     expect(wrapper.findAll('[aria-label="Evidence"] li').map(li => li.text())).toEqual(['87 export function runQuery(params) {', '▸88+  const text = params.name', '89   return db.query(text)'])
-    expect(wrapper.find('[aria-current="location"]').text()).toContain('const text = params.name')
+    expect(wrapper.get('[aria-current="location"]').text()).toContain('const text = params.name')
     expect(wrapper.text()).toContain('the quote matched line 88')
+    expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Evidence', 'Votes · kept by 2 of 3', 'Context', 'Triage', 'Decisions', 'History · 3 runs'])
   })
 
-  it('shows each lens\'s vote, the coverage, the related code, the proof, the triage, the history and the decisions', async () => {
+  it('draws Previous and Next in the outline button\'s colour, and stacks the context\'s rows in one column at 375 px', async () => {
     const { wrapper } = await page()
 
-    expect(labelled(wrapper, 'Votes')).toBe('reachability keep It comes from the request. impact keep A crafted name changes the statement. defenses reject Something escapes it.')
-    expect(labelled(wrapper, 'Coverage')).toBe('the cited line: partial')
-    expect(labelled(wrapper, 'Related')).toBe('src/db/client.ts:10-24, the definition of query (read at 0c41d7e, the merge base)')
-    expect(labelled(wrapper, 'Proof')).toBe('not validated: no validator runs on this platform yet')
-    expect(labelled(wrapper, 'Triage')).toContain('true, resolved t true · f false · n not exploitable · u undecided · r resolve')
-    expect(labelled(wrapper, 'History')).toBe('#2 found · #3 not seen (src/db/query.ts reviewed whole) · #4 found')
-    expect(labelled(wrapper, 'Decisions')).toMatch(/^true · Tess · .+ Seen in the logs\. false: wrong claim · Ada · .+ resolved · Ada · /)
+    expect(pagerLinks(wrapper).map(link => link.classes())).toEqual([expect.arrayContaining(['text-foreground']), expect.arrayContaining(['text-foreground'])])
+    expect(card(wrapper, 'Context').get('dl').classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-[7rem_minmax(0,1fr)]']))
+  })
+
+  it('draws the level of a kept finding with its signal icon, and no icon for a finding the panel did not keep', async () => {
+    const { wrapper } = await page()
+    expect(wrapper.get('[data-slot="finding-head"] svg').classes()).toContain('lucide-signal-high')
+    wrapper.unmount()
+    mounted = undefined
+
+    fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, list: 'unreviewed', confidence: undefined } } })
+    const unreviewed = await page()
+
+    expect(unreviewed.wrapper.get('[data-slot="finding-head"]').text()).toContain('security · unreviewed · injection')
+    expect(unreviewed.wrapper.find('[data-slot="finding-head"] svg').exists()).toBe(false)
+  })
+
+  it('shows what each lens voted, with its reasoning, then the coverage, the related code and the proof', async () => {
+    const { wrapper } = await page()
+
+    const votes = card(wrapper, 'Votes').findAll('li')
+    expect(votes.map(vote => vote.text())).toEqual([
+      'reachabilitykeepIt comes from the request.',
+      'impactkeepA crafted name changes the statement.',
+      'defensesrejectSomething escapes it.',
+    ])
+    expect(votes[2]!.get('[data-pip]').attributes('data-pip')).toBe('reject')
+    const context = card(wrapper, 'Context')
+    expect(context.text()).toContain('Coveragethe cited line: partial')
+    expect(context.text()).toContain('Relatedsrc/db/client.ts:10-24, the definition of query(read at 0c41d7e, the merge base)')
+    expect(context.text()).toContain('Proofnot validated: no validator runs on this platform yet')
+  })
+
+  it('reads the related code from the page\'s own fields, with no second request', async () => {
+    const { wrapper } = await page()
+
+    expect(card(wrapper, 'Context').text()).toContain('(read at 0c41d7e, the merge base)')
+    expect(fake.requests.map(request => `${request.method} ${new URL(request.url).pathname}`).filter(request => request.includes('/runs/'))).toEqual([])
   })
 
   it('says once, in place of the reasoning, what a public view withheld', async () => {
@@ -150,12 +213,29 @@ describe('findingPage', () => {
     const { wrapper } = await page()
 
     expect(wrapper.text().match(/the public view withheld reasoning and the finder's discarded findings/g)).toHaveLength(1)
-    expect(labelled(wrapper, 'Votes')).toBe('the public view withheld reasoning and the finder\'s discarded findings reachability keep impact keep defenses reject')
+    expect(card(wrapper, 'Votes').findAll('li').map(vote => vote.text())).toEqual(['reachabilitykeep', 'impactkeep', 'defensesreject'])
   })
 
-  it('draws a claim, a path and a note that hold a hidden character as the text they are', async () => {
+  it('says the quote did not match the cited line, as a result whose quote moved says it', async () => {
+    fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, quoteMatched: false } } })
+
+    const { wrapper } = await page()
+
+    expect(wrapper.text()).toContain('the quote did not match the cited line')
+    expect(wrapper.text()).not.toContain('the quote matched line 88')
+  })
+
+  it('puts the cited line\'s coverage beside the absent vote of best-practices', async () => {
+    fake.answer(get, { body: { ...found, profile: 'best-practices', occurrence: { ...found.occurrence, testCoverage: 'zero', votes: [{ lens: 'asked', keep: true, reasoning: 'Yes.' }, { lens: 'absent', keep: true, reasoning: 'No test covers it.' }] } } })
+
+    const { wrapper } = await page()
+
+    expect(card(wrapper, 'Votes').findAll('li').map(vote => vote.text())).toEqual(['askedkeepYes.', 'absentkeepNo test covers it. · the cited line: zero'])
+  })
+
+  it('draws a claim, a path, a note and a lens that hold a hidden character as the text they are', async () => {
     const hidden = String.fromCharCode(0x202E)
-    fake.answer(get, { body: { ...found, history: [{ ...found.history[0]!, file: `src/a${hidden}.ts` }], occurrence: { ...found.occurrence, summary: `Claim${hidden}`, evidence: `+code${hidden}`, evidenceRow: 0 }, decisions: [{ ...found.decisions[0]!, note: `Note${hidden}` }] } })
+    fake.answer(get, { body: { ...found, history: [{ ...found.history[0]!, file: `src/a${hidden}.ts` }], occurrence: { ...found.occurrence, summary: `Claim${hidden}`, evidence: `+code${hidden}`, evidenceRow: 0, votes: [{ lens: `lens${hidden}`, keep: true }] }, decisions: [decision({ note: `Note${hidden}` })] } })
 
     const { wrapper } = await page()
 
@@ -163,6 +243,7 @@ describe('findingPage', () => {
     expect(wrapper.text()).toContain('Claim<U+202E>')
     expect(wrapper.text()).toContain('+code<U+202E>')
     expect(wrapper.text()).toContain('Note<U+202E>')
+    expect(wrapper.text()).toContain('lens<U+202E>')
     expect(wrapper.text()).not.toContain(hidden)
   })
 
@@ -174,208 +255,544 @@ describe('findingPage', () => {
     expect(wrapper.text()).toContain('the cited line: later<U+202E>')
   })
 
-  it('waits while a chooser is open: j, k and escape leave nothing, and the chooser keeps the finding it was opened for', async () => {
-    const { router } = await page(`${route}?q=file%3Asrc`)
-    useQueueOrder().remember('example-project', 'file:src', [5, 7, 9])
-    press('f')
-    await flushPromises()
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+  describe('the pager', () => {
+    it('shows Previous and Next with the finding\'s place in the list between them, and links each to its neighbour', async () => {
+      const { wrapper } = await page()
 
-    press('j')
-    press('k')
-    press('Escape')
-    await flushPromises()
-
-    expect(router.currentRoute.value.path).toBe(route)
-  })
-
-  it('sends the run it shows and the decision of the axis it replaces, the newest one no other follows', async () => {
-    fake.answer(post, { status: 201, body: { id: 'x', axis: 'judgement', value: 'undecided', createdAt: '2026-12-05T12:00:00Z', decider: { name: 'Tess' } } })
-    await page()
-
-    press('u')
-    await flushPromises()
-    press('r')
-    await flushPromises()
-
-    const [first, second] = fake.made(post)
-    expect(await first!.json()).toMatchObject({ axis: 'judgement', value: 'undecided', follows: 'newer', run: 4 })
-    expect(await second!.json()).toMatchObject({ axis: 'lifecycle', value: 'open', follows: 'opened', run: 4 })
-    expect(fake.made(get)).toHaveLength(3)
-  })
-
-  it('shows the other person\'s decision after a conflict', async () => {
-    fake.answer(post, { status: 409, body: { type: 'about:blank', title: 'Someone decided this finding since you opened it.', status: 409, code: 'decision.conflict', current: {} } })
-    const { wrapper } = await page()
-    fake.answer(get, { body: { ...found, judgement: { value: 'false', reason: 'wrong-claim' } } })
-
-    press('t')
-    await flushPromises()
-
-    expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.')
-    expect(labelled(wrapper, 'Triage')).toContain('false: wrong claim')
-  })
-
-  it('goes to the next and the previous finding of the queue with j and k, and back to the queue with escape', async () => {
-    const { router } = await page(`${route}?q=file%3Asrc`)
-    useQueueOrder().remember('example-project', 'file:src', [5, 7, 9])
-    fake.answer('GET /v1/projects/example-project/findings/9', { body: { ...found, number: 9 } })
-    fake.answer('GET /v1/projects/example-project/findings/5', { body: { ...found, number: 5 } })
-
-    press('j')
-    await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/findings/9?q=file:src')
-    press('k')
-    await flushPromises()
-    press('k')
-    await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/findings/5?q=file:src')
-    press('k')
-    await flushPromises()
-    expect(router.currentRoute.value.params.finding).toBe('5')
-
-    press('Escape')
-    await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/findings?q=file:src')
-  })
-
-  it('names the source of the run of the finding shown last: the older run\'s source that arrives after it changes nothing', async () => {
-    let release = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
+      expect(wrapper.get('nav[aria-label="Findings in the queue"]').text()).toBe('Previous2 of 3Next')
+      const [previous, next] = pagerLinks(wrapper)
+      expect(previous!.attributes('href')).toBe('/projects/example-project/findings/5')
+      expect(previous!.attributes('rel')).toBe('prev')
+      expect(next!.attributes('href')).toBe('/projects/example-project/findings/9')
+      expect(next!.attributes('rel')).toBe('next')
     })
-    const newer = '9d3e5a1'.padEnd(40, '0')
-    fake.answer('GET /v1/projects/example-project/findings/9', { body: { ...found, number: 9, occurrence: { ...found.occurrence, run: { ...found.occurrence.run, number: 5, relatedCode: { status: 'on', commit: newer } } } } })
-    fake.answer('GET /v1/projects/example-project/runs/5', { body: { number: 5, source: { kind: 'local' } } })
-    platform.current = async (request) => {
-      if (request.method === 'GET' && new URL(request.url).pathname === '/v1/projects/example-project/runs/4') {
-        await held
-      }
-      return fake.fetch(request)
-    }
-    const { wrapper, router } = await page()
 
-    await router.push('/projects/example-project/findings/9')
-    await flushPromises()
-    expect(labelled(wrapper, 'Related')).toBe('src/db/client.ts:10-24, the definition of query (read at 9d3e5a1, HEAD)')
+    it('asks the platform for the neighbours in the filter and the sort the address carries, and in the default when it carries none', async () => {
+      await page()
+      await page(`${route}?q=file%3Asrc&sort=file`)
 
-    release()
-    await flushPromises()
+      const [plain, carried] = fake.made(get).map(request => new URL(request.url).searchParams)
+      expect([plain!.get('q'), plain!.get('sort')]).toEqual([null, null])
+      expect([carried!.get('q'), carried!.get('sort')]).toEqual(['file:src', 'file'])
+    })
 
-    expect(labelled(wrapper, 'Related')).toBe('src/db/client.ts:10-24, the definition of query (read at 9d3e5a1, HEAD)')
+    it('carries the filter and the sort on to the neighbours, so that the walk goes on in the same list', async () => {
+      const { wrapper } = await page(`${route}?q=file%3Asrc&sort=file`)
+
+      const [previous, next] = pagerLinks(wrapper)
+      expect(previous!.attributes('href')).toBe('/projects/example-project/findings/5?q=file:src&sort=file')
+      expect(next!.attributes('href')).toBe('/projects/example-project/findings/9?q=file:src&sort=file')
+    })
+
+    it('draws no Previous at the start of the list and no Next at its end, and counts 1 of <t> and <t> of <t>', async () => {
+      fake.answer(get, { body: { ...found, neighbours: { next: 9, position: 1, total: 12 } } })
+      const first = await page()
+      expect(first.wrapper.get('nav').text()).toBe('1 of 12Next')
+      first.wrapper.unmount()
+      mounted = undefined
+
+      fake.answer(get, { body: { ...found, neighbours: { previous: 5, position: 12, total: 12 } } })
+      const last = await page()
+      expect(last.wrapper.get('nav').text()).toBe('Previous12 of 12')
+    })
+
+    it('says <t> in the list when the filter no longer lists the finding, and still has the neighbours it reads', async () => {
+      fake.answer(get, { body: { ...found, neighbours: { previous: 5, next: 9, total: 2 } } })
+
+      const { wrapper } = await page()
+
+      expect(wrapper.get('nav').text()).toBe('Previous2 in the listNext')
+      expect(pagerLinks(wrapper)).toHaveLength(2)
+    })
+
+    it('counts in groups of three digits', async () => {
+      fake.answer(get, { body: { ...found, neighbours: { next: 9, position: 1, total: 1204 } } })
+
+      const { wrapper } = await page()
+
+      expect(wrapper.get('nav').text()).toBe('1 of 1,204Next')
+    })
+
+    it('goes to the next finding with the carried address, and shows it once it is read', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: { ...found, number: 9, neighbours: { previous: 7, position: 3, total: 3 }, occurrence: { ...found.occurrence, summary: 'The ninth.' } } })
+      const { wrapper, router } = await page(`${route}?q=file%3Asrc`)
+
+      await pagerLinks(wrapper)[1]!.trigger('click')
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/findings/9?q=file:src')
+      expect(wrapper.get('h1').text()).toBe('The ninth.')
+      expect(wrapper.get('nav').text()).toBe('Previous3 of 3')
+      expect(new URL(fake.made('GET /v1/projects/example-project/findings/9')[0]!.url).searchParams.get('q')).toBe('file:src')
+    })
+
+    it('keeps the focus in the pager when the finding it shows is the last, on the one button that is left', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: { ...found, number: 9, neighbours: { previous: 7, position: 3, total: 3 } } })
+      const { wrapper } = await page()
+      const nextLink = pagerLinks(wrapper)[1]!
+      ;(nextLink.element as HTMLElement).focus()
+
+      await nextLink.trigger('click')
+      await flushPromises()
+
+      expect(pagerLinks(wrapper)).toHaveLength(1)
+      expect(document.activeElement).toBe(pagerLinks(wrapper)[0]!.element)
+    })
   })
 
-  it('reads the queue\'s first page to go through when the page was opened by its address', async () => {
-    const { router } = await page()
+  describe('the triage card', () => {
+    it('shows the judgement and the lifecycle, and the buttons of a triager', async () => {
+      const { wrapper } = await page()
 
-    expect(fake.made('GET /v1/projects/example-project/findings')).toHaveLength(1)
-    fake.answer('GET /v1/projects/example-project/findings/9', { body: { ...found, number: 9 } })
-    press('j')
-    await flushPromises()
-    expect(router.currentRoute.value.params).toEqual({ project: 'example-project', finding: '9' })
+      const triage = card(wrapper, 'Triage')
+      expect(triage.text()).toContain('Judgement undecided')
+      expect(triage.text()).toContain('Lifecycleopen')
+      expect(triage.findAll('button').map(button => button.text())).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Resolve'])
+    })
+
+    it('tells a viewer which roles can triage, and draws no button', async () => {
+      useSession().me.value = person('viewer', ['findings.read'])
+
+      const { wrapper } = await page()
+
+      expect(card(wrapper, 'Triage').text()).toContain('Your role, viewer, cannot triage: a triager or an admin can.')
+      expect(card(wrapper, 'Triage').findAll('button')).toEqual([])
+    })
+
+    it('records a decision, and shows it in the card, the decisions and the pager once the page is read again', async () => {
+      fake.answer(post, { status: 201, body: decision({}) })
+      const { wrapper } = await page()
+      let reads = 0
+      fake.answer(get, () => {
+        reads += 1
+        return { body: { ...found, judgement: { value: 'true' }, decisions: [decision({})], neighbours: { previous: 5, next: 9, total: 2 } } }
+      })
+
+      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+      await flushPromises()
+
+      expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'judgement', value: 'true', run: 4 })
+      expect(reads).toBe(1)
+      expect(card(wrapper, 'Triage').text()).toContain('Judgement true')
+      expect(card(wrapper, 'Decisions').text()).toMatch(/^Decisionstrue · Tess · /)
+      expect(wrapper.get('nav').text()).toBe('Previous2 in the listNext')
+      expect(toast).toHaveBeenLastCalledWith('Recorded: true.', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }))
+    })
+
+    it('reads the sidebar\'s counts again after a decision', async () => {
+      fake.answer(post, { status: 201, body: decision({}) })
+      const { wrapper } = await page()
+
+      await card(wrapper, 'Triage').get('button[data-action="resolve"]').trigger('click')
+      await flushPromises()
+
+      expect(fake.made('GET /v1/projects')).toHaveLength(1)
+    })
+
+    it('shows the other person\'s decision after a conflict, from what the platform sent and the page read again', async () => {
+      const winner = decision({ id: 'winner', value: 'false', reason: 'wrong-claim', decider: { name: 'Ada' } })
+      fake.answer(post, { status: 409, body: { type: 'about:blank', title: 'Someone decided this finding.', status: 409, code: 'decision.conflict', current: winner } })
+      const { wrapper } = await page()
+      fake.answer(get, { body: { ...found, judgement: { value: 'false', reason: 'wrong-claim' }, decisions: [winner] } })
+
+      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+      await flushPromises()
+
+      expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.')
+      expect(card(wrapper, 'Triage').text()).toContain('Judgement false: wrong claim')
+      expect(card(wrapper, 'Decisions').text()).toContain('false: wrong claim · Ada')
+    })
+
+    it('opens a dialog from its button and records what it asks', async () => {
+      fake.answer(post, { status: 201, body: decision({ value: 'false', reason: 'wrong-claim' }) })
+      const { wrapper } = await page()
+
+      await card(wrapper, 'Triage').get('button[data-action="false"]').trigger('click')
+      await flushPromises()
+      document.body.querySelector<HTMLElement>('[role="dialog"] [role="radio"]')!.click()
+      await flushPromises()
+      dialogButton('Record false').click()
+      await flushPromises()
+
+      expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'judgement', value: 'false', reason: 'wrong-claim' })
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    })
   })
 
-  it('tells a role that cannot decide which can, and sends nothing', async () => {
-    useSession().me.value = person('viewer', ['findings.read'])
-    const { wrapper } = await page()
+  describe('history and decisions', () => {
+    it('says each run, the newest first, and the finding\'s decisions', async () => {
+      fake.answer(get, { body: { ...found, decisions: [decision({ id: 'newer', createdAt: '2026-12-05T11:00:00Z', batch: { id: 'b', size: 10 } }), decision({ id: 'older', axis: 'lifecycle', value: 'resolved', createdAt: '2026-12-03T11:00:00Z', decider: { name: 'Ada' } })] } })
 
-    press('t')
-    await flushPromises()
+      const { wrapper } = await page()
 
-    expect(toast).toHaveBeenLastCalledWith('Your role, viewer, cannot decide: a triager or an admin can.')
-    expect(wrapper.text()).toContain('Your role, viewer, cannot decide: a triager or an admin can.')
-    expect(fake.made(post)).toEqual([])
+      expect(card(wrapper, 'History').findAll('li').map(li => li.text())).toEqual(['#4 found', '#3 not seen (src/db/query.ts reviewed whole)', '#2 found'])
+      expect(card(wrapper, 'Decisions').findAll('li').map(li => li.text())).toEqual([expect.stringMatching(/^true · Tess · .+ · in a batch of 10$/), expect.stringMatching(/^resolved · Ada · /)])
+    })
+
+    it('says None yet. for a finding nobody decided', async () => {
+      const { wrapper } = await page()
+
+      expect(card(wrapper, 'Decisions').text()).toBe('DecisionsNone yet.')
+    })
   })
 
-  it('says what did not load', async () => {
-    fake.answer(get, { status: 404, body: { type: 'about:blank', title: 'No such finding.', status: 404, code: 'finding.not-found' } })
+  describe('a finding that is not there, or did not load', () => {
+    it('says No such finding. and leads back to the findings with the filter it was walked in', async () => {
+      fake.answer(get, problem(404, 'finding.not-found', 'No such finding.'))
 
-    const { wrapper } = await page()
+      const { wrapper } = await page(`${route}?q=file%3Asrc`)
 
-    expect(wrapper.text()).toContain('The finding did not load: No such finding. Reload to try again.')
+      expect(wrapper.text()).toContain('No such finding.')
+      const back = wrapper.findAll('a').find(link => link.text() === 'Back to the findings')!
+      expect(back.attributes('href')).toBe('/projects/example-project/findings?q=file:src')
+      expect(wrapper.find('h1').exists()).toBe(false)
+      expect(wrapper.find('nav').exists()).toBe(false)
+    })
+
+    it('says what did not load, with a Reload that asks again', async () => {
+      fake.answer(get, problem(500, 'internal', 'The platform failed.'))
+      const { wrapper } = await page()
+      expect(wrapper.text()).toContain('The finding did not load: The platform failed. Reload to try again.')
+
+      fake.answer(get, { body: found })
+      await wrapper.findAll('button').find(button => button.text() === 'Reload')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('h1').exists()).toBe(true)
+      expect(wrapper.text()).not.toContain('did not load')
+    })
+
+    it('words a filter the platform refuses as it words it', async () => {
+      fake.answer(get, problem(422, 'filter.unknown', 'The word "project" is not one this queue reads.'))
+
+      const { wrapper } = await page(`${route}?q=project%3Aexample`)
+
+      expect(wrapper.text()).toContain('The finding did not load: The word "project" is not one this queue reads. Reload to try again.')
+    })
   })
 
-  describe('a key typed while the route\'s finding loads', () => {
-    const recorded = { status: 201, body: { id: 'x', axis: 'judgement', value: 'true', createdAt: '2026-12-05T12:00:00Z', decider: { name: 'Tess' } } }
+  describe('a page reused from one finding to the next', () => {
+    const other = '/projects/example-project/findings/9'
+    const next = { ...found, number: 9, occurrence: { ...found.occurrence, summary: 'The ninth.' } }
 
-    // Holds the answers to one request until the test lets them through.
-    function holding(key: string) {
-      const waiting: (() => void)[] = []
-      platform.current = async (request) => {
-        if (`${request.method} ${new URL(request.url).pathname}` === key) {
-          await new Promise<void>(resolve => waiting.push(resolve))
-        }
-        return fake.fetch(request)
-      }
-      return { release: () => waiting.splice(0).forEach(resolve => resolve()) }
-    }
-
-    it('records nothing on the finding still drawn when the route names another number, then acts on the new one once drawn', async () => {
-      const next = 'POST /v1/projects/example-project/findings/9/decisions'
-      fake.answer(post, recorded)
-      fake.answer(next, recorded)
-      fake.answer('GET /v1/projects/example-project/findings/9', { body: { ...found, number: 9 } })
+    it('keeps the last finding drawn while the next loads, its triage card inert, then draws the next', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
       const { wrapper, router } = await page()
       const held = holding('GET /v1/projects/example-project/findings/9')
 
-      await router.push('/projects/example-project/findings/9')
+      await router.push(other)
       await flushPromises()
-      expect(wrapper.find('h1').exists()).toBe(true)
-      expect(wrapper.find('button[aria-keyshortcuts="t"]').attributes('disabled')).toBeDefined()
-      press('t')
-      await flushPromises()
-      expect(fake.made(post)).toEqual([])
-      expect(fake.made(next)).toEqual([])
+      expect(wrapper.get('h1').text()).toBe('The query text is built from the request.')
+      expect(wrapper.get('#triage').element.parentElement!.hasAttribute('inert')).toBe(true)
 
       held.release()
       await flushPromises()
-      press('t')
-      await flushPromises()
-      expect(fake.made(next)).toHaveLength(1)
-      expect(fake.made(post)).toEqual([])
+      expect(wrapper.get('h1').text()).toBe('The ninth.')
+      expect(wrapper.get('#triage').element.parentElement!.hasAttribute('inert')).toBe(false)
     })
 
-    it('records nothing when the route names the same number in another project, then acts on that project\'s once drawn', async () => {
-      const other = 'POST /v1/projects/other-project/findings/7/decisions'
-      fake.answer(post, recorded)
-      fake.answer(other, recorded)
+    it('names the finding drawn in its header, not the one the address names, while the last stays drawn', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
+      const { wrapper, router } = await page()
+      expect(wrapper.get('header p').text()).toBe('Finding #7')
+      const held = holding('GET /v1/projects/example-project/findings/9')
+
+      await router.push(other)
+      await flushPromises()
+      expect(wrapper.get('h1').text()).toBe('The query text is built from the request.')
+      expect(wrapper.get('header p').text()).toBe('Finding #7')
+
+      held.release()
+      await flushPromises()
+      expect(wrapper.get('header p').text()).toBe('Finding #9')
+    })
+
+    it('names the finding drawn while a failed load of the next one shows its notice beside it', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', problem(500, 'internal', 'The platform failed.'))
+      const { wrapper, router } = await page()
+
+      await router.push(other)
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('The finding did not load')
+      expect(wrapper.get('h1').text()).toBe('The query text is built from the request.')
+      expect(wrapper.get('header p').text()).toBe('Finding #7')
+    })
+
+    it('says in the polite region which finding is drawn and where it stands, when Next or Previous draws another, and not on the first load', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: { ...next, neighbours: { previous: 7, position: 3, total: 3 } } })
+      fake.answer('GET /v1/projects/example-project/findings/5', { body: { ...next, number: 5, neighbours: { next: 7, total: 12 } } })
+      fake.answer('GET /v1/projects/example-project/findings/4', { body: { ...next, number: 4, neighbours: undefined } })
+      const { router } = await page()
+      expect(useAnnouncer().message.value).toBe('')
+
+      await router.push(other)
+      await flushPromises()
+      expect(useAnnouncer().message.value).toBe('Finding #9, 3 of 3.')
+
+      await router.push('/projects/example-project/findings/5')
+      await flushPromises()
+      expect(useAnnouncer().message.value).toBe('Finding #5, 12 in the list.')
+
+      await router.push('/projects/example-project/findings/4')
+      await flushPromises()
+      expect(useAnnouncer().message.value).toBe('Finding #4.')
+    })
+
+    it('says nothing when only the filter in the address changes, or while the next finding loads, and never the claim', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
+      const { router } = await page()
+      const held = holding('GET /v1/projects/example-project/findings/9')
+
+      await router.push(`${route}?q=file%3Asrc`)
+      await flushPromises()
+      await router.push(`${other}`)
+      await flushPromises()
+      expect(useAnnouncer().message.value).toBe('')
+
+      held.release()
+      await flushPromises()
+      expect(useAnnouncer().message.value).not.toContain('The ninth.')
+    })
+
+    it('forgets the toast\'s Undo, the open dialog and the recording of the finding that was left', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
+      fake.answer(post, { status: 201, body: decision({}) })
+      const { wrapper, router } = await page()
+      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+      await flushPromises()
+      await card(wrapper, 'Triage').get('button[data-action="false"]').trigger('click')
+      await flushPromises()
+      expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+
+      await router.push(other)
+      await flushPromises()
+
+      expect(toast.dismiss).toHaveBeenCalled()
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+      expect(card(wrapper, 'Triage').findAll('button').every(button => button.attributes('disabled') === undefined)).toBe(true)
+      expect(card(wrapper, 'Triage').text()).toContain('Judgement undecided')
+    })
+
+    it('drops the answer to a decision made on the finding that was left: no toast, no read, no change of the new one', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
+      fake.answer(post, { status: 201, body: decision({}) })
+      const { wrapper, router } = await page()
+      const held = holding(post)
+      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+      await flushPromises()
+      await router.push(other)
+      await flushPromises()
+      const reads = fake.made(get).length
+
+      held.release()
+      await flushPromises()
+
+      expect(toast).not.toHaveBeenCalled()
+      expect(fake.made(get)).toHaveLength(reads)
+      expect(card(wrapper, 'Triage').text()).toContain('Judgement undecided')
+    })
+
+    it('drops a decision answered while the next finding is still loading: no toast, no Undo, no read, and the counts read again', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
+      fake.answer(post, { status: 201, body: decision({}) })
+      const { wrapper, router } = await page()
+      const held = holding(post, 'GET /v1/projects/example-project/findings/9')
+      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+      await flushPromises()
+      await router.push(other)
+      await flushPromises()
+      const counts = fake.made('GET /v1/projects').length
+
+      held.release(post)
+      await flushPromises()
+
+      expect(toast).not.toHaveBeenCalled()
+      expect(fake.made(get)).toHaveLength(1)
+      expect(fake.made('GET /v1/projects').length).toBeGreaterThan(counts)
+      held.release()
+      await flushPromises()
+      expect(wrapper.get('h1').text()).toBe('The ninth.')
+      expect(fake.made(post)).toHaveLength(1)
+    })
+
+    it('sends no Undo of a finding that was left, whether the next one is drawn or still loading', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
+      fake.answer(post, { status: 201, body: decision({}) })
+      const { wrapper, router } = await page()
+      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+      await flushPromises()
+      const undo = (vi.mocked(toast).mock.calls.at(-1)![1] as { action: { onClick: () => void } }).action
+      const held = holding('GET /v1/projects/example-project/findings/9')
+
+      await router.push(other)
+      await flushPromises()
+      undo.onClick()
+      await flushPromises()
+      expect(fake.made(post)).toHaveLength(1)
+
+      held.release()
+      await flushPromises()
+      undo.onClick()
+      await flushPromises()
+      expect(fake.made(post)).toHaveLength(1)
+    })
+
+    describe('leaving the page', () => {
+      it.each(['/projects/example-project/findings', '/projects/example-project/findings?q=file%3Asrc', '/'])('dismisses the Undo of its decision when the person goes to %s, and sends nothing', async (to) => {
+        fake.answer(post, { status: 201, body: decision({}) })
+        const { wrapper, router } = await pageInApp()
+        await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+        await flushPromises()
+        expect(standingUndos()).toHaveLength(1)
+
+        await router.push(to)
+        await flushPromises()
+
+        expect(standingUndos()).toEqual([])
+        expect(fake.made(post)).toHaveLength(1)
+      })
+
+      it('says an Undo is not sent while another decision of the finding is still being recorded', async () => {
+        fake.answer(post, { status: 201, body: decision({}) })
+        const { wrapper } = await pageInApp()
+        await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+        await flushPromises()
+        const undo = (vi.mocked(toast).mock.calls.at(-1)![1] as { action: { onClick: () => void } }).action
+        const held = holding(post)
+        await card(wrapper, 'Triage').get('button[data-action="resolve"]').trigger('click')
+        await flushPromises()
+        vi.mocked(toast).mockClear()
+
+        undo.onClick()
+        await flushPromises()
+
+        expect(vi.mocked(toast).mock.calls).toEqual([['Not undone: another decision of this finding is still being recorded.']])
+        expect(fake.made(post)).toHaveLength(1)
+        held.release()
+        await flushPromises()
+        expect(fake.made(post)).toHaveLength(2)
+      })
+    })
+
+    describe.each([
+      ['example-project', 'other-project'],
+      ['other-project', 'example-project'],
+    ])('the page reused from %s\'s finding 7 to %s\'s', (from, to) => {
+      const read = (project: string) => `GET /v1/projects/${project}/findings/7`
+      const decide = (project: string) => `POST /v1/projects/${project}/findings/7/decisions`
+
+      async function openedWithTheOtherLoading() {
+        fake.answer(read('example-project'), { body: found })
+        fake.answer(read('other-project'), { body: { ...found, occurrence: { ...found.occurrence, summary: 'The other project\'s finding.' } } })
+        fake.answer(decide(from), { status: 201, body: decision({}) })
+        const { wrapper, router } = await page(`/projects/${from}/findings/7`)
+        return { wrapper, router }
+      }
+
+      it('sends nothing from the card of the finding that was left while the new one loads, and nothing that names the new project', async () => {
+        const { wrapper, router } = await openedWithTheOtherLoading()
+        const held = holding(read(to))
+        await router.push(`/projects/${to}/findings/7`)
+        await flushPromises()
+
+        expect(wrapper.get('#triage').element.parentElement!.hasAttribute('inert')).toBe(true)
+        await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+        await flushPromises()
+
+        expect(fake.made(decide(from))).toHaveLength(0)
+        expect(fake.made(decide(to))).toHaveLength(0)
+        held.release()
+        await flushPromises()
+        expect(wrapper.get('h1').text()).toBe(to === 'other-project' ? 'The other project\'s finding.' : 'The query text is built from the request.')
+      })
+
+      it('drops a decision held across the change: no toast, none sent to the new project, and the counts read again', async () => {
+        const { wrapper, router } = await openedWithTheOtherLoading()
+        const held = holding(decide(from), read(to))
+        await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+        await flushPromises()
+        await router.push(`/projects/${to}/findings/7`)
+        await flushPromises()
+        const counts = fake.made('GET /v1/projects').length
+
+        held.release(decide(from))
+        await flushPromises()
+
+        expect(toast).not.toHaveBeenCalled()
+        expect(fake.made(decide(from))).toHaveLength(1)
+        expect(fake.made(decide(to))).toHaveLength(0)
+        expect(fake.made('GET /v1/projects').length).toBeGreaterThan(counts)
+        held.release()
+        await flushPromises()
+        expect(toast).not.toHaveBeenCalled()
+      })
+    })
+
+    it('closes a dialog left open when the page moves on, sends nothing from it, and puts the focus in the pager, not on the body', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
+      fake.answer(post, { status: 201, body: decision({ value: 'false', reason: 'wrong-claim' }) })
+      const { wrapper, router } = await page()
+      await card(wrapper, 'Triage').get('button[data-action="false"]').trigger('click')
+      await flushPromises()
+      expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+      const held = holding('GET /v1/projects/example-project/findings/9')
+
+      await router.push(other)
+      await flushPromises()
+
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+      expect(fake.made(post)).toHaveLength(0)
+      await vi.waitFor(() => expect(wrapper.get('nav').element.contains(document.activeElement)).toBe(true))
+      held.release()
+      await flushPromises()
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    })
+
+    it('drops a decision sent from a dialog just before the page moved on: no toast, no dialog back, no change', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
+      fake.answer(post, { status: 201, body: decision({ value: 'false', reason: 'wrong-claim' }) })
+      const { wrapper, router } = await page()
+      await card(wrapper, 'Triage').get('button[data-action="false"]').trigger('click')
+      await flushPromises()
+      document.body.querySelector<HTMLElement>('[role="dialog"] [role="radio"]')!.click()
+      await flushPromises()
+      const held = holding(post, 'GET /v1/projects/example-project/findings/9')
+      dialogButton('Record false').click()
+      await flushPromises()
+      await router.push(other)
+      await flushPromises()
+
+      held.release(post)
+      await flushPromises()
+
+      expect(toast).not.toHaveBeenCalled()
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+      held.release()
+      await flushPromises()
+      expect(wrapper.get('h1').text()).toBe('The ninth.')
+      expect(card(wrapper, 'Triage').text()).toContain('Judgement undecided')
+    })
+
+    it('shows the finding of another project, and asks that project\'s', async () => {
       fake.answer('GET /v1/projects/other-project/findings/7', { body: { ...found, occurrence: { ...found.occurrence, summary: 'Another project\'s finding.' } } })
-      fake.answer('GET /v1/projects/other-project/runs/4', { body: { number: 4 } })
-      const { router } = await page()
-      const held = holding('GET /v1/projects/other-project/findings/7')
+      const { wrapper, router } = await page()
 
       await router.push('/projects/other-project/findings/7')
       await flushPromises()
-      press('t')
-      await flushPromises()
-      expect(fake.made(post)).toEqual([])
-      expect(fake.made(other)).toEqual([])
 
-      held.release()
-      await flushPromises()
-      press('t')
-      await flushPromises()
-      expect(fake.made(other)).toHaveLength(1)
-      expect(fake.made(post)).toEqual([])
+      expect(wrapper.get('h1').text()).toBe('Another project\'s finding.')
+      expect(fake.made('GET /v1/projects/other-project/findings/7')).toHaveLength(1)
     })
 
-    it('records a chooser\'s decision in the project it was opened in, whatever the route names since', async () => {
-      fake.answer(post, { status: 201, body: { id: 'x', axis: 'judgement', value: 'false', reason: 'wrong-claim', createdAt: '2026-12-05T12:00:00Z', decider: { name: 'Tess' } } })
-      fake.answer('GET /v1/projects/other-project/findings/7', { body: found })
-      fake.answer('GET /v1/projects/other-project/runs/4', { body: { number: 4 } })
+    it('reads the finding again when only the filter in the address changes', async () => {
       const { router } = await page()
-      press('f')
+
+      await router.push(`${route}?q=file%3Asrc`)
       await flushPromises()
 
-      await router.push('/projects/other-project/findings/7')
-      await flushPromises()
-      document.body.querySelector<HTMLElement>('[role="dialog"] button[aria-keyshortcuts="w"]')!.click()
-      await flushPromises()
-      Array.from(document.body.querySelectorAll<HTMLElement>('[role="dialog"] button')).find(button => button.textContent?.trim() === 'Record')!.click()
-      await flushPromises()
-
-      expect(await fake.made(post)[0]!.json()).toMatchObject({ value: 'false', reason: 'wrong-claim', run: 4 })
-      expect(fake.made('POST /v1/projects/other-project/findings/7/decisions')).toEqual([])
+      expect(fake.made(get)).toHaveLength(2)
+      expect(toast.dismiss).not.toHaveBeenCalled()
     })
   })
 })

@@ -60,19 +60,19 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
   for (const { name, input, showHidden } of wellFormed) {
     const row = rowOf(input)
     await page.goto(findingPath(row.number))
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('security · high · unchecked-input')
+    await expect(page.locator('[data-slot="finding-head"]')).toContainText('security · high · unchecked-input')
     const finding = page.getByRole('main')
     const words = await finding.evaluate(region => ({
-      head: region.querySelector('h1')?.textContent,
-      where: region.querySelector('p.font-mono')?.textContent,
-      summary: region.querySelector('p.mt-2')?.textContent,
-      votes: Array.from(region.querySelectorAll('dl li.whitespace-pre-wrap'), li => li.textContent),
+      head: region.querySelector('[data-slot="finding-head"]')?.textContent,
+      where: region.querySelector('h1 + p span.font-mono')?.textContent,
+      summary: region.querySelector('h1')?.textContent,
+      votes: Array.from(region.querySelectorAll('section[aria-labelledby="votes-title"] li'), li => Array.from(li.children, child => child.textContent)),
       evidence: Array.from(region.querySelectorAll('ol[aria-label="Evidence"] li'), li => li.lastElementChild?.textContent),
     }))
     expect(words.head, name).toContain(`from the scanner ${showHidden}, rule ${showHidden}`)
     expect(words.where, name).toBe(`${showHidden}:${row.line}`)
     expect(words.summary, name).toBe(showHidden)
-    expect(words.votes, name).toEqual(['reachability', 'impact', 'defenses'].map(lens => `${lens}  keep  ${showHidden}`))
+    expect(words.votes, name).toEqual(['reachability', 'impact', 'defenses'].map(lens => [lens, 'keep', showHidden]))
     // The evidence is a diff drawn row by row, a tab as four spaces: only a text of one line and no tab is one row.
     if (!/[\n\t]/.test(input)) {
       expect(words.evidence, name).toEqual(['context', showHidden, 'context'])
