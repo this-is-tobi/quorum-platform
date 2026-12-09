@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { batchInput, decisionInput, draftOf, headOf, itemKey, locationsOf, replacedBy, rowAfter, rowWith, shownOf, undoBatches } from './decision'
+import { batchInput, decisionInput, draftOf, headDecision, headOf, itemKey, locationsOf, maxBatch, replacedBy, rowAfter, rowWith, shownOf, undoBatches } from './decision'
 
 const shown = { run: 4, judgementDecision: 'judgement-id', lifecycleDecision: 'lifecycle-id', since: 1_000 }
 
@@ -82,6 +82,11 @@ describe('headOf', () => {
     expect(headOf(decisions, 'judgement')).toBe('newer')
     expect(headOf(decisions, 'lifecycle')).toBe('opened')
     expect(headOf(decisions.filter(decision => decision.axis === 'judgement'), 'lifecycle')).toBeUndefined()
+  })
+
+  it('gives the decision whole, for its expiry and its reason', () => {
+    expect(headDecision(decisions, 'judgement')).toBe(decisions[0])
+    expect(headDecision([], 'judgement')).toBeUndefined()
   })
 })
 
@@ -211,6 +216,14 @@ describe('the queue\'s rows after a decision', () => {
       expect(replacedBy(row(1, { lifecycle: 'resolved', lifecycleDecision: 'l' }), 'lifecycle')).toEqual({ value: 'resolved' })
       expect(replacedBy(row(1), 'judgement')).toBeUndefined()
     })
+
+    it('reads a finding\'s card as it does a row: the same four fields, a decision where the row has its id', () => {
+      const card: Parameters<typeof replacedBy>[0] = { judgement: { value: 'not-exploitable', reason: 'mitigated', locations: ['src/a.ts:1'] }, lifecycle: 'resolved', judgementDecision: { id: 'j' }, lifecycleDecision: { id: 'l' } }
+
+      expect(replacedBy(card, 'judgement')).toEqual({ value: 'not-exploitable', reason: 'mitigated', locations: ['src/a.ts:1'] })
+      expect(replacedBy(card, 'lifecycle')).toEqual({ value: 'resolved' })
+      expect(replacedBy({ judgement: { value: 'undecided' }, lifecycle: 'open' }, 'judgement')).toBeUndefined()
+    })
   })
 
   describe('undoBatches', () => {
@@ -249,5 +262,11 @@ describe('the queue\'s rows after a decision', () => {
         { axis: 'judgement', value: 'true', items: [{ project: 'beta', finding: 1, follows: 'new-1' }] },
       ])
     })
+  })
+})
+
+describe('maxBatch', () => {
+  it('is what the platform decides at once', () => {
+    expect(maxBatch).toBe(100)
   })
 })

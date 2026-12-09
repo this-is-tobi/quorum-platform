@@ -1,0 +1,133 @@
+{
+  "kept": [
+    {
+      "id": "a10000000003",
+      "fingerprint": "3c4d5e6f70819203:1",
+      "profile": "best-practices",
+      "file": "src/files/save.ts",
+      "line": 17,
+      "category": "unchecked-io",
+      "summary": "The write's result is never checked.",
+      "evidence": " export function save(path, data) {\n+  fs.writeFileSync(path, data);\n   return path;\n }",
+      "evidenceRow": 1,
+      "quoteMatched": true,
+      "foundBy": {
+        "kind": "model"
+      },
+      "keptVotes": 2,
+      "totalVotes": 3,
+      "votes": [
+        {
+          "angle": "asked",
+          "vote": {
+            "keep": true,
+            "reasoning": "The rule asks for the error to be handled."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "absent",
+          "vote": {
+            "keep": true,
+            "reasoning": "No test covers the failure."
+          },
+          "error": null,
+          "failure": null
+        },
+        {
+          "angle": "introduced",
+          "vote": {
+            "keep": false,
+            "reasoning": "The call existed before the change."
+          },
+          "error": null,
+          "failure": null
+        }
+      ],
+      "rule": "io-errors",
+      "function": "save",
+      "confidence": "medium",
+      "testCoverage": "zero"
+    }
+  ],
+  "discarded": [],
+  "unreviewed": [],
+  "meta": {
+    "version": "0.18.0",
+    "startedAt": "2026-11-30T11:00:00.000Z",
+    "durationMs": 4200,
+    "source": {
+      "kind": "range",
+      "base": "1111111111111111111111111111111111111111",
+      "mergeBase": "2222222222222222222222222222222222222222",
+      "head": "3333333333333333333333333333333333333333",
+      "objectFormat": "sha1"
+    },
+    "settings": null,
+    "profiles": {
+      "best-practices": {
+        "providers": {
+          "research": {
+            "id": "local",
+            "model": "example-model"
+          },
+          "lenses": {
+            "asked": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "absent": {
+              "id": "local",
+              "model": "example-model"
+            },
+            "introduced": {
+              "id": "local",
+              "model": "example-model"
+            }
+          }
+        },
+        "policy": {
+          "high": 3,
+          "medium": 2,
+          "low": 1
+        },
+        "failOn": "none",
+        "gating": false,
+        "invalidFindings": 0,
+        "rules": {
+          "listed": 4,
+          "sent": 4
+        },
+        "invalidRules": 0,
+        "research": {
+          "parts": 1,
+          "listed": 1,
+          "panel": 1,
+          "capped": 0,
+          "saturated": 0
+        },
+        "stages": {
+          "research": 1200,
+          "dedup": 5,
+          "panel": 2900
+        },
+        "coverage": [
+          {
+            "file": "src/files/save.ts",
+            "status": "reviewed"
+          }
+        ]
+      }
+    },
+    "calls": {},
+    "incomplete": [],
+    "leftOut": [],
+    "flags": [],
+    "context": {
+      "documents": [],
+      "reports": []
+    },
+    "adaptations": []
+  }
+}

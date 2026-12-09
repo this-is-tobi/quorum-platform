@@ -55,8 +55,13 @@ export function locationsOf(text: string): string[] {
 }
 
 /** The decision of an axis that no other follows: the one that holds it, none when nobody decided it. */
+export function headDecision(decisions: Decision[], axis: Decision['axis']): Decision | undefined {
+  return decisions.find(decision => decision.axis === axis && decision.supersededBy === undefined)
+}
+
+/** The id of the decision of an axis that holds it, which the next one follows. */
 export function headOf(decisions: Decision[], axis: Decision['axis']): string | undefined {
-  return decisions.find(decision => decision.axis === axis && decision.supersededBy === undefined)?.id
+  return headDecision(decisions, axis)?.id
 }
 
 /** What a person is shown by a finding's page: its occurrence's run, the decision of each axis, and since when. */
@@ -99,6 +104,9 @@ export function draftOf(action: TriageAction): Draft | undefined {
       return undefined
   }
 }
+
+/** The most findings a batch decides, which the platform allows. */
+export const maxBatch = 100
 
 /** A finding as a queue across projects names it: its project and its number. */
 export function itemKey(project: string, finding: number): string {
@@ -145,13 +153,21 @@ export function rowWith(row: FindingRow, decision: Decision): FindingRow {
 /** What a decision replaces, which its undo records again: the value, and the reason and the places that go with it. */
 export type Replaced = Pick<Decision, 'value' | 'reason' | 'locations'>
 
-/** What the row held on an axis, none when nobody decided the axis. */
-export function replacedBy(row: FindingRow, axis: Decision['axis']): Replaced | undefined {
+/** What a row of the queue or a finding's card holds of its two axes: the state of each, and the decision that put it there, if any. */
+interface Holding {
+  judgement: FindingRow['judgement']
+  lifecycle: string
+  judgementDecision?: unknown
+  lifecycleDecision?: unknown
+}
+
+/** What the finding held on an axis, none when nobody decided the axis. */
+export function replacedBy(held: Holding, axis: Decision['axis']): Replaced | undefined {
   if (axis === 'lifecycle') {
-    return row.lifecycleDecision === undefined ? undefined : { value: row.lifecycle }
+    return held.lifecycleDecision === undefined ? undefined : { value: held.lifecycle }
   }
-  const { value, reason, locations } = row.judgement
-  return row.judgementDecision === undefined ? undefined : { value, ...(reason === undefined ? {} : { reason }), ...(locations === undefined ? {} : { locations }) }
+  const { value, reason, locations } = held.judgement
+  return held.judgementDecision === undefined ? undefined : { value, ...(reason === undefined ? {} : { reason }), ...(locations === undefined ? {} : { locations }) }
 }
 
 /**

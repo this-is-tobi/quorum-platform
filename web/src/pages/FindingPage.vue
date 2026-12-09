@@ -1,230 +1,280 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import DecisionBar from '~/components/DecisionBar.vue'
+import type { Component } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
+import { ChevronLeft, ChevronRight, FileCode, SearchX, SignalHigh, SignalLow, SignalMedium } from '@lucide/vue'
+import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import ClampedText from '~/components/ClampedText.vue'
+import DecisionList from '~/components/DecisionList.vue'
 import EvidenceRows from '~/components/EvidenceRows.vue'
-import HistoryLine from '~/components/HistoryLine.vue'
+import HistoryList from '~/components/HistoryList.vue'
+import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
-import { useDecide } from '~/composables/useDecide'
-import { useKeys } from '~/composables/useKeys'
+import TriagePanel from '~/components/TriagePanel.vue'
+import { Button } from '~/components/ui/button'
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '~/components/ui/empty'
+import { Skeleton } from '~/components/ui/skeleton'
+import VotePip from '~/components/VotePip.vue'
+import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useLoad } from '~/composables/useLoad'
-import { useNow } from '~/composables/useNow'
-import { useQueueOrder } from '~/composables/useQueueOrder'
-import { api } from '~/lib/api'
-import { shownOf } from '~/lib/decision'
-import { overlayOpen } from '~/lib/keys'
-import { coverageWords, decisionLine, findingHead, relatedLines, voteLines, whereWords, withheldWords } from '~/lib/words/finding'
-import { judgementWords } from '~/lib/words/judgement'
+import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
+import { api, ApiProblem } from '~/lib/api'
+import { parseSort } from '~/lib/filters'
+import { focusLost } from '~/lib/focus'
+import { announceFinding, cards, coverageWords, findingHead, loadingFinding, noSuchFinding, pager, relatedLines, voteLines, voteWhy, whereParts, withheldWords } from '~/lib/words/finding'
+import { historyHeading } from '~/lib/words/history'
 
 /**
- * A finding's page (Decisions 33 to 35): its head, where it is, its claim, the evidence at its line, then
- * what each lens voted, the coverage of the cited line, the related code, the proof, how it is triaged, its
- * history and its decisions, with the lines its profile calls for. `j` and `k` go to the next and the previous
- * finding of the queue the person came from, `escape` goes back to it, and the keys of a decision decide.
+ * A finding's page (the design's 5.5): its head, its claim and its place; the evidence, the votes and the context in the wide
+ * column; the triage card, the decisions and the history beside them (the triage card first, under the head, on a narrow
+ * screen). `Previous` and `Next` follow the queue the person came from: the filter and the sort the address carries go to
+ * the platform, which reads the neighbours in the same order the queue shows, so that they reach past the queue's first
+ * page; across projects the address carries the filter less its `project` words, and they walk the finding's own project.
+ * The related code is read from the page's own fields. The page is the same one from a finding to the next: the answer for
+ * a finding the person has left is dropped, the card is made anew for the finding that comes, and the focus never falls
+ * to `body`. While the next finding loads the last one stays, its triage card inert.
  */
 const route = useRoute()
-const router = useRouter()
-const order = useQueueOrder()
+const session = useSession()
+const projects = useProjects()
+const { say: announce } = useAnnouncer()
 
 const project = computed(() => String(route.params.project))
 const number = computed(() => Number(route.params.finding))
-// The filter line the queue was read with, which the page keeps in its address to go back to and to move on from.
-const q = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
-const source = ref<Record<string, unknown>>()
+// What the address carries of the queue the person came from, as the platform reads it: the filter line and the sort go to it only when the address holds them.
+const q = computed(() => typeof route.query.q === 'string' && route.query.q.trim() !== '' ? route.query.q : undefined)
+const sort = computed(() => typeof route.query.sort === 'string' ? parseSort(route.query.sort) : undefined)
 
-// An answer keeps the finding it was asked for, its project and its number, and when it was shown.
-const load = useLoad('the finding', async () => {
+// An answer keeps the finding it was asked for, its project and its number.
+const load = useLoad(loadingFinding, async () => {
   const asked = { project: project.value, number: number.value }
   const { data } = await api.GET('/v1/projects/{project}/findings/{finding}', {
-    params: { path: { project: asked.project, finding: asked.number } },
+    params: { path: { project: asked.project, finding: asked.number }, query: { q: q.value, sort: sort.value } },
   })
   if (data === undefined) {
     throw new Error('the platform answered the finding with nothing')
   }
-  return { ...asked, page: data, shownAt: Date.now() }
+  return { ...asked, page: data }
 })
-const page = computed(() => load.data.value?.page)
-// The finding drawn while it is the route's, its project and its number both (PF86): the previous one stays
-// drawn while the next loads, and the keys of a decision do nothing until the route's is.
-const current = computed(() => {
-  const answer = load.data.value
-  return answer?.project === project.value && answer.number === number.value ? answer : undefined
-})
+const answer = computed(() => load.data.value)
+const notFound = computed(() => load.error.value instanceof ApiProblem && load.error.value.status === 404)
+// The answer is the route's: it is of the finding the address names. The last one stays drawn while the next loads (PF86).
+const current = computed(() => answer.value !== undefined && answer.value.project === project.value && answer.value.number === number.value)
+// The finding drawn: the last one that was read, until the platform says the one asked for is not there.
+const page = computed(() => notFound.value ? undefined : answer.value?.page)
 
-watch([project, number], () => {
+// A change of finding, filter or sort reads the page again. The triage card dismisses the toasts of the
+// finding it leaves itself, since their `Undo` is not the new finding's.
+watch([project, number, q, sort], () => {
   void load.reload()
 })
 
-// Related code is read at a commit its run's source names, which the page's own answer does not carry. Each
-// answer takes a number, and a source read for one that another has replaced is dropped, as `useLoad` does.
-let latestSource = 0
-watch(load.data, async (answer) => {
-  const mine = ++latestSource
-  source.value = undefined
-  if (answer?.page.occurrence.run.relatedCode?.status === 'on') {
-    try {
-      const { data } = await api.GET('/v1/projects/{project}/runs/{run}', { params: { path: { project: answer.project, run: answer.page.occurrence.run.number } } })
-      if (mine === latestSource) {
-        source.value = data?.source
-      }
-    } catch {
-      // Without the source the line says the commit alone.
-    }
-  }
-})
+const pagerNav = useTemplateRef<HTMLElement>('pagerElement')
 
-// `j` and `k` follow the queue the person left; a page opened by its address reads the queue's first page.
-async function readQueue() {
-  if (order.holds(project.value, q.value)) {
+// The focus is lost where the finding it was on went: it goes to the pager's first link, else the page's container.
+function placeFocus(closedDialog = false) {
+  // A dialog that is closing may still hold the focus at the moment its card tells the page: it is going.
+  if (focusLost() || (closedDialog && document.activeElement?.closest('[role="dialog"]') !== null)) {
+    (pagerNav.value?.querySelector<HTMLElement>('a') ?? document.getElementById('main'))?.focus({ preventScroll: true })
+  }
+}
+
+// A finding that comes where the person pressed `Next` or `Previous` leaves the focus on the one that is still there, else
+// the other: at the end of the list the button that was pressed has gone. Nothing else says the page has changed, so the
+// polite region does: the heading and the place, as a route announcer reads a title.
+watch(answer, async (now, before) => {
+  if (now === undefined || before === undefined || (now.project === before.project && now.number === before.number)) {
     return
   }
-  try {
-    const { data } = await api.GET('/v1/projects/{project}/findings', { params: { path: { project: project.value }, query: { q: q.value === '' ? undefined : q.value } } })
-    order.remember(project.value, q.value, data?.rows.map(row => row.number) ?? [])
-  } catch {
-    // No queue to follow: `j` and `k` do nothing.
-  }
-}
-void readQueue()
-
-const deciding = useDecide({
-  project: () => project.value,
-  number: () => current.value?.number,
-  shown: () => current.value && shownOf(current.value.page, current.value.shownAt),
-  lifecycle: () => current.value?.page.lifecycle,
-  async done() {
-    await load.reload()
-  },
+  announce(announceFinding(now.page.number, now.page.neighbours))
+  await nextTick()
+  placeFocus()
 })
 
-function go(step: 1 | -1) {
-  const next = order.neighbour(project.value, q.value, number.value, step)
-  if (next !== undefined) {
-    void router.push({ name: 'finding', params: { project: project.value, finding: next }, query: route.query })
-  }
-}
-
-useKeys({
-  j: () => go(1),
-  k: () => go(-1),
-  // The escape that closes a dialog or a chooser is theirs: the page's goes back only when none is open.
-  escape: () => {
-    if (!overlayOpen()) {
-      void router.push({ name: 'queue', params: { project: project.value }, query: route.query })
-    }
-  },
-  ...deciding.keys,
-})
+const neighbours = computed(() => page.value?.neighbours)
+const toFinding = (finding: number): RouteLocationRaw => ({ name: 'finding', params: { project: project.value, finding }, query: route.query })
+const position = computed(() => neighbours.value === undefined ? '' : neighbours.value.position === undefined ? pager.unlisted(neighbours.value.total) : pager.position(neighbours.value.position, neighbours.value.total))
 
 const head = computed(() => page.value && findingHead(page.value))
-const where = computed(() => page.value && whereWords(page.value))
+const where = computed(() => page.value && whereParts(page.value))
 const withheld = computed(() => page.value && withheldWords(page.value))
 const votes = computed(() => page.value ? voteLines(page.value) : [])
-const related = computed(() => page.value ? relatedLines(page.value, source.value) : [])
-const now = useNow()
-const decisions = computed(() => (page.value?.decisions ?? []).map(decision => decisionLine(decision, now.value)))
+const related = computed(() => page.value ? relatedLines(page.value) : [])
+
+const levelIcons: Record<string, Component> = { high: SignalHigh, medium: SignalMedium, low: SignalLow }
+const pipOf = (answer: string) => answer.startsWith('failed') ? 'failed' : answer === 'keep' ? 'keep' : 'reject'
+
+const canDecide = computed(() => session.can('decisions.write'))
+const archived = computed(() => projects.current.value?.archivedAt !== undefined)
+
+const card = 'rounded-xl border bg-card p-5 text-card-foreground shadow-xs'
+const cardTitle = 'mb-4 text-sm/5 font-semibold'
 </script>
 
 <template>
-  <section class="mx-auto max-w-4xl py-4">
-    <p v-if="load.words.value" role="status" class="text-sm text-muted-foreground">
-      <ShownText :text="load.words.value" />
-    </p>
-
-    <template v-if="page && head">
-      <h1 class="text-lg font-semibold">
-        <ShownText :text="head.left" />
-      </h1>
+  <section class="flex flex-col gap-4">
+    <header class="mb-2 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <p class="text-sm text-muted-foreground">
-        <ShownText :text="head.right" />
+        {{ pager.title(page?.number ?? number) }}
       </p>
+      <nav v-if="neighbours" ref="pagerElement" :aria-label="pager.label" class="flex items-center gap-2">
+        <Button v-if="neighbours.previous !== undefined" as-child variant="outline" size="sm" class="text-foreground">
+          <RouterLink :to="toFinding(neighbours.previous)" rel="prev">
+            <ChevronLeft aria-hidden="true" />
+            {{ pager.previous }}
+          </RouterLink>
+        </Button>
+        <span class="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{{ position }}</span>
+        <Button v-if="neighbours.next !== undefined" as-child variant="outline" size="sm" class="text-foreground">
+          <RouterLink :to="toFinding(neighbours.next)" rel="next">
+            {{ pager.next }}
+            <ChevronRight aria-hidden="true" />
+          </RouterLink>
+        </Button>
+      </nav>
+    </header>
 
-      <p class="mt-3 font-mono">
-        <ShownText :text="where ?? ''" />
+    <Empty v-if="notFound" class="rounded-xl border bg-card">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <SearchX />
+        </EmptyMedia>
+        <EmptyTitle>{{ noSuchFinding.title }}</EmptyTitle>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button as-child variant="outline" size="sm">
+          <RouterLink :to="{ name: 'queue', params: { project }, query: route.query }">
+            {{ noSuchFinding.back }}
+          </RouterLink>
+        </Button>
+      </EmptyContent>
+    </Empty>
+    <ProblemNotice v-else-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
+    <template v-else-if="!page">
+      <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
+      <p role="status" class="min-h-5 text-sm text-muted-foreground">
+        <ShownText v-if="load.slow.value" :text="load.words.value" />
       </p>
-      <p class="mt-2">
-        <ShownText :text="page.occurrence.summary" />
-      </p>
+      <Skeleton v-if="load.slow.value" class="h-32 w-full" />
+    </template>
 
-      <div class="mt-3">
-        <EvidenceRows :evidence="page.occurrence.evidence" :evidence-row="page.occurrence.evidenceRow" :line="page.occurrence.line ?? 0" :quote-matched="page.occurrence.quoteMatched" />
-      </div>
+    <template v-if="page && head && where">
+      <section :class="card" aria-labelledby="f-claim">
+        <div class="flex flex-wrap justify-between gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
+          <span data-slot="finding-head">
+            <template v-for="(part, index) in head.parts" :key="index">
+              <span v-if="part.separator" aria-hidden="true">{{ part.separator }}</span>
+              <span :class="index < 2 && 'text-foreground'" class="inline-flex items-center gap-1.5 align-bottom">
+                <component :is="levelIcons[part.text]" v-if="index === 1 && levelIcons[part.text]" class="size-4" aria-hidden="true" />
+                <ShownText :text="part.text" />
+              </span>
+            </template>
+          </span>
+          <span><ShownText :text="head.right" /></span>
+        </div>
+        <h1 id="f-claim" class="mt-3 max-w-240 text-base/6 font-medium">
+          <ShownText :text="page.occurrence.summary" />
+        </h1>
+        <p class="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+          <FileCode class="size-4" aria-hidden="true" />
+          <span class="font-mono text-foreground"><ShownText :text="where.place" /></span>
+          <ShownText :text="where.rest" />
+        </p>
+      </section>
 
-      <dl class="mt-4 grid grid-cols-[6rem_1fr] gap-x-3 gap-y-3 text-sm">
-        <dt class="text-muted-foreground">
-          Votes
-        </dt>
-        <dd>
-          <p v-if="withheld" class="text-muted-foreground">
-            <ShownText :text="withheld" />
-          </p>
-          <ul>
-            <li v-for="vote in votes" :key="vote.lens" class="whitespace-pre-wrap">
-              <ShownText :text="`${vote.lens}  ${vote.answer}${vote.reasoning === undefined ? '' : `  ${vote.reasoning}`}${vote.coverage === undefined ? '' : ` · ${vote.coverage}`}`" />
-            </li>
-          </ul>
-        </dd>
+      <div class="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+        <div class="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
+          <section :class="card" aria-labelledby="evidence-title">
+            <h2 id="evidence-title" :class="cardTitle">
+              {{ cards.evidence }}
+            </h2>
+            <EvidenceRows :evidence="page.occurrence.evidence" :evidence-row="page.occurrence.evidenceRow" :line="page.occurrence.line ?? 0" :quote-matched="page.occurrence.quoteMatched" />
+          </section>
 
-        <template v-if="page.occurrence.testCoverage !== undefined">
-          <dt class="text-muted-foreground">
-            Coverage
-          </dt>
-          <dd><ShownText :text="coverageWords(page.occurrence.testCoverage)" /></dd>
-        </template>
-
-        <template v-if="related.length > 0">
-          <dt class="text-muted-foreground">
-            Related
-          </dt>
-          <dd>
-            <p v-for="entry in related" :key="entry">
-              <ShownText :text="entry" />
+          <section :class="card" aria-labelledby="votes-title">
+            <h2 id="votes-title" :class="cardTitle">
+              {{ cards.votes(page.occurrence.keptVotes ?? 0, page.occurrence.totalVotes ?? 0) }}
+            </h2>
+            <p v-if="withheld" class="mb-3 text-sm text-muted-foreground">
+              <ShownText :text="withheld" />
             </p>
-          </dd>
-        </template>
+            <ul>
+              <li
+                v-for="vote in votes"
+                :key="vote.lens"
+                class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 border-t py-3 first:border-t-0 first:pt-0 last:pb-0 sm:grid-cols-[7.5rem_7rem_minmax(0,1fr)]"
+              >
+                <span class="font-medium"><ShownText :text="vote.lens" /></span>
+                <span class="inline-flex items-center gap-2 self-center justify-self-end sm:justify-self-start">
+                  <VotePip :kind="pipOf(vote.answer)" />
+                  <ShownText :text="vote.answer" />
+                </span>
+                <ClampedText v-if="voteWhy(vote) !== ''" :text="voteWhy(vote)" class="col-span-2 sm:col-span-1" />
+              </li>
+            </ul>
+          </section>
 
-        <dt class="text-muted-foreground">
-          Proof
-        </dt>
-        <dd>not validated: no validator runs on this platform yet</dd>
+          <section :class="card" aria-labelledby="context-title">
+            <h2 id="context-title" :class="cardTitle">
+              {{ cards.context }}
+            </h2>
+            <dl class="grid grid-cols-1 gap-x-4 gap-y-0.5 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-y-2.5 max-sm:[&>dd+dt]:mt-2.5">
+              <template v-if="page.occurrence.testCoverage !== undefined">
+                <dt class="text-muted-foreground">
+                  {{ cards.coverage }}
+                </dt>
+                <dd><ShownText :text="coverageWords(page.occurrence.testCoverage)" /></dd>
+              </template>
+              <template v-if="related.length > 0">
+                <dt class="text-muted-foreground">
+                  {{ cards.related }}
+                </dt>
+                <dd>
+                  <p v-for="entry in related" :key="entry">
+                    <ShownText :text="entry" />
+                  </p>
+                </dd>
+              </template>
+              <dt class="text-muted-foreground">
+                {{ cards.proof }}
+              </dt>
+              <dd>{{ cards.proofWords }}</dd>
+            </dl>
+          </section>
+        </div>
 
-        <dt class="text-muted-foreground">
-          Triage
-        </dt>
-        <dd>
-          <p>{{ judgementWords(page.judgement, page.lifecycle) }}</p>
-          <p class="text-muted-foreground">
-            t true · f false · n not exploitable · u undecided · r resolve
-          </p>
-          <div class="mt-2">
-            <DecisionBar :deciding="deciding" :enabled="current !== undefined" :resolved="page.lifecycle === 'resolved'" />
+        <div class="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
+          <!-- The next finding is loading: this card is the last one's, and decides nothing. -->
+          <div class="order-first xl:order-none" :inert="!current" :class="!current && 'opacity-60'">
+            <TriagePanel
+              :key="`${answer?.project}/${answer?.number}`"
+              :finding="page"
+              :project="answer?.project ?? project"
+              :stale="!current"
+              :can-decide="canDecide"
+              :role="session.me.value?.role ?? ''"
+              :archived="archived"
+              @decided="load.reload()"
+              @abandoned="placeFocus(true)"
+            />
           </div>
-        </dd>
 
-        <dt class="text-muted-foreground">
-          History
-        </dt>
-        <dd>
-          <HistoryLine :items="page.history" />
-        </dd>
+          <section :class="card" aria-labelledby="decisions-title">
+            <h2 id="decisions-title" :class="cardTitle">
+              {{ cards.decisions }}
+            </h2>
+            <DecisionList :decisions="page.decisions" />
+          </section>
 
-        <dt class="text-muted-foreground">
-          Decisions
-        </dt>
-        <dd>
-          <p v-if="decisions.length === 0">
-            none
-          </p>
-          <ol v-else class="flex flex-col gap-2">
-            <li v-for="(decision, index) in decisions" :key="index">
-              <p><ShownText :text="decision.line" /></p>
-              <p v-if="decision.note" class="whitespace-pre-wrap text-muted-foreground">
-                <ShownText :text="decision.note" />
-              </p>
-            </li>
-          </ol>
-        </dd>
-      </dl>
+          <section :class="card" aria-labelledby="history-title">
+            <h2 id="history-title" :class="cardTitle">
+              {{ historyHeading(page.history.length) }}
+            </h2>
+            <HistoryList :items="page.history" :runs="page.history.length" />
+          </section>
+        </div>
+      </div>
     </template>
   </section>
 </template>

@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { historyLine, historyWords } from './history'
+import { historyHeading, historyShown, historyWords, showAllRuns } from './history'
 
 type Item = components['schemas']['HistoryItem']
 
@@ -28,8 +28,10 @@ describe('historyWords', () => {
     expect(historyWords(given)).toBe(words)
   })
 
-  it('joins the items with a dot', () => {
-    expect(historyLine([item({ run: 1, state: 'found', list: 'kept' }), item({ run: 2, state: 'not-seen' }), item({ run: 3, why: 'excluded' })]))
-      .toBe('#1 found · #2 not seen (src/a.ts reviewed whole) · #3 not seen, src/a.ts excluded, so no evidence')
+  it('words the card\'s title and the button that shows the rest, after the first ten runs', () => {
+    expect(historyHeading(4)).toBe('History · 4 runs')
+    expect(historyHeading(1)).toBe('History · 1 run')
+    expect(showAllRuns(14)).toBe('Show all 14 runs')
+    expect(historyShown).toBe(10)
   })
 })

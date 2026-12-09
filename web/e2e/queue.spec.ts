@@ -3,9 +3,10 @@ import type { QueueRow } from './fixtures'
 import { changedResult, decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
-// The queue, in the three browsers, as a triager works it: the filter bar writing the address, the sorts, a row's menu and
+// The queue, in Chromium (Decision 23), as a triager works it: the filter bar writing the address, the sorts, a row's menu and
 // the bulk bar with their toasts and `Undo`, and the queue across projects. The admin adds a project of its own to each test
-// and reads back through the API what the page recorded.
+// and reads back through the API what the page recorded. The test of the grid at 375 pixels, where the head's controls
+// leave the keys' reach, is tagged `@browsers`: Firefox and WebKit run it, since their click and tab focus differ.
 
 let admin: APIRequestContext
 
@@ -373,7 +374,8 @@ test('lists the findings of every project, with the Project column, and judges a
   await expect.poll(queryOf(page)).toContain(`project:${two}`)
   await expect(page.locator('tbody tr')).toHaveCount(6)
   await page.locator('tbody tr th a').first().click()
-  await expect(page).toHaveURL(new RegExp(`/projects/${two}/findings/\\d+$`))
+  // The link carries the filter less its project word, so that the finding page walks that project's list.
+  await expect(page).toHaveURL(new RegExp(`/projects/${two}/findings/\\d+\\?q=status:open\\+judgement:undecided\\+file:`))
 })
 
 test('keeps the focused row clear of the sticky header and the bulk bar while the arrows move through a long queue', async ({ page }) => {
@@ -426,6 +428,26 @@ test('moves through the grid with the keys, and goes on to the next page when a 
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('Shift+Space')
   await expect(bar(page)).toHaveCount(0)
+})
+
+test('lands the first Tab into the stacked grid on the first row\'s first control, the head drawing none', { tag: '@browsers' }, async ({ page }) => {
+  const slug = await projectWith('stacked')
+  await page.setViewportSize({ width: 375, height: 800 })
+  await openProject(page, slug)
+
+  // Tab from the top of the page until the focus meets the grid: it enters at the grid's one tab stop.
+  const first = page.locator('tbody tr').first().getByRole('checkbox')
+  for (let step = 0; step < 80; step++) {
+    await page.keyboard.press('Tab')
+    if (await page.evaluate(() => document.querySelector('[role="grid"]')?.contains(document.activeElement) ?? false)) {
+      break
+    }
+  }
+  await expect(first).toBeFocused()
+
+  // Up from the first row stays there: the head's controls are not in the set.
+  await page.keyboard.press('ArrowUp')
+  await expect(first).toBeFocused()
 })
 
 test('reads the next page on Show more findings', async ({ page }) => {

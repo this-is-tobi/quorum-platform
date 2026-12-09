@@ -17,8 +17,8 @@ type DecisionInput = components['schemas']['DecisionInput']
 export function useRowDecide(project: () => string | undefined = () => undefined) {
   const recording = ref(false)
 
-  async function post(row: FindingRow, input: DecisionInput): Promise<Decision> {
-    const slug = row.project?.slug ?? project()
+  async function post(row: FindingRow, input: DecisionInput, named?: string): Promise<Decision> {
+    const slug = named ?? row.project?.slug ?? project()
     if (slug === undefined) {
       throw new Error(`the finding #${row.number} has no project`)
     }
@@ -41,11 +41,11 @@ export function useRowDecide(project: () => string | undefined = () => undefined
     /** Whether a decision is being recorded. */
     recording,
     decide: (row: FindingRow, choice: Draft) => post(row, decisionInput(choice, { run: row.run, judgementDecision: row.judgementDecision, lifecycleDecision: row.lifecycleDecision }, 0)),
-    /** Takes a decision back by recording what it replaced (`undecided`, or `open`, for none), following it. */
-    undo: (row: FindingRow, made: Decision, replaced: Replaced | undefined) => {
+    /** Takes a decision back by recording what it replaced (`undecided`, or `open`, for none), following it. `project` is the one the decision was made in, which the address may no longer name. */
+    undo: (row: FindingRow, made: Decision, replaced: Replaced | undefined, project: string) => {
       const value = replaced?.value ?? (made.axis === 'judgement' ? 'undecided' : 'open')
       const follows = { run: row.run, ...(made.axis === 'judgement' ? { judgementDecision: made.id } : { lifecycleDecision: made.id }) }
-      return post(row, decisionInput({ axis: made.axis, value, ...(replaced?.reason === undefined ? {} : { reason: replaced.reason }), ...(replaced?.locations === undefined ? {} : { locations: replaced.locations }) }, follows, 0))
+      return post(row, decisionInput({ axis: made.axis, value, ...(replaced?.reason === undefined ? {} : { reason: replaced.reason }), ...(replaced?.locations === undefined ? {} : { locations: replaced.locations }) }, follows, 0), project)
     },
   }
 }

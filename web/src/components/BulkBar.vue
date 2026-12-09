@@ -3,6 +3,7 @@ import type { TriageAction } from '~/lib/decision'
 import { useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 import { Button } from '~/components/ui/button'
+import { maxBatch } from '~/lib/decision'
 import { triageLooks } from '~/lib/triage'
 import { bulk } from '~/lib/words/queue'
 
@@ -27,7 +28,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ act: [action: TriageAction], clear: [], selectAll: [] }>()
 
-const maxBatch = 100
 const shown = computed(() => props.count > 0)
 const offersAll = computed(() => props.everyShownSelected && props.matching > props.loaded && props.matching <= maxBatch)
 const actions = computed<TriageAction[]>(() => ['true', 'false', 'not-exploitable', 'undecided', props.allResolved ? 'reopen' : 'resolve'])

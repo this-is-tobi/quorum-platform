@@ -2,9 +2,11 @@ import type { APIRequestContext, Page } from '@playwright/test'
 import { archiveProject, expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
-// The upload page, in the three browsers, against the server every spec shares: the admin
+// The upload page, in Chromium (Decision 23), against the server every spec shares: the admin
 // adds a project of its own to each test, since the browsers run one after the other
-// against the same database, and gives the triager and the viewer their roles once.
+// against the same database, and gives the triager and the viewer their roles once. The first
+// test, which asserts where the focus goes when an answer replaces the zone, is tagged `@browsers`:
+// Firefox and WebKit run it too, since their click focus differs.
 
 let admin: APIRequestContext
 
@@ -34,7 +36,7 @@ const outcome = (page: Page) => page.getByRole('main').getByRole('status')
 // A refusal is the kit's destructive alert: its words, apart from the button that takes it away.
 const refusal = (page: Page) => page.getByRole('main').getByRole('alert').locator('[data-slot="alert-description"]')
 
-test('uploads a result chosen with the button and shows its run\'s lines', async ({ page }) => {
+test('uploads a result chosen with the button and shows its run\'s lines', { tag: '@browsers' }, async ({ page }) => {
   const slug = freshSlug('chosen')
   await newProject(admin, slug)
   await openUpload(page, people.triager.subject, slug)
@@ -49,6 +51,8 @@ test('uploads a result chosen with the button and shows its run\'s lines', async
   await expect(outcome(page)).toContainText('code-review: 1 kept')
   await expect(outcome(page)).toContainText('Open run #1')
   await expect(page.getByTestId('drop-zone')).toBeHidden()
+  // The zone, with the button the focus was on, left with the answer: the focus goes to the card's first action, not to the page.
+  await expect(outcome(page).getByRole('link', { name: 'Open run #1' })).toBeFocused()
 
   // Upload another takes the card away, brings the zone back and puts the focus on its button.
   await page.getByRole('button', { name: 'Upload another' }).click()

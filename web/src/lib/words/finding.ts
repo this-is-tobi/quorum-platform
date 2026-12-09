@@ -1,7 +1,7 @@
 import type { components } from '~/types/api'
 import { decisionWords } from './judgement'
 import { failureWords, noneWords } from './quorum'
-import { isRecord, plural, relativeTime } from './values'
+import { count, isRecord, localDate, numbered, plural } from './values'
 
 type FindingPage = components['schemas']['FindingPage']
 type FindingRow = components['schemas']['FindingRow']
@@ -42,14 +42,19 @@ function scannerWords(foundBy: Record<string, unknown> | undefined): string | un
   ].filter(part => part !== '').join(', ')
 }
 
+/** What stands between the parts of a head, and between a decision's words. */
+export const headSeparator = ' · '
+
 /**
  * The head of a finding's page (Decisions 34 and 35): on the left `<profile> · <level | unreviewed |
  * discarded> · <category> · kept by <k> of <t>`, then the rule's id when it cites one, `advisory`
  * for a profile whose `failOn` is `none`, `unmeasured` for the built-in profiles that measure
- * nothing, and what names a scanner's candidate; on the right where it was first seen. Every part
- * is a result's text, so whoever draws it draws it through `ShownText`.
+ * nothing, and what names a scanner's candidate; on the right where it was first seen. `parts` are
+ * the left's words one by one, the level the second, for a page that draws it with its icon, each with
+ * the separator that stands before it (none before the first). Every part is a result's text, so
+ * whoever draws it draws it through `ShownText`.
  */
-export function findingHead(page: FindingPage): { left: string, right: string } {
+export function findingHead(page: FindingPage): { parts: Array<{ text: string, separator: string }>, right: string } {
   const { occurrence } = page
   const parts = [
     page.profile,
@@ -61,8 +66,9 @@ export function findingHead(page: FindingPage): { left: string, right: string } 
     unmeasured.has(page.profile) ? 'unmeasured' : undefined,
     scannerWords(occurrence.foundBy),
   ]
+  const kept = parts.filter(part => part !== undefined)
   return {
-    left: parts.filter(part => part !== undefined).join(' · '),
+    parts: kept.map((text, index) => ({ text, separator: index === 0 ? '' : headSeparator })),
     right: `first seen run #${page.firstRun} · in ${plural(page.runs, 'run')} · identity: exact`,
   }
 }
@@ -75,12 +81,19 @@ export function withheldWords(page: FindingPage): string | undefined {
 /**
  * Where a finding is, on its page: `<file>:<line>` (the file alone at line 0, `(no path)` for no file),
  * ` · in <function>` when the verdict names one and `(cited at line <n>, moved to its quote)` when the
- * harness moved it.
+ * harness moved it. `place` is the path and its line, `rest` what follows it, for a page that sets the
+ * path apart in a mono face.
  */
-export function whereWords(page: FindingPage): string {
+export function whereParts(page: FindingPage): { place: string, rest: string } {
   const { line, citedLine } = page.occurrence
-  const where = `${placeWords(fileOf(page), line)}${page.function === undefined ? '' : ` · in ${page.function}`}`
-  return citedLine === undefined || citedLine === line ? where : `${where} (cited at line ${citedLine}, moved to its quote)`
+  const inFunction = page.function === undefined ? '' : ` · in ${page.function}`
+  return { place: placeWords(fileOf(page), line), rest: `${inFunction}${citedLine === undefined || citedLine === line ? '' : ` (cited at line ${citedLine}, moved to its quote)`}` }
+}
+
+/** Where a finding is, on one line: `place` and `rest` as `whereParts` gives them. */
+export function whereWords(page: FindingPage): string {
+  const { place, rest } = whereParts(page)
+  return `${place}${rest}`
 }
 
 /** A queue row's `Level`: `high`, `medium` or `low` for a kept finding, `—` for any other. */
@@ -190,6 +203,11 @@ export function voteLines(page: FindingPage): VoteLine[] {
   })
 }
 
+/** What stands beside a lens's answer: its reasoning, then the coverage of the cited line when the vote has one, none for neither. */
+export function voteWhy(line: VoteLine): string {
+  return [line.reasoning, line.coverage].filter((part): part is string => part !== undefined).join(' · ')
+}
+
 interface Excerpt {
   file: string
   start: number
@@ -225,13 +243,30 @@ export function relatedBasis(source: Record<string, unknown> | undefined): strin
 }
 
 /**
+ * How a finding's page names the commit related code was read at, from its own fields and no second
+ * request: the run's head is the commit its diff ended at, which a range's source and a local or staged
+ * one name and a paths source does not. A commit that is the head is `HEAD`, one that is not is the
+ * range's merge base, and a run whose source has no head read the commit it was told to review. A
+ * result that holds no commit has no basis.
+ */
+export function relatedBasisOf(commit: string | undefined, head: string | undefined): string {
+  if (commit === undefined || commit === '') {
+    return ''
+  }
+  if (head === undefined || head === '') {
+    return 'the reviewed commit'
+  }
+  return commit === head ? 'HEAD' : 'the merge base'
+}
+
+/**
  * The lines of a finding's `Related`: each excerpt as `<file>:<start>-<end>, the definition of
  * <name>` or `, a caller of <name>`, with ` (cut)` for one cut at its cap, then
  * `(read at <commit>, <the merge base | HEAD | the reviewed commit>)` when the run read related
- * code, the basis from the run's source (none when the source names none); or `none: <quorum's
+ * code, the basis from the page's own fields; or `none: <quorum's
  * words>` for a finding that was given none. A verdict that was given no related code has no line.
  */
-export function relatedLines(page: FindingPage, source: Record<string, unknown> | undefined): string[] {
+export function relatedLines(page: FindingPage): string[] {
   const { relatedCode } = page.occurrence
   if (relatedCode === undefined) {
     return []
@@ -243,18 +278,89 @@ export function relatedLines(page: FindingPage, source: Record<string, unknown> 
   const lines = excerpts.map(excerpt => `${excerpt.file}:${excerpt.start}-${excerpt.end}, ${excerpt.kind === 'definition' ? 'the definition of' : 'a caller of'} ${excerpt.name}${excerpt.cut ? ' (cut)' : ''}`)
   const read = page.occurrence.run.relatedCode
   if (read?.status === 'on' && typeof read.commit === 'string') {
-    const basis = relatedBasis(source)
+    const basis = relatedBasisOf(read.commit, page.occurrence.run.head)
     lines.push(`(read at ${read.commit.slice(0, 7)}${basis === '' ? '' : `, ${basis}`})`)
   }
   return lines
 }
 
+/** The date a decision stops holding, as `expires <date>` and the triage card say it: in the browser's zone, as every date of the app. */
+export function expiresOn(at: string): string {
+  return localDate(new Date(at))
+}
+
+/** What a decision made with others says of the batch it was one of. */
+export function inBatch(size: number): string {
+  return ` · in a batch of ${size}`
+}
+
 /**
  * A decision as a finding's `Decisions` says it: `<the judgement's words | resolved | reopened> ·
- * <name> · <time>`, then ` · expires <date>`, and the note, which a person wrote, on a line of its own.
+ * <name> · <time>`, then ` · expires <date>`, ` · in a batch of <n>` for one made in a batch, and the
+ * note, which a person wrote, on a line of its own. The line comes in three parts around the time, which the
+ * page draws as a `<time>` of its own (`at`, the moment it counts from): `head` up to it, `tail` after it.
  */
-export function decisionLine(decision: Decision, now: Date): { line: string, note?: string } {
-  const expires = decision.expiresAt === undefined ? '' : ` · expires ${new Date(decision.expiresAt).toISOString().slice(0, 10)}`
-  const line = `${decisionWords(decision)} · ${decision.decider.name} · ${relativeTime(decision.createdAt, now)}${expires}`
-  return decision.note === undefined || decision.note === '' ? { line } : { line, note: decision.note }
+export function decisionLine(decision: Decision): { head: string, at: string, tail: string, note?: string } {
+  const expires = decision.expiresAt === undefined ? '' : `${headSeparator}expires ${expiresOn(decision.expiresAt)}`
+  const batch = decision.batch === undefined ? '' : inBatch(decision.batch.size)
+  const line = { head: `${decisionWords(decision)}${headSeparator}${decision.decider.name}${headSeparator}`, at: decision.createdAt, tail: `${expires}${batch}` }
+  return decision.note === undefined || decision.note === '' ? line : { ...line, note: decision.note }
 }
+
+/** The pager of a finding's page (the design's 5.5): the finding's own number, the two ends and where it stands in the list. */
+export const pager = {
+  label: 'Findings in the queue',
+  previous: 'Previous',
+  next: 'Next',
+  title: (number: number) => `Finding ${numbered(number)}`,
+  /** `<i> of <t>`, for a finding the filter lists. */
+  position: (position: number, total: number) => `${count(position)} of ${count(total)}`,
+  /** `<t> in the list`, for a finding the filter no longer lists (W15). */
+  unlisted: (total: number) => `${count(total)} in the list`,
+} as const
+
+/**
+ * What the polite region says when the page draws another finding (Next, Previous, any reuse of the page): its heading and where
+ * it stands, `Finding #<n>, <i> of <t>.`, `Finding #<n>, <t> in the list.` for one the filter no longer lists, or `Finding #<n>.`
+ * where the page has no pager. It names the heading, as a route announcer reads a page's title, and never the claim, which is a
+ * result's text.
+ */
+export function announceFinding(number: number, neighbours: { position?: number, total: number } | undefined): string {
+  const where = neighbours === undefined ? '' : neighbours.position === undefined ? pager.unlisted(neighbours.total) : pager.position(neighbours.position, neighbours.total)
+  return `${pager.title(number)}${where === '' ? '' : `, ${where}`}.`
+}
+
+/** The cards of a finding's page and the lines they hold. */
+export const cards = {
+  evidence: 'Evidence',
+  votes: (kept: number, total: number) => `Votes · kept by ${kept} of ${total}`,
+  context: 'Context',
+  coverage: 'Coverage',
+  related: 'Related',
+  proof: 'Proof',
+  proofWords: 'not validated: no validator runs on this platform yet',
+  decisions: 'Decisions',
+  noDecisions: 'None yet.',
+  showAll: 'Show all',
+} as const
+
+/** The triage card (the design's 5.5). */
+export const triageCard = {
+  title: 'Triage',
+  judgement: 'Judgement',
+  lifecycle: 'Lifecycle',
+  open: 'open',
+  resolved: 'resolved',
+  expires: (date: string) => `expires ${date}`,
+  recording: 'Recording…',
+  /** What an `Undo` says when it cannot be sent: another decision of the finding is still being recorded. */
+  notUndone: 'Not undone: another decision of this finding is still being recorded.',
+  /** What a role that cannot decide attempted, for `Your role, <role>, cannot triage: <the roles that can> can.` */
+  action: 'triage',
+} as const
+
+/** What a finding the platform does not hold says, and where it leads back to. */
+export const noSuchFinding = { title: 'No such finding.', back: 'Back to the findings' } as const
+
+/** What the page calls what it loads. */
+export const loadingFinding = 'the finding'

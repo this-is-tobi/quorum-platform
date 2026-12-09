@@ -1,15 +1,18 @@
-import type { APIRequestContext, Page } from '@playwright/test'
-import { changedResult, decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import { decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
-// The finding page, in the three browsers: what each profile's finding shows, where the evidence is read,
-// and what the page says when two people decide at once.
+// The finding page, in the three browsers: what each profile's finding shows, where the evidence is read, how a triager
+// judges it from the buttons beside the evidence, what the page says when two people decide at once, and how Next walks
+// the queue's list past its first page. The admin adds a project of its own to each test and reads back through the API
+// what the page recorded.
 
 let admin: APIRequestContext
 
 test.beforeAll(async ({ playwright }) => {
   admin = await signedIn(playwright, people.admin.subject)
   await giveRole(playwright, admin, people.triager.subject, 'triager')
+  await giveRole(playwright, admin, people.viewer.subject, 'viewer')
 })
 
 test.afterAll(async () => {
@@ -23,18 +26,32 @@ async function projectWith(prefix: string, file = resultFile('all-profiles')) {
   return slug
 }
 
-/** Opens the page of the finding of a result that has this summary, as a triager. */
-async function openFinding(page: Page, slug: string, summary: string) {
+/** The number of the finding of a result that has this summary, whichever list and state it is in. */
+async function numberOf(slug: string, summary: string) {
   const row = (await queueOf(admin, slug, 'list:all status:all judgement:all')).find(candidate => candidate.summary === summary)
   expect(row, `a finding that says ${summary}`).toBeDefined()
-  await signIn(page, people.triager.subject)
-  await page.goto(`/projects/${slug}/findings/${row!.number}`)
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   return row!.number
 }
 
+/** Opens the page of the finding of a result that has this summary, as a person of the role. */
+async function openFinding(page: Page, slug: string, summary: string, as = people.triager.subject) {
+  const number = await numberOf(slug, summary)
+  await signIn(page, as)
+  await page.goto(`/projects/${slug}/findings/${number}`)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  return number
+}
+
 const toast = (page: Page) => page.getByRole('region', { name: /Notifications/ })
+// A toast's whole text: the toaster also announces it in a live region of its own, which this does not read.
+const said = (page: Page, text: string) => toast(page).getByText(text, { exact: true })
+const card = (page: Page, title: RegExp | string) => page.getByRole('region', { name: title })
+const head = (page: Page) => page.locator('[data-slot="finding-head"]')
 const line = (page: Page, term: string) => page.locator('dt', { hasText: new RegExp(`^\\s*${term}\\s*$`) }).locator('xpath=following-sibling::dd[1]')
+const pager = (page: Page) => page.getByRole('navigation', { name: 'Findings in the queue' })
+const triage = (page: Page) => page.locator('#triage')
+const press = (page: Page, name: string) => triage(page).getByRole('button', { name, exact: true })
+const focusedIn = (container: Locator) => expect.poll(() => container.evaluate(element => element.contains(document.activeElement)), 'the focus is inside').toBe(true)
 
 // The head of each finding of the all-profiles result, with the line of Decision 35 that sets its profile apart.
 const heads = [
@@ -50,9 +67,10 @@ const heads = [
 
 test('shows every profile\'s lines of the all-profiles result', async ({ page }) => {
   const slug = await projectWith('profiles')
-  for (const [, summary, head] of heads) {
+  for (const [, summary, expected] of heads) {
     await openFinding(page, slug, summary)
-    await expect(page.getByRole('heading', { level: 1 }), head).toHaveText(head)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(summary)
+    await expect(head(page), summary).toHaveText(expected)
     await expect(page.getByText('first seen run #1 · in 1 run · identity: exact')).toBeVisible()
   }
 
@@ -62,7 +80,8 @@ test('shows every profile\'s lines of the all-profiles result', async ({ page })
   await expect(line(page, 'Coverage')).toHaveText('the cited line: partial')
   await expect(line(page, 'Related')).toContainText('src/db/client.ts:10-24, the definition of query')
   await expect(line(page, 'Related')).toContainText('src/routes/items.ts:31-40, a caller of runQuery (cut)')
-  await expect(line(page, 'Votes')).toContainText('defenses  keep  No layer in front of the call escapes the value.')
+  await expect(card(page, /^Votes/)).toContainText('defenses')
+  await expect(card(page, /^Votes/)).toContainText('No layer in front of the call escapes the value.')
 
   // A scanner's file-level candidate names its file alone, a code-review finding says its function, a team's has none.
   await openFinding(page, slug, heads[6][1])
@@ -74,11 +93,12 @@ test('shows every profile\'s lines of the all-profiles result', async ({ page })
 
   // An unreviewed finding says why each lens did not answer.
   await openFinding(page, slug, heads[7][1])
-  await expect(line(page, 'Votes')).toContainText('reachability  failed: a timeout')
-  await expect(line(page, 'Votes')).toContainText('impact  failed: an http 503 error')
+  await expect(card(page, /^Votes/)).toContainText('reachability')
+  await expect(card(page, /^Votes/)).toContainText('failed: a timeout')
+  await expect(card(page, /^Votes/)).toContainText('failed: an http 503 error')
   await expect(line(page, 'Proof')).toHaveText('not validated: no validator runs on this platform yet')
-  await expect(line(page, 'History')).toHaveText('#1 found, unreviewed')
-  await expect(line(page, 'Decisions')).toHaveText('none')
+  await expect(card(page, /^History/)).toContainText('#1 found, unreviewed')
+  await expect(card(page, 'Decisions')).toHaveText('DecisionsNone yet.')
 })
 
 test('says once, in a public view, that the reasoning was withheld', async ({ page }) => {
@@ -86,10 +106,10 @@ test('says once, in a public view, that the reasoning was withheld', async ({ pa
   const [row] = await queueOf(admin, slug)
   await signIn(page, people.triager.subject)
   await page.goto(`/projects/${slug}/findings/${row!.number}`)
-  await expect(line(page, 'Votes').getByText('the public view withheld reasoning and the finder\'s discarded findings')).toHaveCount(1)
+  await expect(card(page, /^Votes/).getByText('the public view withheld reasoning and the finder\'s discarded findings')).toHaveCount(1)
 })
 
-test('marks the evidence row and says whether the quote matched', async ({ page }) => {
+test('marks the evidence row, and says whether the quote matched and what its coverage is', async ({ page }) => {
   const slug = await projectWith('evidence')
   await openFinding(page, slug, heads[0][1])
   const evidence = page.getByRole('list', { name: 'Evidence' })
@@ -99,65 +119,179 @@ test('marks the evidence row and says whether the quote matched', async ({ page 
   await expect(evidence.getByRole('listitem').nth(0)).toHaveText(/^\s*87\s/)
   await expect(page.getByText('the quote matched line 88')).toBeVisible()
 
-  // A result whose quote was not found on the cited line says so, as quorum's report does.
-  const unmatched = freshSlug('unmatched')
-  await newProject(admin, unmatched)
-  const changed = changedResult('all-profiles', (result) => {
-    const kept = result.kept as Record<string, unknown>[]
-    kept[0]!.quoteMatched = false
-  })
-  expect((await upload(admin, unmatched, changed)).status()).toBe(201)
-  await openFinding(page, unmatched, heads[0][1])
+  // A result whose quote was not found on the cited line says so, as quorum's report does: the page of the platform's own fixture.
+  const unmatched = await projectWith('unmatched', resultFile('quote-moved'))
+  const [row] = await queueOf(admin, unmatched)
+  await page.goto(`/projects/${unmatched}/findings/${row!.number}`)
   await expect(page.getByText('the quote did not match the cited line')).toBeVisible()
-  await expect(page.getByText('the quote matched line 88')).toHaveCount(0)
+  await expect(page.getByText(/^the quote matched line/)).toHaveCount(0)
+
+  // A best-practices finding whose cited line no test covers says it beside its absent vote.
+  const covered = await projectWith('coverage', resultFile('best-practices-coverage'))
+  const [measured] = await queueOf(admin, covered)
+  await page.goto(`/projects/${covered}/findings/${measured!.number}`)
+  await expect(line(page, 'Coverage')).toHaveText('the cited line: zero')
+  await expect(card(page, /^Votes/)).toContainText('the cited line: zero')
 })
 
-test('shows a conflict and then the other person\'s decision', async ({ page }) => {
+test('opens a finding from the queue, and judges it from the buttons: each dialog, Undo, Resolve and Reopen', async ({ page }) => {
+  const slug = await projectWith('judge')
+  const number = await numberOf(slug, heads[0][1])
+  await signIn(page, people.triager.subject)
+  await page.goto(`/projects/${slug}/findings`)
+  await page.getByRole('link', { name: heads[0][1], exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/findings/${number}$`))
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(heads[0][1])
+  await expect(line(page, 'Judgement')).toHaveText('undecided')
+  await expect(triage(page).getByRole('button')).toHaveText(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Resolve'])
+
+  // A decision is recorded with one press, the page tells it and offers Undo, and the focus goes to the button that took the place of the one pressed.
+  await press(page, 'Mark true').click()
+  await expect(said(page, 'Recorded: true.')).toBeVisible()
+  await expect(line(page, 'Judgement')).toHaveText('true')
+  expect((await decisionsOf(admin, slug, number))[0]).toMatchObject({ axis: 'judgement', value: 'true', decider: { name: people.triager.name } })
+  await expect(card(page, 'Decisions').getByRole('listitem')).toHaveCount(1)
+  await expect(press(page, 'Set back to undecided')).toBeFocused()
+
+  // Undo, from the toast, gives the focus back to the button it brings back.
+  await toast(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(line(page, 'Judgement')).toHaveText('undecided')
+  await expect(press(page, 'Mark true')).toBeFocused()
+  expect((await decisionsOf(admin, slug, number)).map(decision => decision.value)).toEqual(['undecided', 'true'])
+  await expect(card(page, 'Decisions').getByRole('listitem')).toHaveCount(2)
+
+  // Why false?, with the places of checked elsewhere: a malformed one is refused in the platform's words and the dialog stays open.
+  await press(page, 'Mark false…').click()
+  const why = page.getByRole('dialog', { name: 'Why false?', exact: true })
+  await expect(why).toBeVisible()
+  await expect(why.getByRole('button', { name: 'Record false' })).toBeDisabled()
+  await why.getByRole('radio', { name: /^Checked elsewhere/ }).click()
+  await why.getByRole('textbox', { name: 'Where is that code?' }).fill('the guard in the router')
+  await why.getByRole('button', { name: 'Record false' }).click()
+  await expect(why.getByRole('alert')).toContainText('checked-elsewhere needs 1 to 16, each path:start-end')
+  expect((await decisionsOf(admin, slug, number)).map(decision => decision.value)).toEqual(['undecided', 'true'])
+  await why.getByRole('textbox', { name: 'Where is that code?' }).fill('src/routes/guard.ts:12-30\nsrc/routes/items.ts:5-9')
+  await why.getByRole('textbox', { name: 'Note (optional)' }).fill('The guard stops it.')
+  await why.getByRole('button', { name: 'Record false' }).click()
+  await expect(why).toBeHidden()
+  await expect(said(page, 'Recorded: false: checked elsewhere (2 locations).')).toBeVisible()
+  await expect(line(page, 'Judgement')).toHaveText('false: checked elsewhere (2 locations)')
+  expect((await decisionsOf(admin, slug, number))[0]).toMatchObject({ value: 'false', reason: 'checked-elsewhere', locations: ['src/routes/guard.ts:12-30', 'src/routes/items.ts:5-9'], note: 'The guard stops it.' })
+  // The dialog closes after recording, and its button is gone: the focus goes to the one that took its place.
+  await expect(press(page, 'Set back to undecided')).toBeFocused()
+  await expect(card(page, 'Decisions')).toContainText('The guard stops it.')
+
+  // Why not exploitable?, and Escape records nothing and gives the focus back to the button that opened it.
+  await press(page, 'Mark not exploitable…').click()
+  const not = page.getByRole('dialog', { name: 'Why not exploitable?', exact: true })
+  await expect(not).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(not).toBeHidden()
+  await expect(press(page, 'Mark not exploitable…')).toBeFocused()
+  await press(page, 'Mark not exploitable…').click()
+  await not.getByRole('radio', { name: /^Not in the execute path/ }).click()
+  await not.getByRole('button', { name: 'Record not exploitable' }).click()
+  await expect(said(page, 'Recorded: not exploitable: not in the execute path.')).toBeVisible()
+  // A not exploitable judgement says when it expires, 180 days on.
+  await expect(line(page, 'Judgement')).toHaveText(/^\s*not exploitable: not in the execute path expires \d{4}-\d{2}-\d{2}$/)
+  expect((await decisionsOf(admin, slug, number))[0]).toMatchObject({ value: 'not-exploitable', reason: 'not-in-execute-path' })
+
+  // Resolve and Reopen are the lifecycle's own decisions: the pressed button is replaced by the other, and the focus goes to it.
+  await press(page, 'Resolve').click()
+  await expect(line(page, 'Lifecycle')).toHaveText('resolved')
+  await expect(press(page, 'Reopen')).toBeFocused()
+  await press(page, 'Reopen').click()
+  await expect(line(page, 'Lifecycle')).toHaveText('open')
+  await expect(press(page, 'Resolve')).toBeFocused()
+  expect((await decisionsOf(admin, slug, number)).slice(0, 2).map(decision => `${decision.axis}:${decision.value}`)).toEqual(['lifecycle:open', 'lifecycle:resolved'])
+})
+
+test('tells a viewer which roles can triage, and draws no button', async ({ page }) => {
+  const slug = await projectWith('viewer')
+  await openFinding(page, slug, heads[0][1], people.viewer.subject)
+
+  await expect(triage(page)).toContainText('Your role, viewer, cannot triage: a triager or an admin can.')
+  await expect(triage(page).getByRole('button')).toHaveCount(0)
+  await expect(line(page, 'Judgement')).toHaveText('undecided')
+  // The page reads the same for a viewer: evidence, votes and the history are there.
+  await expect(page.getByRole('list', { name: 'Evidence' })).toBeVisible()
+})
+
+test('says No such finding. with the way back to the findings, for a number the project does not hold', async ({ page }) => {
+  const slug = await projectWith('missing')
+  await signIn(page, people.triager.subject)
+  await page.goto(`/projects/${slug}/findings/999999`)
+
+  await expect(page.getByText('No such finding.', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Back to the findings' }).click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/findings$`))
+  await expect(page.getByRole('grid')).toBeVisible()
+})
+
+test('shows a conflict and then the other person\'s decision, on a page that was open when they decided', async ({ page }) => {
   const slug = await projectWith('conflict')
   const number = await openFinding(page, slug, heads[1][1])
-  await expect(line(page, 'Triage')).toContainText('undecided')
+  await expect(line(page, 'Judgement')).toHaveText('undecided')
 
   // Another person decides the same finding while this page is open: it was not told.
   await decide(admin, slug, number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', run: 1, elapsedMs: 4000 })
 
-  await page.keyboard.press('t')
-  await expect(toast(page)).toContainText('Someone else decided this finding since you opened it: the page now shows their decision.')
-  await expect(line(page, 'Triage')).toContainText('false: wrong claim')
-  await expect(line(page, 'Decisions')).toContainText(people.admin.name)
-  await expect(line(page, 'Decisions')).toContainText('false: wrong claim')
-  // Nothing of the loser's was recorded.
+  await press(page, 'Mark true').click()
+  await expect(said(page, 'Someone else decided this finding since you opened it: the page now shows their decision.')).toBeVisible()
+  await expect(line(page, 'Judgement')).toHaveText('false: wrong claim')
+  await expect(card(page, 'Decisions')).toContainText(people.admin.name)
+  await expect(card(page, 'Decisions')).toContainText('false: wrong claim')
+  // Nothing of the loser's was recorded, and the focus is on a button of the redrawn card, not lost to the body.
   expect((await decisionsOf(admin, slug, number)).map(decision => decision.value)).toEqual(['false'])
+  await focusedIn(triage(page))
+  await expect(page.locator('body')).not.toBeFocused()
 
   // Deciding again, now that the page shows what holds, goes through.
-  await page.keyboard.press('t')
-  await expect(toast(page)).toContainText('Recorded: true. u sets it back to undecided.')
-  await expect(line(page, 'Triage')).toContainText('true')
+  await press(page, 'Mark true').click()
+  await expect(said(page, 'Recorded: true.')).toBeVisible()
+  await expect(line(page, 'Judgement')).toHaveText('true')
   expect((await decisionsOf(admin, slug, number))[0]).toMatchObject({ value: 'true', decider: { name: people.triager.name } })
 })
 
-test('records checked elsewhere with its locations, and refuses a malformed one in its words', async ({ page }) => {
-  const slug = await projectWith('elsewhere')
-  const number = await openFinding(page, slug, heads[0][1])
+test('walks Next past the first page of a queue of 67 findings, in the filter and the sort of the address', async ({ page }) => {
+  const slug = await projectWith('walk', runCFile())
+  const rows = await queueOf(admin, slug)
+  expect(rows).toHaveLength(50)
+  const last = rows.at(-1)!
+  await signIn(page, people.triager.subject)
 
-  await page.keyboard.press('f')
-  const chooser = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Why false?' }) })
-  await expect(chooser).toBeVisible()
-  await page.keyboard.press('c')
-  await expect(chooser.getByText('Where is that code? One location a line: path:start-end (at most 16).')).toBeVisible()
-  await page.keyboard.type('the guard in the router')
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Enter')
+  // The 50th of the default queue: Next is the 51st, which the queue's own page has not loaded.
+  await page.goto(`/projects/${slug}/findings/${last.number}`)
+  await expect(pager(page)).toHaveText('Previous50 of 67Next')
+  await pager(page).getByRole('link', { name: 'Next' }).click()
+  await expect(pager(page)).toHaveText('Previous51 of 67Next')
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(last.summary)
+  expect(rows.map(row => row.number)).not.toContain(Number(new URL(page.url()).pathname.split('/').at(-1)))
 
-  // The platform's own title is shown where the person is looking, and nothing was recorded.
-  await expect(chooser.getByRole('alert')).toContainText('checked-elsewhere needs 1 to 16, each path:start-end')
-  expect(await decisionsOf(admin, slug, number)).toEqual([])
+  // Previous goes back to where it was, and the focus stays in the pager through the walk.
+  await pager(page).getByRole('link', { name: 'Previous' }).click()
+  await expect(pager(page)).toHaveText('Previous50 of 67Next')
+  await expect(page).toHaveURL(new RegExp(`/findings/${last.number}$`))
+  await focusedIn(pager(page))
 
-  // The chooser stays open: the person corrects the place, and the decision goes through.
-  await chooser.getByRole('textbox', { name: /Where is that code/ }).fill('src/routes/guard.ts:12-30\nsrc/routes/items.ts:5-9')
-  await chooser.getByRole('textbox', { name: /Where is that code/ }).press('Tab')
-  await page.keyboard.press('Enter')
-  await expect(chooser).toBeHidden()
-  await expect(toast(page)).toContainText('Recorded: false: checked elsewhere (2 locations).')
-  await expect(line(page, 'Triage')).toContainText('false: checked elsewhere (2 locations)')
-  expect((await decisionsOf(admin, slug, number))[0]).toMatchObject({ value: 'false', reason: 'checked-elsewhere', locations: ['src/routes/guard.ts:12-30', 'src/routes/items.ts:5-9'] })
+  // The address's filter and sort go on from one finding to the next.
+  await page.goto(`/projects/${slug}/findings/${last.number}?q=status:open+judgement:all&sort=first-seen`)
+  const link = pager(page).getByRole('link', { name: 'Next' })
+  await expect(link).toHaveAttribute('href', /\?q=status:open(?:\+|%20)judgement:all&sort=first-seen$/)
+  await link.click()
+  await expect(page).toHaveURL(/\?q=status:open(?:\+|%20|\s)judgement:all&sort=first-seen$/)
+})
+
+test('keeps a finding the person just judged out of the filter on its page, with a Next that goes on', async ({ page }) => {
+  const slug = await projectWith('judged-out')
+  const [first, second] = await queueOf(admin, slug)
+  await signIn(page, people.triager.subject)
+  await page.goto(`/projects/${slug}/findings/${first!.number}`)
+  await expect(pager(page)).toContainText('1 of 7')
+
+  await press(page, 'Mark true').click()
+
+  // The default filter holds the undecided: this finding is judged out of it, and the list says how many are left.
+  await expect(pager(page)).toContainText('6 in the list')
+  await expect(pager(page).getByRole('link', { name: 'Next' })).toHaveAttribute('href', new RegExp(`/findings/${second!.number}`))
 })

@@ -9,7 +9,8 @@ import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
 import { Switch } from '~/components/ui/switch'
-import { defaultQ, parseQ, parseSort, queueQuery, writeQ } from '~/lib/filters'
+import { defaultQ, isFiltered, parseQ, parseSort, queueQuery, writeQ } from '~/lib/filters'
+import { focusLost } from '~/lib/focus'
 import { shownText } from '~/lib/shown-text'
 import { allOption, chips as chipWords, filterLabels, judgementOptions, levelOptions, pathPlaceholder, removeFilter, showDiscarded, shownOf, sortOptions, statusOptions } from '~/lib/words/queue'
 
@@ -26,7 +27,7 @@ const props = defineProps<{
   scope: 'project' | 'org'
   /** The profiles a project's findings come from, which the `Profile` select offers. */
   profiles: string[]
-  /** The projects the `Project` select offers, across projects. */
+  /** The projects the `Project` select offers, across projects; the one the filter names is offered too, an archived one. */
   projects: Array<{ slug: string, name: string }>
   shown?: number
   total?: number
@@ -41,7 +42,7 @@ const id = useId()
 const q = computed(() => typeof route.query.q === 'string' && route.query.q.trim() !== '' ? route.query.q : defaultQ)
 const sort = computed(() => parseSort(route.query.sort))
 const state = computed(() => parseQ(q.value))
-const filtered = computed(() => writeQ(state.value) !== defaultQ)
+const filtered = computed(() => isFiltered(q.value))
 
 const line = ref(q.value)
 const path = ref(state.value.file)
@@ -64,7 +65,6 @@ function write(change: Partial<FilterState>) {
 
 const root = useTemplateRef<HTMLElement>('root')
 const filterLine = () => root.value?.querySelector<HTMLElement>(`[id="${id}-line"]`)
-const focusLost = () => document.activeElement === null || document.activeElement === document.body || !document.activeElement.isConnected
 
 async function removeChip(change: Partial<FilterState>, index: number) {
   await write(change)
@@ -98,6 +98,8 @@ function typePath(value: string | number) {
 onBeforeUnmount(() => clearTimeout(timer))
 
 const profileOptions = computed(() => [...new Set([...props.profiles, ...state.value.profile === 'all' ? [] : [state.value.profile]])].toSorted((a, b) => a.localeCompare(b)))
+
+const projectOptions = computed(() => state.value.project === undefined || props.projects.some(project => project.slug === state.value.project) ? props.projects : [...props.projects, { slug: state.value.project, name: state.value.project }])
 
 const chips = computed(() => [
   ...state.value.run === undefined ? [] : [{ key: 'run', words: chipWords.run(state.value.run), change: { run: undefined } }],
@@ -134,7 +136,7 @@ const control = 'h-8 py-1'
           <NativeSelectOption value="all">
             {{ allOption }}
           </NativeSelectOption>
-          <NativeSelectOption v-for="project in projects" :key="project.slug" :value="project.slug">
+          <NativeSelectOption v-for="project in projectOptions" :key="project.slug" :value="project.slug">
             {{ shownText(project.name) }}
           </NativeSelectOption>
         </NativeSelect>

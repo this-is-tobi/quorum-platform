@@ -40,9 +40,6 @@ export default defineConfig({
             // Without `includeDependenciesRecursively: false` the group also takes in everything the charts import (Vue's
             // runtime, the kit), which the shell shares: the chunk then weighs the shell's code as the charts' (72 KB, probed).
             { name: 'charts', includeDependenciesRecursively: false, test: /[\\/](d3-array|internmap)[\\/]|[\\/]src[\\/]components[\\/]charts[\\/](?!graphs[\\/])/ },
-            // Reka's popover, which only the finding page's chooser draws until that page moves to the dialogs: left to the page's
-            // chunk it is split in three and each part imports the page back (a cycle `checks.ts` refuses).
-            { name: 'popover', includeDependenciesRecursively: false, test: /[\\/]reka-ui[\\/]dist[\\/]Popover[\\/]/ },
           ],
         },
       },

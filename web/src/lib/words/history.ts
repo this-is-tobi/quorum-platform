@@ -1,5 +1,6 @@
 import type { components } from '~/types/api'
 import { gapWords } from './quorum'
+import { plural } from './values'
 
 type HistoryItem = components['schemas']['HistoryItem']
 
@@ -50,7 +51,15 @@ export function historyWords(item: HistoryItem): string {
   return why === '' ? `${run} not seen, so no evidence` : `${run} not seen, ${why}, so no evidence`
 }
 
-/** The items of a finding's history, joined by ` · `. */
-export function historyLine(items: HistoryItem[]): string {
-  return items.map(historyWords).join(' · ')
+/** The card's title: how many runs the history covers. */
+export function historyHeading(runs: number): string {
+  return `History · ${plural(runs, 'run')}`
 }
+
+/** The button that shows the runs past the first ten. */
+export function showAllRuns(runs: number): string {
+  return `Show all ${runs} runs`
+}
+
+/** How many runs of a finding's history show before the rest waits behind `Show all`. */
+export const historyShown = 10

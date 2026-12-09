@@ -94,6 +94,15 @@ describe('uploadPage', () => {
     expect((await page('/projects/archived-project/upload')).wrapper.text()).not.toContain('Run quorum anywhere')
   })
 
+  it('leaves the line out where there is no zone: for a project the list does not hold, at the chooser, and while the list did not load', async () => {
+    expect((await page('/projects/not-there/upload')).wrapper.text()).not.toContain('Run quorum anywhere')
+    expect((await page('/upload')).wrapper.text()).not.toContain('Run quorum anywhere')
+
+    useProjects().reset()
+    fake.answer('GET /v1/projects', problem(500, 'internal', 'Nothing.'))
+    expect((await page()).wrapper.text()).not.toContain('Run quorum anywhere')
+  })
+
   it('draws the name of the project as the text it is', async () => {
     fake.answer('GET /v1/projects', { body: [{ ...project, name: `Exam${String.fromCharCode(0x202E)}ple` }] })
 
@@ -306,6 +315,84 @@ describe('uploadPage', () => {
     expect(wrapper.find('[data-slot="card"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
     expect(document.activeElement).toBe(wrapper.findAll('button').find(button => button.text() === 'Choose a file')!.element)
+  })
+
+  describe('when the answer takes the zone\'s place', () => {
+    const run = 'POST /v1/projects/example-project/runs'
+    const alertOf = (wrapper: Awaited<ReturnType<typeof page>>['wrapper']) => wrapper.find('[role="alert"]').element
+
+    it('moves the focus the zone held to Open run #n, or to none: WebKit never gave Choose a file the focus', async () => {
+      fake.answer(run, { status: 201, body: stored })
+      const { wrapper } = await page()
+      wrapper.find<HTMLElement>('[data-testid="drop-zone"] button').element.focus()
+      expect(document.activeElement).toBe(wrapper.find('[data-testid="drop-zone"] button').element)
+
+      await choose(wrapper, file())
+      await flushPromises()
+
+      expect(document.activeElement).toBe(wrapper.findAll('a').find(link => link.text() === 'Open run #7')!.element)
+      wrapper.unmount()
+
+      fake.answer(run, { status: 201, body: stored })
+      const unfocused = await page()
+      expect(document.activeElement).toBe(document.body)
+
+      await choose(unfocused.wrapper, file())
+      await flushPromises()
+
+      expect(document.activeElement).toBe(unfocused.wrapper.findAll('a').find(link => link.text() === 'Open run #7')!.element)
+    })
+
+    it('moves it to the card\'s one button when the result is stored unread, which has no run to open', async () => {
+      fake.answer(run, { status: 202, body: { status: 'stored-unread', duplicate: false, run: { number: 8, quorumVersion: '9.0.0', status: 'stored-unread' }, profiles: [], note: 'Stored, not read.' } })
+      const { wrapper } = await page()
+
+      await choose(wrapper, file())
+      await flushPromises()
+
+      expect(document.activeElement).toBe(wrapper.findAll('button').find(button => button.text() === 'Upload another')!.element)
+    })
+
+    it('moves it to the alert of a refusal', async () => {
+      fake.answer(run, problem(422, 'upload.not-json', 'The file is not JSON.'))
+      const { wrapper } = await page()
+      wrapper.find<HTMLElement>('[data-testid="drop-zone"] button').element.focus()
+
+      await choose(wrapper, file())
+      await flushPromises()
+
+      expect(document.activeElement).toBe(alertOf(wrapper))
+      expect(alertOf(wrapper).getAttribute('tabindex')).toBe('-1')
+    })
+
+    it('moves it to the alert of an upload that did not reach the platform', async () => {
+      platform.current = async (request) => {
+        if (request.method === 'POST') {
+          throw new TypeError('Failed to fetch')
+        }
+        return fake.fetch(request)
+      }
+      const { wrapper } = await page()
+
+      await choose(wrapper, file())
+      await flushPromises()
+
+      expect(document.activeElement).toBe(alertOf(wrapper))
+    })
+
+    it('leaves the focus where the person put it while the upload ran', async () => {
+      fake.answer(run, { status: 201, body: stored })
+      const { wrapper } = await page()
+      const elsewhere = document.createElement('button')
+      document.body.append(elsewhere)
+      elsewhere.focus()
+
+      await choose(wrapper, file())
+      await flushPromises()
+
+      expect(document.activeElement).toBe(elsewhere)
+      elsewhere.remove()
+    })
   })
 
   it('reads the shell\'s list again once a result is stored, so that no page says the project has no run', async () => {

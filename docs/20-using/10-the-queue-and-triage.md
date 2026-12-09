@@ -12,10 +12,11 @@ A project's findings are a queue a person works through, and every decision a pe
 - **Its votes**: how many kept it and how many were cast, then, for a kept finding, the lenses that rejected it, then the votes that gave no answer, each with the lens and quorum's word for why, `timeout` or `http`, with the status the provider answered when there was one. The lenses are the finding's own profile's: a security finding's votes are `reachability`, `impact` and `defenses`, a code review's are `real`, `introduced` and `consequential`.
 - **Its judgement and its lifecycle**, which people decided, below, each with the id of the decision that holds it, `judgementDecision` and `lifecycleDecision`, absent while an axis has none.
 - **Its run**, `run`: the number of the run whose occurrence the row shows, the last run that found the finding.
+- **Its history in short**: `firstSeen`, when the platform first received a result that held the finding, `firstRun`, the first run that found it, and `runs`, how many runs held it.
 
 The two ids and the run are what a decision made from a row sends, as `follows` and `run`, so that a person who decides from the queue follows the decision they saw and is shown the occurrence they saw, [as a decision says](#a-decision).
 
-The order is the order to read in: the high findings first, then the medium, then the low, then the unreviewed, then the discarded; and within each, the finding a run saw most recently first. A finding that two runs saw is placed by the later one.
+The order is the order to read in, and `sort` chooses it. `level`, the default, puts the high findings first, then the medium, then the low, then the unreviewed, then the discarded; and within each, the finding a run saw most recently first. `first-seen` puts the oldest finding first, `last-seen` the most recently seen first, and `file` orders by path, in byte order, then by line. Each ends in the finding's number, so that two findings never tie. A finding that two runs saw is placed by the later one.
 
 ### The filter
 
@@ -40,23 +41,25 @@ With no filter the queue is the open findings nobody judged, of every profile, k
 
 The answer holds, besides the rows:
 
-- **`shown`**, how many findings the filter keeps, over every page, and **`total`**, how many the project holds.
+- **`shown`**, how many findings the filter keeps, over every page, and **`total`**, how many the project holds (across projects, the active projects together; on a filter that names a project, that project's, archived or not).
 - **`discardedHidden`**, how many discarded findings the filter hides: those that the rest of the filter keeps and the `list` it asks for leaves out. Discarded findings are hidden unless asked for, and counted, so that a person who sees none knows that some are there; unreviewed findings are never hidden by default.
+- **`readRuns`**, how many runs of the project were read so far, which tells a project no run reached from one whose runs left it no finding (across projects, the runs of every active project).
 - **`lastRun`**, the latest run that was read, with its number, its `view` (`full` or `public`) and the commit its review's diff ended at, `head`, when its source names one. It is absent until a run was read.
 
 ### Pages
 
-A page holds at most `limit` rows, 50 by default and 200 at most. When another page follows, `next` is its cursor, which `cursor` sends back. A cursor is a place in the order, not a count of the rows before it, so a decision made between two pages never moves a row past the person: a finding resolved on the first page leaves the queue, and the second page begins at the row that followed it. A cursor that is none of the ones a page gave, which includes one that names a time the database cannot keep, is answered 422 `request.invalid`.
+A page holds at most `limit` rows, 50 by default and 200 at most. When another page follows, `next` is its cursor, which `cursor` sends back. A cursor is a place in the order, not a count of the rows before it, so a decision made between two pages never moves a row past the person: a finding resolved on the first page leaves the queue, and the second page begins at the row that followed it. A cursor holds for the sort it was read in. A cursor that is none of the ones a page gave, which includes one of another sort and one that names a time the database cannot keep, is answered 422 `request.invalid`.
 
 ## The finding's page
 
 `GET /v1/projects/{project}/findings/{finding}` answers one finding by its number:
 
-- **What it is**: its number, profile, category, fingerprint and function, the first and last run that found it, and in how many runs.
+- **What it is**: its number, profile, category, fingerprint, file and function, the first and last run that found it, and in how many runs.
 - **Its last occurrence**, as it was stored: the verdict's line and the line it cited before it moved to its quote, its summary, its evidence and the row of it that counts, whether the quote matched, who found it, its test coverage, its votes with their reasoning, and its related code. With it, **its run's** number, view and `head`, `failOn`, the level at which the finding's profile fails a run, and the run's related-code summary.
 - **Its judgement and its lifecycle** as they read now.
 - **Its decisions**, the newest first, each with the one it follows and the one that follows it.
 - **Its history**, what each run that ran its profile says of it, as [runs and history](./20-runs-and-history.md#the-history-line) describes.
+- **Its neighbours**, `neighbours`, when `q` and `sort` say which list to walk (the same words as the queue's, the default list for none): `previous` and `next`, the numbers of the findings either side of it in that list, `total`, how many findings the filter keeps, and `position`, its place among them, from 1. A finding the filter does not keep, for one that was judged out of `judgement:undecided` a moment ago, has no `position` and still has the `previous` and `next` it would have had; and a word the project's filter does not read (`project`, which only the queue across projects reads) is answered 422 `filter.unknown`.
 
 ## In the browser
 
@@ -68,7 +71,7 @@ The bar has a line of text that holds the filter as it is sent, named `Filter`, 
 
 | Control | Word it writes | Takes |
 | --- | --- | --- |
-| `Project`, across projects only, first | `project` | `All` or a project, an archived one too |
+| `Project`, across projects only, first | `project` | `All` and the active projects, and the project the line's `project` word names when it is archived, so that the select is never blank while its filter applies |
 | `Status` | `status` | `Open`, `Resolved`, `All` |
 | `Judgement` | `judgement` | `Undecided`, `True`, `False`, `Not exploitable`, `All` |
 | `Profile` | `profile` | `All` and the project's profiles, which the platform counts for the open findings; across projects, the profiles of the rows read so far |
@@ -103,7 +106,7 @@ The `Level` and `Seen` headers are buttons that sort too: `Level` is the default
 | Profile | The finding's profile |
 | Votes | One pip a lens, filled for a vote that kept it, crossed for one that gave no answer, and an outline for one that rejected it, and the words `3 of 3`, `2 of 3, defenses dissents`, `1 of 3, impact and defenses dissent` or `1 of 3, 1 failed (503)`: how many kept it, the lenses that rejected it, the votes that gave no answer with the status or quorum's word for why |
 | Triage | The judgement's icon and words, `undecided`, `true`, `false: wrong claim`, `not exploitable: mitigated`, `false: checked elsewhere (2 locations)`, then `, resolved` when it is |
-| Seen | `#<first>–#<last> · <r> runs`: the first run that held the finding, the last, and how many; hidden under 1,280 pixels |
+| Seen | `#<first>–#<last> · <r> runs`: the first run that held the finding, the last, and how many; hidden under 1,280 pixels in a project's queue and under 1,536 pixels across projects, which has a column more |
 | The menu | `Triage #<n>`, for a person who can decide |
 
 Under 640 pixels each row is a card of labelled lines, and a person's density choice (the compact one makes each row 32 pixels instead of 44) sets the rows' height. Under the grid, a line says what the queue leaves out and which run it reads: `unreviewed findings are always shown · 2 discarded hidden · run #1 of 3333333 is a full result`, or `a public view`, and the line `Proof: none validated, no validator runs on this platform yet.` The queue reads 50 findings at a time: `Show more findings` reads the next page.
@@ -134,21 +137,25 @@ An action decides the findings selected in one request, each with the decision a
 
 The grid is one tab stop: `Tab` enters it and leaves it, and the arrows move inside. `Up` and `Down` move a row, keeping the column; `Left` and `Right` move among a row's checkbox, claim link and menu button; `Home` and `End` go to the first and last of the row; `Ctrl+Home` and `Ctrl+End` to the first and last row; `Page Up` and `Page Down` by 10 rows, and a move past the last row loaded reads the next page and goes on. `Space` ticks the checkbox in focus, `Shift+Space` selects the row from any of its controls, and `Enter` opens the claim's finding or the menu. While a menu or a dialog is open, the keys are its own, [as the accessibility page says](./45-themes-and-accessibility.md#the-keyboard). Where a decision takes the focus's control away, as the bar a batch hides, the focus goes to the grid, and a dialog gives it back to what opened it.
 
-### On the finding's page
+### The finding page in the browser
 
-The finding's page still decides by key: `t` judges it true, `f` and `n` open the choosers of why it is false and not exploitable (a letter for the reason, `enter` to record, `escape` to cancel), `u` sets the judgement back to undecided, `r` resolves it or reopens it, `j` and `k` open the next and the previous finding of the queue the person came from, and `escape` goes back to the queue with the same filter. A key typed in a field is that field's and decides nothing.
+The page is two columns from 1,280 pixels, one below, and decides with buttons: the person's keys are the browser's and the kit's, and no letter decides anything. It opens with a **head card** and, over it, the pager: `Previous`, `<i> of <t>` and `Next`, for the finding's neighbours in the list the person came from. The address' `q` and `sort`, which the queue writes into its links, go to the platform with the finding and on to the neighbours' links, so that `Next` walks the filter and the sort the person works in, **past the 50 rows the queue had loaded**, and `Previous` and `Next` are absent at the start and the end of the list. A finding the filter no longer lists, because the person just judged it out of `judgement:undecided`, says `<t> in the list` in place of its place, and keeps its `Next`. A finding opened from the queue across projects carries the filter less its `project` words, so that the pager walks that finding's own project. While the next finding loads the last one stays drawn, its triage card dimmed and out of reach, so that nothing is decided against a finding the person has left.
+
+The head card is `<profile> · <level> · <category> · kept by <k> of <t>`, to which each [profile's](#what-changes-by-profile) own words are added, with `first seen run #<n> · in <r> runs · identity: exact` beside it; under it the claim is the page's heading, and under that its place, `<file>:<line> · in <function>`, with `(cited at line 86, moved to its quote)` when the quote was found elsewhere than the voters cited, and the file alone or `(no path)` as in the queue's `Where`.
+
+**The triage card** says the judgement, with `expires <date>` for a not exploitable one, and the lifecycle, `open` or `resolved`, and has a button for each decision that changes something: `Mark true`, `Mark false…`, `Mark not exploitable…`, `Set back to undecided` in place of the button of the judgement that holds, and `Resolve` or `Reopen`. A decision that needs no reason is recorded at once; the other two open `Why false?` and `Why not exploitable?`, as the queue's menu does. While one is recorded every button waits and the one pressed says `Recording…`. A toast says `Recorded: true.` and offers `Undo` for 8 seconds; the card, the decisions, the pager and the sidebar's count are read again from the platform. The focus never goes to the page's body: when the button pressed is replaced by the one that takes its place, the focus goes to that one, as it does when a dialog closes after recording and when the card is redrawn after a conflict, where the toast says `Someone else decided this finding since you opened it: the page now shows their decision.` and the card shows the decision that won. A viewer sees `Your role, viewer, cannot triage: a triager or an admin can.` and no button; an archived project's finding has none either.
+
+The page keeps no state of one finding for the next: when the person moves with `Previous` or `Next`, or to another project's finding, a dialog left open, a recording in flight and the `Undo` of a toast are dropped, and an answer that comes late for the finding the person left is ignored. A finding the project does not hold says `No such finding.` with `Back to the findings`, which keeps the filter.
 
 ### The finding's lines
 
-The page opens with a head, `<profile> · <level> · <category> · kept by <k> of <t>`, to which each [profile's](#what-changes-by-profile) own words are added, and `first seen run #<n> · in <r> runs · identity: exact` under it. Then the place, `<file>:<line> · in <function>`, with `(cited at line 86, moved to its quote)` when the quote was found elsewhere than the voters cited, and the file alone or `(no path)` as in the queue's `Where`; the summary; and the evidence, row by row, numbered by quorum's rule (a file-level finding's rows have no number), with the row of the cited line marked `▸` and a line under it, `the quote matched line 88` or `the quote did not match the cited line`; a finding with no line, a file-level one, has none to name, so its line reads `the quote matched` or `the quote did not match`, and the row of its evidence that counts keeps the `▸`. The lines that follow are:
+The cards of the wide column are:
 
-- **Votes**, one for each lens: `reachability  keep  <its reasoning>`, `reject`, or `failed: <quorum's words>`.
-- **Coverage**, when the result measured it: `the cited line: partial`.
-- **Related**, the code the voters were shown beside it: `src/db/client.ts:10-24, the definition of query`, `src/routes/items.ts:31-40, a caller of runQuery (cut)`, and `(read at <commit>, <the merge base | HEAD | the reviewed commit>)` for where it was read, or `none: <quorum's words>`.
-- **Proof**, `not validated: no validator runs on this platform yet`.
-- **Triage**, the judgement as it reads now, the keys, and a button for each.
-- **History**, [the history line](./20-runs-and-history.md#the-history-line), among them `#14 not seen, the run had a gap (<reason>), so no evidence`, `#13 not seen, the profile asked its finder nothing, so no evidence` and `#15 not seen, no <scanner> report was read, so no evidence`.
-- **Decisions**, the newest first, each as `<what it decided> · <who> · <how long ago>`, then `· expires <date>` for a not exploitable one, with its note under it, or `none`.
+- **Evidence**, row by row, numbered by quorum's rule (a file-level finding's rows have no number), with the row of the cited line marked `▸`, and a line under it, `the quote matched line 88` or `the quote did not match the cited line`; a finding with no line, a file-level one, has none to name, so its line reads `the quote matched` or `the quote did not match`, and the row of its evidence that counts keeps the `▸`.
+- **Votes · kept by <k> of <t>**, one for each lens: `reachability  keep  <its reasoning>`, `reject`, or `failed: <quorum's words>`, a reasoning cut after six lines with `Show all`.
+- **Context**, with **Coverage** when the result measured it, `the cited line: partial`; **Related**, the code the voters were shown beside it: `src/db/client.ts:10-24, the definition of query`, `src/routes/items.ts:31-40, a caller of runQuery (cut)`, and `(read at <commit>, <the merge base | HEAD | the reviewed commit>)` for where it was read, taken from the page's own fields, or `none: <quorum's words>`; and **Proof**, `not validated: no validator runs on this platform yet`.
+
+Beside them, or under the head on a phone, come the triage card, **Decisions**, the newest first, each as `<what it decided> · <who> · <how long ago>`, then `· expires <date>` for a not exploitable one and `· in a batch of <n>` for a decision a batch made, with its note under it, or `None yet.`; and **History · <r> runs**, [the history](./20-runs-and-history.md#the-history-line), newest first, the first ten and `Show all <r> runs` for the rest, among them `#14 not seen, the run had a gap (<reason>), so no evidence`, `#13 not seen, the profile asked its finder nothing, so no evidence` and `#15 not seen, no <scanner> report was read, so no evidence`.
 
 Every text of a result or of a person, a summary, a path, a rule, a quote, a note, is drawn as text and never read as markup.
 
@@ -250,7 +257,7 @@ A decision keeps the occurrence of the finding it was made on, so that it is rea
 - **The occurrence** of that run: its list, line and cited line, its summary, its evidence and the row of it that counts, whether the quote matched, its votes kept and total, its confidence and its function, and its votes, each as the lens, whether it kept, and why it gave no answer.
 - **The proof**, `validation`, which is empty in this version: no validator runs on this platform yet.
 
-Beside it, the decision keeps who decided it, a person, when, and how long they took, and, in the finding's page, which decision follows it.
+Beside it, the decision keeps who decided it, a person, when, and how long they took (a decision of a batch keeps its batch instead of the time it took), and, in the finding's page, which decision follows it.
 
 ## Next
 
