@@ -69,6 +69,14 @@ describe('firstRun', () => {
       expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.21.0 · your sign-in: sso.example.com')
     })
 
+    it('sits as high as the mockup\'s: the layout\'s padding alone above the head, and a small foot line', async () => {
+      const { wrapper } = await page()
+
+      expect(wrapper.element.className).not.toMatch(/\bsm:py-8\b/)
+      expect(wrapper.find('p[data-first-run-foot]').classes()).toContain('text-xs/4')
+      expect(wrapper.find('p[data-first-run-foot]').classes()).not.toContain('text-sm')
+    })
+
     it('names the release once while the platform reads one alone, and draws the sign-in as the text it is', async () => {
       const { wrapper } = await page({ quorum: { first: '0.18.0', last: '0.18.0' }, signIn: `sso${String.fromCharCode(0x202E)}.example.com` })
 

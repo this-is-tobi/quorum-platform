@@ -205,8 +205,10 @@ test.describe('the first run, on a platform of its own, in the local mode', () =
     // The new project's dashboard, awaiting its first run, with the card on top and its first step Done.
     await expect(page).toHaveURL(`${stack.appURL}/projects/acme-payments`)
     await expect(page.getByRole('heading', { name: 'payments', level: 1 })).toBeVisible()
-    await expect(page.getByText('Awaiting first run', { exact: true })).toBeVisible()
     await expect(steps).toBeVisible()
+    await expect(page.getByText('Awaiting first run', { exact: true })).toHaveCount(0)
+    await expect(steps.getByRole('link', { name: 'Upload a result' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Needs attention', exact: true })).toHaveCount(0)
     await expect(steps.locator('li').first()).toContainText('Done')
     await expect(steps.locator('li').nth(1)).not.toContainText('Done')
     await expect(page.getByRole('button', { name: 'payments' })).toBeVisible()
@@ -222,7 +224,7 @@ test.describe('the first run, on a platform of its own, in the local mode', () =
     const chooser = page.waitForEvent('filechooser')
     await page.getByRole('button', { name: 'Choose a file' }).click()
     await (await chooser).setFiles(resultFile('all-profiles'))
-    await expect(page.getByRole('main').getByRole('status')).toContainText('Stored run #1 of acme-payments')
+    await expect(page.getByRole('main').getByRole('status')).toContainText('Stored run #1 of payments')
 
     await nav.getByRole('link', { name: 'Dashboard' }).click()
     await expect(page.locator('[data-tile]').filter({ hasText: 'Last run' })).toContainText('#1')

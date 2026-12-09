@@ -111,4 +111,19 @@ describe('localSignInPage', () => {
     expect(wrapper.find('[role="status"]').exists()).toBe(true)
     expect(wrapper.find('[role="status"]').text()).toBe('')
   })
+
+  it('takes no room for the region while it is empty, so that the card\'s bottom padding is its top\'s, and a margin once it speaks', async () => {
+    const { wrapper } = await page()
+    const region = wrapper.find('[role="status"]')
+
+    expect(region.classes()).not.toContain('mt-4')
+    expect(region.classes()).not.toContain('min-h-5')
+    expect(wrapper.find('section').element.lastElementChild).toBe(region.element)
+
+    fake.answer('POST /auth/local/code', { status: 204 })
+    await wrapper.findAll('button')[1]!.trigger('click')
+    await flushPromises()
+
+    expect(region.classes()).toContain('mt-4')
+  })
 })

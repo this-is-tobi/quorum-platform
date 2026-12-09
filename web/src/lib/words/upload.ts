@@ -1,5 +1,6 @@
 import type { components } from '~/types/api'
 import { shownText } from '~/lib/shown-text'
+import { openRun } from './attention'
 import { sourceWords } from './source'
 
 type Outcome = components['schemas']['Outcome']
@@ -10,36 +11,43 @@ export interface UploadOutcome {
   outcome: Outcome
 }
 
-/** The words of an upload's answer: its lines, and apart from them the words of the link to the run it read. */
+/** The words of an upload's answer, as the card draws them: its head, its lines under it, and apart from them the words of the link to the run. */
 export interface UploadWords {
+  /** The card's head: `Stored run #<n> of <project>`, or the outcome's own words. None for a result stored unread that the API sent no note with. */
+  title?: string
   lines: string[]
-  /** `Open run #<n>`, which the page draws as a link to the run: none but for a run stored and read. */
+  /** `Open run #<n>`, which the page draws as a link to the run: for a run stored and read, and for the duplicate that names it. */
   link?: string
 }
 
 /**
- * The lines an upload's answer reads as (Decision 34): the run stored and a line for
- * each profile, then the link to it, apart; the duplicate that changed nothing; or, for a
- * result of a release the platform does not hold, the note the API composed, shown as it
- * was sent, and no words of the app's own when it sent none.
+ * The words an upload's answer reads as (Decision 34, drawn as the design's 5.8 card): the run stored as the head, a
+ * line for its source and one for each profile, then the link to it, apart; the duplicate that changed nothing, as
+ * the head, with the link to the run it names; or, for a result of a release the platform does not hold, the note the
+ * API composed as the head, shown as it was sent, and no words of the app's own when it sent none. The project is
+ * named as the rest of the app names it: `name` is its name, or its slug when the list holds no entry for it.
  */
-export function uploadWords({ project, outcome }: UploadOutcome): UploadWords {
+export function uploadWords({ project, outcome }: UploadOutcome, name: string = project): UploadWords {
   const { run } = outcome
   switch (outcome.status) {
     case 'duplicate':
-      return { lines: [`This result is run #${run.number} already: it was stored once, and nothing changed.`] }
+      return { title: `This result is run #${run.number} already: it was stored once, and nothing changed.`, lines: [], link: openRun(run.number) }
     case 'stored-unread':
-      return { lines: outcome.note ? [outcome.note] : [] }
+      return outcome.note ? { title: outcome.note, lines: [] } : { lines: [] }
     default:
       return {
+        title: `Stored run #${run.number} of ${name}`,
         lines: [
-          `Stored run #${run.number} of ${project}: ${sourceWords(run.source ?? {})}, quorum ${run.quorumVersion}, ${run.view === 'public' ? 'a public view' : 'a full result'}.`,
+          `${sourceWords(run.source ?? {})}, quorum ${run.quorumVersion}, ${run.view === 'public' ? 'a public view' : 'a full result'}.`,
           ...outcome.profiles.map(p => `${p.profile}: ${p.kept} kept (${p.new} new, ${p.seen} seen before) · ${p.unreviewed} unreviewed · ${p.discarded} discarded`),
         ],
-        link: `Open run #${run.number}`,
+        link: openRun(run.number),
       }
   }
 }
+
+/** The card's button that takes the answer away and brings the zone back. */
+export const uploadAnother = 'Upload another'
 
 /** What the upload page says of a project in its address that the list does not hold: the slug is the address's, so shown text. */
 export function unknownUploadProject(slug: string): string {

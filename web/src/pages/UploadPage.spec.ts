@@ -83,6 +83,17 @@ describe('uploadPage', () => {
     expect(wrapper.findAll('button').map(button => button.text())).toContain('Choose a file')
   })
 
+  it('leaves the line out where there is no zone: for a viewer, and for an archived project', async () => {
+    useSession().me.value = viewer
+    expect((await page()).wrapper.text()).not.toContain('Run quorum anywhere')
+    expect((await page('/upload')).wrapper.text()).not.toContain('Run quorum anywhere')
+
+    useSession().me.value = admin
+    useProjects().reset()
+    fake.answer('GET /v1/projects', { body: [archived, project] })
+    expect((await page('/projects/archived-project/upload')).wrapper.text()).not.toContain('Run quorum anywhere')
+  })
+
   it('draws the name of the project as the text it is', async () => {
     fake.answer('GET /v1/projects', { body: [{ ...project, name: `Exam${String.fromCharCode(0x202E)}ple` }] })
 
@@ -259,13 +270,42 @@ describe('uploadPage', () => {
     await choose(wrapper, file())
     await flushPromises()
 
-    const lines = wrapper.findAll('[role="status"] p').map(p => p.text())
-    expect(lines).toEqual([
-      'Stored run #7 of example-project: range aaaaaaa...ccccccc, quorum 0.18.0, a full result.',
+    const card = wrapper.find('[role="status"] [data-slot="card"]')
+    expect(card.find('h2').text()).toBe('Stored run #7 of Example')
+    expect(card.findAll('p').map(p => p.text())).toEqual([
+      'range aaaaaaa...ccccccc, quorum 0.18.0, a full result.',
       'security: 3 kept (2 new, 1 seen before) · 4 unreviewed · 5 discarded',
-      'Open run #7',
     ])
+    expect(card.findAll('a, button').map(control => control.text())).toEqual(['Open run #7', 'Upload another'])
+    expect(card.find('a').attributes('href')).toBe('/projects/example-project/runs/7')
+    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
     expect(fake.made('POST /v1/projects/example-project/runs')).toHaveLength(1)
+  })
+
+  it('names the project by its name, drawn as the text it is, and by its slug once the list holds no entry for it', async () => {
+    fake.answer('GET /v1/projects', { body: [{ ...project, name: `Exam${String.fromCharCode(0x202E)}ple` }] })
+    fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
+    const { wrapper } = await page()
+
+    await choose(wrapper, file())
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"] h2').text()).toBe('Stored run #7 of Exam<U+202E>ple')
+    expect(wrapper.find('[role="status"] h2 [data-shown-text]').exists()).toBe(true)
+  })
+
+  it('takes the card away on Upload another, brings the zone back, and moves the focus to its Choose a file', async () => {
+    fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
+    const { wrapper } = await page()
+    await choose(wrapper, file())
+    await flushPromises()
+
+    await wrapper.findAll('button').find(button => button.text() === 'Upload another')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-slot="card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(wrapper.findAll('button').find(button => button.text() === 'Choose a file')!.element)
   })
 
   it('reads the shell\'s list again once a result is stored, so that no page says the project has no run', async () => {
@@ -332,8 +372,11 @@ describe('uploadPage', () => {
     release()
     await flushPromises()
     expect(wrapper.find('[role="status"]').text()).toContain('Stored run #7')
-    expect(zone.attributes('aria-disabled')).toBe('false')
+    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
+
+    await wrapper.findAll('button').find(found => found.text() === 'Upload another')!.trigger('click')
     expect(button().attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-testid="drop-zone"]').attributes('aria-disabled')).toBe('false')
   })
 
   it('shows a duplicate as the nothing it changed', async () => {
@@ -343,7 +386,10 @@ describe('uploadPage', () => {
     await choose(wrapper, file())
     await flushPromises()
 
-    expect(wrapper.find('[role="status"]').text()).toBe('This result is run #7 already: it was stored once, and nothing changed.')
+    const card = wrapper.find('[role="status"] [data-slot="card"]')
+    expect(card.find('h2').text()).toBe('This result is run #7 already: it was stored once, and nothing changed.')
+    expect(card.findAll('p')).toHaveLength(0)
+    expect(card.findAll('a, button').map(control => control.text())).toEqual(['Open run #7', 'Upload another'])
   })
 
   it('shows the note of a result stored unread as the platform sent it', async () => {
@@ -354,7 +400,9 @@ describe('uploadPage', () => {
     await choose(wrapper, file())
     await flushPromises()
 
-    expect(wrapper.find('[role="status"]').text()).toBe(note)
+    const card = wrapper.find('[role="status"] [data-slot="card"]')
+    expect(card.find('h2').text()).toBe(note)
+    expect(card.findAll('a, button').map(control => control.text())).toEqual(['Upload another'])
   })
 
   it.each([
@@ -368,7 +416,12 @@ describe('uploadPage', () => {
     await choose(wrapper, file())
     await flushPromises()
 
-    expect(wrapper.find('[role="status"]').text()).toBe(`Refused: ${title}`)
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.attributes('data-slot')).toBe('alert')
+    expect(alert.classes()).toContain('text-destructive')
+    expect(alert.find('[data-slot="alert-description"]').text()).toBe(`Refused: ${title}`)
+    expect(alert.find('button').text()).toBe('Upload another')
+    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
   })
 
   it('composes the one sentence the app writes when the platform denies the upload', async () => {
@@ -378,7 +431,7 @@ describe('uploadPage', () => {
     await choose(wrapper, file())
     await flushPromises()
 
-    expect(wrapper.find('[role="status"]').text()).toBe('Refused: Your role, triager, cannot upload: a triager or an admin can.')
+    expect(wrapper.find('[role="alert"] [data-slot="alert-description"]').text()).toBe('Refused: Your role, triager, cannot upload: a triager or an admin can.')
   })
 
   it('says an upload did not reach the platform, with the message of what failed', async () => {
@@ -393,7 +446,15 @@ describe('uploadPage', () => {
     await choose(wrapper, file())
     await flushPromises()
 
-    expect(wrapper.find('[role="status"]').text()).toBe('The upload did not reach the platform: Failed to fetch. Try again.')
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.find('[data-slot="alert-description"]').text()).toBe('The upload did not reach the platform: Failed to fetch. Try again.')
+    expect(alert.classes()).toContain('text-destructive')
+
+    await alert.find('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(wrapper.findAll('button').find(button => button.text() === 'Choose a file')!.element)
   })
 
   it('uploads a dropped file, and draws its name as the text it is', async () => {

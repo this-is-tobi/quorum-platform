@@ -82,8 +82,9 @@ describe('projectSettingsPage', () => {
     expect(wrapper.find('h1').text()).toBe('Settings')
     const details = card(wrapper, 'Details')!
     expect(details.find('h2').text()).toBe('Details')
-    expect(details.findAll('label').map(label => label.text())).toEqual(['Name', 'Repository', 'Default branch', 'Slug'])
-    expect([input(wrapper, 'Name').value, input(wrapper, 'Repository').value, input(wrapper, 'Default branch').value, input(wrapper, 'Slug').value]).toEqual(['Acme payments', 'https://code.example.com/acme/payments', 'main', 'acme-payments'])
+    expect(details.findAll('label').map(label => label.text())).toEqual(['Name', 'Repository', 'Default branch'])
+    expect(details.find('dt').text()).toBe('Slug')
+    expect([input(wrapper, 'Name').value, input(wrapper, 'Repository').value, input(wrapper, 'Default branch').value, details.find('dd').text()]).toEqual(['Acme payments', 'https://code.example.com/acme/payments', 'main', 'acme-payments'])
     expect(card(wrapper, 'Details')!.attributes('aria-labelledby')).toBeUndefined()
   })
 
@@ -91,9 +92,15 @@ describe('projectSettingsPage', () => {
     const wrapper = await page()
 
     expect(['Name', 'Repository', 'Default branch'].map(label => input(wrapper, label).readOnly)).toEqual([false, false, false])
-    expect(input(wrapper, 'Slug').readOnly).toBe(true)
-    expect(wrapper.text()).toContain('The slug names the project in addresses and in CI\'s trust: it does not change.')
-    expect(input(wrapper, 'Slug').getAttribute('aria-describedby')).toBe(wrapper.find('[data-slot="field-description"]').attributes('id'))
+    expect(wrapper.findAll('input').map(field => field.element.id)).toEqual(['settings-name', 'settings-repository', 'settings-branch'])
+    const slug = wrapper.find('dd')
+    expect(slug.text()).toBe('acme-payments')
+    expect(slug.classes()).toContain('font-mono')
+    expect(slug.find('[data-shown-text]').exists()).toBe(true)
+    const note = wrapper.find('[data-slot="field-description"]')
+    expect(note.text()).toBe('The slug names the project in addresses and in CI\'s trust: it does not change.')
+    expect(slug.attributes('aria-describedby')).toBe(note.attributes('id'))
+    expect(slug.element.closest('dl')!.nextElementSibling).toBe(note.element)
   })
 
   it('saves what changed, alone, says Saved. and reads the projects again', async () => {

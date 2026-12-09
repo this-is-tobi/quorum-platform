@@ -107,7 +107,10 @@ test('edits a project\'s name and default branch, and keeps its slug', async ({ 
 
   const name = page.getByLabel('Name', { exact: true })
   await expect(name).toHaveValue(slug)
-  await expect(page.getByLabel('Slug', { exact: true })).toHaveAttribute('readonly', '')
+  // The slug is read, not edited: text under its name, with its note, and no field.
+  await expect(page.getByLabel('Slug', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('term').filter({ hasText: 'Slug' })).toBeVisible()
+  await expect(page.getByRole('definition')).toHaveText(slug)
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   await name.fill(`${slug} renamed`)
   await page.getByLabel('Default branch', { exact: true }).fill('trunk')
@@ -233,4 +236,34 @@ test('refuses a result sent to an archived project, in the platform\'s words, an
   expect(restored.ok()).toBe(true)
   const stored = await upload(admin, slug, resultFile('minimal'))
   expect(stored.status(), await stored.text()).toBe(201)
+})
+
+test('breaks a repository link after a slash or a hyphen at 375 px, never inside a word, and names it by its whole address', async ({ page }) => {
+  const slug = freshSlug('checkoutservicenamed')
+  await newProject(admin, slug)
+  await page.setViewportSize({ width: 375, height: 800 })
+  await openProjects(page)
+  await findRow(page, slug)
+
+  const address = `github.com/example/${slug}`
+  const link = page.getByRole('link', { name: address, exact: true })
+  await expect(link).toBeVisible()
+  // Each word between a slash or a hyphen is one box on one line, or the link broke inside it.
+  const broken = await link.evaluate((anchor) => {
+    const walker = document.createTreeWalker(anchor, NodeFilter.SHOW_TEXT)
+    const words: string[] = []
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      for (const word of (node.textContent ?? '').matchAll(/[^/-]+/g)) {
+        const range = document.createRange()
+        range.setStart(node, word.index)
+        range.setEnd(node, word.index + word[0].length)
+        if (range.getClientRects().length > 1) {
+          words.push(word[0])
+        }
+      }
+    }
+    return words
+  })
+  expect(broken).toEqual([])
+  expect((await link.boundingBox())!.height).toBeGreaterThan(30)
 })

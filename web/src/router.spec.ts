@@ -489,6 +489,15 @@ describe('route meta', () => {
 
     expect((await crumbsAt('/projects/acme/runs'))[1]!.label).toBe('Acme payments')
   })
+
+  it('marks the slug that stands in for the project\'s name as provisional, until the list names it', async () => {
+    useProjects().list.value = null
+    expect((await crumbsAt('/projects/acme/runs'))[1]!.provisional).toBe(true)
+
+    useProjects().list.value = [acme]
+
+    expect((await crumbsAt('/projects/acme/runs'))[1]!.provisional).toBeFalsy()
+  })
 })
 
 describe('routes', () => {
@@ -555,6 +564,12 @@ describe('documentTitle', () => {
     expect(documentTitle([{ label: 'Overview' }])).toBe('Overview · quorum-platform')
     expect(documentTitle([{ label: 'Sign in' }])).toBe('Sign in · quorum-platform')
     expect(documentTitle([])).toBe('quorum-platform')
+  })
+
+  it('leaves out a crumb that stands in for a name not yet known, and names the page alone', () => {
+    expect(documentTitle([{ label: 'Overview' }, { label: 'acme-payments', provisional: true }, { label: 'Dashboard' }])).toBe('Dashboard · quorum-platform')
+    expect(documentTitle([{ label: 'Overview' }, { label: 'acme-payments', provisional: true }, { label: 'Findings' }, { label: '#12' }])).toBe('#12 · Findings · quorum-platform')
+    expect(documentTitle([{ label: 'Overview' }, { label: 'Acme payments' }, { label: 'Dashboard' }])).toBe('Dashboard · Acme payments · quorum-platform')
   })
 
   it('draws a crumb that holds a hidden character as its label', () => {

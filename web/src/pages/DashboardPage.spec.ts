@@ -69,9 +69,10 @@ function answerAll(body: Project = project) {
   fake.answer('GET /v1/stats/held', { body: held })
 }
 
-async function page(me: Me = admin, listed: Project | null = project) {
+// `others` are the organization's other projects: with one, the project is not its only, and no card of first steps shows.
+async function page(me: Me = admin, listed: Project | null = project, others: Project[] = []) {
   useSession().me.value = me
-  useProjects().list.value = listed === null ? [] : [listed]
+  useProjects().list.value = listed === null ? [] : [listed, ...others]
   const component = { render: () => null }
   const router = createRouter({
     history: createMemoryHistory(),
@@ -209,18 +210,39 @@ describe('dashboardPage', () => {
     expect(asViewer.text()).not.toContain('Upload a result')
   })
 
-  it('reads —, and one empty card in the charts\' place, for a project no run has reached', async () => {
-    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, lastRun: undefined, open: { total: 0, byProfile: [] } } } })
-    const wrapper = await page()
+  describe('a project no run has reached, beside others', () => {
+    const awaiting = { ...project, summary: { ...summary, lastRun: undefined, open: { total: 0, byProfile: [] } } }
+    const other = { ...project, slug: 'acme-web', name: 'Acme web' }
+    const before = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 
-    expect(wrapper.findAll('[data-tile]').map(tile => tile.find('.text-2xl').text())).toEqual(['—', '—', '—', '—', '—'])
-    expect(wrapper.find('header p').text()).toContain('awaiting first run')
-    expect(wrapper.text()).toContain('Awaiting first run')
-    expect(wrapper.find('[data-slot="empty-icon"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('No result has reached Acme payments yet. Run quorum with -f json and upload the file.')
-    expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(2)
-    expect(wrapper.find('[role="figure"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Open findings by judgement')
+    it('reads —, and one empty card in the charts\' place, with the head\'s button and the card\'s', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      const wrapper = await page(admin, awaiting, [other])
+
+      expect(wrapper.findAll('[data-tile]').map(tile => tile.find('.text-2xl').text())).toEqual(['—', '—', '—', '—', '—'])
+      expect(wrapper.find('header p').text()).toContain('awaiting first run')
+      expect(wrapper.text()).toContain('Awaiting first run')
+      expect(wrapper.find('[data-slot="empty-icon"]').exists()).toBe(true)
+      expect(wrapper.text()).toContain('No result has reached Acme payments yet. Run quorum with -f json and upload the file.')
+      expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(2)
+      expect(wrapper.find('[role="figure"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Open findings by judgement')
+    })
+
+    it('puts the empty card before the tiles, so that the next step is not below five empty cards', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      const wrapper = await page(admin, awaiting, [other])
+
+      expect(before(wrapper.find('[data-slot="empty"]').element, wrapper.find('[data-tile]').element)).toBe(true)
+    })
+
+    it('draws no Needs attention, which would say nothing needs it of a project that has no run', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      const wrapper = await page(admin, awaiting, [other])
+
+      expect(wrapper.find('section[aria-label="Needs attention"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Nothing needs attention')
+    })
   })
 
   describe('the card of steps to a first triage', () => {
@@ -236,6 +258,28 @@ describe('dashboardPage', () => {
       expect(items.map(item => item.text().includes('Done'))).toEqual([true, false, false])
       expect(steps(wrapper).find('form').exists()).toBe(false)
       expect(wrapper.find('header').element.nextElementSibling).toBe(steps(wrapper).element)
+    })
+
+    it('stands in for the Awaiting first run card: its second step holds the one Upload a result beside the head\'s, and no Needs attention is drawn', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      const wrapper = await page(admin, awaiting)
+      const uploads = wrapper.findAll('a').filter(link => link.text() === 'Upload a result')
+
+      expect(wrapper.find('[data-slot="empty"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Awaiting first run')
+      expect(uploads).toHaveLength(2)
+      expect(uploads.map(link => link.element.closest('header') !== null)).toEqual([true, false])
+      expect(steps(wrapper).findAll('li')[1]!.find('a').text()).toBe('Upload a result')
+      expect(steps(wrapper).find('section[aria-label="Needs attention"]').exists()).toBe(false)
+      expect(wrapper.find('section[aria-label="Needs attention"]').exists()).toBe(false)
+    })
+
+    it('comes before the tiles, and offers a viewer no upload', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      const wrapper = await page(viewer, awaiting)
+
+      expect(steps(wrapper).element.compareDocumentPosition(wrapper.find('[data-tile]').element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+      expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(0)
     })
 
     it('is drawn for a viewer too, since it says where the organization stands', async () => {
@@ -284,6 +328,31 @@ describe('dashboardPage', () => {
       release()
       await flushPromises()
       expect(steps(wrapper).exists()).toBe(true)
+    })
+  })
+
+  describe('an archived project', () => {
+    const archived = { ...project, archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
+    const refused = { kind: 'run-refused', project: { slug: 'acme-payments', name: 'Acme payments' }, run: 15, reason: 'The result is not valid JSON.' }
+
+    it('leaves out of Needs attention the lines that ask for a decision, and keeps the runs\'', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: archived })
+      fake.answer('GET /v1/attention', { body: { asOf, items: [...attention.items, refused, { kind: 'undecided-old', project: { slug: 'acme-payments', name: 'Acme payments' }, count: 12, filter: filter('status:open judgement:undecided age:31-') }] } })
+      const wrapper = await page(admin, archived)
+      const card = wrapper.find('section[aria-label="Needs attention"]')
+
+      expect(card.findAll('li').map(line => line.find('span').text())).toEqual(['Run #15 was refused when read: The result is not valid JSON.'])
+    })
+
+    it('says the project is archived when nothing else is left to ask', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: archived })
+      const wrapper = await page(admin, archived)
+
+      expect(wrapper.find('section[aria-label="Needs attention"]').text()).toContain('Nothing needs attention: Acme payments is archived.')
+    })
+
+    it('keeps asking for decisions on an active project', async () => {
+      expect((await page()).find('section[aria-label="Needs attention"]').text()).toContain('3 new in run #16, not judged yet')
     })
   })
 

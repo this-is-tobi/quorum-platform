@@ -11,16 +11,17 @@ import { Skeleton } from '~/components/ui/skeleton'
 import { loadWords } from '~/composables/useLoad'
 import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
-import { attentionEmpty, attentionTitle, attentionWhat, gaps, newNotJudged, openFindings, openRun, refused, storedUnread, undecidedOld } from '~/lib/words/attention'
+import { attentionArchived, attentionEmpty, attentionTitle, attentionWhat, gaps, newNotJudged, openFindings, openRun, refused, storedUnread, undecidedOld } from '~/lib/words/attention'
 
 /**
  * What needs a person first (the design's 5.1): at most eight lines, each a count or a run and where to go on
  * it, in the order the platform sent them. On a project's dashboard the lines are of that project and leave its
- * name out; on the overview each names its project. The card loads and fails on its own.
+ * name out; on the overview each names its project. On an archived project, which takes no decision, the lines that ask
+ * for one are left out and the runs' lines stay. The card loads and fails on its own.
  */
 type Item = components['schemas']['AttentionItem']
 
-const props = defineProps<{ project?: string }>()
+const props = defineProps<{ project?: string, archived?: { name: string } }>()
 const router = useRouter()
 
 const stats = useStats('/v1/attention', () => props.project === undefined ? {} : { project: props.project })
@@ -58,7 +59,12 @@ function lineOf(item: Item): Line | undefined {
   }
 }
 
-const lines = computed(() => (stats.data.value?.items ?? []).slice(0, 8).map(lineOf).filter(line => line !== undefined))
+const asksForDecision = (item: Item) => item.kind === 'undecided-old' || item.kind === 'new-not-judged'
+const lines = computed(() => (stats.data.value?.items ?? [])
+  .filter(item => props.archived === undefined || !asksForDecision(item))
+  .slice(0, 8)
+  .map(lineOf)
+  .filter(line => line !== undefined))
 const failure = computed(() => stats.error.value === undefined ? '' : loadWords(attentionWhat, { error: stats.error.value, pending: false, slow: false }))
 </script>
 
@@ -81,7 +87,10 @@ const failure = computed(() => stats.error.value === undefined ? '' : loadWords(
         </li>
       </ul>
       <p v-else class="text-sm text-muted-foreground">
-        {{ attentionEmpty }}
+        <ShownText v-if="archived" :text="attentionArchived(archived.name)" />
+        <template v-else>
+          {{ attentionEmpty }}
+        </template>
       </p>
     </template>
     <Skeleton v-else-if="stats.slow.value" class="h-16 w-full" />

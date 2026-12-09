@@ -148,7 +148,7 @@ async function clearTheSearch() {
       <p v-if="refusal" role="alert" class="text-destructive text-sm">
         <ShownText :text="refusal" />
       </p>
-      <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-3">
         <Tabs v-model="tab">
           <TabsList :aria-label="projectsPageTitle" class="h-10">
             <TabsTrigger value="active" class="px-3">
@@ -159,7 +159,7 @@ async function clearTheSearch() {
             </TabsTrigger>
           </TabsList>
         </Tabs>
-        <div class="relative w-full sm:w-72">
+        <div class="relative w-full sm:w-80">
           <Search class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" aria-hidden="true" />
           <Input :id="searchId" v-model="query" type="search" :placeholder="searchProjects" :aria-label="searchProjects" autocomplete="off" class="pl-9" />
         </div>

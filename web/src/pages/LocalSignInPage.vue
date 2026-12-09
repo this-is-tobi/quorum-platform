@@ -76,8 +76,8 @@ async function printNewCode() {
         </Button>
       </div>
     </form>
-    <!-- The region is there before its words, so that a screen reader announces them. -->
-    <p role="status" class="mt-4 min-h-5 text-sm">
+    <!-- The region is there before its words, so that a screen reader announces them; it holds no room until it has some. -->
+    <p role="status" class="text-sm" :class="message && 'mt-4'">
       <ShownText v-if="message" :text="message" />
     </p>
   </section>

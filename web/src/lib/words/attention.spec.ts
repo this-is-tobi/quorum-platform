@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attentionEmpty, attentionTitle, attentionWhat, gaps, newNotJudged, openFindings, openRun, refused, storedUnread, undecidedOld } from './attention'
+import { attentionArchived, attentionEmpty, attentionTitle, attentionWhat, gaps, newNotJudged, openFindings, openRun, refused, storedUnread, undecidedOld } from './attention'
 
 describe('the words of what needs attention', () => {
   it('names the card, its two links and its empty line', () => {
@@ -8,6 +8,7 @@ describe('the words of what needs attention', () => {
     expect(openFindings).toBe('Open the findings')
     expect(openRun(18)).toBe('Open run #18')
     expect(attentionEmpty).toBe('Nothing needs attention: every finding is judged and every last run was read whole.')
+    expect(attentionArchived('acme-payments')).toBe('Nothing needs attention: acme-payments is archived.')
   })
 
   it('says the undecided findings older than 30 days, with the project on the overview only', () => {

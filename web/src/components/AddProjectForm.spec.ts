@@ -53,6 +53,18 @@ describe('addProjectForm', () => {
     expect((await form()).wrapper.find('form').classes()).not.toContain('sm:grid-cols-2')
   })
 
+  it('shows an example in each of the three text fields, and sets the helps at 12 px', async () => {
+    const { wrapper } = await form()
+
+    expect(wrapper.findAll('input').map(input => input.attributes('placeholder'))).toEqual(['https://code.example.com/acme/payments', 'payments', 'acme-payments', undefined])
+    const helps = wrapper.findAll('[data-slot="field-description"]')
+    expect(helps).toHaveLength(2)
+    for (const help of helps) {
+      expect(help.classes()).toContain('text-xs/4')
+      expect(help.classes()).not.toContain('text-sm')
+    }
+  })
+
   it('draws what the actions slot holds before the submit button', async () => {
     const { wrapper } = await form({}, { actions: '<button type="button">Cancel</button>' })
 

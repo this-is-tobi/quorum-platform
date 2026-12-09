@@ -20,20 +20,20 @@ const added = computed(() => (projects.list.value?.length ?? 0) > 0)
 </script>
 
 <template>
-  <div class="mx-auto flex max-w-4xl flex-col gap-6 py-4 sm:py-8">
+  <div class="mx-auto max-w-4xl">
     <template v-if="isAdmin">
       <div>
         <h1 class="text-2xl/8 font-semibold tracking-tight">
           {{ firstRunWords.title }}
         </h1>
-        <p class="text-muted-foreground mt-1">
+        <p class="text-muted-foreground mt-0.5">
           {{ firstRunWords.line }}
         </p>
       </div>
-      <FirstSteps :added="added">
+      <FirstSteps :added="added" class="mt-6">
         <AddProjectForm v-model:busy="busy" prefix="first" columns class="mt-4" />
       </FirstSteps>
-      <p data-first-run-foot class="text-muted-foreground text-center text-sm">
+      <p data-first-run-foot class="text-muted-foreground mt-4 text-center text-xs/4">
         <ShownText :text="firstRunFoot(quorum.first, quorum.last, signIn)" />
       </p>
     </template>

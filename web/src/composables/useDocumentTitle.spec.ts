@@ -13,7 +13,7 @@ async function titled(path: string) {
     history: createMemoryHistory(),
     routes: [
       { path: '/', component: page, meta: { layout: 'app', crumbs: () => [{ label: 'Overview' }] } },
-      { path: '/projects/:project/runs', component: page, meta: { layout: 'app', crumbs: () => [{ label: 'Overview' }, { label: useProjects().list.value?.[0]?.name ?? 'acme' }, { label: 'Runs' }] } },
+      { path: '/projects/:project/runs', component: page, meta: { layout: 'app', crumbs: () => [{ label: 'Overview' }, { label: useProjects().list.value?.[0]?.name ?? 'acme', provisional: useProjects().list.value === null }, { label: 'Runs' }] } },
     ],
   })
   await router.push(path)
@@ -41,15 +41,16 @@ describe('useDocumentTitle', () => {
     const router = await titled('/')
     expect(document.title).toBe('Overview · quorum-platform')
 
+    useProjects().list.value = [project]
     await router.push('/projects/acme/runs')
     await flushPromises()
 
-    expect(document.title).toBe('Runs · acme · quorum-platform')
+    expect(document.title).toBe('Runs · Acme payments · quorum-platform')
   })
 
-  it('follows a crumb that changes under it, as a project\'s name does once the list arrives', async () => {
+  it('names the page alone until the project\'s name is known, never its slug, and follows the name once the list arrives', async () => {
     await titled('/projects/acme/runs')
-    expect(document.title).toBe('Runs · acme · quorum-platform')
+    expect(document.title).toBe('Runs · quorum-platform')
 
     useProjects().list.value = [project]
     await flushPromises()
