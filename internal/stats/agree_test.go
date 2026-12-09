@@ -152,11 +152,16 @@ func TestEveryCountEqualsTheQueueAtItsFilter(t *testing.T) {
 		collect(e, path, &all)
 	}
 
+	// shown is what the queue lists at a filter: a project's own, or, with no project, the queue across projects.
 	shown := func(project, line string) int {
 		var out findings.Queue
-		rec := e.Do(http.MethodGet, "/v1/projects/"+project+"/findings?limit=1&q="+url.QueryEscape(line), e.viewer, "")
+		target := "/v1/projects/" + project + "/findings"
+		if project == "" {
+			target = "/v1/findings"
+		}
+		rec := e.Do(http.MethodGet, target+"?limit=1&q="+url.QueryEscape(line), e.viewer, "")
 		if rec.Code != http.StatusOK {
-			t.Fatalf("the queue of %s at %q answered %d %q", project, line, rec.Code, rec.Body)
+			t.Fatalf("the queue of %q at %q answered %d %q", project, line, rec.Code, rec.Body)
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)

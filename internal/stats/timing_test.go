@@ -68,6 +68,14 @@ func TestStatsAnswerUnder200msAt1000FindingsAnd100Runs(t *testing.T) {
 		"/v1/attention?project=acme-payments",
 		"/v1/projects",
 		"/v1/projects/acme-payments",
+		// The queue, over the 1,000 findings of a project and the 1,150 of the organization, in each order, with a finding's place in it.
+		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall&sort=level&limit=200",
+		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall&sort=first-seen&limit=200",
+		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall&sort=file&limit=200",
+		"/v1/projects/acme-payments/findings/500?q=status%3Aall+judgement%3Aall&sort=last-seen",
+		"/v1/projects/acme-payments/findings/500?q=status%3Aopen+judgement%3Aundecided&sort=file",
+		"/v1/findings?q=status%3Aall+judgement%3Aall&sort=level&limit=200",
+		"/v1/findings?q=status%3Aall+judgement%3Aall&sort=file&limit=200",
 	}
 	for _, path := range paths {
 		for range warm {

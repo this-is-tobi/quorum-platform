@@ -102,13 +102,14 @@ where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecid
 
 -- name: MedianDecisionSince :one
 -- The median time from a finding being shown to a person's judgement of it, in milliseconds, over the
--- single judgements recorded in the same window that a time was measured for: a batch decision keeps none.
+-- single judgements recorded in the same window that a time was measured for: a decision of a batch keeps none,
+-- and is told by its batch, not by its missing time, which a single decision with no time has as well.
 -- With none of them there is no median, and decided says so.
 select count(*)::int as decided, coalesce(percentile_cont(0.5) within group (order by d.decision_ms), 0)::float8 as median_ms
 from decisions d
 join findings f on f.id = d.finding_id
 join projects p on p.id = f.project_id
-where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.decision_ms is not null
+where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.batch is null and d.decision_ms is not null
   and d.created_at > sqlc.arg(since)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz
   and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid);
 

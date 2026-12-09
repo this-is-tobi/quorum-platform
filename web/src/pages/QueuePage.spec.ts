@@ -32,6 +32,9 @@ function row(number: number, extra: Partial<Row> = {}): Row {
     judgement: { value: 'undecided' },
     lifecycle: 'open',
     run: 4,
+    firstSeen: '2026-12-01T10:00:00Z',
+    firstRun: 2,
+    runs: 3,
     file: `src/file-${number}.ts`,
     line: number * 10,
     summary: `Claim ${number}.`,
@@ -45,6 +48,7 @@ function queue(rows: Row[], extra: Partial<Queue> = {}): Queue {
     shown: rows.length,
     total: rows.length,
     discardedHidden: 2,
+    readRuns: 4,
     lastRun: { number: 4, head: 'c'.repeat(40), view: 'full' },
     ...extra,
   }

@@ -25,6 +25,7 @@ function page(extra: Omit<Partial<Page>, 'occurrence'> & { occurrence?: Partial<
   return {
     number: 7,
     profile: 'security',
+    file: 'src/db/query.ts',
     category: 'injection',
     fingerprint: '1a2b3c4d5e6f7081:1',
     firstRun: 2,
@@ -34,6 +35,7 @@ function page(extra: Omit<Partial<Page>, 'occurrence'> & { occurrence?: Partial<
     lifecycle: 'open',
     decisions: [],
     history: [{ run: 4, file: 'src/db/query.ts', state: 'found', list: 'kept' }],
+    neighbours: { total: 1 },
     occurrence: occurrence(found),
     ...rest,
   }
@@ -92,6 +94,9 @@ describe('the queue\'s words', () => {
     profile: 'security',
     summary: 'The claim.',
     run: 1,
+    firstSeen: '2026-12-01T10:00:00Z',
+    firstRun: 1,
+    runs: 1,
     lifecycle: 'open',
     judgement: { value: 'undecided' },
     votes: { kept: 3, total: 3, dissent: [], failed: [] },

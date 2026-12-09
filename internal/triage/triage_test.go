@@ -112,6 +112,10 @@ type decision struct {
 	ExpiresAt    *time.Time            `json:"expiresAt"`
 	Supersedes   *uuid.UUID            `json:"supersedes"`
 	SupersededBy *uuid.UUID            `json:"supersededBy"`
+	Batch        *struct {
+		ID   uuid.UUID `json:"id"`
+		Size int       `json:"size"`
+	} `json:"batch"`
 }
 
 func decoded[T any](t testing.TB, rec *httptest.ResponseRecorder) T {
@@ -186,6 +190,7 @@ func TestAJudgementNeedsItsReasonAndCheckedElsewhereItsLocations(t *testing.T) {
 		{"an axis that holds U+0000", map[string]any{"axis": "judgement" + string(rune(0)), "value": "true"}, "axis: judgement or lifecycle"},
 		{"a follows that holds U+0000", map[string]any{"axis": "judgement", "value": "true", "follows": uuid.NewString() + string(rune(0))}, "follows: the id of the decision you were shown, or none"},
 		{"an axis of no decision", map[string]any{"axis": "suppression", "value": "true"}, "axis: judgement or lifecycle"},
+		{"a run of no number", map[string]any{"axis": "judgement", "value": "true", "run": 0}, "run: the number of a run that holds an occurrence of this finding"},
 		{"no axis", map[string]any{"value": "true"}, "axis: judgement or lifecycle"},
 		{"a value the judgement does not take", map[string]any{"axis": "judgement", "value": "resolved"}, "value: the judgement is undecided, true, false or not-exploitable"},
 		{"a value the lifecycle does not take", map[string]any{"axis": "lifecycle", "value": "true"}, "value: the lifecycle is open or resolved"},

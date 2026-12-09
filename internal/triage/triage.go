@@ -87,7 +87,7 @@ type DecisionInput struct {
 	Locations []string `json:"locations,omitempty" maxItems:"16" doc:"For checked-elsewhere alone, 1 to 16 places of the code that refutes the finding, each path:start-end."`
 	Note      string   `json:"note,omitempty" maxLength:"2000" doc:"What the person wants the next to know: at most 2,000 characters, a person's text, to be drawn as text."`
 	Follows   *string  `json:"follows,omitempty" format:"uuid" nullable:"true" doc:"The id of the decision of this axis the person was shown, or none when they were shown none. When it is not the decision that holds the axis, the answer is 409 decision.conflict."`
-	Run       *int64   `json:"run,omitempty" doc:"The number of the run whose occurrence of the finding the person was shown: the decision keeps that occurrence as its evidence. When it is left out, the decision keeps the finding's last occurrence at the time it is recorded, which is not what the person saw if a run was read since their page loaded. A run that holds no occurrence of the finding is 422 decision.invalid."`
+	Run       *int64   `json:"run,omitempty" minimum:"1" doc:"The number of the run whose occurrence of the finding the person was shown: the decision keeps that occurrence as its evidence. When it is left out, the decision keeps the finding's last occurrence at the time it is recorded, which is not what the person saw if a run was read since their page loaded. A run that holds no occurrence of the finding is 422 decision.invalid."`
 	ElapsedMs *int64   `json:"elapsedMs,omitempty" doc:"How long the person took, from the finding's page loading to the decision, in milliseconds. Kept from 0 to 86,400,000."`
 }
 
@@ -109,6 +109,13 @@ type Decision struct {
 	ExpiresAt    *time.Time `json:"expiresAt,omitempty" doc:"When it stops holding: a not exploitable judgement's, 180 days after it was made."`
 	Supersedes   *uuid.UUID `json:"supersedes,omitempty" format:"uuid" doc:"The decision of the axis it followed, when it followed one."`
 	SupersededBy *uuid.UUID `json:"supersededBy,omitempty" format:"uuid" doc:"The decision that follows it, which only a finding's page shows. Read from the decision that names this one: nothing writes it."`
+	Batch        *BatchRef  `json:"batch,omitempty" doc:"The batch it was recorded in, when it was one of many findings decided together."`
+}
+
+// BatchRef names the batch a decision was recorded in, and how many decisions it holds.
+type BatchRef struct {
+	ID   uuid.UUID `json:"id" format:"uuid" doc:"The batch's id, one for the request that recorded it."`
+	Size int       `json:"size" doc:"How many decisions the batch recorded."`
 }
 
 // Expired says when a not exploitable judgement stopped holding.
@@ -239,25 +246,42 @@ func check(in DecisionInput) (choice, *problem.Problem) {
 		c.note = &in.Note
 	}
 
-	if in.Follows != nil {
-		id, err := uuid.Parse(*in.Follows)
-		if err != nil {
-			return c, invalid("follows", "the id of the decision you were shown, or none")
-		}
-		c.follows = &id
+	var refused *problem.Problem
+	if c.follows, refused = followsOf(in.Follows); refused != nil {
+		return c, refused
 	}
-	if in.Run != nil {
-		if *in.Run < 1 || *in.Run > math.MaxInt32 {
-			return c, noSuchRun()
-		}
-		run := int32(*in.Run)
-		c.run = &run
+	if c.run, refused = runOf(in.Run); refused != nil {
+		return c, refused
 	}
 	if in.ElapsedMs != nil {
 		elapsed := int32(min(max(*in.ElapsedMs, 0), maxElapsedMs))
 		c.elapsedMs = &elapsed
 	}
 	return c, nil
+}
+
+// followsOf reads the id of the decision a person was shown, none when they were shown none.
+func followsOf(text *string) (*uuid.UUID, *problem.Problem) {
+	if text == nil {
+		return nil, nil
+	}
+	id, err := uuid.Parse(*text)
+	if err != nil {
+		return nil, invalid("follows", "the id of the decision you were shown, or none")
+	}
+	return &id, nil
+}
+
+// runOf reads the number of the run a person was shown, none when they name none.
+func runOf(number *int64) (*int32, *problem.Problem) {
+	if number == nil {
+		return nil, nil
+	}
+	if *number < 1 || *number > math.MaxInt32 {
+		return nil, noSuchRun()
+	}
+	run := int32(*number)
+	return &run, nil
 }
 
 // words writes a list as a sentence does: a, b or c.
@@ -357,6 +381,9 @@ func DecisionOf(row db.FindingDecisionsRow, supersededBy *uuid.UUID) (Decision, 
 	if row.Note != nil {
 		d.Note = *row.Note
 	}
+	if row.Batch != nil {
+		d.Batch = &BatchRef{ID: *row.Batch, Size: int(row.BatchSize)}
+	}
 	var err error
 	d.Locations, err = locationsOf(row.Locations)
 	return d, err
@@ -419,99 +446,125 @@ func Record(ctx context.Context, s *store.Store, person authn.Principal, project
 		} else if err != nil {
 			return err
 		}
-		// Before anything is read of the finding or written: the project's row is held for share until the
-		// transaction ends, so an archive that committed first refuses the decision and one that comes later
-		// waits for it. A decision updates no row of the project, so two decisions share the lock.
-		if archived, err := archive.IsArchived(ctx, q, projectID); err != nil {
-			return err
-		} else if archived {
-			return archive.Problem(project)
-		}
-		finding, err := q.FindingIDByNumber(ctx, db.FindingIDByNumberParams{ProjectID: projectID, Number: number})
-		if errors.Is(err, store.ErrNoRows) {
-			return FindingNotFound()
-		} else if err != nil {
-			return err
-		}
-
-		head, err := q.CurrentDecision(ctx, db.CurrentDecisionParams{FindingID: finding, Axis: c.axis})
-		holds := err == nil
-		if err != nil && !errors.Is(err, store.ErrNoRows) {
-			return err
-		}
-		switch {
-		case !holds && c.follows != nil:
-			return invalid("follows", "this finding has no decision on that axis to follow")
-		case holds && (c.follows == nil || *c.follows != head.ID):
-			current, err := DecisionOf(db.FindingDecisionsRow(head), nil)
-			if err != nil {
-				return err
-			}
-			return &errConflict{current: current}
-		}
-
-		at := store.Timestamp(now)
-		var supersedes *uuid.UUID
-		if holds {
-			supersedes = &head.ID
-			if !at.After(head.CreatedAt) {
-				at = head.CreatedAt.Add(store.Precision)
-			}
-		}
-		var expires *time.Time
-		if c.axis == AxisJudgement && c.value == NotExploitable {
-			end := at.Add(expiry)
-			expires = &end
-		}
-		var places []byte
-		if c.locations != nil {
-			if places, err = json.Marshal(c.locations); err != nil {
-				return err
-			}
-		}
-		shown, err := snapshot(ctx, q, finding, c.run)
-		if err != nil {
-			return err
-		}
-		id, err := q.InsertDecision(ctx, db.InsertDecisionParams{
-			FindingID: finding, Axis: c.axis, Value: c.value, DeciderID: &person.ID, Evidence: shown, CreatedAt: at,
-			Reason: c.reason, Locations: places, Note: c.note, ExpiresAt: expires, Supersedes: supersedes, DecisionMs: c.elapsedMs,
-		})
-		if errors.Is(err, store.ErrNoRows) {
-			// Another decision followed the same one between the read and the insert, and holds the axis now.
-			won, err := q.CurrentDecision(ctx, db.CurrentDecisionParams{FindingID: finding, Axis: c.axis})
-			if err != nil {
-				return err
-			}
-			current, err := DecisionOf(db.FindingDecisionsRow(won), nil)
-			if err != nil {
-				return err
-			}
-			return &errConflict{current: current}
-		} else if err != nil {
-			return err
-		}
-		name := person.Name
-		if name == "" {
-			name = person.Subject
-		}
-		out = Decision{
-			ID: id, Axis: c.axis, Value: c.value, Decider: Decider{Name: name}, CreatedAt: at, ExpiresAt: expires,
-			Supersedes: supersedes, Locations: c.locations,
-		}
-		if c.reason != nil {
-			out.Reason = *c.reason
-		}
-		if c.note != nil {
-			out.Note = *c.note
-		}
-		return nil
+		out, err = recordOne(ctx, q, person, projectID, project, number, c, nil, now)
+		return err
 	})
 	var lost *errConflict
 	if errors.As(err, &lost) {
 		return Decision{}, conflict(lost.current)
 	}
 	return out, err
+}
+
+// recordChecked is a decision of a project whose id the caller already checked, recorded in a transaction of its own,
+// which is how each item of a batch is: the batch resolved and authorized each distinct project once, so an item does
+// not resolve its slug again. A decision that lost its axis is an *errConflict.
+func recordChecked(ctx context.Context, s *store.Store, person authn.Principal, project string, projectID uuid.UUID, number int32, c choice, batch *uuid.UUID, now time.Time) (Decision, error) {
+	var out Decision
+	err := s.WithOrg(ctx, func(q *db.Queries) error {
+		var err error
+		out, err = recordOne(ctx, q, person, projectID, project, number, c, batch, now)
+		return err
+	})
+	return out, err
+}
+
+// recordOne records one decision in the transaction q belongs to, of the finding the project numbers number, as the
+// choice, which the rules held, says: the finding's decision on the axis it follows, the occurrence of the run it
+// names. batch is the id of the batch the decision is one of, none for a decision made on its own.
+//
+// The first thing it does is read that the project is not archived, its row held for share until the transaction
+// ends: an archive that committed first refuses the decision and one that comes later waits for it. A decision
+// updates no row of the project, so two decisions share the lock. A decision that follows another than the one
+// that holds its axis, or that another decision beat to the same one, is an *errConflict with the decision that holds it.
+func recordOne(ctx context.Context, q *db.Queries, person authn.Principal, projectID uuid.UUID, project string, number int32, c choice, batch *uuid.UUID, now time.Time) (Decision, error) {
+	if archived, err := archive.IsArchived(ctx, q, projectID); err != nil {
+		return Decision{}, err
+	} else if archived {
+		return Decision{}, archive.Problem(project)
+	}
+	finding, err := q.FindingIDByNumber(ctx, db.FindingIDByNumberParams{ProjectID: projectID, Number: number})
+	if errors.Is(err, store.ErrNoRows) {
+		return Decision{}, FindingNotFound()
+	} else if err != nil {
+		return Decision{}, err
+	}
+
+	head, err := q.CurrentDecision(ctx, db.CurrentDecisionParams{FindingID: finding, Axis: c.axis})
+	holds := err == nil
+	if err != nil && !errors.Is(err, store.ErrNoRows) {
+		return Decision{}, err
+	}
+	switch {
+	case !holds && c.follows != nil:
+		return Decision{}, invalid("follows", "this finding has no decision on that axis to follow")
+	case holds && (c.follows == nil || *c.follows != head.ID):
+		current, err := DecisionOf(db.FindingDecisionsRow(head), nil)
+		if err != nil {
+			return Decision{}, err
+		}
+		return Decision{}, &errConflict{current: current}
+	}
+
+	at := store.Timestamp(now)
+	var supersedes *uuid.UUID
+	if holds {
+		supersedes = &head.ID
+		if !at.After(head.CreatedAt) {
+			at = head.CreatedAt.Add(store.Precision)
+		}
+	}
+	var expires *time.Time
+	if c.axis == AxisJudgement && c.value == NotExploitable {
+		end := at.Add(expiry)
+		expires = &end
+	}
+	var places []byte
+	if c.locations != nil {
+		if places, err = json.Marshal(c.locations); err != nil {
+			return Decision{}, err
+		}
+	}
+	shown, err := snapshot(ctx, q, finding, c.run)
+	if err != nil {
+		return Decision{}, err
+	}
+	id, err := q.InsertDecision(ctx, db.InsertDecisionParams{
+		FindingID: finding, Axis: c.axis, Value: c.value, DeciderID: &person.ID, Evidence: shown, CreatedAt: at,
+		Reason: c.reason, Locations: places, Note: c.note, ExpiresAt: expires, Supersedes: supersedes, DecisionMs: c.elapsedMs, Batch: batch,
+	})
+	if errors.Is(err, store.ErrNoRows) {
+		// Another decision followed the same one between the read and the insert, and holds the axis now.
+		won, err := q.CurrentDecision(ctx, db.CurrentDecisionParams{FindingID: finding, Axis: c.axis})
+		if err != nil {
+			return Decision{}, err
+		}
+		current, err := DecisionOf(db.FindingDecisionsRow(won), nil)
+		if err != nil {
+			return Decision{}, err
+		}
+		return Decision{}, &errConflict{current: current}
+	} else if err != nil {
+		return Decision{}, err
+	}
+	name := person.Name
+	if name == "" {
+		name = person.Subject
+	}
+	out := Decision{
+		ID: id, Axis: c.axis, Value: c.value, Decider: Decider{Name: name}, CreatedAt: at, ExpiresAt: expires,
+		Supersedes: supersedes, Locations: c.locations,
+	}
+	if c.reason != nil {
+		out.Reason = *c.reason
+	}
+	if c.note != nil {
+		out.Note = *c.note
+	}
+	if batch != nil {
+		out.Batch = &BatchRef{ID: *batch, Size: 1}
+	}
+	return out, nil
 }
 
 type recordInput struct {
@@ -522,8 +575,9 @@ type recordInput struct {
 
 type recordOutput struct{ Body Decision }
 
-// Register adds the route of a decision, which needs decisions.write. clock is the time decisions are dated by.
-func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
+// Register adds the routes of a decision and of a batch of decisions, which need decisions.write. checker is asked,
+// for a batch, of each project it names. clock is the time decisions are dated by.
+func Register(a huma.API, reg *routes.Registry, s *store.Store, checker Checker, clock func() time.Time) {
 	schemas := a.OpenAPI().Components.Schemas
 	// Two refusals share the status: a decision that lost its axis carries the one that won (Conflict), and a
 	// project that is archived is a plain problem. Each body matches exactly one of the two schemas.
@@ -566,4 +620,6 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		}
 		return &recordOutput{Body: decision}, nil
 	})
+
+	registerBatch(a, reg, s, checker, failure, clock)
 }

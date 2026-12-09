@@ -172,6 +172,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record one decision on up to 100 findings
+         * @description The same decision of an axis for each of 1 to 100 findings, each once, of one project or of several, as a single decision's rules say (422 decision.invalid; more than 100 is 422 decision.too-many). Before anything is recorded, the person's access to every project the items name is checked: a project they cannot read, or that does not exist, makes its items not-found, and a project they may read and not decide in answers the whole request 403 and records nothing. Each item is then recorded on its own, following the decision it names in follows, and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived or not-found. Every decision recorded carries the batch's id.
+         */
+        post: operations["record-decisions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The queue across projects: the findings of every active project, as the filter keeps them
+         * @description The same queue as a project's, with each row naming its project. Archived projects are left out unless the filter names one, project:<slug>; a slug no project holds lists nothing.
+         */
+        get: operations["list-org-findings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -266,7 +306,7 @@ export interface paths {
         };
         /**
          * The queue: a project's findings, as the filter keeps them
-         * @description Each finding is read as its last occurrence says, in the order of level and then the most recently seen. With no filter the queue shows the open findings that are undecided, of every profile, kept or unreviewed: the discarded ones are hidden, and counted.
+         * @description Each finding is read as its last occurrence says, in the order of the sort: by default level and then the most recently seen. With no filter the queue shows the open findings that are undecided, of every profile, kept or unreviewed: the discarded ones are hidden, and counted. A cursor holds for the sort it was given in.
          */
         get: operations["list-findings"];
         put?: never;
@@ -284,7 +324,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A finding: its last occurrence, its decisions and its history */
+        /**
+         * A finding: its last occurrence, its decisions and its history
+         * @description With the queue's q and sort, the finding it stands between in that list: the finding before it, the finding after it, and its place, which is absent when the list no longer holds it.
+         */
         get: operations["get-finding"];
         put?: never;
         post?: never;
@@ -564,6 +607,55 @@ export interface components {
             /** @description The quorum release of a run stored, not read. */
             version?: string;
         };
+        BatchItem: {
+            /**
+             * Format: int64
+             * @description The finding's number in the project.
+             */
+            finding: number;
+            /**
+             * Format: uuid
+             * @description As a single decision's follows: the id of the decision of this axis the person was shown, or none when they were shown none. When it is not the decision that holds the axis, the item is a conflict.
+             */
+            follows?: string | null;
+            /** @description The project's slug. */
+            project: string;
+            /**
+             * Format: int64
+             * @description As a single decision's run: the number of the run whose occurrence of the finding the person was shown, which the decision keeps as its evidence. When it is left out, the finding's last occurrence.
+             */
+            run?: number;
+        };
+        BatchOutcome: {
+            /** @description For a conflict: the decision that holds the axis. */
+            current?: components["schemas"]["Decision"];
+            /** @description For a recorded item: the decision. */
+            decision?: components["schemas"]["Decision"];
+            /**
+             * Format: int64
+             * @description The item's finding.
+             */
+            finding: number;
+            /**
+             * @description recorded; conflict when another decision holds the axis; archived when the project is archived; not-found when the project, the finding, the run or the decision the item names is not there, or the project is one the person cannot read.
+             * @enum {string}
+             */
+            outcome: "recorded" | "conflict" | "archived" | "not-found";
+            /** @description The item's project. */
+            project: string;
+        };
+        BatchRef: {
+            /**
+             * Format: uuid
+             * @description The batch's id, one for the request that recorded it.
+             */
+            id: string;
+            /**
+             * Format: int64
+             * @description How many decisions the batch recorded.
+             */
+            size: number;
+        };
         Bootstrap: {
             /**
              * Format: int64
@@ -676,6 +768,8 @@ export interface components {
              * @enum {string}
              */
             axis: "judgement" | "lifecycle";
+            /** @description The batch it was recorded in, when it was one of many findings decided together. */
+            batch?: components["schemas"]["BatchRef"];
             /**
              * Format: date-time
              * @description When it was made.
@@ -711,6 +805,37 @@ export interface components {
             supersedes?: string;
             /** @description On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved. */
             value: string;
+        };
+        DecisionBatch: {
+            /**
+             * @description The axis the decisions are on.
+             * @enum {string}
+             */
+            axis: "judgement" | "lifecycle";
+            /** @description The findings, 1 to 100, each once. */
+            items: components["schemas"]["BatchItem"][] | null;
+            /** @description As a single decision's locations. */
+            locations?: string[] | null;
+            /** @description As a single decision's note. */
+            note?: string;
+            /** @description Why, as a single decision's reason is. */
+            reason?: string;
+            /** @description On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved. */
+            value: string;
+        };
+        DecisionBatchResult: {
+            /**
+             * Format: uuid
+             * @description The batch's id, which each decision recorded carries.
+             */
+            batch: string;
+            /** @description One for each item, in the items' order. */
+            outcomes: components["schemas"]["BatchOutcome"][];
+            /**
+             * Format: int64
+             * @description How many items were recorded.
+             */
+            recorded: number;
         };
         DecisionInput: {
             /**
@@ -779,6 +904,8 @@ export interface components {
             category: string;
             /** @description Every decision of it, the newest first. */
             decisions: components["schemas"]["Decision"][];
+            /** @description The file it is in. */
+            file: string;
             /** @description What names it across runs and branches. */
             fingerprint: string;
             /**
@@ -802,6 +929,8 @@ export interface components {
              * @enum {string}
              */
             lifecycle: "open" | "resolved";
+            /** @description Where it stands in the list the q and the sort say, whether or not that list holds it. */
+            neighbours: components["schemas"]["Neighbours"];
             /**
              * Format: int64
              * @description The finding's number in its project.
@@ -820,6 +949,16 @@ export interface components {
         FindingRow: {
             /** @description The file it is in. */
             file: string;
+            /**
+             * Format: int64
+             * @description The first run that found it.
+             */
+            firstRun: number;
+            /**
+             * Format: date-time
+             * @description When the platform first received a result that held it.
+             */
+            firstSeen: string;
             /** @description What holds its judgement now. */
             judgement: components["schemas"]["JudgementState"];
             /**
@@ -859,6 +998,8 @@ export interface components {
             number: number;
             /** @description The profile that found it. */
             profile: string;
+            /** @description The project it is of, on the queue across projects. */
+            project?: components["schemas"]["ProjectRef"];
             /** @description The rule it was found under, when one. */
             rule?: string;
             /**
@@ -866,6 +1007,11 @@ export interface components {
              * @description The number of the run whose occurrence the row shows, the last run that found the finding: what a decision made from the row sends as run.
              */
             run: number;
+            /**
+             * Format: int64
+             * @description The runs that held it.
+             */
+            runs: number;
             /** @description What the finding claims, as the result's text. */
             summary: string;
             /** @description The panel's votes on it. */
@@ -1060,6 +1206,28 @@ export interface components {
             role: "viewer" | "triager" | "admin" | "none";
             /** @description The person's subject at the issuer: with the issuer, what identifies them. */
             subject: string;
+        };
+        Neighbours: {
+            /**
+             * Format: int64
+             * @description The finding after it; absent at its end.
+             */
+            next?: number;
+            /**
+             * Format: int64
+             * @description Its place in the list from 1; absent when the filter no longer lists it.
+             */
+            position?: number;
+            /**
+             * Format: int64
+             * @description The finding before this one in the list; absent at its start.
+             */
+            previous?: number;
+            /**
+             * Format: int64
+             * @description The list's length: the filter's shown.
+             */
+            total: number;
         };
         NotCounted: {
             /**
@@ -1398,11 +1566,16 @@ export interface components {
              * @description How many discarded findings the list the filter asks for hides: those the rest of the filter keeps.
              */
             discardedHidden: number;
-            /** @description The latest run that was read. Absent while none was. */
+            /** @description The latest run that was read. Absent while none was, and across projects. */
             lastRun?: components["schemas"]["LastRun"];
             /** @description The cursor that reads the next page. Absent on the last. */
             next?: string;
-            /** @description The page's findings, by level and then the most recently seen first. */
+            /**
+             * Format: int64
+             * @description The runs of the project read so far; across projects, of every active project.
+             */
+            readRuns: number;
+            /** @description The page's findings, in the order of the sort: by default level and then the most recently seen first. */
             rows: components["schemas"]["FindingRow"][];
             /**
              * Format: int64
@@ -1411,7 +1584,7 @@ export interface components {
             shown: number;
             /**
              * Format: int64
-             * @description How many findings the project holds.
+             * @description How many findings the project holds; across projects, the active projects together, or the project the filter's project word names, archived or not.
              */
             total: number;
         };
@@ -2217,6 +2390,77 @@ export interface operations {
             };
         };
     };
+    "record-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionBatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionBatchResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-org-findings": {
+        parameters: {
+            query?: {
+                /** @description The filter line as the person typed it: the words of a project's queue, and project, which takes a project's slug and lists that project, archived or not. An unknown word is 422 filter.unknown. */
+                q?: string;
+                /** @description The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number. */
+                sort?: "level" | "first-seen" | "last-seen" | "file";
+                /** @description The next of a page before, as that page gave it. It holds for the sort that page was read in. */
+                cursor?: string;
+                /** @description How many findings a page holds. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Queue"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "get-me": {
         parameters: {
             query?: never;
@@ -2416,7 +2660,9 @@ export interface operations {
             query?: {
                 /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new and age, with free text. An unknown word is 422 filter.unknown. */
                 q?: string;
-                /** @description The next of a page before, as that page gave it. */
+                /** @description The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number. */
+                sort?: "level" | "first-seen" | "last-seen" | "file";
+                /** @description The next of a page before, as that page gave it. It holds for the sort that page was read in. */
                 cursor?: string;
                 /** @description How many findings a page holds. */
                 limit?: number;
@@ -2452,7 +2698,12 @@ export interface operations {
     };
     "get-finding": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The queue's filter line the finding was opened from, which its neighbours are read in. With none, the queue's own default. */
+                q?: string;
+                /** @description The queue's sort the finding was opened from. */
+                sort?: "level" | "first-seen" | "last-seen" | "file";
+            };
             header?: never;
             path: {
                 /** @description The project's slug. */

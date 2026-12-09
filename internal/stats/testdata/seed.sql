@@ -3,8 +3,8 @@
 -- are drawn for: 100 runs an hour apart, ending an hour before seed.now, and 1,000 findings, each with an
 -- occurrence in every run from the one that found it to the last that saw it, three votes on every occurrence,
 -- the files each profile reviewed in every run, and the judgements and resolutions of the last 12 weeks. Three
--- more projects of 50 findings and 10 runs make the organization's queries cross projects. A "batch" decision
--- is one that kept no time, which is every tenth, as 0.2.0 has no other mark of one.
+-- more projects of 50 findings and 10 runs make the organization's queries cross projects. Every tenth
+-- judgement is one of a batch: it keeps no time, and the findings of each hundred share one batch.
 create temp table seed_projects on commit drop as
 select p.id, p.slug, x.runs, x.findings
 from (values ('acme-payments', 100, 1000), ('ledger-core', 10, 50), ('mobile-app', 10, 50), ('docs-site', 10, 50)) as x(slug, runs, findings)
@@ -79,13 +79,14 @@ cross join lateral (select (p + r.number + k) % 10 as m) t;
 
 -- 700 judgements over the last 12 weeks: true 8 in 20, false 5, not exploitable 2, undecided 5 (the rest of the
 -- 700 are the first 700 findings'), a time kept on nine in ten.
-insert into decisions (org_id, finding_id, axis, value, reason, decider_type, created_at, expires_at, decision_ms)
+insert into decisions (org_id, finding_id, axis, value, reason, decider_type, created_at, expires_at, decision_ms, batch)
 select
     app_org(), f.id, 'judgement',
     case when f.number % 20 < 8 then 'true' when f.number % 20 < 13 then 'false' when f.number % 20 < 15 then 'not-exploitable' else 'undecided' end,
     case when f.number % 20 between 8 and 12 then 'wrong-claim' when f.number % 20 in (13, 14) then 'mitigated' end,
     'person', d.at, case when f.number % 20 in (13, 14) then d.at + interval '180 days' end,
-    case when f.number % 10 = 0 then null else 2000 + (f.number * 37) % 60000 end
+    case when f.number % 10 = 0 then null else 2000 + (f.number * 37) % 60000 end,
+    case when f.number % 10 = 0 then md5('batch:' || (f.number / 100)::text)::uuid end
 from findings f
 join seed_projects sp on sp.id = f.project_id and sp.slug = 'acme-payments'
 cross join lateral (

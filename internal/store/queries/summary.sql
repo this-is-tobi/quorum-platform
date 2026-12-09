@@ -48,14 +48,14 @@ limit 1;
 
 -- name: SummaryMedianDecision :one
 -- The median time from a finding being shown to a person's judgement of it, in milliseconds, over the
--- judgements recorded after the week began and no later than now that a time was measured for. A judgement set
--- back to undecided undoes a decision and is not one; the lifecycle's resolving is no judgement. With none of them
--- there is no median, and decided says so.
+-- judgements recorded after the week began and no later than now that a time was measured for, which no decision
+-- of a batch has. A judgement set back to undecided undoes a decision and is not one; the lifecycle's resolving
+-- is no judgement. With none of them there is no median, and decided says so.
 select count(*)::int as decided, coalesce(percentile_cont(0.5) within group (order by d.decision_ms), 0)::float8 as median_ms
 from decisions d
 join findings f on f.id = d.finding_id
 where f.project_id = sqlc.arg(project_id)::uuid
-  and d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.decision_ms is not null
+  and d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.batch is null and d.decision_ms is not null
   and d.created_at > sqlc.arg(week_start)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz;
 
 -- name: SummaryLastRun :one

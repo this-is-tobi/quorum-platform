@@ -22,6 +22,7 @@ const (
 	wordRun       = "run"
 	wordNew       = "new"
 	wordAge       = "age"
+	wordProject   = "project"
 	all           = "all"
 )
 
@@ -52,6 +53,9 @@ type Filter struct {
 	New *int32
 	// AgeFrom and AgeTo bound a finding's age in whole days since it was first seen, inclusive; none for no bound.
 	AgeFrom, AgeTo *int32
+	// Project is a project's slug, which only the queue across projects reads: it lists that project, archived or not.
+	// Empty for every active project.
+	Project string
 }
 
 // keyed is a word of the line that names a filter: a key of letters, digits, underscores and hyphens, a colon
@@ -72,10 +76,16 @@ var number = regexp.MustCompile(`^[0-9]{1,9}$`)
 // ageShape is an age's bounds: the days it begins at, a hyphen and the days it ends at, which a range with no end leaves out.
 var ageShape = regexp.MustCompile(`^([0-9]{1,9})-([0-9]{1,9})?$`)
 
-func unknown(word string) *problem.Problem {
+// unknown is the refusal of a word the platform has no filter of: it lists the words that exist, which across projects
+// holds one more.
+func unknown(word string, across bool) *problem.Problem {
+	last := " or " + wordAge + "."
+	if across {
+		last = ", " + wordAge + " or " + wordProject + "."
+	}
 	return problem.New(http.StatusUnprocessableEntity, "filter.unknown",
 		"Unknown filter "+word+": use "+wordStatus+", "+wordJudgement+", "+wordProfile+", "+wordList+", "+wordFile+", "+
-			wordLevel+", "+wordRun+", "+wordNew+" or "+wordAge+".")
+			wordLevel+", "+wordRun+", "+wordNew+last)
 }
 
 func unsuitable(word string) *problem.Problem {
@@ -91,6 +101,8 @@ func unsuitable(word string) *problem.Problem {
 		takes = "a run's number"
 	case wordAge:
 		takes = "<from>-<to> in days, or <from>- for no end"
+	case wordProject:
+		takes = "a project's slug"
 	default:
 		takes = strings.Join(values[word][:len(values[word])-1], ", ") + " or " + all
 	}
@@ -103,13 +115,18 @@ func unreadable() *problem.Problem {
 	return problem.New(http.StatusUnprocessableEntity, "filter.invalid", "The filter line may not hold U+0000 or bytes that are no text.")
 }
 
-// ParseFilter reads the filter line as the person typed it, the one parser of it: the web app sends the text
-// and parses nothing. The line is words separated by white space, each a filter, `status:open` or
+// ParseFilter reads the filter line of a project's queue as the person typed it, the one parser of it: the web app
+// sends the text and parses nothing. The line is words separated by white space, each a filter, `status:open` or
 // `judgement:undecided`, or free text. A filter said twice is the last one said. A word that names a filter
 // the platform does not have is a *problem.Problem, 422 filter.unknown, whose title names the word and the nine
 // that exist, and a value a filter does not take, or a line that holds U+0000 or bytes that are no text, is 422
 // filter.invalid: each word is handed to the database as text, which holds neither.
-func ParseFilter(text string) (Filter, error) {
+func ParseFilter(text string) (Filter, error) { return parse(text, false) }
+
+// ParseOrgFilter reads the filter line of the queue across projects: the words of a project's queue, and project.
+func ParseOrgFilter(text string) (Filter, error) { return parse(text, true) }
+
+func parse(text string, across bool) (Filter, error) {
 	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return Filter{}, unreadable()
 	}
@@ -138,8 +155,15 @@ func ParseFilter(text string) (Filter, error) {
 			if _, _, ok := ageBounds(value); !ok {
 				return Filter{}, unsuitable(key)
 			}
+		case wordProject:
+			if !across {
+				return Filter{}, unknown(key, across)
+			}
+			if value == "" {
+				return Filter{}, unsuitable(key)
+			}
 		default:
-			return Filter{}, unknown(key)
+			return Filter{}, unknown(key, across)
 		}
 		switch key {
 		case wordStatus:
@@ -163,6 +187,8 @@ func ParseFilter(text string) (Filter, error) {
 			f.New = runPointer(value)
 		case wordAge:
 			f.AgeFrom, f.AgeTo, _ = ageBounds(value)
+		case wordProject:
+			f.Project = value
 		}
 	}
 	return f, nil

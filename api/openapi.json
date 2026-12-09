@@ -139,6 +139,98 @@
         ],
         "type": "object"
       },
+      "BatchItem": {
+        "additionalProperties": false,
+        "properties": {
+          "finding": {
+            "description": "The finding's number in the project.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "follows": {
+            "description": "As a single decision's follows: the id of the decision of this axis the person was shown, or none when they were shown none. When it is not the decision that holds the axis, the item is a conflict.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "The project's slug.",
+            "type": "string"
+          },
+          "run": {
+            "description": "As a single decision's run: the number of the run whose occurrence of the finding the person was shown, which the decision keeps as its evidence. When it is left out, the finding's last occurrence.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "finding"
+        ],
+        "type": "object"
+      },
+      "BatchOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/Decision",
+            "description": "For a conflict: the decision that holds the axis."
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Decision",
+            "description": "For a recorded item: the decision."
+          },
+          "finding": {
+            "description": "The item's finding.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "outcome": {
+            "description": "recorded; conflict when another decision holds the axis; archived when the project is archived; not-found when the project, the finding, the run or the decision the item names is not there, or the project is one the person cannot read.",
+            "enum": [
+              "recorded",
+              "conflict",
+              "archived",
+              "not-found"
+            ],
+            "type": "string"
+          },
+          "project": {
+            "description": "The item's project.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "finding",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "BatchRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The batch's id, one for the request that recorded it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "size": {
+            "description": "How many decisions the batch recorded.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "size"
+        ],
+        "type": "object"
+      },
       "Bootstrap": {
         "additionalProperties": false,
         "properties": {
@@ -412,6 +504,10 @@
             ],
             "type": "string"
           },
+          "batch": {
+            "$ref": "#/components/schemas/BatchRef",
+            "description": "The batch it was recorded in, when it was one of many findings decided together."
+          },
           "createdAt": {
             "description": "When it was made.",
             "format": "date-time",
@@ -470,6 +566,89 @@
         ],
         "type": "object"
       },
+      "DecisionBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "axis": {
+            "description": "The axis the decisions are on.",
+            "enum": [
+              "judgement",
+              "lifecycle"
+            ],
+            "type": "string"
+          },
+          "items": {
+            "description": "The findings, 1 to 100, each once.",
+            "items": {
+              "$ref": "#/components/schemas/BatchItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "locations": {
+            "description": "As a single decision's locations.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "note": {
+            "description": "As a single decision's note.",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, as a single decision's reason is.",
+            "type": "string"
+          },
+          "value": {
+            "description": "On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "axis",
+          "value"
+        ],
+        "type": "object"
+      },
+      "DecisionBatchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "description": "The batch's id, which each decision recorded carries.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "outcomes": {
+            "description": "One for each item, in the items' order.",
+            "items": {
+              "$ref": "#/components/schemas/BatchOutcome"
+            },
+            "type": "array"
+          },
+          "recorded": {
+            "description": "How many items were recorded.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batch",
+          "recorded",
+          "outcomes"
+        ],
+        "type": "object"
+      },
       "DecisionInput": {
         "additionalProperties": false,
         "properties": {
@@ -517,6 +696,7 @@
           "run": {
             "description": "The number of the run whose occurrence of the finding the person was shown: the decision keeps that occurrence as its evidence. When it is left out, the decision keeps the finding's last occurrence at the time it is recorded, which is not what the person saw if a run was read since their page loaded. A run that holds no occurrence of the finding is 422 decision.invalid.",
             "format": "int64",
+            "minimum": 1,
             "type": "integer"
           },
           "value": {
@@ -609,6 +789,10 @@
             },
             "type": "array"
           },
+          "file": {
+            "description": "The file it is in.",
+            "type": "string"
+          },
           "fingerprint": {
             "description": "What names it across runs and branches.",
             "type": "string"
@@ -646,6 +830,10 @@
             ],
             "type": "string"
           },
+          "neighbours": {
+            "$ref": "#/components/schemas/Neighbours",
+            "description": "Where it stands in the list the q and the sort say, whether or not that list holds it."
+          },
           "number": {
             "description": "The finding's number in its project.",
             "format": "int64",
@@ -668,6 +856,7 @@
         "required": [
           "number",
           "profile",
+          "file",
           "category",
           "fingerprint",
           "firstRun",
@@ -677,7 +866,8 @@
           "judgement",
           "lifecycle",
           "decisions",
-          "history"
+          "history",
+          "neighbours"
         ],
         "type": "object"
       },
@@ -686,6 +876,16 @@
         "properties": {
           "file": {
             "description": "The file it is in.",
+            "type": "string"
+          },
+          "firstRun": {
+            "description": "The first run that found it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "firstSeen": {
+            "description": "When the platform first received a result that held it.",
+            "format": "date-time",
             "type": "string"
           },
           "judgement": {
@@ -742,12 +942,21 @@
             "description": "The profile that found it.",
             "type": "string"
           },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRef",
+            "description": "The project it is of, on the queue across projects."
+          },
           "rule": {
             "description": "The rule it was found under, when one.",
             "type": "string"
           },
           "run": {
             "description": "The number of the run whose occurrence the row shows, the last run that found the finding: what a decision made from the row sends as run.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "The runs that held it.",
             "format": "int64",
             "type": "integer"
           },
@@ -768,6 +977,9 @@
           "judgement",
           "lifecycle",
           "run",
+          "firstSeen",
+          "firstRun",
+          "runs",
           "file",
           "line",
           "summary"
@@ -1164,6 +1376,35 @@
           "subject",
           "role",
           "lastSeenAt"
+        ],
+        "type": "object"
+      },
+      "Neighbours": {
+        "additionalProperties": false,
+        "properties": {
+          "next": {
+            "description": "The finding after it; absent at its end.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "position": {
+            "description": "Its place in the list from 1; absent when the filter no longer lists it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "previous": {
+            "description": "The finding before this one in the list; absent at its start.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "The list's length: the filter's shown.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total"
         ],
         "type": "object"
       },
@@ -1839,14 +2080,19 @@
           },
           "lastRun": {
             "$ref": "#/components/schemas/LastRun",
-            "description": "The latest run that was read. Absent while none was."
+            "description": "The latest run that was read. Absent while none was, and across projects."
           },
           "next": {
             "description": "The cursor that reads the next page. Absent on the last.",
             "type": "string"
           },
+          "readRuns": {
+            "description": "The runs of the project read so far; across projects, of every active project.",
+            "format": "int64",
+            "type": "integer"
+          },
           "rows": {
-            "description": "The page's findings, by level and then the most recently seen first.",
+            "description": "The page's findings, in the order of the sort: by default level and then the most recently seen first.",
             "items": {
               "$ref": "#/components/schemas/FindingRow"
             },
@@ -1858,7 +2104,7 @@
             "type": "integer"
           },
           "total": {
-            "description": "How many findings the project holds.",
+            "description": "How many findings the project holds; across projects, the active projects together, or the project the filter's project word names, archived or not.",
             "format": "int64",
             "type": "integer"
           }
@@ -1867,7 +2113,8 @@
           "rows",
           "shown",
           "total",
-          "discardedHidden"
+          "discardedHidden",
+          "readRuns"
         ],
         "type": "object"
       },
@@ -3143,6 +3390,137 @@
         "x-permission": "public"
       }
     },
+    "/v1/decisions": {
+      "post": {
+        "description": "The same decision of an axis for each of 1 to 100 findings, each once, of one project or of several, as a single decision's rules say (422 decision.invalid; more than 100 is 422 decision.too-many). Before anything is recorded, the person's access to every project the items name is checked: a project they cannot read, or that does not exist, makes its items not-found, and a project they may read and not decide in answers the whole request 403 and records nothing. Each item is then recorded on its own, following the decision it names in follows, and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived or not-found. Every decision recorded carries the batch's id.",
+        "operationId": "record-decisions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionBatchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Record one decision on up to 100 findings",
+        "tags": [
+          "findings"
+        ],
+        "x-permission": "decisions.write"
+      }
+    },
+    "/v1/findings": {
+      "get": {
+        "description": "The same queue as a project's, with each row naming its project. Archived projects are left out unless the filter names one, project:\u003cslug\u003e; a slug no project holds lists nothing.",
+        "operationId": "list-org-findings",
+        "parameters": [
+          {
+            "description": "The filter line as the person typed it: the words of a project's queue, and project, which takes a project's slug and lists that project, archived or not. An unknown word is 422 filter.unknown.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "The filter line as the person typed it: the words of a project's queue, and project, which takes a project's slug and lists that project, archived or not. An unknown word is 422 filter.unknown.",
+              "maxLength": 500,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "level",
+              "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number.",
+              "enum": [
+                "level",
+                "first-seen",
+                "last-seen",
+                "file"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of a page before, as that page gave it. It holds for the sort that page was read in.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The next of a page before, as that page gave it. It holds for the sort that page was read in.",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many findings a page holds.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "How many findings a page holds.",
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queue"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The queue across projects: the findings of every active project, as the filter keeps them",
+        "tags": [
+          "findings"
+        ],
+        "x-permission": "findings.read"
+      }
+    },
     "/v1/me": {
       "get": {
         "operationId": "get-me",
@@ -3415,7 +3793,7 @@
     },
     "/v1/projects/{project}/findings": {
       "get": {
-        "description": "Each finding is read as its last occurrence says, in the order of level and then the most recently seen. With no filter the queue shows the open findings that are undecided, of every profile, kept or unreviewed: the discarded ones are hidden, and counted.",
+        "description": "Each finding is read as its last occurrence says, in the order of the sort: by default level and then the most recently seen. With no filter the queue shows the open findings that are undecided, of every profile, kept or unreviewed: the discarded ones are hidden, and counted. A cursor holds for the sort it was given in.",
         "operationId": "list-findings",
         "parameters": [
           {
@@ -3440,13 +3818,30 @@
             }
           },
           {
-            "description": "The next of a page before, as that page gave it.",
+            "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "level",
+              "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number.",
+              "enum": [
+                "level",
+                "first-seen",
+                "last-seen",
+                "file"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of a page before, as that page gave it. It holds for the sort that page was read in.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
-              "description": "The next of a page before, as that page gave it.",
-              "maxLength": 200,
+              "description": "The next of a page before, as that page gave it. It holds for the sort that page was read in.",
+              "maxLength": 4096,
               "type": "string"
             }
           },
@@ -3496,6 +3891,7 @@
     },
     "/v1/projects/{project}/findings/{finding}": {
       "get": {
+        "description": "With the queue's q and sort, the finding it stands between in that list: the finding before it, the finding after it, and its place, which is absent when the list no longer holds it.",
         "operationId": "get-finding",
         "parameters": [
           {
@@ -3518,6 +3914,34 @@
               "format": "int32",
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "The queue's filter line the finding was opened from, which its neighbours are read in. With none, the queue's own default.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "The queue's filter line the finding was opened from, which its neighbours are read in. With none, the queue's own default.",
+              "maxLength": 500,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The queue's sort the finding was opened from.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "level",
+              "description": "The queue's sort the finding was opened from.",
+              "enum": [
+                "level",
+                "first-seen",
+                "last-seen",
+                "file"
+              ],
+              "type": "string"
             }
           }
         ],

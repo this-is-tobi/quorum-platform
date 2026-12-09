@@ -25,6 +25,7 @@ const commit = '0c41d7e'.padEnd(40, '0')
 const found: Page = {
   number: 7,
   profile: 'security',
+  file: 'src/db/query.ts',
   category: 'injection',
   fingerprint: '1a2b3c4d5e6f7081:1',
   function: 'runQuery',
@@ -43,6 +44,7 @@ const found: Page = {
     { run: 3, file: 'src/db/query.ts', state: 'not-seen' },
     { run: 4, file: 'src/db/query.ts', state: 'found', list: 'kept' },
   ],
+  neighbours: { total: 1 },
   occurrence: {
     list: 'kept',
     summary: 'The query text is built from the request.',

@@ -1,73 +1,36 @@
 -- name: QueueRows :many
--- The findings of a project that the filter keeps, one row each, in the order of the queue: by level,
--- the high ones first, then the unreviewed ones, then the discarded; then the most recently seen first.
--- A finding is read as finding_state says: its last occurrence, and the judgement and the lifecycle that
--- no decision follows; a not exploitable judgement whose time has come is read as undecided, at the time
--- the caller says it is. The filter is the caller's:
--- the status and the judgement, either of which may be all; a profile, empty for all; part of the file's
--- path; the words of free text, each of which the finding's file, category, rule, function or summary
--- holds; the list, which is empty for the kept and the unreviewed findings, all, or one of the three;
--- the level, empty for any, high, medium or low for a kept finding of that confidence, or unreviewed;
--- the findings a run holds an occurrence of; the findings a run found first; and the finding's age in
--- whole days, from and to, either of which may be none.
--- A number picks one finding, whatever else is asked of it. The cursor is the last row of the page
--- before, and the page has at most the limit's rows.
+-- The findings the queue is asked for, one row each, in the order of the sort. A finding is read as finding_state
+-- says: its last occurrence, and the judgement and the lifecycle that no decision follows; a not exploitable
+-- judgement whose time has come is read as undecided, at the time the caller says it is.
+--
+-- The scope is a project (its id), every active project (neither a project nor a slug), or the project a slug
+-- names, archived or not: the queue across projects leaves archived projects out unless its filter names one.
+-- The filter is the caller's: the status and the judgement, either of which may be all; a profile, empty for
+-- all; part of the file's path; the words of free text, each of which the finding's file, category, rule,
+-- function or summary holds; the list, which is empty for the kept and the unreviewed findings, all, or one of
+-- the three; the level, empty for any, high, medium or low for a kept finding of that confidence, or
+-- unreviewed; the findings a run holds an occurrence of; the findings a run found first; and the finding's
+-- age in whole days, from and to, either of which may be none. QueueCounts reads the same filter, and says
+-- the same of each finding, which a test holds.
+--
+-- The sort is level (rank, then the most recently seen), first-seen (the oldest first), last-seen (the most
+-- recently seen first) or file (path, line); each ends in the number. Each finding has one tuple of five keys,
+-- k1 to k5, all ascending: the rank for level and else 0; the negated microseconds of the last time it was seen
+-- for level and last-seen, the microseconds of the first time for first-seen and else 0; the path for file, in
+-- byte order, and else empty; the line for file and else 0; the number. Across projects two findings may hold
+-- all five alike, since each project numbers its own: the project's slug is the sixth key, which breaks that
+-- tie and which a project's own queue holds constant. A number picks one finding, whatever else is asked of it.
+-- The cursor is the keys of the last row of the page before, and the page has at most the limit's rows.
 with m as (
     select
         fs.id, fs.number, fs.profile, fs.file, fs.category, fs.last_seen_at, fs.fingerprint, fs.function, fs.first_run, fs.last_run, fs.occurrences,
         fs.first_seen_at,
         fs.occurrence_id, fs.list, fs.line, fs.rule, fs.summary, fs.confidence, fs.kept_votes, fs.total_votes, fs.rank,
-        lower(concat_ws(' ', fs.file, fs.category, fs.rule, fs.function, fs.summary))::text as haystack,
         fs.judgement_id, fs.judgement, fs.judgement_reason, fs.judgement_locations,
         fs.judgement_expires_at, fs.lifecycle_id,
+        p.slug as project_slug, p.name as project_name,
         coalesce(fs.judgement = 'not-exploitable' and fs.judgement_expires_at <= sqlc.arg(now)::timestamptz, false)::boolean as judgement_expired,
-        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as effective,
-        fs.lifecycle
-    from finding_state fs
-    where fs.project_id = sqlc.arg(project_id)::uuid
-)
-select
-    m.id, m.number, m.profile, m.file, m.category, m.last_seen_at, m.fingerprint, m.function, m.first_run, m.last_run, m.occurrences,
-    m.list, m.line, m.rule, m.summary, m.confidence,
-    m.kept_votes, m.total_votes, m.rank,
-    coalesce(m.judgement, '')::text as judgement, m.judgement_reason, m.judgement_locations, m.judgement_expires_at,
-    m.judgement_expired, m.lifecycle,
-    coalesce(m.judgement_id, '00000000-0000-0000-0000-000000000000'::uuid) as judgement_decision,
-    coalesce(m.lifecycle_id, '00000000-0000-0000-0000-000000000000'::uuid) as lifecycle_decision,
-    (select coalesce(jsonb_agg(jsonb_build_object('lens', v.lens, 'keep', v.keep, 'error', v.error, 'failure', v.failure)
-                              order by v.position), '[]'::jsonb)
-     from votes v where v.occurrence_id = m.occurrence_id)::jsonb as votes
-from m
-where (sqlc.narg(number)::int is null or m.number = sqlc.narg(number)::int)
-  and (sqlc.arg(status)::text = 'all' or m.lifecycle = sqlc.arg(status)::text)
-  and (sqlc.arg(judgement)::text = 'all' or m.effective = sqlc.arg(judgement)::text)
-  and (sqlc.arg(profile)::text = '' or m.profile = sqlc.arg(profile)::text)
-  and (sqlc.arg(file)::text = '' or strpos(lower(m.file), lower(sqlc.arg(file)::text)) > 0)
-  and not exists (select 1 from unnest(sqlc.arg(texts)::text[]) as t(word) where strpos(m.haystack, lower(t.word)) = 0)
-  and (case sqlc.arg(list)::text when '' then m.list <> 'discarded' when 'all' then true else m.list = sqlc.arg(list)::text end)
-  and (case sqlc.arg(level)::text when '' then true when 'unreviewed' then m.list = 'unreviewed'
-       else m.list = 'kept' and m.confidence = sqlc.arg(level)::text end)
-  and (sqlc.narg(run)::int is null or exists (
-       select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
-       where o2.finding_id = m.id and r2.number = sqlc.narg(run)::int))
-  and (sqlc.narg(new_in)::int is null or m.first_run = sqlc.narg(new_in)::int)
-  and (sqlc.narg(age_from)::int is null or age_days(m.first_seen_at, sqlc.arg(now)::timestamptz) >= sqlc.narg(age_from)::int)
-  and (sqlc.narg(age_to)::int is null or age_days(m.first_seen_at, sqlc.arg(now)::timestamptz) <= sqlc.narg(age_to)::int)
-  and (sqlc.narg(after_rank)::int is null
-       or m.rank > sqlc.narg(after_rank)::int
-       or (m.rank = sqlc.narg(after_rank)::int
-           and (m.last_seen_at < sqlc.narg(after_seen)::timestamptz
-                or (m.last_seen_at = sqlc.narg(after_seen)::timestamptz and m.number > sqlc.narg(after_number)::int))))
-order by m.rank, m.last_seen_at desc, m.number
-limit sqlc.arg(row_limit)::int;
-
--- name: QueueCounts :one
--- What the queue says under its table, for the same filter as the rows: how many findings the project
--- holds, how many the filter shows, and how many discarded findings the list it asks for hides, which
--- are those the rest of the filter keeps. A project's rows are read here as QueueRows reads them.
-with m as (
-    select
-        fs.list,
+        fs.lifecycle,
         (sqlc.arg(status)::text = 'all' or fs.lifecycle = sqlc.arg(status)::text)
         and (sqlc.arg(judgement)::text = 'all'
              or effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = sqlc.arg(judgement)::text)
@@ -83,15 +46,116 @@ with m as (
         and (sqlc.narg(new_in)::int is null or fs.first_run = sqlc.narg(new_in)::int)
         and (sqlc.narg(age_from)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) >= sqlc.narg(age_from)::int)
         and (sqlc.narg(age_to)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) <= sqlc.narg(age_to)::int) as matched,
-        (case sqlc.arg(list)::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = sqlc.arg(list)::text end) as listed
+        (case sqlc.arg(list)::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = sqlc.arg(list)::text end) as listed,
+        (case sqlc.arg(sort)::text when 'level' then fs.rank else 0 end)::int as k1,
+        (case sqlc.arg(sort)::text
+             when 'level' then -round(extract(epoch from fs.last_seen_at) * 1000000)
+             when 'last-seen' then -round(extract(epoch from fs.last_seen_at) * 1000000)
+             when 'first-seen' then round(extract(epoch from fs.first_seen_at) * 1000000)
+             else 0 end)::bigint as k2,
+        (case sqlc.arg(sort)::text when 'file' then fs.file else '' end)::text collate "C" as k3,
+        (case sqlc.arg(sort)::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
-    where fs.project_id = sqlc.arg(project_id)::uuid
+    join projects p on p.id = fs.project_id
+    where (sqlc.narg(project_id)::uuid is null or fs.project_id = sqlc.narg(project_id)::uuid)
+      and (sqlc.narg(project_slug)::text is null or p.slug = sqlc.narg(project_slug)::text)
+      and (sqlc.narg(project_id)::uuid is not null or sqlc.narg(project_slug)::text is not null or p.archived_at is null)
 )
 select
-    count(*)::int as total,
-    (count(*) filter (where matched and listed))::int as shown,
-    (count(*) filter (where matched and not listed and list = 'discarded'))::int as discarded_hidden
-from m;
+    m.id, m.number, m.profile, m.file, m.category, m.last_seen_at, m.fingerprint, m.function, m.first_run, m.last_run, m.occurrences,
+    m.first_seen_at, m.project_slug, m.project_name,
+    m.list, m.line, m.rule, m.summary, m.confidence,
+    m.kept_votes, m.total_votes, m.rank,
+    m.k1, m.k2, m.k3::text as k3, m.k4,
+    coalesce(m.judgement, '')::text as judgement, m.judgement_reason, m.judgement_locations, m.judgement_expires_at,
+    m.judgement_expired, m.lifecycle,
+    coalesce(m.judgement_id, '00000000-0000-0000-0000-000000000000'::uuid) as judgement_decision,
+    coalesce(m.lifecycle_id, '00000000-0000-0000-0000-000000000000'::uuid) as lifecycle_decision,
+    (select coalesce(jsonb_agg(jsonb_build_object('lens', v.lens, 'keep', v.keep, 'error', v.error, 'failure', v.failure)
+                              order by v.position), '[]'::jsonb)
+     from votes v where v.occurrence_id = m.occurrence_id)::jsonb as votes
+from m
+where (sqlc.narg(number)::int is null or m.number = sqlc.narg(number)::int)
+  and m.matched and m.listed
+  and (sqlc.narg(after_k1)::int is null
+       or (m.k1, m.k2, m.k3, m.k4, m.number, m.project_slug collate "C")
+          > (sqlc.narg(after_k1)::int, sqlc.narg(after_k2)::bigint, sqlc.narg(after_k3)::text collate "C",
+             sqlc.narg(after_k4)::int, sqlc.narg(after_k5)::int, sqlc.narg(after_slug)::text collate "C"))
+order by m.k1, m.k2, m.k3 collate "C", m.k4, m.number, m.project_slug collate "C"
+limit sqlc.arg(row_limit)::int;
+
+-- name: QueueCounts :one
+-- What the queue says under its table, for the same scope and filter as the rows: how many findings the scope
+-- holds, how many the filter shows, and how many discarded findings the list it asks for hides, which are
+-- those the rest of the filter keeps. A finding is read here as QueueRows reads it.
+--
+-- And, when the caller names a number, where that finding stands in the same order, as the sort keys read it:
+-- the finding before it and the finding after it among those the filter shows, and its place from 1 when the
+-- filter shows it. The finding may be one the filter does not show (one just judged out of the list it was
+-- read in): its neighbours are those around the place it would hold. The number is the project's, so the
+-- scope must be one. Each of the three is 0 when there is none, since no finding is numbered 0 and no place is.
+with m as (
+    select
+        fs.number, fs.list,
+        (sqlc.arg(status)::text = 'all' or fs.lifecycle = sqlc.arg(status)::text)
+        and (sqlc.arg(judgement)::text = 'all'
+             or effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = sqlc.arg(judgement)::text)
+        and (sqlc.arg(profile)::text = '' or fs.profile = sqlc.arg(profile)::text)
+        and (sqlc.arg(file)::text = '' or strpos(lower(fs.file), lower(sqlc.arg(file)::text)) > 0)
+        and not exists (select 1 from unnest(sqlc.arg(texts)::text[]) as t(word)
+                        where strpos(lower(concat_ws(' ', fs.file, fs.category, fs.rule, fs.function, fs.summary)), lower(t.word)) = 0)
+        and (case sqlc.arg(level)::text when '' then true when 'unreviewed' then fs.list = 'unreviewed'
+             else fs.list = 'kept' and fs.confidence = sqlc.arg(level)::text end)
+        and (sqlc.narg(run)::int is null or exists (
+             select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
+             where o2.finding_id = fs.id and r2.number = sqlc.narg(run)::int))
+        and (sqlc.narg(new_in)::int is null or fs.first_run = sqlc.narg(new_in)::int)
+        and (sqlc.narg(age_from)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) >= sqlc.narg(age_from)::int)
+        and (sqlc.narg(age_to)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) <= sqlc.narg(age_to)::int) as matched,
+        (case sqlc.arg(list)::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = sqlc.arg(list)::text end) as listed,
+        (case sqlc.arg(sort)::text when 'level' then fs.rank else 0 end)::int as k1,
+        (case sqlc.arg(sort)::text
+             when 'level' then -round(extract(epoch from fs.last_seen_at) * 1000000)
+             when 'last-seen' then -round(extract(epoch from fs.last_seen_at) * 1000000)
+             when 'first-seen' then round(extract(epoch from fs.first_seen_at) * 1000000)
+             else 0 end)::bigint as k2,
+        (case sqlc.arg(sort)::text when 'file' then fs.file else '' end)::text collate "C" as k3,
+        (case sqlc.arg(sort)::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
+    from finding_state fs
+    join projects p on p.id = fs.project_id
+    where (sqlc.narg(project_id)::uuid is null or fs.project_id = sqlc.narg(project_id)::uuid)
+      and (sqlc.narg(project_slug)::text is null or p.slug = sqlc.narg(project_slug)::text)
+      and (sqlc.narg(project_id)::uuid is not null or sqlc.narg(project_slug)::text is not null or p.archived_at is null)
+), shown as (
+    select * from m where matched and listed
+), me as (
+    select * from m where m.number = sqlc.narg(number)::int
+)
+select
+    (select count(*) from m)::int as total,
+    (select count(*) from shown)::int as shown,
+    (select count(*) from m where matched and not listed and list = 'discarded')::int as discarded_hidden,
+    coalesce((select s.number from shown s, me
+     where (s.k1, s.k2, s.k3, s.k4, s.number) < (me.k1, me.k2, me.k3, me.k4, me.number)
+     order by s.k1 desc, s.k2 desc, s.k3 collate "C" desc, s.k4 desc, s.number desc limit 1), 0)::int as previous,
+    coalesce((select s.number from shown s, me
+     where (s.k1, s.k2, s.k3, s.k4, s.number) > (me.k1, me.k2, me.k3, me.k4, me.number)
+     order by s.k1, s.k2, s.k3 collate "C", s.k4, s.number limit 1), 0)::int as next,
+    coalesce((select case when me.matched and me.listed
+                          then (select count(*) from shown s where (s.k1, s.k2, s.k3, s.k4, s.number) <= (me.k1, me.k2, me.k3, me.k4, me.number))
+                     end
+              from me), 0)::int as position;
+
+-- name: QueueReadRuns :one
+-- How many runs were read in the queue's scope, as QueueRows reads the scope: a project's, or every active
+-- project's, or the project a slug names.
+select count(*)::int as read_runs
+from runs r
+join projects p on p.id = r.project_id
+where r.status = 'read'
+  and (sqlc.narg(project_id)::uuid is null or r.project_id = sqlc.narg(project_id)::uuid)
+  and (sqlc.narg(project_slug)::text is null or p.slug = sqlc.narg(project_slug)::text)
+  and (sqlc.narg(project_id)::uuid is not null or sqlc.narg(project_slug)::text is not null or p.archived_at is null);
 
 -- name: QueueLastRun :one
 -- The latest run of a project that was read: its number, its view and the commit its review's diff ended

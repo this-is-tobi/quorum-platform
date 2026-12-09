@@ -29,6 +29,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/server"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
+	"github.com/this-is-tobi/quorum-platform/internal/triage"
 )
 
 // Options is what a test changes of a Platform.
@@ -45,6 +46,9 @@ type Options struct {
 	// Clock is the platform's time, which decisions are dated and expire by: hand it a Clock's Now to move
 	// it. Default: the real time.
 	Clock func() time.Time
+	// Checker is what a batch of decisions asks of each project it names: hand it one that refuses a project, which
+	// the roles of an organization never do. Default: the real one.
+	Checker triage.Checker
 }
 
 // Platform is the server in the OIDC mode as it runs behind its port: the database, the
@@ -108,6 +112,7 @@ func New(t testing.TB, opts Options) *Platform {
 	deps := server.Deps{
 		Store: st, Sessions: sessions, Registry: opts.Routes, Web: http.NotFoundHandler(),
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Contracts: held, Clock: opts.Clock,
+		Checker: opts.Checker,
 	}
 	deps.Metrics = obs.NewMetrics()
 	registry, api := server.Build(cfg, deps)

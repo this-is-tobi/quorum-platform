@@ -1,10 +1,12 @@
 package stats_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/stats"
 )
 
@@ -74,4 +76,47 @@ func TestOrgSummaryCountsWhatTheTilesSay(t *testing.T) {
 			t.Errorf("a fortnight on %d judged and a median of %v, want none: the week is empty", after.JudgedLast7Days, after.MedianDecisionMs)
 		}
 	})
+}
+
+func TestStatsCountBatchJudgementsButNotTheirTime(t *testing.T) {
+	now := time.Date(2026, time.December, 9, 12, 0, 0, 0, time.UTC)
+	e := newEnvOn(t, platformtest.NewClock(now), "alpha")
+	e.read("alpha", "all-profiles.json")
+	n := e.numbers("alpha")
+	e.at(now.Add(-time.Hour), func() { e.decide("alpha", n[query], judge("true", 6000)) })
+	e.at(now.Add(-30*time.Minute), func() { e.decide("alpha", n[handler], judge("false", 2000)) })
+	before := get[stats.OrgSummary](e, "/v1/stats/summary")
+	week := func() int {
+		weeks := get[stats.JudgementTimeStats](e, "/v1/stats/judgement-time?weeks=1").Weeks
+		return weeks[len(weeks)-1].Judged
+	}
+	weekBefore := week()
+	if before.JudgedLast7Days != 2 || weekBefore != 2 || before.MedianDecisionMs == nil || *before.MedianDecisionMs != 4000 {
+		t.Fatalf("before the batch %d are judged in 7 days and %d in the week, with a median of %v, want 2, 2 and 4000 ms", before.JudgedLast7Days, weekBefore, before.MedianDecisionMs)
+	}
+
+	items := make([]map[string]any, 0, 5)
+	for _, key := range []string{save, build, names, token, fetch} {
+		items = append(items, map[string]any{"project": "alpha", "finding": n[key]})
+	}
+	body, err := json.Marshal(map[string]any{"items": items, "axis": "judgement", "value": "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.at(now.Add(-10*time.Minute), func() {
+		if rec := e.Do(http.MethodPost, "/v1/decisions", e.triager, string(body)); rec.Code != http.StatusOK {
+			t.Fatalf("the batch answered %d %q", rec.Code, rec.Body)
+		}
+	})
+
+	after := get[stats.OrgSummary](e, "/v1/stats/summary")
+	if after.JudgedLast7Days != before.JudgedLast7Days+5 {
+		t.Errorf("%d judged in 7 days, want %d: the 5 of the batch count", after.JudgedLast7Days, before.JudgedLast7Days+5)
+	}
+	if got := week(); got != weekBefore+5 {
+		t.Errorf("%d judged in the week, want %d: the 5 of the batch count", got, weekBefore+5)
+	}
+	if after.MedianDecisionMs == nil || *after.MedianDecisionMs != *before.MedianDecisionMs {
+		t.Errorf("the median is %v, want %d as it was: a batch kept no time on the page", after.MedianDecisionMs, *before.MedianDecisionMs)
+	}
 }
