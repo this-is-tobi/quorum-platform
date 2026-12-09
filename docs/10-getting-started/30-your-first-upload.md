@@ -47,6 +47,8 @@ Reads results of quorum 0.18.0 to 0.19.0 · your sign-in: <the provider's host>
 
 The name and the slug are filled from the repository as you type it, in lower case, until you write your own; the default branch is `main`. `Add the project` adds it and leads to the project's queue, empty until the first upload, with `Upload` in the sidebar. Anyone else sees `Welcome. No project yet: an admin adds the first repository.` The line at the foot says which releases of quorum the platform reads (`0.18.0 to 0.19.0` here; a platform that reads one release names it once), and how you sign in.
 
+Every project after the first is added from the projects page: `Projects` in the sidebar, then `Add a project`, which opens the same four fields in a dialog, or `Add a project` at the end of the project switcher's list. [Projects](../20-using/05-projects.md) says what the page holds, and what a project's settings and its archive are.
+
 ## The upload page
 
 The sidebar's `Upload` leads to `/projects/<project>/upload`, a page that reads `Upload a result`, and the breadcrumbs above it say where you are. The address `/upload` goes to the upload of the project you visited last, and stays on `/upload`, whose `Project` field chooses, when you visited none. Your name, at the right of the header, opens a menu that says how you signed in, with your role, and holds `Sign out`:
@@ -134,4 +136,4 @@ Uploading needs the triager or the admin role. The platform checks the bytes bef
 
 ## Next
 
-[The queue and triage](../20-using/10-the-queue-and-triage.md)
+[Projects](../20-using/05-projects.md)

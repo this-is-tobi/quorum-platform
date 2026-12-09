@@ -246,6 +246,33 @@ describe('overviewPage', () => {
     expect((await page()).text()).not.toContain('Add a project')
   })
 
+  it('offers an admin Add a project, which opens the dialog on the projects page, and anyone else nothing of the kind', async () => {
+    const wrapper = await page({ routes: ['projects'] })
+    const add = wrapper.findAll('a').find(link => link.text() === 'Add a project')!
+
+    expect(add.attributes('href')).toBe('/projects#add-project')
+    mounted?.unmount()
+
+    expect((await page({ me: viewer, routes: ['projects'] })).text()).not.toContain('Add a project')
+  })
+
+  it('lists and counts the projects that take results alone: an archived project is in the switcher and the projects page, not here', async () => {
+    const legacy = { ...listed('acme-legacy', 30), archivedAt: '2026-12-02T09:00:00Z' }
+    const wrapper = await page({ list: [listed('acme-payments', 12), legacy, listed('acme-web', 6)] })
+    const card = wrapper.findAll('section').find(section => section.find('h2').text() === 'Projects')!
+
+    expect(card.findAll('tbody tr').map(row => row.find('th').text())).toEqual(['acme-payments', 'acme-web'])
+  })
+
+  it('draws no projects card, and no welcome, while every project is archived', async () => {
+    const legacy = { ...listed('acme-legacy', 30), archivedAt: '2026-12-02T09:00:00Z' }
+    const wrapper = await page({ list: [legacy] })
+
+    expect(wrapper.findAll('section').find(section => section.find('h2').text() === 'Projects')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('Welcome')
+    expect(wrapper.text()).toContain('Overview')
+  })
+
   describe('with projects and no run', () => {
     const none = [listed('acme-web', 0, false), listed('acme-docs', 0, false)]
 

@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { ChartColumn, History, LayoutDashboard, ListChecks, ServerCog, Upload, Users } from '@lucide/vue'
+import { ChartColumn, FolderGit, History, LayoutDashboard, ListChecks, ServerCog, Settings, Upload, Users } from '@lucide/vue'
 import { pageNames } from '~/lib/words/shell'
 
 /** One entry of the sidebar: the route it names, its words and icon, and which group it belongs to. */
@@ -15,15 +15,16 @@ export interface NavItem {
 }
 
 /**
- * The sidebar's items, in their order. A later task adds the row of a page when the page exists: the
- * overview names the first-run route until its page replaces it.
+ * The sidebar's items, in their order. A later task adds the row of a page when the page exists.
  */
 export const navItems: readonly NavItem[] = [
   { name: 'overview', label: pageNames.overview, icon: LayoutDashboard, scope: 'org' },
+  { name: 'projects', label: pageNames.projects, icon: FolderGit, scope: 'org' },
   { name: 'dashboard', label: pageNames.dashboard, icon: ChartColumn, scope: 'project' },
   { name: 'queue', label: pageNames.findings, icon: ListChecks, scope: 'project', count: 'undecided' },
   { name: 'runs', label: pageNames.runs, icon: History, scope: 'project' },
   { name: 'upload', label: pageNames.upload, icon: Upload, scope: 'project' },
+  { name: 'project-settings', label: pageNames.settings, icon: Settings, scope: 'project' },
   { name: 'members', label: pageNames.members, icon: Users, scope: 'admin' },
   { name: 'platform', label: pageNames.platform, icon: ServerCog, scope: 'admin' },
 ]

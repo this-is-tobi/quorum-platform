@@ -23,7 +23,7 @@ async function page(mode: 'oidc' | 'local' = 'oidc') {
   useSession().config.value = config(mode)
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/', component: WelcomePage }, { path: '/projects/:project/findings', name: 'queue', component: { render: () => null } }],
+    routes: [{ path: '/', component: WelcomePage }, { path: '/projects/:project', name: 'dashboard', component: { render: () => null } }],
   })
   await router.push('/')
   // The shell loads the list, once, before any page reads it.
@@ -88,7 +88,7 @@ describe('welcomePage', () => {
       expect(slug!.element.value).toBe('mine')
     })
 
-    it('adds the project with what the fields hold, and stays where it is for the overview to take over', async () => {
+    it('adds the project with what the fields hold, and goes to its dashboard once the list holds it', async () => {
       fake.answer('POST /v1/projects', { status: 201, body: project })
       const { wrapper, router } = await page()
       const [repository] = wrapper.findAll('input')
@@ -99,7 +99,8 @@ describe('welcomePage', () => {
       await flushPromises()
 
       expect(await fake.made('POST /v1/projects')[0]!.json()).toEqual({ repository: 'https://github.com/example/project', name: 'example-project', slug: 'example-project', defaultBranch: 'main' })
-      expect(router.currentRoute.value.fullPath).toBe('/')
+      expect(useProjects().list.value?.map(listed => listed.slug)).toEqual(['example-project'])
+      expect(router.currentRoute.value.fullPath).toBe('/projects/example-project')
     })
 
     it('shows a refusal as the platform\'s title', async () => {

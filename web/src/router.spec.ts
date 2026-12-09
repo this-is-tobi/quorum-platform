@@ -109,6 +109,20 @@ describe('router', () => {
 
     expect((await go('/settings/members')).currentRoute.value.name).toBe('members')
     expect((await go('/settings/platform')).currentRoute.value.name).toBe('platform')
+
+    expect((await go('/projects')).currentRoute.value.name).toBe('projects')
+    const settings = await go('/projects/example/settings')
+    expect(settings.currentRoute.value.name).toBe('project-settings')
+    expect(settings.currentRoute.value.params).toEqual({ project: 'example' })
+  })
+
+  it('keeps the hash that opens the add dialog on the projects page', async () => {
+    platformOf('oidc', 'admin')
+
+    const router = await go('/projects#add-project')
+
+    expect(router.currentRoute.value.name).toBe('projects')
+    expect(router.currentRoute.value.hash).toBe('#add-project')
   })
 
   it('resolves /projects/acme/summary?x=1 to the dashboard of acme with x=1', async () => {
@@ -348,6 +362,8 @@ describe('route meta', () => {
     ['/projects/acme/runs', ['Overview', 'acme', 'Runs']],
     ['/projects/acme/runs/3', ['Overview', 'acme', 'Runs', '#3']],
     ['/projects/acme/upload', ['Overview', 'acme', 'Upload']],
+    ['/projects/acme/settings', ['Overview', 'acme', 'Settings']],
+    ['/projects', ['Overview', 'Projects']],
     ['/upload', ['Overview', 'Upload']],
     ['/settings/members', ['Overview', 'Members']],
     ['/settings/platform', ['Overview', 'Platform']],
@@ -395,6 +411,8 @@ describe('routes', () => {
       'not-found',
       'overview',
       'platform',
+      'project-settings',
+      'projects',
       'queue',
       'run',
       'runs',
@@ -411,6 +429,13 @@ describe('uploadTarget', () => {
 
   it('is the upload of the project last visited when the list holds it', () => {
     expect(resolver.resolve(uploadTarget([acme], 'acme')).path).toBe('/projects/acme/upload')
+  })
+
+  it('is the chooser when the project last visited is archived, which takes no upload', () => {
+    const legacy = { ...acme, slug: 'legacy', archivedAt: '2026-11-01T10:00:00Z' }
+
+    expect(uploadTarget([acme, legacy], 'legacy')).toEqual({ name: 'upload-chooser' })
+    expect(resolver.resolve(uploadTarget([acme, legacy], 'acme')).path).toBe('/projects/acme/upload')
   })
 
   it('is the chooser when the project is not in the list, or none was visited, or the list is empty', () => {

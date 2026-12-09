@@ -6,6 +6,7 @@ import { failureWords, problemTitle } from '~/lib/words/problems'
 
 type Project = components['schemas']['Project']
 type NewProject = components['schemas']['CreateInputBody']
+type ProjectChange = components['schemas']['ProjectChange']
 
 const visitedKey = 'qp-project'
 
@@ -36,6 +37,9 @@ const readAt = shallowRef<number | undefined>()
 // When the read behind the list shown was asked for, in ms: a page asks whether the list was read after it was reached.
 const readFrom = shallowRef<number | undefined>()
 const refreshing = shallowRef(false)
+// The projects that take results, and the archived ones, which the shell's list holds both of.
+const active = computed(() => list.value?.filter(project => project.archivedAt === undefined) ?? [])
+const archived = computed(() => list.value?.filter(project => project.archivedAt !== undefined) ?? [])
 let loading: Promise<void> | undefined
 let refreshed: Promise<void> | undefined
 
@@ -46,7 +50,7 @@ async function request(quiet: boolean): Promise<void> {
     failure.value = null
   }
   try {
-    list.value = (await api.GET('/v1/projects')).data ?? []
+    list.value = (await api.GET('/v1/projects', { params: { query: { archived: 'include' } } })).data ?? []
     failure.value = null
     readAt.value = Date.now()
     readFrom.value = askedAt
@@ -85,8 +89,12 @@ export function useProjects() {
   // The route's project is read where a route is injected, in a component; anywhere else there is none.
   const route = hasInjectionContext() ? useRoute() : undefined
   return {
-    /** The projects the person may read, `null` until they are loaded, and while the load failed. */
+    /** The projects the person may read, the archived ones too, `null` until they are loaded, and while the load failed. */
     list,
+    /** The projects of the list that take results: what the overview counts and lists. Empty until the list is loaded. */
+    active,
+    /** The projects of the list that were archived. Empty until the list is loaded. */
+    archived,
     /** The title of the problem the last load failed with, `null` while it did not. */
     failure,
     /**
@@ -122,9 +130,30 @@ export function useProjects() {
       visited.value = slug
       keepVisited(slug)
     },
-    /** Adds a project and lists them again; throws the problem of a refusal. */
+    /**
+     * Adds a project and reads the list again before it answers, so that the list holds the project when a page goes
+     * to it; throws the problem of a refusal. The read is a new one, never a read under way that was asked for before.
+     */
     async add(project: NewProject): Promise<Project> {
       const { data } = await api.POST('/v1/projects', { body: project })
+      await reload()
+      return data as Project
+    },
+    /** Changes a project's name, repository or default branch, and reads the list again; throws the problem of a refusal. */
+    async update(slug: string, change: ProjectChange): Promise<Project> {
+      const { data } = await api.PATCH('/v1/projects/{project}', { params: { path: { project: slug } }, body: change })
+      await reload()
+      return data as Project
+    },
+    /** Archives a project, which then takes no new result, and reads the list again; throws the problem of a refusal. */
+    async archive(slug: string): Promise<Project> {
+      const { data } = await api.POST('/v1/projects/{project}/archive', { params: { path: { project: slug } } })
+      await reload()
+      return data as Project
+    },
+    /** Restores an archived project, and reads the list again; throws the problem of a refusal. */
+    async restore(slug: string): Promise<Project> {
+      const { data } = await api.POST('/v1/projects/{project}/restore', { params: { path: { project: slug } } })
       await reload()
       return data as Project
     },

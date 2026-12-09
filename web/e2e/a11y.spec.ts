@@ -2,7 +2,7 @@ import type { Cookie, Locator, Page } from '@playwright/test'
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { expect, freshSlug, newProject, queueOf, resultFile, signedIn, test, upload } from './fixtures'
+import { archiveProject, expect, freshSlug, giveRole, newProject, queueOf, resultFile, signedIn, test, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { startStack } from './stack'
@@ -34,7 +34,10 @@ async function visit(page: Page, view: View, seed: Seed) {
   }
   await view.before?.(page)
   await page.goto(`${seed.appURL}${view.path(seed)}`)
+  await view.steps?.(page, seed)
   await expect(view.ready(page).first()).toBeVisible()
+  // A dialog fades in over the page: the colours are read once it has.
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length), view.name).toBe(0)
 }
 
 /** Opens a view in the theme and contrast, kept as chosen, signed in as its person, and waits until it draws what it has. */
@@ -115,7 +118,7 @@ async function axeProblems(page: Page, name: string) {
  * app keeps, with the page loaded again. Firefox is that browser: a fresh `matchMedia` sees the contrast at
  * once, but a query's `change` event, which the app follows, comes one switch late, with the value before.
  */
-async function switchTo(page: Page, view: View, theme: typeof themes[number], contrast: typeof contrasts[number], emulates: boolean) {
+async function switchTo(page: Page, view: View, seed: Seed, theme: typeof themes[number], contrast: typeof contrasts[number], emulates: boolean) {
   if (emulates) {
     await page.emulateMedia({ colorScheme: theme, contrast: contrast === 'more' ? 'more' : 'no-preference', reducedMotion: 'reduce' })
     return
@@ -126,6 +129,7 @@ async function switchTo(page: Page, view: View, theme: typeof themes[number], co
     localStorage.setItem('qp-contrast', chosenContrast!)
   }, [theme, contrast])
   await page.reload()
+  await view.steps?.(page, seed)
   await expect(view.ready(page).first()).toBeVisible()
 }
 
@@ -139,7 +143,7 @@ function rowsOf(views: View[], seed: () => Seed) {
         for (const contrast of contrasts) {
           const which = `${view.name}, ${theme}, ${contrast} contrast`
           await test.step(`${theme}, ${contrast} contrast`, async () => {
-            await switchTo(page, view, theme, contrast, emulates)
+            await switchTo(page, view, seed(), theme, contrast, emulates)
             await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
             // The colours are read once the switch has settled.
             await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length), which).toBe(0)
@@ -163,9 +167,13 @@ test.describe('the views of the shared server', () => {
     const cookies: Seed['cookies'] = {}
     let project = ''
     let empty = ''
+    let archived = ''
     let finding = 0
-    for (const { subject } of [people.admin, people.newcomer]) {
-      const person = await signedIn(playwright, subject)
+    const admin = await signedIn(playwright, people.admin.subject)
+    // The viewer reads the projects and a project's settings without the admin's controls.
+    await giveRole(playwright, admin, people.viewer.subject, 'viewer')
+    for (const { subject } of [people.admin, people.viewer, people.newcomer]) {
+      const person = subject === people.admin.subject ? admin : await signedIn(playwright, subject)
       cookies[subject] = (await person.storageState()).cookies
       if (subject === people.admin.subject) {
         project = freshSlug('a11y')
@@ -177,10 +185,13 @@ test.describe('the views of the shared server', () => {
         finding = (await queueOf(person, project))[0]!.number
         empty = freshSlug('a11y-empty')
         await newProject(person, empty)
+        archived = freshSlug('a11y-archived')
+        await newProject(person, archived)
+        await archiveProject(person, archived)
       }
       await person.dispose()
     }
-    shared = { appURL: main.appURL, cookies, project, finding, empty }
+    shared = { appURL: main.appURL, cookies, project, finding, empty, archived }
   })
 
   rowsOf(mainViews, () => shared)

@@ -1,0 +1,85 @@
+# Projects
+
+A project is a repository the organization follows, and what results are uploaded to. The projects page lists them, an admin adds one, edits its details, archives it when it is retired and restores it, and anyone who holds a role reads them. The page is `Projects` in the sidebar, under `Organization`, at `/projects`.
+
+## The list
+
+The page reads `Projects`, with two tabs, `Active (<n>)` and `Archived (<n>)`, each with how many projects it holds, and a field, `Search projects`, that finds a project by its name, its slug or its repository as you type. The search is the browser's: a deployment's projects fit one page, and the platform is asked once, for every project, archived ones included.
+
+| Column | It says |
+| --- | --- |
+| `Project` | The name, which opens the project's dashboard, with the slug under it. On the `Archived` tab, `archived` after the name |
+| `Repository` | The repository as a link: its host and its owner and name, such as `code.example.com/acme/payments`, which leads to `https://code.example.com/acme/payments` |
+| `Last run` | The time of the last run the project received, or `Awaiting first run` |
+| `Open` | The open findings, which lead to the queue that lists them |
+| `Undecided` | The open findings that wait for a judgement, which lead to the queue that lists them |
+
+The link is built from the repository's parts that the platform validated when the project was added or changed, and never from anything a result held: a repository that is not `https` has no link, and is shown as the text it is.
+
+Each row ends with a menu, `Actions for <project>`, with `Open`, which goes to the dashboard, and `Settings`, and, for an admin, `Archive…` on an active project and `Restore` on an archived one.
+
+The page says what it holds when it holds none of what you asked for:
+
+- `No project yet.` while the organization has none, with `Add a project` for an admin and `An admin adds the first repository.` for anyone else.
+- `No active project.` on the `Active` tab while every project is archived, with `Add a project` for an admin.
+- `No archived project.` on an `Archived` tab that is empty.
+- `No project matches “<what you typed>”.` when the search finds none, with `Clear the search`.
+
+A list that did not load is said, with how to go on, and the page draws no action then: what an admin may do rests on a list that is there.
+
+## Adding a project
+
+`Add a project`, at the head of the page and in the project switcher's list, opens a dialog for an admin; the address `/projects#add-project` opens it too, so that a link can lead to it. Its fields:
+
+| Field | What it takes |
+| --- | --- |
+| `Repository` | `https`, its host, owner and name; no credentials, port, query or fragment |
+| `Name` | What people read, from 1 to 100 characters |
+| `Slug` | Used in addresses and by CI. It cannot change later |
+| `Default branch` | `main` unless you write another |
+
+The name and the slug are filled from the repository as you type it, as the slug `<owner>-<name>` in lower case, until you write your own in either. `Add the project` adds it, closes the dialog, says `Added <project>.` and leads to the project's dashboard, which holds the project already: the app reads the list again before it goes. A slug another project has is said under the `Slug` field, and a repository that does not read right under the `Repository` field, each in the platform's own words, and the dialog stays open with what you wrote. `Cancel` and Escape close it and keep nothing.
+
+## A project's settings
+
+`Settings`, in the sidebar under the project's name and in a row's menu, leads to `/projects/<project>/settings`. The card `Details` holds `Name`, `Repository` and `Default branch`, which an admin edits, and `Slug`, which is read-only: it names the project in every address and in printed links, and a team that wants another slug adds a project. `Save changes` saves what changed and `Saved.` says it did; a field the platform refuses is said under it. Anyone else reads the same values, as text, and sees no field to change.
+
+The card `Archive`, for an admin, says what archiving does and holds `Archive this project…`.
+
+## Archiving and restoring
+
+`Archive…` in a row's menu, and `Archive this project…` on the settings page, ask first, in a dialog that names the project, `Archive <project>?`:
+
+```text
+Its findings, runs and decisions stay readable. Uploads, CI's submissions and runs are refused until an admin restores it.
+                                                        [Cancel] [Archive]
+```
+
+`Cancel` takes the focus first and archives nothing; Escape is a `Cancel`. `Archive` archives the project, closes the dialog and says `Archived <project>.` in a toast whose `Undo` restores it at once. If the platform refuses, the dialog stays open and says why.
+
+An archived project reads as it was: its dashboard, findings, runs, decisions and graphs stay, and the pages of the project say so in a banner, `This project is archived: it reads as it was and takes no new result.`, which holds `Restore` for an admin. What it takes away:
+
+- **Results.** An upload is refused with 409 `project.archived`, `<project> is archived: it takes no new result.`, before the result is read, whether the upload page, the API or a script sends it. The upload page offers the projects that take results, and says the platform's words if it is opened at an archived project's address.
+- **Decisions.** A decision on one of its findings is refused the same way.
+- **Edits.** Its details are read-only until it is restored.
+- **Totals.** The overview's counts, its projects card and the organization's figures leave the project out, and the project switcher lists it under `Archived`.
+
+`Restore` acts at once, from the banner or a row's menu on the `Archived` tab: `Restored <project>.` Archiving and restoring are each idempotent, and a result stored unread before the archive is still read once the platform gains its release, since that is no new result. [What an archive refuses](../30-security/10-the-boundary.md#an-archived-project) says how the platform holds the refusal.
+
+## Who may do what
+
+| Action | `viewer` | `triager` | `admin` |
+| --- | --- | --- | --- |
+| Read the projects, the settings page, dashboards, findings, runs and graphs | yes | yes | yes |
+| Upload a result | | yes | yes |
+| Decide a finding | | yes | yes |
+| Add a project, edit it, archive it and restore it | | | yes |
+| The members and what the platform chose | | | yes |
+
+The permissions behind each row are in [roles and members](./30-roles-and-members.md#the-permissions). The page draws no control that a role cannot use: the platform checks every request again, and refuses one a role does not hold with 403 `authz.denied`.
+
+From a terminal, the same operations are `POST /v1/projects`, `PATCH /v1/projects/{project}`, `POST /v1/projects/{project}/archive` and `POST /v1/projects/{project}/restore`, which [the API page](../95-reference/10-api.md) lists with their permissions.
+
+## Next
+
+[The queue and triage](./10-the-queue-and-triage.md)

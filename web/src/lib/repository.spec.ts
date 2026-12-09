@@ -30,10 +30,9 @@ describe('slugOf', () => {
 })
 
 describe('repositoryLink', () => {
-  it('links an https repository, named by its host and its path', () => {
-    expect(repositoryLink('https://code.example.com/acme/payments')).toEqual({ href: 'https://code.example.com/acme/payments', label: 'code.example.com/acme/payments' })
-    expect(repositoryLink('https://code.example.com/acme/payments/')).toEqual({ href: 'https://code.example.com/acme/payments/', label: 'code.example.com/acme/payments' })
-    expect(repositoryLink('https://code.example.com:8443/acme/payments')?.label).toBe('code.example.com:8443/acme/payments')
+  it('builds the link from the validated parts: https, its host and its owner and name', () => {
+    expect(repositoryLink('https://code.example.com/acme/payments')).toEqual({ href: 'https://code.example.com/acme/payments', host: 'code.example.com', path: 'acme/payments' })
+    expect(repositoryLink('https://Code.Example.com/acme/pay_ments.v2')).toEqual({ href: 'https://code.example.com/acme/pay_ments.v2', host: 'code.example.com', path: 'acme/pay_ments.v2' })
   })
 
   it.each([
@@ -42,9 +41,19 @@ describe('repositoryLink', () => {
     ['data:text/html,x'],
     ['ssh://git@code.example.com/acme/payments'],
     ['https://user:secret@code.example.com/acme/payments'],
+    ['https://user@code.example.com/acme/payments'],
+    ['https://code.example.com:8443/acme/payments'],
+    ['https://code.example.com/acme/payments?ref=main'],
+    ['https://code.example.com/acme/payments#readme'],
+    ['https://code.example.com/acme/payments/'],
+    ['https://code.example.com/acme'],
+    ['https://code.example.com/acme/payments/extra'],
+    ['https://code.example.com/acme/..'],
+    ['https://code.example.com/acme/pay ments'],
+    ['https://code.example.com/acme/%70ayments'],
     ['not a url'],
     [''],
-  ])('does not link %s, which is no https address of a repository', (repository) => {
+  ])('does not link %s, which the platform would refuse as a repository', (repository) => {
     expect(repositoryLink(repository)).toBeUndefined()
   })
 })

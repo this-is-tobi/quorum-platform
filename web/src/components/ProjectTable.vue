@@ -1,28 +1,39 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+import { Ellipsis } from '@lucide/vue'
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import RelativeTime from '~/components/RelativeTime.vue'
 import ShownText from '~/components/ShownText.vue'
+import { Button } from '~/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { TableRow as Row, Table, TableBody, TableCell, TableHead, TableHeader } from '~/components/ui/table'
 import { useNow } from '~/composables/useNow'
+import { useSession } from '~/composables/useSession'
 import { filterLink } from '~/lib/filters'
+import { repositoryLink } from '~/lib/repository'
+import { shownText } from '~/lib/shown-text'
 import { aroundTime } from '~/lib/words/dashboard'
 import { awaitingFirstRun, lastRunCell, noValue, oldestCell, projectColumns } from '~/lib/words/overview'
+import { actionsFor, archiveAction, archivedBadge, listColumns, openAction, repositoryAt, restoreAction, settingsAction } from '~/lib/words/projects'
 import { count, relativeTime } from '~/lib/words/values'
 
 /**
  * The projects as a table (the design's 5.1): each project's last run, its open and undecided findings and the
  * days its oldest undecided finding has waited. The `overview` variant is the overview's card, the projects with
- * the most undecided findings first, by name among equals, cut at `limit`; `list` is the projects page's, which task
- * 10 gives its own columns. A name is the project's dashboard, a count of something the queue the platform wrote for
- * it, and a project no run reached shows a dash where a count would be, since nothing was counted of it.
+ * the most undecided findings first, by name among equals, cut at `limit`; `list` is the projects page's: the projects as
+ * given, each with its slug under its name, its repository as a link, and a menu of what may be done to it (`Open`,
+ * `Settings` and, for an admin, `Archive…` or `Restore`, which the page is asked to do). A name is the project's
+ * dashboard, a count of something the queue the platform wrote for it, and a project no run reached shows a dash where
+ * a count would be, since nothing was counted of it.
  */
 type Project = components['schemas']['Project']
 
 const props = defineProps<{ projects: Project[], variant: 'overview' | 'list', limit?: number }>()
+const emit = defineEmits<{ archive: [project: Project], restore: [project: Project] }>()
 const router = useRouter()
 const now = useNow()
+const mayWrite = computed(() => useSession().can('projects.write'))
 
 const shown = computed(() => {
   if (props.variant === 'list') {
@@ -36,6 +47,7 @@ type Counted = components['schemas']['Counted']
 
 interface Line {
   project: Project
+  repository: { href: string, text: string } | undefined
   lastRun: [string, string] | undefined
   open: { text: string, to?: ReturnType<typeof filterLink> }
   undecided: { text: string, to?: ReturnType<typeof filterLink> }
@@ -52,8 +64,10 @@ function cell(counted: Counted | undefined, hasRun: boolean) {
 const lines = computed<Line[]>(() => shown.value.map((project) => {
   const lastRun = project.counts?.lastRun
   const time = lastRun === undefined ? '' : relativeTime(lastRun.receivedAt, now.value)
+  const link = repositoryLink(project.repository)
   return {
     project,
+    repository: link === undefined ? undefined : { href: link.href, text: repositoryAt(link.host, link.path) },
     lastRun: lastRun === undefined ? undefined : aroundTime(lastRunCell(lastRun, time), time),
     open: cell(project.counts?.open, lastRun !== undefined),
     undecided: cell(project.counts?.undecided, lastRun !== undefined),
@@ -69,6 +83,9 @@ const lines = computed<Line[]>(() => shown.value.map((project) => {
         <TableHead scope="col">
           {{ projectColumns.project }}
         </TableHead>
+        <TableHead v-if="variant === 'list'" scope="col">
+          {{ listColumns.repository }}
+        </TableHead>
         <TableHead scope="col">
           {{ projectColumns.lastRun }}
         </TableHead>
@@ -78,8 +95,11 @@ const lines = computed<Line[]>(() => shown.value.map((project) => {
         <TableHead scope="col" class="text-right">
           {{ projectColumns.undecided }}
         </TableHead>
-        <TableHead scope="col">
+        <TableHead v-if="variant === 'overview'" scope="col">
           {{ projectColumns.oldest }}
+        </TableHead>
+        <TableHead v-else scope="col">
+          <span class="sr-only">{{ listColumns.actions }}</span>
         </TableHead>
       </Row>
     </TableHeader>
@@ -89,7 +109,15 @@ const lines = computed<Line[]>(() => shown.value.map((project) => {
           <RouterLink :to="{ name: 'dashboard', params: { project: line.project.slug } }" class="inline-flex min-h-6 items-center wrap-anywhere">
             <ShownText :text="line.project.name" />
           </RouterLink>
+          <template v-if="variant === 'list'">
+            <span v-if="line.project.archivedAt" class="bg-muted text-muted-foreground ml-2 rounded-full px-2 py-0.5 text-xs/4 font-normal">{{ archivedBadge }}</span>
+            <ShownText :text="line.project.slug" class="text-muted-foreground block font-mono text-xs/4 font-normal wrap-anywhere" />
+          </template>
         </TableHead>
+        <TableCell v-if="variant === 'list'" :data-label="listColumns.repository" class="wrap-anywhere">
+          <a v-if="line.repository" :href="line.repository.href" rel="noopener noreferrer" class="inline-flex min-h-6 items-center underline underline-offset-3"><ShownText :text="line.repository.text" /></a>
+          <ShownText v-else :text="line.project.repository" />
+        </TableCell>
         <TableCell :data-label="projectColumns.lastRun">
           <span v-if="line.lastRun && line.project.counts?.lastRun">
             <ShownText :text="line.lastRun[0]" /><RelativeTime :at="line.project.counts.lastRun.receivedAt" :now="now" /><ShownText :text="line.lastRun[1]" />
@@ -108,8 +136,38 @@ const lines = computed<Line[]>(() => shown.value.map((project) => {
           </RouterLink>
           <span v-else :class="line.undecided.text === noValue && 'text-muted-foreground'">{{ line.undecided.text }}</span>
         </TableCell>
-        <TableCell :data-label="projectColumns.oldest" :class="line.oldest === noValue && 'text-muted-foreground'">
+        <TableCell v-if="variant === 'overview'" :data-label="projectColumns.oldest" :class="line.oldest === noValue && 'text-muted-foreground'">
           {{ line.oldest }}
+        </TableCell>
+        <TableCell v-else class="text-right">
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button type="button" variant="ghost" size="icon-sm" :aria-label="shownText(actionsFor(line.project.name))" :data-actions-of="line.project.slug">
+                <Ellipsis aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem as-child>
+                <RouterLink :to="{ name: 'dashboard', params: { project: line.project.slug } }">
+                  {{ openAction }}
+                </RouterLink>
+              </DropdownMenuItem>
+              <DropdownMenuItem as-child>
+                <RouterLink :to="{ name: 'project-settings', params: { project: line.project.slug } }">
+                  {{ settingsAction }}
+                </RouterLink>
+              </DropdownMenuItem>
+              <template v-if="mayWrite">
+                <DropdownMenuSeparator />
+                <DropdownMenuItem v-if="line.project.archivedAt" @select="emit('restore', line.project)">
+                  {{ restoreAction }}
+                </DropdownMenuItem>
+                <DropdownMenuItem v-else variant="destructive" @select="emit('archive', line.project)">
+                  {{ archiveAction }}
+                </DropdownMenuItem>
+              </template>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </TableCell>
       </Row>
     </TableBody>

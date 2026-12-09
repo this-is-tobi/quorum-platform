@@ -36,9 +36,10 @@ const route = useRoute()
 const { me, can } = useSession()
 const projects = useProjects()
 
-const slugs = computed(() => (projects.list.value ?? []).map(project => project.slug))
 const chosen = ref('')
 const routed = computed(() => typeof route.params.project === 'string' ? route.params.project : undefined)
+// What the chooser offers: the projects that take results, and the archived one the address names, which the platform refuses in its words.
+const slugs = computed(() => (projects.list.value ?? []).filter(project => project.archivedAt === undefined || project.slug === routed.value).map(project => project.slug))
 watch([slugs, routed], ([known, wanted]) => {
   if (known.length === 0 && projects.list.value) {
     // No project yet: the first run says how to add one.

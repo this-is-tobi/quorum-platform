@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { people } from './server'
 
 /** What a view's address names: the project and a finding of it. */
@@ -7,6 +8,8 @@ export interface Where {
   finding: number
   /** A project no result has reached, for the views of one. */
   empty?: string
+  /** An archived project, for the views of one. */
+  archived?: string
 }
 
 /** A view of the app, as the specs that open every view say it. */
@@ -19,6 +22,8 @@ export interface View {
   ready: (page: Page) => Locator
   /** What the page is told before it opens the view: a route the view's state needs refused. */
   before?: (page: Page) => Promise<void>
+  /** What a person does on the opened view to reach the state it names (a tab, a dialog), which a reload undoes. */
+  steps?: (page: Page, where: Where) => Promise<void>
 }
 
 const heading = (name: string | RegExp) => (page: Page) => page.getByRole('heading', { name })
@@ -38,6 +43,22 @@ async function refuseAge(page: Page) {
   }))
 }
 
+// The projects page is done once its table is drawn.
+const projectsTable = (page: Page) => page.getByRole('table')
+
+/** Opens the Archived tab of the projects page. */
+async function showArchived(page: Page) {
+  await expect(projectsTable(page)).toBeVisible()
+  await page.getByRole('tab', { name: /^Archived \(/ }).click()
+}
+
+/** Opens a project's row menu on the projects page and picks `Archive…`, which asks before it archives. */
+async function askToArchive(page: Page, { project }: Where) {
+  await expect(projectsTable(page)).toBeVisible()
+  await page.getByRole('button', { name: `Actions for ${project}`, exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Archive…', exact: true }).click()
+}
+
 /** The views of the shared server, which a project of a result and a finding of it open. */
 export const mainViews: View[] = [
   { name: 'sign-in', path: () => '/sign-in', as: null, ready: heading('Sign in to quorum-platform') },
@@ -52,6 +73,14 @@ export const mainViews: View[] = [
   { name: 'dashboard-empty', path: ({ empty }) => `/projects/${empty}`, as: people.admin.subject, ready: page => page.getByText('Awaiting first run', { exact: true }) },
   { name: 'dashboard-failed', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: page => page.getByText('The age of undecided findings did not load', { exact: false }), before: refuseAge },
   { name: 'overview', path: () => '/', as: people.admin.subject, ready: lastOverviewGraph },
+  { name: 'projects', path: () => '/projects', as: people.admin.subject, ready: projectsTable },
+  { name: 'projects-archived', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('tab', { name: /^Archived \(/, selected: true }), steps: showArchived },
+  { name: 'projects-add', path: () => '/projects#add-project', as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Add a project', exact: true }) },
+  { name: 'projects-archive-dialog', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('alertdialog', { name: /^Archive .+\?$/ }), steps: askToArchive },
+  { name: 'projects-viewer', path: () => '/projects', as: people.viewer.subject, ready: projectsTable },
+  { name: 'project-settings', path: ({ project }) => `/projects/${project}/settings`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Save changes', exact: true }) },
+  { name: 'project-settings-viewer', path: ({ project }) => `/projects/${project}/settings`, as: people.viewer.subject, ready: page => page.getByRole('region', { name: 'Details', exact: true }) },
+  { name: 'project-settings-archived', path: ({ archived }) => `/projects/${archived}/settings`, as: people.admin.subject, ready: page => page.getByText('This project is archived', { exact: false }) },
   { name: 'members', path: () => '/settings/members', as: people.admin.subject, ready: heading('Members') },
   { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: heading('What the platform chose') },
   { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },

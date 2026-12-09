@@ -8,9 +8,11 @@ import NeedsAttention from '~/components/NeedsAttention.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProjectTable from '~/components/ProjectTable.vue'
 import StatTile from '~/components/StatTile.vue'
+import { Button } from '~/components/ui/button'
 import { loadWords } from '~/composables/useLoad'
 import { useNoRunYet } from '~/composables/useNoRunYet'
 import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
 import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
 import {
@@ -27,6 +29,7 @@ import {
   staleLine,
   undecidedLine,
 } from '~/lib/words/overview'
+import { addProject } from '~/lib/words/projects'
 import { count } from '~/lib/words/values'
 import WelcomePage from './WelcomePage.vue'
 
@@ -35,11 +38,13 @@ import WelcomePage from './WelcomePage.vue'
  * the age of the undecided ones and the time to a first judgement across projects, what needs attention first,
  * and the projects with the most undecided findings. While the organization has no project it is the first
  * run's page, which says how to add one. The counts across projects are text until the findings of every project have
- * a page to open; a project's name opens its dashboard. Each card loads and fails on its own, the tiles' one read
+ * a page to open; a project's name opens its dashboard. The projects card lists the projects that take results,
+ * never the archived ones, which the organization's figures leave out too. Each card loads and fails on its own, the tiles' one read
  * says its failure once (as the dashboard's does), and the list of projects is the shell's, never read again here.
  */
 const router = useRouter()
 const projects = useProjects()
+const { can } = useSession()
 const { noRun } = useNoRunYet()
 
 const stats = useStats('/v1/stats/summary', () => ({}))
@@ -87,6 +92,11 @@ const tiles = computed<Tile[]>(() => {
           {{ projectsAsOf(summary.projects, summary.asOf) }}
         </p>
       </div>
+      <Button v-if="hasProjectsPage && can('projects.write')" as-child variant="outline">
+        <RouterLink :to="{ name: 'projects', hash: '#add-project' }">
+          {{ addProject }}
+        </RouterLink>
+      </Button>
     </header>
 
     <ProblemNotice v-if="state === 'error'" :message="failure" @reload="stats.reload()" />
@@ -113,7 +123,7 @@ const tiles = computed<Tile[]>(() => {
 
     <NeedsAttention />
 
-    <section v-if="projects.list.value" :aria-label="projectsTitle" class="rounded-xl border bg-card text-card-foreground shadow-xs">
+    <section v-if="projects.active.value.length > 0" :aria-label="projectsTitle" class="rounded-xl border bg-card text-card-foreground shadow-xs">
       <header class="flex items-center justify-between gap-3 px-5 pt-5 pb-2">
         <h2 class="text-sm/5 font-semibold">
           {{ projectsTitle }}
@@ -122,7 +132,7 @@ const tiles = computed<Tile[]>(() => {
           {{ allProjects }}
         </RouterLink>
       </header>
-      <ProjectTable :projects="projects.list.value" variant="overview" :limit="8" />
+      <ProjectTable :projects="projects.active.value" variant="overview" :limit="8" />
     </section>
   </section>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef, watch } from 'vue'
+import { computed, defineAsyncComponent, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppSidebar from '~/components/AppSidebar.vue'
 import PersonMenu from '~/components/PersonMenu.vue'
@@ -24,7 +24,11 @@ import { crumbsOf } from '~/router'
  * switcher follow what was uploaded and decided. It names the document by the breadcrumbs. Under 640 px the
  * header holds the current page alone, and the crumbs before it are one ellipsis away in a menu: drawn by the
  * stylesheet and not by a measure, so that nothing flashes, and the crumbs stay in the page for the document's title.
+ * The pages of an archived project open with its banner.
  */
+// Only the pages of an archived project draw the banner: its code is read when the first of them opens.
+const ArchiveBanner = defineAsyncComponent(() => import('~/components/ArchiveBanner.vue'))
+
 const route = useRoute()
 const session = useSession()
 const projects = useProjects()
@@ -53,6 +57,13 @@ watch([() => route.params.project, projects.list], ([slug, list]) => {
     projects.remember(slug)
   }
 }, { immediate: true })
+
+// The banner of an archived project stands on each of its pages, and on no other.
+const archivedProject = computed(() => {
+  const slug = route.params.project
+  const project = typeof slug === 'string' ? projects.list.value?.find(candidate => candidate.slug === slug) : undefined
+  return project?.archivedAt === undefined ? undefined : project
+})
 
 const crumbs = computed(() => crumbsOf(route))
 const earlier = computed(() => crumbs.value.slice(0, -1).flatMap(crumb => crumb.to ? [{ label: crumb.label, to: crumb.to }] : []))
@@ -109,6 +120,7 @@ function skip() {
         <PersonMenu />
       </header>
       <main id="main" ref="main" tabindex="-1" class="mx-auto w-full max-w-360 flex-1 px-4 pt-6 pb-12 sm:px-8">
+        <ArchiveBanner v-if="archivedProject" :project="archivedProject" />
         <slot />
       </main>
     </div>

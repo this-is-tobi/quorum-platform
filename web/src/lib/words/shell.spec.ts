@@ -86,10 +86,12 @@ describe('the shell\'s words', () => {
   it('names the pages the sidebar and the breadcrumbs share', () => {
     expect(pageNames).toEqual({
       overview: 'Overview',
+      projects: 'Projects',
       dashboard: 'Dashboard',
       findings: 'Findings',
       runs: 'Runs',
       upload: 'Upload',
+      settings: 'Settings',
       members: 'Members',
       platform: 'Platform',
       nothingHere: 'Nothing here',
