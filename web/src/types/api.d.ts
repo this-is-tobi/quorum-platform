@@ -196,7 +196,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The projects of the organization, by slug, each with its counts */
+        /**
+         * The projects of the organization, by slug, each with its counts
+         * @description The projects that are archived are left out unless archived says include or only.
+         */
         get: operations["list-projects"];
         put?: never;
         /**
@@ -224,6 +227,30 @@ export interface paths {
         get: operations["get-project"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a project's name, repository or default branch
+         * @description Each field left out is kept; at least one is needed. The slug is never changed. The repository is held to what adding a project holds it to. A project that is archived is not changed: 409 project.archived.
+         */
+        patch: operations["update-project"];
+        trace?: never;
+    };
+    "/v1/projects/{project}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a project
+         * @description An archived project takes no new result: an upload or a decision for it is refused with 409 project.archived, and the organization's totals leave it out. It is read as it was. Archiving a project that is archived changes nothing: it keeps the time and the person of the first archive.
+         */
+        post: operations["archive-project"];
         delete?: never;
         options?: never;
         head?: never;
@@ -278,9 +305,29 @@ export interface paths {
         put?: never;
         /**
          * Record a decision on a finding
-         * @description A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision.
+         * @description A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. A project that is archived takes no decision: 409 project.archived.
          */
         post: operations["record-decision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore an archived project
+         * @description The project takes results again, and the organization's totals count it. Restoring a project that is active changes nothing.
+         */
+        post: operations["restore-project"];
         delete?: never;
         options?: never;
         head?: never;
@@ -299,7 +346,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a quorum result
-         * @description The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does.
+         * @description The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. A project that is archived takes no new result: 409 project.archived.
          */
         post: operations["upload-run"];
         delete?: never;
@@ -1202,6 +1249,10 @@ export interface components {
              */
             status: "read" | "stored-unread" | "duplicate";
         };
+        Person: {
+            /** @description The person's name, or their subject when the identity provider gave no name. */
+            name: string;
+        };
         Policy: {
             /** @description Whether the policy is enforced, and not report-only. */
             enforced: boolean;
@@ -1267,6 +1318,13 @@ export interface components {
             unreviewed: number;
         };
         Project: {
+            /**
+             * Format: date-time
+             * @description When the project was archived: it takes no new result. Absent while it is active.
+             */
+            archivedAt?: string;
+            /** @description Who archived it, as a decision names its decider. Absent while it is active. */
+            archivedBy?: components["schemas"]["Person"];
             /** @description What the list says of the project, in numbers of one snapshot. Only the route that lists the projects answers it. */
             counts?: components["schemas"]["ProjectCounts"];
             /**
@@ -1284,6 +1342,14 @@ export interface components {
             slug: string;
             /** @description What the project holds, in numbers of one snapshot. Only the route that reads one project answers it. */
             summary?: components["schemas"]["Summary"];
+        };
+        ProjectChange: {
+            /** @description The branch results are measured against. */
+            defaultBranch?: string;
+            /** @description The name people read, with no control character. */
+            name?: string;
+            /** @description The repository's address, https://<host>/<owner>/<name>, with no credentials, port, query or fragment. */
+            repository?: string;
         };
         ProjectCounts: {
             /** @description The last run received, of any status; absent with none. */
@@ -2182,7 +2248,10 @@ export interface operations {
     };
     "list-projects": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Which projects to list: exclude leaves the archived ones out, include lists every project, only lists the archived ones. */
+                archived?: "exclude" | "include" | "only";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2243,6 +2312,74 @@ export interface operations {
         };
     };
     "get-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "archive-project": {
         parameters: {
             query?: never;
             header?: never;
@@ -2374,13 +2511,45 @@ export interface operations {
                     "application/json": components["schemas"]["Decision"];
                 };
             };
-            /** @description Someone else decided this axis of the finding since the person's page loaded: the decision that holds it now is current. */
+            /** @description Either someone else decided this axis of the finding since the person's page loaded (decision.conflict: the decision that holds it now is current), or the project is archived and takes no decision (project.archived). */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Conflict"];
+                    "application/problem+json": components["schemas"]["Conflict"] | components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "restore-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
                 };
             };
             /** @description Error */

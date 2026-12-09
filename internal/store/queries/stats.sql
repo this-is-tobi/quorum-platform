@@ -2,7 +2,9 @@
 -- tables under app_org(); a finding counts as open when its lifecycle is open and its last occurrence was
 -- kept or unreviewed, which is what the queue's default list shows. A not exploitable judgement whose time
 -- has come reads as undecided at the time the caller says it is (effective_judgement), and a finding's age is
--- the whole days since it was first seen (age_days). A project argument that is none reads every project.
+-- the whole days since it was first seen (age_days). A project argument that is none reads every project that
+-- is not archived: an archived project is left out of what the organization counts, and read as it was by the
+-- query that names it.
 
 -- name: OrgOpenByProject :many
 -- The projects that hold an open finding, with how many each holds and what its judgement says: undecided
@@ -23,7 +25,7 @@ select
     (count(*) filter (where o.judgement = 'false'))::int as is_false,
     (count(*) filter (where o.list = 'unreviewed'))::int as unreviewed
 from open_findings o
-join projects p on p.id = o.project_id
+join projects p on p.id = o.project_id and p.archived_at is null
 group by p.id, p.slug, p.name
 order by undecided desc, open desc, p.slug;
 
@@ -58,10 +60,11 @@ with shown as (
         effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement,
         age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
     from finding_state fs
+    join projects p on p.id = fs.project_id and p.archived_at is null
     where fs.list in ('kept', 'unreviewed')
 )
 select
-    (select count(*) from projects)::int as projects,
+    (select count(*) from projects where archived_at is null)::int as projects,
     (count(*) filter (where lifecycle = 'open'))::int as open,
     (count(*) filter (where lifecycle = 'open' and judgement = 'undecided'))::int as undecided,
     (count(*) filter (where lifecycle = 'open' and judgement = 'undecided' and age >= 14))::int as stale,
@@ -92,9 +95,10 @@ from shown;
 select count(distinct d.finding_id)::int as judged
 from decisions d
 join findings f on f.id = d.finding_id
+join projects p on p.id = f.project_id
 where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided'
   and d.created_at > sqlc.arg(since)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz
-  and (sqlc.narg(project_id)::uuid is null or f.project_id = sqlc.narg(project_id)::uuid);
+  and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid);
 
 -- name: MedianDecisionSince :one
 -- The median time from a finding being shown to a person's judgement of it, in milliseconds, over the
@@ -103,19 +107,21 @@ where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecid
 select count(*)::int as decided, coalesce(percentile_cont(0.5) within group (order by d.decision_ms), 0)::float8 as median_ms
 from decisions d
 join findings f on f.id = d.finding_id
+join projects p on p.id = f.project_id
 where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.decision_ms is not null
   and d.created_at > sqlc.arg(since)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz
-  and (sqlc.narg(project_id)::uuid is null or f.project_id = sqlc.narg(project_id)::uuid);
+  and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid);
 
 -- name: RunsSince :one
 -- The runs the platform received after the time the caller names, whatever became of them: how many, how
 -- many of those read list a gap, and how many are stored unread.
 select
     count(*)::int as received,
-    (count(*) filter (where status = 'read' and run_gaps(meta) > 0))::int as with_gap,
-    (count(*) filter (where status = 'stored-unread'))::int as stored_unread
-from runs
-where received_at > sqlc.arg(since)::timestamptz;
+    (count(*) filter (where r.status = 'read' and run_gaps(r.meta) > 0))::int as with_gap,
+    (count(*) filter (where r.status = 'stored-unread'))::int as stored_unread
+from runs r
+join projects p on p.id = r.project_id and p.archived_at is null
+where r.received_at > sqlc.arg(since)::timestamptz;
 
 -- name: RunStatsRows :many
 -- The last runs of a project that were read, the oldest first: what each kept, how many of those findings it
@@ -208,9 +214,10 @@ where r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and r.numb
 with undecided as (
     select age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
     from finding_state fs
+    join projects p on p.id = fs.project_id
     where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
       and effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = 'undecided'
-      and (sqlc.narg(project_id)::uuid is null or fs.project_id = sqlc.narg(project_id)::uuid)
+      and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
 )
 select
     (count(*) filter (where age <= 7))::int as days_0_7,
@@ -230,8 +237,9 @@ with first_judgements as (
         d.created_at, f.first_seen_at
     from decisions d
     join findings f on f.id = d.finding_id
+    join projects p on p.id = f.project_id
     where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided'
-      and (sqlc.narg(project_id)::uuid is null or f.project_id = sqlc.narg(project_id)::uuid)
+      and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
     order by d.finding_id, d.created_at, d.id
 )
 select
@@ -323,7 +331,8 @@ from kept;
     select 'run-refused'::text as kind, p.slug, p.name, r.number, r.quorum_version as version,
            coalesce(r.refusal ->> 'title', '')::text as reason, 0::int as gaps
     from runs r join projects p on p.id = r.project_id
-    where r.status = 'refused' and (sqlc.narg(project_id)::uuid is null or r.project_id = sqlc.narg(project_id)::uuid)
+    where r.status = 'refused'
+      and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
     order by p.name, p.slug, r.number desc
     limit 8
 )
@@ -331,7 +340,8 @@ union all
 (
     select 'run-stored-unread'::text, p.slug, p.name, r.number, r.quorum_version, ''::text, 0::int
     from runs r join projects p on p.id = r.project_id
-    where r.status = 'stored-unread' and (sqlc.narg(project_id)::uuid is null or r.project_id = sqlc.narg(project_id)::uuid)
+    where r.status = 'stored-unread'
+      and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
     order by p.name, p.slug, r.number desc
     limit 8
 )
@@ -343,7 +353,8 @@ union all
     join lateral (
         select * from runs where project_id = p.id and status = 'read' order by number desc limit 1
     ) r on true
-    where run_gaps(r.meta) > 0 and (sqlc.narg(project_id)::uuid is null or p.id = sqlc.narg(project_id)::uuid)
+    where run_gaps(r.meta) > 0
+      and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
     order by p.name, p.slug
     limit 8
 );
@@ -362,7 +373,7 @@ left join lateral (
 ) lr on true
 left join finding_state fs on fs.project_id = p.id and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
     and effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = 'undecided'
-where sqlc.narg(project_id)::uuid is null or p.id = sqlc.narg(project_id)::uuid
+where (sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid
 group by p.id, p.slug, p.name, lr.number
 order by p.name, p.slug;
 

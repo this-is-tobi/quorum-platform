@@ -1544,6 +1544,19 @@
         ],
         "type": "object"
       },
+      "Person": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The person's name, or their subject when the identity provider gave no name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Policy": {
         "additionalProperties": false,
         "properties": {
@@ -1665,6 +1678,15 @@
       "Project": {
         "additionalProperties": false,
         "properties": {
+          "archivedAt": {
+            "description": "When the project was archived: it takes no new result. Absent while it is active.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "archivedBy": {
+            "$ref": "#/components/schemas/Person",
+            "description": "Who archived it, as a decision names its decider. Absent while it is active."
+          },
           "counts": {
             "$ref": "#/components/schemas/ProjectCounts",
             "description": "What the list says of the project, in numbers of one snapshot. Only the route that lists the projects answers it."
@@ -1702,6 +1724,29 @@
           "defaultBranch",
           "createdAt"
         ],
+        "type": "object"
+      },
+      "ProjectChange": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultBranch": {
+            "description": "The branch results are measured against.",
+            "pattern": "^[A-Za-z0-9._/-]{1,100}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name people read, with no control character.",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*$",
+            "patternDescription": "text with no control character",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository's address, https://\u003chost\u003e/\u003cowner\u003e/\u003cname\u003e, with no credentials, port, query or fragment.",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "ProjectCounts": {
@@ -3132,7 +3177,26 @@
     },
     "/v1/projects": {
       "get": {
+        "description": "The projects that are archived are left out unless archived says include or only.",
         "operationId": "list-projects",
+        "parameters": [
+          {
+            "description": "Which projects to list: exclude leaves the archived ones out, include lists every project, only lists the archived ones.",
+            "explode": false,
+            "in": "query",
+            "name": "archived",
+            "schema": {
+              "default": "exclude",
+              "description": "Which projects to list: exclude leaves the archived ones out, include lists every project, only lists the archived ones.",
+              "enum": [
+                "exclude",
+                "include",
+                "only"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3249,6 +3313,104 @@
           "projects"
         ],
         "x-permission": "projects.read"
+      },
+      "patch": {
+        "description": "Each field left out is kept; at least one is needed. The slug is never changed. The repository is held to what adding a project holds it to. A project that is archived is not changed: 409 project.archived.",
+        "operationId": "update-project",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a project's name, repository or default branch",
+        "tags": [
+          "projects"
+        ],
+        "x-permission": "projects.write"
+      }
+    },
+    "/v1/projects/{project}/archive": {
+      "post": {
+        "description": "An archived project takes no new result: an upload or a decision for it is refused with 409 project.archived, and the organization's totals leave it out. It is read as it was. Archiving a project that is archived changes nothing: it keeps the time and the person of the first archive.",
+        "operationId": "archive-project",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Archive a project",
+        "tags": [
+          "projects"
+        ],
+        "x-permission": "projects.write"
       }
     },
     "/v1/projects/{project}/findings": {
@@ -3390,7 +3552,7 @@
     },
     "/v1/projects/{project}/findings/{finding}/decisions": {
       "post": {
-        "description": "A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision.",
+        "description": "A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. A project that is archived takes no decision: 409 project.archived.",
         "operationId": "record-decision",
         "parameters": [
           {
@@ -3441,11 +3603,18 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Conflict"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Someone else decided this axis of the finding since the person's page loaded: the decision that holds it now is current."
+            "description": "Either someone else decided this axis of the finding since the person's page loaded (decision.conflict: the decision that holds it now is current), or the project is archived and takes no decision (project.archived)."
           },
           "default": {
             "content": {
@@ -3463,6 +3632,51 @@
           "findings"
         ],
         "x-permission": "decisions.write"
+      }
+    },
+    "/v1/projects/{project}/restore": {
+      "post": {
+        "description": "The project takes results again, and the organization's totals count it. Restoring a project that is active changes nothing.",
+        "operationId": "restore-project",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Restore an archived project",
+        "tags": [
+          "projects"
+        ],
+        "x-permission": "projects.write"
       }
     },
     "/v1/projects/{project}/runs": {
@@ -3534,7 +3748,7 @@
         "x-permission": "runs.read"
       },
       "post": {
-        "description": "The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does.",
+        "description": "The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. A project that is archived takes no new result: 409 project.archived.",
         "operationId": "upload-run",
         "parameters": [
           {

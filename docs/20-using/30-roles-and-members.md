@@ -25,7 +25,7 @@ Each route names the permission it needs, and the permission is one of three kin
 | `findings.read` | A project's findings and each finding | yes | yes | yes |
 | `runs.upload` | Uploading a result to a project | no | yes | yes |
 | `decisions.write` | Recording a decision on a finding | no | yes | yes |
-| `projects.write` | Adding a project | no | no | yes |
+| `projects.write` | Adding a project, changing it, archiving it and restoring it | no | no | yes |
 | `settings.read` | What the platform chose, which [the platform page](../30-security/10-the-boundary.md), `/settings/platform`, shows | no | no | yes |
 | `members.read` | The list of members and their roles | no | no | yes |
 | `members.write` | Giving a member a role, changing it or taking it away | no | no | yes |

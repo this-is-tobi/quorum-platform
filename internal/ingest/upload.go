@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/archive"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -218,6 +219,13 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 		if projectID, err = q.ProjectIDBySlug(ctx, project); err != nil {
 			return err
 		}
+		// An early refusal, before the result is parsed: the check that decides is the one made once the
+		// project's row is held, which sees an archive that committed in between.
+		if archived, err := q.ProjectArchived(ctx, projectID); err != nil {
+			return err
+		} else if archived {
+			return archive.Problem(project)
+		}
 		row, err := q.RunByDigest(ctx, db.RunByDigestParams{ProjectID: projectID, Digest: digest[:]})
 		if err == nil {
 			existing = &row
@@ -292,10 +300,17 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 	}
 	outcome := Outcome{Profiles: []ProfileCounts{}}
 	err = s.WithOrg(ctx, func(q *db.Queries) error {
-		number, err := q.TakeRunNumber(ctx, projectID)
+		taken, err := q.TakeRunNumber(ctx, projectID)
 		if err != nil {
 			return err
 		}
+		// The row is held exclusively now, so that an archive that committed before is seen here and one that
+		// comes after waits: no result lands on a project archived before it. The transaction ends, and the
+		// number it took is given back.
+		if taken.ArchivedAt != nil {
+			return archive.Problem(project)
+		}
+		number := taken.Number
 		// Held, the project's row is held now: two of the same bytes that arrived together are told apart here.
 		if row, err := q.RunByDigest(ctx, db.RunByDigestParams{ProjectID: projectID, Digest: digest[:]}); err == nil {
 			existing = &row

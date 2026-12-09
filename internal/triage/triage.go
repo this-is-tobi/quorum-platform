@@ -28,6 +28,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/archive"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -418,6 +419,14 @@ func Record(ctx context.Context, s *store.Store, person authn.Principal, project
 		} else if err != nil {
 			return err
 		}
+		// Before anything is read of the finding or written: the project's row is held for share until the
+		// transaction ends, so an archive that committed first refuses the decision and one that comes later
+		// waits for it. A decision updates no row of the project, so two decisions share the lock.
+		if archived, err := archive.IsArchived(ctx, q, projectID); err != nil {
+			return err
+		} else if archived {
+			return archive.Problem(project)
+		}
 		finding, err := q.FindingIDByNumber(ctx, db.FindingIDByNumberParams{ProjectID: projectID, Number: number})
 		if errors.Is(err, store.ErrNoRows) {
 			return FindingNotFound()
@@ -516,9 +525,15 @@ type recordOutput struct{ Body Decision }
 // Register adds the route of a decision, which needs decisions.write. clock is the time decisions are dated by.
 func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
 	schemas := a.OpenAPI().Components.Schemas
+	// Two refusals share the status: a decision that lost its axis carries the one that won (Conflict), and a
+	// project that is archived is a plain problem. Each body matches exactly one of the two schemas.
 	conflicted := &huma.Response{
-		Description: "Someone else decided this axis of the finding since the person's page loaded: the decision that holds it now is current.",
-		Content:     map[string]*huma.MediaType{"application/problem+json": {Schema: schemas.Schema(reflect.TypeFor[Conflict](), true, "")}},
+		Description: "Either someone else decided this axis of the finding since the person's page loaded (decision.conflict: " +
+			"the decision that holds it now is current), or the project is archived and takes no decision (project.archived).",
+		Content: map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{OneOf: []*huma.Schema{
+			schemas.Schema(reflect.TypeFor[Conflict](), true, ""),
+			schemas.Schema(reflect.TypeFor[problem.Problem](), true, ""),
+		}}}},
 	}
 	failure := &huma.Response{
 		Description: "Error",
@@ -532,7 +547,8 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		Description: "A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. " +
 			"A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, " +
 			"which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a " +
-			"decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision.",
+			"decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. " +
+			"A project that is archived takes no decision: 409 project.archived.",
 		Tags:          []string{"findings"},
 		DefaultStatus: http.StatusCreated,
 		// The rules are the platform's and answer in their own words, as decision.invalid: Huma's check of the

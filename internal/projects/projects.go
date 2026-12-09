@@ -1,6 +1,7 @@
 // Package projects is the repositories an organization follows: the admin adds one, with the
-// address of the repository, a name, the slug its routes name it by and its default branch, and
-// every role that reads reads them back. A project is what results are uploaded to.
+// address of the repository, a name, the slug its routes name it by and its default branch, changes
+// what it says of them, archives it and restores it, and every role that reads reads them back. A
+// project is what results are uploaded to; one that is archived takes no new result.
 package projects
 
 import (
@@ -37,8 +38,15 @@ type Project struct {
 	Repository    string         `json:"repository" doc:"The repository's address, https://<host>/<owner>/<name>."`
 	DefaultBranch string         `json:"defaultBranch" doc:"The branch results are measured against."`
 	CreatedAt     time.Time      `json:"createdAt" doc:"When the project was added."`
+	ArchivedAt    *time.Time     `json:"archivedAt,omitempty" doc:"When the project was archived: it takes no new result. Absent while it is active."`
+	ArchivedBy    *Person        `json:"archivedBy,omitempty" doc:"Who archived it, as a decision names its decider. Absent while it is active."`
 	Summary       *Summary       `json:"summary,omitempty" doc:"What the project holds, in numbers of one snapshot. Only the route that reads one project answers it."`
 	Counts        *ProjectCounts `json:"counts,omitempty" doc:"What the list says of the project, in numbers of one snapshot. Only the route that lists the projects answers it."`
+}
+
+// Person is who archived a project, in the shape a decision shows its decider.
+type Person struct {
+	Name string `json:"name" doc:"The person's name, or their subject when the identity provider gave no name."`
 }
 
 type createInput struct {
@@ -56,12 +64,26 @@ type listOutput struct {
 	Body []Project `nullable:"false"`
 }
 
+type listInput struct {
+	Archived string `query:"archived" enum:"exclude,include,only" default:"exclude" doc:"Which projects to list: exclude leaves the archived ones out, include lists every project, only lists the archived ones."`
+}
+
 type getInput struct {
 	Project string `path:"project" doc:"The project's slug."`
 }
 
 func projectOf(slug, name, repository, branch string, created time.Time) Project {
 	return Project{Slug: slug, Name: name, Repository: repository, DefaultBranch: branch, CreatedAt: created}
+}
+
+// archivedAs is the project with who archived it and when, as the row says: unchanged while the row says it
+// is active.
+func (p Project) archivedAs(at *time.Time, by string) Project {
+	if at != nil {
+		p.ArchivedAt = at
+		p.ArchivedBy = &Person{Name: by}
+	}
+	return p
 }
 
 func notFound() *problem.Problem {
@@ -111,10 +133,13 @@ func validRepository(raw string) bool {
 	return true
 }
 
-// Register adds the three routes of the projects: the admin adds one, which needs projects.write,
-// and every role that reads lists them and reads one, which needs projects.read. The one project's
-// answer carries its summary, as of the clock's time.
+// Register adds the routes of the projects: the admin adds one, changes one, archives one and restores one,
+// which need projects.write, and every role that reads lists them and reads one, which needs projects.read.
+// The one project's answer carries its summary, as of the clock's time.
 func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
+	registerChange(a, reg, s)
+	registerArchive(a, reg, s, clock)
+
 	api.Register(a, reg, huma.Operation{
 		OperationID:   "create-project",
 		Method:        http.MethodPost,
@@ -157,13 +182,14 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		Method:      http.MethodGet,
 		Path:        "/v1/projects",
 		Summary:     "The projects of the organization, by slug, each with its counts",
+		Description: "The projects that are archived are left out unless archived says include or only.",
 		Tags:        []string{"projects"},
-	}, authz.ProjectsRead, func(ctx context.Context, _ *struct{}) (*listOutput, error) {
+	}, authz.ProjectsRead, func(ctx context.Context, in *listInput) (*listOutput, error) {
 		var rows []db.ListProjectsRow
 		var counts map[string]ProjectCounts
 		err := s.WithOrgSnapshot(ctx, func(q *db.Queries) error {
 			var err error
-			if rows, err = q.ListProjects(ctx); err != nil {
+			if rows, err = q.ListProjects(ctx, in.Archived); err != nil {
 				return err
 			}
 			counts, err = countsOf(ctx, q, store.Timestamp(clock()))
@@ -174,7 +200,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		}
 		listed := make([]Project, len(rows))
 		for i, r := range rows {
-			listed[i] = projectOf(r.Slug, r.Name, r.Repository, r.DefaultBranch, r.CreatedAt)
+			listed[i] = projectOf(r.Slug, r.Name, r.Repository, r.DefaultBranch, r.CreatedAt).archivedAs(r.ArchivedAt, r.ArchivedBy)
 			c := counts[r.Slug]
 			listed[i].Counts = &c
 		}
@@ -209,7 +235,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		if err != nil {
 			return nil, err
 		}
-		project := projectOf(row.Slug, row.Name, row.Repository, row.DefaultBranch, row.CreatedAt)
+		project := projectOf(row.Slug, row.Name, row.Repository, row.DefaultBranch, row.CreatedAt).archivedAs(row.ArchivedAt, row.ArchivedBy)
 		project.Summary = &summary
 		return &projectOutput{Body: project}, nil
 	})
