@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, freshSlug, newProject, reportsCounted, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { expect, freshSlug, newProject, queueOf, reportsCounted, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { breaking, main, people, reportBound } from './server'
 
 // What the sign-in page draws, in its own layout (the test servers run in local mode): where a page with no one signed in lands.
@@ -71,10 +71,11 @@ test('opens and closes the chooser\'s Popover under the policy, with no violatio
   const slug = freshSlug('policy')
   await newProject(admin, slug)
   expect((await upload(admin, slug, resultFile('all-profiles'))).status()).toBe(201)
+  const [first] = await queueOf(admin, slug)
   await admin.dispose()
   await signIn(page, people.admin.subject)
-  await page.goto(`/projects/${slug}/findings`)
-  await expect(page.locator('tr[aria-selected="true"]')).toBeVisible()
+  await page.goto(`/projects/${slug}/findings/${first!.number}`)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 
   // The chooser, in Reka's Popover: it takes the focus, the keys are its own, Escape closes it.
   for (const [key, title] of [['f', 'Why false?'], ['n', 'Why not exploitable?']] as const) {

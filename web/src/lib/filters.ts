@@ -1,13 +1,13 @@
-import type { RouteLocationRaw, Router } from 'vue-router'
+import type { LocationQueryRaw, RouteLocationRaw, Router } from 'vue-router'
 import type { components } from '~/types/api'
 
 /** The queue a count opens: the filter line in the queue's language, the project it is of and the order. */
 export type QueueFilter = components['schemas']['QueueFilter']
 
 /**
- * The queue a count opens (W6): the project's own, or the one across projects once its route exists. A count
- * that no filter lists exactly has none, and so has a filter across projects while that route is not there:
- * both are drawn as text, never as a link that leads nowhere. The platform wrote the filter, and the app
+ * The queue a count opens (W6): the project's own, or the one across projects (the `findings` route). A count
+ * that no filter lists exactly has none, and so has a filter across projects in a router that has no `findings`
+ * route: both are drawn as text, never as a link that leads nowhere. The platform wrote the filter, and the app
  * never builds one.
  */
 export function filterLink(filter: QueueFilter | undefined, router: Router): RouteLocationRaw | undefined {
@@ -19,4 +19,121 @@ export function filterLink(filter: QueueFilter | undefined, router: Router): Rou
     return { name: 'queue', params: { project: filter.project }, query }
   }
   return router.hasRoute('findings') ? { name: 'findings', query } : undefined
+}
+
+/** What the filter bar draws of a queue's filter line: its controls, and the words it does not know. */
+export interface FilterState {
+  status: 'open' | 'resolved' | 'all'
+  judgement: 'undecided' | 'true' | 'false' | 'not-exploitable' | 'all'
+  profile: string
+  level: 'all' | 'high' | 'medium' | 'low' | 'unreviewed'
+  file: string
+  discarded: boolean
+  run?: number
+  newIn?: number
+  age?: { from: number, to?: number }
+  project?: string
+  /** The words the bar does not know, one space between them, sent as they were written. */
+  rest: string
+}
+
+/** The line the platform reads when the person said nothing: the open findings no judgement holds. */
+export const defaultQ = 'status:open judgement:undecided'
+
+const statuses = ['open', 'resolved', 'all'] as const
+const judgements = ['undecided', 'true', 'false', 'not-exploitable', 'all'] as const
+const levels = ['high', 'medium', 'low', 'unreviewed'] as const
+
+// A word of the line that names a filter, as the platform reads it: a key, a colon and what follows.
+const keyed = /^([A-Z][\w-]*):(.*)$/i
+const runNumber = /^\d{1,9}$/
+const ageShape = /^(\d{1,9})-(\d{1,9})?$/
+
+const oneOf = <T extends string>(values: readonly T[], value: string): value is T => (values as readonly string[]).includes(value)
+
+function readAge(value: string): FilterState['age'] {
+  const found = ageShape.exec(value)
+  if (found === null) {
+    return undefined
+  }
+  const from = Number(found[1])
+  const to = found[2] === undefined ? undefined : Number(found[2])
+  return to === undefined ? { from } : to >= from ? { from, to } : undefined
+}
+
+/**
+ * The bar's state from a queue's filter line (the address' `q`). A word the bar does not know, or whose value it
+ * cannot draw, stays in `rest` and is sent unchanged: the platform reads the line and refuses what is wrong with it,
+ * and the app parses nothing it does not draw. A word said twice is the last one said.
+ */
+export function parseQ(q: string): FilterState {
+  const state: FilterState = { status: 'open', judgement: 'undecided', profile: 'all', level: 'all', file: '', discarded: false, rest: '' }
+  const rest: string[] = []
+  for (const word of q.split(/\s+/).filter(candidate => candidate !== '')) {
+    const found = keyed.exec(word)
+    const key = found?.[1]
+    const value = found?.[2] ?? ''
+    if (key === 'status' && oneOf(statuses, value)) {
+      state.status = value
+    } else if (key === 'judgement' && oneOf(judgements, value)) {
+      state.judgement = value
+    } else if (key === 'profile' && value !== '') {
+      state.profile = value
+    } else if (key === 'level' && oneOf(levels, value)) {
+      state.level = value
+    } else if (key === 'list' && value === 'all') {
+      state.discarded = true
+    } else if (key === 'file' && value !== '') {
+      state.file = value
+    } else if ((key === 'run' || key === 'new') && runNumber.test(value) && Number(value) >= 1) {
+      state[key === 'run' ? 'run' : 'newIn'] = Number(value)
+    } else if (key === 'age' && readAge(value) !== undefined) {
+      state.age = readAge(value)
+    } else if (key === 'project' && value !== '') {
+      state.project = value
+    } else {
+      rest.push(word)
+    }
+  }
+  state.rest = rest.join(' ')
+  return state
+}
+
+/** The line the bar writes, in one order: status, judgement, profile, level, list, file, run, new, age, project, then `rest`. */
+export function writeQ(state: FilterState): string {
+  return [
+    `status:${state.status}`,
+    `judgement:${state.judgement}`,
+    state.profile === 'all' ? '' : `profile:${state.profile}`,
+    state.level === 'all' ? '' : `level:${state.level}`,
+    state.discarded ? 'list:all' : '',
+    state.file === '' ? '' : `file:${state.file}`,
+    state.run === undefined ? '' : `run:${state.run}`,
+    state.newIn === undefined ? '' : `new:${state.newIn}`,
+    state.age === undefined ? '' : `age:${state.age.from}-${state.age.to ?? ''}`,
+    state.project === undefined ? '' : `project:${state.project}`,
+    state.rest,
+  ].filter(word => word !== '').join(' ')
+}
+
+/** Whether a line filters: it says something other than the default does, whatever the order of its words. */
+export function isFiltered(q: string): boolean {
+  return writeQ(parseQ(q)) !== defaultQ
+}
+
+/** The orders the platform's queue takes, the first of them the default. */
+const sorts = ['level', 'first-seen', 'last-seen', 'file'] as const
+export type Sort = typeof sorts[number]
+
+/** The sort the address names; the default for none, or for one the platform does not take. */
+export function parseSort(value: unknown): Sort {
+  return typeof value === 'string' && oneOf(sorts, value) ? value : 'level'
+}
+
+/** The address' query for a filter line and a sort: the default of either is left out, so that the default queue has a plain address. */
+export function queueQuery(q: string, sort: Sort): LocationQueryRaw {
+  return {
+    ...(q === defaultQ ? {} : { q }),
+    ...(sort === 'level' ? {} : { sort }),
+  }
 }

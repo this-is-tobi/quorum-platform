@@ -148,6 +148,11 @@ interface Tile {
   to?: ReturnType<typeof filterLink>
 }
 
+// A count of nothing has no findings to open: its tile is text.
+function linkWhenAny(found: number, filter: Parameters<typeof filterLink>[0]) {
+  return found > 0 ? filterLink(filter, router) : undefined
+}
+
 const tiles = computed<Tile[]>(() => {
   const read = summary.value
   if (read === undefined || read.lastRun === undefined) {
@@ -155,13 +160,13 @@ const tiles = computed<Tile[]>(() => {
   }
   const oldest = read.oldestUndecided
   return [
-    { key: 'open', label: tileLabels.open, value: count(read.open.total), line: openLine(read.undecided.count, read.unreviewed.count), to: filterLink(read.open.filter, router) },
+    { key: 'open', label: tileLabels.open, value: count(read.open.total), line: openLine(read.undecided.count, read.unreviewed.count), to: linkWhenAny(read.open.total, read.open.filter) },
     { key: 'lastRun', label: tileLabels.lastRun, value: numbered(read.lastRun.number), line: tileTimeLine.value, to: { name: 'run', params: { project: slug.value, run: read.lastRun.number } } },
     { key: 'judged', label: tileLabels.judged, value: count(read.judgedLast7Days), line: medianLine(read.triage.medianDecisionMs) },
     oldest === undefined
       ? { key: 'oldest', label: tileLabels.oldest, value: noValue, line: nothingUndecided }
       : { key: 'oldest', label: tileLabels.oldest, value: oldestValue(oldest.days), line: oldestLine(oldest.profile, oldest.level), to: filterLink(oldest.filter, router) },
-    { key: 'stale', label: tileLabels.stale, value: count(read.noDecisionAfter14Days.count), line: staleLine(read.noDecisionAfter14Days.of), to: filterLink(read.noDecisionAfter14Days.filter, router) },
+    { key: 'stale', label: tileLabels.stale, value: count(read.noDecisionAfter14Days.count), line: staleLine(read.noDecisionAfter14Days.of), to: linkWhenAny(read.noDecisionAfter14Days.count, read.noDecisionAfter14Days.filter) },
   ]
 })
 </script>

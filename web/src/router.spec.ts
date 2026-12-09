@@ -89,6 +89,17 @@ describe('router', () => {
     expect(finding.currentRoute.value.query).toEqual({ q: 'file:src' })
   })
 
+  it('shows the findings across projects at /findings, one queue page that knows its scope from the route', async () => {
+    platformOf('oidc', 'admin')
+
+    const across = await go('/findings?q=judgement%3Atrue&sort=file')
+    expect(across.currentRoute.value.name).toBe('findings')
+    expect(across.currentRoute.value.meta.scope).toBe('org')
+    expect(across.currentRoute.value.query).toEqual({ q: 'judgement:true', sort: 'file' })
+
+    expect((await go('/projects/example/findings')).currentRoute.value.meta.scope).toBe('project')
+  })
+
   it('shows a project\'s runs, a run by its number, its dashboard and its upload, and the members and the platform', async () => {
     platformOf('oidc', 'admin')
 
@@ -463,12 +474,20 @@ describe('route meta', () => {
     ['/projects/acme/upload', ['Overview', 'acme', 'Upload']],
     ['/projects/acme/settings', ['Overview', 'acme', 'Settings']],
     ['/projects', ['Overview', 'Projects']],
+    ['/findings', ['Overview', 'Findings']],
     ['/upload', ['Overview', 'Upload']],
     ['/settings/members', ['Overview', 'Members']],
     ['/settings/platform', ['Overview', 'Platform']],
     ['/nothing/here', ['Overview', 'Nothing here']],
   ])('names the crumbs of %s', async (path, labels) => {
     expect((await crumbsAt(path)).map(crumb => crumb.label)).toEqual(labels)
+  })
+
+  it('leads a finding\'s Findings crumb back to the queue it was walked in, with its filter and its sort, as Back to the findings does', async () => {
+    const crumbs = await crumbsAt('/projects/acme/findings/12?q=file%3Asrc&sort=file')
+
+    expect(router.resolve(crumbs[2]!.to!).fullPath).toBe('/projects/acme/findings?q=file:src&sort=file')
+    expect(router.resolve((await crumbsAt('/projects/acme/runs/3?q=file%3Asrc'))[2]!.to!).fullPath).toBe('/projects/acme/runs')
   })
 
   it('links every crumb but the last, the project\'s to its dashboard and a finding\'s to its queue', async () => {
@@ -514,6 +533,7 @@ describe('routes', () => {
     expect(routes.map(route => route.name).filter(Boolean).sort()).toEqual([
       'dashboard',
       'finding',
+      'findings',
       'members',
       'no-role',
       'not-found',

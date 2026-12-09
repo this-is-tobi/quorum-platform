@@ -1,5 +1,7 @@
 import type { components } from '~/types/api'
 
+type DecisionBatch = components['schemas']['DecisionBatch']
+type DecisionBatchResult = components['schemas']['DecisionBatchResult']
 type DecisionInput = components['schemas']['DecisionInput']
 type Decision = components['schemas']['Decision']
 type FindingPage = components['schemas']['FindingPage']
@@ -23,8 +25,8 @@ export interface Shown {
   run: number
   judgementDecision?: string
   lifecycleDecision?: string
-  /** When the page or the row was shown, in milliseconds. */
-  since: number
+  /** When the page or the row was shown, in milliseconds; none for a decision whose time says nothing, as one made from a queue. */
+  since?: number
 }
 
 /**
@@ -43,7 +45,7 @@ export function decisionInput(draft: Draft, shown: Shown, now: number): Decision
     ...(note === undefined || note === '' ? {} : { note }),
     ...(follows === undefined ? {} : { follows }),
     run: shown.run,
-    elapsedMs: Math.max(0, now - shown.since),
+    ...(shown.since === undefined ? {} : { elapsedMs: Math.max(0, now - shown.since) }),
   }
 }
 
@@ -78,4 +80,110 @@ export function rowAfter(row: FindingRow, held: Held): FindingRow {
     ...(shown.judgementDecision === undefined ? {} : { judgementDecision: shown.judgementDecision }),
     ...(shown.lifecycleDecision === undefined ? {} : { lifecycleDecision: shown.lifecycleDecision }),
   }
+}
+
+/** What the queue's menus and its bulk bar offer to do to a finding. */
+export type TriageAction = 'true' | 'false' | 'not-exploitable' | 'undecided' | 'resolve' | 'reopen'
+
+/** The decision an action records at once; none for `false` and `not-exploitable`, which ask their reason first. */
+export function draftOf(action: TriageAction): Draft | undefined {
+  switch (action) {
+    case 'true':
+    case 'undecided':
+      return { axis: 'judgement', value: action }
+    case 'resolve':
+      return { axis: 'lifecycle', value: 'resolved' }
+    case 'reopen':
+      return { axis: 'lifecycle', value: 'open' }
+    default:
+      return undefined
+  }
+}
+
+/** A finding as a queue across projects names it: its project and its number. */
+export function itemKey(project: string, finding: number): string {
+  return `${project}/${finding}`
+}
+
+/**
+ * The request of a batch (Decision 20): the draft for each row, with the decision of the axis the row showed, which a
+ * decision made since is a conflict against, and the run whose occurrence it showed. A row of a project's own queue
+ * names no project, which the queue gives.
+ */
+export function batchInput(rows: FindingRow[], draft: Draft, project?: string): DecisionBatch {
+  const note = draft.note?.trim()
+  return {
+    axis: draft.axis,
+    value: draft.value,
+    ...(draft.reason === undefined ? {} : { reason: draft.reason }),
+    ...(draft.locations === undefined ? {} : { locations: draft.locations }),
+    ...(note === undefined || note === '' ? {} : { note }),
+    items: rows.map((row) => {
+      const slug = row.project?.slug ?? project
+      if (slug === undefined) {
+        throw new Error(`the finding #${row.number} has no project`)
+      }
+      const follows = draft.axis === 'judgement' ? row.judgementDecision : row.lifecycleDecision
+      return { project: slug, finding: row.number, ...(follows === undefined ? {} : { follows }), run: row.run }
+    }),
+  }
+}
+
+/** The queue's row of a finding once a decision of an axis holds: what the decision says, and the decision the next one follows. */
+export function rowWith(row: FindingRow, decision: Decision): FindingRow {
+  if (decision.axis === 'lifecycle') {
+    return { ...row, lifecycle: decision.value === 'resolved' ? 'resolved' : 'open', lifecycleDecision: decision.id }
+  }
+  const { reason, locations } = decision
+  return {
+    ...row,
+    judgement: { value: decision.value as FindingRow['judgement']['value'], ...(reason === undefined ? {} : { reason }), ...(locations === undefined ? {} : { locations }) },
+    judgementDecision: decision.id,
+  }
+}
+
+/** What a decision replaces, which its undo records again: the value, and the reason and the places that go with it. */
+export type Replaced = Pick<Decision, 'value' | 'reason' | 'locations'>
+
+/** What the row held on an axis, none when nobody decided the axis. */
+export function replacedBy(row: FindingRow, axis: Decision['axis']): Replaced | undefined {
+  if (axis === 'lifecycle') {
+    return row.lifecycleDecision === undefined ? undefined : { value: row.lifecycle }
+  }
+  const { value, reason, locations } = row.judgement
+  return row.judgementDecision === undefined ? undefined : { value, ...(reason === undefined ? {} : { reason }), ...(locations === undefined ? {} : { locations }) }
+}
+
+/**
+ * The batches that undo a batch (Decision 20): for each group of recorded findings whose replaced decision had the same
+ * value, reason and places, one batch that follows the new decisions and records that value, `undecided` (a lifecycle's
+ * `open`) for a finding that had none. What was not recorded is left alone.
+ */
+export function undoBatches(result: DecisionBatchResult, replaced: Map<string, Replaced | undefined>): DecisionBatch[] {
+  const groups = new Map<string, DecisionBatch>()
+  for (const outcome of result.outcomes) {
+    const { decision } = outcome
+    if (outcome.outcome !== 'recorded' || decision === undefined) {
+      continue
+    }
+    const held = replaced.get(itemKey(outcome.project, outcome.finding))
+    const value = held?.value ?? (decision.axis === 'judgement' ? 'undecided' : 'open')
+    const reason = held?.reason
+    const locations = held?.locations
+    const key = JSON.stringify([decision.axis, value, reason, locations])
+    const item = { project: outcome.project, finding: outcome.finding, follows: decision.id }
+    const group = groups.get(key)
+    if (group === undefined) {
+      groups.set(key, {
+        axis: decision.axis,
+        value,
+        ...(reason === undefined ? {} : { reason }),
+        ...(locations === undefined ? {} : { locations }),
+        items: [item],
+      })
+    } else {
+      group.items?.push(item)
+    }
+  }
+  return [...groups.values()]
 }

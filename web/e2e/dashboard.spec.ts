@@ -49,7 +49,7 @@ function expectSettled(page: Page) {
 /** The number a tile or a table cell says, as the list it opens says how many it shows. */
 async function expectListOf(page: Page, link: Locator, number: number) {
   await link.click()
-  await expect(page.getByRole('textbox', { name: 'Filter' })).toBeVisible()
+  await expect(page.getByRole('searchbox', { name: 'Filter' })).toBeVisible()
   await expect(shown(page)).toHaveText(new RegExp(`^${number} of \\d+$`))
 }
 
@@ -65,11 +65,13 @@ test('lists as many findings as each figure counts, from the tiles and from ever
   await expect(openTile).toBeVisible()
   await expectListOf(page, openTile, open.total)
 
-  // Nothing of the suite's data can be 14 days old: the tile reads `0 of <m>` and opens a list of none. The server's own test holds a count above 0.
+  // Nothing of the suite's data can be 14 days old: the tile reads `0 of <m>`, and a count of nothing is text that opens no list.
+  // The server's own test holds a count above 0.
   await page.goto(`/projects/${slug}`)
-  const staleTile = page.getByRole('link', { name: `No decision after 14 days: 0, of ${stale.of} shown 14 days or more`, exact: true })
-  await expect(staleTile).toBeVisible()
-  await expectListOf(page, staleTile, 0)
+  const staleTile = page.locator('[data-tile]', { hasText: 'No decision after 14 days' })
+  await expect(staleTile).toHaveText(new RegExp(`^No decision after 14 days\\s+0\\s+of ${stale.of} shown 14 days or more$`))
+  await expect(staleTile).not.toHaveAttribute('href')
+  await expect(page.getByRole('link', { name: /^No decision after 14 days/ })).toHaveCount(0)
 
   // Every cell of the table: a count of something is a link to a list of as many, a count of nothing is plain text.
   await page.goto(`/projects/${slug}`)

@@ -76,7 +76,7 @@ export function sizeWords(bytes: number): string {
 }
 
 /** The date in the browser's zone, `YYYY-MM-DD`. */
-function localDate(at: Date): string {
+export function localDate(at: Date): string {
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
 }
 

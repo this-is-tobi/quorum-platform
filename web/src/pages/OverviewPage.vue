@@ -71,6 +71,11 @@ interface Tile {
   to?: ReturnType<typeof filterLink>
 }
 
+// A count of nothing has no findings to open: its tile is text.
+function linkWhenAny(found: number, filter: Parameters<typeof filterLink>[0]) {
+  return found > 0 ? filterLink(filter, router) : undefined
+}
+
 const tiles = computed<Tile[]>(() => {
   const read = summary.value
   // A figure no run reached is not a zero: the tiles read a dash until a run comes to a project.
@@ -78,9 +83,9 @@ const tiles = computed<Tile[]>(() => {
     return Object.entries(overviewTileLabels).map(([key, label]) => ({ key, label, value: noValue }))
   }
   return [
-    { key: 'undecided', label: overviewTileLabels.undecided, value: count(read.undecided.count), line: undecidedLine(read.open.count), action: openTheFindings, to: filterLink(read.undecided.filter, router) },
+    { key: 'undecided', label: overviewTileLabels.undecided, value: count(read.undecided.count), line: undecidedLine(read.open.count), action: openTheFindings, to: linkWhenAny(read.undecided.count, read.undecided.filter) },
     { key: 'judged', label: overviewTileLabels.judged, value: count(read.judgedLast7Days), line: medianLine(read.medianDecisionMs) },
-    { key: 'stale', label: overviewTileLabels.stale, value: count(read.noDecisionAfter14Days.count), line: staleLine(read.noDecisionAfter14Days.of), to: filterLink(read.noDecisionAfter14Days.filter, router) },
+    { key: 'stale', label: overviewTileLabels.stale, value: count(read.noDecisionAfter14Days.count), line: staleLine(read.noDecisionAfter14Days.of), to: linkWhenAny(read.noDecisionAfter14Days.count, read.noDecisionAfter14Days.filter) },
     { key: 'runs', label: overviewTileLabels.runs, value: count(read.runsLast7Days.count), line: runsLine(read.runsLast7Days.withGap, read.runsLast7Days.storedUnread) },
   ]
 })

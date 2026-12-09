@@ -1,6 +1,6 @@
 # The queue and triage
 
-A project's findings are a queue a person works through, and every decision a person makes of one is kept as a record that is added and never changed. This page is how the queue is read and filtered, what a finding's page holds, the two axes a decision is on and what each code means, when a judgement expires, what happens when two people decide at once, and what a decision keeps: the occurrence of the run its person names, the one they were shown, or the finding's last occurrence when they name none. The queue and the page are answered by the API, which this page names, and drawn by the web app, whose keys and lines are [below](#in-the-browser).
+A project's findings are a queue a person works through, and every decision a person makes of one is kept as a record that is added and never changed. This page is how the queue is read and filtered, what a finding's page holds, the two axes a decision is on and what each code means, when a judgement expires, what happens when two people decide at once, and what a decision keeps: the occurrence of the run its person names, the one they were shown, or the finding's last occurrence when they name none. The queue and the page are answered by the API, which this page names, and drawn by the web app, whose filters, sorts, menus and batches are [below](#in-the-browser).
 
 ## The queue
 
@@ -60,44 +60,83 @@ A page holds at most `limit` rows, 50 by default and 200 at most. When another p
 
 ## In the browser
 
-The web app draws the queue at `/projects/<project>/findings` and a finding at `/projects/<project>/findings/<number>` ([the routes](../95-reference/40-architecture.md#the-routes) lists every address), and the first page a person lands on is the overview, which opens each project's dashboard and from there its queue. Everything below is done by keyboard, and a key typed in a field, the filter or a note, is that field's and decides nothing.
+The web app draws the queue of a project at `/projects/<project>/findings`, the queue across projects at `/findings`, and a finding at `/projects/<project>/findings/<number>` ([the routes](../95-reference/40-architecture.md#the-routes) lists every address). The first page a person lands on is the overview, which opens each project's dashboard and from there its queue, and `Findings` of the sidebar's organization group opens the queue across projects. The queue is one page for both: it reads the project's findings, or those of every active project, as the address says, and starts clean whenever the project changes: its selection, the rows it loaded, a dialog or a menu left open, and the `Undo` of a toast are not carried from one project to another, and an answer that comes late for a project the person left is dropped.
 
-### The keys
+### The filter bar
 
-| Key | In the queue | On a finding's page |
+The bar has a line of text that holds the filter as it is sent, named `Filter`, and the controls under it that write the same line. `Enter` applies the line; applying the same line again reads the queue again. A line the platform refuses shows the API's title as it was sent, in an alert under the line, and the queue says no more. Each control changes one word of the line and replaces the address' `q`, which makes one step of the browser's history: `Back` returns to the line before. The `Path` field applies once its writer stops typing for a third of a second.
+
+| Control | Word it writes | Takes |
 | --- | --- | --- |
-| `j`, `k` | Select the next or the previous row, loading the next page when `j` passes the last | Open the next or the previous finding of the queue the person came from |
-| `enter` | Open the selected finding | None |
-| `escape` | Leave the filter, or close the chooser | Back to the queue, with the same filter |
-| `/` | Focus the filter, which `enter` applies; the same line applied again reads the queue again | None |
-| `d` | Show or hide the discarded findings, by adding `list:all` to the filter or taking it away | None |
-| `t` | Judge the finding true | The same |
-| `f` | Open the chooser of why it is false: `w` wrong claim, or `c` checked elsewhere, which asks for 1 to 16 places, one a line, each `path:start-end` | The same |
-| `n` | Open the chooser of why it is not exploitable: `p` not in the execute path, `c` not controllable, `m` mitigated | The same |
-| `u` | Set the judgement back to undecided | The same |
-| `r` | Resolve the finding, or reopen it when it is resolved | The same |
+| `Project`, across projects only, first | `project` | `All` or a project, an archived one too |
+| `Status` | `status` | `Open`, `Resolved`, `All` |
+| `Judgement` | `judgement` | `Undecided`, `True`, `False`, `Not exploitable`, `All` |
+| `Profile` | `profile` | `All` and the project's profiles, which the platform counts for the open findings; across projects, the profiles of the rows read so far |
+| `Level` | `level` | `All`, `High`, `Medium`, `Low`, `Unreviewed` |
+| `Path` | `file` | Part of a file's path |
+| `Show discarded findings`, a switch | `list:all` | Adds the discarded findings, and the note under the table says how many were hidden |
+| `Sort` | none: the address' `sort`, [below](#the-sorts) | The four sorts |
 
-A chooser takes a letter for the reason, an optional note, and `enter` to record it; `escape` cancels it. While a chooser or a list of choices is open, no other key of the page acts, `escape` aside, and a decision made in a chooser is recorded on the finding it was opened for. When a chooser closes on the queue, the focus goes back to the selected row, where `enter` opens the finding.
+What a link carries and no control draws, `run:<n>`, `new:<n>` and `age:<from>-<to>` (the dashboard's tiles and graphs write them), is drawn as a chip under the controls: `Run #3`, `New in run #3`, `8 to 30 days old` or `91 days old or more`, each with a button that takes its word out of the line. A word of the line the controls cannot draw, free text or a value they do not offer, stays in the line as it is. `<shown> of <total>` says how many findings the filter keeps of how many there are, and `Clear filters` is drawn when the line is not the default, which it sets back.
 
-Each decision sends the run the person was shown and the decision it follows, so that two people deciding at once get the [conflict](#two-people-deciding-at-once), and the page says `Someone else decided this finding since you opened it: the page now shows their decision.` and shows it. A toast says what was recorded: `Recorded: false: wrong claim. u sets it back to undecided.`, `Recorded: undecided.`, `Recorded: resolved. r reopens it.` or `Recorded: reopened. r resolves it.` A viewer is told `Your role, viewer, cannot decide: a triager or an admin can.` and nothing is sent.
+### The sorts
 
-**A finding decided from the queue stays in it.** Its row stays where it is, still selected, and its `Triage` cell says what holds now, read from the finding's page, so that `u` sets back the judgement that was just recorded and the next decision follows the right one. The same goes for a conflict: the row shows the other person's decision. The queue is not read again by a decision: a decided row leaves it when the queue is read again, by `enter` in the filter, on an unchanged line too, by `d`, by a reload, or by coming back from a finding. `j` moves on to the next row.
+The address' `sort` is the order of the rows, and the `Sort` control, the headers and the address agree.
 
-### The queue's lines
+| `Sort` says | `sort` | Order |
+| --- | --- | --- |
+| `Level, then latest seen` | None, the default | High first, then medium, low, unreviewed, discarded; each most recently seen first |
+| `Oldest first` | `first-seen` | The finding first seen longest ago first |
+| `Newest first` | `last-seen` | The most recently seen first |
+| `Path` | `file` | By path, then line |
 
-The filter is the line at the top, shown as it is sent, with `<shown> of <total>` beside it. A row has seven columns:
+The `Level` and `Seen` headers are buttons that sort too: `Level` is the default order, and `Seen` is `Newest first` and, pressed again, `Oldest first`. The header of the column the queue is sorted by says so to assistive technology (`aria-sort`), and no other does. A sort that is in the address when the page opens is the one drawn.
+
+### The grid
 
 | Column | Holds |
 | --- | --- |
-| Level | `high`, `medium` or `low` for a kept finding, `—` for any other |
+| A checkbox | `Select finding #<n>`, for a person who can decide; the header's, `Select all shown` |
+| Project | Across projects only: the project's name, which the first column names |
+| Level | `high`, `medium` or `low` with a signal icon of its strength for a kept finding, `—` for any other |
+| Finding | The claim, after `unreviewed: ` or `discarded: ` for such a finding, cut with an ellipsis and whole in a tooltip, a link to the finding; under it `<file>:<line> · <rule> · #<n>`, the rule only when the finding cites one. A file-level finding, at line 0, shows its file alone, and a finding in the part of a diff that no header names shows quorum's `(no path)` for its file |
 | Profile | The finding's profile |
-| Votes | `3 of 3`, `2 of 3, defenses dissents`, `1 of 3, impact and defenses dissent`, `1 of 3, 1 failed (503)`: how many kept it, then the lenses that rejected it, then the votes that gave no answer with the status or quorum's word for why |
-| Triage | The judgement and the lifecycle: `undecided`, `true`, `false: wrong claim`, `not exploitable: mitigated`, `false: checked elsewhere (2 locations)`, then `, resolved` when it is |
-| Proof | `not validated`, since no validator runs on this platform yet |
-| Where | `<file>:<line>`, then ` · <rule>` when the finding cites one. A file-level finding, at line 0, shows its file alone, and a finding in the part of a diff that no header names shows quorum's `(no path)` for its file |
-| Claim | The summary, after `unreviewed: ` or `discarded: ` for such a finding |
+| Votes | One pip a lens, filled for a vote that kept it, crossed for one that gave no answer, and an outline for one that rejected it, and the words `3 of 3`, `2 of 3, defenses dissents`, `1 of 3, impact and defenses dissent` or `1 of 3, 1 failed (503)`: how many kept it, the lenses that rejected it, the votes that gave no answer with the status or quorum's word for why |
+| Triage | The judgement's icon and words, `undecided`, `true`, `false: wrong claim`, `not exploitable: mitigated`, `false: checked elsewhere (2 locations)`, then `, resolved` when it is |
+| Seen | `#<first>–#<last> · <r> runs`: the first run that held the finding, the last, and how many; hidden under 1,280 pixels |
+| The menu | `Triage #<n>`, for a person who can decide |
 
-Under the table, one line says what the queue leaves out and which run it reads: `unreviewed findings are always shown · 2 discarded hidden (d shows them) · run #1 of 3333333 is a full result`, or `a public view`, and `discarded findings shown (d hides them)` once `d` shows them. A queue with nothing to show says why: `No result yet. Upload one: run quorum with -f json, then drop the file on Upload.` for a project with no run, `No kept finding in 1 run; 0 discarded, shown with d.` for a run that kept none, and `No finding matches <the filter>. Change the filter with /.` for a filter that keeps none. A refused filter shows the API's title as it was sent.
+Under 640 pixels each row is a card of labelled lines, and a person's density choice (the compact one makes each row 32 pixels instead of 44) sets the rows' height. Under the grid, a line says what the queue leaves out and which run it reads: `unreviewed findings are always shown · 2 discarded hidden · run #1 of 3333333 is a full result`, or `a public view`, and the line `Proof: none validated, no validator runs on this platform yet.` The queue reads 50 findings at a time: `Show more findings` reads the next page.
+
+A queue with nothing to show says why, and offers what helps: `No result yet. Upload one: run quorum with -f json, then drop the file on Upload.` for a project with no run, with `Upload a result`; `No kept finding in 1 read run; 2 discarded.` for a project whose runs kept none, with `Show discarded findings`; and `No finding matches these filters.` for a line that keeps none, with `Clear filters`. A queue that did not load says so, with a `Reload` that asks for it again.
+
+### Triaging one finding
+
+The menu of a row, named `Triage #<n>`, offers `Mark true`, `Mark false…`, `Mark not exploitable…`, `Set back to undecided`, `Resolve` (`Reopen` for a resolved finding) and, last, `Open finding #<n>`. `Mark true`, `Set back to undecided`, `Resolve` and `Reopen` are recorded at once. `Mark false…` and `Mark not exploitable…` open the dialogs of the finding's page, `Why false?` and `Why not exploitable?`: a reason is required, a note is optional, and `Checked elsewhere` asks `Where is that code?`, 1 to 16 places, one a line, each `path:start-end`. `Cancel` and `Escape` close a dialog and record nothing, and a refusal of the platform is said in the dialog, which stays open.
+
+A toast says what was recorded, `Recorded: true.`, `Recorded: false: wrong claim.`, `Recorded: resolved.` or `Recorded: reopened.`, and offers `Undo` for 8 seconds, which records what the decision replaced, `undecided` where nothing was decided, following the decision just made. A person who can only read has no checkbox, no menu and no bar, and is told `Your role, viewer, cannot decide: a triager or an admin can.` if the platform refuses a decision.
+
+Each decision sends the run the person was shown and the decision it follows, so that two people deciding at once get the [conflict](#two-people-deciding-at-once), and the queue says `Someone else decided this finding since you opened it: the page now shows their decision.` and shows it.
+
+**A finding decided from the queue stays in it.** Its row stays where it is and its `Triage` cell says what holds now, so that the next decision follows the right one. The queue is read again when the person asks: by applying the filter, by a change of it, by a reload, or by coming back from a finding.
+
+### Triaging several: a batch
+
+Ticking a row's checkbox selects it, and a click with `Shift` selects every row from the last one ticked, as a list of mail does. The header's checkbox selects the rows shown. From the first row selected, a bar stays at the foot of the window: `<n> selected`, the actions of the row's menu as buttons (`Reopen` replaces `Resolve` only when every finding selected is resolved), and `Clear selection`. When every row shown is selected and more match the filter, up to 100, `Select all <t> matching this filter` reads the rest in one request and selects them all.
+
+An action decides the findings selected in one request, each with the decision and the run its row showed (the [batch](../95-reference/10-api.md) of the API), and `Mark false…` and `Mark not exploitable…` open the dialogs, titled `Why false? (3 findings)`. The toast says `Recorded true on 3 findings.`, with `Undo`, which takes the batch back with one request for each group of findings that held the same decision before, each following the decision just made. Where others decided some findings first, the toast says `Recorded on 2 of 3: 1 finding was decided by someone else since you loaded them. The queue now shows their decisions.`, and those rows show the other person's decision; where a project was archived or a finding is gone, `Recorded on 2 of 3: 1 finding could not be decided; the queue now shows them as they are.` A batch of more than 100 findings is not sent: `At most 100 findings at once: narrow the filter.` The decisions of a batch are recorded one by one, each in a transaction of its own: a finding that is not recorded changes nothing of the others.
+
+### Across projects
+
+`/findings` is the queue of every active project: the same rows with a `Project` column first, a `Project` filter, and each finding linked to its project's page. A decision is made in the project of the row, and one batch may hold findings of several projects. The numbers of two projects' findings are their own, which the project column tells apart.
+
+### The keys of the queue
+
+The grid is one tab stop: `Tab` enters it and leaves it, and the arrows move inside. `Up` and `Down` move a row, keeping the column; `Left` and `Right` move among a row's checkbox, claim link and menu button; `Home` and `End` go to the first and last of the row; `Ctrl+Home` and `Ctrl+End` to the first and last row; `Page Up` and `Page Down` by 10 rows, and a move past the last row loaded reads the next page and goes on. `Space` ticks the checkbox in focus, `Shift+Space` selects the row from any of its controls, and `Enter` opens the claim's finding or the menu. While a menu or a dialog is open, the keys are its own, [as the accessibility page says](./45-themes-and-accessibility.md#the-keyboard). Where a decision takes the focus's control away, as the bar a batch hides, the focus goes to the grid, and a dialog gives it back to what opened it.
+
+### On the finding's page
+
+The finding's page still decides by key: `t` judges it true, `f` and `n` open the choosers of why it is false and not exploitable (a letter for the reason, `enter` to record, `escape` to cancel), `u` sets the judgement back to undecided, `r` resolves it or reopens it, `j` and `k` open the next and the previous finding of the queue the person came from, and `escape` goes back to the queue with the same filter. A key typed in a field is that field's and decides nothing.
 
 ### The finding's lines
 

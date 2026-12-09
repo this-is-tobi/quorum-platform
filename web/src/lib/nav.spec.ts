@@ -7,6 +7,7 @@ describe('navItems', () => {
     expect(navItems.map(({ name, label, scope, count }) => ({ name, label, scope, count }))).toEqual([
       { name: 'overview', label: 'Overview', scope: 'org', count: undefined },
       { name: 'projects', label: 'Projects', scope: 'org', count: undefined },
+      { name: 'findings', label: 'Findings', scope: 'org', count: undefined },
       { name: 'dashboard', label: 'Dashboard', scope: 'project', count: undefined },
       { name: 'queue', label: 'Findings', scope: 'project', count: 'undecided' },
       { name: 'runs', label: 'Runs', scope: 'project', count: undefined },

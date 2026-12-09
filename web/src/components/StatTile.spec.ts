@@ -76,6 +76,12 @@ describe('statTile', () => {
     expect(tile({ line: 'of 51 open findings', action: 'Open the findings' }).text()).not.toContain('Open the findings')
   })
 
+  it('puts a space between the line and the words of the link, so that its visible text is its name', () => {
+    const linked = tile({ to: '/x', line: 'of 51 open findings', action: 'Open the findings' })
+
+    expect(linked.text().replaceAll(/\s+/g, ' ')).toContain('of 51 open findings Open the findings')
+  })
+
   it('draws the text of a result or a person as the text it is', () => {
     const wrapper = tile({ line: `security${String.fromCharCode(0x202E)}, high · no due dates set` })
 

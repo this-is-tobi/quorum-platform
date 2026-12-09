@@ -66,12 +66,15 @@ The shell answers every path that is not the API's, the sign-in's or an asset, s
 | Path | Name | Page |
 | --- | --- | --- |
 | `/` | `overview` | The overview of every project's findings, runs and judgements, or the first run's page while no project exists |
+| `/projects` | `projects` | The projects, active and archived, which an admin adds, edits, archives and restores |
 | `/projects/:project` | `dashboard` | A project's dashboard |
+| `/findings` | `findings` | The queue across projects: the findings of every active project, each row naming its project |
 | `/projects/:project/findings` | `queue` | A project's queue |
 | `/projects/:project/findings/:finding` | `finding` | A finding, by its number |
 | `/projects/:project/runs` | `runs` | A project's runs |
 | `/projects/:project/runs/:run` | `run` | A run, by its number |
 | `/projects/:project/upload` | `upload` | The upload to a project |
+| `/projects/:project/settings` | `project-settings` | A project's details, which an admin edits; its archive and its restore |
 | `/upload` | `upload-chooser` | The upload with no project, whose `Project` field chooses |
 | `/settings/members` | `members` | The members and their roles |
 | `/settings/platform` | `platform` | What the platform chose |

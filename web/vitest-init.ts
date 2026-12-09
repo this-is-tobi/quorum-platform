@@ -1,11 +1,15 @@
 import { beforeEach, vi } from 'vitest'
 import { toast } from 'vue-sonner'
 
-// vue-sonner draws its toasts in a browser: here every toast said is a call of the mock, which a spec reads.
-vi.mock('vue-sonner', () => ({
-  toast: Object.assign(vi.fn(), { dismiss: vi.fn() }),
-  Toaster: { render: () => null },
-}))
+// vue-sonner draws its toasts in a browser: here every toast said is a call of the mock, which a spec reads, and answers
+// the id (a number, as vue-sonner's own) that a page dismisses it by.
+vi.mock('vue-sonner', () => {
+  let issued = 0
+  return {
+    toast: Object.assign(vi.fn(() => ++issued), { dismiss: vi.fn() }),
+    Toaster: { render: () => null },
+  }
+})
 
 // Node 25 and later define a localStorage of their own that refuses to work
 // without a file, and it shadows happy-dom's. Each test gets an empty one of its own.

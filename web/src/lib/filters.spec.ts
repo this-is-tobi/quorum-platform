@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { filterLink } from './filters'
+import { defaultQ, filterLink, isFiltered, parseQ, parseSort, queueQuery, writeQ } from './filters'
 
 const page = { render: () => null }
 
@@ -43,5 +43,112 @@ describe('filterLink', () => {
 
   it('has no link where no filter lists the count', () => {
     expect(filterLink(undefined, routerWith('findings'))).toBeUndefined()
+  })
+})
+
+describe('parseQ', () => {
+  it('reads the default line as the default state', () => {
+    expect(parseQ(defaultQ)).toEqual({ status: 'open', judgement: 'undecided', profile: 'all', level: 'all', file: '', discarded: false, rest: '' })
+    expect(parseQ('')).toEqual(parseQ(defaultQ))
+  })
+
+  it('reads every word of the bar, and keeps the words it does not know in rest, in their order', () => {
+    expect(parseQ('judgement:all level:high run:16 age:31- owner:me')).toEqual({
+      status: 'open',
+      judgement: 'all',
+      profile: 'all',
+      level: 'high',
+      file: '',
+      discarded: false,
+      run: 16,
+      age: { from: 31 },
+      rest: 'owner:me',
+    })
+    expect(parseQ('status:all profile:security list:all file:src/api new:3 age:7-30 project:acme free words').discarded).toBe(true)
+    expect(parseQ('status:all profile:security list:all file:src/api new:3 age:7-30 project:acme free words')).toMatchObject({
+      status: 'all',
+      profile: 'security',
+      file: 'src/api',
+      newIn: 3,
+      age: { from: 7, to: 30 },
+      project: 'acme',
+      rest: 'free words',
+    })
+  })
+
+  it('leaves a word whose value the bar cannot draw in rest, to be sent as it is', () => {
+    expect(parseQ('level:all run:abc age:9-3 list:kept status:closed').rest).toBe('level:all run:abc age:9-3 list:kept status:closed')
+    expect(parseQ('status:closed')).toMatchObject({ status: 'open', rest: 'status:closed' })
+  })
+
+  it('takes the last of a word said twice', () => {
+    expect(parseQ('judgement:true judgement:false')).toMatchObject({ judgement: 'false', rest: '' })
+  })
+})
+
+describe('writeQ', () => {
+  it('writes the default state as the default line', () => {
+    expect(writeQ(parseQ(defaultQ))).toBe(defaultQ)
+  })
+
+  it('writes every canonical line back as it is', () => {
+    for (const q of [
+      defaultQ,
+      'status:resolved judgement:all',
+      'status:all judgement:not-exploitable profile:security level:unreviewed list:all file:src/api',
+      'status:open judgement:undecided run:16',
+      'status:open judgement:undecided new:3 age:31-',
+      'status:open judgement:all age:7-30 project:acme',
+      'status:open judgement:true owner:me',
+    ]) {
+      expect(writeQ(parseQ(q)), q).toBe(q)
+    }
+  })
+
+  it('writes the words in one order, status first and the rest last', () => {
+    expect(writeQ(parseQ('owner:me judgement:all level:high run:16 age:31-'))).toBe('status:open judgement:all level:high run:16 age:31- owner:me')
+  })
+
+  it('writes the discarded switch as list:all and takes it away', () => {
+    const on = { ...parseQ(defaultQ), discarded: true }
+
+    expect(writeQ(on)).toBe('status:open judgement:undecided list:all')
+    expect(writeQ({ ...on, discarded: false })).toBe(defaultQ)
+  })
+})
+
+describe('parseSort', () => {
+  it('reads the four sorts the API takes, and the level for any other', () => {
+    expect(parseSort('first-seen')).toBe('first-seen')
+    expect(parseSort('last-seen')).toBe('last-seen')
+    expect(parseSort('file')).toBe('file')
+    expect(parseSort('level')).toBe('level')
+    expect(parseSort('newest')).toBe('level')
+    expect(parseSort(undefined)).toBe('level')
+    expect(parseSort(['file'])).toBe('level')
+  })
+})
+
+describe('queueQuery', () => {
+  it('leaves the default line and the default sort out of the address', () => {
+    expect(queueQuery(defaultQ, 'level')).toEqual({})
+    expect(queueQuery('judgement:all status:open', 'level')).toEqual({ q: 'judgement:all status:open' })
+    expect(queueQuery(defaultQ, 'first-seen')).toEqual({ sort: 'first-seen' })
+    expect(queueQuery('status:all', 'file')).toEqual({ q: 'status:all', sort: 'file' })
+  })
+})
+
+describe('isFiltered', () => {
+  it('is false for the default words in any order, and for spaces between them', () => {
+    expect(isFiltered(defaultQ)).toBe(false)
+    expect(isFiltered('judgement:undecided status:open')).toBe(false)
+    expect(isFiltered('  status:open   judgement:undecided ')).toBe(false)
+    expect(isFiltered('')).toBe(false)
+  })
+
+  it('is true for any other word, those the bar does not know too', () => {
+    expect(isFiltered('status:open judgement:all')).toBe(true)
+    expect(isFiltered(`${defaultQ} list:all`)).toBe(true)
+    expect(isFiltered(`${defaultQ} owner:me`)).toBe(true)
   })
 })

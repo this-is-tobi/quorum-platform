@@ -182,6 +182,16 @@ describe('overviewPage', () => {
     expect(tiles[3]!.element.localName).toBe('div')
   })
 
+  it('draws a tile whose count is nothing as text, with no link and no words of one', async () => {
+    fake.answer('GET /v1/stats/summary', { body: { ...summary, undecided: { ...summary.undecided, count: 0 }, noDecisionAfter14Days: { ...summary.noDecisionAfter14Days, count: 0 } } })
+    const tiles = (await page({ routes: ['findings'] })).findAll('[data-tile]')
+
+    expect(tiles.map(tile => tile.element.localName)).toEqual(['div', 'div', 'div', 'div'])
+    expect(tiles[0]!.attributes('aria-label')).toBeUndefined()
+    expect(tiles[0]!.text()).not.toContain('Open the findings')
+    expect(tiles[2]!.text()).toContain('0')
+  })
+
   it('reads the open findings by project, the ages and the time to a judgement of every project, and what needs attention of them all', async () => {
     const wrapper = await page()
 

@@ -1,5 +1,5 @@
 import type { components } from '~/types/api'
-import { plural } from './values'
+import { localDate, plural } from './values'
 
 type Decision = components['schemas']['Decision']
 type JudgementState = components['schemas']['JudgementState']
@@ -26,7 +26,7 @@ const reasonWords = (reason: string) => reasons.get(reason) ?? reason
  */
 export function judgementValueWords(judgement: Judgement): string {
   if (judgement.expired) {
-    return `undecided: not exploitable expired on ${new Date(judgement.expired.on).toISOString().slice(0, 10)}`
+    return `undecided: not exploitable expired on ${localDate(new Date(judgement.expired.on))}`
   }
   const { value, reason } = judgement
   if (value === 'not-exploitable') {
@@ -54,3 +54,30 @@ export function decisionWords(decision: Decision): string {
   }
   return judgementValueWords(decision)
 }
+
+/** What the finding's `Why false?` dialog says (the design's 5.5), which the queue's batches use as well. */
+export const whyFalse = {
+  title: 'Why false?',
+  reasons: [
+    { value: 'wrong-claim', words: 'Wrong claim: the code does not do what the claim says' },
+    { value: 'checked-elsewhere', words: 'Checked elsewhere: code the voters were not shown refutes it' },
+  ],
+  locations: { label: 'Where is that code?', help: 'One location a line: path:start-end, at most 16.', tooMany: 'At most 16 locations.' },
+  note: 'Note (optional)',
+  cancel: 'Cancel',
+  record: 'Record false',
+} as const
+
+/** What the finding's `Why not exploitable?` dialog says (the design's 5.5), which the queue's batches use as well. */
+export const whyNotExploitable = {
+  title: 'Why not exploitable?',
+  reasons: [
+    { value: 'not-in-execute-path', words: 'Not in the execute path' },
+    { value: 'not-controllable', words: 'Not controllable' },
+    { value: 'mitigated', words: 'Mitigated' },
+  ],
+  note: 'Note (optional)',
+  expires: 'It expires after 180 days, then reads undecided again.',
+  cancel: 'Cancel',
+  record: 'Record not exploitable',
+} as const

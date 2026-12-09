@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
-import { describe, expect, it } from 'vitest'
-import { decisionWords, judgementValueWords, judgementWords } from './judgement'
+import { afterEach, describe, expect, it } from 'vitest'
+import { decisionWords, judgementValueWords, judgementWords, whyFalse, whyNotExploitable } from './judgement'
 
 type State = components['schemas']['JudgementState']
 type Decision = components['schemas']['Decision']
@@ -23,6 +23,27 @@ describe('judgementWords', () => {
     expect(judgementWords(state, lifecycle)).toBe(words)
   })
 
+  describe('an expired judgement', () => {
+    const zone = process.env.TZ
+
+    afterEach(() => {
+      if (zone === undefined) {
+        delete process.env.TZ
+      } else {
+        process.env.TZ = zone
+      }
+    })
+
+    it('says the date it expired on in the browser\'s zone, which the UTC date of an instant near midnight is not', () => {
+      const expired = { value: 'undecided', expired: { on: '2026-12-01T13:00:00Z' } }
+
+      process.env.TZ = 'Pacific/Auckland'
+      expect(judgementValueWords(expired)).toBe('undecided: not exploitable expired on 2026-12-02')
+      process.env.TZ = 'America/New_York'
+      expect(judgementValueWords({ ...expired, expired: { on: '2026-12-02T02:00:00Z' } })).toBe('undecided: not exploitable expired on 2026-12-01')
+    })
+  })
+
   it('words a value or a reason a later version adds by its own word, never an error', () => {
     expect(judgementValueWords({ value: 'suppressed' as never })).toBe('suppressed')
     expect(judgementValueWords({ value: 'false', reason: 'a-later-reason' })).toBe('false: a-later-reason')
@@ -41,5 +62,36 @@ describe('decisionWords', () => {
     [{ axis: 'lifecycle', value: 'open' }, 'reopened'],
   ])('words the decision %j', (given, words) => {
     expect(decisionWords({ ...base, ...given })).toBe(words)
+  })
+})
+
+describe('the dialogs\' words', () => {
+  it('asks why a finding is false, in the design\'s words', () => {
+    expect(whyFalse).toEqual({
+      title: 'Why false?',
+      reasons: [
+        { value: 'wrong-claim', words: 'Wrong claim: the code does not do what the claim says' },
+        { value: 'checked-elsewhere', words: 'Checked elsewhere: code the voters were not shown refutes it' },
+      ],
+      locations: { label: 'Where is that code?', help: 'One location a line: path:start-end, at most 16.', tooMany: 'At most 16 locations.' },
+      note: 'Note (optional)',
+      cancel: 'Cancel',
+      record: 'Record false',
+    })
+  })
+
+  it('asks why a finding is not exploitable, in the design\'s words', () => {
+    expect(whyNotExploitable).toEqual({
+      title: 'Why not exploitable?',
+      reasons: [
+        { value: 'not-in-execute-path', words: 'Not in the execute path' },
+        { value: 'not-controllable', words: 'Not controllable' },
+        { value: 'mitigated', words: 'Mitigated' },
+      ],
+      note: 'Note (optional)',
+      expires: 'It expires after 180 days, then reads undecided again.',
+      cancel: 'Cancel',
+      record: 'Record not exploitable',
+    })
   })
 })

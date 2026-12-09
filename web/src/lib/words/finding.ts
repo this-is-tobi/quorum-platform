@@ -19,7 +19,7 @@ function fileOf(page: FindingPage): string {
  * Where a finding is (PF91): `<file>:<line>`, the file alone for a file-level finding, at line 0 or none,
  * and quorum's `(no path)` for an empty file, the part of a diff that no header names.
  */
-function placeWords(file: string, line: number | undefined): string {
+export function placeWords(file: string, line: number | undefined): string {
   const named = file === '' ? '(no path)' : file
   return line === undefined || line < 1 ? named : `${named}:${line}`
 }
@@ -84,13 +84,8 @@ export function whereWords(page: FindingPage): string {
 }
 
 /** A queue row's `Level`: `high`, `medium` or `low` for a kept finding, `—` for any other. */
-export function levelWords(row: FindingRow): string {
+export function levelWords(row: Pick<FindingRow, 'list' | 'level'>): string {
   return row.list === 'kept' ? row.level ?? '—' : '—'
-}
-
-/** A queue row's `Where`: `<file>:<line>` (the file alone at line 0, `(no path)` for no file), then ` · <rule>`. */
-export function rowWhere(row: FindingRow): string {
-  return `${placeWords(row.file, row.line)}${row.rule === undefined ? '' : ` · ${row.rule}`}`
 }
 
 /** A queue row's `Claim`: its summary, after `unreviewed: ` or `discarded: ` for such a finding. */
