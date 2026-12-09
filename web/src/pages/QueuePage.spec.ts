@@ -1,9 +1,10 @@
+import type { VueWrapper } from '@vue/test-utils'
 import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
-import { useQueueOrder } from '~/composables/useQueueOrder'
+import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { useToast } from '~/composables/useToast'
 import { fakePlatform, problem } from '~/test/platform'
@@ -18,9 +19,25 @@ vi.mock('~/lib/api', async (original) => {
 
 type Row = components['schemas']['FindingRow']
 type Queue = components['schemas']['Queue']
+type Project = components['schemas']['Project']
 
 const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, noAdmin: false })
-const triager = person('triager', ['findings.read', 'decisions.write'])
+const triager = person('triager', ['findings.read', 'decisions.write', 'runs.upload'])
+const viewer = person('viewer', ['findings.read'])
+
+function listed(slug: string, name: string, undecided: number, open: number, extra: Partial<Project> = {}): Project {
+  return {
+    slug,
+    name,
+    repository: `https://code.example.com/acme/${slug}`,
+    defaultBranch: 'main',
+    createdAt: '2026-12-01T10:00:00Z',
+    counts: { open: { count: open }, undecided: { count: undecided } },
+    ...extra,
+  }
+}
+const payments = listed('acme-payments', 'Acme payments', 12, 24)
+const web = listed('acme-web', 'Acme web', 3, 5)
 
 function row(number: number, extra: Partial<Row> = {}): Row {
   return {
@@ -54,456 +71,858 @@ function queue(rows: Row[], extra: Partial<Queue> = {}): Queue {
   }
 }
 
-const path = '/projects/example-project/findings'
-const platformPath = `GET /v1/projects/example-project/findings`
-const decide = (number: number) => `POST /v1/projects/example-project/findings/${number}/decisions`
-const finding = (number: number) => `GET /v1/projects/example-project/findings/${number}`
 const decision = (id: string, axis: string, value: string, extra: object = {}) => ({ id, axis, value, createdAt: '2026-12-05T10:00:00Z', decider: { name: 'Tess' }, ...extra })
 
-// A finding's page as the platform answers it once a decision was made: what the queue reads of it now.
-function held(judgement: Row['judgement'], lifecycle: string, decisions: object[], run = 5) {
-  return { body: { judgement, lifecycle, decisions, occurrence: { run: { number: run } } } }
-}
+const queueOf = (project: string) => `GET /v1/projects/${project}/findings`
+const decideOf = (project: string, number: number) => `POST /v1/projects/${project}/findings/${number}/decisions`
+const batch = 'POST /v1/decisions'
+const projectsList = 'GET /v1/projects'
+const payment = queueOf('acme-payments')
 
 let fake: ReturnType<typeof fakePlatform>
-let mounted: ReturnType<typeof mount> | undefined
+let mounted: VueWrapper | undefined
+// A request a spec holds back until it says so, to see what the page does with an answer that comes late.
+let gate: { match: (request: Request) => boolean, open: Promise<void> } | undefined
 
-async function page(at = path) {
+async function page(at = '/projects/acme-payments/findings') {
+  const component = { render: () => null }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/projects/:project/findings', name: 'queue', component: QueuePage },
-      { path: '/projects/:project/findings/:finding', name: 'finding', component: { render: () => null } },
+      { path: '/findings', name: 'findings', component: QueuePage, meta: { layout: 'app', scope: 'org', crumbs: () => [] } },
+      { path: '/projects/:project/findings', name: 'queue', component: QueuePage, meta: { layout: 'app', scope: 'project', crumbs: () => [] } },
+      { path: '/projects/:project/findings/:finding', name: 'finding', component },
+      { path: '/projects/:project/upload', name: 'upload', component },
+      { path: '/upload', name: 'upload-chooser', component },
     ],
   })
   await router.push(at)
-  // A test that opens a second page leaves no first one behind, whose keys would still act.
-  mounted?.unmount()
-  mounted = mount(QueuePage, { global: { plugins: [router] }, attachTo: document.body })
+  // The test's own app: the router view holds the page, which the router reuses across projects and scopes, as the app's does.
+  mounted = mount({ template: '<RouterView />' }, { global: { plugins: [router] }, attachTo: document.body })
   await flushPromises()
   return { wrapper: mounted, router }
 }
 
-function press(key: string, target: EventTarget = document.body): KeyboardEvent {
-  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
-  target.dispatchEvent(event)
-  return event
+const grid = () => document.body.querySelector('table')
+const bodyRows = (wrapper: VueWrapper) => wrapper.findAll('tbody tr')
+const cell = (wrapper: VueWrapper, rowIndex: number, name: string) => bodyRows(wrapper)[rowIndex]!.find(`[data-label="${name}"]`).text()
+const triageCells = (wrapper: VueWrapper) => bodyRows(wrapper).map((_, index) => cell(wrapper, index, 'Triage'))
+const checkbox = (wrapper: VueWrapper, number: number) => wrapper.find(`[role="checkbox"][aria-label="Select finding #${number}"]`)
+const bulkBar = () => document.body.querySelector<HTMLElement>('[data-slot="bulk-bar"]')
+const button = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLElement>('button')].find(candidate => candidate.textContent?.trim() === name)
+const menuItem = (name: string) => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === name)!
+const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
+const profileSelect = (wrapper: VueWrapper) => wrapper.find('select[id$="-profile"]').findAll('option').map(option => option.text())
+
+async function openMenu(wrapper: VueWrapper, number: number) {
+  await wrapper.find(`button[aria-label="Triage #${number}"]`).trigger('keydown', { key: 'Enter' })
+  await flushPromises()
 }
 
-const selected = (wrapper: Awaited<ReturnType<typeof page>>['wrapper']) => wrapper.find('tr[aria-selected="true"]').text()
+async function select(wrapper: VueWrapper, ...numbers: number[]) {
+  for (const number of numbers) {
+    await checkbox(wrapper, number).trigger('click')
+  }
+  await flushPromises()
+}
+
+// What the last toast said and the action it offered.
+const said = () => vi.mocked(toast).mock.lastCall as unknown as [string, { action?: { label: string, onClick: () => void } }?]
+async function undo() {
+  said()[1]!.action!.onClick()
+  await flushPromises()
+}
+
+async function recordInDialog(reason: string, name: string) {
+  const radio = [...document.body.querySelectorAll<HTMLElement>('[role="dialog"] [role="radio"]')].find(candidate => document.querySelector(`label[for="${candidate.id}"]`)?.textContent?.startsWith(reason))!
+  radio.click()
+  await flushPromises()
+  button(dialog()!, name)!.click()
+  await flushPromises()
+}
 
 beforeEach(() => {
   fake = fakePlatform()
-  platform.current = fake.fetch
+  gate = undefined
+  platform.current = async (request) => {
+    if (gate?.match(request)) {
+      await gate.open
+    }
+    return fake.fetch(request)
+  }
   useSession().reset()
   useSession().me.value = triager
+  useProjects().reset()
+  useProjects().list.value = [payments, web]
   useToast().reset()
-  useQueueOrder().reset()
-  fake.answer(platformPath, { body: queue([row(1), row(2, { level: 'low', rule: 'io-errors' }), row(3, { list: 'unreviewed', level: undefined })]) })
+  fake.answer(projectsList, { body: [payments, web] })
+  fake.answer('GET /v1/stats/open', { body: { asOf: '2026-12-09T10:00:00Z', by: 'profile', groups: [{ key: 'security' }, { key: 'code-review' }] } })
+  fake.answer(payment, { body: queue([row(1), row(2, { level: 'low', rule: 'io-errors' }), row(3, { list: 'unreviewed', level: undefined })]) })
 })
 
 afterEach(() => {
   mounted?.unmount()
   mounted = undefined
   document.body.replaceChildren()
+  document.documentElement.classList.remove('has-bulk')
 })
 
 describe('queuePage', () => {
-  it('shows the filter line, how many it shows, the columns, each row and what is under the table', async () => {
+  it('titles the page, says what the project holds, and draws the grid, each row and what is under it', async () => {
     const { wrapper } = await page()
 
-    expect((wrapper.find('input[data-filter]').element as HTMLInputElement).value).toBe('status:open  judgement:undecided  profile:all')
-    expect(wrapper.text()).toContain('3 of 3')
-    expect(wrapper.findAll('th').map(th => th.text())).toEqual(['Level', 'Profile', 'Votes', 'Triage', 'Proof', 'Where', 'Claim'])
-    expect(wrapper.findAll('tbody tr').map(tr => tr.findAll('td').map(td => td.text()))).toEqual([
-      ['high', 'security', '3 of 3', 'undecided', 'not validated', 'src/file-1.ts:10', 'Claim 1.'],
-      ['low', 'security', '3 of 3', 'undecided', 'not validated', 'src/file-2.ts:20 · io-errors', 'Claim 2.'],
-      ['—', 'security', '3 of 3', 'undecided', 'not validated', 'src/file-3.ts:30', 'unreviewed: Claim 3.'],
+    expect(wrapper.find('h1').text()).toBe('Findings')
+    expect(wrapper.find('header p').text()).toBe('Acme payments · 12 undecided of 24 open')
+    expect(grid()!.getAttribute('aria-label')).toBe('Findings of Acme payments')
+    expect(wrapper.findAll('thead th').map(th => th.text())).toEqual(['', 'Level', 'Finding', 'Profile', 'Votes', 'Triage', 'Seen', 'Triage'])
+    expect(bodyRows(wrapper).map(tr => tr.findAll('th, td').map(part => part.text()))).toEqual([
+      ['', 'high', 'Claim 1.src/file-1.ts:10 · #1', 'security', '3 of 3', 'undecided', '#2–#4 · 3 runs', ''],
+      ['', 'low', 'Claim 2.src/file-2.ts:20 · io-errors · #2', 'security', '3 of 3', 'undecided', '#2–#4 · 3 runs', ''],
+      ['', '—', 'unreviewed: Claim 3.src/file-3.ts:30 · #3', 'security', '3 of 3', 'undecided', '#2–#4 · 3 runs', ''],
     ])
-    expect(wrapper.text()).toContain('unreviewed findings are always shown · 2 discarded hidden (d shows them) · run #4 of ccccccc is a full result')
-    expect(wrapper.text()).toContain('Proof: none validated, no validator runs on this platform yet.')
-  })
-
-  it('moves the selected row with j and k, and opens the finding with enter', async () => {
-    const { wrapper, router } = await page()
-    expect(selected(wrapper)).toContain('Claim 1.')
-
-    press('j')
-    press('j')
-    await flushPromises()
-    expect(selected(wrapper)).toContain('Claim 3.')
-    press('j')
-    await flushPromises()
-    expect(selected(wrapper)).toContain('Claim 3.')
-    press('k')
-    await flushPromises()
-    expect(selected(wrapper)).toContain('Claim 2.')
-
-    press('Enter')
-    await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe(`${path}/2`)
-  })
-
-  it('sends the run of the row and the decision it replaces with the decision a key makes, and says what was recorded', async () => {
-    fake.answer(platformPath, { body: queue([row(1, { judgement: { value: 'not-exploitable', reason: 'mitigated' }, judgementDecision: '11111111-1111-4111-8111-111111111111', lifecycleDecision: '22222222-2222-4222-8222-222222222222', run: 3 })]) })
-    fake.answer(decide(1), { status: 201, body: decision('x', 'judgement', 'true') })
-    fake.answer(finding(1), held({ value: 'true' }, 'open', [decision('x', 'judgement', 'true'), decision('22222222-2222-4222-8222-222222222222', 'lifecycle', 'open')], 3))
-    const { wrapper } = await page()
-
-    press('t')
-    await flushPromises()
-
-    const [sent] = fake.made(decide(1))
-    expect(await sent!.json()).toMatchObject({ axis: 'judgement', value: 'true', follows: '11111111-1111-4111-8111-111111111111', run: 3 })
-    expect(toast).toHaveBeenLastCalledWith('Recorded: true. u sets it back to undecided.')
-
-    press('r')
-    await flushPromises()
-    expect(await fake.made(decide(1))[1]!.json()).toMatchObject({ axis: 'lifecycle', value: 'resolved', follows: '22222222-2222-4222-8222-222222222222', run: 3 })
-    expect(wrapper.find('table').exists()).toBe(true)
-  })
-
-  it('keeps the decided row, selected, with what holds now, and the next decision follows it; the queue is read again only when asked', async () => {
-    fake.answer(decide(1), { status: 201, body: decision('new', 'judgement', 'true') })
-    fake.answer(finding(1), held({ value: 'true' }, 'open', [decision('new', 'judgement', 'true')]))
-    const { wrapper } = await page()
-
-    press('t')
-    await flushPromises()
-
-    expect(selected(wrapper)).toContain('Claim 1.')
-    expect(wrapper.findAll('tbody tr')[0]!.findAll('td')[3]!.text()).toBe('true')
-    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
-    expect(fake.made(platformPath)).toHaveLength(1)
     expect(wrapper.text()).toContain('3 of 3')
-
-    // The row now says the decision that holds and the run its page read, which the next decision sends.
-    fake.answer(finding(1), held({ value: 'undecided' }, 'open', [decision('back', 'judgement', 'undecided', { supersedes: 'new' }), decision('new', 'judgement', 'true', { supersededBy: 'back' })]))
-    press('u')
-    await flushPromises()
-    expect(await fake.made(decide(1))[1]!.json()).toMatchObject({ axis: 'judgement', value: 'undecided', follows: 'new', run: 5 })
-    expect(wrapper.findAll('tbody tr')[0]!.findAll('td')[3]!.text()).toBe('undecided')
-
-    // j moves on, and the filter applied again, even on the same line, reads the queue.
-    press('j')
-    await flushPromises()
-    expect(selected(wrapper)).toContain('Claim 2.')
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-    expect(fake.made(platformPath)).toHaveLength(2)
+    expect(wrapper.text()).toContain('unreviewed findings are always shown · 2 discarded hidden · run #4 of ccccccc is a full result')
+    expect(wrapper.text()).toContain('Proof: none validated, no validator runs on this platform yet.')
+    expect(wrapper.find('a[href="/projects/acme-payments/findings/2"]').text()).toBe('Claim 2.')
   })
 
-  it('keeps the selection on its finding when the same filter reads the queue again and decided rows left, else on the first row', async () => {
-    fake.answer(platformPath, { body: queue([row(1), row(2), row(3), row(4)]) })
+  it('offers to upload a result to a person who can, and to no one else', async () => {
     const { wrapper } = await page()
-    press('j')
-    press('j')
-    await flushPromises()
-    expect(selected(wrapper)).toContain('Claim 3.')
+    expect(wrapper.find('header a').text()).toBe('Upload a result')
+    expect(wrapper.find('header a').attributes('href')).toBe('/projects/acme-payments/upload')
+    wrapper.unmount()
 
-    fake.answer(platformPath, { body: queue([row(2), row(3), row(4)]) })
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-    expect(selected(wrapper)).toContain('Claim 3.')
-
-    // The selected finding left too: the selection starts again from the first row, as a changed line does.
-    fake.answer(platformPath, { body: queue([row(2), row(4)]) })
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-    expect(selected(wrapper)).toContain('Claim 2.')
+    useSession().me.value = viewer
+    expect((await page()).wrapper.find('header a').exists()).toBe(false)
   })
 
-  it('says what a decision recorded in the toast: undecided in a word, and the key that takes a resolution back', async () => {
-    fake.answer(decide(1), { status: 201, body: decision('x', 'judgement', 'undecided') })
-    fake.answer(finding(1), held({ value: 'undecided' }, 'open', []))
+  it('reads the project\'s queue with no line or sort the address does not hold, and the filter the address does', async () => {
     await page()
+    expect(new URL(fake.made(payment)[0]!.url).search).toBe('')
+    mounted!.unmount()
 
-    press('u')
-    await flushPromises()
-    expect(toast).toHaveBeenLastCalledWith('Recorded: undecided.')
+    await page('/projects/acme-payments/findings?q=file%3Asrc&sort=file')
 
-    fake.answer(decide(1), { status: 201, body: decision('y', 'lifecycle', 'resolved') })
-    fake.answer(finding(1), held({ value: 'undecided' }, 'resolved', [decision('y', 'lifecycle', 'resolved')]))
-    press('r')
-    await flushPromises()
-    expect(toast).toHaveBeenLastCalledWith('Recorded: resolved. r reopens it.')
-
-    fake.answer(decide(1), { status: 201, body: decision('z', 'lifecycle', 'open', { supersedes: 'y' }) })
-    fake.answer(finding(1), held({ value: 'undecided' }, 'open', [decision('z', 'lifecycle', 'open')]))
-    press('r')
-    await flushPromises()
-    expect(toast).toHaveBeenLastCalledWith('Recorded: reopened. r resolves it.')
+    expect(new URL(fake.made(payment)[1]!.url).searchParams.get('q')).toBe('file:src')
+    expect(new URL(fake.made(payment)[1]!.url).searchParams.get('sort')).toBe('file')
   })
 
-  it('waits while a chooser is open, and records its decision on the finding it was opened for', async () => {
-    fake.answer(decide(1), { status: 201, body: decision('x', 'judgement', 'false', { reason: 'wrong-claim' }) })
-    fake.answer(finding(1), held({ value: 'false', reason: 'wrong-claim' }, 'open', [decision('x', 'judgement', 'false', { reason: 'wrong-claim' })]))
-    const { wrapper, router } = await page()
-    press('f')
-    await flushPromises()
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
-
-    for (const key of ['j', 'k', 'd', '/', 'Enter', 't', 'u', 'r']) {
-      press(key)
-    }
-    await flushPromises()
-    expect(selected(wrapper)).toContain('Claim 1.')
-    expect(router.currentRoute.value.fullPath).toBe(path)
-    expect(fake.made(platformPath)).toHaveLength(1)
-    expect(fake.made(decide(1))).toEqual([])
-
-    // The selection may move by the pointer; the decision stays with the finding the chooser was opened for.
-    await wrapper.findAll('tbody tr')[1]!.trigger('click')
-    document.body.querySelector<HTMLElement>('[role="dialog"] button[aria-keyshortcuts="w"]')!.click()
-    await flushPromises()
-    Array.from(document.body.querySelectorAll<HTMLElement>('[role="dialog"] button')).find(button => button.textContent?.trim() === 'Record')!.click()
-    await flushPromises()
-
-    expect(await fake.made(decide(1))[0]!.json()).toMatchObject({ value: 'false', reason: 'wrong-claim', run: 4 })
-    expect(fake.made(decide(2))).toEqual([])
-    expect(wrapper.findAll('tbody tr')[0]!.findAll('td')[3]!.text()).toBe('false: wrong claim')
-  })
-
-  it('decides nothing for a key typed in the filter', async () => {
-    const { wrapper } = await page()
-    const field = wrapper.find('input[data-filter]').element
-
-    for (const key of ['t', 'f', 'n', 'u', 'r', 'j', 'd']) {
-      press(key, field)
-    }
-    await flushPromises()
-
-    expect(fake.made(decide(1))).toEqual([])
-    expect(selected(wrapper)).toContain('Claim 1.')
-    expect(toast).not.toHaveBeenCalled()
-  })
-
-  it('shows the winner\'s decision in the row when someone else decided first, and the queue is not read again', async () => {
-    fake.answer(decide(1), { status: 409, body: { type: 'about:blank', title: 'Someone decided this finding since you opened it.', status: 409, code: 'decision.conflict', current: {} } })
-    fake.answer(finding(1), held({ value: 'false', reason: 'wrong-claim' }, 'open', [decision('theirs', 'judgement', 'false', { reason: 'wrong-claim', decider: { name: 'Ada' } })]))
+  it('offers the project\'s profiles to the filter, and those of the rows when the platform does not say them', async () => {
     const { wrapper } = await page()
 
-    press('t')
-    await flushPromises()
+    expect(fake.made('GET /v1/stats/open')[0]!.url).toContain('by=profile&project=acme-payments')
+    expect(profileSelect(wrapper)).toEqual(['All', 'code-review', 'security'])
+    wrapper.unmount()
 
-    expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.')
-    expect(selected(wrapper)).toContain('Claim 1.')
-    expect(wrapper.findAll('tbody tr')[0]!.findAll('td')[3]!.text()).toBe('false: wrong claim')
-    expect(fake.made(platformPath)).toHaveLength(1)
+    fake.answer('GET /v1/stats/open', problem(500, 'internal', 'Nothing.'))
+    expect(profileSelect((await page()).wrapper)).toEqual(['All', 'security'])
   })
 
-  it('says a refusal in the platform\'s title, and a role that cannot decide which can', async () => {
-    fake.answer(decide(1), problem(422, 'decision.invalid', 'reason: false needs wrong-claim or checked-elsewhere'))
+  describe('states', () => {
+    it('says the queue did not load, with a Reload that reads it again', async () => {
+      fake.answer(payment, problem(500, 'internal', 'The database is away.'))
+      const { wrapper } = await page()
+
+      expect(wrapper.find('[role="alert"]').text()).toContain('The queue did not load: The database is away. Reload to try again.')
+      expect(grid()).toBeNull()
+
+      fake.answer(payment, { body: queue([row(1)]) })
+      await wrapper.findAll('button').find(candidate => candidate.text() === 'Reload')!.trigger('click')
+      await flushPromises()
+
+      expect(bodyRows(wrapper)).toHaveLength(1)
+    })
+
+    it('shows the title of a filter the platform refused under the line, and no rows', async () => {
+      fake.answer(payment, problem(422, 'filter.unknown', 'Unknown filter colour: use status, judgement, profile, list, file, level, run, new or age.'))
+      const { wrapper } = await page('/projects/acme-payments/findings?q=colour%3Ared')
+
+      expect(wrapper.find('[role="alert"]').text()).toBe('Unknown filter colour: use status, judgement, profile, list, file, level, run, new or age.')
+      expect(grid()).toBeNull()
+      expect(wrapper.text()).not.toContain('did not load')
+    })
+
+    it('says no result was read yet, with Upload a result', async () => {
+      fake.answer(payment, { body: queue([], { lastRun: undefined, readRuns: 0, total: 0, discardedHidden: 0 }) })
+      const { wrapper } = await page()
+
+      expect(wrapper.text()).toContain('No result yet. Upload one: run quorum with -f json, then drop the file on Upload.')
+      expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(2)
+    })
+
+    it('says no finding was kept, with a button that shows the discarded ones', async () => {
+      fake.answer(payment, { body: queue([], { shown: 0, total: 2, discardedHidden: 2 }) })
+      const { wrapper, router } = await page()
+
+      expect(wrapper.text()).toContain('No kept finding in 4 read runs; 2 discarded.')
+      await wrapper.findAll('button').find(candidate => candidate.text() === 'Show discarded findings')!.trigger('click')
+      await flushPromises()
+
+      expect(router.currentRoute.value.query.q).toBe('status:open judgement:undecided list:all')
+    })
+
+    it('puts the focus on the grid when Show discarded findings leaves for the rows it read', async () => {
+      fake.answer(payment, { body: queue([], { shown: 0, total: 2, discardedHidden: 2 }) })
+      const { wrapper } = await page()
+      const shownButton = button(document.body, 'Show discarded findings')!
+      shownButton.focus()
+      fake.answer(payment, { body: queue([row(1), row(2)]) })
+
+      shownButton.click()
+      await flushPromises()
+
+      expect(bodyRows(wrapper)).toHaveLength(2)
+      expect(grid()!.contains(document.activeElement)).toBe(true)
+    })
+
+    it('puts the focus on the Filter line when the button leaves and no row came', async () => {
+      fake.answer(payment, { body: queue([], { shown: 0, total: 2, discardedHidden: 2 }) })
+      await page()
+      const shownButton = button(document.body, 'Show discarded findings')!
+      shownButton.focus()
+
+      shownButton.click()
+      await flushPromises()
+
+      expect(grid()).toBeNull()
+      expect(document.activeElement).toBe(document.body.querySelector('input[type="search"]'))
+    })
+
+    it('puts the focus on the grid when the empty state\'s Clear filters leaves for the rows it read', async () => {
+      fake.answer(payment, { body: queue([], { shown: 0, total: 9 }) })
+      const { wrapper } = await page('/projects/acme-payments/findings?q=status%3Aopen%20file%3Anone')
+      const clear = button(document.body.querySelector('[data-slot="empty"]')!, 'Clear filters')!
+      clear.focus()
+      fake.answer(payment, { body: queue([row(1), row(2)]) })
+
+      clear.click()
+      await flushPromises()
+
+      expect(bodyRows(wrapper)).toHaveLength(2)
+      expect(grid()!.contains(document.activeElement)).toBe(true)
+    })
+
+    it('says no finding matches a filter, with Clear filters that goes back to the default', async () => {
+      fake.answer(payment, { body: queue([], { shown: 0, total: 9 }) })
+      const { wrapper, router } = await page('/projects/acme-payments/findings?q=status%3Aopen%20file%3Anone')
+
+      expect(wrapper.text()).toContain('No finding matches these filters.')
+      const clear = wrapper.findAll('button').filter(candidate => candidate.text() === 'Clear filters')
+      expect(clear.length).toBeGreaterThan(0)
+      await clear.at(-1)!.trigger('click')
+      await flushPromises()
+
+      expect(router.currentRoute.value.query.q).toBeUndefined()
+    })
+  })
+
+  describe('sort', () => {
+    it('follows the address: the select, and the one header that sorts the column', async () => {
+      const { wrapper } = await page('/projects/acme-payments/findings?sort=last-seen')
+
+      expect((wrapper.find('select[id$="-sort"]').element as HTMLSelectElement).value).toBe('last-seen')
+      expect(wrapper.findAll('thead th').filter(th => th.attributes('aria-sort') !== undefined).map(th => [th.text(), th.attributes('aria-sort')])).toEqual([['Seen', 'descending']])
+    })
+
+    it('has Level sort by level, and Seen newest first and, pressed again, oldest first, which the select and the address follow', async () => {
+      const { wrapper, router } = await page('/projects/acme-payments/findings?sort=file')
+      expect(wrapper.findAll('thead th[aria-sort]')).toHaveLength(0)
+
+      await wrapper.find('button[aria-label="Sort by Level"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.sort).toBeUndefined()
+      expect(wrapper.find('thead th[aria-sort]').attributes('aria-sort')).toBe('ascending')
+
+      await wrapper.find('button[aria-label="Sort by Seen"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.sort).toBe('last-seen')
+      expect((wrapper.find('select[id$="-sort"]').element as HTMLSelectElement).value).toBe('last-seen')
+
+      await wrapper.find('button[aria-label="Sort by Seen"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.sort).toBe('first-seen')
+      expect(wrapper.find('thead th[aria-sort]').attributes('aria-sort')).toBe('ascending')
+      expect(new URL(fake.made(payment).at(-1)!.url).searchParams.get('sort')).toBe('first-seen')
+    })
+  })
+
+  describe('a person who cannot decide', () => {
+    it('sees no checkbox, no bulk bar and no row menu, and still opens each finding', async () => {
+      useSession().me.value = viewer
+      const { wrapper } = await page()
+
+      expect(wrapper.findAll('[role="checkbox"]')).toHaveLength(0)
+      expect(wrapper.findAll('button[aria-label^="Triage"]')).toHaveLength(0)
+      expect(bulkBar()).toBeNull()
+      expect(wrapper.findAll('thead th').map(th => th.text())).toEqual(['Level', 'Finding', 'Profile', 'Votes', 'Triage', 'Seen'])
+      expect(wrapper.find('a[href="/projects/acme-payments/findings/1"]').exists()).toBe(true)
+    })
+  })
+
+  describe('a row\'s menu', () => {
+    it('offers the actions of 3.6, then the finding, in a menu named for it', async () => {
+      const { wrapper } = await page()
+
+      await openMenu(wrapper, 2)
+
+      expect([...document.body.querySelectorAll('[role="menuitem"]')].map(item => item.textContent?.trim())).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Resolve', 'Open finding #2'])
+      expect(menuItem('Open finding #2').getAttribute('href')).toBe('/projects/acme-payments/findings/2')
+    })
+
+    it('offers Reopen for a resolved finding', async () => {
+      fake.answer(payment, { body: queue([row(1, { lifecycle: 'resolved' })]) })
+      const { wrapper } = await page()
+
+      await openMenu(wrapper, 1)
+
+      expect([...document.body.querySelectorAll('[role="menuitem"]')].map(item => item.textContent?.trim())).toContain('Reopen')
+    })
+
+    it('records Mark true with the run and the decision it follows, updates the row, says Recorded: true. with Undo, and reads the projects', async () => {
+      fake.answer(payment, { body: queue([row(1, { judgement: { value: 'false', reason: 'wrong-claim' }, judgementDecision: 'j1', run: 3 }), row(2)]) })
+      fake.answer(decideOf('acme-payments', 1), { status: 201, body: decision('j2', 'judgement', 'true') })
+      const { wrapper } = await page()
+
+      await openMenu(wrapper, 1)
+      menuItem('Mark true').click()
+      await flushPromises()
+
+      expect(await fake.made(decideOf('acme-payments', 1))[0]!.json()).toEqual({ axis: 'judgement', value: 'true', follows: 'j1', run: 3 })
+      expect(said()[0]).toBe('Recorded: true.')
+      expect(said()[1]!.action!.label).toBe('Undo')
+      expect(cell(wrapper, 0, 'Triage')).toBe('true')
+      expect(bodyRows(wrapper)).toHaveLength(2)
+      expect(fake.made(projectsList)).toHaveLength(1)
+    })
+
+    it('takes a decision back with Undo, by recording what it replaced after it, and reads the projects again', async () => {
+      fake.answer(payment, { body: queue([row(1, { judgement: { value: 'false', reason: 'wrong-claim' }, judgementDecision: 'j1', run: 3 })]) })
+      fake.answer(decideOf('acme-payments', 1), { status: 201, body: decision('j2', 'judgement', 'true') })
+      const { wrapper } = await page()
+      await openMenu(wrapper, 1)
+      menuItem('Mark true').click()
+      await flushPromises()
+
+      fake.answer(decideOf('acme-payments', 1), { status: 201, body: decision('j3', 'judgement', 'false', { reason: 'wrong-claim' }) })
+      await undo()
+
+      expect(await fake.made(decideOf('acme-payments', 1))[1]!.json()).toEqual({ axis: 'judgement', value: 'false', reason: 'wrong-claim', follows: 'j2', run: 3 })
+      expect(cell(wrapper, 0, 'Triage')).toBe('false: wrong claim')
+      expect(said()[0]).toBe('Recorded: false: wrong claim.')
+      expect(fake.made(projectsList).length).toBeGreaterThanOrEqual(2)
+    })
+
+    it('records Resolve on the lifecycle', async () => {
+      fake.answer(decideOf('acme-payments', 1), { status: 201, body: decision('l1', 'lifecycle', 'resolved') })
+      const { wrapper } = await page()
+
+      await openMenu(wrapper, 1)
+      menuItem('Resolve').click()
+      await flushPromises()
+
+      expect(await fake.made(decideOf('acme-payments', 1))[0]!.json()).toMatchObject({ axis: 'lifecycle', value: 'resolved' })
+      expect(said()[0]).toBe('Recorded: resolved.')
+      expect(cell(wrapper, 0, 'Triage')).toBe('undecided, resolved')
+    })
+
+    it('opens the dialog of Mark false…, records the reason it was given, and returns the focus to the row\'s menu button', async () => {
+      fake.answer(decideOf('acme-payments', 2), { status: 201, body: decision('j2', 'judgement', 'false', { reason: 'wrong-claim' }) })
+      const { wrapper } = await page()
+
+      await openMenu(wrapper, 2)
+      menuItem('Mark false…').click()
+      await flushPromises()
+
+      expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why false?')
+      await recordInDialog('Wrong claim', 'Record false')
+
+      expect(await fake.made(decideOf('acme-payments', 2))[0]!.json()).toMatchObject({ axis: 'judgement', value: 'false', reason: 'wrong-claim', run: 4 })
+      expect(said()[0]).toBe('Recorded: false: wrong claim.')
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(document.activeElement).toBe(wrapper.find('button[aria-label="Triage #2"]').element)
+    })
+
+    it('opens the dialog of Mark not exploitable…', async () => {
+      const { wrapper } = await page()
+
+      await openMenu(wrapper, 1)
+      menuItem('Mark not exploitable…').click()
+      await flushPromises()
+
+      expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why not exploitable?')
+    })
+
+    it('shows a refusal of the dialog\'s decision in the dialog, which stays open', async () => {
+      fake.answer(decideOf('acme-payments', 1), problem(422, 'decision.invalid', 'reason: false needs wrong-claim or checked-elsewhere'))
+      const { wrapper } = await page()
+      await openMenu(wrapper, 1)
+      menuItem('Mark false…').click()
+      await flushPromises()
+
+      await recordInDialog('Wrong claim', 'Record false')
+
+      expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain('reason: false needs wrong-claim or checked-elsewhere')
+      expect(toast).not.toHaveBeenCalled()
+    })
+
+    it('says the finding was decided by someone else, and shows what holds now', async () => {
+      fake.answer(decideOf('acme-payments', 1), problem(409, 'decision.conflict', 'Someone else decided.'))
+      fake.answer('GET /v1/projects/acme-payments/findings/1', { body: { judgement: { value: 'false', reason: 'wrong-claim' }, lifecycle: 'open', decisions: [decision('w1', 'judgement', 'false', { reason: 'wrong-claim' })], occurrence: { run: { number: 5 } } } })
+      const { wrapper } = await page()
+
+      await openMenu(wrapper, 1)
+      menuItem('Mark true').click()
+      await flushPromises()
+
+      expect(said()[0]).toBe('Someone else decided this finding since you opened it: the page now shows their decision.')
+      expect(cell(wrapper, 0, 'Triage')).toBe('false: wrong claim')
+    })
+
+    it('says what a role that cannot decide is told, when the platform refuses', async () => {
+      fake.answer(decideOf('acme-payments', 1), problem(403, 'authz.denied', 'Nope.'))
+      const { wrapper } = await page()
+
+      await openMenu(wrapper, 1)
+      menuItem('Mark true').click()
+      await flushPromises()
+
+      expect(said()[0]).toBe('Your role, triager, cannot decide: a triager or an admin can.')
+    })
+  })
+
+  describe('bulk triage', () => {
+    const three = () => queue([row(1, { judgementDecision: 'j1', run: 6 }), row(2), row(3)])
+    const recordedAll = (value: string, extra: object = {}) => ({ batch: 'b1', recorded: 3, outcomes: [1, 2, 3].map(n => ({ outcome: 'recorded', project: 'acme-payments', finding: n, decision: decision(`n${n}`, 'judgement', value, extra) })) })
+
+    it('shows the bar with the selected rows counted, and takes it away with the last one', async () => {
+      const { wrapper } = await page()
+      expect(bulkBar()).toBeNull()
+
+      await select(wrapper, 1, 2)
+      expect(bulkBar()!.textContent).toContain('2 selected')
+      expect(bodyRows(wrapper).map(tr => tr.attributes('aria-selected'))).toEqual(['true', 'true', 'false'])
+      expect(document.documentElement.classList.contains('has-bulk')).toBe(true)
+
+      await select(wrapper, 1, 2)
+      expect(bulkBar()).toBeNull()
+      expect(document.documentElement.classList.contains('has-bulk')).toBe(false)
+    })
+
+    it('records Mark true on the selected rows as one batch, with each one\'s run and decision, and says what it recorded, with Undo', async () => {
+      fake.answer(payment, { body: three() })
+      fake.answer(batch, { body: recordedAll('true') })
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2, 3)
+
+      button(bulkBar()!, 'Mark true')!.click()
+      await flushPromises()
+
+      expect(await fake.made(batch)[0]!.json()).toEqual({
+        axis: 'judgement',
+        value: 'true',
+        items: [{ project: 'acme-payments', finding: 1, follows: 'j1', run: 6 }, { project: 'acme-payments', finding: 2, run: 4 }, { project: 'acme-payments', finding: 3, run: 4 }],
+      })
+      expect(said()[0]).toBe('Recorded true on 3 findings.')
+      expect(said()[1]!.action!.label).toBe('Undo')
+      expect(triageCells(wrapper)).toEqual(['true', 'true', 'true'])
+      expect(bulkBar()).toBeNull()
+      expect(fake.made(projectsList)).toHaveLength(1)
+    })
+
+    it('puts the focus on the grid once the bar that held it has gone', async () => {
+      fake.answer(batch, { body: { batch: 'b1', recorded: 1, outcomes: [{ outcome: 'recorded', project: 'acme-payments', finding: 1, decision: decision('n1', 'judgement', 'true') }] } })
+      const { wrapper } = await page()
+      await select(wrapper, 1)
+      button(bulkBar()!, 'Mark true')!.focus()
+
+      button(bulkBar()!, 'Mark true')!.click()
+      await flushPromises()
+
+      expect(grid()!.contains(document.activeElement)).toBe(true)
+    })
+
+    it('clears the selection with its button, and puts the focus on the grid', async () => {
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2)
+      button(bulkBar()!, 'Clear selection')!.focus()
+
+      button(bulkBar()!, 'Clear selection')!.click()
+      await flushPromises()
+
+      expect(bulkBar()).toBeNull()
+      expect(grid()!.contains(document.activeElement)).toBe(true)
+      expect(wrapper.findAll('[aria-selected="true"]')).toHaveLength(0)
+    })
+
+    it('takes a batch back with Undo: one batch of what each finding held, following the new decisions, and reads the projects again', async () => {
+      fake.answer(payment, { body: queue([row(1, { judgement: { value: 'false', reason: 'wrong-claim' }, judgementDecision: 'j1' }), row(2), row(3)]) })
+      fake.answer(batch, { body: recordedAll('true') })
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2, 3)
+      button(bulkBar()!, 'Mark true')!.click()
+      await flushPromises()
+
+      fake.answer(batch, { body: { batch: 'b2', recorded: 3, outcomes: [
+        { outcome: 'recorded', project: 'acme-payments', finding: 1, decision: decision('u1', 'judgement', 'false', { reason: 'wrong-claim' }) },
+        { outcome: 'recorded', project: 'acme-payments', finding: 2, decision: decision('u2', 'judgement', 'undecided') },
+        { outcome: 'recorded', project: 'acme-payments', finding: 3, decision: decision('u3', 'judgement', 'undecided') },
+      ] } })
+      await undo()
+
+      const bodies = await Promise.all(fake.made(batch).slice(1).map(request => request.json()))
+      expect(bodies).toEqual([
+        { axis: 'judgement', value: 'false', reason: 'wrong-claim', items: [{ project: 'acme-payments', finding: 1, follows: 'n1' }] },
+        { axis: 'judgement', value: 'undecided', items: [{ project: 'acme-payments', finding: 2, follows: 'n2' }, { project: 'acme-payments', finding: 3, follows: 'n3' }] },
+      ])
+      expect(fake.made(projectsList).length).toBeGreaterThanOrEqual(2)
+    })
+
+    it('says how many were decided by someone else and shows their decisions in those rows', async () => {
+      fake.answer(payment, { body: three() })
+      fake.answer(batch, { body: { batch: 'b1', recorded: 2, outcomes: [
+        { outcome: 'recorded', project: 'acme-payments', finding: 1, decision: decision('n1', 'judgement', 'true') },
+        { outcome: 'conflict', project: 'acme-payments', finding: 2, current: decision('w2', 'judgement', 'false', { reason: 'wrong-claim' }) },
+        { outcome: 'recorded', project: 'acme-payments', finding: 3, decision: decision('n3', 'judgement', 'true') },
+      ] } })
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2, 3)
+
+      button(bulkBar()!, 'Mark true')!.click()
+      await flushPromises()
+
+      expect(said()[0]).toBe('Recorded on 2 of 3: 1 finding was decided by someone else since you loaded them. The queue now shows their decisions.')
+      expect(triageCells(wrapper)).toEqual(['true', 'false: wrong claim', 'true'])
+    })
+
+    it('says how many could not be decided at all, which stay as they are', async () => {
+      fake.answer(payment, { body: three() })
+      fake.answer(batch, { body: { batch: 'b1', recorded: 1, outcomes: [
+        { outcome: 'recorded', project: 'acme-payments', finding: 1, decision: decision('n1', 'judgement', 'true') },
+        { outcome: 'not-found', project: 'acme-payments', finding: 2 },
+        { outcome: 'archived', project: 'acme-payments', finding: 3 },
+      ] } })
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2, 3)
+
+      button(bulkBar()!, 'Mark true')!.click()
+      await flushPromises()
+
+      expect(said()[0]).toBe('Recorded on 1 of 3: 2 findings could not be decided; the queue now shows them as they are.')
+      expect(triageCells(wrapper)).toEqual(['true', 'undecided', 'undecided'])
+    })
+
+    it('opens the dialog titled with the number of findings, records the reason on all of them, and puts the focus on the grid', async () => {
+      fake.answer(batch, { body: { batch: 'b1', recorded: 2, outcomes: [1, 2].map(n => ({ outcome: 'recorded', project: 'acme-payments', finding: n, decision: decision(`n${n}`, 'judgement', 'false', { reason: 'wrong-claim' }) })) } })
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2)
+
+      button(bulkBar()!, 'Mark false…')!.focus()
+      button(bulkBar()!, 'Mark false…')!.click()
+      await flushPromises()
+      expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why false? (2 findings)')
+      await recordInDialog('Wrong claim', 'Record false')
+
+      expect(await fake.made(batch)[0]!.json()).toMatchObject({ axis: 'judgement', value: 'false', reason: 'wrong-claim' })
+      expect(said()[0]).toBe('Recorded false: wrong claim on 2 findings.')
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(grid()!.contains(document.activeElement)).toBe(true)
+    })
+
+    it('returns the focus to the bar\'s button when the dialog is cancelled', async () => {
+      const { wrapper } = await page()
+      await select(wrapper, 1)
+      const opener = button(bulkBar()!, 'Mark not exploitable…')!
+      opener.focus()
+      opener.click()
+      await flushPromises()
+
+      button(dialog()!, 'Cancel')!.click()
+      await flushPromises()
+
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(document.activeElement).toBe(opener)
+      expect(fake.made(batch)).toHaveLength(0)
+    })
+
+    it('says a batch is past the platform\'s cap before asking it', async () => {
+      fake.answer(payment, { body: queue(Array.from({ length: 101 }, (_, index) => row(index + 1))) })
+      const { wrapper } = await page()
+      await wrapper.find('thead [role="checkbox"]').trigger('click')
+      await flushPromises()
+
+      button(bulkBar()!, 'Mark true')!.click()
+      await flushPromises()
+
+      expect(said()[0]).toBe('At most 100 findings at once: narrow the filter.')
+      expect(fake.made(batch)).toHaveLength(0)
+    })
+
+    it('reads the rest in one request when 100 or fewer match, and selects them all', async () => {
+      fake.answer(payment, { body: queue([row(1), row(2)], { shown: 4, total: 4, next: 'c1' }) })
+      const { wrapper } = await page()
+      await wrapper.find('thead [role="checkbox"]').trigger('click')
+      await flushPromises()
+      expect(bulkBar()!.textContent).toContain('2 selected')
+
+      fake.answer(payment, { body: queue([row(3), row(4)], { shown: 4, total: 4 }) })
+      button(bulkBar()!, 'Select all 4 matching this filter')!.click()
+      await flushPromises()
+
+      const url = new URL(fake.made(payment).at(-1)!.url)
+      expect(url.searchParams.get('cursor')).toBe('c1')
+      expect(url.searchParams.get('limit')).toBe('100')
+      expect(bodyRows(wrapper)).toHaveLength(4)
+      expect(bulkBar()!.textContent).toContain('4 selected')
+    })
+
+    it('puts the focus on the bar\'s first action when Select all leaves under it', async () => {
+      fake.answer(payment, { body: queue([row(1), row(2)], { shown: 4, total: 4, next: 'c1' }) })
+      await page()
+      document.body.querySelector<HTMLElement>('thead [role="checkbox"]')!.click()
+      await flushPromises()
+      fake.answer(payment, { body: queue([row(3), row(4)], { shown: 4, total: 4 }) })
+      const all = button(bulkBar()!, 'Select all 4 matching this filter')!
+      all.focus()
+
+      all.click()
+      await flushPromises()
+
+      expect(button(bulkBar()!, 'Select all 4 matching this filter')).toBeUndefined()
+      expect(document.activeElement).toBe(button(bulkBar()!, 'Mark true'))
+    })
+
+    it('does not offer to select what more than 100 findings match', async () => {
+      fake.answer(payment, { body: queue([row(1), row(2)], { shown: 150, total: 150, next: 'c1' }) })
+      const { wrapper } = await page()
+
+      await wrapper.find('thead [role="checkbox"]').trigger('click')
+      await flushPromises()
+
+      expect(bulkBar()!.textContent).not.toContain('matching this filter')
+    })
+
+    it('selects a range of rows with Shift and a click', async () => {
+      fake.answer(payment, { body: queue([row(1), row(2), row(3), row(4)]) })
+      const { wrapper } = await page()
+
+      await checkbox(wrapper, 1).trigger('click')
+      await checkbox(wrapper, 3).trigger('click', { shiftKey: true })
+      await flushPromises()
+
+      expect(bulkBar()!.textContent).toContain('3 selected')
+    })
+  })
+
+  it('appends the next page on Show more findings, and keeps what was selected', async () => {
+    fake.answer(payment, { body: queue([row(1), row(2)], { shown: 4, total: 4, next: 'c1' }) })
+    const { wrapper } = await page()
+    await select(wrapper, 1)
+    fake.answer(payment, { body: queue([row(3), row(4)], { shown: 4, total: 4 }) })
+
+    await wrapper.findAll('button').find(candidate => candidate.text() === 'Show more findings')!.trigger('click')
+    await flushPromises()
+
+    expect(bodyRows(wrapper)).toHaveLength(4)
+    expect(new URL(fake.made(payment).at(-1)!.url).searchParams.get('cursor')).toBe('c1')
+    expect(wrapper.findAll('button').some(candidate => candidate.text() === 'Show more findings')).toBe(false)
+    expect(bulkBar()!.textContent).toContain('1 selected')
+    expect(grid()!.getAttribute('aria-rowcount')).toBe('5')
+  })
+
+  it('puts the focus on the first row Show more findings added, when its button leaves with the last page', async () => {
+    fake.answer(payment, { body: queue([row(1), row(2)], { shown: 4, total: 4, next: 'c1' }) })
+    const { wrapper } = await page()
+    const more = button(document.body, 'Show more findings')!
+    more.focus()
+    fake.answer(payment, { body: queue([row(3), row(4)], { shown: 4, total: 4 }) })
+
+    more.click()
+    await flushPromises()
+
+    expect(bodyRows(wrapper)).toHaveLength(4)
+    expect(button(document.body, 'Show more findings')).toBeUndefined()
+    expect(bodyRows(wrapper)[2]!.element.contains(document.activeElement)).toBe(true)
+  })
+
+  it('leaves the focus on Show more findings while there is another page', async () => {
+    fake.answer(payment, { body: queue([row(1), row(2)], { shown: 6, total: 6, next: 'c1' }) })
     await page()
-    press('u')
+    const more = button(document.body, 'Show more findings')!
+    more.focus()
+    fake.answer(payment, { body: queue([row(3), row(4)], { shown: 6, total: 6, next: 'c2' }) })
+
+    more.click()
     await flushPromises()
-    expect(toast).toHaveBeenLastCalledWith('reason: false needs wrong-claim or checked-elsewhere')
 
-    useSession().me.value = person('viewer', ['findings.read'])
-    useToast().reset()
-    press('t')
-    await flushPromises()
-    expect(toast).toHaveBeenLastCalledWith('Your role, viewer, cannot decide: a triager or an admin can.')
-    expect(fake.made(decide(1))).toHaveLength(1)
+    expect(document.activeElement).toBe(button(document.body, 'Show more findings'))
   })
 
-  it('applies the filter line as typed, and shows and hides the discarded with d', async () => {
-    const { wrapper, router } = await page()
-
-    await wrapper.find('input[data-filter]').setValue('file:src judgement:all')
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ q: 'file:src judgement:all' })
-    expect(new URL(fake.made(platformPath).at(-1)!.url).searchParams.get('q')).toBe('file:src judgement:all')
-
-    press('d')
-    await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ q: 'file:src judgement:all list:all' })
-    expect(wrapper.text()).toContain('discarded findings shown (d hides them)')
-
-    press('d')
-    await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ q: 'file:src judgement:all' })
-  })
-
-  it('shows the title of a filter the platform refuses, as it sent it, and no rows', async () => {
-    fake.answer(platformPath, problem(422, 'filter.unknown', 'Unknown filter colour: use status, judgement, profile, list or file.'))
-
-    const { wrapper } = await page(`${path}?q=colour%3Ared`)
-
-    expect(wrapper.find('[role="alert"]').text()).toBe('Unknown filter colour: use status, judgement, profile, list or file.')
-    expect(wrapper.find('table').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Reload to try again')
-
-    fake.answer(platformPath, problem(422, 'filter.invalid', 'Filter status takes open, resolved or all.'))
-    expect((await page(`${path}?q=status%3Aclosed`)).wrapper.find('[role="alert"]').text()).toBe('Filter status takes open, resolved or all.')
-  })
-
-  it('draws the claim of a result as text, a hidden character labelled', async () => {
-    fake.answer(platformPath, { body: queue([row(1, { summary: `Claim${String.fromCharCode(0x202E)}` })]) })
-
-    const { wrapper } = await page()
-
-    expect(wrapper.find('tbody').text()).toContain('Claim<U+202E>')
-  })
-
-  it('draws the filter an empty queue echoes, and the commit under the table, as the text they are', async () => {
-    const hidden = String.fromCharCode(0x202E)
-    fake.answer(platformPath, { body: queue([], { total: 5, shown: 0, discardedHidden: 0, lastRun: { number: 4, head: `abc${hidden}defg`, view: 'full' } }) })
-
-    const { wrapper } = await page(`${path}?q=${encodeURIComponent(`file:${hidden}`)}`)
-
-    expect(wrapper.text()).toContain('No finding matches file:<U+202E>. Change the filter with /.')
-    expect(wrapper.text()).toContain('run #4 of abc<U+202E>def is a full result')
-    expect(wrapper.text()).not.toContain(hidden)
-  })
-
-  it('shows the keys of the queue in the frame, and none of its own under the table', async () => {
-    const { wrapper } = await page()
-
-    expect(wrapper.text()).not.toContain('j k move')
-  })
-
-  it.each([
-    ['no run', queue([], { total: 0, shown: 0, lastRun: undefined }), '', 'No result yet. Upload one: run quorum with -f json, then drop the file on Upload.'],
-    ['no kept finding', queue([], { total: 2, shown: 0, discardedHidden: 2 }), '', 'No kept finding in 4 runs; 2 discarded, shown with d.'],
-    ['no match', queue([], { total: 5, shown: 0, discardedHidden: 0 }), '?q=file%3Anothing', 'No finding matches file:nothing. Change the filter with /.'],
-    ['every finding decided', queue([], { total: 5, shown: 0, discardedHidden: 0 }), '', 'No finding matches status:open  judgement:undecided  profile:all. Change the filter with /.'],
-  ])('says why the queue is empty, for %s', async (_name, empty, query, words) => {
-    fake.answer(platformPath, { body: empty })
-
-    const { wrapper } = await page(`${path}${query}`)
-
-    expect(wrapper.find('[role="status"]').text()).toBe(words)
-    expect(wrapper.find('table').exists()).toBe(false)
-  })
-
-  describe('the next page', () => {
-    const problemTitle = 'Something went wrong on the platform\'s side; its log holds request abc.'
-    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json' } })
-    const more = (wrapper: Awaited<ReturnType<typeof page>>['wrapper']) => wrapper.findAll('button').find(button => button.text() === 'Show more findings')!
-    const claims = (wrapper: Awaited<ReturnType<typeof page>>['wrapper']) => wrapper.findAll('tbody tr').map(tr => tr.findAll('td').at(-1)!.text())
-
-    // The queue's answers, by what the request asks: the first page, a page after a cursor, a filter that was applied.
-    function serve(answer: (url: URL) => Response | Promise<Response>) {
-      platform.current = async (request) => {
-        const url = new URL(request.url)
-        return request.method === 'GET' && url.pathname === '/v1/projects/example-project/findings' ? answer(url) : fake.fetch(request)
-      }
-    }
-
-    it('says the next page did not load, keeps the rows and the button, and reads the page at the next click', async () => {
-      let asked = 0
-      serve((url) => {
-        if (!url.searchParams.has('cursor')) {
-          return json(queue([row(1), row(2)], { next: 'c1', total: 3 }))
-        }
-        asked += 1
-        return asked === 1 ? json({ type: 'about:blank', title: problemTitle, status: 500, code: 'internal' }, 500) : json(queue([row(3)]))
-      })
-      const { wrapper } = await page()
-
-      await more(wrapper).trigger('click')
-      await flushPromises()
-
-      expect(wrapper.text()).toContain(`More findings did not load: ${problemTitle} Reload to try again.`)
-      expect(claims(wrapper)).toEqual(['Claim 1.', 'Claim 2.'])
-      expect(more(wrapper).attributes('disabled')).toBeUndefined()
-
-      await more(wrapper).trigger('click')
-      await flushPromises()
-
-      expect(wrapper.text()).not.toContain('did not load')
-      expect(claims(wrapper)).toEqual(['Claim 1.', 'Claim 2.', 'Claim 3.'])
+  describe('across projects', () => {
+    beforeEach(() => {
+      fake.answer('GET /v1/findings', { body: queue([
+        row(7, { project: { slug: 'acme-web', name: 'Acme web' } }),
+        row(7, { project: { slug: 'acme-payments', name: 'Acme payments' }, summary: 'Another.' }),
+      ]) })
     })
 
-    it('says so when j goes past the last loaded row and the next page fails, and leaves the selection where it is', async () => {
-      serve(url => url.searchParams.has('cursor')
-        ? json({ type: 'about:blank', title: problemTitle, status: 500, code: 'internal' }, 500)
-        : json(queue([row(1), row(2)], { next: 'c1', total: 3 })))
-      const { wrapper } = await page()
+    it('reads /v1/findings, says what the organization holds, and puts the Project column first, each finding linking to its project\'s', async () => {
+      const { wrapper } = await page('/findings')
 
-      press('j')
-      await flushPromises()
-      expect(selected(wrapper)).toContain('Claim 2.')
-      press('j')
-      await flushPromises()
-
-      expect(wrapper.text()).toContain(`More findings did not load: ${problemTitle} Reload to try again.`)
-      expect(selected(wrapper)).toContain('Claim 2.')
-      expect(claims(wrapper)).toEqual(['Claim 1.', 'Claim 2.'])
+      expect(wrapper.find('header p').text()).toBe('2 projects · 15 undecided of 29 open')
+      expect(grid()!.getAttribute('aria-label')).toBe('Findings across projects')
+      expect(wrapper.findAll('thead th').map(th => th.text())).toEqual(['', 'Project', 'Level', 'Finding', 'Profile', 'Votes', 'Triage', 'Seen', 'Triage'])
+      expect(bodyRows(wrapper).map(tr => tr.find('[data-label="Project"]').text())).toEqual(['Acme web', 'Acme payments'])
+      expect(bodyRows(wrapper).map(tr => tr.find('a[href*="/findings/"]').attributes('href'))).toEqual(['/projects/acme-web/findings/7', '/projects/acme-payments/findings/7'])
+      expect(wrapper.find('header a').attributes('href')).toBe('/upload')
     })
 
-    it('draws a next page only on the list it continues: one that arrives after the filter was applied is dropped', async () => {
-      let release = () => {}
-      const held = new Promise<void>((resolve) => {
-        release = resolve
-      })
-      serve(async (url) => {
-        const cursor = url.searchParams.get('cursor')
-        const filtered = url.searchParams.has('q')
-        if (cursor === 'c1') {
-          await held
-          return json(queue([row(7, { summary: 'Claim 7.' })]))
-        }
-        if (cursor === 'c2') {
-          return json(queue([row(13)]))
-        }
-        return filtered ? json(queue([row(11), row(12)], { next: 'c2', total: 3 })) : json(queue([row(1), row(2)], { next: 'c1', total: 3 }))
-      })
-      const { wrapper } = await page()
+    it('draws the Project select first, which writes the project word', async () => {
+      const { wrapper, router } = await page('/findings')
 
-      await more(wrapper).trigger('click')
-      press('d')
-      await flushPromises()
-      expect(claims(wrapper)).toEqual(['Claim 11.', 'Claim 12.'])
-
-      release()
+      await wrapper.find('select[id$="-project"]').setValue('acme-web')
       await flushPromises()
 
-      expect(claims(wrapper)).toEqual(['Claim 11.', 'Claim 12.'])
-      expect(wrapper.text()).not.toContain('did not load')
-      expect(more(wrapper).attributes('disabled')).toBeUndefined()
-
-      await more(wrapper).trigger('click')
-      await flushPromises()
-
-      expect(claims(wrapper)).toEqual(['Claim 11.', 'Claim 12.', 'Claim 13.'])
+      expect(router.currentRoute.value.query.q).toBe('status:open judgement:undecided project:acme-web')
+      expect(fake.made('GET /v1/stats/open').at(-1)!.url).toContain('project=acme-web')
     })
 
-    it('draws the list of the reading asked last: an older one that arrives after it replaces neither the rows nor the selection', async () => {
-      let release = () => {}
-      const held = new Promise<void>((resolve) => {
-        release = resolve
-      })
-      let readings = 0
-      serve(async (url) => {
-        if (url.searchParams.has('q')) {
-          return json(queue([row(11), row(12)]))
-        }
-        readings += 1
-        if (readings > 1) {
-          await held
-          return json(queue([row(1), row(2), row(3)]))
-        }
-        return json(queue([row(1), row(2)]))
-      })
-      const { wrapper } = await page()
-
-      // The same line applied again reads the queue, whose answer waits; d then applies a new filter, whose list arrives first.
-      await wrapper.find('form').trigger('submit')
-      press('d')
+    it('records a decision on each finding in the project its row names, and tells two findings with one number apart', async () => {
+      fake.answer(batch, { body: { batch: 'b1', recorded: 2, outcomes: [
+        { outcome: 'recorded', project: 'acme-web', finding: 7, decision: decision('n1', 'judgement', 'true') },
+        { outcome: 'recorded', project: 'acme-payments', finding: 7, decision: decision('n2', 'judgement', 'true') },
+      ] } })
+      const { wrapper } = await page('/findings')
+      await wrapper.find('thead [role="checkbox"]').trigger('click')
       await flushPromises()
-      press('j')
-      await flushPromises()
-      expect(claims(wrapper)).toEqual(['Claim 11.', 'Claim 12.'])
-      expect(selected(wrapper)).toContain('Claim 12.')
+      expect(bulkBar()!.textContent).toContain('2 selected')
 
-      release()
+      button(bulkBar()!, 'Mark true')!.click()
       await flushPromises()
 
-      expect(claims(wrapper)).toEqual(['Claim 11.', 'Claim 12.'])
-      expect(selected(wrapper)).toContain('Claim 12.')
+      expect((await fake.made(batch)[0]!.json()).items.map((item: { project: string }) => item.project)).toEqual(['acme-web', 'acme-payments'])
+      expect(said()[0]).toBe('Recorded true on 2 findings.')
+      expect(triageCells(wrapper)).toEqual(['true', 'true'])
+    })
+
+    it('records one finding from its row\'s menu in its own project', async () => {
+      fake.answer(decideOf('acme-web', 7), { status: 201, body: decision('j', 'judgement', 'true') })
+      const { wrapper } = await page('/findings')
+
+      await wrapper.find('tbody tr button[aria-label="Triage #7"]').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      menuItem('Mark true').click()
+      await flushPromises()
+
+      expect(fake.made(decideOf('acme-web', 7))).toHaveLength(1)
+    })
+  })
+
+  describe('reused for another project or scope', () => {
+    beforeEach(() => {
+      fake.answer(queueOf('acme-web'), { body: queue([row(1, { summary: 'Web claim.' })]) })
+      fake.answer('GET /v1/findings', { body: queue([row(5, { project: { slug: 'acme-web', name: 'Acme web' } })]) })
+    })
+
+    it('forgets the selection, the bar and the toasts of the project it leaves, and shows the new project\'s findings', async () => {
+      const { wrapper, router } = await page()
+      await select(wrapper, 1, 2)
+      expect(bulkBar()).not.toBeNull()
+      vi.mocked(toast.dismiss).mockClear()
+
+      await router.push('/projects/acme-web/findings')
+      await flushPromises()
+
+      expect(bulkBar()).toBeNull()
+      expect(toast.dismiss).toHaveBeenCalled()
+      expect(bodyRows(wrapper).map(tr => tr.find('th').text())).toEqual(['Web claim.src/file-1.ts:10 · #1'])
+      expect(wrapper.find('header p').text()).toBe('Acme web · 3 undecided of 5 open')
+      expect(wrapper.findAll('[aria-selected="true"]')).toHaveLength(0)
+    })
+
+    it('closes the dialog and the menu of the project it leaves', async () => {
+      const { wrapper, router } = await page()
+      await openMenu(wrapper, 1)
+      menuItem('Mark false…').click()
+      await flushPromises()
+      expect(dialog()).not.toBeNull()
+
+      await router.push('/projects/acme-web/findings')
+      await flushPromises()
+
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(document.body.querySelector('[role="menu"]')).toBeNull()
+    })
+
+    it('drops the answer of a decision for the project it left: its rows and its Undo are not shown, but the projects are read', async () => {
+      let open!: () => void
+      gate = { match: request => request.method === 'POST', open: new Promise<void>((resolve) => { open = resolve }) }
+      fake.answer(decideOf('acme-payments', 1), { status: 201, body: decision('j2', 'judgement', 'true') })
+      const { wrapper, router } = await page()
+      await openMenu(wrapper, 1)
+      menuItem('Mark true').click()
+      await flushPromises()
+
+      await router.push('/projects/acme-web/findings')
+      await flushPromises()
+      vi.mocked(toast).mockClear()
+      open()
+      await flushPromises()
+
+      expect(toast).not.toHaveBeenCalled()
+      expect(triageCells(wrapper)).toEqual(['undecided'])
+      expect(fake.made(projectsList)).toHaveLength(1)
+    })
+
+    it('drops a batch answer, and a next page, for the project it left', async () => {
+      let open!: () => void
+      gate = { match: request => request.method === 'POST' || new URL(request.url).searchParams.has('cursor'), open: new Promise<void>((resolve) => { open = resolve }) }
+      fake.answer(payment, { body: queue([row(1), row(2)], { shown: 4, total: 4, next: 'c1' }) })
+      fake.answer(batch, { body: { batch: 'b1', recorded: 1, outcomes: [{ outcome: 'recorded', project: 'acme-payments', finding: 1, decision: decision('n1', 'judgement', 'true') }] } })
+      const { wrapper, router } = await page()
+      await select(wrapper, 1)
+      button(bulkBar()!, 'Mark true')!.click()
+      await wrapper.findAll('button').find(candidate => candidate.text() === 'Show more findings')!.trigger('click')
+      await flushPromises()
+
+      await router.push('/projects/acme-web/findings')
+      await flushPromises()
+      vi.mocked(toast).mockClear()
+      open()
+      await flushPromises()
+
+      expect(toast).not.toHaveBeenCalled()
+      expect(bodyRows(wrapper)).toHaveLength(1)
+      expect(bodyRows(wrapper)[0]!.text()).toContain('Web claim.')
+    })
+
+    it('goes from the project\'s queue to the organization\'s and back, each with its own columns and rows', async () => {
+      const { wrapper, router } = await page()
+      await select(wrapper, 1)
+
+      await router.push('/findings')
+      await flushPromises()
+      expect(bulkBar()).toBeNull()
+      expect(wrapper.findAll('thead th').map(th => th.text())).toContain('Project')
+      expect(bodyRows(wrapper)).toHaveLength(1)
+      expect(wrapper.find('header p').text()).toBe('2 projects · 15 undecided of 29 open')
+
+      await router.push('/projects/acme-payments/findings')
+      await flushPromises()
+      expect(wrapper.findAll('thead th').map(th => th.text())).not.toContain('Project')
+      expect(bodyRows(wrapper)).toHaveLength(3)
+    })
+
+    it('keeps the rows while a new filter is read, and starts clean of the selection', async () => {
+      const { wrapper, router } = await page()
+      await select(wrapper, 1)
+      fake.answer(payment, { body: queue([row(2)]) })
+
+      await router.push('/projects/acme-payments/findings?q=file%3Asrc')
+      await flushPromises()
+
+      expect(bodyRows(wrapper)).toHaveLength(1)
+      expect(bulkBar()).toBeNull()
+      expect(new URL(fake.made(payment).at(-1)!.url).searchParams.get('q')).toBe('file:src')
     })
   })
 })

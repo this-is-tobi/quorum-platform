@@ -96,7 +96,7 @@ describe('appShell', () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
     expect(groups(wrapper)).toEqual([
-      { label: 'Organization', items: ['Overview', 'Projects'] },
+      { label: 'Organization', items: ['Overview', 'Projects', 'Findings'] },
       { label: 'Acme payments', items: ['Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings'] },
       { label: 'Administration', items: ['Members', 'Platform'] },
     ])
@@ -131,6 +131,7 @@ describe('appShell', () => {
     expect(wrapper.findAll('[data-slot="sidebar-group"] a').map(link => link.attributes('href'))).toEqual([
       '/',
       '/projects',
+      '/findings',
       '/projects/acme-web',
       '/projects/acme-web/findings',
       '/projects/acme-web/runs',
@@ -170,14 +171,14 @@ describe('appShell', () => {
   it('says the undecided findings beside Findings, and says what they are to a screen reader alone', async () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
-    const count = wrapper.findAll('[data-slot="sidebar-group"] a')[3]!.find('span:last-child')
+    const count = wrapper.findAll('[data-slot="sidebar-group"] a')[4]!.find('span:last-child')
     expect(count.text()).toBe('12 undecided')
     expect(count.find('.sr-only').text()).toBe('undecided')
   })
 
   it('reads the projects again, quietly, on each page it reaches, so that the counts of the sidebar follow', async () => {
     const { wrapper, router } = await shell('/projects/acme-payments/findings')
-    const figure = () => wrapper.findAll('[data-slot="sidebar-group"] a')[3]!.find('span:last-child').text()
+    const figure = () => wrapper.findAll('[data-slot="sidebar-group"] a')[4]!.find('span:last-child').text()
     expect(figure()).toBe('12 undecided')
 
     fake.answer('GET /v1/projects', { body: [project('acme-payments', 'Acme payments', 7), project('acme-web', 'Acme web')] })
@@ -268,7 +269,7 @@ describe('appShell', () => {
 
       const sheet = document.body.querySelector('[role="dialog"]')!
       expect(document.getElementById(sheet.getAttribute('aria-labelledby')!)?.textContent).toBe('Sidebar')
-      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Projects', 'Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings', 'Members', 'Platform'])
+      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Projects', 'Findings', 'Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings', 'Members', 'Platform'])
     })
 
     it('closes the sheet on a choice of a link, and on its own button', async () => {

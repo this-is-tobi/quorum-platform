@@ -10,8 +10,8 @@ import { refuseRun, startStack } from './stack'
 // the platform refused when it was read serve them all. The overview counts every project of the shared server,
 // so none of its figures is a number of this file's alone: each is read from the platform and compared.
 //
-// The figures are checked in Chromium alone: the others read the same page, and a run refused for the last of the three would
-// be listed twice. A cold load of the page is drawn in every browser, with a project of its own.
+// The figures are checked in Chromium alone (Decision 23): the others read the same page, and a run refused for the last of the three would
+// be listed twice. A cold load of the page is drawn too, with a project of its own.
 
 let admin: APIRequestContext
 const projects: string[] = []
@@ -58,7 +58,7 @@ test.describe('its figures', () => {
     await admin?.dispose()
   })
 
-  test('says in its tiles the figures of the platform\'s summary, as text while no page lists the findings of every project', async ({ page }) => {
+  test('says in its tiles the figures of the platform\'s summary, and opens the findings of every project from the first and the third', async ({ page }) => {
     const read = await (await admin.get('/v1/stats/summary')).json() as {
       projects: number
       open: { count: number }
@@ -72,15 +72,27 @@ test.describe('its figures', () => {
     const tiles = page.locator('[data-tile]')
 
     await expect(tiles).toHaveCount(4)
-    await expect(tiles.nth(0)).toHaveText(said('Undecided', grouped(read.undecided.count), `of ${grouped(read.open.count)} open ${read.open.count === 1 ? 'finding' : 'findings'}`))
+    // A tile opens the findings only while its count is above nothing: at nothing it is text, with no link and no words of one.
+    await expect(tiles.nth(0)).toHaveText(read.undecided.count > 0
+      ? said('Undecided', grouped(read.undecided.count), `of ${grouped(read.open.count)} open ${read.open.count === 1 ? 'finding' : 'findings'}`, 'Open the findings')
+      : said('Undecided', grouped(read.undecided.count), `of ${grouped(read.open.count)} open ${read.open.count === 1 ? 'finding' : 'findings'}`))
     await expect(tiles.nth(1)).toHaveText(said('Judged, last 7 days', grouped(read.judgedLast7Days), '.+'))
-    await expect(tiles.nth(2)).toHaveText(said('No decision after 14 days', grouped(read.noDecisionAfter14Days.count), `of ${grouped(read.noDecisionAfter14Days.of)} shown 14 days or more`))
+    await expect(tiles.nth(2)).toHaveText(new RegExp(`^No decision after 14 days\\s+${grouped(read.noDecisionAfter14Days.count)}\\s+of ${grouped(read.noDecisionAfter14Days.of)} shown 14 days or more${read.noDecisionAfter14Days.count > 0 ? '\\s+Open the findings' : ''}$`))
     await expect(tiles.nth(3)).toHaveText(new RegExp(`^Runs, last 7 days\\s+${grouped(read.runsLast7Days.count)}(\\s+.+)?$`))
     await expect(page.locator('header p').first()).toHaveText(new RegExp(`^${read.projects} projects? · as of \\d{2}:\\d{2}$`))
 
-    // No page lists the findings of every project yet: the counts are text, and the tile's link is not drawn.
-    await expect(tiles.locator('a')).toHaveCount(0)
-    await expect(tiles.getByText('Open the findings')).toHaveCount(0)
+    // The undecided and the stale tiles open the findings of every project, filtered as they count.
+    if (read.undecided.count > 0) {
+      await expect(tiles.nth(0)).toHaveAttribute('href', '/findings?q=status:open+judgement:undecided')
+      await expect(tiles.nth(0).getByText('Open the findings')).toHaveCount(1)
+    } else {
+      await expect(tiles.nth(0)).not.toHaveAttribute('href')
+    }
+    if (read.noDecisionAfter14Days.count > 0) {
+      await expect(tiles.nth(2)).toHaveAttribute('href', '/findings?q=status:open+judgement:undecided+age:14-')
+    } else {
+      await expect(tiles.nth(2)).not.toHaveAttribute('href')
+    }
   })
 
   test('lists as many findings as each count of the open findings by project says, in the table of the graph', async ({ page }) => {
@@ -232,7 +244,7 @@ test.describe('the first run, on a platform of its own, in the local mode', () =
   })
 })
 
-// A page loaded cold draws its first chart with no error from the page, in each browser: the charts' chunk and what the pages
+// A page loaded cold draws its first chart with no error from the page, in Chromium (Decision 23): the charts' chunk and what the pages
 // share are fetched and run for the first time. The project it draws is this describe's own, so that no other spec's data is needed.
 test.describe('on a cold load', () => {
   let own: APIRequestContext

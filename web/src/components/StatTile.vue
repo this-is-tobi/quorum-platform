@@ -52,9 +52,12 @@ const slow = useSlowAfter(() => props.state === 'loading')
       <span v-if="line !== undefined" class="mt-0.5 text-sm text-muted-foreground">
         <slot name="line"><ShownText :text="line" /></slot>
       </span>
-      <span v-if="linked && action !== undefined" class="mt-0.5 text-sm font-medium text-link">
-        <ShownText :text="action" />
-      </span>
+      <template v-if="linked && action !== undefined">
+        {{ ' ' }}
+        <span class="mt-0.5 text-sm font-medium text-link">
+          <ShownText :text="action" />
+        </span>
+      </template>
     </template>
     <Skeleton v-else-if="slow" class="mt-2 h-8 w-16" />
   </component>

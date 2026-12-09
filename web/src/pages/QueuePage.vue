@@ -1,362 +1,739 @@
 <script setup lang="ts">
+import type { Draft, Replaced, TriageAction } from '~/lib/decision'
+import type { Sort } from '~/lib/filters'
 import type { components } from '~/types/api'
-import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { Ellipsis, FileCode, ListFilter, Upload } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import DecisionBar from '~/components/DecisionBar.vue'
+import BulkBar from '~/components/BulkBar.vue'
+import DataTable from '~/components/DataTable.vue'
+import FilterBar from '~/components/FilterBar.vue'
+import JudgementBadge from '~/components/JudgementBadge.vue'
+import LevelBadge from '~/components/LevelBadge.vue'
+import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { Field, FieldLabel } from '~/components/ui/field'
-import { Input } from '~/components/ui/input'
-import VotesCell from '~/components/VotesCell.vue'
-import { useDecide } from '~/composables/useDecide'
-import { useKeys } from '~/composables/useKeys'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '~/components/ui/empty'
+import { Skeleton } from '~/components/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '~/components/ui/tooltip'
+import VotePips from '~/components/VotePips.vue'
+import WhyFalseDialog from '~/components/WhyFalseDialog.vue'
+import WhyNotExploitableDialog from '~/components/WhyNotExploitableDialog.vue'
+import { useBatchDecide } from '~/composables/useBatchDecide'
 import { useLoad } from '~/composables/useLoad'
 import { useLoadMore } from '~/composables/useLoadMore'
-import { useQueueOrder } from '~/composables/useQueueOrder'
+import { useProjects } from '~/composables/useProjects'
+import { useRowDecide } from '~/composables/useRowDecide'
+import { useSession } from '~/composables/useSession'
+import { useToast } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
-import { rowAfter } from '~/lib/decision'
-import { claimWords, levelWords, rowWhere } from '~/lib/words/finding'
-import { judgementWords } from '~/lib/words/judgement'
-import { proofsLine } from '~/lib/words/queue'
-import { plural } from '~/lib/words/values'
+import { draftOf, itemKey, replacedBy, rowAfter, rowWith } from '~/lib/decision'
+import { defaultQ, parseQ, parseSort, queueQuery } from '~/lib/filters'
+import { rolesWith } from '~/lib/roles'
+import { shownText } from '~/lib/shown-text'
+import { triageLooks } from '~/lib/triage'
+import { uploadResult } from '~/lib/words/dashboard'
+import { claimWords } from '~/lib/words/finding'
+import { decisionWords } from '~/lib/words/judgement'
+import { failureWords, problemTitle } from '~/lib/words/problems'
+import { undo } from '~/lib/words/projects'
+import {
+  chips,
+  columns as columnWords,
+  conflictToast,
+  emptyStates,
+  footer,
+  gridLabel,
+  loadingWhat,
+  notDecided,
+  orgLine,
+  partial,
+  place,
+  projectLine,
+  proofsLine,
+  recorded,
+  recordedOn,
+  rowMenu,
+  seenCell,
+  selectFinding,
+  showDiscarded,
+  showMore,
+  tooMany,
+} from '~/lib/words/queue'
+import { pageNames } from '~/lib/words/shell'
 
 /**
- * The queue (Decisions 33 and 34): a project's findings as its filter keeps them, one row each, that a
- * person works through by keyboard: `j` and `k` move, `enter` opens, `/` writes the filter, `d` shows or
- * hides the discarded findings, and one key per decision. The filter line goes to the API as typed, which
- * parses it and answers an unknown word in its own words (PF22); the app parses nothing.
+ * The queue (the design's 5.4): the findings of a project, or across projects, as the filter in the address keeps them, in
+ * the order of its `sort`: the filter bar writes the address, a data grid draws the rows, and a person triages one
+ * finding from its menu or several from the bulk bar, whose batch one `Undo` takes back. The filter line goes to the
+ * API as written, which parses it and answers an unknown word in its own words (PF22): the page parses nothing it
+ * sends. The page is one component for the project's queue and the queue across projects, and for every project: a new
+ * project or scope forgets everything of the last (rows, selection, dialogs, the toast's `Undo`) and drops any answer
+ * that was still on its way for it. A decided row stays where it is and says what holds now; the queue is read again
+ * when the person asks.
  */
 type Queue = components['schemas']['Queue']
 type Row = components['schemas']['FindingRow']
+type Decision = components['schemas']['Decision']
+type BatchResult = components['schemas']['DecisionBatchResult']
+interface Dialog { value: 'false' | 'not-exploitable', rows: Row[], single: boolean }
 
-const defaultLine = 'status:open  judgement:undecided  profile:all'
-const sameWords = (text: string) => text.trim().split(/\s+/).join(' ')
+const maxBatch = 100
 
 const route = useRoute()
 const router = useRouter()
-const order = useQueueOrder()
+const session = useSession()
+const projects = useProjects()
+const { say, reset: forgetToasts } = useToast()
 
-const project = computed(() => String(route.params.project))
-// What the filter was applied as: empty for the default line, which the API's defaults are.
-const applied = computed(() => typeof route.query.q === 'string' ? route.query.q : '')
-const line = ref(applied.value || defaultLine)
-const discardedShown = computed(() => /(?:^|\s)list:all(?:\s|$)/.test(applied.value))
+const scope = computed(() => route.meta.scope)
+const slug = computed(() => scope.value === 'project' ? String(route.params.project) : undefined)
+// What the address says, as the API reads it: the line and the sort go to the API only when the address holds them.
+const rawQ = computed(() => typeof route.query.q === 'string' && route.query.q.trim() !== '' ? route.query.q : undefined)
+const rawSort = computed(() => typeof route.query.sort === 'string' ? route.query.sort : undefined)
+const sort = computed(() => parseSort(route.query.sort))
+const state = computed(() => parseQ(rawQ.value ?? defaultQ))
+
+const rowDecide = useRowDecide(() => slug.value)
+const batchDecide = useBatchDecide(() => slug.value)
+const recording = computed(() => rowDecide.recording.value || batchDecide.recording.value)
 
 const rows = shallowRef<Row[]>([])
-const counts = shallowRef<Omit<Queue, 'rows'>>()
-const selected = ref(0)
-const selectedSince = ref(Date.now())
-const loadingMore = useLoadMore('more findings')
+const meta = shallowRef<Omit<Queue, 'rows'>>()
+const selected = ref(new Set<string>())
+const profiles = shallowRef<string[]>([])
+const loadingMore = useLoadMore(loadingWhat.more)
+const grid = useTemplateRef<{ focusStop: () => void, focusRow: (index: number) => void }>('grid')
+const filterBar = useTemplateRef<{ focusLine: () => void }>('filterBar')
+// An empty state's button was pressed: when the read it asked for has come, the focus it held is put somewhere that stays.
+let settleAfterLoad = false
 
-const root = useTemplateRef<HTMLElement>('root')
-const filterField = () => root.value?.querySelector<HTMLInputElement>('input[data-filter]')
+// Counts every change of what the page shows, so that an answer for what it has left is dropped.
+let epoch = 0
+
+const rowKey = (row: Row) => itemKey(row.project?.slug ?? slug.value ?? '', row.number)
+const projectOf = (row: Row) => row.project?.slug ?? slug.value ?? ''
 
 async function fetchQueue(cursor?: string, limit?: number): Promise<Queue> {
-  const { data } = await api.GET('/v1/projects/{project}/findings', {
-    params: { path: { project: project.value }, query: { q: applied.value === '' ? undefined : applied.value, cursor, limit } },
-  })
+  const query = { q: rawQ.value, sort: rawSort.value === undefined ? undefined : sort.value, cursor, limit }
+  const { data } = slug.value === undefined
+    ? await api.GET('/v1/findings', { params: { query } })
+    : await api.GET('/v1/projects/{project}/findings', { params: { path: { project: slug.value }, query } })
   if (data === undefined) {
     throw new Error('the platform answered the queue with nothing')
   }
   return data
 }
 
-// The selection stays on its finding, wherever the new rows put it; once that finding left, it starts from the first row.
 function take(queue: Queue, kept: Row[] = []) {
-  const number = rows.value[selected.value]?.number
-  rows.value = [...kept, ...queue.rows]
-  const { rows: _, ...rest } = queue
-  counts.value = rest
-  selected.value = Math.max(0, rows.value.findIndex(row => row.number === number))
-  order.remember(project.value, applied.value, rows.value.map(row => row.number))
+  const { rows: page, ...rest } = queue
+  rows.value = [...kept, ...page]
+  meta.value = rest
 }
 
-const load = useLoad('the queue', () => {
+const load = useLoad(loadingWhat.queue, () => {
   // A next page asked for before the queue was read again is not this queue's.
   loadingMore.reset()
   return fetchQueue()
 })
-// The rows and the selection follow the answer `useLoad` kept: a list that a newer reading replaced changes neither.
+// The rows follow the answer `useLoad` kept: a reading that a newer one replaced changes nothing.
 watch(load.data, (queue) => {
   if (queue !== undefined) {
-    loadingMore.reset()
     take(queue)
+    const held = new Set(rows.value.map(rowKey))
+    selected.value = new Set([...selected.value].filter(key => held.has(key)))
+    settleAfterRead()
+  }
+})
+// A queue that is refused or did not load shows no rows of the one before.
+watch(load.error, (failure) => {
+  if (failure !== undefined) {
+    rows.value = []
+    meta.value = undefined
+    selected.value = new Set()
+    settleAfterRead()
   }
 })
 
-// A new project or a new filter reads the queue again, from its first row.
-watch([project, applied], () => {
-  line.value = applied.value || defaultLine
-  rows.value = []
-  counts.value = undefined
-  selected.value = 0
+const dialog = ref<Dialog>()
+const dialogCount = ref<number>()
+const refusal = ref('')
+let returnFocus: (() => HTMLElement | null | undefined) | undefined
+
+function forget() {
+  selected.value = new Set()
+  dialog.value = undefined
+  refusal.value = ''
+  loadingMore.reset()
+}
+
+// A new project or scope forgets what the last one showed (and every answer still on its way for it); a new filter or sort
+// keeps the rows until the new ones arrive. A route that is not the queue is the page going: nothing is read for it.
+const scopeKey = computed(() => scope.value === undefined ? undefined : `${scope.value}:${slug.value ?? ''}`)
+watch([scopeKey, rawQ, rawSort], ([key], [before]) => {
+  if (key === undefined) {
+    return
+  }
+  if (key !== before) {
+    epoch++
+    rows.value = []
+    meta.value = undefined
+    profiles.value = []
+    settleAfterLoad = false
+    forgetToasts()
+  }
+  forget()
   void load.reload()
 })
+
+onBeforeUnmount(() => {
+  epoch++
+})
+
+// The profiles the `Profile` select offers: the project's, read once, else those of the rows loaded.
+const profileProject = computed(() => slug.value ?? state.value.project)
+async function readProfiles(project: string | undefined) {
+  if (project === undefined) {
+    return
+  }
+  try {
+    const { data } = await api.GET('/v1/stats/open', { params: { query: { by: 'profile', project } } })
+    if (data !== undefined && project === profileProject.value) {
+      profiles.value = data.groups.map(group => group.key)
+    }
+  } catch {
+    // The select then offers the profiles of the rows loaded, which a filter bar always can.
+  }
+}
+watch(profileProject, project => void readProfiles(project), { immediate: true })
+const profileOptions = computed(() => [...new Set([...profiles.value, ...rows.value.map(row => row.profile)])])
 
 const filterProblem = computed(() => {
   const error = load.error.value
   return error instanceof ApiProblem && error.code.startsWith('filter.') ? error.title : ''
 })
-const loadWords = computed(() => filterProblem.value === '' ? load.words.value : '')
+const failed = computed(() => load.error.value !== undefined && filterProblem.value === '')
+const loading = computed(() => meta.value === undefined && load.error.value === undefined)
 
-const selectedRow = computed(() => rows.value[selected.value])
-watch(() => selectedRow.value?.number, () => {
-  selectedSince.value = Date.now()
+const archived = computed(() => scope.value === 'project' && projects.current.value?.archivedAt !== undefined)
+const mayUpload = computed(() => session.can('runs.upload') && !archived.value)
+const mayDecide = computed(() => session.can('decisions.write') && !archived.value)
+const denied = computed(() => ({ role: session.me.value?.role ?? '', action: 'decide', can: rolesWith('decisions.write') }))
+
+const heading = computed(() => {
+  if (scope.value === 'org') {
+    const active = projects.active.value
+    return projects.list.value === null ? '' : orgLine(active.length, active.reduce((sum, project) => sum + (project.counts?.undecided.count ?? 0), 0), active.reduce((sum, project) => sum + (project.counts?.open.count ?? 0), 0))
+  }
+  const project = projects.current.value
+  return project?.counts === undefined ? '' : projectLine(project.name, project.counts.undecided.count, project.counts.open.count)
+})
+const label = computed(() => shownText(gridLabel(scope.value === 'org' ? undefined : projects.current.value?.name ?? slug.value)))
+
+const columns = computed(() => [
+  ...scope.value === 'org' ? [{ key: 'project', label: columnWords.project, class: 'min-w-28' }] : [],
+  { key: 'level', label: columnWords.level, sortable: true, class: 'w-28' },
+  { key: 'finding', label: columnWords.finding, rowHeader: true, class: 'w-full max-w-0 min-w-64' },
+  { key: 'profile', label: columnWords.profile, class: 'whitespace-nowrap' },
+  { key: 'votes', label: columnWords.votes, class: 'max-w-64 min-w-48 whitespace-normal' },
+  { key: 'triage', label: columnWords.triage, class: 'whitespace-nowrap' },
+  { key: 'seen', label: columnWords.seen, sortable: true, class: scope.value === 'org' ? 'whitespace-nowrap max-2xl:hidden' : 'whitespace-nowrap max-xl:hidden' },
+  ...mayDecide.value ? [{ key: 'menu', label: columnWords.triage, srOnly: true, class: 'w-12 pr-3 text-right' }] : [],
+])
+
+// The header that sorts says which way: `Seen` newest first by default, oldest first when pressed again.
+const sorted = computed(() => {
+  switch (sort.value) {
+    case 'level': return { column: 'level', direction: 'ascending' as const }
+    case 'last-seen': return { column: 'seen', direction: 'descending' as const }
+    case 'first-seen': return { column: 'seen', direction: 'ascending' as const }
+    default: return undefined
+  }
 })
 
-// What a decision made from the selected row sends (PF61): its run and the decisions that hold its axes.
-const deciding = useDecide({
-  project: () => project.value,
-  number: () => selectedRow.value?.number,
-  shown: () => selectedRow.value && { run: selectedRow.value.run, judgementDecision: selectedRow.value.judgementDecision, lifecycleDecision: selectedRow.value.lifecycleDecision, since: selectedSince.value },
-  lifecycle: () => selectedRow.value?.lifecycle,
-  // The decided row stays where it is, selected, and says what holds now; the queue is read again when the person asks.
-  async done(_outcome, finding) {
-    try {
-      const { data } = await api.GET('/v1/projects/{project}/findings/{finding}', { params: { path: { project: project.value, finding } } })
-      if (data === undefined) {
-        throw new Error('the platform answered the finding with nothing')
-      }
-      rows.value = rows.value.map(row => row.number === finding ? rowAfter(row, data) : row)
-      selectedSince.value = Date.now()
-    } catch {
-      // The row cannot say what holds now: the queue is read again, which shows it.
-      await load.reload()
-    }
-    await focusSelected()
-  },
-})
-
-async function focusSelected() {
-  await nextTick()
-  const row = root.value?.querySelector<HTMLElement>('tr[aria-selected="true"]')
-  row?.focus({ preventScroll: true })
-  // The page's scroll padding keeps the row clear of the sticky header.
-  row?.scrollIntoView({ block: 'nearest' })
+function goTo(order: Sort) {
+  void router.push({ path: route.path, query: queueQuery(rawQ.value ?? defaultQ, order) })
 }
 
-async function more() {
-  const after = counts.value?.next
+function sortBy(column: string) {
+  if (column === 'level') {
+    goTo('level')
+  } else if (column === 'seen') {
+    goTo(sort.value === 'last-seen' ? 'first-seen' : 'last-seen')
+  }
+}
+
+const selectedRows = computed(() => rows.value.filter(row => selected.value.has(rowKey(row))))
+const everyShownSelected = computed(() => rows.value.length > 0 && selectedRows.value.length === rows.value.length)
+
+async function more(then?: (page: Queue) => void) {
+  const after = meta.value?.next
   if (after === undefined) {
     return
   }
-  await loadingMore.run(() => fetchQueue(after), page => take(page, rows.value))
-}
-
-async function move(step: 1 | -1) {
-  const target = selected.value + step
-  if (target >= rows.value.length && counts.value?.next !== undefined) {
-    const before = rows.value.length
-    await more()
-    selected.value = Math.min(before, rows.value.length - 1)
-  } else if (target >= 0 && target < rows.value.length) {
-    selected.value = target
-  }
-  await focusSelected()
-}
-
-function select(index: number) {
-  selected.value = index
-}
-
-function open() {
-  const row = selectedRow.value
-  if (row) {
-    void router.push({ name: 'finding', params: { project: project.value, finding: row.number }, query: route.query })
+  const mine = epoch
+  let firstAdded: number | undefined
+  await loadingMore.run(() => fetchQueue(after, then === undefined ? undefined : maxBatch), (page) => {
+    if (mine === epoch) {
+      firstAdded = rows.value.length
+      take(page, rows.value)
+      then?.(page)
+    }
+  })
+  // The button that asked for the page leaves with the last one: the focus goes to the first row it added.
+  await nextTick()
+  if (mine === epoch && firstAdded !== undefined && then === undefined && focusLost()) {
+    grid.value?.focusRow(firstAdded)
   }
 }
 
-function apply() {
-  const text = sameWords(line.value) === sameWords(defaultLine) ? '' : line.value.trim()
-  if (text === applied.value) {
-    // The same line again is a new reading of the queue: the decided rows leave it.
-    void load.reload()
+// Up to 100 findings match: the rest is read in one request, so that each row carries its own decision and run.
+// The bulk bar keeps the focus when its button leaves, so that this is the page's only part in it.
+async function selectAllMatching() {
+  await more(() => {
+    selected.value = new Set(rows.value.map(rowKey))
+  })
+}
+
+function focusLost() {
+  const held = document.activeElement
+  return held === null || held === document.body || !held.isConnected
+}
+
+// A row or a button the focus was on has gone: the grid takes it, else the filter line, so that it is never left on the page's body.
+// A toast's Undo is one that goes: it is pressed, answers, and its toast is replaced.
+async function settleFocus() {
+  await nextTick()
+  if (focusLost() || document.activeElement?.closest('[data-sonner-toast]') !== null) {
+    if (grid.value === null) {
+      filterBar.value?.focusLine()
+    } else {
+      grid.value.focusStop()
+    }
+  }
+}
+
+function settleAfterRead() {
+  if (settleAfterLoad) {
+    settleAfterLoad = false
+    void settleFocus()
+  }
+}
+
+function clearSelection() {
+  selected.value = new Set()
+  void settleFocus()
+}
+
+function patch(next: Map<string, Row>) {
+  rows.value = rows.value.map(row => next.get(rowKey(row)) ?? row)
+}
+
+// Each outcome of a batch that holds a decision of the batch's axis (the one recorded, or the one that won) is what its row says now.
+function applyBatch(targets: Row[], result: BatchResult) {
+  const byKey = new Map(targets.map(row => [rowKey(row), row]))
+  const next = new Map<string, Row>()
+  for (const outcome of result.outcomes) {
+    const held = rows.value.find(row => rowKey(row) === itemKey(outcome.project, outcome.finding)) ?? byKey.get(itemKey(outcome.project, outcome.finding))
+    const decision = outcome.outcome === 'recorded' ? outcome.decision : outcome.outcome === 'conflict' ? outcome.current : undefined
+    if (held !== undefined && decision !== undefined) {
+      next.set(rowKey(held), rowWith(held, decision))
+    }
+  }
+  patch(next)
+}
+
+// What a batch's toast says: every finding recorded, some decided by someone else, or some that cannot be decided at all.
+function batchWords(results: BatchResult[], recordedWords: (words: string, total: number) => string): string {
+  const outcomes = results.flatMap(result => result.outcomes)
+  const done = outcomes.filter(outcome => outcome.outcome === 'recorded')
+  const conflicts = outcomes.filter(outcome => outcome.outcome === 'conflict').length
+  if (done.length === outcomes.length) {
+    const words = [...new Set(done.map(outcome => decisionWords(outcome.decision!)))]
+    return recordedWords(words.join(' and '), done.length)
+  }
+  return conflicts === outcomes.length - done.length ? partial(done.length, outcomes.length, conflicts) : notDecided(done.length, outcomes.length, outcomes.length - done.length)
+}
+
+function refusalWords(error: unknown): string {
+  return shownText(error instanceof ApiProblem ? problemTitle(error, denied.value) : failureWords('The decision did not reach the platform', error))
+}
+
+// Someone decided the finding first: the row says what holds now, as its page reads it (0.1.0).
+async function rereadFinding(row: Row, mine: number) {
+  try {
+    const { data } = await api.GET('/v1/projects/{project}/findings/{finding}', { params: { path: { project: projectOf(row), finding: row.number } } })
+    if (data === undefined) {
+      throw new Error('the platform answered the finding with nothing')
+    }
+    if (mine === epoch) {
+      patch(new Map([[rowKey(row), rowAfter(rows.value.find(held => rowKey(held) === rowKey(row)) ?? row, data)]]))
+    }
+  } catch {
+    // The row cannot say what holds now: the queue is read again, which shows it.
+    if (mine === epoch) {
+      await load.reload()
+    }
+  }
+}
+
+async function undoRow(row: Row, made: Decision, replaced: Replaced | undefined, mine: number) {
+  try {
+    const back = await rowDecide.undo(row, made, replaced)
+    void projects.refresh()
+    if (mine !== epoch) {
+      return
+    }
+    const held = rows.value.find(candidate => rowKey(candidate) === rowKey(row))
+    if (held !== undefined) {
+      patch(new Map([[rowKey(row), rowWith(held, back)]]))
+    }
+    say(recorded(decisionWords(back)))
+  } catch (error) {
+    if (mine !== epoch) {
+      return
+    }
+    if (error instanceof ApiProblem && error.code === 'decision.conflict') {
+      say(conflictToast)
+      await rereadFinding(row, mine)
+    } else {
+      say(refusalWords(error))
+    }
+  }
+  void settleFocus()
+}
+
+async function undoBatch(targets: Row[], result: BatchResult, replaced: Map<string, Replaced | undefined>, mine: number) {
+  try {
+    const answers = await batchDecide.undo(result, replaced)
+    void projects.refresh()
+    if (mine !== epoch) {
+      return
+    }
+    for (const answer of answers) {
+      applyBatch(targets, answer)
+    }
+    say(batchWords(answers, words => recorded(words)))
+  } catch (error) {
+    if (mine === epoch) {
+      say(refusalWords(error))
+    }
+  }
+  void settleFocus()
+}
+
+// One finding from its row's menu: its decision is a single one, whose conflict is the finding's.
+async function recordOne(row: Row, draft: Draft, mine: number): Promise<boolean> {
+  const replaced = replacedBy(row, draft.axis)
+  try {
+    const made = await rowDecide.decide(row, draft)
+    void projects.refresh()
+    if (mine !== epoch) {
+      return true
+    }
+    patch(new Map([[rowKey(row), rowWith(row, made)]]))
+    say(recorded(decisionWords(made)), { label: undo, run: () => void undoRow(row, made, replaced, mine) })
+    return true
+  } catch (error) {
+    if (mine !== epoch) {
+      return false
+    }
+    if (error instanceof ApiProblem && error.code === 'decision.conflict') {
+      say(conflictToast)
+      dialog.value = undefined
+      await rereadFinding(row, mine)
+      return true
+    }
+    report(error)
+    return false
+  }
+}
+
+async function recordMany(targets: Row[], draft: Draft, mine: number): Promise<boolean> {
+  const replaced = new Map(targets.map(row => [rowKey(row), replacedBy(row, draft.axis)]))
+  try {
+    const result = await batchDecide.decide(targets, draft)
+    void projects.refresh()
+    if (mine !== epoch) {
+      return true
+    }
+    applyBatch(targets, result)
+    selected.value = new Set()
+    const any = result.outcomes.some(outcome => outcome.outcome === 'recorded')
+    say(batchWords([result], recordedOn), any ? { label: undo, run: () => void undoBatch(targets, result, replaced, mine) } : undefined)
+    return true
+  } catch (error) {
+    if (mine === epoch) {
+      report(error)
+    }
+    return false
+  }
+}
+
+// A refusal is said under the field of the dialog that is open, else as a toast.
+function report(error: unknown) {
+  const words = refusalWords(error)
+  if (dialog.value === undefined) {
+    say(words)
   } else {
-    void router.push({ query: text === '' ? {} : { q: text } })
-  }
-  filterField()?.blur()
-}
-
-function toggleDiscarded() {
-  // The one word the key adds or takes away; every other word is the person's, sent as typed.
-  const words = (applied.value || defaultLine).trim().split(/\s+/)
-  const without = words.filter(word => word !== 'list:all')
-  const text = (without.length === words.length ? [...words, 'list:all'] : without).join(' ')
-  void router.push({ query: sameWords(text) === sameWords(defaultLine) ? {} : { q: text } })
-}
-
-function leaveFilter() {
-  if (document.activeElement === filterField()) {
-    line.value = applied.value || defaultLine
-    filterField()?.blur()
+    refusal.value = words
   }
 }
 
-useKeys({
-  j: () => void move(1),
-  k: () => void move(-1),
-  enter: (event) => {
-    // On a button or a link, enter is that control's own.
-    if (!(event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement)) {
-      open()
+async function record(targets: Row[], draft: Draft, single: boolean): Promise<boolean> {
+  if (targets.length > maxBatch) {
+    say(tooMany)
+    return false
+  }
+  refusal.value = ''
+  const mine = epoch
+  const done = single ? await recordOne(targets[0]!, draft, mine) : await recordMany(targets, draft, mine)
+  if (done && mine === epoch) {
+    dialog.value = undefined
+  }
+  void settleFocus()
+  return done
+}
+
+const rowTrigger = (row: Row) => [...document.querySelectorAll<HTMLElement>('tr[data-key]')].find(candidate => candidate.dataset.key === rowKey(row))?.querySelector<HTMLElement>('[data-slot="dropdown-menu-trigger"]')
+
+function start(action: TriageAction, targets: Row[], single: boolean) {
+  if (!mayDecide.value || targets.length === 0) {
+    return
+  }
+  const draft = draftOf(action)
+  if (draft !== undefined) {
+    void record(targets, draft, single)
+    return
+  }
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+  returnFocus = single ? () => rowTrigger(targets[0]!) : () => opener
+  refusal.value = ''
+  dialogCount.value = single ? undefined : targets.length
+  dialog.value = { value: action as Dialog['value'], rows: targets, single }
+}
+
+// The dialog was opened from a menu that has closed, or from a bar that a decision may have taken away: the focus goes back
+// to what opened it while that is there, else to the grid.
+function focusAfterDialog(event: Event) {
+  event.preventDefault()
+  const target = returnFocus?.()
+  if (target?.isConnected) {
+    target.focus()
+  } else {
+    grid.value?.focusStop()
+  }
+}
+
+const falseOpen = computed({
+  get: () => dialog.value?.value === 'false',
+  set: (open) => {
+    if (!open) {
+      dialog.value = undefined
     }
   },
-  '/': (event) => {
-    event.preventDefault()
-    filterField()?.focus()
-    filterField()?.select()
+})
+const notExploitableOpen = computed({
+  get: () => dialog.value?.value === 'not-exploitable',
+  set: (open) => {
+    if (!open) {
+      dialog.value = undefined
+    }
   },
-  d: toggleDiscarded,
-  escape: leaveFilter,
-  ...deciding.keys,
 })
 
-// A level is words in the text colour (the design's 3.2); a finding with none, or discarded, reads quieter.
-const tint = (row: Row) => row.list === 'kept' && row.level ? 'text-foreground' : 'text-muted-foreground'
+function recordFromDialog(draft: Draft) {
+  const asked = dialog.value
+  if (asked !== undefined) {
+    void record(asked.rows, draft, asked.single)
+  }
+}
 
-const empty = computed(() => {
-  const queue = counts.value
-  if (queue === undefined || rows.value.length > 0 || load.pending.value) {
-    return ''
-  }
-  if (queue.lastRun === undefined) {
-    return 'No result yet. Upload one: run quorum with -f json, then drop the file on Upload.'
-  }
-  if (applied.value === '' && (queue.total === 0 || queue.total === queue.discardedHidden)) {
-    return `No kept finding in ${plural(queue.lastRun.number, 'run')}; ${queue.discardedHidden} discarded, shown with d.`
-  }
-  return `No finding matches ${applied.value || defaultLine}. Change the filter with /.`
-})
+const filtered = computed(() => rawQ.value !== undefined && rawQ.value.trim().split(/\s+/).join(' ') !== defaultQ)
+const noResult = computed(() => meta.value !== undefined && (scope.value === 'org' ? meta.value.readRuns === 0 : meta.value.lastRun === undefined))
+const noKept = computed(() => meta.value !== undefined && !filtered.value && (meta.value.total === 0 || meta.value.total === meta.value.discardedHidden))
 
-const under = computed(() => {
-  const queue = counts.value
-  if (queue === undefined) {
-    return ''
-  }
-  const run = queue.lastRun
-  return [
-    'unreviewed findings are always shown',
-    discardedShown.value ? 'discarded findings shown (d hides them)' : `${queue.discardedHidden} discarded hidden (d shows them)`,
-    ...run === undefined ? [] : [`run #${run.number}${run.head === undefined ? '' : ` of ${run.head.slice(0, 7)}`} is ${run.view === 'public' ? 'a public view' : 'a full result'}`],
-  ].join(' · ')
-})
+function clearFilters() {
+  settleAfterLoad = true
+  void router.push({ path: route.path, query: queueQuery(defaultQ, sort.value) })
+}
+
+function showDiscardedFindings() {
+  settleAfterLoad = true
+  void router.push({ path: route.path, query: queueQuery(`${defaultQ} list:all`, sort.value) })
+}
+
+const uploadTo = computed(() => slug.value === undefined ? { name: 'upload-chooser' } : { name: 'upload', params: { project: slug.value } })
+const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf(row), finding: row.number }, ...scope.value === 'project' ? { query: route.query } : {} })
 </script>
 
 <template>
-  <section ref="root" class="py-4">
-    <h1 class="sr-only">
-      Queue
-    </h1>
-
-    <form class="flex flex-wrap items-end gap-3" @submit.prevent="apply">
-      <Field class="w-[min(90vw,36rem)]">
-        <FieldLabel for="filter">
-          Filter
-        </FieldLabel>
-        <Input id="filter" v-model="line" data-filter autocomplete="off" spellcheck="false" aria-keyshortcuts="/" class="font-mono" />
-      </Field>
-      <p class="pb-1 text-sm text-muted-foreground" aria-live="polite">
-        <template v-if="counts">
-          {{ counts.shown }} of {{ counts.total }}
-        </template>
-      </p>
-    </form>
-
-    <p v-if="filterProblem" role="alert" class="mt-3 text-sm">
-      <ShownText :text="filterProblem" />
-    </p>
-    <p v-if="loadWords" role="status" class="mt-3 text-sm text-muted-foreground">
-      <ShownText :text="loadWords" />
-    </p>
-
-    <template v-if="counts">
-      <div class="mt-3">
-        <DecisionBar :deciding="deciding" :enabled="selectedRow !== undefined" :resolved="selectedRow?.lifecycle === 'resolved'" :restore-focus="focusSelected" />
-      </div>
-
-      <p v-if="empty" role="status" class="mt-4">
-        <ShownText :text="empty" />
-      </p>
-      <table v-else class="mt-3 w-full border-collapse text-left text-sm">
-        <caption class="sr-only">
-          Findings
-        </caption>
-        <thead>
-          <tr class="border-b border-border text-muted-foreground">
-            <th class="py-1 pr-3 font-normal">
-              Level
-            </th>
-            <th class="py-1 pr-3 font-normal">
-              Profile
-            </th>
-            <th class="py-1 pr-3 font-normal">
-              Votes
-            </th>
-            <th class="py-1 pr-3 font-normal">
-              Triage
-            </th>
-            <th class="py-1 pr-3 font-normal">
-              Proof
-            </th>
-            <th class="py-1 pr-3 font-normal">
-              Where
-            </th>
-            <th class="py-1 font-normal">
-              Claim
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="(row, index) in rows"
-            :key="row.number"
-            :aria-selected="index === selected"
-            :tabindex="index === selected ? 0 : -1"
-            class="border-b border-border aria-selected:bg-selected aria-selected:shadow-[inset_3px_0_0_var(--qp-link)]"
-            @click="select(index)"
-          >
-            <td class="py-1 pr-3 pl-2" :class="tint(row)">
-              {{ levelWords(row) }}
-            </td>
-            <td class="py-1 pr-3">
-              <ShownText :text="row.profile" />
-            </td>
-            <td class="py-1 pr-3 whitespace-nowrap">
-              <VotesCell :votes="row.votes" />
-            </td>
-            <td class="py-1 pr-3 whitespace-nowrap">
-              {{ judgementWords(row.judgement, row.lifecycle) }}
-            </td>
-            <td class="py-1 pr-3 whitespace-nowrap text-muted-foreground">
-              not validated
-            </td>
-            <td class="py-0 pr-3 whitespace-nowrap">
-              <RouterLink :to="{ name: 'finding', params: { project, finding: row.number }, query: route.query }" class="inline-flex min-h-6 items-center underline-offset-4 hover:underline">
-                <ShownText :text="rowWhere(row)" />
-              </RouterLink>
-            </td>
-            <td class="w-full max-w-0 truncate py-1">
-              <ShownText :text="claimWords(row)" />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      <div v-if="counts.next" class="mt-3">
-        <Button variant="outline" :disabled="loadingMore.pending.value" @click="more">
-          Show more findings
+  <TooltipProvider :delay-duration="300">
+    <section class="flex flex-col gap-6">
+      <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div class="min-w-0">
+          <h1 class="text-xl font-semibold tracking-tight">
+            {{ pageNames.findings }}
+          </h1>
+          <p v-if="heading" class="mt-1 text-sm text-muted-foreground">
+            <ShownText :text="heading" />
+          </p>
+        </div>
+        <Button v-if="mayUpload" as-child variant="outline">
+          <RouterLink :to="uploadTo">
+            <Upload aria-hidden="true" />
+            {{ uploadResult }}
+          </RouterLink>
         </Button>
-        <p v-if="loadingMore.words.value" role="status" class="mt-2 text-sm text-muted-foreground">
-          <ShownText :text="loadingMore.words.value" />
-        </p>
-      </div>
+      </header>
 
-      <p class="mt-4 text-sm text-muted-foreground">
-        <ShownText :text="under" />
-      </p>
-      <p class="mt-1 text-sm text-muted-foreground">
-        {{ proofsLine }}
-      </p>
-    </template>
-  </section>
+      <section aria-label="The queue" class="rounded-xl border bg-card text-card-foreground shadow-xs">
+        <FilterBar
+          ref="filterBar"
+          :scope="scope ?? 'project'"
+          :profiles="profileOptions"
+          :projects="projects.active.value"
+          :shown="meta?.shown"
+          :total="meta?.total"
+          :problem="filterProblem"
+        />
+
+        <div v-if="failed" class="p-5">
+          <ProblemNotice :message="load.words.value" @reload="load.reload()" />
+        </div>
+        <div v-else-if="loading" class="p-5">
+          <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
+          <p role="status" class="min-h-5 text-sm text-muted-foreground">
+            <ShownText v-if="load.slow.value" :text="load.words.value" />
+          </p>
+          <Skeleton v-if="load.slow.value" class="mt-3 h-40 w-full" />
+        </div>
+        <template v-else-if="meta">
+          <Empty v-if="rows.length === 0" class="border-0">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <ListFilter v-if="!noResult && !noKept" />
+                <Upload v-else-if="noResult" />
+                <ListFilter v-else />
+              </EmptyMedia>
+              <EmptyTitle v-if="noResult">
+                {{ emptyStates.noResult }}
+              </EmptyTitle>
+              <EmptyTitle v-else-if="noKept">
+                {{ emptyStates.noKept(meta.readRuns, meta.discardedHidden) }}
+              </EmptyTitle>
+              <EmptyTitle v-else>
+                {{ emptyStates.noMatch }}
+              </EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent v-if="noResult ? mayUpload : noKept ? meta.discardedHidden > 0 : filtered">
+              <Button v-if="noResult" as-child variant="outline" size="sm">
+                <RouterLink :to="uploadTo">
+                  {{ uploadResult }}
+                </RouterLink>
+              </Button>
+              <Button v-else-if="noKept" type="button" variant="outline" size="sm" @click="showDiscardedFindings">
+                {{ showDiscarded }}
+              </Button>
+              <Button v-else type="button" variant="outline" size="sm" @click="clearFilters">
+                {{ chips.clear }}
+              </Button>
+            </EmptyContent>
+          </Empty>
+
+          <DataTable
+            v-else
+            ref="grid"
+            :columns="columns"
+            :rows="rows"
+            :row-key="rowKey"
+            :total="meta.shown"
+            :selectable="mayDecide"
+            :selected="selected"
+            :label="label"
+            :select-label="row => selectFinding(row.number)"
+            :sort="sorted"
+            @select="selected = $event"
+            @sort="sortBy"
+            @load-more="more()"
+          >
+            <template #cell="{ row, column }">
+              <ShownText v-if="column.key === 'project'" :text="row.project?.name ?? ''" class="block max-w-32 truncate" />
+              <LevelBadge v-else-if="column.key === 'level'" :list="row.list" :level="row.level" />
+              <div v-else-if="column.key === 'finding'" class="min-w-0 text-left">
+                <Tooltip>
+                  <TooltipTrigger as-child>
+                    <RouterLink :to="findingTo(row)" class="block truncate leading-6 font-medium">
+                      <ShownText :text="claimWords(row)" />
+                    </RouterLink>
+                  </TooltipTrigger>
+                  <TooltipContent class="max-w-md">
+                    <ShownText :text="claimWords(row)" />
+                  </TooltipContent>
+                </Tooltip>
+                <ShownText :text="place(row.file, row.line, row.rule, row.number)" class="block truncate font-mono text-xs/4 text-muted-foreground" />
+              </div>
+              <ShownText v-else-if="column.key === 'profile'" :text="row.profile" />
+              <VotePips v-else-if="column.key === 'votes'" :votes="row.votes" />
+              <JudgementBadge v-else-if="column.key === 'triage'" :judgement="row.judgement" :lifecycle="row.lifecycle" />
+              <span v-else-if="column.key === 'seen'" class="text-muted-foreground">{{ seenCell(row.firstRun, row.run, row.runs) }}</span>
+              <DropdownMenu v-else-if="column.key === 'menu'" :modal="false">
+                <DropdownMenuTrigger as-child>
+                  <Button type="button" variant="ghost" size="icon-sm" :aria-label="rowMenu.label(row.number)">
+                    <Ellipsis aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem v-for="action in (['true', 'false', 'not-exploitable', 'undecided'] as const)" :key="action" @select="start(action, [row], true)">
+                    <component :is="triageLooks[action].icon" :class="triageLooks[action].tone" aria-hidden="true" />
+                    {{ triageLooks[action].label }}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem @select="start(row.lifecycle === 'resolved' ? 'reopen' : 'resolve', [row], true)">
+                    <component :is="triageLooks[row.lifecycle === 'resolved' ? 'reopen' : 'resolve'].icon" aria-hidden="true" />
+                    {{ triageLooks[row.lifecycle === 'resolved' ? 'reopen' : 'resolve'].label }}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem as-child>
+                    <RouterLink :to="findingTo(row)">
+                      <FileCode aria-hidden="true" />
+                      {{ rowMenu.open(row.number) }}
+                    </RouterLink>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </template>
+          </DataTable>
+
+          <div class="flex flex-col items-start gap-1 border-t px-5 py-3.5 text-sm text-muted-foreground">
+            <p><ShownText :text="footer(meta.discardedHidden, meta.lastRun)" /></p>
+            <p>{{ proofsLine }}</p>
+            <Button v-if="meta.next" type="button" variant="outline" size="sm" class="mt-2 self-center" :disabled="loadingMore.pending.value" @click="more()">
+              {{ showMore }}
+            </Button>
+            <p v-if="loadingMore.words.value" role="status" class="self-center">
+              <ShownText :text="loadingMore.words.value" />
+            </p>
+          </div>
+        </template>
+      </section>
+
+      <BulkBar
+        v-if="mayDecide && meta"
+        :count="selected.size"
+        :all-resolved="selectedRows.length > 0 && selectedRows.every(row => row.lifecycle === 'resolved')"
+        :every-shown-selected="everyShownSelected"
+        :loaded="rows.length"
+        :matching="meta.shown"
+        :busy="recording"
+        @act="start($event, selectedRows, false)"
+        @clear="clearSelection"
+        @select-all="selectAllMatching"
+      />
+
+      <WhyFalseDialog v-model:open="falseOpen" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+      <WhyNotExploitableDialog v-model:open="notExploitableOpen" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+    </section>
+  </TooltipProvider>
 </template>

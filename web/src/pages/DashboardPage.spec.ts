@@ -164,6 +164,17 @@ describe('dashboardPage', () => {
     expect(queryOf(hrefs[4]).get('q')).toBe('status:open judgement:undecided age:14-')
   })
 
+  it('draws the open and the stale tiles as text, with no link, when their count is nothing', async () => {
+    fake.answer('GET /v1/projects/acme-payments', {
+      body: { ...project, summary: { ...summary, open: { ...summary.open, total: 0 }, noDecisionAfter14Days: { ...summary.noDecisionAfter14Days, count: 0 } } },
+    })
+    const tiles = (await page()).findAll('[data-tile]')
+
+    expect(tiles.map(tile => tile.element.localName)).toEqual(['div', 'a', 'div', 'a', 'div'])
+    expect(tiles[0]!.attributes('aria-label')).toBeUndefined()
+    expect(tiles[4]!.attributes('aria-label')).toBeUndefined()
+  })
+
   it('says a week with no decision timed, and no finding undecided', async () => {
     fake.answer('GET /v1/projects/acme-payments', {
       body: { ...project, summary: { ...summary, triage: { ...summary.triage, medianDecisionMs: undefined }, oldestUndecided: undefined, undecided: { count: 0 }, unreviewed: { count: 0 } } },

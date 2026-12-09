@@ -85,6 +85,11 @@
     scroll-padding-top: 56px;
   }
 
+  /* The queue's bulk bar (measured into --qp-bulk, with its room of 16 px) never covers a focused control either (WCAG 2.4.11). */
+  html.has-bulk {
+    scroll-padding-bottom: var(--qp-bulk, 72px);
+  }
+
   * {
     @apply border-border;
   }
@@ -125,4 +130,9 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* A toast stands above the queue's bulk bar while it shows, so that it covers none of its buttons. */
+html.has-bulk [data-sonner-toaster][data-y-position="bottom"] {
+  bottom: calc(var(--qp-bulk, 72px) + 16px);
 }

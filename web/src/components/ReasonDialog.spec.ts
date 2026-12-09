@@ -1,0 +1,138 @@
+import type { VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import { whyFalse, whyNotExploitable } from '~/lib/words/judgement'
+import ReasonDialog from './ReasonDialog.vue'
+
+let mounted: VueWrapper | undefined
+
+async function dialog(props: Record<string, unknown> = {}) {
+  mounted = mount(ReasonDialog, { attachTo: document.body, props: { open: true, value: 'false', words: whyFalse, ...props } })
+  await flushPromises()
+  return mounted
+}
+
+const radio = (index: number) => document.body.querySelectorAll<HTMLElement>('[role="dialog"] [role="radio"]')[index]!
+const locations = () => document.body.querySelector<HTMLTextAreaElement>('textarea')!
+const refusals = () => [...document.body.querySelectorAll<HTMLElement>('[role="dialog"] [role="alert"]')]
+const recordButton = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent?.trim() === name)!
+const describedBy = (element: Element) => (element.getAttribute('aria-describedby') ?? '').split(' ').filter(id => id !== '')
+
+async function chooseCheckedElsewhere() {
+  radio(1).click()
+  await flushPromises()
+}
+
+async function type(text: string) {
+  const field = locations()
+  field.value = text
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushPromises()
+}
+
+const lines = (count: number) => Array.from({ length: count }, (_, index) => `src/file-${index + 1}.ts:1-2`).join('\n')
+
+afterEach(() => {
+  mounted?.unmount()
+  mounted = undefined
+  document.body.replaceChildren()
+})
+
+describe('reasonDialog', () => {
+  describe('a refusal of the platform', () => {
+    it('is drawn under the reasons, which are marked invalid and tied to it, when the dialog asks for no locations', async () => {
+      await dialog({ refusal: 'reason: false needs wrong-claim or checked-elsewhere' })
+
+      expect(refusals().map(alert => alert.textContent?.trim())).toEqual(['reason: false needs wrong-claim or checked-elsewhere'])
+      const group = document.body.querySelector('[role="radiogroup"]')!
+      expect(group.getAttribute('aria-invalid')).toBe('true')
+      expect(describedBy(group)).toEqual([refusals()[0]!.id])
+      expect(group.nextElementSibling).toBe(refusals()[0])
+    })
+
+    it('is drawn under Where is that code?, which is marked invalid and tied to it, when the dialog asks for locations', async () => {
+      await dialog({ refusal: 'locations: each is path:start-end' })
+      await chooseCheckedElsewhere()
+
+      const field = locations()
+      expect(refusals().map(alert => alert.textContent?.trim())).toEqual(['locations: each is path:start-end'])
+      expect(field.getAttribute('aria-invalid')).toBe('true')
+      expect(describedBy(field)).toContain(refusals()[0]!.id)
+      expect(field.closest('[data-slot="field"]')!.contains(refusals()[0]!)).toBe(true)
+      expect(document.body.querySelector('[role="radiogroup"]')!.hasAttribute('aria-invalid')).toBe(false)
+    })
+
+    it('is drawn under the reasons of the not exploitable dialog, which asks for no locations', async () => {
+      await dialog({ value: 'not-exploitable', words: whyNotExploitable, refusal: 'reason: not-exploitable needs a reason' })
+
+      expect(document.body.querySelector('[role="radiogroup"]')!.getAttribute('aria-invalid')).toBe('true')
+      expect(refusals()).toHaveLength(1)
+    })
+
+    it('draws the words a person or a result wrote as the text they are', async () => {
+      await dialog({ refusal: `a${String.fromCharCode(0x202E)}b` })
+
+      expect(refusals()[0]!.textContent).toBe('a<U+202E>b')
+    })
+
+    it('marks nothing invalid while there is none', async () => {
+      await dialog()
+      await chooseCheckedElsewhere()
+
+      expect(refusals()).toHaveLength(0)
+      expect(locations().hasAttribute('aria-invalid')).toBe(false)
+      expect(document.body.querySelector('[role="radiogroup"]')!.hasAttribute('aria-invalid')).toBe(false)
+    })
+  })
+
+  describe('a seventeenth location', () => {
+    it('stays in the field as typed, and is refused under it, with the field marked invalid and Record false disabled', async () => {
+      const wrapper = await dialog()
+      await chooseCheckedElsewhere()
+
+      await type(lines(17))
+
+      expect(locations().value).toBe(lines(17))
+      expect(refusals().map(alert => alert.textContent?.trim())).toEqual(['At most 16 locations.'])
+      expect(locations().getAttribute('aria-invalid')).toBe('true')
+      expect(describedBy(locations())).toContain(refusals()[0]!.id)
+      expect(recordButton('Record false').disabled).toBe(true)
+      expect(wrapper.emitted('record')).toBeUndefined()
+    })
+
+    it('is let go once 16 or fewer remain: nothing is refused and the decision records the 16', async () => {
+      const wrapper = await dialog()
+      await chooseCheckedElsewhere()
+      await type(lines(17))
+
+      await type(lines(16))
+
+      expect(refusals()).toHaveLength(0)
+      expect(locations().hasAttribute('aria-invalid')).toBe(false)
+      expect(recordButton('Record false').disabled).toBe(false)
+      recordButton('Record false').click()
+      await flushPromises()
+      expect(wrapper.emitted('record')![0]![0]).toMatchObject({ axis: 'judgement', value: 'false', reason: 'checked-elsewhere', locations: lines(16).split('\n') })
+    })
+
+    it('counts the places and not the blank lines or the white space around them', async () => {
+      await dialog()
+      await chooseCheckedElsewhere()
+
+      await type(`${lines(16)}\n\n   \n`)
+
+      expect(refusals()).toHaveLength(0)
+      expect(recordButton('Record false').disabled).toBe(false)
+    })
+
+    it('shows both the platform\'s refusal and this one, each tied to the field', async () => {
+      await dialog({ refusal: 'locations: each is path:start-end' })
+      await chooseCheckedElsewhere()
+
+      await type(lines(17))
+
+      expect(refusals().map(alert => alert.textContent?.trim())).toEqual(['At most 16 locations.', 'locations: each is path:start-end'])
+      expect(describedBy(locations())).toEqual(expect.arrayContaining(refusals().map(alert => alert.id)))
+    })
+  })
+})

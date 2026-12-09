@@ -53,7 +53,7 @@ test.describe('on the shared server, as the admin', () => {
 
   test('keeps the project\'s queue, a finding, the runs and a run where they were', async ({ page }) => {
     for (const [path, heading] of [
-      [`/projects/${slug}/findings`, 'Queue'],
+      [`/projects/${slug}/findings`, 'Findings'],
       [`/projects/${slug}/findings/${finding}`, /./],
       [`/projects/${slug}/runs`, 'Runs'],
       [`/projects/${slug}/runs/1`, /^Run #1 · /],

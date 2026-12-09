@@ -242,37 +242,39 @@ test.describe('the views of the shared server', () => {
 
   test('moves the focus into a dialog and back, and closes it on escape', async ({ page }) => {
     await open(page, viewNamed('queue'), shared)
-    const row = page.locator('tr[aria-selected="true"]')
+    const trigger = page.getByRole('button', { name: /^Triage #/ }).first()
 
-    // A chooser is named by its heading, takes the focus in, and gives it back to the selected row.
-    for (const [key, title] of [['f', 'Why false?'], ['n', 'Why not exploitable?']] as const) {
-      await page.locator(`button[aria-keyshortcuts="${key}"]`).click()
+    // A dialog is named by its heading, takes the focus in, and gives it back to the button of the menu that opened it.
+    for (const [item, title] of [['Mark false…', 'Why false?'], ['Mark not exploitable…', 'Why not exploitable?']] as const) {
+      await trigger.click()
+      await page.getByRole('menuitem', { name: item, exact: true }).click()
       const chooser = page.getByRole('dialog', { name: title, exact: true })
       await expect(chooser).toBeVisible()
       await expect(chooser).toHaveAccessibleName(title)
       await expectFocusIn(chooser)
-      if (key === 'f') {
+      if (item === 'Mark false…') {
         // Its content is drawn again once a reason that asks for more is picked, and the name stays its heading's.
-        await page.keyboard.press('c')
+        await chooser.getByRole('radio', { name: /^Checked elsewhere/ }).click()
         await expect(chooser.getByText('Where is that code?')).toBeVisible()
         await expect(chooser).toHaveAccessibleName(title)
       }
       await page.keyboard.press('Escape')
       await expect(chooser).toBeHidden()
-      await expect(row).toBeFocused()
+      await expect(trigger).toBeFocused()
     }
   })
 
-  test('leaves the focus where a click outside a chooser lands', async ({ page }) => {
+  test('closes a dialog on a click outside it, and gives the focus back to the button of its menu', async ({ page }) => {
     await open(page, viewNamed('queue'), shared)
+    const trigger = page.getByRole('button', { name: /^Triage #/ }).first()
 
-    await page.locator('button[aria-keyshortcuts="f"]').click()
+    await trigger.click()
+    await page.getByRole('menuitem', { name: 'Mark false…', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Why false?', exact: true })).toBeVisible()
-    const filter = page.getByLabel('Filter')
-    await filter.click()
+    await page.mouse.click(4, 4)
 
     await expect(page.getByRole('dialog')).toBeHidden()
-    await expect(filter).toBeFocused()
+    await expect(trigger).toBeFocused()
   })
 
   test('names the brand link and the project switcher while the sidebar is collapsed, which axe finds sound with every target 24 pixels', async ({ page }) => {

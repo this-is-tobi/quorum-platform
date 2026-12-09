@@ -1,9 +1,11 @@
 import type { APIRequestContext, Page } from '@playwright/test'
+import type { QueueRow } from './fixtures'
 import { changedResult, decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
-// The queue, in the three browsers, as a triager works it: by keyboard alone, the admin adding a project of
-// its own to each test and reading back through the API what the page recorded.
+// The queue, in the three browsers, as a triager works it: the filter bar writing the address, the sorts, a row's menu and
+// the bulk bar with their toasts and `Undo`, and the queue across projects. The admin adds a project of its own to each test
+// and reads back through the API what the page recorded.
 
 let admin: APIRequestContext
 
@@ -25,265 +27,421 @@ async function projectWith(prefix: string, file: { name: string, mimeType: strin
   return slug
 }
 
-async function openQueue(page: Page, slug: string) {
+async function openQueue(page: Page, address: string) {
   await signIn(page, people.triager.subject)
-  await page.goto(`/projects/${slug}/findings`)
-  await expect(page.getByRole('textbox', { name: 'Filter' })).toBeVisible()
+  await page.goto(address)
+  await expect(page.getByRole('grid')).toBeVisible()
 }
 
-const selectedRow = (page: Page) => page.locator('tr[aria-selected="true"]')
-// Reka names the dialog after the key that opened it, so the chooser is found by its heading.
-const chooserOf = (page: Page, title: string) => page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: title }) })
+const openProject = (page: Page, slug: string, query = '') => openQueue(page, `/projects/${slug}/findings${query}`)
+
 const toast = (page: Page) => page.getByRole('region', { name: /Notifications/ })
-
-const rowOf = (page: Page, summary: string) => page.locator('tbody tr', { hasText: summary })
-const triageOf = (page: Page, summary: string) => rowOf(page, summary).locator('td').nth(3)
-// A toast's whole text: Reka also announces it in a live region of its own, which this does not read.
+// A toast's whole text: the toaster also announces it in a live region of its own, which this does not read.
 const said = (page: Page, text: string) => toast(page).getByText(text, { exact: true })
+const rowOf = (page: Page, summary: string) => page.locator('tbody tr', { hasText: summary })
+const triageOf = (page: Page, summary: string) => rowOf(page, summary).locator('[data-label="Triage"]')
+const bar = (page: Page) => page.getByRole('region', { name: 'Bulk triage' })
+const tick = (page: Page, number: number) => page.getByRole('checkbox', { name: `Select finding #${number}`, exact: true }).click()
+const queryOf = (page: Page) => () => new URL(page.url()).searchParams.get('q')
+const focusInGrid = (page: Page) => expect.poll(() => page.evaluate(() => document.querySelector('[role="grid"]')?.contains(document.activeElement) ?? false), 'the focus is on the grid').toBe(true)
 
-test('triages a queue by keyboard alone: j, k, enter, t, f then w, n then p, u and r', async ({ page }) => {
-  const slug = await projectWith('keys')
-  const queue = await queueOf(admin, slug)
-  expect(queue).toHaveLength(7)
-  const [first, second, third, fourth, fifth] = queue
-  await openQueue(page, slug)
-  await expect(selectedRow(page)).toContainText(first!.summary)
+async function openMenu(page: Page, number: number) {
+  await page.getByRole('button', { name: `Triage #${number}`, exact: true }).click()
+}
 
-  // j and k move the selection, enter opens the finding and escape comes back to the queue.
-  await page.keyboard.press('j')
-  await expect(selectedRow(page)).toContainText(second!.summary)
-  await page.keyboard.press('k')
-  await expect(selectedRow(page)).toContainText(first!.summary)
+async function apiRows(slug: string, sort: string): Promise<QueueRow[]> {
+  const response = await admin.get(`/v1/projects/${slug}/findings`, { params: { sort } })
+  expect(response.ok()).toBe(true)
+  return ((await response.json()) as { rows: QueueRow[] }).rows
+}
+
+test('writes each filter into the address, one step of the history each, and goes back through them', async ({ page }) => {
+  const slug = await projectWith('filters')
+  await openProject(page, slug)
+  await expect(page.getByText('7 of 9')).toBeVisible()
+
+  await page.getByLabel('Judgement', { exact: true }).selectOption('all')
+  await expect.poll(queryOf(page)).toBe('status:open judgement:all')
+  await page.getByLabel('Level', { exact: true }).selectOption('high')
+  await expect.poll(queryOf(page)).toBe('status:open judgement:all level:high')
+  await page.getByLabel('Path', { exact: true }).fill('src/db')
+  await expect.poll(queryOf(page)).toBe('status:open judgement:all level:high file:src/db')
+  const shown = await page.locator('tbody tr').count()
+  expect(shown).toBeGreaterThan(0)
+  await expect(page.locator('tbody tr', { hasText: 'src/db' })).toHaveCount(shown)
+
+  await page.goBack()
+  await expect.poll(queryOf(page)).toBe('status:open judgement:all level:high')
+  await page.goBack()
+  await expect.poll(queryOf(page)).toBe('status:open judgement:all')
+  await page.goBack()
+  await expect.poll(queryOf(page)).toBeNull()
+  await expect(page.getByLabel('Judgement', { exact: true })).toHaveValue('undecided')
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0)
+
+  // The switch adds the discarded findings, the line the person types is applied as it is, and Clear filters takes them all away.
+  await page.getByRole('switch', { name: 'Show discarded findings' }).click()
+  await expect.poll(queryOf(page)).toBe('status:open judgement:undecided list:all')
+  await expect(page.locator('tbody tr')).toHaveCount(9)
+  await expect(page.locator('tbody tr', { hasText: 'discarded: ' })).toHaveCount(2)
+  await page.getByRole('searchbox', { name: 'Filter', exact: true }).fill('status:all level:low')
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(`/projects/${slug}/findings/${first!.number}`)
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(first!.profile)
-  await page.keyboard.press('Escape')
-  await expect(page).toHaveURL(`/projects/${slug}/findings`)
-  await expect(selectedRow(page)).toContainText(first!.summary)
+  await expect.poll(queryOf(page)).toBe('status:all level:low')
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await expect.poll(queryOf(page)).toBeNull()
+  await expect(page.locator('tbody tr')).toHaveCount(7)
+})
 
-  // t judges the selected finding true: its row stays, selected, and says what holds now.
-  await page.keyboard.press('t')
-  await expect(said(page, 'Recorded: true. u sets it back to undecided.')).toBeVisible()
-  await expect(selectedRow(page)).toContainText(first!.summary)
+test('draws the filters a link carries as chips, each taken away by its button', async ({ page }) => {
+  const slug = await projectWith('chips')
+  await openProject(page, slug, '?q=status:open+judgement:all+run:1+age:0-')
+
+  await expect(page.getByText('Run #1', { exact: true })).toBeVisible()
+  await expect(page.getByText('0 days old or more', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Remove the filter Run #1' }).click()
+  await expect.poll(queryOf(page)).toBe('status:open judgement:all age:0-')
+  await expect(page.getByText('Run #1', { exact: true })).toHaveCount(0)
+  // The button left under the focus: it is on the next chip's.
+  await expect(page.getByRole('button', { name: 'Remove the filter 0 days old or more' })).toBeFocused()
+})
+
+test('sorts by each sort, from the select and from the headers, which follow one another and the address', async ({ page }) => {
+  const slug = await projectWith('sorts')
+  await openProject(page, slug)
+  const sort = page.getByLabel('Sort', { exact: true })
+  const claims = () => page.locator('tbody tr th a').allInnerTexts()
+  const expected = async (order: string) => (await apiRows(slug, order)).map(row => row.list === 'kept' ? row.summary : `${row.list}: ${row.summary}`)
+
+  for (const [value, label] of [['file', 'Path'], ['first-seen', 'Oldest first'], ['last-seen', 'Newest first'], ['level', 'Level, then latest seen']] as const) {
+    await sort.selectOption({ label })
+    await expect.poll(() => new URL(page.url()).searchParams.get('sort')).toBe(value === 'level' ? null : value)
+    await expect.poll(claims).toEqual(await expected(value))
+  }
+
+  // The header buttons: Level, and Seen newest first and, pressed again, oldest first.
+  await page.getByRole('button', { name: 'Sort by Seen' }).click()
+  await expect(sort).toHaveValue('last-seen')
+  await expect(page.getByRole('columnheader', { name: /Seen/ })).toHaveAttribute('aria-sort', 'descending')
+  await page.getByRole('button', { name: 'Sort by Seen' }).click()
+  await expect(sort).toHaveValue('first-seen')
+  await expect(page.getByRole('columnheader', { name: /Seen/ })).toHaveAttribute('aria-sort', 'ascending')
+  await page.getByRole('button', { name: 'Sort by Level' }).click()
+  await expect(sort).toHaveValue('level')
+  await expect(page.getByRole('columnheader', { name: /Level/ })).toHaveAttribute('aria-sort', 'ascending')
+  await expect(page.getByRole('columnheader', { name: /Seen/ })).not.toHaveAttribute('aria-sort', /./)
+
+  // A sort that is in the address when the queue is opened is the one drawn.
+  await page.goto(`/projects/${slug}/findings?sort=file`)
+  await expect(sort).toHaveValue('file')
+  await expect.poll(claims).toEqual(await expected('file'))
+})
+
+test('judges one finding from its row\'s menu, and takes it back with Undo', async ({ page }) => {
+  const slug = await projectWith('menu')
+  const [first] = await queueOf(admin, slug)
+  await openProject(page, slug)
+
+  await openMenu(page, first!.number)
+  await expect(page.getByRole('menuitem')).toHaveText(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Resolve', `Open finding #${first!.number}`])
+  await page.getByRole('menuitem', { name: 'Mark true', exact: true }).click()
+
+  await expect(said(page, 'Recorded: true.')).toBeVisible()
   await expect(triageOf(page, first!.summary)).toHaveText('true')
   expect((await decisionsOf(admin, slug, first!.number))[0]).toMatchObject({ axis: 'judgement', value: 'true', decider: { name: people.triager.name } })
+  await expect(page.getByRole('button', { name: `Triage #${first!.number}`, exact: true })).toBeFocused()
 
-  // u, on the finding that is still there, sets it back: it follows the decision the row read.
-  await page.keyboard.press('u')
+  await toast(page).getByRole('button', { name: 'Undo' }).click()
   await expect(said(page, 'Recorded: undecided.')).toBeVisible()
   await expect(triageOf(page, first!.summary)).toHaveText('undecided')
   expect((await decisionsOf(admin, slug, first!.number)).map(decision => decision.value)).toEqual(['undecided', 'true'])
+  await focusInGrid(page)
 
-  // j moves on; f, then w: false, the claim is wrong.
-  await page.keyboard.press('j')
-  await expect(selectedRow(page)).toContainText(second!.summary)
-  await page.keyboard.press('f')
-  const why = chooserOf(page, 'Why false?')
-  await expect(why).toBeVisible()
-  await page.keyboard.press('w')
-  await page.keyboard.press('Enter')
-  await expect(why).toBeHidden()
-  await expect(said(page, 'Recorded: false: wrong claim. u sets it back to undecided.')).toBeVisible()
-  await expect(selectedRow(page)).toContainText(second!.summary)
-  await expect(triageOf(page, second!.summary)).toHaveText('false: wrong claim')
-  expect((await decisionsOf(admin, slug, second!.number))[0]).toMatchObject({ axis: 'judgement', value: 'false', reason: 'wrong-claim' })
-
-  // n, then p: not exploitable, not in the execute path.
-  await page.keyboard.press('j')
-  await expect(selectedRow(page)).toContainText(third!.summary)
-  await page.keyboard.press('n')
-  await expect(chooserOf(page, 'Why not exploitable?')).toBeVisible()
-  await page.keyboard.press('p')
-  await page.keyboard.press('Enter')
-  await expect(said(page, 'Recorded: not exploitable: not in the execute path. u sets it back to undecided.')).toBeVisible()
-  await expect(triageOf(page, third!.summary)).toHaveText('not exploitable: not in the execute path')
-  expect((await decisionsOf(admin, slug, third!.number))[0]).toMatchObject({ axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path' })
-
-  // f, then c, the place of the code, tab to the note and enter: false, checked elsewhere.
-  await page.keyboard.press('j')
-  await expect(selectedRow(page)).toContainText(fourth!.summary)
-  await page.keyboard.press('f')
-  await page.keyboard.press('c')
-  await page.keyboard.type('src/guard.ts:3-9')
-  await page.keyboard.press('Tab')
-  await page.keyboard.type('The guard stops it.')
-  await page.keyboard.press('Enter')
-  await expect(said(page, 'Recorded: false: checked elsewhere (1 location). u sets it back to undecided.')).toBeVisible()
-  await expect(triageOf(page, fourth!.summary)).toHaveText('false: checked elsewhere (1 location)')
-  expect((await decisionsOf(admin, slug, fourth!.number))[0]).toMatchObject({ value: 'false', reason: 'checked-elsewhere', locations: ['src/guard.ts:3-9'], note: 'The guard stops it.' })
-
-  // The decided rows stayed. The same filter line applied again reads the queue, and they are gone.
-  await expect(page.locator('tbody tr')).toHaveCount(7)
-  await page.keyboard.press('/')
-  await page.keyboard.press('Enter')
-  await expect(page.locator('tbody tr')).toHaveCount(4)
-  for (const gone of [second!, third!, fourth!]) {
-    await expect(rowOf(page, gone.summary)).toHaveCount(0)
-  }
-  await expect(rowOf(page, first!.summary)).toHaveCount(1)
-  await expect(rowOf(page, fifth!.summary)).toHaveCount(1)
-
-  // r resolves a finding and reopens it: from a queue that shows the decided too.
-  await page.keyboard.press('/')
-  await page.keyboard.type('judgement:all status:all')
-  await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/q=judgement:all\+status:all|q=judgement%3Aall\+status%3Aall/)
-  await expect(selectedRow(page)).toContainText(first!.summary)
-  await page.keyboard.press('r')
-  await expect(said(page, 'Recorded: resolved. r reopens it.')).toBeVisible()
+  // Resolve and Reopen are the lifecycle's own decisions.
+  await openMenu(page, first!.number)
+  await page.getByRole('menuitem', { name: 'Resolve', exact: true }).click()
   await expect(triageOf(page, first!.summary)).toHaveText('undecided, resolved')
-  expect((await decisionsOf(admin, slug, first!.number))[0]).toMatchObject({ axis: 'lifecycle', value: 'resolved' })
-  await page.keyboard.press('r')
-  await expect(said(page, 'Recorded: reopened. r resolves it.')).toBeVisible()
+  await openMenu(page, first!.number)
+  await page.getByRole('menuitem', { name: 'Reopen', exact: true }).click()
   await expect(triageOf(page, first!.summary)).toHaveText('undecided')
   expect((await decisionsOf(admin, slug, first!.number))[0]).toMatchObject({ axis: 'lifecycle', value: 'open' })
 })
 
-test('shows a conflict in the queue and then the other person\'s decision in the row', async ({ page }) => {
-  const slug = await projectWith('queue-conflict')
+test('records a reason from a row\'s menu, in the dialog of its judgement, and gives the focus back to the menu button', async ({ page }) => {
+  const slug = await projectWith('dialogs')
+  const [first, second] = await queueOf(admin, slug)
+  await openProject(page, slug)
+
+  await openMenu(page, first!.number)
+  await page.getByRole('menuitem', { name: 'Mark false…', exact: true }).click()
+  const why = page.getByRole('dialog', { name: 'Why false?', exact: true })
+  await expect(why).toBeVisible()
+  await expect(why.getByRole('button', { name: 'Record false' })).toBeDisabled()
+  await why.getByRole('radio', { name: /^Checked elsewhere/ }).click()
+  await why.getByRole('textbox', { name: 'Where is that code?' }).fill('src/guard.ts:3-9')
+  await why.getByRole('textbox', { name: 'Note (optional)' }).fill('The guard stops it.')
+  await why.getByRole('button', { name: 'Record false' }).click()
+  await expect(why).toBeHidden()
+  await expect(said(page, 'Recorded: false: checked elsewhere (1 location).')).toBeVisible()
+  await expect(triageOf(page, first!.summary)).toHaveText('false: checked elsewhere (1 location)')
+  expect((await decisionsOf(admin, slug, first!.number))[0]).toMatchObject({ value: 'false', reason: 'checked-elsewhere', locations: ['src/guard.ts:3-9'], note: 'The guard stops it.' })
+  await expect(page.getByRole('button', { name: `Triage #${first!.number}`, exact: true })).toBeFocused()
+
+  await openMenu(page, second!.number)
+  await page.getByRole('menuitem', { name: 'Mark not exploitable…', exact: true }).click()
+  const not = page.getByRole('dialog', { name: 'Why not exploitable?', exact: true })
+  await not.getByRole('radio', { name: /^Not in the execute path/ }).click()
+  await not.getByRole('button', { name: 'Record not exploitable' }).click()
+  await expect(said(page, 'Recorded: not exploitable: not in the execute path.')).toBeVisible()
+  expect((await decisionsOf(admin, slug, second!.number))[0]).toMatchObject({ value: 'not-exploitable', reason: 'not-in-execute-path' })
+
+  // Escape closes a dialog and records nothing.
+  const [, , third] = await queueOf(admin, slug)
+  await openMenu(page, third!.number)
+  await page.getByRole('menuitem', { name: 'Mark false…', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Why false?', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(page.getByRole('button', { name: `Triage #${third!.number}`, exact: true })).toBeFocused()
+  expect(await decisionsOf(admin, slug, third!.number)).toEqual([])
+})
+
+test('judges ten findings from the bulk bar in one batch, and takes the batch back with one Undo', async ({ page }) => {
+  const slug = await projectWith('bulk', runCFile())
+  const ten = (await queueOf(admin, slug)).slice(0, 10)
+  await openProject(page, slug)
+  await expect(bar(page)).toHaveCount(0)
+
+  for (const row of ten) {
+    await tick(page, row.number)
+  }
+  await expect(bar(page)).toContainText('10 selected')
+  await bar(page).getByRole('button', { name: 'Mark true', exact: true }).click()
+
+  await expect(said(page, 'Recorded true on 10 findings.')).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+  for (const row of ten) {
+    await expect(triageOf(page, row.summary).first()).toHaveText('true')
+    expect((await decisionsOf(admin, slug, row.number))[0]).toMatchObject({ axis: 'judgement', value: 'true', decider: { name: people.triager.name } })
+  }
+  // The bar that held the focus has gone: the grid takes it.
+  await focusInGrid(page)
+
+  await toast(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(said(page, 'Recorded: undecided.')).toBeVisible()
+  for (const row of ten) {
+    await expect(triageOf(page, row.summary).first()).toHaveText('undecided')
+    expect((await decisionsOf(admin, slug, row.number)).map(decision => decision.value)).toEqual(['undecided', 'true'])
+  }
+})
+
+test('records a reason for a batch from the dialog titled with how many findings it decides', async ({ page }) => {
+  const slug = await projectWith('bulk-false')
+  const three = (await queueOf(admin, slug)).slice(0, 3)
+  await openProject(page, slug)
+  for (const row of three) {
+    await tick(page, row.number)
+  }
+
+  await bar(page).getByRole('button', { name: 'Mark false…', exact: true }).click()
+  const why = page.getByRole('dialog', { name: 'Why false? (3 findings)', exact: true })
+  await expect(why).toBeVisible()
+  await why.getByRole('radio', { name: /^Wrong claim/ }).click()
+  await why.getByRole('textbox', { name: 'Note (optional)' }).fill('Not what the claim says.')
+  await why.getByRole('button', { name: 'Record false' }).click()
+
+  await expect(said(page, 'Recorded false: wrong claim on 3 findings.')).toBeVisible()
+  for (const row of three) {
+    await expect(triageOf(page, row.summary)).toHaveText('false: wrong claim')
+    expect((await decisionsOf(admin, slug, row.number))[0]).toMatchObject({ axis: 'judgement', value: 'false', reason: 'wrong-claim', note: 'Not what the claim says.' })
+  }
+  await focusInGrid(page)
+})
+
+test('selects a range with Shift and a click, all shown with the header, and clears the selection with the focus on the grid', async ({ page }) => {
+  const slug = await projectWith('range')
+  const rows = await queueOf(admin, slug)
+  await openProject(page, slug)
+
+  await tick(page, rows[0]!.number)
+  await page.getByRole('checkbox', { name: `Select finding #${rows[3]!.number}`, exact: true }).click({ modifiers: ['Shift'] })
+  await expect(bar(page)).toContainText('4 selected')
+
+  await bar(page).getByRole('button', { name: 'Clear selection' }).click()
+  await expect(bar(page)).toHaveCount(0)
+  await focusInGrid(page)
+
+  await page.getByRole('checkbox', { name: 'Select all shown' }).click()
+  await expect(bar(page)).toContainText('7 selected')
+  // Every row is selected and nothing more matches: the bar offers no more to select.
+  await expect(bar(page).getByRole('button', { name: /matching this filter/ })).toHaveCount(0)
+})
+
+test('selects every finding the filter matches, up to a hundred, reading the rest first', async ({ page }) => {
+  const slug = await projectWith('select-all', runCFile())
+  await openProject(page, slug)
+  await expect(page.locator('tbody tr')).toHaveCount(50)
+
+  await page.getByRole('checkbox', { name: 'Select all shown' }).click()
+  await expect(bar(page)).toContainText('50 selected')
+  await bar(page).getByRole('button', { name: 'Select all 67 matching this filter' }).click()
+
+  await expect(page.locator('tbody tr')).toHaveCount(67)
+  await expect(bar(page)).toContainText('67 selected')
+  await expect(bar(page).getByRole('button', { name: /matching this filter/ })).toHaveCount(0)
+  // The button left under the focus: it is on the bar's first action.
+  await expect(bar(page).getByRole('button', { name: 'Mark true' })).toBeFocused()
+})
+
+test('shows a conflict from a row\'s menu and then the other person\'s decision in the row', async ({ page }) => {
+  const slug = await projectWith('conflict')
   const [first] = await queueOf(admin, slug)
-  await openQueue(page, slug)
-  await expect(selectedRow(page)).toContainText(first!.summary)
+  await openProject(page, slug)
+  await expect(rowOf(page, first!.summary)).toBeVisible()
 
   // Another person decides the same finding while the queue is open: the row was not told.
   await decide(admin, slug, first!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', run: 1, elapsedMs: 4000 })
+  await openMenu(page, first!.number)
+  await page.getByRole('menuitem', { name: 'Mark true', exact: true }).click()
 
-  await page.keyboard.press('t')
   await expect(said(page, 'Someone else decided this finding since you opened it: the page now shows their decision.')).toBeVisible()
-  await expect(selectedRow(page)).toContainText(first!.summary)
   await expect(triageOf(page, first!.summary)).toHaveText('false: wrong claim')
   // Nothing of the loser's was recorded.
   expect(await decisionsOf(admin, slug, first!.number)).toMatchObject([{ value: 'false', decider: { name: people.admin.name } }])
 })
 
-test('waits while a chooser is open, and records its decision on the finding it was opened for', async ({ page }) => {
-  const slug = await projectWith('chooser-open')
-  const [first, second] = await queueOf(admin, slug)
-  await openQueue(page, slug)
-  await expect(selectedRow(page)).toContainText(first!.summary)
-
-  await page.keyboard.press('f')
-  const why = chooserOf(page, 'Why false?')
-  await expect(why).toBeVisible()
-  for (const key of ['j', 'k', 'd', 'u', 't']) {
-    await page.keyboard.press(key)
+test('says which findings of a batch another person decided first, and shows their decisions', async ({ page }) => {
+  const slug = await projectWith('conflict-batch')
+  const [first, second, third] = await queueOf(admin, slug)
+  await openProject(page, slug)
+  for (const row of [first!, second!, third!]) {
+    await tick(page, row.number)
   }
-  await expect(selectedRow(page)).toContainText(first!.summary)
-  await expect(page).toHaveURL(`/projects/${slug}/findings`)
-  await page.keyboard.press('w')
-  await page.keyboard.press('Enter')
-  await expect(why).toBeHidden()
 
-  expect((await decisionsOf(admin, slug, first!.number))).toMatchObject([{ value: 'false', reason: 'wrong-claim' }])
-  expect(await decisionsOf(admin, slug, second!.number)).toEqual([])
+  await decide(admin, slug, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', run: 1, elapsedMs: 4000 })
+  await bar(page).getByRole('button', { name: 'Mark true', exact: true }).click()
+
+  await expect(said(page, 'Recorded on 2 of 3: 1 finding was decided by someone else since you loaded them. The queue now shows their decisions.')).toBeVisible()
+  await expect(triageOf(page, first!.summary)).toHaveText('true')
+  await expect(triageOf(page, second!.summary)).toHaveText('false: wrong claim')
+  await expect(triageOf(page, third!.summary)).toHaveText('true')
+  expect(await decisionsOf(admin, slug, second!.number)).toHaveLength(1)
+
+  // Undo takes back what was recorded and leaves the other person's decision alone.
+  await toast(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(triageOf(page, first!.summary)).toHaveText('undecided')
+  await expect(triageOf(page, second!.summary)).toHaveText('false: wrong claim')
+  expect(await decisionsOf(admin, slug, second!.number)).toHaveLength(1)
 })
 
-test('goes back to the selected row when a chooser closes, where enter opens the finding', async ({ page }) => {
-  const slug = await projectWith('focus-back')
-  const [first] = await queueOf(admin, slug)
-  await openQueue(page, slug)
-  await expect(selectedRow(page)).toContainText(first!.summary)
+test('lists the findings of every project, with the Project column, and judges across them in one batch', async ({ page }) => {
+  const tag = freshSlug('across')
+  const own = (name: string) => changedResult('all-profiles', (result) => {
+    for (const list of ['kept', 'unreviewed'] as const) {
+      for (const finding of result[list] as Array<{ file: string }>) {
+        finding.file = `${tag}/${name}/${finding.file}`
+      }
+    }
+  })
+  const [one, two] = [await projectWith('across-one', own('one')), await projectWith('across-two', own('two'))]
+  await openQueue(page, `/findings?q=${encodeURIComponent(`status:open judgement:undecided file:${tag}`)}`)
 
-  await page.keyboard.press('f')
-  const why = chooserOf(page, 'Why false?')
-  await expect(why).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(why).toBeHidden()
-  await expect(selectedRow(page)).toBeFocused()
+  await expect(page.getByRole('grid', { name: 'Findings across projects' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Project', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Project', { exact: true })).toBeVisible()
+  await expect(page.locator('tbody tr')).toHaveCount(14)
+  await expect(page.locator('tbody tr [data-label="Project"]', { hasText: one })).toHaveCount(7)
+  await expect(page.locator('tbody tr [data-label="Project"]', { hasText: two })).toHaveCount(7)
 
-  await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(`/projects/${slug}/findings/${first!.number}`)
-})
-
-test('typing t, f, n, u and r in the filter and in a note decides nothing', async ({ page }) => {
-  const slug = await projectWith('typing')
-  const [first] = await queueOf(admin, slug)
-  await openQueue(page, slug)
-
-  // In the filter: the letters are the line's, and the queue says nothing matches them.
-  await page.keyboard.press('/')
-  const filter = page.getByRole('textbox', { name: 'Filter' })
-  await expect(filter).toBeFocused()
-  await filter.fill('')
-  await page.keyboard.type('tfnurjkd')
-  await expect(filter).toHaveValue('tfnurjkd')
-  await page.keyboard.press('Enter')
-  await expect(page.getByText('No finding matches tfnurjkd. Change the filter with /.')).toBeVisible()
-  await expect(toast(page)).not.toContainText('Recorded')
-
-  // In a note: the chooser stays open, holds the letters, and Escape cancels it.
-  await filter.fill('')
-  await page.keyboard.press('Escape')
-  await page.goto(`/projects/${slug}/findings`)
-  await expect(selectedRow(page)).toContainText(first!.summary)
-  await page.keyboard.press('f')
-  await page.keyboard.press('w')
-  await page.getByRole('textbox', { name: 'Note (optional)' }).click()
-  await page.keyboard.type('tfnurwcpm')
-  await expect(page.getByRole('textbox', { name: 'Note (optional)' })).toHaveValue('tfnurwcpm')
-  await expect(chooserOf(page, 'Why false?')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(chooserOf(page, 'Why false?')).toBeHidden()
-
-  for (const row of await queueOf(admin, slug, 'status:all judgement:all')) {
-    expect(await decisionsOf(admin, slug, row.number)).toEqual([])
+  // The same number in two projects: each row is its own finding.
+  const boxes = page.getByRole('checkbox', { name: /^Select finding/ })
+  await boxes.nth(0).click()
+  await boxes.nth(13).click()
+  await expect(bar(page)).toContainText('2 selected')
+  await bar(page).getByRole('button', { name: 'Mark true', exact: true }).click()
+  await expect(said(page, 'Recorded true on 2 findings.')).toBeVisible()
+  const decided = []
+  for (const slug of [one, two]) {
+    for (const row of await queueOf(admin, slug, 'status:open judgement:true')) {
+      decided.push(slug)
+      expect((await decisionsOf(admin, slug, row.number))[0]).toMatchObject({ value: 'true' })
+    }
   }
+  expect(decided.toSorted()).toEqual([one, two].toSorted())
+
+  // The Project select writes the project word, and a finding's link goes to its own project.
+  await page.getByLabel('Project', { exact: true }).selectOption(two)
+  await expect.poll(queryOf(page)).toContain(`project:${two}`)
+  await expect(page.locator('tbody tr')).toHaveCount(6)
+  await page.locator('tbody tr th a').first().click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${two}/findings/\\d+$`))
 })
 
-test('shows and hides the discarded findings with d, and says how many are hidden', async ({ page }) => {
-  const slug = await projectWith('discarded')
-  await openQueue(page, slug)
-  await expect(page.getByText('unreviewed findings are always shown · 2 discarded hidden (d shows them) · run #1 of 3333333 is a full result')).toBeVisible()
-  await expect(page.getByText('7 of 9')).toBeVisible()
-  await expect(page.locator('tbody tr')).toHaveCount(7)
-
-  await page.keyboard.press('d')
-  await expect(page.getByText('discarded findings shown (d hides them)')).toBeVisible()
-  await expect(page.locator('tbody tr')).toHaveCount(9)
-  await expect(page.locator('tbody tr', { hasText: 'discarded: ' })).toHaveCount(2)
-  await expect(page.getByText('9 of 9')).toBeVisible()
-
-  await page.keyboard.press('d')
-  await expect(page.getByText('2 discarded hidden (d shows them)')).toBeVisible()
-  await expect(page.locator('tbody tr')).toHaveCount(7)
-})
-
-test('never leaves the selected row under the sticky header', async ({ page }) => {
+test('keeps the focused row clear of the sticky header and the bulk bar while the arrows move through a long queue', async ({ page }) => {
   const slug = await projectWith('sticky', runCFile())
-  await page.setViewportSize({ width: 1280, height: 420 })
-  await openQueue(page, slug)
+  await page.setViewportSize({ width: 1280, height: 520 })
+  await openProject(page, slug)
   const header = page.getByRole('banner')
+  await page.getByRole('checkbox', { name: /^Select finding/ }).first().click()
+  await expect(bar(page)).toBeVisible()
 
   const clear = async () => {
-    const bottom = (await header.boundingBox())!.y + (await header.boundingBox())!.height
-    const top = (await selectedRow(page).boundingBox())!.y
-    expect(top).toBeGreaterThanOrEqual(bottom)
+    const top = (await header.boundingBox())!.y + (await header.boundingBox())!.height
+    const bottom = (await bar(page).boundingBox())!.y
+    const focused = (await page.locator(':focus').boundingBox())!
+    expect(focused.y).toBeGreaterThanOrEqual(top)
+    expect(focused.y + focused.height).toBeLessThanOrEqual(bottom)
   }
   for (let step = 0; step < 20; step += 1) {
-    await page.keyboard.press('j')
+    await page.keyboard.press('ArrowDown')
     await clear()
   }
   for (let step = 0; step < 20; step += 1) {
-    await page.keyboard.press('k')
+    await page.keyboard.press('ArrowUp')
     await clear()
   }
 })
 
-test('goes on to the next page of a long queue when j reaches the last row', async ({ page }) => {
+test('moves through the grid with the keys, and goes on to the next page when a key passes the last row', async ({ page }) => {
   const slug = await projectWith('paged', runCFile())
-  await openQueue(page, slug)
+  await openProject(page, slug)
   await expect(page.locator('tbody tr')).toHaveCount(50)
 
-  for (let step = 0; step < 50; step += 1) {
-    await page.keyboard.press('j')
-  }
+  await page.getByRole('checkbox', { name: /^Select finding/ }).first().focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('tbody tr').first().getByRole('link')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator('tbody tr').nth(1).getByRole('link')).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(page.locator('tbody tr').nth(1).getByRole('checkbox')).toBeFocused()
+  await page.keyboard.press('Control+End')
+  await expect(page.locator('tbody tr').nth(49).getByRole('checkbox')).toBeFocused()
 
+  await page.keyboard.press('ArrowDown')
   await expect(page.locator('tbody tr')).toHaveCount(67)
-  await expect(selectedRow(page)).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator('tbody tr').nth(50)).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('tbody tr').nth(50).getByRole('checkbox')).toBeFocused()
+
+  // Shift and Space selects the row from any of its controls, and Space the checkbox in focus.
+  await page.keyboard.press('Space')
+  await expect(bar(page)).toContainText('1 selected')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Shift+Space')
+  await expect(bar(page)).toHaveCount(0)
 })
 
-test('says why the queue is empty, for no run, no kept finding and no match', async ({ page }) => {
+test('reads the next page on Show more findings', async ({ page }) => {
+  const slug = await projectWith('more', runCFile())
+  await openProject(page, slug)
+  await expect(page.locator('tbody tr')).toHaveCount(50)
+
+  await page.getByRole('button', { name: 'Show more findings' }).click()
+
+  await expect(page.locator('tbody tr')).toHaveCount(67)
+  await expect(page.getByRole('button', { name: 'Show more findings' })).toHaveCount(0)
+  // The button left under the focus: it is on the first row the page added (the 51st), not on the body.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('tr')?.getAttribute('aria-rowindex'))).toBe('52')
+})
+
+test('says why the queue is empty, for no run, no kept finding and no match, and what a refused filter was', async ({ page }) => {
   const none = await projectWith('none', null)
   const empty = await projectWith('empty', changedResult('minimal', (result) => {
     result.kept = []
@@ -293,15 +451,45 @@ test('says why the queue is empty, for no run, no kept finding and no match', as
 
   await page.goto(`/projects/${none}/findings`)
   await expect(page.getByText('No result yet. Upload one: run quorum with -f json, then drop the file on Upload.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Upload a result' })).toHaveCount(2)
 
   await page.goto(`/projects/${empty}/findings`)
-  await expect(page.getByText('No kept finding in 1 run; 0 discarded, shown with d.')).toBeVisible()
+  await expect(page.getByText('No kept finding in 1 read run; 0 discarded.')).toBeVisible()
 
-  await page.goto(`/projects/${full}/findings?q=nothing-matches-this`)
-  await expect(page.getByText('No finding matches nothing-matches-this. Change the filter with /.')).toBeVisible()
+  await page.goto(`/projects/${full}/findings?q=file:nothing-matches-this`)
+  await expect(page.getByText('No finding matches these filters.')).toBeVisible()
+  await page.getByRole('button', { name: 'Clear filters' }).last().click()
+  await expect(page.getByRole('grid')).toBeVisible()
 
   await page.goto(`/projects/${full}/findings?q=colour:red`)
   await expect(page.getByRole('alert')).toHaveText('Unknown filter colour: use status, judgement, profile, list, file, level, run, new or age.')
   await page.goto(`/projects/${full}/findings?q=status:closed`)
   await expect(page.getByRole('alert')).toHaveText('Filter status takes open, resolved or all.')
+})
+
+test('shows a viewer the findings with no checkbox, no bulk bar and no row menu', async ({ page, playwright }) => {
+  const slug = await projectWith('viewer')
+  await giveRole(playwright, admin, people.viewer.subject, 'viewer')
+  await signIn(page, people.viewer.subject)
+  await page.goto(`/projects/${slug}/findings`)
+
+  await expect(page.getByRole('grid')).toBeVisible()
+  await expect(page.locator('tbody tr')).toHaveCount(7)
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Triage #/ })).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+})
+
+test('is one page for the project and for every project: the selection of the queue left is gone', async ({ page }) => {
+  const slug = await projectWith('reuse')
+  const [first] = await queueOf(admin, slug)
+  await openProject(page, slug)
+  await tick(page, first!.number)
+  await expect(bar(page)).toBeVisible()
+
+  await page.locator('a[href="/findings"]').click()
+
+  await expect(page.getByRole('grid', { name: 'Findings across projects' })).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
 })

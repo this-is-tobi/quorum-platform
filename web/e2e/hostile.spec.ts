@@ -47,13 +47,14 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
   await expect(page.locator('tbody tr')).toHaveCount(rows.length)
   const drawn = await page.locator('tbody tr').evaluateAll(trs => trs.map(tr => ({
     href: tr.querySelector('a')?.getAttribute('href') ?? '',
-    where: tr.children[5]?.textContent ?? '',
-    claim: tr.children[6]?.textContent ?? '',
+    where: tr.querySelector('th .font-mono')?.textContent ?? '',
+    claim: tr.querySelector('th a')?.textContent ?? '',
   })))
   for (const { name, input, showHidden } of wellFormed) {
     const row = rowOf(input)
     const queued = drawn.find(candidate => candidate.href === findingPath(row.number))
-    expect(queued, name).toEqual({ href: findingPath(row.number), where: `${showHidden}:${row.line}`, claim: showHidden })
+    // The place line is the file and its line, and the finding's number: a queue row does not carry the rule.
+    expect(queued, name).toEqual({ href: findingPath(row.number), where: `${showHidden}:${row.line} · #${row.number}`, claim: showHidden })
   }
 
   for (const { name, input, showHidden } of wellFormed) {

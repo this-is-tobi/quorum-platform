@@ -26,6 +26,8 @@ declare module 'vue-router' {
     layout: 'app' | 'bare'
     /** The steps from the overview to the page, which are the breadcrumbs and, last first, the document's title. */
     crumbs: (route: RouteLocationNormalized) => Crumb[]
+    /** What a page that is the queue lists: one project's findings, or the organization's across its projects. */
+    scope?: 'project' | 'org'
   }
 }
 
@@ -61,12 +63,12 @@ function projectCrumb(route: RouteLocationNormalized): Crumb {
 
 const projectPage = (label: string) => (route: RouteLocationNormalized): Crumb[] => [overview, projectCrumb(route), { label }]
 
-// A page numbered within one of the project's lists: the list's crumb leads back to it.
+// A page numbered within one of the project's lists: the list's crumb leads back to it, a finding's to the queue it was walked in (the filter and the sort its address carries).
 function numberedPage(list: 'queue' | 'runs', label: string, param: 'finding' | 'run') {
   return (route: RouteLocationNormalized): Crumb[] => [
     overview,
     projectCrumb(route),
-    { label, to: { name: list, params: { project: String(route.params.project) } } },
+    { label, to: { name: list, params: { project: String(route.params.project) }, ...(list === 'queue' ? { query: route.query } : {}) } },
     { label: numbered(Number(route.params[param])) },
   ]
 }
@@ -95,7 +97,7 @@ async function chooseUpload(to: RouteLocationNormalized): Promise<true | RouteLo
 /**
  * The app's routes, each page loaded alone when it is first opened. The shell answers every path that is not the
  * API's, the sign-in's or an asset, so the router decides what a path shows (Decision 17): the overview, the
- * projects, a project's dashboard, queue, findings, runs, upload and settings, the upload that has no project yet, the members and the
+ * projects, the findings across projects, a project's dashboard, queue, findings, runs, upload and settings, the upload that has no project yet, the members and the
  * platform of the settings, and for a path it does not know the not-found page. 0.1.0's `/projects/:project/summary`
  * and `/admin` redirect to their new addresses, with the query and the hash kept, and `/upload` to the upload of the
  * project last visited.
@@ -108,7 +110,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects', name: 'projects', component: () => import('~/pages/ProjectsPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.projects }] } },
   { path: '/projects/:project', name: 'dashboard', component: () => import('~/pages/DashboardPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.dashboard) } },
   { path: '/projects/:project/summary', redirect: { name: 'dashboard' } },
-  { path: '/projects/:project/findings', name: 'queue', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.findings) } },
+  { path: '/findings', name: 'findings', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', scope: 'org', crumbs: () => [overview, { label: pageNames.findings }] } },
+  { path: '/projects/:project/findings', name: 'queue', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', scope: 'project', crumbs: projectPage(pageNames.findings) } },
   { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: () => import('~/pages/FindingPage.vue'), meta: { layout: 'app', crumbs: numberedPage('queue', pageNames.findings, 'finding') } },
   { path: '/projects/:project/runs', name: 'runs', component: () => import('~/pages/RunsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.runs) } },
   { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: () => import('~/pages/RunPage.vue'), meta: { layout: 'app', crumbs: numberedPage('runs', pageNames.runs, 'run') } },

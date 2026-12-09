@@ -20,6 +20,7 @@ export interface NavItem {
 export const navItems: readonly NavItem[] = [
   { name: 'overview', label: pageNames.overview, icon: LayoutDashboard, scope: 'org' },
   { name: 'projects', label: pageNames.projects, icon: FolderGit, scope: 'org' },
+  { name: 'findings', label: pageNames.findings, icon: ListChecks, scope: 'org' },
   { name: 'dashboard', label: pageNames.dashboard, icon: ChartColumn, scope: 'project' },
   { name: 'queue', label: pageNames.findings, icon: ListChecks, scope: 'project', count: 'undecided' },
   { name: 'runs', label: pageNames.runs, icon: History, scope: 'project' },

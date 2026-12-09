@@ -59,13 +59,58 @@ async function askToArchive(page: Page, { project }: Where) {
   await page.getByRole('menuitem', { name: 'Archive…', exact: true }).click()
 }
 
+// The queue is done once its grid is drawn.
+const queueGrid = (page: Page) => page.getByRole('grid')
+
+/** Ticks the first three rows of the queue, which shows the bulk bar. */
+async function selectRows(page: Page) {
+  await expect(queueGrid(page)).toBeVisible()
+  const boxes = page.getByRole('checkbox', { name: /^Select finding/ })
+  for (const index of [0, 1, 2]) {
+    await boxes.nth(index).click()
+  }
+}
+
+/** Opens the menu of the queue's first row, and with a name picks that item of it. */
+function rowMenu(item?: string) {
+  return async (page: Page) => {
+    await expect(queueGrid(page)).toBeVisible()
+    await page.getByRole('button', { name: /^Triage #/ }).first().click()
+    if (item !== undefined) {
+      await page.getByRole('menuitem', { name: item, exact: true }).click()
+    }
+  }
+}
+
+/** Answers the read of a project's queue with the platform's problem, so that the queue says it did not load. */
+async function refuseQueue(page: Page) {
+  await page.route(/\/v1\/projects\/[^/]+\/findings(\?.*)?$/, route => route.fulfill({
+    status: 500,
+    contentType: 'application/problem+json',
+    body: JSON.stringify({ status: 500, code: 'internal', title: 'Something went wrong on the platform\'s side.' }),
+  }))
+}
+
 /** The views of the shared server, which a project of a result and a finding of it open. */
 export const mainViews: View[] = [
   { name: 'sign-in', path: () => '/sign-in', as: null, ready: heading('Sign in to quorum-platform') },
   { name: 'sign-in-failed', path: () => '/sign-in?failed=unavailable', as: null, ready: page => page.getByRole('alert').filter({ hasText: 'The identity provider did not answer: try again in a few seconds.' }) },
   { name: 'no-role', path: () => '/no-role', as: people.newcomer.subject, ready: heading('No role yet') },
   { name: 'upload', path: () => '/upload', as: people.admin.subject, ready: page => page.getByRole('combobox', { name: 'Project', exact: true }) },
-  { name: 'queue', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.locator('tr[aria-selected="true"]') },
+  { name: 'queue', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: queueGrid },
+  { name: 'queue-chips', path: ({ project }) => `/projects/${project}/findings?q=status:open+judgement:all+run:1+new:1+age:0-`, as: people.admin.subject, ready: page => page.getByText('Run #1', { exact: true }) },
+  { name: 'queue-sorted', path: ({ project }) => `/projects/${project}/findings?sort=last-seen`, as: people.admin.subject, ready: page => page.getByRole('columnheader', { name: /Seen/ }).and(page.locator('[aria-sort="descending"]')) },
+  { name: 'queue-selected', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('region', { name: 'Bulk triage' }), steps: selectRows },
+  { name: 'queue-menu', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('menu'), steps: rowMenu() },
+  { name: 'queue-why-false', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: rowMenu('Mark false…') },
+  { name: 'queue-why-not-exploitable', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why not exploitable?', exact: true }), steps: rowMenu('Mark not exploitable…') },
+  { name: 'queue-empty', path: ({ empty }) => `/projects/${empty}/findings`, as: people.admin.subject, ready: page => page.getByText('No result yet. Upload one: run quorum with -f json, then drop the file on Upload.', { exact: true }) },
+  { name: 'queue-no-match', path: ({ project }) => `/projects/${project}/findings?q=file:no-such-path`, as: people.admin.subject, ready: page => page.getByText('No finding matches these filters.', { exact: true }) },
+  { name: 'queue-filter-refused', path: ({ project }) => `/projects/${project}/findings?q=colour:red`, as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'Unknown filter colour' }) },
+  { name: 'queue-compact', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: queueGrid, before: async (page) => { await page.addInitScript(() => localStorage.setItem('qp-density', 'compact')) } },
+  { name: 'queue-viewer', path: ({ project }) => `/projects/${project}/findings`, as: people.viewer.subject, ready: queueGrid },
+  { name: 'queue-failed', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByText(/^The queue did not load/), before: refuseQueue },
+  { name: 'findings', path: () => '/findings', as: people.admin.subject, ready: page => page.getByRole('grid', { name: 'Findings across projects', exact: true }) },
   { name: 'finding', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByText('the quote matched line') },
   { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: heading(/^Run #1 · /) },
   { name: 'runs', path: ({ project }) => `/projects/${project}/runs`, as: people.admin.subject, ready: page => page.getByText(/^Run #1 · /) },

@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { decisionInput, headOf, locationsOf, rowAfter, shownOf } from './decision'
+import { batchInput, decisionInput, draftOf, headOf, itemKey, locationsOf, replacedBy, rowAfter, rowWith, shownOf, undoBatches } from './decision'
 
 const shown = { run: 4, judgementDecision: 'judgement-id', lifecycleDecision: 'lifecycle-id', since: 1_000 }
 
@@ -48,6 +48,15 @@ describe('decisionInput', () => {
       run: 4,
       elapsedMs: 0,
     })
+  })
+})
+
+describe('decisionInput without a time', () => {
+  it('sends no time for a decision the person did not take on a page they were reading', () => {
+    const input = decisionInput({ axis: 'judgement', value: 'true' }, { run: 4 }, 9_000)
+
+    expect(input).toEqual({ axis: 'judgement', value: 'true', run: 4 })
+    expect('elapsedMs' in input).toBe(false)
   })
 })
 
@@ -109,5 +118,136 @@ describe('rowAfter', () => {
 
     expect('judgementDecision' in after).toBe(false)
     expect('lifecycleDecision' in after).toBe(false)
+  })
+})
+
+describe('draftOf', () => {
+  it('is the decision an action records at once, and none for the two that ask a reason first', () => {
+    expect(draftOf('true')).toEqual({ axis: 'judgement', value: 'true' })
+    expect(draftOf('undecided')).toEqual({ axis: 'judgement', value: 'undecided' })
+    expect(draftOf('resolve')).toEqual({ axis: 'lifecycle', value: 'resolved' })
+    expect(draftOf('reopen')).toEqual({ axis: 'lifecycle', value: 'open' })
+    expect(draftOf('false')).toBeUndefined()
+    expect(draftOf('not-exploitable')).toBeUndefined()
+  })
+})
+
+describe('itemKey', () => {
+  it('names a finding by its project and number', () => {
+    expect(itemKey('acme', 12)).toBe('acme/12')
+  })
+})
+
+describe('the queue\'s rows after a decision', () => {
+  const row = (number: number, extra: Partial<Row> = {}): Row => ({
+    number,
+    profile: 'security',
+    list: 'kept',
+    level: 'high',
+    votes: { kept: 3, total: 3, dissent: [], failed: [] },
+    judgement: { value: 'undecided' },
+    lifecycle: 'open',
+    run: 4,
+    firstSeen: '2026-12-01T10:00:00Z',
+    firstRun: 2,
+    runs: 3,
+    file: 'src/a.ts',
+    line: 5,
+    summary: 'Claim.',
+    ...extra,
+  })
+
+  describe('batchInput', () => {
+    it('posts each row with the decision it follows on the axis and the run it showed', () => {
+      const rows = [row(1, { judgementDecision: 'j1', lifecycleDecision: 'l1', run: 6 }), row(2)]
+
+      expect(batchInput(rows, { axis: 'judgement', value: 'true' }, 'acme')).toEqual({
+        axis: 'judgement',
+        value: 'true',
+        items: [{ project: 'acme', finding: 1, follows: 'j1', run: 6 }, { project: 'acme', finding: 2, run: 4 }],
+      })
+      expect(batchInput(rows, { axis: 'lifecycle', value: 'resolved' }, 'acme').items?.[0]).toEqual({ project: 'acme', finding: 1, follows: 'l1', run: 6 })
+    })
+
+    it('takes the project of each row across projects, and carries a reason, the places and a note that is not empty', () => {
+      const rows = [row(1, { project: { slug: 'acme', name: 'Acme' } }), row(1, { project: { slug: 'beta', name: 'Beta' } })]
+
+      expect(batchInput(rows, { axis: 'judgement', value: 'false', reason: 'checked-elsewhere', locations: ['src/g.ts:1-2'], note: ' Guarded. ' })).toEqual({
+        axis: 'judgement',
+        value: 'false',
+        reason: 'checked-elsewhere',
+        locations: ['src/g.ts:1-2'],
+        note: 'Guarded.',
+        items: [{ project: 'acme', finding: 1, run: 4 }, { project: 'beta', finding: 1, run: 4 }],
+      })
+      expect('note' in batchInput(rows, { axis: 'judgement', value: 'false', reason: 'wrong-claim', note: '  ' })).toBe(false)
+    })
+
+    it('refuses a row of no project when none is given', () => {
+      expect(() => batchInput([row(1)], { axis: 'judgement', value: 'true' })).toThrow('no project')
+    })
+  })
+
+  describe('rowWith', () => {
+    const decision = (extra: object) => ({ id: 'new', axis: 'judgement', value: 'true', createdAt: '2026-12-05T10:00:00Z', decider: { name: 'Tess' }, ...extra }) as components['schemas']['Decision']
+
+    it('holds a judgement decision as the judgement, and the decision the next one follows', () => {
+      expect(rowWith(row(1, { judgementDecision: 'old' }), decision({ value: 'false', reason: 'checked-elsewhere', locations: ['src/g.ts:1-2'] }))).toEqual(
+        row(1, { judgement: { value: 'false', reason: 'checked-elsewhere', locations: ['src/g.ts:1-2'] }, judgementDecision: 'new' }),
+      )
+    })
+
+    it('holds a lifecycle decision as the lifecycle', () => {
+      expect(rowWith(row(1), decision({ axis: 'lifecycle', value: 'resolved' }))).toEqual(row(1, { lifecycle: 'resolved', lifecycleDecision: 'new' }))
+    })
+  })
+
+  describe('replacedBy', () => {
+    it('is what the row held on the axis, none for an axis nobody decided', () => {
+      const held = row(1, { judgement: { value: 'false', reason: 'wrong-claim' }, judgementDecision: 'j', lifecycle: 'resolved' })
+
+      expect(replacedBy(held, 'judgement')).toEqual({ value: 'false', reason: 'wrong-claim' })
+      expect(replacedBy(held, 'lifecycle')).toBeUndefined()
+      expect(replacedBy(row(1, { lifecycle: 'resolved', lifecycleDecision: 'l' }), 'lifecycle')).toEqual({ value: 'resolved' })
+      expect(replacedBy(row(1), 'judgement')).toBeUndefined()
+    })
+  })
+
+  describe('undoBatches', () => {
+    const recorded = (finding: number, axis = 'judgement', project = 'acme') => ({ outcome: 'recorded' as const, project, finding, decision: { id: `new-${finding}`, axis, value: 'true', createdAt: '2026-12-05T10:00:00Z', decider: { name: 'Tess' } } as components['schemas']['Decision'] })
+    const result = (outcomes: components['schemas']['BatchOutcome'][]) => ({ batch: 'b', recorded: outcomes.length, outcomes })
+
+    it('makes one batch a group of findings that held the same, each following the decision just made', () => {
+      const replaced = new Map<string, { value: string, reason?: string, locations?: string[] } | undefined>([
+        ['acme/1', undefined],
+        ['acme/2', undefined],
+        ['acme/3', { value: 'false', reason: 'wrong-claim' }],
+        ['acme/4', { value: 'false', reason: 'checked-elsewhere', locations: ['src/g.ts:1-2'] }],
+        ['acme/5', { value: 'false', reason: 'checked-elsewhere', locations: ['src/h.ts:3-4'] }],
+      ])
+
+      expect(undoBatches(result([recorded(1), recorded(2), recorded(3), recorded(4), recorded(5)]), replaced)).toEqual([
+        { axis: 'judgement', value: 'undecided', items: [{ project: 'acme', finding: 1, follows: 'new-1' }, { project: 'acme', finding: 2, follows: 'new-2' }] },
+        { axis: 'judgement', value: 'false', reason: 'wrong-claim', items: [{ project: 'acme', finding: 3, follows: 'new-3' }] },
+        { axis: 'judgement', value: 'false', reason: 'checked-elsewhere', locations: ['src/g.ts:1-2'], items: [{ project: 'acme', finding: 4, follows: 'new-4' }] },
+        { axis: 'judgement', value: 'false', reason: 'checked-elsewhere', locations: ['src/h.ts:3-4'], items: [{ project: 'acme', finding: 5, follows: 'new-5' }] },
+      ])
+    })
+
+    it('skips what was not recorded, and takes open for a lifecycle nobody decided', () => {
+      const skipped = { outcome: 'conflict' as const, project: 'acme', finding: 9 }
+
+      expect(undoBatches(result([skipped, recorded(1, 'lifecycle')]), new Map())).toEqual([
+        { axis: 'lifecycle', value: 'open', items: [{ project: 'acme', finding: 1, follows: 'new-1' }] },
+      ])
+      expect(undoBatches(result([skipped]), new Map())).toEqual([])
+    })
+
+    it('keeps the projects of a batch across projects apart by finding', () => {
+      expect(undoBatches(result([recorded(1, 'judgement', 'acme'), recorded(1, 'judgement', 'beta')]), new Map([['beta/1', { value: 'true' }]]))).toEqual([
+        { axis: 'judgement', value: 'undecided', items: [{ project: 'acme', finding: 1, follows: 'new-1' }] },
+        { axis: 'judgement', value: 'true', items: [{ project: 'beta', finding: 1, follows: 'new-1' }] },
+      ])
+    })
   })
 })

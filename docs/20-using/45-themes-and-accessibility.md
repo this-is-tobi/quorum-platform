@@ -1,6 +1,6 @@
 # Themes and accessibility
 
-The app wears the look a person chooses for it, and the choices are theirs alone: they are kept in the browser, not on the platform, and no one else sees them. This page is the three choices, where they are, what they do when none is made, and how the sidebar behaves on a wide screen and on a narrow one.
+The app wears the look a person chooses for it, and the choices are theirs alone: they are kept in the browser, not on the platform, and no one else sees them. This page is the three choices, where they are, what they do when none is made, how the sidebar behaves on a wide screen and on a narrow one, and the keys of the pages' grid and widgets.
 
 ## The three choices
 
@@ -29,6 +29,38 @@ Every pair of text and background the app draws is held to the contrast of WCAG 
 On a screen of 1,024 pixels or more, the sidebar is on the left, with the project switcher, the organization's pages, the current project's, and for an admin the administration. The first button of the header hides it to a column of icons, each with its name in a tooltip, and shows it again; the choice is kept in this browser under `qp-sidebar`.
 
 Under 1,024 pixels the sidebar is a sheet. The same button, named `Open the menu`, opens it from the left; a choice of a page closes it, and so does `Close the menu`, `escape` or a press outside it. Under 640 pixels, your name in the header shrinks to your initials, and the breadcrumbs keep the current page alone, with the pages before it behind a button named `Earlier pages`. The first link of every page, `Skip to the page`, is the first stop of the keyboard and takes it to the page's content.
+
+## The keyboard
+
+Every control of the app is reached and worked by keyboard, in the order it is read, and a control that has the focus is outlined. There are no single-letter keys outside the finding's page: a letter typed in a field is the field's.
+
+### The queue's grid
+
+The queue is a data grid with one tab stop: `Tab` enters it at the last control the focus was on, or the first, and leaves it at the next `Tab`. Inside, the arrows move the focus:
+
+| Key | Does |
+| --- | --- |
+| `Up`, `Down` | Move a row, keeping the column; `Up` from the first row reaches the header, whose `Level` and `Seen` buttons sort |
+| `Left`, `Right` | Move among the row's checkbox, claim link and menu button |
+| `Home`, `End` | Go to the first and the last control of the row |
+| `Ctrl+Home`, `Ctrl+End` | Go to the first and the last row loaded |
+| `Page Up`, `Page Down` | Move 10 rows; past the last row loaded, they read the next page and go on |
+| `Space` | Ticks the checkbox in focus |
+| `Shift+Space` | Selects the row from any of its controls |
+| `Enter` | Follows the claim's link, or opens the row's menu from its button |
+
+A click with `Shift` on a row's checkbox selects the rows from the last one ticked. While a menu or a dialog is open, the grid takes none of these keys. Whatever closes (the bulk bar after a decision, a toast's `Undo`, a dialog) leaves the focus on a control that is still there: the grid when what held it is gone, the button that opened a dialog when it is not. While the bulk bar shows, the page keeps room for it, so that a focused control is never under it.
+
+### Menus, dialogs, selects and toasts
+
+| Widget | Keys |
+| --- | --- |
+| A menu (a row's `Triage #<n>`, your name's) | `Enter`, `Space` or `Down` opens it; `Up` and `Down` move, a letter jumps to the item that begins with it, `Enter` chooses, `Escape` closes and gives the focus back to its button |
+| A dialog | Holds the focus while it is open; `Tab` and `Shift+Tab` go round it, `Escape` closes it, and the focus goes back to what opened it |
+| A choice of radio buttons (the reason of a dialog) | `Tab` enters the group, the arrows choose |
+| A select (`Status`, `Judgement`, `Sort`) | The browser's own: `Up`, `Down`, a letter, `Enter` |
+| A switch (`Show discarded findings`) | `Space` |
+| The toasts | `Alt+T` moves the focus to them, where `Undo` is a button; a toast with an action stays 8 seconds, and waits while the pointer is over it or the focus is in it |
 
 ## Next
 

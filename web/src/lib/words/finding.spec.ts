@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { claimWords, coverageWords, decisionLine, evidenceRows, findingHead, levelWords, quoteWords, relatedLines, rowWhere, voteLines, whereWords, withheldWords } from './finding'
+import { claimWords, coverageWords, decisionLine, evidenceRows, findingHead, levelWords, placeWords, quoteWords, relatedLines, voteLines, whereWords, withheldWords } from './finding'
 
 type Page = components['schemas']['FindingPage']
 type Occurrence = components['schemas']['Occurrence']
@@ -103,17 +103,23 @@ describe('the queue\'s words', () => {
     ...extra,
   })
 
-  it.each<[Row, string, string]>([
-    [row(), 'high', 'src/a.ts:12'],
-    [row({ level: 'low', rule: 'io-errors' }), 'low', 'src/a.ts:12 · io-errors'],
-    [row({ list: 'unreviewed', level: undefined }), '—', 'src/a.ts:12'],
-    [row({ list: 'discarded', level: undefined }), '—', 'src/a.ts:12'],
-    [row({ line: 0, rule: 'io-errors' }), 'high', 'src/a.ts · io-errors'],
-    [row({ file: '' }), 'high', '(no path):12'],
-    [row({ file: '', line: 0 }), 'high', '(no path)'],
-  ])('says the level and the place of %#', (given, level, where) => {
+  it.each<[Row, string]>([
+    [row(), 'high'],
+    [row({ level: 'low', rule: 'io-errors' }), 'low'],
+    [row({ list: 'unreviewed', level: undefined }), '—'],
+    [row({ list: 'discarded', level: undefined }), '—'],
+  ])('says the level of %#', (given, level) => {
     expect(levelWords(given)).toBe(level)
-    expect(rowWhere(given)).toBe(where)
+  })
+
+  it.each<[string, number | undefined, string]>([
+    ['src/a.ts', 12, 'src/a.ts:12'],
+    ['src/a.ts', 0, 'src/a.ts'],
+    ['src/a.ts', undefined, 'src/a.ts'],
+    ['', 12, '(no path):12'],
+    ['', 0, '(no path)'],
+  ])('says the place of %s at line %s', (file, line, where) => {
+    expect(placeWords(file, line)).toBe(where)
   })
 
   it('puts the list before the claim of an unreviewed or a discarded finding', () => {
