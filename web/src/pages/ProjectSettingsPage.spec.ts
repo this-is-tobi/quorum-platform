@@ -1,0 +1,423 @@
+import type { VueWrapper } from '@vue/test-utils'
+import type { Router } from 'vue-router'
+import type { components } from '~/types/api'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
+import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
+import { fakePlatform, problem } from '~/test/platform'
+import ProjectSettingsPage from './ProjectSettingsPage.vue'
+
+const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
+
+vi.mock('~/lib/api', async (original) => {
+  const module = await original<typeof import('~/lib/api')>()
+  return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
+
+type Project = components['schemas']['Project']
+
+const payments: Project = { slug: 'acme-payments', name: 'Acme payments', repository: 'https://code.example.com/acme/payments', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
+const web: Project = { ...payments, slug: 'acme-web', name: 'Acme web', repository: 'https://code.example.com/acme/web', defaultBranch: 'trunk' }
+const legacy: Project = { ...payments, slug: 'acme-legacy', name: 'Acme legacy', archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
+
+const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, noAdmin: false })
+const admin = person(['projects.read', 'projects.write'])
+const viewer = person(['projects.read'])
+
+let fake: ReturnType<typeof fakePlatform>
+let mounted: VueWrapper | undefined
+let router: Router
+
+async function page(options: { me?: ReturnType<typeof person>, slug?: string, list?: Project[] | null } = {}) {
+  useSession().me.value = options.me ?? admin
+  useProjects().list.value = options.list === undefined ? [payments, legacy] : options.list
+  const component = { render: () => null }
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'overview', component },
+      { path: '/projects/:project/settings', name: 'project-settings', component: ProjectSettingsPage },
+    ],
+  })
+  await router.push(`/projects/${options.slug ?? 'acme-payments'}/settings`)
+  mounted = mount(ProjectSettingsPage, { global: { plugins: [router] }, attachTo: document.body })
+  await flushPromises()
+  return mounted
+}
+
+const input = (wrapper: VueWrapper, label: string) => wrapper.findAll('label').find(candidate => candidate.text() === label)!.element.control as HTMLInputElement
+const saveButton = (wrapper: VueWrapper) => wrapper.findAll('button').find(button => button.text() === 'Save changes')!
+const card = (wrapper: VueWrapper, name: string) => wrapper.findAll('[role="region"]').find(section => section.attributes('aria-label') === name)
+const read = (wrapper: VueWrapper) => wrapper.findAll('dt').map(term => [term.text(), term.element.nextElementSibling?.textContent])
+
+async function type(wrapper: VueWrapper, label: string, value: string) {
+  const field = input(wrapper, label)
+  field.value = value
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushPromises()
+}
+
+beforeEach(() => {
+  fake = fakePlatform()
+  platform.current = fake.fetch
+  useProjects().reset()
+  fake.answer('GET /v1/projects', { body: [payments, legacy] })
+})
+
+afterEach(() => {
+  mounted?.unmount()
+  mounted = undefined
+  document.body.replaceChildren()
+  useSession().reset()
+  useProjects().reset()
+})
+
+describe('projectSettingsPage', () => {
+  it('titles the page Settings, with the card Details holding the four fields', async () => {
+    const wrapper = await page()
+
+    expect(wrapper.find('h1').text()).toBe('Settings')
+    const details = card(wrapper, 'Details')!
+    expect(details.find('h2').text()).toBe('Details')
+    expect(details.findAll('label').map(label => label.text())).toEqual(['Name', 'Repository', 'Default branch', 'Slug'])
+    expect([input(wrapper, 'Name').value, input(wrapper, 'Repository').value, input(wrapper, 'Default branch').value, input(wrapper, 'Slug').value]).toEqual(['Acme payments', 'https://code.example.com/acme/payments', 'main', 'acme-payments'])
+    expect(card(wrapper, 'Details')!.attributes('aria-labelledby')).toBeUndefined()
+  })
+
+  it('lets an admin edit the name, the repository and the default branch, and never the slug, which says why', async () => {
+    const wrapper = await page()
+
+    expect(['Name', 'Repository', 'Default branch'].map(label => input(wrapper, label).readOnly)).toEqual([false, false, false])
+    expect(input(wrapper, 'Slug').readOnly).toBe(true)
+    expect(wrapper.text()).toContain('The slug names the project in addresses and in CI\'s trust: it does not change.')
+    expect(input(wrapper, 'Slug').getAttribute('aria-describedby')).toBe(wrapper.find('[data-slot="field-description"]').attributes('id'))
+  })
+
+  it('saves what changed, alone, says Saved. and reads the projects again', async () => {
+    fake.answer('PATCH /v1/projects/acme-payments', { body: { ...payments, name: 'Payments' } })
+    const wrapper = await page()
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(saveButton(wrapper).attributes('type')).toBe('submit')
+
+    await type(wrapper, 'Name', 'Payments')
+    expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
+    fake.answer('GET /v1/projects', { body: [{ ...payments, name: 'Payments' }, legacy] })
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(await fake.made('PATCH /v1/projects/acme-payments')[0]!.json()).toEqual({ name: 'Payments' })
+    expect(wrapper.find('[role="status"]').text()).toBe('Saved.')
+    expect(useProjects().list.value?.[0]?.name).toBe('Payments')
+    expect(input(wrapper, 'Name').value).toBe('Payments')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(toast).not.toHaveBeenCalled()
+
+    await type(wrapper, 'Default branch', 'trunk')
+    expect(wrapper.find('[role="status"]').text()).toBe('')
+  })
+
+  it('has its status region before it has its words, and empties it again', async () => {
+    const wrapper = await page()
+
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
+    expect(wrapper.find('[role="status"]').text()).toBe('')
+  })
+
+  it('shows project.repository-invalid under the repository', async () => {
+    fake.answer('PATCH /v1/projects/acme-payments', problem(422, 'project.repository-invalid', 'The repository must read https://<host>/<owner>/<name>, with no credentials, port, query or fragment.'))
+    const wrapper = await page()
+    await type(wrapper, 'Repository', 'http://code.example.com/acme/payments')
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const error = input(wrapper, 'Repository').closest('[data-slot="field"]')!.querySelector('[role="alert"]')!
+    expect(error.textContent).toBe('The repository must read https://<host>/<owner>/<name>, with no credentials, port, query or fragment.')
+    expect(input(wrapper, 'Repository').getAttribute('aria-invalid')).toBe('true')
+    expect(wrapper.find('[role="status"]').text()).toBe('')
+  })
+
+  it('shows the title of a 409 project.archived, as the text it is, when the project was archived since the list was read', async () => {
+    fake.answer('PATCH /v1/projects/acme-payments', problem(409, 'project.archived', `acme-payments${String.fromCharCode(0x202E)} is archived: it takes no new result.`))
+    const wrapper = await page()
+    await type(wrapper, 'Name', 'Payments')
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('form [role="alert"]').text()).toBe('acme-payments<U+202E> is archived: it takes no new result.')
+    expect(wrapper.find('form [role="alert"] [data-shown-text]').exists()).toBe(true)
+    expect(input(wrapper, 'Name').value).toBe('Payments')
+  })
+
+  it('says a request that never reached the platform in the words of a failure', async () => {
+    platform.current = async (request) => {
+      if (request.method === 'PATCH') {
+        throw new TypeError('Failed to fetch')
+      }
+      return fake.fetch(request)
+    }
+    const wrapper = await page()
+    await type(wrapper, 'Name', 'Payments')
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('form [role="alert"]').text()).toBe('The platform did not answer: Failed to fetch. Try again.')
+  })
+
+  describe('for anyone but an admin', () => {
+    it('reads the same values, read-only, with no Save changes and no archive card', async () => {
+      const wrapper = await page({ me: viewer })
+
+      expect(read(wrapper)).toEqual([['Name', 'Acme payments'], ['Repository', 'https://code.example.com/acme/payments'], ['Default branch', 'main'], ['Slug', 'acme-payments']])
+      expect(wrapper.text()).toContain('The slug names the project in addresses and in CI\'s trust: it does not change.')
+      expect(wrapper.find('input').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Save changes')
+      expect(card(wrapper, 'Archive')).toBeUndefined()
+      expect(wrapper.text()).not.toContain('Archive this project…')
+    })
+  })
+
+  describe('the card Archive', () => {
+    it('says what archiving keeps and refuses, for an admin, with Archive this project…', async () => {
+      const wrapper = await page()
+
+      const archive = card(wrapper, 'Archive')!
+      expect(archive.find('h2').text()).toBe('Archive')
+      expect(archive.text()).toContain('Archiving keeps every finding, run and decision readable, and refuses new results until the project is restored.')
+      expect(archive.find('button').text()).toBe('Archive this project…')
+      expect(archive.find('button').attributes('type')).toBe('button')
+    })
+
+    it('asks in the alert dialog, and archives the project on Archive', async () => {
+      fake.answer('POST /v1/projects/acme-payments/archive', { body: { ...payments, archivedAt: '2026-12-08T09:00:00Z' } })
+      const wrapper = await page()
+
+      await card(wrapper, 'Archive')!.find('button').trigger('click')
+      await flushPromises()
+      const dialog = document.body.querySelector('[role="alertdialog"]')!
+      expect(dialog.textContent).toContain('Archive Acme payments?')
+
+      ;[...dialog.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Archive')!.click()
+      await flushPromises()
+
+      expect(fake.made('POST /v1/projects/acme-payments/archive')).toHaveLength(1)
+      expect(vi.mocked(toast).mock.calls.at(-1)![0]).toBe('Archived Acme payments.')
+    })
+  })
+
+  describe('an archived project', () => {
+    it('reads its values read-only, since the platform refuses a change, and draws no archive card', async () => {
+      const wrapper = await page({ slug: 'acme-legacy' })
+
+      expect(read(wrapper)).toEqual([['Name', 'Acme legacy'], ['Repository', 'https://code.example.com/acme/payments'], ['Default branch', 'main'], ['Slug', 'acme-legacy']])
+      expect(wrapper.find('input').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Save changes')
+      expect(card(wrapper, 'Archive')).toBeUndefined()
+    })
+  })
+
+  describe('while the project is not there', () => {
+    it('says it did not load, with a Reload, when the list did not', async () => {
+      useProjects().failure.value = 'Something went wrong on the platform\'s side.'
+      const wrapper = await page({ list: null })
+
+      expect(wrapper.find('[role="alert"] p').text()).toBe('Projects did not load: Something went wrong on the platform\'s side. Reload to try again.')
+      expect(wrapper.find('form').exists()).toBe(false)
+    })
+
+    it('says the project is not known, never another in its place, once the list is read and lacks it', async () => {
+      const wrapper = await page({ slug: 'gone' })
+
+      expect(wrapper.find('h1').text()).toBe('No such project: gone is not one you can read.')
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(wrapper.find('a').text()).toBe('Go to the overview')
+    })
+
+    it('draws a skeleton after 300 ms while the list loads', async () => {
+      vi.useFakeTimers()
+      try {
+        const wrapper = await page({ list: null })
+        expect(wrapper.find('[data-slot="skeleton"]').exists()).toBe(false)
+
+        await vi.advanceTimersByTimeAsync(300)
+
+        expect(wrapper.find('[data-slot="skeleton"]').exists()).toBe(true)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
+  describe('the question Archive asks', () => {
+    // The platform as it is: the list read after an archive holds the project archived, and after a restore, active.
+    const answerAsThePlatformDoes = () => {
+      let archivedNow = false
+      const archivedPayments = { ...payments, archivedAt: '2026-12-08T09:00:00Z', archivedBy: { name: 'Ada' } }
+      fake.answer('GET /v1/projects', () => ({ body: [archivedNow ? archivedPayments : payments, legacy] }))
+      fake.answer('POST /v1/projects/acme-payments/archive', () => {
+        archivedNow = true
+        return { body: archivedPayments }
+      })
+      fake.answer('POST /v1/projects/acme-payments/restore', () => {
+        archivedNow = false
+        return { body: payments }
+      })
+    }
+    const dialog = () => document.body.querySelector('[role="alertdialog"]')
+    const press = (name: string) => [...dialog()!.querySelectorAll('button')].find(button => button.textContent?.trim() === name)!.click()
+    const content = () => {
+      const main = document.createElement('main')
+      main.id = 'main'
+      main.tabIndex = -1
+      document.body.append(main)
+    }
+
+    it('stays closed once the project is archived and restored, by the toast\'s Undo and by the banner\'s Restore, and the focus goes to the page\'s content', async () => {
+      answerAsThePlatformDoes()
+      content()
+      const wrapper = await page()
+      await card(wrapper, 'Archive')!.find('button').trigger('click')
+      await flushPromises()
+      expect(dialog()!.textContent).toContain('Archive Acme payments?')
+
+      press('Archive')
+      await flushPromises()
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+
+      expect(useProjects().list.value?.[0]?.archivedAt).toBeDefined()
+      expect(card(wrapper, 'Archive')).toBeUndefined()
+      await vi.waitFor(() => expect(document.activeElement).toBe(document.getElementById('main')))
+
+      // The toast's Undo.
+      ;(vi.mocked(toast).mock.calls.at(-1)![1]!.action as { onClick: () => void }).onClick()
+      await flushPromises()
+      expect(useProjects().list.value?.[0]?.archivedAt).toBeUndefined()
+      expect(dialog()).toBeNull()
+
+      // The banner's Restore, after the project was archived again by another person.
+      await useProjects().archive('acme-payments')
+      await flushPromises()
+      await useProjects().restore('acme-payments')
+      await flushPromises()
+      expect(dialog()).toBeNull()
+      expect(card(wrapper, 'Archive')).toBeDefined()
+    })
+
+    it('gives the focus back to Archive this project… when it is cancelled', async () => {
+      answerAsThePlatformDoes()
+      content()
+      const wrapper = await page()
+      const button = card(wrapper, 'Archive')!.find('button')
+      await button.trigger('click')
+      await flushPromises()
+
+      press('Cancel')
+      await flushPromises()
+
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      await vi.waitFor(() => expect(document.activeElement).toBe(button.element))
+      expect(fake.made('POST /v1/projects/acme-payments/archive')).toHaveLength(0)
+    })
+  })
+
+  describe('when the person switches to another project', () => {
+    const others = [payments, web, legacy]
+    const values = (wrapper: VueWrapper) => ['Name', 'Repository', 'Default branch'].map(label => input(wrapper, label).value)
+
+    beforeEach(() => {
+      fake.answer('GET /v1/projects', { body: others })
+    })
+
+    it('says nothing of a save made on the project it left', async () => {
+      fake.answer('PATCH /v1/projects/acme-payments', { body: { ...payments, name: 'Payments' } })
+      const wrapper = await page({ list: others })
+      await type(wrapper, 'Name', 'Payments')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.find('[role="status"]').text()).toBe('Saved.')
+
+      await router.push('/projects/acme-web/settings')
+      await flushPromises()
+
+      expect(wrapper.find('[role="status"]').text()).toBe('')
+      expect(values(wrapper)).toEqual(['Acme web', 'https://code.example.com/acme/web', 'trunk'])
+    })
+
+    it('says nothing of a refusal made on the project it left', async () => {
+      fake.answer('PATCH /v1/projects/acme-payments', problem(422, 'project.repository-invalid', 'The repository must read https://<host>/<owner>/<name>.'))
+      const wrapper = await page({ list: others })
+      await type(wrapper, 'Repository', 'http://code.example.com/acme/payments')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+
+      await router.push('/projects/acme-web/settings')
+      await flushPromises()
+
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(input(wrapper, 'Repository').getAttribute('aria-invalid')).toBeNull()
+    })
+
+    it('drops the answer of a save that arrives once the person has left the project: no fill, no Saved., no refusal', async () => {
+      let release: () => void = () => undefined
+      const held = new Promise<void>((resolve) => { release = resolve })
+      const wrapper = await page({ list: others })
+      platform.current = async (request) => {
+        if (request.method === 'PATCH') {
+          await held
+        }
+        return fake.fetch(request)
+      }
+      fake.answer('PATCH /v1/projects/acme-payments', { body: { ...payments, name: 'Payments' } })
+      await type(wrapper, 'Name', 'Payments')
+      await wrapper.find('form').trigger('submit')
+
+      await router.push('/projects/acme-web/settings')
+      await flushPromises()
+      release()
+      await flushPromises()
+
+      expect(fake.made('PATCH /v1/projects/acme-payments')).toHaveLength(1)
+      expect(values(wrapper)).toEqual(['Acme web', 'https://code.example.com/acme/web', 'trunk'])
+      expect(wrapper.find('[role="status"]').text()).toBe('')
+      expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    })
+
+    it('drops the refusal of a save that arrives once the person has left the project', async () => {
+      let release: () => void = () => undefined
+      const held = new Promise<void>((resolve) => { release = resolve })
+      const wrapper = await page({ list: others })
+      platform.current = async (request) => {
+        if (request.method === 'PATCH') {
+          await held
+        }
+        return fake.fetch(request)
+      }
+      fake.answer('PATCH /v1/projects/acme-payments', problem(422, 'project.repository-invalid', 'The repository must read https://<host>/<owner>/<name>.'))
+      await type(wrapper, 'Repository', 'http://code.example.com/acme/payments')
+      await wrapper.find('form').trigger('submit')
+
+      await router.push('/projects/acme-web/settings')
+      await flushPromises()
+      release()
+      await flushPromises()
+
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(values(wrapper)).toEqual(['Acme web', 'https://code.example.com/acme/web', 'trunk'])
+    })
+  })
+
+  it('draws a name, a repository and a branch that hold a hidden character as their labels where they are read, never as the character', async () => {
+    const hidden = { ...payments, name: `Ac${String.fromCharCode(0x202E)}me`, repository: 'http://code.example.com/acme/payments' }
+    const wrapper = await page({ me: viewer, list: [hidden] })
+
+    expect(wrapper.find('dd [data-shown-text]').exists()).toBe(true)
+    expect(read(wrapper)[0]).toEqual(['Name', 'Ac<U+202E>me'])
+    expect(wrapper.html()).not.toContain(String.fromCharCode(0x202E))
+  })
+})

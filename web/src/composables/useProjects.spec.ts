@@ -112,6 +112,86 @@ describe('useProjects', () => {
   })
 })
 
+describe('useProjects, archived projects and their changes', () => {
+  const legacy = { ...alpha, slug: 'legacy', name: 'Legacy', archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
+
+  it('asks for the archived projects too, and tells the active ones from the archived ones', async () => {
+    fake.answer('GET /v1/projects', { body: [alpha, legacy, beta] })
+    const projects = useProjects()
+    expect(projects.active.value).toEqual([])
+
+    await projects.load()
+
+    expect(new URL(fake.made('GET /v1/projects')[0]!.url).searchParams.get('archived')).toBe('include')
+    expect(projects.list.value).toEqual([alpha, legacy, beta])
+    expect(projects.active.value).toEqual([alpha, beta])
+    expect(projects.archived.value).toEqual([legacy])
+  })
+
+  it('asks for the archived projects in a quiet read as well', async () => {
+    fake.answer('GET /v1/projects', { body: [alpha] })
+    await useProjects().refresh()
+
+    expect(new URL(fake.made('GET /v1/projects')[0]!.url).searchParams.get('archived')).toBe('include')
+  })
+
+  it('changes a project\'s details, answers it and lists the projects again', async () => {
+    fake.answer('GET /v1/projects', { body: [alpha] })
+    fake.answer('PATCH /v1/projects/alpha', { body: { ...alpha, name: 'Renamed' } })
+    const projects = useProjects()
+    await projects.load()
+
+    fake.answer('GET /v1/projects', { body: [{ ...alpha, name: 'Renamed' }] })
+    const changed = await projects.update('alpha', { name: 'Renamed' })
+
+    expect(changed.name).toBe('Renamed')
+    expect(await fake.made('PATCH /v1/projects/alpha')[0]!.json()).toEqual({ name: 'Renamed' })
+    expect(projects.list.value?.[0]?.name).toBe('Renamed')
+  })
+
+  it('throws the problem of a change the platform refused, and keeps the list', async () => {
+    fake.answer('GET /v1/projects', { body: [alpha] })
+    fake.answer('PATCH /v1/projects/alpha', problem(409, 'project.archived', 'alpha is archived: it takes no new result.'))
+    const projects = useProjects()
+    await projects.load()
+
+    const refused = await projects.update('alpha', { name: 'Renamed' }).catch((error: unknown) => error)
+
+    expect(refused).toMatchObject({ code: 'project.archived', title: 'alpha is archived: it takes no new result.' })
+    expect(projects.list.value).toEqual([alpha])
+  })
+
+  it.each([['archive'], ['restore']] as const)('asks to %s a project, which the list then shows', async (action) => {
+    fake.answer('GET /v1/projects', { body: [alpha] })
+    fake.answer(`POST /v1/projects/alpha/${action}`, { body: action === 'archive' ? legacy : alpha })
+    const projects = useProjects()
+    await projects.load()
+
+    fake.answer('GET /v1/projects', { body: [action === 'archive' ? { ...alpha, archivedAt: legacy.archivedAt } : alpha] })
+    await projects[action]('alpha')
+
+    expect(fake.made(`POST /v1/projects/alpha/${action}`)).toHaveLength(1)
+    expect(fake.made('GET /v1/projects')).toHaveLength(2)
+    expect(projects.archived.value).toHaveLength(action === 'archive' ? 1 : 0)
+  })
+
+  it('has the new project in the list when add answers, so that nothing waits for a read after it', async () => {
+    let added = false
+    fake.answer('GET /v1/projects', () => ({ body: added ? [alpha] : [] }))
+    fake.answer('POST /v1/projects', () => {
+      added = true
+      return { status: 201, body: alpha }
+    })
+    const projects = useProjects()
+    await projects.load()
+    expect(projects.list.value).toEqual([])
+
+    await projects.add({ repository: alpha.repository, name: 'Alpha', slug: 'alpha', defaultBranch: 'main' })
+
+    expect(projects.list.value?.map(project => project.slug)).toEqual(['alpha'])
+  })
+})
+
 describe('useProjects().refresh', () => {
   it('reads the list again without a sign of it: the list stays shown, and the time of the read moves', async () => {
     fake.answer('GET /v1/projects', { body: [alpha] })

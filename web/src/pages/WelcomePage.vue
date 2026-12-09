@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Field, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
+import { useProjectDraft } from '~/composables/useProjectDraft'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
-import { slugOf } from '~/lib/repository'
 import { failureWords, problemTitle } from '~/lib/words/problems'
 import { readsResultsOf } from '~/lib/words/shell'
 
@@ -23,27 +24,10 @@ const projects = useProjects()
 
 const isAdmin = computed(() => can('projects.write'))
 
-const repository = ref('')
-const name = ref('')
-const slug = ref('')
-const defaultBranch = ref('main')
+const router = useRouter()
+const { repository, name, slug, defaultBranch, editedName, editedSlug } = useProjectDraft()
 const refusal = ref('')
 const busy = ref(false)
-
-// The name and the slug follow the repository until a person writes their own.
-let nameEdited = false
-let slugEdited = false
-function editedName() { nameEdited = true }
-function editedSlug() { slugEdited = true }
-watch(repository, (address) => {
-  const prefilled = slugOf(address)
-  if (!nameEdited) {
-    name.value = prefilled
-  }
-  if (!slugEdited) {
-    slug.value = prefilled
-  }
-})
 
 const signIn = computed(() => config.value?.mode === 'local' ? 'a one-time code on this machine' : (config.value?.issuerHost ?? ''))
 
@@ -51,7 +35,9 @@ async function add() {
   busy.value = true
   refusal.value = ''
   try {
-    await projects.add({ repository: repository.value, name: name.value, slug: slug.value, defaultBranch: defaultBranch.value })
+    // The list is read again before `add` answers, so the dashboard the page goes to finds the project in it.
+    const added = await projects.add({ repository: repository.value, name: name.value, slug: slug.value, defaultBranch: defaultBranch.value })
+    await router.push({ name: 'dashboard', params: { project: added.slug } })
   } catch (error) {
     refusal.value = error instanceof ApiProblem ? problemTitle(error) : failureWords('The platform did not answer', error)
   } finally {

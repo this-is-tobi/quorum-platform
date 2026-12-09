@@ -6,10 +6,12 @@ describe('navItems', () => {
   it('lists the sidebar\'s pages in their order, with the figure beside the findings', () => {
     expect(navItems.map(({ name, label, scope, count }) => ({ name, label, scope, count }))).toEqual([
       { name: 'overview', label: 'Overview', scope: 'org', count: undefined },
+      { name: 'projects', label: 'Projects', scope: 'org', count: undefined },
       { name: 'dashboard', label: 'Dashboard', scope: 'project', count: undefined },
       { name: 'queue', label: 'Findings', scope: 'project', count: 'undecided' },
       { name: 'runs', label: 'Runs', scope: 'project', count: undefined },
       { name: 'upload', label: 'Upload', scope: 'project', count: undefined },
+      { name: 'project-settings', label: 'Settings', scope: 'project', count: undefined },
       { name: 'members', label: 'Members', scope: 'admin', count: undefined },
       { name: 'platform', label: 'Platform', scope: 'admin', count: undefined },
     ])

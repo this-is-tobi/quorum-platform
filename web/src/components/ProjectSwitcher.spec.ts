@@ -5,6 +5,7 @@ import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { SidebarProvider } from '~/components/ui/sidebar'
 import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
 import ProjectSwitcher from './ProjectSwitcher.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -70,6 +71,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  useSession().reset()
   localStorage.removeItem('qp-sidebar')
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.replaceChildren()
@@ -196,6 +198,38 @@ describe('projectSwitcher', () => {
 
     const link = [...document.body.querySelectorAll('a')].find(anchor => anchor.textContent?.trim() === 'All projects')!
     expect(link.getAttribute('href')).toBe('/projects')
+  })
+
+  const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, noAdmin: false })
+
+  it('offers an admin Add a project, which opens the dialog on the projects page, and anyone else nothing of the kind', async () => {
+    useSession().me.value = person(['projects.read', 'projects.write'])
+    const admin = await switcher('/projects/acme-payments/findings', ['projects'])
+    await open(admin.wrapper)
+
+    const link = [...document.body.querySelectorAll('a')].find(anchor => anchor.textContent?.trim() === 'Add a project')!
+    expect(link.getAttribute('href')).toBe('/projects#add-project')
+    expect([...document.body.querySelectorAll('a')].map(anchor => anchor.textContent?.trim())).toEqual(['All projects', 'Add a project'])
+    admin.wrapper.unmount()
+    document.body.replaceChildren()
+
+    useSession().me.value = person(['projects.read'])
+    const viewer = await switcher('/projects/acme-payments/findings', ['projects'])
+    await open(viewer.wrapper)
+
+    expect([...document.body.querySelectorAll('a')].map(anchor => anchor.textContent?.trim())).toEqual(['All projects'])
+  })
+
+  it('closes after Add a project, and goes to the projects page with the hash that opens the dialog', async () => {
+    useSession().me.value = person(['projects.read', 'projects.write'])
+    const { wrapper, router } = await switcher('/projects/acme-payments/findings', ['projects'])
+    await open(wrapper)
+
+    ;[...document.body.querySelectorAll('a')].find(anchor => anchor.textContent?.trim() === 'Add a project')!.click()
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/projects#add-project')
+    expect(options()).toEqual([])
   })
 
   it.each([

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
-import { Check, ChevronsUpDown, FolderGit } from '@lucide/vue'
+import { Check, ChevronsUpDown, FolderGit, Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
@@ -10,29 +10,31 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '~/components/ui
 import { Skeleton } from '~/components/ui/skeleton'
 import { useNow } from '~/composables/useNow'
 import { useProjects } from '~/composables/useProjects'
+import { useSession } from '~/composables/useSession'
 import { itemOf, navItems } from '~/lib/nav'
 import { shownText } from '~/lib/shown-text'
+import { addProject } from '~/lib/words/projects'
 import { allProjects, archivedGroup, archivedSub, noProjectMatches, noProjectYet, searchProjects, switcherLabel, switcherSub } from '~/lib/words/shell'
 
 /**
  * The sidebar's project switcher (Decision 16): the current project, or the last visited outside a project's
  * pages, with its default branch and when its last run came; a search over names and slugs; the active projects
- * and then the archived ones; and, once the router has the page, `All projects`. A choice opens the same page
+ * and then the archived ones; and, once the router has the page, `All projects` and, for an admin, `Add a project`,
+ * which opens the add dialog on the projects page. A choice opens the same page
  * of the chosen project when the page is a project's, else the project's dashboard, and is kept as the last
  * visited. While the list did not load, it says so with a `Reload` in its place.
  */
-// An archived project is told by when it was archived, which the list carries from the platform's 0.2.0 on.
-type Listed = components['schemas']['Project'] & { archivedAt?: string }
+type Listed = components['schemas']['Project']
 
 const route = useRoute()
 const router = useRouter()
 const projects = useProjects()
+const { can } = useSession()
 const open = ref(false)
 const now = useNow()
 
-const listed = computed(() => (projects.list.value ?? []) as Listed[])
-const active = computed(() => listed.value.filter(project => project.archivedAt === undefined))
-const archived = computed(() => listed.value.filter(project => project.archivedAt !== undefined))
+const listed = computed(() => projects.list.value ?? [])
+const { active, archived } = projects
 const current = projects.current
 
 function sub(project: Listed): string {
@@ -115,6 +117,10 @@ function choose(value: unknown) {
                 <RouterLink :to="{ name: 'projects' }" class="text-foreground hover:bg-accent flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:no-underline" @click="open = false">
                   <FolderGit class="text-muted-foreground size-4" aria-hidden="true" />
                   {{ allProjects }}
+                </RouterLink>
+                <RouterLink v-if="can('projects.write')" :to="{ name: 'projects', hash: '#add-project' }" class="text-foreground hover:bg-accent flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:no-underline" @click="open = false">
+                  <Plus class="text-muted-foreground size-4" aria-hidden="true" />
+                  {{ addProject }}
                 </RouterLink>
               </div>
             </template>

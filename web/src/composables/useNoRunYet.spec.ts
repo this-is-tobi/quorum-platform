@@ -56,6 +56,15 @@ describe('useNoRunYet', () => {
     expect(noRun.value).toBe(true)
   })
 
+  it('counts the projects that take results alone: an archived project with a run is no run of the organization\'s', () => {
+    const archived = { ...project('acme-legacy', { number: 58 }), archivedAt: '2026-11-01T10:00:00Z' }
+    useProjects().list.value = [project('acme-web'), archived]
+    expect(useNoRunYet().noRun.value).toBe(true)
+
+    useProjects().list.value = [archived]
+    expect(useNoRunYet().noRun.value).toBe(false)
+  })
+
   it('words the empty state as no run in any project, with the upload for a person who may upload', () => {
     useSession().me.value = person(['runs.upload'])
 

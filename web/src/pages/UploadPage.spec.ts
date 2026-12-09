@@ -113,6 +113,28 @@ describe('uploadPage', () => {
     expect(wrapper.text()).not.toContain('No such project')
   })
 
+  describe('with an archived project', () => {
+    const archived = { ...project, slug: 'archived-project', name: 'Archived', archivedAt: '2026-12-02T09:00:00Z' }
+
+    it('offers a project that takes results by default, and none that is archived in the chooser', async () => {
+      fake.answer('GET /v1/projects', { body: [archived, project] })
+
+      const { wrapper } = await page()
+
+      expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: example-project')
+      expect(wrapper.findComponent(Select).props('options')).toEqual(['example-project'])
+    })
+
+    it('keeps the archived project of the address, so that the platform\'s refusal says why', async () => {
+      fake.answer('GET /v1/projects', { body: [archived, project] })
+
+      const { wrapper } = await page('/projects/archived-project/upload')
+
+      expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: archived-project')
+      expect(wrapper.text()).not.toContain('is not a project')
+    })
+  })
+
   it('leaves the address alone at /upload, whichever project is chosen', async () => {
     fake.answer('GET /v1/projects', { body: [project, { ...project, slug: 'other-project', name: 'Other' }] })
     const { wrapper, router } = await page()

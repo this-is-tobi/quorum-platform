@@ -126,6 +126,11 @@ export async function newProject(request: APIRequestContext, slug: string): Prom
   }), `adding the project ${slug}`)
 }
 
+/** Archives a project, as whoever the request context is signed in as, which must be an admin. */
+export async function archiveProject(request: APIRequestContext, slug: string): Promise<void> {
+  await sent(await request.post(`/v1/projects/${slug}/archive`, { headers: header }), `archiving the project ${slug}`)
+}
+
 /** A result of quorum the platform's own tests keep, by its file name without .json. */
 export function resultFile(name: string): { name: string, mimeType: string, buffer: Buffer } {
   return { name: `${name}.json`, mimeType: 'application/json', buffer: readFileSync(`${root}internal/ingest/testdata/results/${name}.json`) }

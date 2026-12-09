@@ -27,25 +27,28 @@ export function slugOf(repository: string): string {
   return `${owner}-${name}`.toLowerCase().replace(/[^a-z0-9._-]/g, '-').slice(0, 64).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
 }
 
-/** A repository's address as a link: its `href`, and the host and path a person reads it as. */
+/** A repository's address as a link: its `href`, and the host and the path (`<owner>/<name>`) a person reads it as. */
 export interface RepositoryLink {
   href: string
-  label: string
+  host: string
+  path: string
 }
 
+// What the platform accepts as a repository (its `validRepository`): https, a host that names a machine, and a path of
+// exactly an owner and a name, each of letters, digits, dots, underscores and hyphens. Read on the text as it was
+// typed, since a URL parser would fold a `..` away and decode what the platform refuses.
+const shape = /^https:\/\/([A-Z0-9](?:[A-Z0-9.-]*[A-Z0-9])?)\/([\w.-]+)\/([\w.-]+)$/i
+
 /**
- * The link to a project's repository: only an `https` address with no credentials in it is one, since the
- * address is what a person typed and a link to any other scheme would run it. None for any other.
+ * The link to a project's repository, built from its validated parts: only an address the platform would accept
+ * (`https://<host>/<owner>/<name>`, no credentials, port, query or fragment) is one, since the address is what a person
+ * typed and a link to anything else could run it. None for any other.
  */
 export function repositoryLink(repository: string): RepositoryLink | undefined {
-  let address: URL
-  try {
-    address = new URL(repository)
-  } catch {
+  const [, host, owner, name] = shape.exec(repository) ?? []
+  if (host === undefined || owner === undefined || name === undefined || [owner, name].some(part => part === '.' || part === '..')) {
     return undefined
   }
-  if (address.protocol !== 'https:' || address.username !== '' || address.password !== '') {
-    return undefined
-  }
-  return { href: address.href, label: `${address.host}${address.pathname.replace(/\/$/, '')}` }
+  const path = `${owner}/${name}`
+  return { href: `https://${host.toLowerCase()}/${path}`, host: host.toLowerCase(), path }
 }

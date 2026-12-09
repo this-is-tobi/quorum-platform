@@ -66,10 +66,12 @@ export const switcherLabel = 'Choose a project'
 /** What the sidebar's items, the crumbs and the document's title call each page. */
 export const pageNames = {
   overview: 'Overview',
+  projects: 'Projects',
   dashboard: 'Dashboard',
   findings: 'Findings',
   runs: 'Runs',
   upload: 'Upload',
+  settings: 'Settings',
   members: 'Members',
   platform: 'Platform',
   nothingHere: 'Nothing here',

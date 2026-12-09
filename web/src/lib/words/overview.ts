@@ -9,6 +9,7 @@ type LastRun = Pick<components['schemas']['ProjectLastRun'], 'gaps' | 'number' |
 
 // The median and the stale tile say the same words on a project's dashboard and on the overview: one source.
 export { medianLine, noValue, staleLine } from './dashboard'
+export { addProject } from './projects'
 export { allProjects, awaitingFirstRun } from './shell'
 
 /** The page's title. */
@@ -22,9 +23,6 @@ export function projectsAsOf(projects: number, at: string | Date): string {
   const read = asOf(at)
   return read === '' ? counted(projects, 'project') : `${counted(projects, 'project')} · ${read}`
 }
-
-/** The head's button that opens the form to add a project (drawn once the projects page has its route). */
-export const addProject = 'Add a project'
 
 /** The tiles' labels, which are also the first words of each one's name as a link. */
 export const overviewTileLabels = {

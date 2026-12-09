@@ -146,7 +146,7 @@ The judgement says whether the finding is a real problem. It is `undecided` unti
 | `not-exploitable` | `not-controllable` | No input that an attacker controls reaches it |
 | `not-exploitable` | `mitigated` | Something else in the system stops it |
 
-A decision that is none of these is answered 422 `decision.invalid`, whose title is `<field>: <rule>`: `reason: false needs wrong-claim or checked-elsewhere`, `locations: checked-elsewhere needs 1 to 16, each path:start-end`, `reason: not-exploitable needs not-in-execute-path, not-controllable or mitigated`. No other judgement takes a reason, and only `checked-elsewhere` takes places. A third axis, the suppression of a finding, is reserved and is not decided in this version.
+A decision that is none of these is answered 422 `decision.invalid`, whose title is `<field>: <rule>`: `reason: false needs wrong-claim or checked-elsewhere`, `locations: checked-elsewhere needs 1 to 16, each path:start-end`, `reason: not-exploitable needs not-in-execute-path, not-controllable or mitigated`. No other judgement takes a reason, and only `checked-elsewhere` takes places. A decision for a project that is archived is refused, whatever it says: 409 `project.archived`, whose title is `<slug> is archived: it takes no new result.` A third axis, the suppression of a finding, is reserved and is not decided in this version.
 
 ### The lifecycle
 
@@ -200,6 +200,8 @@ Two people who open the same finding both see the decision that holds its axis, 
 ```
 
 The same answer is for a person whose decision follows none when the axis has one, and for one that follows a decision that was replaced. Nothing is merged: the losing decision is not recorded. The two decisions race on two unique keys of the table, one for each decision that is followed and one for the first decision of an axis, so that the chain of a finding's axis is one line whichever order the requests come in.
+
+A 409 can also be `project.archived`, a plain problem with no `current`: the project was archived since the person opened the finding, and an admin restores it on [the projects page](./05-projects.md).
 
 ## What a decision keeps
 

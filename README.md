@@ -42,6 +42,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 - [Your first upload](./docs/10-getting-started/30-your-first-upload.md) *- Adding a project, uploading a quorum result, and what each answer means*
 
 *Using it*
+- [Projects](./docs/20-using/05-projects.md) *- The projects page, adding a project, a project's settings, and what archiving and restoring one keeps and refuses*
 - [The queue and triage](./docs/20-using/10-the-queue-and-triage.md) *- The queue and its filter line, the finding's page, the two axes a person decides on and what each code means, when a judgement expires, two people deciding at once, and the evidence a decision keeps*
 - [Dashboards and graphs](./docs/20-using/15-dashboards-and-graphs.md) *- The five tiles and the five graphs of a project's dashboard, what each counts and leaves out, and how every count opens the list it counts*
 - [Runs and history](./docs/20-using/20-runs-and-history.md) *- How a verdict becomes a finding of the project, what makes two verdicts one finding, the history of a finding run by run, and why a run that does not see a finding resolves nothing*

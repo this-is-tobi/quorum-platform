@@ -1,8 +1,9 @@
 import type { VueWrapper } from '@vue/test-utils'
 import type { components } from '~/types/api'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { useSession } from '~/composables/useSession'
 import { projectColumns } from '~/lib/words/overview'
 import ProjectTable from './ProjectTable.vue'
 
@@ -47,6 +48,7 @@ function router() {
       { path: '/', component: page },
       { path: '/projects/:project', name: 'dashboard', component: page },
       { path: '/projects/:project/findings', name: 'queue', component: page },
+      { path: '/projects/:project/settings', name: 'project-settings', component: page },
     ],
   })
 }
@@ -62,6 +64,7 @@ const cells = (wrapper: VueWrapper) => wrapper.findAll('tbody tr').map(row => ro
 afterEach(() => {
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.replaceChildren()
+  useSession().reset()
 })
 
 describe('projectTable, as the overview\'s card', () => {
@@ -156,5 +159,126 @@ describe('projectTable, as the overview\'s card', () => {
     const [row] = cells(table([{ ...project('acme', 0), counts: undefined }]))
 
     expect(row).toEqual(['acme', 'awaiting first run', '—', '—', '—'])
+  })
+})
+
+describe('projectTable, as the projects page\'s list', () => {
+  const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, noAdmin: false })
+  const admin = person(['projects.read', 'projects.write'])
+  const legacy: Project = { ...project('acme-legacy', 2, {}, { number: 58, receivedAt: ago(40 * days), status: 'read', gaps: 0 }, 9), archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
+  const rows = [projects[0]!, projects[3]!]
+
+  const list = (given: Project[] = rows) => table(given, { variant: 'list' })
+  const menu = () => [...document.body.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent?.trim())
+
+  async function openMenu(wrapper: VueWrapper, index = 0) {
+    await wrapper.findAll('tbody tr')[index]!.find('button[aria-haspopup="menu"]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+  }
+
+  it('has the columns Project, Repository, Last run, Open and Undecided, and one for the row menu that only a screen reader reads', () => {
+    const headers = list().findAll('thead th')
+
+    expect(headers.map(header => header.text())).toEqual(['Project', 'Repository', 'Last run', 'Open', 'Undecided', 'Actions'])
+    expect(headers.at(-1)!.find('.sr-only').text()).toBe('Actions')
+  })
+
+  it('keeps the order it is given, and says each project\'s name with its slug under it, its repository, its last run and its counts', () => {
+    expect(cells(list([projects[3]!, projects[0]!]))).toEqual([
+      ['acme-docsacme-docs', 'code.example.com/acme/acme-docs', 'awaiting first run', '—', '—', ''],
+      ['acme-paymentsacme-payments', 'code.example.com/acme/acme-payments', '#16 · 2h ago · no gap', '24', '12', ''],
+    ])
+  })
+
+  it('draws the slug under a name in mono, and links the name to the dashboard', () => {
+    const [row] = list().findAll('tbody tr')
+
+    expect(row!.find('th a').attributes('href')).toBe('/projects/acme-payments')
+    expect(row!.find('th span.font-mono').text()).toBe('acme-payments')
+  })
+
+  it('links the repository built from its validated parts, with its host shown, and says one it cannot link as the text it is', () => {
+    const wrapper = list([project('acme-web', 1), { ...project('acme-odd', 1), repository: 'http://code.example.com/acme/odd' }])
+    const [linked, odd] = wrapper.findAll('tbody tr').map(row => row.findAll('td')[0]!)
+
+    expect(linked!.find('a').attributes('href')).toBe('https://code.example.com/acme/acme-web')
+    expect(linked!.find('a').attributes('rel')).toBe('noopener noreferrer')
+    expect(linked!.find('a').text()).toBe('code.example.com/acme/acme-web')
+    expect(odd!.find('a').exists()).toBe(false)
+    expect(odd!.text()).toBe('http://code.example.com/acme/odd')
+    expect(odd!.find('[data-shown-text]').exists()).toBe(true)
+  })
+
+  it('marks an archived project with a badge beside its name', () => {
+    const [active, archived] = list([projects[0]!, legacy]).findAll('tbody tr')
+
+    expect(active!.find('th').text()).toBe('acme-paymentsacme-payments')
+    expect(archived!.find('th').text()).toBe('acme-legacyarchivedacme-legacy')
+  })
+
+  it('draws every text a person wrote as the text it is', () => {
+    const name = `acme${String.fromCharCode(0x202E)}<b>x</b>`
+    const wrapper = list([{ ...project('acme', 1), name, repository: `https://code.example.com/ac${String.fromCharCode(0x202E)}me/x` }])
+
+    expect(wrapper.find('th a').text()).toBe('acme<U+202E><b>x</b>')
+    expect(wrapper.find('th a b').exists()).toBe(false)
+    expect(wrapper.findAll('tbody td')[0]!.text()).toBe('https://code.example.com/ac<U+202E>me/x')
+    expect(wrapper.find('button[aria-haspopup="menu"]').attributes('aria-label')).toBe('Actions for acme<U+202E><b>x</b>')
+  })
+
+  it('stacks under 640 pixels with each cell labelled by its column\'s word', () => {
+    const [row] = list().findAll('tbody tr')
+
+    expect(row!.findAll('td').map(cell => cell.attributes('data-label'))).toEqual(['Repository', 'Last run', 'Open', 'Undecided', undefined])
+  })
+
+  it('names each row\'s menu button by its project, as a target of 24 pixels at least', () => {
+    const buttons = list().findAll('tbody button[aria-haspopup="menu"]')
+
+    expect(buttons.map(button => button.attributes('aria-label'))).toEqual(['Actions for acme-payments', 'Actions for acme-docs'])
+    expect(buttons[0]!.classes()).toContain('size-8')
+  })
+
+  it('offers an admin Open, Settings and Archive… on an active project', async () => {
+    useSession().me.value = admin
+    const wrapper = list()
+
+    await openMenu(wrapper)
+
+    expect(menu()).toEqual(['Open', 'Settings', 'Archive…'])
+    expect([...document.body.querySelectorAll('[role="menu"] a')].map(link => link.getAttribute('href'))).toEqual(['/projects/acme-payments', '/projects/acme-payments/settings'])
+  })
+
+  it('offers an admin Restore, and no Archive…, on an archived project', async () => {
+    useSession().me.value = admin
+    const wrapper = list([legacy])
+
+    await openMenu(wrapper)
+
+    expect(menu()).toEqual(['Open', 'Settings', 'Restore'])
+  })
+
+  it('offers anyone else Open and Settings alone', async () => {
+    useSession().me.value = person(['projects.read'])
+    const wrapper = list()
+
+    await openMenu(wrapper)
+
+    expect(menu()).toEqual(['Open', 'Settings'])
+  })
+
+  it('says which project Archive… and Restore are asked of, and leaves the asking to the page', async () => {
+    useSession().me.value = admin
+    const wrapper = list([projects[0]!, legacy])
+
+    await openMenu(wrapper)
+    ;(document.body.querySelectorAll('[role="menuitem"]')[2] as HTMLElement).click()
+    await flushPromises()
+    await openMenu(wrapper, 1)
+    ;(document.body.querySelectorAll('[role="menuitem"]')[2] as HTMLElement).click()
+    await flushPromises()
+
+    expect(wrapper.emitted('archive')).toEqual([[projects[0]]])
+    expect(wrapper.emitted('restore')).toEqual([[legacy]])
   })
 })

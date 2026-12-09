@@ -24,7 +24,7 @@ vi.mock('@vueuse/core', async (original) => {
 })
 
 const config = { version: '0.2.0', mode: 'oidc', issuerHost: 'sso.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false }
-const person = (role: string, name = 'Ada Lovelace') => ({ name, issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role, permissions: [], noAdmin: false })
+const person = (role: string, name = 'Ada Lovelace') => ({ name, issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role, permissions: role === 'admin' ? ['projects.read', 'projects.write'] : ['projects.read'], noAdmin: false })
 function project(slug: string, name: string, undecided = 0) {
   return {
     slug,
@@ -96,8 +96,8 @@ describe('appShell', () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
     expect(groups(wrapper)).toEqual([
-      { label: 'Organization', items: ['Overview'] },
-      { label: 'Acme payments', items: ['Dashboard', 'Findings12 undecided', 'Runs', 'Upload'] },
+      { label: 'Organization', items: ['Overview', 'Projects'] },
+      { label: 'Acme payments', items: ['Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings'] },
       { label: 'Administration', items: ['Members', 'Platform'] },
     ])
   })
@@ -130,10 +130,12 @@ describe('appShell', () => {
 
     expect(wrapper.findAll('[data-slot="sidebar-group"] a').map(link => link.attributes('href'))).toEqual([
       '/',
+      '/projects',
       '/projects/acme-web',
       '/projects/acme-web/findings',
       '/projects/acme-web/runs',
       '/projects/acme-web/upload',
+      '/projects/acme-web/settings',
       '/settings/members',
       '/settings/platform',
     ])
@@ -154,6 +156,8 @@ describe('appShell', () => {
     ['/projects/acme-payments/runs', 'Runs'],
     ['/projects/acme-payments/runs/3', 'Runs'],
     ['/projects/acme-payments/upload', 'Upload'],
+    ['/projects/acme-payments/settings', 'Settings'],
+    ['/projects', 'Projects'],
     ['/settings/members', 'Members'],
     ['/settings/platform', 'Platform'],
   ])('marks the item of %s as the current page', async (path, label) => {
@@ -166,14 +170,14 @@ describe('appShell', () => {
   it('says the undecided findings beside Findings, and says what they are to a screen reader alone', async () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
-    const count = wrapper.findAll('[data-slot="sidebar-group"] a')[2]!.find('span:last-child')
+    const count = wrapper.findAll('[data-slot="sidebar-group"] a')[3]!.find('span:last-child')
     expect(count.text()).toBe('12 undecided')
     expect(count.find('.sr-only').text()).toBe('undecided')
   })
 
   it('reads the projects again, quietly, on each page it reaches, so that the counts of the sidebar follow', async () => {
     const { wrapper, router } = await shell('/projects/acme-payments/findings')
-    const figure = () => wrapper.findAll('[data-slot="sidebar-group"] a')[2]!.find('span:last-child').text()
+    const figure = () => wrapper.findAll('[data-slot="sidebar-group"] a')[3]!.find('span:last-child').text()
     expect(figure()).toBe('12 undecided')
 
     fake.answer('GET /v1/projects', { body: [project('acme-payments', 'Acme payments', 7), project('acme-web', 'Acme web')] })
@@ -264,7 +268,7 @@ describe('appShell', () => {
 
       const sheet = document.body.querySelector('[role="dialog"]')!
       expect(document.getElementById(sheet.getAttribute('aria-labelledby')!)?.textContent).toBe('Sidebar')
-      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Members', 'Platform'])
+      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Projects', 'Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings', 'Members', 'Platform'])
     })
 
     it('closes the sheet on a choice of a link, and on its own button', async () => {
@@ -382,6 +386,69 @@ describe('appShell', () => {
     await flushPromises()
 
     expect(document.title).toBe('Members · quorum-platform')
+  })
+
+  describe('an archived project', () => {
+    const archived = { ...project('acme-legacy', 'Acme legacy'), archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
+
+    beforeEach(() => {
+      fake.answer('GET /v1/projects', { body: [project('acme-payments', 'Acme payments', 12), archived] })
+      fake.answer('POST /v1/projects/acme-legacy/restore', { body: { ...archived, archivedAt: undefined, archivedBy: undefined } })
+    })
+
+    it('says so above each page of the project, before the page, and draws it on no other page', async () => {
+      const { wrapper, router } = await shell('/projects/acme-legacy/runs', 'viewer')
+      const banner = () => wrapper.find('[data-slot="archive-banner"]')
+      // The banner's code is read when the first page of an archived project opens.
+      await vi.waitFor(() => expect(banner().exists()).toBe(true))
+
+      expect(banner().text()).toBe('This project is archived: it reads as it was and takes no new result.')
+      expect(wrapper.find('main').element.firstElementChild).toBe(banner().element)
+
+      for (const path of ['/projects/acme-legacy', '/projects/acme-legacy/findings', '/projects/acme-legacy/settings']) {
+        await router.push(path)
+        await flushPromises()
+        await vi.waitFor(() => expect(banner().exists(), path).toBe(true))
+      }
+      for (const path of ['/projects/acme-payments/runs', '/projects', '/', '/upload']) {
+        await router.push(path)
+        await flushPromises()
+        expect(banner().exists(), path).toBe(false)
+      }
+    })
+
+    it('offers an admin Restore in it, which restores the project and takes the banner away', async () => {
+      const { wrapper } = await shell('/projects/acme-legacy/runs')
+      await vi.waitFor(() => expect(wrapper.find('[data-slot="archive-banner"] button').text()).toBe('Restore'))
+
+      fake.answer('GET /v1/projects', { body: [project('acme-payments', 'Acme payments', 12), project('acme-legacy', 'Acme legacy')] })
+      await wrapper.find('[data-slot="archive-banner"] button').trigger('click')
+      await flushPromises()
+
+      expect(fake.made('POST /v1/projects/acme-legacy/restore')).toHaveLength(1)
+      expect(wrapper.find('[data-slot="archive-banner"]').exists()).toBe(false)
+    })
+
+    it('offers anyone else no Restore', async () => {
+      const { wrapper } = await shell('/projects/acme-legacy/runs', 'viewer')
+      await vi.waitFor(() => expect(wrapper.find('[data-slot="archive-banner"]').exists()).toBe(true))
+
+      expect(wrapper.find('[data-slot="archive-banner"] button').exists()).toBe(false)
+    })
+
+    it('draws no banner for the project the person last visited while the page is no project\'s', async () => {
+      await shell('/projects/acme-legacy/runs', 'viewer')
+
+      const { wrapper } = await shell('/upload', 'viewer')
+
+      expect(wrapper.find('[data-slot="archive-banner"]').exists()).toBe(false)
+    })
+
+    it('names the project\'s group in the sidebar, as for any project', async () => {
+      const { wrapper } = await shell('/projects/acme-legacy/runs')
+
+      expect(wrapper.findAll('[data-slot="sidebar-group-label"]')[1]!.text()).toBe('Acme legacy')
+    })
   })
 
   it('draws the person\'s menu at the header\'s end', async () => {
