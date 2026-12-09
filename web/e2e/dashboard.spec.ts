@@ -34,6 +34,16 @@ async function openDashboard(page: Page) {
   await signIn(page, people.admin.subject)
   await page.goto(`/projects/${slug}`)
   await expect(openGraph(page).getByRole('figure')).toBeVisible()
+  await expectSettled(page)
+}
+
+/**
+ * Every card has left its loading state: no chart's status line or skeleton is left (a card draws its skeleton
+ * only after 300 ms, and its status line, empty until then, from its first frame). The cards read their data one
+ * by one, so the first chart on the page being drawn says nothing of the last.
+ */
+function expectSettled(page: Page) {
+  return expect(page.locator('section > p[role="status"], [data-slot="skeleton"], .qp-skeleton')).toHaveCount(0)
 }
 
 /** The number a tile or a table cell says, as the list it opens says how many it shows. */
@@ -140,11 +150,16 @@ test('keeps each axis label clear of its neighbours at every width, and the firs
   for (const width of [1280, 1024, 768, 375]) {
     await page.setViewportSize({ width, height: 800 })
     await openDashboard(page)
-    await expectLabelsApart(page, width)
-    const weeks = page.getByRole('region', { name: 'Time to a first judgement, by week', exact: true }).locator('.qp-label')
-    const shownWeeks = await weeks.evaluateAll(labels => labels.filter(label => getComputedStyle(label).display !== 'none').map(label => label.textContent))
-    expect(shownWeeks.at(0), `the first week at ${width} px`).toBe(await weeks.first().textContent())
-    expect(shownWeeks.at(-1), `the last week at ${width} px`).toBe(await weeks.last().textContent())
+    // A plot draws every label until its resize observer reports the width it has (as it does before the first
+    // paint, so a person never sees them): the read is tried again until the plots are measured, and a label that
+    // overlaps its neighbour at the measured width fails every try.
+    await expect(async () => {
+      await expectLabelsApart(page, width)
+      const weeks = page.getByRole('region', { name: 'Time to a first judgement, by week', exact: true }).locator('.qp-label')
+      const shownWeeks = await weeks.evaluateAll(labels => labels.filter(label => getComputedStyle(label).display !== 'none').map(label => label.textContent))
+      expect(shownWeeks.at(0), `the first week at ${width} px`).toBe(await weeks.first().textContent())
+      expect(shownWeeks.at(-1), `the last week at ${width} px`).toBe(await weeks.last().textContent())
+    }).toPass({ timeout: 10_000 })
   }
 })
 

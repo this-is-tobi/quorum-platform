@@ -37,7 +37,36 @@ async function visit(page: Page, view: View, seed: Seed) {
   await view.steps?.(page, seed)
   await expect(view.ready(page).first()).toBeVisible()
   // A dialog fades in over the page: the colours are read once it has.
-  await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length), view.name).toBe(0)
+  await settle(page, view.name)
+}
+
+/**
+ * Waits until the page has stopped moving, which a read of its colours or its sizes needs (an animation's first
+ * frame is a dialog at 95% of its size and at an opacity near 0). Polling `getAnimations()` for none running is not
+ * enough, as a browser can start the animation a new state asks for a frame after the state is in the page, or
+ * only when something reads the layout: the poll reads zero before it starts, and the check's own layout read then
+ * starts it and measures its first frame. So the layout is read first, so that the browser starts what it is going
+ * to; then the finite animations are waited for, and then two frames are let to pass, one to start an animation a
+ * finishing one chains, one to see it running. An infinite animation (a skeleton's pulse) never finishes and is
+ * left out. A page still moving after many rounds fails, with the animations' names.
+ */
+async function settle(page: Page, name = 'the page') {
+  const moving = await page.evaluate(async () => {
+    const finite = () => document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity)
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    for (let round = 0; round < 20; round++) {
+      // A layout read: the browser starts the animations a new state asks for when it computes the styles.
+      document.documentElement.getBoundingClientRect()
+      await Promise.all(finite().map(animation => animation.finished.catch(() => undefined)))
+      await frame()
+      await frame()
+      if (finite().every(animation => animation.playState !== 'running' && !animation.pending)) {
+        return []
+      }
+    }
+    return finite().map(animation => animation instanceof CSSAnimation ? animation.animationName : animation instanceof CSSTransition ? animation.transitionProperty : animation.id)
+  })
+  expect(moving, `${name} is still moving`).toEqual([])
 }
 
 /** Opens a view in the theme and contrast, kept as chosen, signed in as its person, and waits until it draws what it has. */
@@ -146,7 +175,7 @@ function rowsOf(views: View[], seed: () => Seed) {
             await switchTo(page, view, seed(), theme, contrast, emulates)
             await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
             // The colours are read once the switch has settled.
-            await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length), which).toBe(0)
+            await settle(page, which)
 
             const { violations, passes } = await new AxeBuilder({ page }).withTags(tags).analyze()
 
@@ -197,6 +226,8 @@ test.describe('the views of the shared server', () => {
   rowsOf(mainViews, () => shared)
 
   test('gives every button and link 24 by 24 pixels at least', async ({ page }) => {
+    // It reads every view, in both its views: on a slower runner that is more than the default time.
+    test.slow()
     const small: Record<string, string[]> = {}
     for (const view of mainViews) {
       await open(page, view, shared)
@@ -263,6 +294,8 @@ test.describe('the views of the shared server', () => {
     test.use({ viewport: { width: 375, height: 800 } })
 
     test('finds no WCAG 2.2 AA violation on any view, and gives every button and link 24 by 24 pixels at least', async ({ page }) => {
+      // It reads every view, in both its views, with axe each time: on a slower runner that is more than the default time.
+      test.slow()
       const small: Record<string, string[]> = {}
       for (const view of mainViews) {
         await open(page, view, shared)
@@ -287,7 +320,7 @@ test.describe('the views of the shared server', () => {
       await expect(sheet).toBeVisible()
       await expect(sheet.getByRole('link', { name: 'Runs', exact: true })).toBeVisible()
       // The sheet slides in: the checks wait for it to settle.
-      await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length)).toBe(0)
+      await settle(page, 'the sidebar sheet')
 
       expect(await undersized(page)).toEqual([])
       const { violations } = await new AxeBuilder({ page }).withTags(tags).analyze()
