@@ -77,6 +77,7 @@ const attention = { asOf, items: [
 
 let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined
+let router: ReturnType<typeof createRouter>
 
 function answerAll() {
   fake.answer('GET /v1/stats/summary', { body: summary })
@@ -86,12 +87,12 @@ function answerAll() {
   fake.answer('GET /v1/attention', { body: attention })
 }
 
-async function page(options: { me?: Me, list?: Project[], routes?: string[] } = {}) {
+async function page(options: { me?: Me, list?: Project[], routes?: string[], mode?: 'oidc' | 'local' } = {}) {
   useSession().me.value = options.me ?? admin
-  useSession().config.value = { version: '0.2.0', mode: 'oidc', issuerHost: 'sso.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false }
+  useSession().config.value = { version: '0.2.0', mode: options.mode ?? 'oidc', issuerHost: options.mode === 'local' ? '' : 'sso.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false }
   useProjects().list.value = options.list ?? [listed('acme-payments', 12), listed('acme-web', 6)]
   const component = { render: () => null }
-  const router = createRouter({
+  router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: 'overview', component },
@@ -357,12 +358,19 @@ describe('overviewPage', () => {
   })
 
   describe('with no project', () => {
-    it('draws 0.1.0\'s welcome, which an admin adds the first project from', async () => {
+    it('draws the first run, which an admin adds the first project from', async () => {
       const wrapper = await page({ list: [] })
 
-      expect(wrapper.find('h1').text()).toBe('Welcome. No project yet.')
-      expect(wrapper.text()).toContain('1. Add a repository')
+      expect(wrapper.find('h1').text()).toBe('Welcome to quorum-platform')
+      expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Add a repository', 'Send a first result', 'Read and triage'])
+      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.21.0 · your sign-in: sso.example.com')
       expect(wrapper.find('[data-tile]').exists()).toBe(false)
+    })
+
+    it('says in the local mode that the sign-in is a one-time code', async () => {
+      const wrapper = await page({ list: [], mode: 'local' })
+
+      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.21.0 · your sign-in: a one-time code on this machine')
     })
 
     it('asks an admin to add the first repository, to a person who is not one', async () => {
@@ -371,7 +379,7 @@ describe('overviewPage', () => {
       expect(wrapper.find('h1').text()).toBe('Welcome. No project yet: an admin adds the first repository.')
     })
 
-    it('says the list did not load, as the welcome does, when the shell\'s load failed', async () => {
+    it('says the list did not load, as the first run does, when the shell\'s load failed', async () => {
       useProjects().failure.value = 'Something went wrong on the platform\'s side.'
       const wrapper = await page({ list: [] })
       useProjects().list.value = null
@@ -379,6 +387,37 @@ describe('overviewPage', () => {
 
       expect(wrapper.text()).toContain('Something went wrong on the platform\'s side.')
       expect(wrapper.find('[data-tile]').exists()).toBe(false)
+    })
+
+    it('stays the first run, with its first step Done, until the move to the new dashboard is made: the overview never reads 0 projects', async () => {
+      const added = { ...listed('acme-payments', 0, false), name: 'payments' }
+      fake.answer('GET /v1/stats/summary', { body: { ...summary, projects: 0 } })
+      fake.answer('POST /v1/projects', { status: 201, body: added })
+      const wrapper = await page({ list: [] })
+      await wrapper.find('#first-repository').setValue('https://code.example.com/acme/payments')
+      fake.answer('GET /v1/projects', { body: [added] })
+      // The dashboard's chunk may take a while to load: the move waits, and what is drawn meanwhile is read.
+      let release: () => void = () => undefined
+      const held = new Promise<void>((resolve) => { release = resolve })
+      router.beforeEach(async (to) => {
+        if (to.name === 'dashboard') {
+          await held
+        }
+      })
+
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(useProjects().list.value?.map(project => project.slug)).toEqual(['acme-payments'])
+      expect(router.currentRoute.value.fullPath).toBe('/')
+      expect(wrapper.text()).toContain('Welcome to quorum-platform')
+      expect(wrapper.findAll('li')[0]!.text()).toContain('Done')
+      expect(wrapper.text()).not.toContain('0 projects')
+      expect(wrapper.find('header p').exists()).toBe(false)
+
+      release()
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/projects/acme-payments')
     })
   })
 })

@@ -108,7 +108,7 @@ for (const { palette, theme, contrast } of choices) {
   test(`draws a solid 2 px outline in the ring colour on a button the keyboard reaches, in the palette ${palette}`, async ({ page }) => {
     await choosePalette(page, theme, contrast)
     await signIn(page, people.admin.subject)
-    await page.goto('/upload')
+    await page.goto(`/projects/${slug}/upload`)
     await expect(page.getByRole('heading', { name: 'Upload a result' })).toBeVisible()
     await expectPalette(page, palette)
 

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import JudgementTime from '~/components/charts/graphs/JudgementTime.vue'
 import OpenByJudgement from '~/components/charts/graphs/OpenByJudgement.vue'
 import UndecidedAge from '~/components/charts/graphs/UndecidedAge.vue'
+import FirstRun from '~/components/FirstRun.vue'
 import NeedsAttention from '~/components/NeedsAttention.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
+import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ProjectTable from '~/components/ProjectTable.vue'
 import StatTile from '~/components/StatTile.vue'
 import { Button } from '~/components/ui/button'
@@ -15,6 +17,7 @@ import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
+import { signInBy } from '~/lib/words/first-run'
 import {
   allProjects,
   medianLine,
@@ -31,20 +34,20 @@ import {
 } from '~/lib/words/overview'
 import { addProject } from '~/lib/words/projects'
 import { count } from '~/lib/words/values'
-import WelcomePage from './WelcomePage.vue'
 
 /**
  * The overview (the design's 5.1): four tiles read from the organization's summary, the open findings by project,
  * the age of the undecided ones and the time to a first judgement across projects, what needs attention first,
  * and the projects with the most undecided findings. While the organization has no project it is the first
- * run's page, which says how to add one. The counts across projects are text until the findings of every project have
+ * run's page, which says how to add one, and which stays the page, with its first step done, until the move to the new project's
+ * dashboard is made, so that the overview is never drawn with the figures read before the project was there, `0 projects`. The counts across projects are text until the findings of every project have
  * a page to open; a project's name opens its dashboard. The projects card lists the projects that take results,
  * never the archived ones, which the organization's figures leave out too. Each card loads and fails on its own, the tiles' one read
  * says its failure once (as the dashboard's does), and the list of projects is the shell's, never read again here.
  */
 const router = useRouter()
 const projects = useProjects()
-const { can } = useSession()
+const { can, config } = useSession()
 const { noRun } = useNoRunYet()
 
 const stats = useStats('/v1/stats/summary', () => ({}))
@@ -53,7 +56,10 @@ const state = computed<'loading' | 'error' | 'ready'>(() => stats.error.value !=
 const tileState = computed<'loading' | 'ready'>(() => summary.value === undefined ? 'loading' : 'ready')
 const failure = computed(() => stats.error.value === undefined ? '' : loadWords(overviewWhat, { error: stats.error.value, pending: false, slow: false }))
 
-const welcome = computed(() => projects.failure.value !== null || projects.list.value?.length === 0)
+// True from the submit that adds the first project to the end of the move to its dashboard.
+const adding = ref(false)
+const welcome = computed(() => projects.list.value?.length === 0 || adding.value)
+const signIn = computed(() => signInBy(config.value))
 const hasProjectsPage = computed(() => router.hasRoute('projects'))
 
 interface Tile {
@@ -81,7 +87,14 @@ const tiles = computed<Tile[]>(() => {
 </script>
 
 <template>
-  <WelcomePage v-if="welcome" />
+  <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" class="mx-auto max-w-2xl py-8" />
+  <FirstRun
+    v-else-if="welcome && config"
+    v-model:busy="adding"
+    :is-admin="can('projects.write')"
+    :quorum="config.quorum"
+    :sign-in="signIn"
+  />
   <section v-else class="flex flex-col gap-6">
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div class="min-w-0">

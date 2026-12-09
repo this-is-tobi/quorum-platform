@@ -164,9 +164,6 @@ test('leads to the runs, a run and the dashboard from the frame and from the upl
 
   // The upload page's last line leads to the run it stored.
   await views.getByRole('link', { name: 'Upload', exact: true }).click()
-  await page.getByRole('combobox', { name: /^Project/ }).click()
-  await page.keyboard.type(slug)
-  await page.keyboard.press('Enter')
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Choose a file' }).click()
   await (await chooser).setFiles(changedResult('minimal', (result) => {

@@ -1,10 +1,10 @@
 import { ref, watch } from 'vue'
-import { slugOf } from '~/lib/repository'
+import { nameOf, slugOf } from '~/lib/repository'
 
 /**
- * The fields of a project being added, as 0.1.0's first-run form filled them and the add dialog does: the name and
- * the slug follow the repository (`<owner>-<name>` in lower case) until a person writes their own, and the default
- * branch starts at `main`. The platform checks every field again.
+ * The fields of a project being added, which the add form fills: the name and the slug follow the repository (the
+ * name is its `<name>` as written, the slug `<owner>-<name>` in lower case) until a person writes their own, and the
+ * default branch starts at `main`. The platform checks every field again.
  */
 export function useProjectDraft() {
   const repository = ref('')
@@ -15,12 +15,11 @@ export function useProjectDraft() {
   let slugEdited = false
 
   watch(repository, (address) => {
-    const prefilled = slugOf(address)
     if (!nameEdited) {
-      name.value = prefilled
+      name.value = nameOf(address)
     }
     if (!slugEdited) {
-      slug.value = prefilled
+      slug.value = slugOf(address)
     }
   })
 
@@ -36,15 +35,6 @@ export function useProjectDraft() {
     /** Keeps the slug a person wrote from being replaced by the prefill. */
     editedSlug() {
       slugEdited = true
-    },
-    /** Empties the fields and lets the prefill follow the repository again. */
-    clear() {
-      repository.value = ''
-      name.value = ''
-      slug.value = ''
-      defaultBranch.value = 'main'
-      nameEdited = false
-      slugEdited = false
     },
   }
 }

@@ -30,6 +30,15 @@ describe('bareLayout', () => {
     expect(wrapper.find('header, aside, nav, [data-slot="sidebar"]').exists()).toBe(false)
   })
 
+  it('draws the platform\'s mark above the page, hidden from a screen reader', async () => {
+    const wrapper = await layout()
+    const mark = wrapper.find('main > div > [aria-hidden="true"]')
+
+    expect(mark.exists()).toBe(true)
+    expect(mark.text()).toBe('')
+    expect(wrapper.find('main > div').element.firstElementChild).toBe(mark.element)
+  })
+
   it('names the document by the page\'s crumbs', async () => {
     await layout()
 

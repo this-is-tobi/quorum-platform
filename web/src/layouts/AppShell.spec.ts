@@ -417,6 +417,21 @@ describe('appShell', () => {
       }
     })
 
+    it('draws no banner on the project\'s upload page, which says it itself, and the banner on its other pages', async () => {
+      const { wrapper, router } = await shell('/projects/acme-legacy/upload', 'viewer')
+      await flushPromises()
+
+      expect(wrapper.find('[data-slot="archive-banner"]').exists()).toBe(false)
+
+      await router.push('/projects/acme-legacy/runs')
+      await flushPromises()
+      await vi.waitFor(() => expect(wrapper.find('[data-slot="archive-banner"]').exists()).toBe(true))
+
+      await router.push('/projects/acme-legacy/upload')
+      await flushPromises()
+      expect(wrapper.find('[data-slot="archive-banner"]').exists()).toBe(false)
+    })
+
     it('offers an admin Restore in it, which restores the project and takes the banner away', async () => {
       const { wrapper } = await shell('/projects/acme-legacy/runs')
       await vi.waitFor(() => expect(wrapper.find('[data-slot="archive-banner"] button').text()).toBe('Restore'))
@@ -427,6 +442,34 @@ describe('appShell', () => {
 
       expect(fake.made('POST /v1/projects/acme-legacy/restore')).toHaveLength(1)
       expect(wrapper.find('[data-slot="archive-banner"]').exists()).toBe(false)
+    })
+
+    it('gives the focus to the page when Restore takes the banner and the button that held the focus away', async () => {
+      const { wrapper } = await shell('/projects/acme-legacy/runs')
+      await vi.waitFor(() => expect(wrapper.find('[data-slot="archive-banner"] button').text()).toBe('Restore'))
+      const restore = wrapper.find('[data-slot="archive-banner"] button').element as HTMLElement
+      restore.focus()
+      expect(document.activeElement).toBe(restore)
+
+      fake.answer('GET /v1/projects', { body: [project('acme-payments', 'Acme payments', 12), project('acme-legacy', 'Acme legacy')] })
+      await wrapper.find('[data-slot="archive-banner"] button').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-slot="archive-banner"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.find('main#main').element)
+    })
+
+    it('leaves the focus where the person put it when the project is restored elsewhere', async () => {
+      const { wrapper } = await shell('/projects/acme-legacy/runs')
+      await vi.waitFor(() => expect(wrapper.find('[data-slot="archive-banner"]').exists()).toBe(true))
+      const link = wrapper.find('aside a, [data-slot="sidebar"] a').element as HTMLElement
+      link.focus()
+
+      fake.answer('GET /v1/projects', { body: [project('acme-payments', 'Acme payments', 12), project('acme-legacy', 'Acme legacy')] })
+      await useProjects().restore('acme-legacy')
+      await flushPromises()
+
+      expect(document.activeElement).toBe(link)
     })
 
     it('offers anyone else no Restore', async () => {

@@ -52,7 +52,6 @@ const current = computed(() => {
 })
 
 watch([project, number], () => {
-  window.scrollTo({ top: 0 })
   void load.reload()
 })
 

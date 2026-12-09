@@ -62,13 +62,16 @@ async function askToArchive(page: Page, { project }: Where) {
 /** The views of the shared server, which a project of a result and a finding of it open. */
 export const mainViews: View[] = [
   { name: 'sign-in', path: () => '/sign-in', as: null, ready: heading('Sign in to quorum-platform') },
+  { name: 'sign-in-failed', path: () => '/sign-in?failed=unavailable', as: null, ready: page => page.getByRole('alert').filter({ hasText: 'The identity provider did not answer: try again in a few seconds.' }) },
   { name: 'no-role', path: () => '/no-role', as: people.newcomer.subject, ready: heading('No role yet') },
-  { name: 'upload', path: () => '/upload', as: people.admin.subject, ready: heading('Upload a result') },
+  { name: 'upload', path: () => '/upload', as: people.admin.subject, ready: page => page.getByRole('combobox', { name: 'Project', exact: true }) },
   { name: 'queue', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.locator('tr[aria-selected="true"]') },
   { name: 'finding', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByText('the quote matched line') },
   { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: heading(/^Run #1 · /) },
   { name: 'runs', path: ({ project }) => `/projects/${project}/runs`, as: people.admin.subject, ready: page => page.getByText(/^Run #1 · /) },
-  { name: 'project-upload', path: ({ project }) => `/projects/${project}/upload`, as: people.admin.subject, ready: heading('Upload a result') },
+  { name: 'project-upload', path: ({ project }) => `/projects/${project}/upload`, as: people.admin.subject, ready: page => page.getByTestId('drop-zone') },
+  { name: 'project-upload-viewer', path: ({ project }) => `/projects/${project}/upload`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot upload: a triager or an admin can.', { exact: true }) },
+  { name: 'project-upload-archived', path: ({ archived }) => `/projects/${archived}/upload`, as: people.admin.subject, ready: page => page.getByText(/ is archived: it takes no new result\.$/) },
   { name: 'dashboard', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: lastGraph },
   { name: 'dashboard-empty', path: ({ empty }) => `/projects/${empty}`, as: people.admin.subject, ready: page => page.getByText('Awaiting first run', { exact: true }) },
   { name: 'dashboard-failed', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: page => page.getByText('The age of undecided findings did not load', { exact: false }), before: refuseAge },
@@ -89,8 +92,14 @@ export const mainViews: View[] = [
 /** The overview of projects no run has reached, which needs a platform whose projects have none. */
 export const overviewNoRun: View = { name: 'overview-no-run', path: () => '/', as: people.admin.subject, ready: page => page.getByText('No run yet in any project.').first() }
 
-/** The first run page, which needs a platform with no project. */
-export const welcome: View = { name: 'welcome', path: () => '/', as: people.admin.subject, ready: heading('Welcome. No project yet.') }
+/** The first run page of an admin, which needs a platform with no project. */
+export const welcome: View = { name: 'welcome', path: () => '/', as: people.admin.subject, ready: heading('Welcome to quorum-platform') }
+
+/** The first run page of a viewer, who is told who adds the first repository. */
+export const welcomeViewer: View = { name: 'welcome-viewer', path: () => '/', as: people.viewer.subject, ready: heading('Welcome. No project yet: an admin adds the first repository.') }
+
+/** The sign-in page of the local mode, which needs a platform of that mode. */
+export const signInLocal: View = { name: 'sign-in-local', path: () => '/sign-in/local', as: null, ready: heading('Sign in on this machine') }
 
 /** The view of the shared server by its name. */
 export function viewNamed(name: string): View {

@@ -74,21 +74,42 @@ describe('addProjectDialog', () => {
     expect(field('add-branch').value).toBe('main')
   })
 
+  it('draws the kit\'s Close, named Close', async () => {
+    await dialog()
+    const close = document.body.querySelector<HTMLElement>('[role="dialog"] [data-slot="dialog-close"]')!
+
+    expect(close.tagName).toBe('BUTTON')
+    expect(close.textContent?.trim()).toBe('Close')
+  })
+
+  it.each([
+    ['the Close button', () => document.body.querySelector<HTMLElement>('[role="dialog"] [data-slot="dialog-close"]')!.click()],
+    ['Cancel', () => button('Cancel').click()],
+    ['Escape', () => content()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))],
+  ])('closes on %s', async (_name, press) => {
+    const { wrapper } = await dialog()
+
+    press()
+    await flushPromises()
+
+    expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
+  })
+
   it('draws nothing while it is closed', async () => {
     await dialog(false)
 
     expect(content()).toBeNull()
   })
 
-  it('prefills the name, then the slug, from the repository, in lower case, and leaves each alone once it is edited', async () => {
+  it('prefills the name from the repository\'s name as written and the slug as <owner>-<name> in lower case, and leaves each alone once it is edited', async () => {
     await dialog()
 
     await type('add-repository', 'https://code.example.com/Acme/Payments')
-    expect([field('add-name').value, field('add-slug').value]).toEqual(['acme-payments', 'acme-payments'])
+    expect([field('add-name').value, field('add-slug').value]).toEqual(['Payments', 'acme-payments'])
 
     await type('add-slug', 'pay')
     await type('add-repository', 'https://code.example.com/Acme/Web')
-    expect([field('add-name').value, field('add-slug').value]).toEqual(['acme-web', 'pay'])
+    expect([field('add-name').value, field('add-slug').value]).toEqual(['Web', 'pay'])
 
     await type('add-name', 'The web')
     await type('add-repository', 'https://code.example.com/Acme/Docs')

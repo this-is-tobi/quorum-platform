@@ -1,7 +1,8 @@
 import type { RouteLocationNamedRaw, RouteLocationNormalized, RouteLocationRaw, RouteMeta, Router, RouteRecordRaw, RouterHistory } from 'vue-router'
 import type { ApiProblem } from '~/lib/api'
 import type { components } from '~/types/api'
-import { createRouter, createWebHistory } from 'vue-router'
+import { nextTick } from 'vue'
+import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
 import { watchPageLoads } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
@@ -117,6 +118,29 @@ export const routes: RouteRecordRaw[] = [
   { path: '/:path(.*)*', name: 'not-found', component: () => import('~/pages/NotFoundPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.nothingHere }] } },
 ]
 
+// The control that held the focus is gone, or hidden: the page it was on has left.
+function focusIsLost(): boolean {
+  const held = document.activeElement
+  return held === null || held === document.body || !held.isConnected || held.closest('[hidden]') !== null
+}
+
+/**
+ * Where the focus goes when the page changes, so that it is never left on `body` (WCAG 2.4.3): after a change of path,
+ * once the new page is drawn, the page's content takes it when the control that held it has gone, and a focus still on
+ * a live control (a link of the sidebar) stays. The first navigation and a change of the query or the hash alone move nothing.
+ */
+export function placeFocusAfterNavigation(router: Router): void {
+  router.afterEach(async (to, from, failure) => {
+    if (failure || from === START_LOCATION || to.path === from.path) {
+      return
+    }
+    await nextTick()
+    if (focusIsLost()) {
+      document.getElementById('main')?.focus({ preventScroll: true })
+    }
+  })
+}
+
 /**
  * A router over the app's routes, whose guard sends a person where their session says they
  * belong: the sign-in page of the platform's mode when no one is signed in, the no-role page
@@ -125,7 +149,10 @@ export const routes: RouteRecordRaw[] = [
  * and then said so in the frame.
  */
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {
-  const router = createRouter({ history, routes })
+  // Back and Forward return to where the person was, a new page opens at its top, and a change of the query or the
+  // hash alone (the queue's filters) keeps the scroll.
+  const router = createRouter({ history, routes, scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: 0 }) })
+  placeFocusAfterNavigation(router)
   watchPageLoads(router)
   router.beforeEach(async (to): Promise<boolean | RouteLocationRaw> => {
     const session = useSession()

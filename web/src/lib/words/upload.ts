@@ -48,3 +48,8 @@ export function unknownUploadProject(slug: string): string {
 
 /** The link of that sentence, which leads to the upload that has no project, where one is chosen. */
 export const chooseUploadProject = 'Choose a project'
+
+/** What the upload page says of an archived project in its address, in place of the zone: the name is a person's, so shown text. */
+export function archivedUpload(name: string): string {
+  return `${shownText(name)} is archived: it takes no new result.`
+}

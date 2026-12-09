@@ -107,10 +107,10 @@ export async function signedIn(playwright: Playwright, subject: string, appURL =
 
 /**
  * Gives `subject` the role, as the admin does: the person signs in once, which makes them a
- * member without one, and the admin then names their role.
+ * member without one, and the admin then names their role. The admin's request context and the `appURL` are of the same platform.
  */
-export async function giveRole(playwright: Playwright, admin: APIRequestContext, subject: string, role: 'viewer' | 'triager' | 'admin'): Promise<void> {
-  const person = await signedIn(playwright, subject)
+export async function giveRole(playwright: Playwright, admin: APIRequestContext, subject: string, role: 'viewer' | 'triager' | 'admin', appURL = main.appURL): Promise<void> {
+  const person = await signedIn(playwright, subject, appURL)
   await person.dispose()
   const members = await sent(await admin.get('/v1/admin/members'), 'listing the members') as unknown as Array<{ id: string, subject: string }>
   const member = members.find(candidate => candidate.subject === subject)

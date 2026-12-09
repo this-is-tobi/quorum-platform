@@ -2,7 +2,6 @@ import type { RouteRecordRaw } from 'vue-router'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { Select } from '~/components/ui/select'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { fakePlatform, problem } from '~/test/platform'
@@ -18,6 +17,8 @@ vi.mock('~/lib/api', async (original) => {
 const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, noAdmin: false })
 const project = { slug: 'example-project', name: 'Example', repository: 'https://github.com/example/project', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
 const triager = person('triager', ['runs.upload'])
+const admin = person('admin', ['runs.upload', 'projects.write'])
+const viewer = person('viewer', ['runs.read'])
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
 const stored = {
   status: 'read',
@@ -31,7 +32,7 @@ let fake: ReturnType<typeof fakePlatform>
 // The run's page, as the app's router names it, for the link to a stored run.
 const runRoute: RouteRecordRaw = { path: '/projects/:project/runs/:run', name: 'run', component: { render: () => null } }
 
-async function page(path = '/upload') {
+async function page(path = '/projects/example-project/upload', routes: RouteRecordRaw[] = []) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -39,6 +40,7 @@ async function page(path = '/upload') {
       { path: '/projects/:project/upload', name: 'upload', component: UploadPage },
       { path: '/', component: { render: () => null } },
       runRoute,
+      ...routes,
     ],
   })
   await router.push(path)
@@ -55,6 +57,9 @@ function choose(wrapper: Awaited<ReturnType<typeof page>>['wrapper'], file: File
   return input.trigger('change')
 }
 
+const other = { ...project, slug: 'other-project', name: 'Other' }
+const archived = { ...project, slug: 'archived-project', name: 'Archived', archivedAt: '2026-12-02T09:00:00Z' }
+
 const file = (text = '{"meta":{}}', name = 'result.json') => new File([text], name, { type: 'application/json' })
 
 beforeEach(() => {
@@ -67,34 +72,82 @@ beforeEach(() => {
 })
 
 describe('uploadPage', () => {
-  it('asks for a result, with a field for the project, a zone and a button', async () => {
+  it('asks for a result, with the project of the address, a zone and a button, and no select', async () => {
     const { wrapper } = await page()
 
     expect(wrapper.find('h1').text()).toBe('Upload a result')
     expect(wrapper.text()).toContain('Run quorum anywhere with -f json, then drop its result here, or choose the file.')
-    expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: example-project')
+    expect([wrapper.find('dt').text(), wrapper.find('dd').text()]).toEqual(['Project', 'Example'])
+    expect(wrapper.find('select').exists()).toBe(false)
     expect(wrapper.find('[data-testid="drop-zone"]').text()).toContain('Drop result.json here')
     expect(wrapper.findAll('button').map(button => button.text())).toContain('Choose a file')
   })
 
-  it('takes its project from the address when the route has one, and moves the address with a choice', async () => {
-    fake.answer('GET /v1/projects', { body: [project, { ...project, slug: 'other-project', name: 'Other' }] })
-    const { wrapper, router } = await page('/projects/other-project/upload')
+  it('draws the name of the project as the text it is', async () => {
+    fake.answer('GET /v1/projects', { body: [{ ...project, name: `Exam${String.fromCharCode(0x202E)}ple` }] })
 
-    expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: other-project')
+    const { wrapper } = await page()
 
-    wrapper.findComponent(Select).vm.$emit('update:modelValue', 'example-project')
-    await flushPromises()
+    expect(wrapper.find('dd').text()).toBe('Exam<U+202E>ple')
+  })
 
-    expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/upload')
-    expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: example-project')
+  describe('at /upload, which no project owns', () => {
+    it('chooses a project in a select named Project that lists the projects that take results, and goes to the upload of the one chosen', async () => {
+      fake.answer('GET /v1/projects', { body: [archived, project, other] })
+      const { wrapper, router } = await page('/upload')
+      const select = wrapper.find('select')
+
+      expect(wrapper.find(`label[for="${select.attributes('id')}"]`).text()).toBe('Project')
+      expect(select.findAll('option').map(option => option.text())).toEqual(['Choose a project', 'example-project', 'other-project'])
+      expect(select.element.value).toBe('')
+      expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
+
+      await select.setValue('other-project')
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/projects/other-project/upload')
+    })
+
+    it('tells a person whose role cannot upload which can, with the select, and draws no zone', async () => {
+      useSession().me.value = viewer
+
+      const { wrapper } = await page('/upload')
+
+      expect(wrapper.find('select').exists()).toBe(true)
+      expect(wrapper.text()).toContain('Your role, viewer, cannot upload: a triager or an admin can.')
+      expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
+    })
+
+    it('goes to the projects page while every project is archived, where an admin restores one', async () => {
+      fake.answer('GET /v1/projects', { body: [archived] })
+
+      const { router } = await page('/upload', [{ path: '/projects', name: 'projects', component: { render: () => null } }])
+
+      expect(router.currentRoute.value.fullPath).toBe('/projects')
+    })
+
+    it('goes to the overview while every project is archived and the projects page has no route', async () => {
+      fake.answer('GET /v1/projects', { body: [archived] })
+
+      const { router } = await page('/upload')
+
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
+
+    it('goes to the first run while there is no project', async () => {
+      fake.answer('GET /v1/projects', { body: [] })
+
+      const { router } = await page('/upload')
+
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
   })
 
   it('draws no form for a project of the address the list does not hold: it says so, and leads to the chooser', async () => {
     fake.answer('GET /v1/projects', { body: [project] })
     const { wrapper, router } = await page(`/projects/gh${encodeURIComponent(String.fromCharCode(0x202E))}ost/upload`)
 
-    expect(wrapper.find('[role="combobox"]').exists()).toBe(false)
+    expect(wrapper.find('select').exists()).toBe(false)
     expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
     expect(wrapper.find('input[type="file"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('No such project: gh<U+202E>ost is not one you can upload to.')
@@ -105,54 +158,98 @@ describe('uploadPage', () => {
     expect(fake.made('POST /v1/projects/example-project/runs')).toHaveLength(0)
   })
 
-  it('preselects the project of the address when the list holds it', async () => {
-    fake.answer('GET /v1/projects', { body: [{ ...project, slug: 'first-project', name: 'First' }, project] })
-    const { wrapper } = await page('/projects/example-project/upload')
+  it('stays on the address of a project while it is the only one and the list holds it, whatever its state', async () => {
+    fake.answer('GET /v1/projects', { body: [archived] })
 
-    expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: example-project')
-    expect(wrapper.text()).not.toContain('No such project')
-  })
+    const { router, wrapper } = await page('/projects/archived-project/upload')
 
-  describe('with an archived project', () => {
-    const archived = { ...project, slug: 'archived-project', name: 'Archived', archivedAt: '2026-12-02T09:00:00Z' }
-
-    it('offers a project that takes results by default, and none that is archived in the chooser', async () => {
-      fake.answer('GET /v1/projects', { body: [archived, project] })
-
-      const { wrapper } = await page()
-
-      expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: example-project')
-      expect(wrapper.findComponent(Select).props('options')).toEqual(['example-project'])
-    })
-
-    it('keeps the archived project of the address, so that the platform\'s refusal says why', async () => {
-      fake.answer('GET /v1/projects', { body: [archived, project] })
-
-      const { wrapper } = await page('/projects/archived-project/upload')
-
-      expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: archived-project')
-      expect(wrapper.text()).not.toContain('is not a project')
-    })
-  })
-
-  it('leaves the address alone at /upload, whichever project is chosen', async () => {
-    fake.answer('GET /v1/projects', { body: [project, { ...project, slug: 'other-project', name: 'Other' }] })
-    const { wrapper, router } = await page()
-
-    wrapper.findComponent(Select).vm.$emit('update:modelValue', 'other-project')
-    await flushPromises()
-
-    expect(router.currentRoute.value.fullPath).toBe('/upload')
-    expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: other-project')
+    expect(router.currentRoute.value.fullPath).toBe('/projects/archived-project/upload')
+    expect(wrapper.text()).toContain('Archived is archived: it takes no new result.')
   })
 
   it('tells a person whose role cannot upload which can, in place of the zone', async () => {
-    useSession().me.value = person('viewer', ['runs.read'])
+    useSession().me.value = viewer
 
     const { wrapper } = await page()
 
     expect(wrapper.text()).toContain('Your role, viewer, cannot upload: a triager or an admin can.')
     expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
+  })
+
+  describe('with an archived project of the address', () => {
+    beforeEach(() => {
+      fake.answer('GET /v1/projects', { body: [archived, project] })
+    })
+
+    it('says it takes no new result in place of the zone, and offers an admin Restore', async () => {
+      useSession().me.value = admin
+
+      const { wrapper } = await page('/projects/archived-project/upload')
+
+      expect(wrapper.text()).toContain('Archived is archived: it takes no new result.')
+      expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
+      expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+      expect(wrapper.findAll('button').map(button => button.text())).toEqual(['Restore'])
+    })
+
+    it('offers no Restore to a person who is not an admin, and no zone either', async () => {
+      const { wrapper } = await page('/projects/archived-project/upload')
+
+      expect(wrapper.text()).toContain('Archived is archived: it takes no new result.')
+      expect(wrapper.find('button').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
+    })
+
+    it('draws the project\'s name as the text it is', async () => {
+      useSession().me.value = admin
+      fake.answer('GET /v1/projects', { body: [{ ...archived, name: `Ar${String.fromCharCode(0x202E)}chived` }] })
+
+      const { wrapper } = await page('/projects/archived-project/upload')
+
+      expect(wrapper.text()).toContain('Ar<U+202E>chived is archived: it takes no new result.')
+    })
+
+    it('restores the project on Restore, draws the zone where the sentence was, and moves the focus to its button', async () => {
+      useSession().me.value = admin
+      fake.answer('POST /v1/projects/archived-project/restore', { body: { ...archived, archivedAt: undefined } })
+      const { wrapper } = await page('/projects/archived-project/upload')
+      fake.answer('GET /v1/projects', { body: [{ ...archived, archivedAt: undefined }, project] })
+
+      await wrapper.findAll('button').find(button => button.text() === 'Restore')!.trigger('click')
+      await flushPromises()
+
+      expect(fake.made('POST /v1/projects/archived-project/restore')).toHaveLength(1)
+      expect(wrapper.text()).not.toContain('is archived')
+      expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
+      expect(document.activeElement).toBe(wrapper.findAll('button').find(button => button.text() === 'Choose a file')!.element)
+    })
+
+    it('says a refusal of the restore as the platform\'s title, and keeps the sentence', async () => {
+      useSession().me.value = admin
+      fake.answer('POST /v1/projects/archived-project/restore', problem(403, 'authz.denied', 'Your role cannot do this.'))
+      const { wrapper } = await page('/projects/archived-project/upload')
+
+      await wrapper.findAll('button').find(button => button.text() === 'Restore')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[role="alert"]').text()).toBe('Your role cannot do this.')
+      expect(wrapper.text()).toContain('Archived is archived: it takes no new result.')
+    })
+  })
+
+  it('forgets what an upload said when the address moves to another project', async () => {
+    fake.answer('GET /v1/projects', { body: [project, other] })
+    fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
+    const { wrapper, router } = await page()
+    await choose(wrapper, file())
+    await flushPromises()
+    expect(wrapper.find('[role="status"]').text()).toContain('Stored run #7')
+
+    await router.push('/projects/other-project/upload')
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"]').text()).toBe('')
+    expect(wrapper.find('dd').text()).toBe('Other')
   })
 
   it('sends a chosen file to the chosen project, and shows its run\'s lines', async () => {
@@ -204,21 +301,7 @@ describe('uploadPage', () => {
     expect(wrapper.find('[role="status"]').text()).toContain('Stored run #7')
   })
 
-  it('links the run in the project the result went to, whatever the select holds since', async () => {
-    fake.answer('GET /v1/projects', { body: [project, { ...project, slug: 'other-project', name: 'Other' }] })
-    fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
-    const { wrapper } = await page()
-    await choose(wrapper, file())
-    await flushPromises()
-
-    wrapper.findComponent(Select).vm.$emit('update:modelValue', 'other-project')
-    await flushPromises()
-
-    expect(wrapper.find('[role="combobox"]').attributes('aria-label')).toBe('Project: other-project')
-    expect(wrapper.find('[role="status"] a').attributes('href')).toBe('/projects/example-project/runs/7')
-  })
-
-  it('takes no other file while an upload runs: the zone, the button and the project wait for its answer', async () => {
+  it('takes no other file while an upload runs: the zone and the button wait for its answer', async () => {
     let release: () => void = () => undefined
     const held = new Promise<void>((resolve) => { release = resolve })
     let posted = 0
@@ -239,7 +322,6 @@ describe('uploadPage', () => {
 
     expect(zone.attributes('aria-disabled')).toBe('true')
     expect(button().attributes('disabled')).toBeDefined()
-    expect(wrapper.find('[role="combobox"]').attributes('disabled')).toBeDefined()
     const drop = new Event('drop', { bubbles: true, cancelable: true })
     Object.defineProperty(drop, 'dataTransfer', { value: { files: [file()] } })
     zone.element.dispatchEvent(drop)
@@ -252,7 +334,6 @@ describe('uploadPage', () => {
     expect(wrapper.find('[role="status"]').text()).toContain('Stored run #7')
     expect(zone.attributes('aria-disabled')).toBe('false')
     expect(button().attributes('disabled')).toBeUndefined()
-    expect(wrapper.find('[role="combobox"]').attributes('disabled')).toBeUndefined()
   })
 
   it('shows a duplicate as the nothing it changed', async () => {
@@ -329,14 +410,6 @@ describe('uploadPage', () => {
 
     expect(fake.made('POST /v1/projects/example-project/runs')).toHaveLength(1)
     expect(zone.classes()).not.toContain('border-link')
-  })
-
-  it('leads to the first run while there is no project', async () => {
-    fake.answer('GET /v1/projects', { body: [] })
-
-    const { router } = await page()
-
-    expect(router.currentRoute.value.fullPath).toBe('/')
   })
 
   it('says what did not load, and how to go on', async () => {
