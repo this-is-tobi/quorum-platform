@@ -7,6 +7,7 @@ import {
   archivedSub,
   awaitingFirstRun,
   breadcrumbLabel,
+  checkAgainLabel,
   closeMenu,
   comfortableLabel,
   compactLabel,
@@ -126,6 +127,7 @@ describe('the shell\'s words', () => {
     expect([standardLabel, moreLabel]).toEqual(['Standard', 'More'])
     expect([comfortableLabel, compactLabel]).toEqual(['Comfortable', 'Compact'])
     expect(signOutLabel).toBe('Sign out')
+    expect(checkAgainLabel).toBe('Check again')
     expect(localSignIn).toBe('a one-time code on this machine · admin')
     expect(identityLine('sso.example.com', 'admin')).toBe('sso.example.com · admin')
     expect(announce('Theme', 'Dark')).toBe('Theme is now Dark.')

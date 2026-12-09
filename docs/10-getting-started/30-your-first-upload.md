@@ -35,31 +35,37 @@ A result of a review is what the platform reads. The result of a judgment, which
 
 ## The first run
 
-An admin who signs in to a platform with no project lands on the first run page:
+An admin who signs in to a platform with no project lands on the first run page, which is three steps to a first triage:
 
 ```text
-Welcome. No project yet.
-1. Add a repository: https://<host>/<owner>/<name>
-   Repository, Name, Slug, Default branch          [Add the project]
-2. Upload a first result: run quorum with -f json, then drop the file on Upload.
+Welcome to quorum-platform
+Your organization's findings, kept across runs and triaged.
+1  Add a repository
+   Repository, Name, Slug, Default branch                  [Add the project]
+2  Send a first result
+   Run quorum with -f json, then drop the file on Upload.
+3  Read and triage
+   The project's dashboard shows what the panel kept, and what nobody has judged.
 Reads results of quorum 0.18.0 to 0.19.0 · your sign-in: <the provider's host>
 ```
 
-The name and the slug are filled from the repository as you type it, in lower case, until you write your own; the default branch is `main`. `Add the project` adds it and leads to the project's queue, empty until the first upload, with `Upload` in the sidebar. Anyone else sees `Welcome. No project yet: an admin adds the first repository.` The line at the foot says which releases of quorum the platform reads (`0.18.0 to 0.19.0` here; a platform that reads one release names it once), and how you sign in.
+The form of the first step is the one `Add a project` opens on the projects page. The name and the slug are filled from the repository as you type it, until you write your own: the name is the repository's `<name>` as it is written (`payments` for `https://code.example.com/acme/payments`), the slug `<owner>-<name>` in lower case (`acme-payments`); the default branch is `main`. `Add the project` adds it and leads to the project's dashboard, which reads `Awaiting first run`. The card of the three steps stays on top of that dashboard, with the first step marked `Done`, for as long as it is the organization's only project and no run of it has been read: a second project, or a first run read, takes the card away. Anyone else sees `Welcome. No project yet: an admin adds the first repository.` The line at the foot says which releases of quorum the platform reads (`0.18.0 to 0.19.0` here; a platform that reads one release names it once), and how you sign in: the provider's host, or `a one-time code on this machine`.
 
 Every project after the first is added from the projects page: `Projects` in the sidebar, then `Add a project`, which opens the same four fields in a dialog, or `Add a project` at the end of the project switcher's list. [Projects](../20-using/05-projects.md) says what the page holds, and what a project's settings and its archive are.
 
 ## The upload page
 
-The sidebar's `Upload` leads to `/projects/<project>/upload`, a page that reads `Upload a result`, and the breadcrumbs above it say where you are. The address `/upload` goes to the upload of the project you visited last, and stays on `/upload`, whose `Project` field chooses, when you visited none. Your name, at the right of the header, opens a menu that says how you signed in, with your role, and holds `Sign out`:
+The sidebar's `Upload` leads to `/projects/<project>/upload`, a page that reads `Upload a result`, and the breadcrumbs above it say where you are. The page is a card: the project is the address's, said as `Project <its name>`, and under it stand the drop zone and the `Choose a file` button. The address `/upload` goes to the upload of the project you visited last, and stays on `/upload` when you visited none, or the one you visited takes no result: there a `Project` select lists the projects that take results, and choosing one leads to that project's upload. With no project at all, `/upload` goes to the first run (`/`), and with every project archived, to the projects page. Your name, at the right of the header, opens a menu that says how you signed in, with your role, and holds `Sign out`:
 
 ```text
 Run quorum anywhere with -f json, then drop its result here, or choose the file.
-Project: <the project>
+Project  <the project>
 Drop result.json here        [Choose a file]
 ```
 
-Choose the project, then drop the file on the zone or choose it with the button. The page says what it is doing, `Reading <file name>…` and `Uploading <size>…`, and then what became of the file, in the platform's own words:
+An archived project takes no new result: the page says `<project> is archived: it takes no new result.` in place of the zone, with `Restore` for an admin, which restores the project and puts the focus on `Choose a file`. A role that cannot upload reads `Your role, viewer, cannot upload: a triager or an admin can.` in its place too.
+
+Drop the file on the zone or choose it with the button. The page says what it is doing, `Reading <file name>…` and `Uploading <size>…`, and then what became of the file, in the platform's own words:
 
 - **Stored.** `Stored run #7 of example-project: range aaaaaaa...ccccccc, quorum 0.18.0, a full result.`, a line for each profile, such as `code-review: 1 kept (1 new, 0 seen before) · 0 unreviewed · 0 discarded`, and a link, `Open run #7`, to the run's page in the project the result went to.
 - **A duplicate.** `This result is run #7 already: it was stored once, and nothing changed.`
@@ -101,7 +107,7 @@ curl -s -b cookies.txt http://localhost:8080/v1/projects/example-project/runs -H
   -H 'Content-Type: application/json' --data-binary @result.json
 ```
 
-Uploading needs the triager or the admin role. The platform checks the bytes before it stores anything, in this order: their size, whether they are a run of the project already, that they are JSON, that they are a quorum result, the release that wrote them, that they are no judgment's, and that they are the structure that release writes and meet the rules a schema cannot hold. [The releases page](../95-reference/30-quorum-releases.md#what-is-checked-and-in-what-order) lists the checks.
+Uploading needs the triager or the admin role. The platform checks the bytes before it stores anything, in this order: their size, that the project takes results, whether they are a run of the project already, that they are JSON, that they are a quorum result, the release that wrote them, that they are no judgment's, and that they are the structure that release writes and meet the rules a schema cannot hold. [The releases page](../95-reference/30-quorum-releases.md#what-is-checked-and-in-what-order) lists the checks.
 
 ```json
 {"run":{"number":1,"quorumVersion":"0.18.0","view":"full","source":{"kind":"range"},"status":"read"},"status":"read","duplicate":false,"profiles":[{"profile":"code-review","kept":1,"new":1,"seen":0,"unreviewed":0,"discarded":0}]}
@@ -114,6 +120,7 @@ Uploading needs the triager or the admin role. The platform checks the bytes bef
 | 201, `status: read` | A new run of the project, numbered in the order the project received its results. Its exact bytes are kept, and what it holds is read: the profiles it ran, how many findings each has kept, left unreviewed and discarded, of the kept ones how many are new and how many were seen before, and what it reviewed of each file. |
 | 200, `duplicate: true` | These exact bytes are a run of the project already: that run is answered, and nothing changed. The same result uploaded to another project is a run of that project. |
 | 202, `status: stored-unread` | The result is of a release of quorum the platform does not hold yet, newer than the ones it reads or one it does not list. It is kept with its bytes and nothing more is read of it, and it is read when the platform is updated to hold the release. `note` says so in words. |
+| 409 `project.archived` | `<slug> is archived: it takes no new result.` The project takes no result while it is archived, a duplicate of a run it holds included: an admin restores it on [the projects page](../20-using/05-projects.md). |
 | 413 `upload.too-large` | `The result is over the platform's cap of <cap>.` The cap is [`QUORUM_PLATFORM_MAX_RESULT_BYTES`](../20-using/40-configuration.md), 16 MiB by default. |
 | 422 `upload.not-json` | `The file is not JSON.` An empty file is not, which is what `quorum ... > result.json` leaves after a run that failed. |
 | 422 `upload.too-complex` | `The result holds more values, or nests deeper, than the platform reads in one upload.` A result holds at most one value for each 32 bytes of the cap, and 128 levels, which no result of quorum comes near. |

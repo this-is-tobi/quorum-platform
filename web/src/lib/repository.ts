@@ -6,24 +6,40 @@ function decodeSegment(segment: string): string {
   }
 }
 
+// The owner and the name of `https://<host>/<owner>/<name>`, as written (a trailing `.git` taken off the name); none
+// when the address is not that.
+function ownerAndName(repository: string): [owner: string, name: string] | undefined {
+  let address: URL
+  try {
+    address = new URL(repository)
+  } catch {
+    return undefined
+  }
+  const parts = address.pathname.split('/').filter(part => part !== '').map(part => decodeSegment(part))
+  if (address.protocol !== 'https:' || parts.length !== 2) {
+    return undefined
+  }
+  return [parts[0] ?? '', (parts[1] ?? '').replace(/\.git$/, '')]
+}
+
+/**
+ * What the form prefills as a project's name from its repository: the repository's `<name>` as written, none when
+ * the address is not `https://<host>/<owner>/<name>`, and at most 100 characters. The platform checks it again.
+ */
+export function nameOf(repository: string): string {
+  return (ownerAndName(repository)?.[1] ?? '').slice(0, 100)
+}
+
 /**
  * What the form prefills as a project's slug from its repository: `<owner>-<name>` in lower case,
  * kept to a slug's characters and at most 64, none when the address is not
  * `https://<host>/<owner>/<name>`. The platform checks the address and the slug again.
  */
 export function slugOf(repository: string): string {
-  let address: URL
-  try {
-    address = new URL(repository)
-  } catch {
+  const [owner, name] = ownerAndName(repository) ?? []
+  if (owner === undefined || name === undefined) {
     return ''
   }
-  const parts = address.pathname.split('/').filter(part => part !== '').map(part => decodeSegment(part))
-  if (address.protocol !== 'https:' || parts.length !== 2) {
-    return ''
-  }
-  const owner = parts[0] ?? ''
-  const name = (parts[1] ?? '').replace(/\.git$/, '')
   return `${owner}-${name}`.toLowerCase().replace(/[^a-z0-9._-]/g, '-').slice(0, 64).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
 }
 

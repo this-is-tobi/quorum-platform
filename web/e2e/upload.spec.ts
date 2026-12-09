@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { archiveProject, expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // The upload page, in the three browsers, against the server every spec shares: the admin
@@ -22,12 +22,12 @@ async function openUpload(page: Page, subject: string, slug: string) {
   await signIn(page, subject)
   await page.goto('/upload')
   await expect(page.getByRole('heading', { name: 'Upload a result' })).toBeVisible()
-  // The shared database keeps every project the browsers added, so the list is long and
-  // an option may lie outside the viewport: the keyboard picks it by typing its name.
-  await page.getByRole('combobox', { name: /^Project/ }).click()
-  await page.keyboard.type(slug)
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('combobox', { name: `Project: ${slug}` })).toBeVisible()
+  // The shared database keeps every project the browsers added, so the list is long: the select takes its choice
+  // by the slug, and the upload of that project is where the choice leads.
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(slug)
+  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/upload$`))
+  await expect(page.getByTestId('drop-zone')).toBeVisible()
+  await expect(page.getByRole('main').getByRole('definition')).toHaveText(slug)
 }
 
 const outcome = (page: Page) => page.getByRole('main').getByRole('status')
@@ -108,4 +108,43 @@ test('tells a viewer that their role cannot upload', async ({ page }) => {
   await expect(page.getByText('Your role, viewer, cannot upload: a triager or an admin can.')).toBeVisible()
   await expect(page.getByTestId('drop-zone')).toBeHidden()
   await expect(page.getByRole('button', { name: people.viewer.name })).toBeVisible()
+})
+
+test('tells a viewer of a project\'s upload that their role cannot upload, with no zone', async ({ page }) => {
+  const slug = freshSlug('viewed-path')
+  await newProject(admin, slug)
+  await signIn(page, people.viewer.subject)
+  await page.goto(`/projects/${slug}/upload`)
+
+  await expect(page.getByText('Your role, viewer, cannot upload: a triager or an admin can.')).toBeVisible()
+  await expect(page.getByTestId('drop-zone')).toBeHidden()
+})
+
+test('says an archived project takes no new result, and an admin restores it from the page, where the zone then takes the focus', async ({ page }) => {
+  const slug = freshSlug('archived-upload')
+  await newProject(admin, slug)
+  await archiveProject(admin, slug)
+  await signIn(page, people.admin.subject)
+  await page.goto(`/projects/${slug}/upload`)
+
+  const sentence = page.getByText(`${slug} is archived: it takes no new result.`, { exact: true })
+  await expect(sentence).toBeVisible()
+  await expect(page.getByTestId('drop-zone')).toBeHidden()
+  await sentence.locator('../..').getByRole('button', { name: 'Restore', exact: true }).click()
+
+  await expect(page.getByTestId('drop-zone')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Choose a file' })).toBeFocused()
+  await expect(sentence).toBeHidden()
+})
+
+test('shows no zone to a triager whose project is archived, and no Restore', async ({ page }) => {
+  const slug = freshSlug('archived-triager')
+  await newProject(admin, slug)
+  await archiveProject(admin, slug)
+  await signIn(page, people.triager.subject)
+  await page.goto(`/projects/${slug}/upload`)
+
+  await expect(page.getByText(`${slug} is archived: it takes no new result.`, { exact: true })).toBeVisible()
+  await expect(page.getByTestId('drop-zone')).toBeHidden()
+  await expect(page.getByRole('main').getByRole('button', { name: 'Restore' })).toHaveCount(0)
 })

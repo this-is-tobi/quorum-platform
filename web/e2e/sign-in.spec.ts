@@ -1,5 +1,5 @@
 import type { Stack } from './stack'
-import { beginSignIn, expect, signIn, test } from './fixtures'
+import { beginSignIn, expect, giveRole, signedIn, signIn, test } from './fixtures'
 import { mainPorts, ownPorts, people, providerURL } from './server'
 import { startStack } from './stack'
 
@@ -84,6 +84,40 @@ test.describe('against a platform of its own, in the OIDC mode', () => {
     await expect(page.getByText('No admin exists yet')).toBeHidden()
   })
 
+  test('leaves the no-role page on Check again once an admin has given the role, and when the tab regains its focus', async ({ browser, playwright }) => {
+    const admin = await signedIn(playwright, people.admin.subject, stack.appURL)
+    const wait = async (subject: string, role: 'viewer' | 'triager') => {
+      const context = await browser.newContext({ ignoreHTTPSErrors: true })
+      const waiting = await context.newPage()
+      await signIn(waiting, subject, stack.appURL)
+      await waiting.goto(stack.appURL)
+      await expect(waiting.getByRole('heading', { name: 'No role yet' })).toBeVisible()
+      return { context, waiting, give: () => giveRole(playwright, admin, subject, role, stack.appURL) }
+    }
+
+    // Check again: still no role, the page stays; the role given, it goes on.
+    const first = await wait(people.newcomer.subject, 'viewer')
+    // Pressed from the keyboard: Safari does not focus a button on a click, and what is asked is that the focus stays.
+    await first.waiting.getByRole('button', { name: 'Check again' }).focus()
+    const reread = first.waiting.waitForResponse(response => new URL(response.url()).pathname === '/v1/me')
+    await first.waiting.keyboard.press('Enter')
+    await reread
+    await expect(first.waiting.getByRole('heading', { name: 'No role yet' })).toBeVisible()
+    await expect(first.waiting.getByRole('button', { name: 'Check again' })).toBeFocused()
+    await first.give()
+    await first.waiting.getByRole('button', { name: 'Check again' }).click()
+    await expect(first.waiting.getByRole('heading', { name: 'Welcome. No project yet: an admin adds the first repository.' })).toBeVisible()
+    await first.context.close()
+
+    // The focus coming back to the window reads it again, with no click.
+    const second = await wait(people.triager.subject, 'triager')
+    await second.give()
+    await second.waiting.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(second.waiting.getByRole('heading', { name: 'Welcome. No project yet: an admin adds the first repository.' })).toBeVisible()
+    await second.context.close()
+    await admin.dispose()
+  })
+
   test('signs in through the test provider and lands on the first run page', async ({ page, context }) => {
     await page.goto(stack.appURL)
     await expect(page).toHaveURL(`${stack.appURL}/sign-in`)
@@ -91,7 +125,8 @@ test.describe('against a platform of its own, in the OIDC mode', () => {
     await page.getByRole('link', { name: `Sign in with localhost:${ownPorts.provider}` }).click()
 
     await expect(page).toHaveURL(`${stack.appURL}/`)
-    await expect(page.getByRole('heading', { name: 'Welcome. No project yet.' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Welcome to quorum-platform' })).toBeVisible()
+    await expect(page.locator('p[data-first-run-foot]')).toHaveText(`Reads results of quorum 0.18.0 to 0.19.0 · your sign-in: localhost:${ownPorts.provider}`)
     await page.getByRole('button', { name: people.admin.name }).click()
     await expect(page.getByRole('menu')).toContainText(`localhost:${ownPorts.provider} · admin`)
     await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
@@ -122,7 +157,8 @@ test.describe('against a platform of its own, in the local mode', () => {
     await page.getByLabel('One-time code').fill(code)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
-    await expect(page.getByRole('heading', { name: 'Welcome. No project yet.' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Welcome to quorum-platform' })).toBeVisible()
+    await expect(page.locator('p[data-first-run-foot]')).toContainText('your sign-in: a one-time code on this machine')
     await page.locator('header > button[aria-haspopup="menu"]').click()
     await expect(page.getByRole('menu')).toContainText('a one-time code on this machine · admin')
     await page.keyboard.press('Escape')

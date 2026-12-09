@@ -1,6 +1,6 @@
 import type { UploadOutcome, UploadWords } from './upload'
 import { describe, expect, it } from 'vitest'
-import { chooseUploadProject, unknownUploadProject, uploadWords } from './upload'
+import { archivedUpload, chooseUploadProject, unknownUploadProject, uploadWords } from './upload'
 
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
 const security = { profile: 'security', kept: 3, new: 2, seen: 1, unreviewed: 4, discarded: 5 }
@@ -77,5 +77,15 @@ describe('unknownUploadProject', () => {
 
   it('draws the slug as the text it is, hidden characters made visible', () => {
     expect(unknownUploadProject(`gh${String.fromCharCode(0x202E)}ost`)).toBe('No such project: gh<U+202E>ost is not one you can upload to.')
+  })
+})
+
+describe('archivedUpload', () => {
+  it('says the project takes no new result', () => {
+    expect(archivedUpload('Acme web')).toBe('Acme web is archived: it takes no new result.')
+  })
+
+  it('draws the name as the text it is, hidden characters made visible', () => {
+    expect(archivedUpload(`Ac${String.fromCharCode(0x202E)}me`)).toBe('Ac<U+202E>me is archived: it takes no new result.')
   })
 })

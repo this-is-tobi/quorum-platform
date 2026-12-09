@@ -169,6 +169,67 @@ test.describe('after an upload made in the app', () => {
   })
 })
 
+// The first run, in the local mode, on a platform no one has used: the admin signs in with the console's code, adds the
+// first repository from the page, lands on its dashboard with the card of steps (the first one Done), and uploads a first
+// result, which takes the card away. The overview names the one project at once.
+test.describe('the first run, on a platform of its own, in the local mode', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'the first run\'s steps are checked in Chromium')
+  let stack: Stack
+
+  test.beforeAll(async () => {
+    stack = await startStack({ mode: 'local' })
+  })
+
+  test.afterAll(async () => {
+    await stack?.stop()
+  })
+
+  test('guides the first project from an empty platform to its first read run', async ({ page }) => {
+    const steps = page.getByRole('region', { name: 'Three steps to a first triage', exact: true })
+
+    await page.goto(stack.appURL)
+    await page.getByLabel('One-time code').fill(await stack.code())
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+
+    // The three steps, the repository form in the first, and the foot's line.
+    await expect(page.getByRole('heading', { name: 'Welcome to quorum-platform', level: 1 })).toBeVisible()
+    await expect(steps.getByRole('heading', { level: 2 })).toHaveText(['Add a repository', 'Send a first result', 'Read and triage'])
+    await expect(page.locator('p[data-first-run-foot]')).toHaveText('Reads results of quorum 0.18.0 to 0.19.0 · your sign-in: a one-time code on this machine')
+    await expect(steps.getByText('Done')).toHaveCount(0)
+
+    await steps.getByLabel('Repository').fill('https://code.example.com/acme/payments')
+    await expect(steps.getByLabel('Name')).toHaveValue('payments')
+    await expect(steps.getByLabel('Slug')).toHaveValue('acme-payments')
+    await steps.getByRole('button', { name: 'Add the project', exact: true }).click()
+
+    // The new project's dashboard, awaiting its first run, with the card on top and its first step Done.
+    await expect(page).toHaveURL(`${stack.appURL}/projects/acme-payments`)
+    await expect(page.getByRole('heading', { name: 'payments', level: 1 })).toBeVisible()
+    await expect(page.getByText('Awaiting first run', { exact: true })).toBeVisible()
+    await expect(steps).toBeVisible()
+    await expect(steps.locator('li').first()).toContainText('Done')
+    await expect(steps.locator('li').nth(1)).not.toContainText('Done')
+    await expect(page.getByRole('button', { name: 'payments' })).toBeVisible()
+
+    // The overview, reached from the app's own link, names the one project: never `0 projects`.
+    const nav = page.getByRole('navigation', { name: 'Main' })
+    await nav.getByRole('link', { name: 'Overview' }).click()
+    await expect(page.locator('header p').first()).toHaveText(/^1 project · as of \d{2}:\d{2}$/)
+
+    // A first result, uploaded from the project's own page, takes the card away once the dashboard reads the run.
+    await page.getByRole('link', { name: 'payments', exact: true }).first().click()
+    await nav.getByRole('link', { name: 'Upload' }).click()
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Choose a file' }).click()
+    await (await chooser).setFiles(resultFile('all-profiles'))
+    await expect(page.getByRole('main').getByRole('status')).toContainText('Stored run #1 of acme-payments')
+
+    await nav.getByRole('link', { name: 'Dashboard' }).click()
+    await expect(page.locator('[data-tile]').filter({ hasText: 'Last run' })).toContainText('#1')
+    await expect(steps).toHaveCount(0)
+  })
+})
+
 // A page loaded cold draws its first chart with no error from the page, in each browser: the charts' chunk and what the pages
 // share are fetched and run for the first time. The project it draws is this describe's own, so that no other spec's data is needed.
 test.describe('on a cold load', () => {

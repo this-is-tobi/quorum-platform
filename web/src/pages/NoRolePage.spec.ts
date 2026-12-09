@@ -1,40 +1,81 @@
+import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { useSession } from '~/composables/useSession'
+import { fakePlatform } from '~/test/platform'
 import NoRolePage from './NoRolePage.vue'
 
 const signOut = vi.hoisted(() => vi.fn())
+const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
 
 vi.mock('~/composables/useSignOut', () => ({ useSignOut: () => ({ signOut }) }))
+vi.mock('~/lib/api', async (original) => {
+  const module = await original<typeof import('~/lib/api')>()
+  return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
 
 const ada = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada-1', mode: 'oidc' as const, role: '', permissions: [], noAdmin: false }
+const triager = { ...ada, role: 'triager', permissions: ['runs.read'] }
+
+let fake: ReturnType<typeof fakePlatform>
+let mounted: VueWrapper | undefined
+
+async function page() {
+  const component = { render: () => null }
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component }, { path: '/no-role', component: NoRolePage }, { path: '/sign-in', component }] })
+  await router.push('/no-role')
+  mounted = mount(NoRolePage, { global: { plugins: [router] } })
+  await flushPromises()
+  return { wrapper: mounted, router }
+}
+
+const button = (wrapper: VueWrapper, name: string) => wrapper.findAll('button').find(found => found.text() === name)!
 
 beforeEach(() => {
+  fake = fakePlatform()
+  platform.current = fake.fetch
   signOut.mockReset()
   useSession().reset()
+  useSession().config.value = { version: '0.2.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false }
+})
+
+afterEach(() => {
+  mounted?.unmount()
+  mounted = undefined
 })
 
 describe('noRolePage', () => {
-  it('says who the person is signed in as and what an admin needs to give them a role', () => {
+  it('says who the person is signed in as and what an admin needs to give them a role', async () => {
     useSession().me.value = ada
 
-    const text = mount(NoRolePage).text()
+    const text = (await page()).wrapper.text()
 
     expect(text).toContain('You are signed in as Ada, and this organization gives you no role yet.')
     expect(text).toContain('An admin can give you one; they need your identity: keycloak.example.com · ada-1.')
     expect(text).not.toContain('No admin exists yet')
   })
 
-  it('says how the first admin is named while no admin exists', () => {
-    useSession().me.value = { ...ada, noAdmin: true }
+  it('draws the identity in mono, as the text it is', async () => {
+    useSession().me.value = ada
 
-    expect(mount(NoRolePage).text()).toContain('No admin exists yet: whoever deploys the platform names the first one with QUORUM_PLATFORM_BOOTSTRAP_ADMIN (the chart\'s bootstrapAdmin.subject).')
+    const { wrapper } = await page()
+
+    const identity = wrapper.find('.font-mono')
+    expect(identity.text()).toBe('keycloak.example.com · ada-1')
+    expect(identity.attributes('data-shown-text')).toBeDefined()
   })
 
-  it('draws a name and a subject with a hidden character as their labels', () => {
+  it('says how the first admin is named while no admin exists', async () => {
+    useSession().me.value = { ...ada, noAdmin: true }
+
+    expect((await page()).wrapper.text()).toContain('No admin exists yet: whoever deploys the platform names the first one with QUORUM_PLATFORM_BOOTSTRAP_ADMIN (the chart\'s bootstrapAdmin.subject).')
+  })
+
+  it('draws a name and a subject with a hidden character as their labels', async () => {
     useSession().me.value = { ...ada, name: `Ada${String.fromCharCode(0x202E)}`, subject: `a${String.fromCharCode(0)}b` }
 
-    const text = mount(NoRolePage).text()
+    const text = (await page()).wrapper.text()
 
     expect(text).toContain('signed in as Ada<U+202E>, and')
     expect(text).toContain('keycloak.example.com · a<U+0000>b.')
@@ -43,18 +84,96 @@ describe('noRolePage', () => {
   it('holds a Sign out that takes the shared way out, since no menu frames the page', async () => {
     useSession().me.value = ada
 
-    const wrapper = mount(NoRolePage)
-    const button = wrapper.find('button')
+    const { wrapper } = await page()
+    const out = button(wrapper, 'Sign out')
 
-    expect(button.text()).toBe('Sign out')
-    await button.trigger('click')
+    await out.trigger('click')
     await flushPromises()
 
     expect(signOut).toHaveBeenCalledTimes(1)
   })
 
-  it('shows nothing while no one is signed in', () => {
-    expect(mount(NoRolePage).text()).toBe('')
-    expect(mount(NoRolePage).find('button').exists()).toBe(false)
+  it('shows nothing while no one is signed in', async () => {
+    const { wrapper } = await page()
+
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
+  describe('check again', () => {
+    it('reads who is signed in again on Check again, and goes on to the overview once a role is held', async () => {
+      useSession().me.value = ada
+      const { wrapper, router } = await page()
+      fake.answer('GET /v1/me', { body: triager })
+
+      await button(wrapper, 'Check again').trigger('click')
+      await flushPromises()
+
+      expect(fake.made('GET /v1/me')).toHaveLength(1)
+      expect(useSession().me.value?.role).toBe('triager')
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
+
+    it('stays, with the button still there, while the person holds no role', async () => {
+      useSession().me.value = ada
+      const { wrapper, router } = await page()
+      fake.answer('GET /v1/me', { body: ada })
+      const again = button(wrapper, 'Check again')
+      again.element.focus()
+
+      await again.trigger('click')
+      await flushPromises()
+
+      expect(fake.made('GET /v1/me')).toHaveLength(1)
+      expect(router.currentRoute.value.fullPath).toBe('/no-role')
+      expect(button(wrapper, 'Check again').attributes('disabled')).toBeUndefined()
+    })
+
+    it('goes to the guard, which sends a person whose session ended to the sign-in, when nobody is signed in any more', async () => {
+      useSession().me.value = ada
+      const { wrapper, router } = await page()
+      fake.answer('GET /v1/me', { status: 401, body: { type: 'about:blank', title: 'Sign in.', status: 401, code: 'auth.required' } })
+
+      await button(wrapper, 'Check again').trigger('click')
+      await flushPromises()
+
+      expect(useSession().me.value).toBeNull()
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
+
+    it('reads the same again, and goes on, when the tab regains the focus', async () => {
+      useSession().me.value = ada
+      const { router } = await page()
+      fake.answer('GET /v1/me', { body: triager })
+
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+
+      expect(fake.made('GET /v1/me')).toHaveLength(1)
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    })
+
+    it('asks once for a focus and a click that come together', async () => {
+      useSession().me.value = ada
+      const { wrapper } = await page()
+      fake.answer('GET /v1/me', { body: ada })
+
+      window.dispatchEvent(new Event('focus'))
+      await button(wrapper, 'Check again').trigger('click')
+      await flushPromises()
+
+      expect(fake.made('GET /v1/me')).toHaveLength(1)
+    })
+
+    it('stops listening for the focus once the page is gone', async () => {
+      useSession().me.value = ada
+      const { wrapper } = await page()
+      wrapper.unmount()
+
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+
+      expect(fake.made('GET /v1/me')).toHaveLength(0)
+    })
   })
 })

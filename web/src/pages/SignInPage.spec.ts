@@ -55,4 +55,24 @@ describe('signInPage', () => {
     expect(wrapper.find('[role="alert"]').text()).toBe(words)
     expect(wrapper.find('a').exists()).toBe(true)
   })
+
+  it('puts a failure in a destructive alert above the button, and a session that ended in a plain one', async () => {
+    const failed = await page('/sign-in?failed=token')
+    const alert = failed.find('[data-slot="alert"]')
+
+    expect(alert.classes()).toContain('text-destructive')
+    expect(alert.find('[data-shown-text]').text()).toBe('Sign-in failed: the identity provider\'s token did not verify.')
+    expect(failed.html().indexOf('data-slot="alert"')).toBeLessThan(failed.html().indexOf('<a '))
+
+    const ended = await page('/sign-in?ended=1')
+    expect(ended.find('[data-slot="alert"]').classes()).not.toContain('text-destructive')
+  })
+
+  it('draws the sign-in as a button as wide as the card, and the host as the text it is', async () => {
+    useSession().config.value = { ...useSession().config.value!, issuerHost: `sso${String.fromCharCode(0x202E)}.example.com` }
+    const wrapper = await page('/sign-in')
+
+    expect(wrapper.find('a').classes()).toContain('w-full')
+    expect(wrapper.find('a').text()).toBe('Sign in with sso<U+202E>.example.com')
+  })
 })

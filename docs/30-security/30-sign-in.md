@@ -36,6 +36,8 @@ The callback sends the browser to the sign-in page with the cause, `/sign-in?fai
 
 The log has a line for each refusal, with the cause and, for an exchange or a token, what failed. It never holds the code, the state or a token.
 
+The sign-in page is a card in the middle of the screen, with the platform's mark above it, the title `Sign in to quorum-platform` and the line `Your organization's findings, kept across runs and triaged.` The cause is said in an alert above the button, `Sign-in failed: <cause>.` in the destructive colours, and the words are drawn as text, so nothing the address says reaches the page as markup. `Your session ended: sign in again.` is in the plain colours: it is no failure. The button is as wide as the card, `Sign in with <the provider's host>`.
+
 **A sign-in is bound to its browser.** `GET /auth/login` gives the browser a cookie, `__Host-Http-qp-login`, whose value only that browser holds: the state sent to the provider is its hash. A callback opened in a browser that does not hold it is refused as `expired`, so nobody can send a person a callback of their own and sign them in to someone else's account. That cookie is `SameSite=Lax`, the only one that is, since the callback is a navigation from the provider's site; it lives ten minutes and is cleared at the callback.
 
 **Beginning a sign-in is bounded.** Anyone may begin one before signing in, and each writes a row, so a server begins at most ten a second, after a burst of ten, and the eleventh within the second is refused, 429 `request.throttled` with `Retry-After: 1`. At most 10 000 sign-ins wait for their callback at once, whichever server began them: past that a sign-in is refused, 503 `auth.unavailable`, `Too many sign-ins are under way: try again in a few minutes.`, and the log names the cap. Neither writes anything.
@@ -114,9 +116,13 @@ The app opens it: the provider ends its own session and sends the person back to
 
 `GET /v1/me` answers who is signed in: the person's `name`, the `issuerHost` they signed in through, their `subject` there, the `mode`, and their `role` and `permissions`, which stay empty while they have none, and, only while they have none, `noAdmin`: whether the organization has no admin that this issuer signs in, which is what tells the no-role page to name the bootstrap variable. [Roles and members](../20-using/30-roles-and-members.md) says what each role holds and who gives it.
 
+The no-role page is a card of the same kind, with the identity in monospace, so that it is copied as it is, and two buttons: `Check again`, which reads `GET /v1/me` once more, and `Sign out`. The page reads it again, without a click, when its tab regains the focus, so a person whose admin has just named their role is taken on to the overview as soon as they come back. A read of the session is not asked again while one is under way, and a session that has ended sends the person to the sign-in page.
+
 ## The one-machine sign-in
 
 With no `QUORUM_PLATFORM_OIDC_ISSUER`, nothing signs people in but a code: [Try it on one machine](../10-getting-started/10-try-it-on-one-machine.md) runs it. The mode is for the one person who holds the console, so everything about it keeps the network out.
+
+The page is the same kind of card: `One-time code` is a monospace field that a browser may fill as a one-time code, `Sign in` is the button, `Print a new code` is the secondary one, and what became of either is said under them, in a region the page holds before it has anything to say.
 
 **The code.** Twelve characters of Crockford's base32 from the system's source of randomness, 60 bits, printed in three groups of four on the console, standard error, beside the log's records and never through the logger:
 

@@ -155,6 +155,9 @@ export const compactLabel = 'Compact'
 /** The person's menu's last entry. */
 export const signOutLabel = 'Sign out'
 
+/** The no-role page's button, which reads who is signed in again once an admin may have given the role. */
+export const checkAgainLabel = 'Check again'
+
 /** What the person's menu says of who signed in with the local mode's one-time code. */
 export const localSignIn = 'a one-time code on this machine · admin'
 

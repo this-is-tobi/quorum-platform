@@ -1,3 +1,4 @@
+import type { Router } from 'vue-router'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -192,6 +193,104 @@ describe('router', () => {
 
       expect(router.currentRoute.value.name).toBe('upload-chooser')
       expect(useProjects().failure.value).toBe('Something went wrong on the platform\'s side.')
+    })
+  })
+
+  describe('the focus and the scroll after a navigation', () => {
+    // The frame the app draws: the page's content, and a sidebar with a link, around a button of the page.
+    function frame() {
+      const link = Object.assign(document.createElement('a'), { id: 'link', href: '/projects', textContent: 'Projects' })
+      const control = Object.assign(document.createElement('button'), { id: 'control', type: 'button', textContent: 'Add' })
+      const main = Object.assign(document.createElement('main'), { id: 'main', tabIndex: -1 })
+      main.append(control)
+      document.body.append(link, main)
+      return { link, main, control }
+    }
+    // The page that held the control leaves with the navigation, as a page of the router's does when it is drawn again.
+    const removeControlWhenNavigating = (router: Router) => router.afterEach(() => document.getElementById('control')?.remove())
+
+    afterEach(() => {
+      document.body.replaceChildren()
+    })
+
+    it('gives the page\'s content the focus when a change of path removed the control that held it', async () => {
+      platformOf('oidc', 'admin')
+      const router = await go('/projects')
+      const { main, control } = frame()
+      control.focus()
+      removeControlWhenNavigating(router)
+
+      await router.push('/projects/acme/runs')
+      await flushPromises()
+
+      expect(document.activeElement).toBe(main)
+    })
+
+    it('leaves the focus on a control that is still there, a link of the sidebar', async () => {
+      platformOf('oidc', 'admin')
+      const router = await go('/projects')
+      const { link } = frame()
+      link.focus()
+
+      await router.push('/projects/acme/runs')
+      await flushPromises()
+
+      expect(document.activeElement).toBe(link)
+    })
+
+    it('moves nothing for a change of the query or of the hash alone', async () => {
+      platformOf('oidc', 'admin')
+      const router = await go('/projects')
+      const { main, control } = frame()
+      control.focus()
+      removeControlWhenNavigating(router)
+
+      await router.push('/projects?q=a')
+      await flushPromises()
+      await router.push('/projects?q=a#add-project')
+      await flushPromises()
+
+      expect(document.activeElement).toBe(document.body)
+      expect(document.activeElement).not.toBe(main)
+    })
+
+    it('moves nothing for the first navigation', async () => {
+      platformOf('oidc', 'admin')
+      frame()
+
+      await go('/projects')
+      await flushPromises()
+
+      expect(document.activeElement).toBe(document.body)
+    })
+
+    it('treats a control that is hidden as lost', async () => {
+      platformOf('oidc', 'admin')
+      const router = await go('/projects')
+      const { main, control } = frame()
+      control.focus()
+      const step = document.createElement('div')
+      step.append(control)
+      main.append(step)
+      control.focus()
+      step.hidden = true
+
+      await router.push('/projects/acme/runs')
+      await flushPromises()
+
+      expect(document.activeElement).toBe(main)
+    })
+
+    it('scrolls to the saved position on Back and Forward, to the top for a new page, and not at all for the query or the hash alone', async () => {
+      const { scrollBehavior } = createAppRouter(createMemoryHistory()).options
+      const scratch = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:rest(.*)*', component: { render: () => null } }] })
+      const at = (path: string) => ({ ...scratch.resolve(path), name: undefined })
+      const saved = { left: 0, top: 480 }
+
+      expect(await scrollBehavior!(at('/projects'), at('/'), saved)).toBe(saved)
+      expect(await scrollBehavior!(at('/projects'), at('/'), null)).toEqual({ top: 0 })
+      expect(await scrollBehavior!(at('/projects?q=a'), at('/projects'), null)).toBe(false)
+      expect(await scrollBehavior!(at('/projects#add-project'), at('/projects'), null)).toBe(false)
     })
   })
 

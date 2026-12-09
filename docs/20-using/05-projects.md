@@ -38,7 +38,7 @@ A list that did not load is said, with how to go on, and the page draws no actio
 | `Slug` | Used in addresses and by CI. It cannot change later |
 | `Default branch` | `main` unless you write another |
 
-The name and the slug are filled from the repository as you type it, as the slug `<owner>-<name>` in lower case, until you write your own in either. `Add the project` adds it, closes the dialog, says `Added <project>.` and leads to the project's dashboard, which holds the project already: the app reads the list again before it goes. A slug another project has is said under the `Slug` field, and a repository that does not read right under the `Repository` field, each in the platform's own words, and the dialog stays open with what you wrote. `Cancel` and Escape close it and keep nothing.
+The name and the slug are filled from the repository as you type it, until you write your own in either: the name is the repository's `<name>` as it is written (`payments` for `https://code.example.com/acme/payments`), the slug `<owner>-<name>` in lower case (`acme-payments`). `Add the project` adds it, closes the dialog, says `Added <project>.` and leads to the project's dashboard, which holds the project already: the app reads the list again before it goes. A slug another project has is said under the `Slug` field, and a repository that does not read right under the `Repository` field, each in the platform's own words, and the dialog stays open with what you wrote. `Cancel` and Escape close it and keep nothing.
 
 ## A project's settings
 
@@ -57,7 +57,7 @@ Its findings, runs and decisions stay readable. Uploads, CI's submissions and ru
 
 `Cancel` takes the focus first and archives nothing; Escape is a `Cancel`. `Archive` archives the project, closes the dialog and says `Archived <project>.` in a toast whose `Undo` restores it at once. If the platform refuses, the dialog stays open and says why.
 
-An archived project reads as it was: its dashboard, findings, runs, decisions and graphs stay, and the pages of the project say so in a banner, `This project is archived: it reads as it was and takes no new result.`, which holds `Restore` for an admin. What it takes away:
+An archived project reads as it was: its dashboard, findings, runs, decisions and graphs stay, and every page of the project but its upload page says so in a banner, `This project is archived: it reads as it was and takes no new result.`, which holds `Restore` for an admin. The upload page says it itself, in place of the drop zone, with the same `Restore`. What it takes away:
 
 - **Results.** An upload is refused with 409 `project.archived`, `<project> is archived: it takes no new result.`, before the result is read, whether the upload page, the API or a script sends it. The upload page offers the projects that take results, and says the platform's words if it is opened at an archived project's address.
 - **Decisions.** A decision on one of its findings is refused the same way.

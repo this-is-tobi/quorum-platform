@@ -81,7 +81,8 @@ test.describe('on the shared server, as the admin', () => {
 
     await endsAt(page, `/projects/${slug}/upload?x=1`)
     await opensHeading(page, 'Upload a result')
-    await expect(page.getByRole('combobox', { name: `Project: ${slug}` })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('definition').filter({ hasText: slug })).toBeVisible()
+    await expect(page.getByTestId('drop-zone')).toBeVisible()
   })
 
   test('sends /admin to the members, with its query', async ({ page }) => {
@@ -151,7 +152,7 @@ test.describe('against a platform of its own, in the OIDC mode, with no project'
       await page.goto(`${stack.appURL}${path}`)
 
       await endsAt(page, '/')
-      await opensHeading(page, 'Welcome. No project yet.')
+      await opensHeading(page, 'Welcome to quorum-platform')
     }
   })
 
@@ -168,7 +169,7 @@ test.describe('against a platform of its own, in the OIDC mode, with no project'
     await page.goto(`${stack.appURL}/upload`)
 
     await endsAt(page, '/')
-    await opensHeading(page, 'Welcome. No project yet.')
+    await opensHeading(page, 'Welcome to quorum-platform')
   })
 })
 

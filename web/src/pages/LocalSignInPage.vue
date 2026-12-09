@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
@@ -21,7 +21,6 @@ const session = useSession()
 const code = ref('')
 const busy = ref(false)
 const message = ref(signInNotice({ ended: route.query.ended }) ?? '')
-const notice = computed(() => message.value)
 
 function words(error: unknown): string {
   if (error instanceof ApiProblem) {
@@ -55,30 +54,31 @@ async function printNewCode() {
 
 <template>
   <section>
-    <h1 class="text-2xl font-semibold">
+    <h1 class="text-xl font-semibold tracking-tight">
       Sign in on this machine
     </h1>
-    <p class="mt-2 text-muted-foreground">
+    <p class="mt-1 text-sm text-muted-foreground">
       Enter the code the platform printed on its console.
     </p>
-    <form class="mt-6 flex max-w-xs flex-col gap-3" @submit.prevent="signIn">
+    <form class="mt-6 flex flex-col gap-4" @submit.prevent="signIn">
       <Field>
         <FieldLabel for="code">
           One-time code
         </FieldLabel>
-        <Input id="code" v-model="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+        <Input id="code" v-model="code" class="font-mono" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required />
       </Field>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <Button type="submit" :disabled="busy">
           Sign in
         </Button>
-        <Button type="button" variant="outline" @click="printNewCode">
+        <Button type="button" variant="secondary" @click="printNewCode">
           Print a new code
         </Button>
       </div>
     </form>
-    <p v-if="notice" role="status" class="mt-4 text-sm">
-      <ShownText :text="notice" />
+    <!-- The region is there before its words, so that a screen reader announces them. -->
+    <p role="status" class="mt-4 min-h-5 text-sm">
+      <ShownText v-if="message" :text="message" />
     </p>
   </section>
 </template>

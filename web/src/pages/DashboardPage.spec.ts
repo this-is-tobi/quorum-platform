@@ -223,6 +223,70 @@ describe('dashboardPage', () => {
     expect(wrapper.text()).not.toContain('Open findings by judgement')
   })
 
+  describe('the card of steps to a first triage', () => {
+    const awaiting = { ...project, summary: { ...summary, lastRun: undefined, open: { total: 0, byProfile: [] } } }
+    const steps = (wrapper: VueWrapper) => wrapper.find('section[aria-label="Three steps to a first triage"]')
+
+    it('stays on top while the organization\'s only project has no run read, with its first step Done', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      const wrapper = await page(admin, awaiting)
+      const items = steps(wrapper).findAll('li')
+
+      expect(items.map(item => item.find('h2').text())).toEqual(['Add a repository', 'Send a first result', 'Read and triage'])
+      expect(items.map(item => item.text().includes('Done'))).toEqual([true, false, false])
+      expect(steps(wrapper).find('form').exists()).toBe(false)
+      expect(wrapper.find('header').element.nextElementSibling).toBe(steps(wrapper).element)
+    })
+
+    it('is drawn for a viewer too, since it says where the organization stands', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+
+      expect(steps(await page(viewer, awaiting)).exists()).toBe(true)
+    })
+
+    it('leaves once a run is read', async () => {
+      expect(steps(await page()).exists()).toBe(false)
+    })
+
+    it('is not drawn for an archived project, which takes no result, and nor is an upload offered for it', async () => {
+      const archived = { ...awaiting, archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
+      fake.answer('GET /v1/projects/acme-payments', { body: archived })
+      const wrapper = await page(admin, archived)
+
+      expect(steps(wrapper).exists()).toBe(false)
+      expect(wrapper.find('[data-slot="empty-icon"]').exists()).toBe(true)
+      expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(0)
+    })
+
+    it('is not drawn for a second project: the organization is past its first', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      useProjects().list.value = [awaiting, { ...project, slug: 'acme-web', name: 'Acme web' }]
+      const wrapper = await page(admin, awaiting)
+      useProjects().list.value = [awaiting, { ...project, slug: 'acme-web', name: 'Acme web' }]
+      await flushPromises()
+
+      expect(steps(wrapper).exists()).toBe(false)
+    })
+
+    it('is not drawn before the project\'s own summary says it has no run', async () => {
+      let release: () => void = () => undefined
+      const held = new Promise<void>((resolve) => { release = resolve })
+      platform.current = async (request) => {
+        if (new URL(request.url).pathname === '/v1/projects/acme-payments') {
+          await held
+        }
+        return fake.fetch(request)
+      }
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      const wrapper = await page(admin, awaiting)
+      expect(steps(wrapper).exists()).toBe(false)
+
+      release()
+      await flushPromises()
+      expect(steps(wrapper).exists()).toBe(true)
+    })
+  })
+
   it('does not offer a viewer the upload that the empty card would', async () => {
     fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, lastRun: undefined } } })
 

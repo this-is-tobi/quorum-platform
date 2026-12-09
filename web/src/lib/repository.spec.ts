@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { repositoryLink, slugOf } from './repository'
+import { nameOf, repositoryLink, slugOf } from './repository'
+
+describe('nameOf', () => {
+  it.each([
+    ['https://code.example.com/acme/payments', 'payments'],
+    ['https://code.example.com/Acme/Payments', 'Payments'],
+    ['https://code.example.com/acme/payments.git', 'payments'],
+    ['https://code.example.com/acme/payments/', 'payments'],
+    ['https://code.example.com/some-org/my_repo.name', 'my_repo.name'],
+  ])('reads %s as %s, as it is written', (repository, name) => {
+    expect(nameOf(repository)).toBe(name)
+  })
+
+  it.each([
+    [''],
+    ['not a url'],
+    ['https://code.example.com/acme'],
+    ['https://code.example.com/acme/payments/extra'],
+    ['http://code.example.com/acme/payments'],
+  ])('reads nothing from %s', (repository) => {
+    expect(nameOf(repository)).toBe('')
+  })
+
+  it('keeps to the 100 characters of a name', () => {
+    expect(nameOf(`https://code.example.com/acme/${'a'.repeat(150)}`)).toHaveLength(100)
+  })
+})
 
 describe('slugOf', () => {
   it.each([

@@ -7,6 +7,7 @@ import JudgementTime from '~/components/charts/graphs/JudgementTime.vue'
 import KeptPerRun from '~/components/charts/graphs/KeptPerRun.vue'
 import OpenByJudgement from '~/components/charts/graphs/OpenByJudgement.vue'
 import UndecidedAge from '~/components/charts/graphs/UndecidedAge.vue'
+import FirstSteps from '~/components/FirstSteps.vue'
 import NeedsAttention from '~/components/NeedsAttention.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
@@ -56,7 +57,9 @@ import { count, numbered, relativeTime } from '~/lib/words/values'
  * findings are judged, how old they are and how often the panel's claims held, and what needs attention. Each
  * tile is one link to the list it counts, with the filter the platform wrote for it; each graph and the
  * attention card load and fail on their own, so one that fails never hides the rest, and the tiles' one read says
- * its failure once. A project the list does not hold is said once and never replaced by another.
+ * its failure once. A project the list does not hold is said once and never replaced by another. While it is the
+ * organization's only project and its own summary says no run was read, the card of steps to a first triage stands on top,
+ * with the first step done (the design's 5.11).
  */
 const route = useRoute()
 const router = useRouter()
@@ -123,7 +126,11 @@ const state = computed<'loading' | 'error' | 'ready'>(() => problem.value !== un
 const tileState = computed<'loading' | 'ready'>(() => summary.value === undefined ? 'loading' : 'ready')
 const failure = computed(() => problem.value === undefined ? '' : loadWords(summaryWhat, { error: problem.value, pending: false, slow: false }))
 
-const mayUpload = computed(() => session.can('runs.upload'))
+// An archived project takes no result: it has no first steps to show, and no upload to offer.
+const archived = computed(() => project.value?.archivedAt !== undefined)
+const firstSteps = computed(() => projects.list.value?.length === 1 && !missing.value && summary.value !== undefined && lastRun.value === undefined && !archived.value)
+
+const mayUpload = computed(() => session.can('runs.upload') && !archived.value)
 const hasSettings = computed(() => router.hasRoute('project-settings'))
 
 const runTime = computed(() => lastRun.value === undefined ? '' : relativeTime(lastRun.value.receivedAt, now.value))
@@ -217,6 +224,8 @@ const tiles = computed<Tile[]>(() => {
         </Button>
       </div>
     </header>
+
+    <FirstSteps v-if="firstSteps" added />
 
     <ProblemNotice v-if="state === 'error'" :message="failure" @reload="stats.reload()" />
     <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">

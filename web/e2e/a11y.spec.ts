@@ -6,7 +6,7 @@ import { archiveProject, expect, freshSlug, giveRole, newProject, queueOf, resul
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { startStack } from './stack'
-import { mainViews, overviewNoRun, viewNamed, welcome } from './views'
+import { mainViews, overviewNoRun, signInLocal, viewNamed, welcome, welcomeViewer } from './views'
 
 // Decision 36: WCAG 2.2 AA, checked by axe on every view, in both themes and both contrasts, and targets of
 // 24 by 24 CSS pixels at least, with no exemption: every button and link of every view takes the room. The
@@ -310,19 +310,56 @@ test.describe('the first run page, on a platform of its own', () => {
   let own: Seed
   test.beforeAll(async ({ playwright }) => {
     stack = await startStack({ mode: 'oidc', bootstrapAdmin: people.admin.subject })
-    const person = await signedIn(playwright, people.admin.subject, stack.appURL)
-    own = { appURL: stack.appURL, cookies: { [people.admin.subject]: (await person.storageState()).cookies }, project: '', finding: 0 }
-    await person.dispose()
+    const admin = await signedIn(playwright, people.admin.subject, stack.appURL)
+    await giveRole(playwright, admin, people.viewer.subject, 'viewer', stack.appURL)
+    const cookies: Seed['cookies'] = { [people.admin.subject]: (await admin.storageState()).cookies }
+    const viewer = await signedIn(playwright, people.viewer.subject, stack.appURL)
+    cookies[people.viewer.subject] = (await viewer.storageState()).cookies
+    own = { appURL: stack.appURL, cookies, project: '', finding: 0 }
+    await viewer.dispose()
+    await admin.dispose()
   })
   test.afterAll(async () => {
     // A stack whose start failed is unset, and its start cleaned up after itself.
     await stack?.stop()
   })
 
-  rowsOf([welcome], () => own)
+  rowsOf([welcome, welcomeViewer], () => own)
 
   test('gives every button and link 24 by 24 pixels at least, on the first run page', async ({ page }) => {
-    await open(page, welcome, own)
+    for (const view of [welcome, welcomeViewer]) {
+      await open(page, view, own)
+      expect(await undersized(page), view.name).toEqual([])
+    }
+  })
+
+  test.describe('at 375 pixels', () => {
+    test.use({ viewport: { width: 375, height: 800 } })
+
+    test('finds no violation on the first run page, and gives every button and link 24 by 24 pixels at least', async ({ page }) => {
+      await open(page, welcome, own)
+
+      expect(await undersized(page)).toEqual([])
+      expect(await axeProblems(page, welcome.name)).toEqual([])
+    })
+  })
+})
+
+test.describe('the sign-in page of the local mode, on a platform of its own', () => {
+  let stack: Stack
+  let own: Seed
+  test.beforeAll(async () => {
+    stack = await startStack({ mode: 'local' })
+    own = { appURL: stack.appURL, cookies: {}, project: '', finding: 0 }
+  })
+  test.afterAll(async () => {
+    await stack?.stop()
+  })
+
+  rowsOf([signInLocal], () => own)
+
+  test('gives every button and link 24 by 24 pixels at least, on the sign-in page of the local mode', async ({ page }) => {
+    await open(page, signInLocal, own)
     expect(await undersized(page)).toEqual([])
   })
 })
