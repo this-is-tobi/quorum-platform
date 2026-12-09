@@ -30,6 +30,9 @@ var table = []matrixRoute{
 	{"GET", "/v1/projects", "projects.read", false},
 	{"GET", "/v1/projects/{project}", "projects.read", true},
 	{"POST", "/v1/projects", "projects.write", false},
+	{"PATCH", "/v1/projects/{project}", "projects.write", true},
+	{"POST", "/v1/projects/{project}/archive", "projects.write", true},
+	{"POST", "/v1/projects/{project}/restore", "projects.write", true},
 	{"GET", "/v1/projects/{project}/runs", "runs.read", true},
 	{"GET", "/v1/projects/{project}/runs/{run}", "runs.read", true},
 	{"GET", "/v1/projects/{project}/runs/{run}/result", "runs.read", true},
@@ -148,8 +151,8 @@ func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 			}
 		}
 	}
-	// 4 roles, 13 routes, 8 of which name a project twice.
-	if want := 4 * (13 + 8); rows != want {
+	// 4 roles, 16 routes, 11 of which name a project twice.
+	if want := 4 * (16 + 11); rows != want {
 		t.Errorf("ran %d rows, want %d: one for each role and route, two for each route of a project", rows, want)
 	}
 }

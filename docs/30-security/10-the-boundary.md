@@ -4,12 +4,13 @@ A platform that says what it holds without saying what was measured asks to be b
 
 ## The short answer
 
-This version holds four things, each by a control that a test runs against:
+This version holds five things, each by a control that a test runs against:
 
 - **One organization's rows are not read through another's.** Row-level security is forced on every table and the role the platform connects as owns none of them, so a transaction bound to one organization reads and writes that organization's rows alone, whatever its queries ask, and one bound to none reads nothing. The aggregates of the dashboards hold to it: the view they read, `finding_state`, is `security_invoker`, so it reads each table with the caller's rights and the policies of the tables apply to every row it returns.
 - **Text is drawn as text.** A result, a diff and a person's reason never become markup, an image or a request, under a content security policy that is enforced.
 - **No token reaches the browser.** The browser holds one cookie that no script reads, every token the provider issues stays on the server, and a session ends when idle, at its absolute end and when the provider no longer stands behind it.
 - **An upload is bounded.** A result is read through a cap, four at a time. Only a result of a release the platform holds is read, once it passes that release's schemas; any other is refused or stored unread, as [what the platform does with a version](../95-reference/30-quorum-releases.md#what-the-platform-does-with-a-version) says.
+- **An archived project takes no new result.** An upload or a decision for it is refused with `409` `project.archived`, the project's state being read with its row held, so that an archive that committed first is seen: [an archived project](#an-archived-project) says how.
 
 It does not hold, in this version: a second proof from an admin at the action, that a result is true, a tamper-evident record of who did what, and the removal of what was uploaded. [What it does not bound](#what-it-does-not-bound) says each of them, and what the platform trusts without checking.
 
@@ -47,6 +48,10 @@ People sign in through the identity provider, which the platform asks as a confi
 ### Uploads
 
 A result is read in memory through a cap, 16 MiB unless the deployment says otherwise, by at most four reads at once, and the fifth is refused at once with `429` `upload.busy`. A document that holds more values than its size allows or nests deeper than 128 levels is refused before it is decoded. What passes is read only when the platform holds the release of quorum that wrote it, and then against that release's schemas; a result of an older release is refused, and any other is stored, byte for byte, unread, and said ([what the platform does with a version](../95-reference/30-quorum-releases.md#what-the-platform-does-with-a-version)). [The releases it reads](../95-reference/30-quorum-releases.md#what-is-checked-and-in-what-order) lists the checks in their order.
+
+### An archived project
+
+An admin archives a project (`POST /v1/projects/{project}/archive`) to retire it: it takes no new result, and what it holds stays as it was. An upload for it is refused with `409` `project.archived` before the result is parsed, and is checked again in the transaction that takes the run's number, which holds the project's row, so that an archive that committed first is seen and one that comes later waits for the upload. A decision reads the project's state in its own transaction with the row held for share: an archive waits for the decisions in flight, and a decision that follows it is refused. A decision, in turn, waits for a write that holds the project's row: an upload's transaction, or an edit of the project. Neither writes anything, and a read that fails refuses the write and never lets it through. Every read is answered as it was, and the organization's totals leave the project out until it is restored. A result stored unread before the archive is still read when the platform gains its release: that is no new result. `TestAnArchivedProjectRefusesUploadsAndDecisions` and `TestAnArchiveThatCommitsFirstRefusesTheWrite` hold it; [the threat model](./20-threat-model.md) lists it as T27.
 
 ## What it does not bound
 

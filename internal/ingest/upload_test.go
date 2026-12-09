@@ -737,6 +737,45 @@ func TestTwoUploadsOfTheSameBytesAtOnceAreOneRun(t *testing.T) {
 	}
 }
 
+func TestTwoUploadsToOneProjectAtOnceBothLand(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	release := e.LockProject("alpha")
+
+	// Both read the project as active and wait for its row to take a number, which a test holds. Each then holds
+	// the row in turn: were either to hold it for share first, the second's wait to update it would be a deadlock
+	// the database ends one with.
+	var wg sync.WaitGroup
+	results := make([]*httptest.ResponseRecorder, 2)
+	for i := range results {
+		body := distinct(t, "minimal.json", i+1)
+		wg.Go(func() { results[i] = e.upload("alpha", body) })
+	}
+	conn := e.DB.Super(t)
+	platformtest.WaitFor(t, func() bool {
+		var waiting int
+		err := conn.QueryRow(background,
+			"select count(*) from pg_stat_activity where datname = $1 and wait_event_type = 'Lock' and state = 'active'", e.DB.Name).Scan(&waiting)
+		return err == nil && waiting >= 2
+	})
+	release()
+	wg.Wait()
+
+	numbers := map[float64]bool{}
+	for i, rec := range results {
+		if rec.Code != http.StatusCreated {
+			t.Errorf("upload %d answered %d %q, want 201", i+1, rec.Code, rec.Body)
+			continue
+		}
+		numbers[at(decodeBody(t, rec), "run", "number").(float64)] = true
+	}
+	if !numbers[1] || !numbers[2] || len(numbers) != 2 {
+		t.Errorf("the two were numbered %v, want runs #1 and #2", numbers)
+	}
+	if n := e.count("select count(*) from runs"); n != 2 {
+		t.Errorf("%d runs, want the two", n)
+	}
+}
+
 // noise is n hexadecimal digits that repeat nothing, which compress little.
 func noise(n int) string {
 	var out strings.Builder

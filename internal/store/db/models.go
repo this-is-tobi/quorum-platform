@@ -170,6 +170,8 @@ type Project struct {
 	CreatedBy     *uuid.UUID
 	NextRun       int32
 	NextFinding   int32
+	ArchivedAt    *time.Time
+	ArchivedBy    *uuid.UUID
 }
 
 type Run struct {

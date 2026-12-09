@@ -205,7 +205,8 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 		Summary:     "Upload a quorum result",
 		Description: "The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the " +
 			"release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, " +
-			"and 202 for a result of a release the platform does not hold yet, which is kept and read once it does.",
+			"and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. " +
+			"A project that is archived takes no new result: 409 project.archived.",
 		Tags:            []string{"runs"},
 		DefaultStatus:   http.StatusCreated,
 		MaxBodyBytes:    limit + 1,

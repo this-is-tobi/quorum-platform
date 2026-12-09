@@ -17,9 +17,10 @@ const ageBins = `-- name: AgeBins :one
 with undecided as (
     select age_days(fs.first_seen_at, $1::timestamptz) as age
     from finding_state fs
+    join projects p on p.id = fs.project_id
     where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
       and effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) = 'undecided'
-      and ($2::uuid is null or fs.project_id = $2::uuid)
+      and (($2::uuid is null and p.archived_at is null) or p.id = $2::uuid)
 )
 select
     (count(*) filter (where age <= 7))::int as days_0_7,
@@ -65,7 +66,7 @@ left join lateral (
 ) lr on true
 left join finding_state fs on fs.project_id = p.id and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
     and effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) = 'undecided'
-where $2::uuid is null or p.id = $2::uuid
+where ($2::uuid is null and p.archived_at is null) or p.id = $2::uuid
 group by p.id, p.slug, p.name, lr.number
 order by p.name, p.slug
 `
@@ -117,7 +118,8 @@ const attentionRuns = `-- name: AttentionRuns :many
     select 'run-refused'::text as kind, p.slug, p.name, r.number, r.quorum_version as version,
            coalesce(r.refusal ->> 'title', '')::text as reason, 0::int as gaps
     from runs r join projects p on p.id = r.project_id
-    where r.status = 'refused' and ($1::uuid is null or r.project_id = $1::uuid)
+    where r.status = 'refused'
+      and (($1::uuid is null and p.archived_at is null) or p.id = $1::uuid)
     order by p.name, p.slug, r.number desc
     limit 8
 )
@@ -125,7 +127,8 @@ union all
 (
     select 'run-stored-unread'::text, p.slug, p.name, r.number, r.quorum_version, ''::text, 0::int
     from runs r join projects p on p.id = r.project_id
-    where r.status = 'stored-unread' and ($1::uuid is null or r.project_id = $1::uuid)
+    where r.status = 'stored-unread'
+      and (($1::uuid is null and p.archived_at is null) or p.id = $1::uuid)
     order by p.name, p.slug, r.number desc
     limit 8
 )
@@ -137,7 +140,8 @@ union all
     join lateral (
         select id, org_id, project_id, number, provenance, uploaded_by, quorum_version, view, source, profiles, digest, bytes_gz, size_bytes, status, refusal, family, meta, counts, started_at, duration_ms, received_at, read_at, ingest_ms, profile_facts from runs where project_id = p.id and status = 'read' order by number desc limit 1
     ) r on true
-    where run_gaps(r.meta) > 0 and ($1::uuid is null or p.id = $1::uuid)
+    where run_gaps(r.meta) > 0
+      and (($1::uuid is null and p.archived_at is null) or p.id = $1::uuid)
     order by p.name, p.slug
     limit 8
 )
@@ -191,8 +195,9 @@ with first_judgements as (
         d.created_at, f.first_seen_at
     from decisions d
     join findings f on f.id = d.finding_id
+    join projects p on p.id = f.project_id
     where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided'
-      and ($2::uuid is null or f.project_id = $2::uuid)
+      and (($2::uuid is null and p.archived_at is null) or p.id = $2::uuid)
     order by d.finding_id, d.created_at, d.id
 )
 select
@@ -421,9 +426,10 @@ const judgedSince = `-- name: JudgedSince :one
 select count(distinct d.finding_id)::int as judged
 from decisions d
 join findings f on f.id = d.finding_id
+join projects p on p.id = f.project_id
 where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided'
   and d.created_at > $1::timestamptz and d.created_at <= $2::timestamptz
-  and ($3::uuid is null or f.project_id = $3::uuid)
+  and (($3::uuid is null and p.archived_at is null) or p.id = $3::uuid)
 `
 
 type JudgedSinceParams struct {
@@ -445,9 +451,10 @@ const medianDecisionSince = `-- name: MedianDecisionSince :one
 select count(*)::int as decided, coalesce(percentile_cont(0.5) within group (order by d.decision_ms), 0)::float8 as median_ms
 from decisions d
 join findings f on f.id = d.finding_id
+join projects p on p.id = f.project_id
 where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.decision_ms is not null
   and d.created_at > $1::timestamptz and d.created_at <= $2::timestamptz
-  and ($3::uuid is null or f.project_id = $3::uuid)
+  and (($3::uuid is null and p.archived_at is null) or p.id = $3::uuid)
 `
 
 type MedianDecisionSinceParams struct {
@@ -522,7 +529,7 @@ select
     (count(*) filter (where o.judgement = 'false'))::int as is_false,
     (count(*) filter (where o.list = 'unreviewed'))::int as unreviewed
 from open_findings o
-join projects p on p.id = o.project_id
+join projects p on p.id = o.project_id and p.archived_at is null
 group by p.id, p.slug, p.name
 order by undecided desc, open desc, p.slug
 `
@@ -542,7 +549,9 @@ type OrgOpenByProjectRow struct {
 // tables under app_org(); a finding counts as open when its lifecycle is open and its last occurrence was
 // kept or unreviewed, which is what the queue's default list shows. A not exploitable judgement whose time
 // has come reads as undecided at the time the caller says it is (effective_judgement), and a finding's age is
-// the whole days since it was first seen (age_days). A project argument that is none reads every project.
+// the whole days since it was first seen (age_days). A project argument that is none reads every project that
+// is not archived: an archived project is left out of what the organization counts, and read as it was by the
+// query that names it.
 // The projects that hold an open finding, with how many each holds and what its judgement says: undecided
 // first, then open, then slug. The four judgements add up to open.
 func (q *Queries) OrgOpenByProject(ctx context.Context, now time.Time) ([]OrgOpenByProjectRow, error) {
@@ -581,10 +590,11 @@ with shown as (
         effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
         age_days(fs.first_seen_at, $1::timestamptz) as age
     from finding_state fs
+    join projects p on p.id = fs.project_id and p.archived_at is null
     where fs.list in ('kept', 'unreviewed')
 )
 select
-    (select count(*) from projects)::int as projects,
+    (select count(*) from projects where archived_at is null)::int as projects,
     (count(*) filter (where lifecycle = 'open'))::int as open,
     (count(*) filter (where lifecycle = 'open' and judgement = 'undecided'))::int as undecided,
     (count(*) filter (where lifecycle = 'open' and judgement = 'undecided' and age >= 14))::int as stale,
@@ -1074,10 +1084,11 @@ func (q *Queries) RunStatsRows(ctx context.Context, arg RunStatsRowsParams) ([]R
 const runsSince = `-- name: RunsSince :one
 select
     count(*)::int as received,
-    (count(*) filter (where status = 'read' and run_gaps(meta) > 0))::int as with_gap,
-    (count(*) filter (where status = 'stored-unread'))::int as stored_unread
-from runs
-where received_at > $1::timestamptz
+    (count(*) filter (where r.status = 'read' and run_gaps(r.meta) > 0))::int as with_gap,
+    (count(*) filter (where r.status = 'stored-unread'))::int as stored_unread
+from runs r
+join projects p on p.id = r.project_id and p.archived_at is null
+where r.received_at > $1::timestamptz
 `
 
 type RunsSinceRow struct {

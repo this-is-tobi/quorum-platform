@@ -7,8 +7,12 @@ from runs where project_id = $1 and digest = $2;
 -- name: TakeRunNumber :one
 -- The number the project's next run takes, and the project's row held until the transaction ends:
 -- two results of one project are numbered, and read, one after the other, in the order the
--- project received them.
-update projects set next_run = next_run + 1 where id = $1 returning (next_run - 1)::int as number;
+-- project received them. It also says when the project was archived, none while it is active: the row is
+-- held exclusively, so an archive that committed first is seen here and one that comes later waits for
+-- the transaction. A project archived is told by the caller, which ends the transaction and so gives
+-- the number back. No share lock is taken before this update: two uploads that each took one would wait
+-- for the other's to be released, and the database would end one of them as a deadlock.
+update projects set next_run = next_run + 1 where id = $1 returning (next_run - 1)::int as number, archived_at;
 
 -- name: InsertRun :one
 -- A result received: its bytes gzipped with their digest and size, and the release it names. It

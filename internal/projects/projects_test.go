@@ -33,7 +33,7 @@ func valid() map[string]any {
 	}
 }
 
-func decode(t *testing.T, rec *httptest.ResponseRecorder, into any) {
+func decode(t testing.TB, rec *httptest.ResponseRecorder, into any) {
 	t.Helper()
 	if err := json.Unmarshal(rec.Body.Bytes(), into); err != nil {
 		t.Fatalf("body %q: %v", rec.Body, err)

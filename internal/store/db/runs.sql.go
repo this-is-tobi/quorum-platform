@@ -417,15 +417,24 @@ func (q *Queries) RunVotes(ctx context.Context, arg RunVotesParams) ([]RunVotesR
 }
 
 const takeRunNumber = `-- name: TakeRunNumber :one
-update projects set next_run = next_run + 1 where id = $1 returning (next_run - 1)::int as number
+update projects set next_run = next_run + 1 where id = $1 returning (next_run - 1)::int as number, archived_at
 `
+
+type TakeRunNumberRow struct {
+	Number     int32
+	ArchivedAt *time.Time
+}
 
 // The number the project's next run takes, and the project's row held until the transaction ends:
 // two results of one project are numbered, and read, one after the other, in the order the
-// project received them.
-func (q *Queries) TakeRunNumber(ctx context.Context, id uuid.UUID) (int32, error) {
+// project received them. It also says when the project was archived, none while it is active: the row is
+// held exclusively, so an archive that committed first is seen here and one that comes later waits for
+// the transaction. A project archived is told by the caller, which ends the transaction and so gives
+// the number back. No share lock is taken before this update: two uploads that each took one would wait
+// for the other's to be released, and the database would end one of them as a deadlock.
+func (q *Queries) TakeRunNumber(ctx context.Context, id uuid.UUID) (TakeRunNumberRow, error) {
 	row := q.db.QueryRow(ctx, takeRunNumber, id)
-	var number int32
-	err := row.Scan(&number)
-	return number, err
+	var i TakeRunNumberRow
+	err := row.Scan(&i.Number, &i.ArchivedAt)
+	return i, err
 }

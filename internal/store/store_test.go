@@ -369,27 +369,27 @@ func TestReadyzRefusesASchemaNewerThanTheBinarys(t *testing.T) {
 		t.Fatalf("a migrated database is %v with %q and %v, want ready", ready, reason, cause)
 	}
 
-	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (9, true)"); err != nil {
+	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (10, true)"); err != nil {
 		t.Fatal(err)
 	}
 	ready, reason, cause := s.Ready(ctx)
-	if ready || reason != "the database's schema 0009 is newer than this binary's 0008: roll the platform forward" || cause != nil {
-		t.Errorf("a schema 9 database is %v with %q and %v, want it not ready, with no cause: nothing failed", ready, reason, cause)
+	if ready || reason != "the database's schema 0010 is newer than this binary's 0009: roll the platform forward" || cause != nil {
+		t.Errorf("a schema 10 database is %v with %q and %v, want it not ready, with no cause: nothing failed", ready, reason, cause)
 	}
 	current, wanted, err := s.SchemaState(ctx)
-	if err != nil || current != 9 || wanted != 8 {
-		t.Errorf("SchemaState is %d, %d (%v), want 9, 8", current, wanted, err)
+	if err != nil || current != 10 || wanted != 9 {
+		t.Errorf("SchemaState is %d, %d (%v), want 10, 9", current, wanted, err)
 	}
 
-	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 8"); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 9"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 10"); err != nil {
+		t.Fatal(err)
+	}
 	ready, reason, _ = s.Ready(ctx)
-	if ready || reason != "the database's schema 0007 is older than this binary's 0008: run quorum-platform migrate" {
-		t.Errorf("a schema 7 database is %v with %q", ready, reason)
+	if ready || reason != "the database's schema 0008 is older than this binary's 0009: run quorum-platform migrate" {
+		t.Errorf("a schema 8 database is %v with %q", ready, reason)
 	}
 }
 
@@ -459,12 +459,12 @@ func TestTheAppReadsGoosesVersionTableAndCannotWriteIt(t *testing.T) {
 	app := d.Connect(t, d.AppConfig)
 
 	var version int64
-	if err := app.QueryRow(ctx, "select max(version_id) from goose_db_version where is_applied").Scan(&version); err != nil || version != 8 {
-		t.Errorf("the app read version %d (%v) from goose's table, want 8", version, err)
+	if err := app.QueryRow(ctx, "select max(version_id) from goose_db_version where is_applied").Scan(&version); err != nil || version != 9 {
+		t.Errorf("the app read version %d (%v) from goose's table, want 9", version, err)
 	}
 	for _, statement := range []string{
-		"insert into goose_db_version (version_id, is_applied) values (8, true)",
-		"update goose_db_version set version_id = 9",
+		"insert into goose_db_version (version_id, is_applied) values (9, true)",
+		"update goose_db_version set version_id = 10",
 		"delete from goose_db_version",
 	} {
 		if _, err := app.Exec(ctx, statement); err == nil || !strings.Contains(err.Error(), "permission denied for table goose_db_version") {
@@ -514,7 +514,7 @@ func TestASnapshotReadsOneStateWhateverIsCommittedMeanwhile(t *testing.T) {
 	owner := d.Connect(t, d.OwnerConfig)
 	ctx := context.Background()
 	count := func(q *db.Queries) (int, error) {
-		projects, err := q.ListProjects(ctx)
+		projects, err := q.ListProjects(ctx, "include")
 		return len(projects), err
 	}
 

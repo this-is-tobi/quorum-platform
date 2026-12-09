@@ -12,6 +12,29 @@ import (
 	"github.com/google/uuid"
 )
 
+const archiveProject = `-- name: ArchiveProject :execrows
+update projects set
+    archived_at = coalesce(archived_at, $2::timestamptz),
+    archived_by = coalesce(archived_by, $3::uuid)
+where slug = $1
+`
+
+type ArchiveProjectParams struct {
+	Slug string
+	At   time.Time
+	By   uuid.UUID
+}
+
+// The project archived by the person, at the time the caller says it is. A project archived already keeps
+// the time and the person of the first archive, so that archiving is idempotent.
+func (q *Queries) ArchiveProject(ctx context.Context, arg ArchiveProjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, archiveProject, arg.Slug, arg.At, arg.By)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createProject = `-- name: CreateProject :one
 insert into projects (org_id, slug, name, repository, default_branch, created_by)
 values (app_org(), $1, $2, $3, $4, $5)
@@ -58,7 +81,12 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (C
 }
 
 const getProject = `-- name: GetProject :one
-select slug, name, repository, default_branch, created_at from projects where slug = $1
+select
+    p.slug, p.name, p.repository, p.default_branch, p.created_at, p.archived_at,
+    coalesce(nullif(a.name, ''), a.subject, '')::text as archived_by
+from projects p
+left join principals a on a.id = p.archived_by
+where p.slug = $1
 `
 
 type GetProjectRow struct {
@@ -67,6 +95,8 @@ type GetProjectRow struct {
 	Repository    string
 	DefaultBranch string
 	CreatedAt     time.Time
+	ArchivedAt    *time.Time
+	ArchivedBy    string
 }
 
 // A project by its slug.
@@ -79,12 +109,24 @@ func (q *Queries) GetProject(ctx context.Context, slug string) (GetProjectRow, e
 		&i.Repository,
 		&i.DefaultBranch,
 		&i.CreatedAt,
+		&i.ArchivedAt,
+		&i.ArchivedBy,
 	)
 	return i, err
 }
 
 const listProjects = `-- name: ListProjects :many
-select slug, name, repository, default_branch, created_at from projects order by slug
+select
+    p.slug, p.name, p.repository, p.default_branch, p.created_at, p.archived_at,
+    coalesce(nullif(a.name, ''), a.subject, '')::text as archived_by
+from projects p
+left join principals a on a.id = p.archived_by
+where case $1::text
+    when 'include' then true
+    when 'only' then p.archived_at is not null
+    else p.archived_at is null
+end
+order by p.slug
 `
 
 type ListProjectsRow struct {
@@ -93,11 +135,15 @@ type ListProjectsRow struct {
 	Repository    string
 	DefaultBranch string
 	CreatedAt     time.Time
+	ArchivedAt    *time.Time
+	ArchivedBy    string
 }
 
-// The projects of the organization, by slug.
-func (q *Queries) ListProjects(ctx context.Context) ([]ListProjectsRow, error) {
-	rows, err := q.db.Query(ctx, listProjects)
+// The projects of the organization, by slug: the active ones, or every one, or the archived ones, as the
+// caller's archived says (exclude, include or only). An archived project names who archived it as a
+// decision names its decider.
+func (q *Queries) ListProjects(ctx context.Context, archived string) ([]ListProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listProjects, archived)
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +157,8 @@ func (q *Queries) ListProjects(ctx context.Context) ([]ListProjectsRow, error) {
 			&i.Repository,
 			&i.DefaultBranch,
 			&i.CreatedAt,
+			&i.ArchivedAt,
+			&i.ArchivedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -120,6 +168,53 @@ func (q *Queries) ListProjects(ctx context.Context) ([]ListProjectsRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockProjectForChange = `-- name: LockProjectForChange :one
+select id, (archived_at is not null)::boolean as archived from projects where slug = $1 for no key update
+`
+
+type LockProjectForChangeRow struct {
+	ID       uuid.UUID
+	Archived bool
+}
+
+// The project a change names, its row held until the transaction ends so that an archive, which updates
+// the row, waits for the change and a change waits for an archive: the change that reads the project
+// active is made on a project that is active. A lock for no key update, not for share, since the
+// transaction updates the row next: two that took a share lock each would wait for the other's.
+func (q *Queries) LockProjectForChange(ctx context.Context, slug string) (LockProjectForChangeRow, error) {
+	row := q.db.QueryRow(ctx, lockProjectForChange, slug)
+	var i LockProjectForChangeRow
+	err := row.Scan(&i.ID, &i.Archived)
+	return i, err
+}
+
+const projectArchived = `-- name: ProjectArchived :one
+select (archived_at is not null)::boolean as archived from projects where id = $1
+`
+
+// Whether a project is archived, read as the statement runs and held by nothing: an early refusal for the
+// upload, whose own check is the one made once the project's row is held.
+func (q *Queries) ProjectArchived(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, projectArchived, id)
+	var archived bool
+	err := row.Scan(&archived)
+	return archived, err
+}
+
+const projectArchivedForShare = `-- name: ProjectArchivedForShare :one
+select (archived_at is not null)::boolean as archived from projects where id = $1 for share
+`
+
+// Whether a project is archived, its row held for share until the transaction ends: an archive that
+// committed first is seen, and one that comes later waits for the transaction that writes. For a writer
+// that does not update the row itself, which two sharing it would deadlock on.
+func (q *Queries) ProjectArchivedForShare(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, projectArchivedForShare, id)
+	var archived bool
+	err := row.Scan(&archived)
+	return archived, err
 }
 
 const projectIDBySlug = `-- name: ProjectIDBySlug :one
@@ -132,4 +227,61 @@ func (q *Queries) ProjectIDBySlug(ctx context.Context, slug string) (uuid.UUID, 
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const restoreProject = `-- name: RestoreProject :execrows
+update projects set archived_at = null, archived_by = null where slug = $1
+`
+
+// The project active again: neither who archived it nor when is kept. A project that is active already is
+// left as it is.
+func (q *Queries) RestoreProject(ctx context.Context, slug string) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreProject, slug)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateProject = `-- name: UpdateProject :one
+update projects set
+    name = coalesce($2, name),
+    repository = coalesce($3, repository),
+    default_branch = coalesce($4, default_branch)
+where id = $1
+returning slug, name, repository, default_branch, created_at
+`
+
+type UpdateProjectParams struct {
+	ID            uuid.UUID
+	Name          *string
+	Repository    *string
+	DefaultBranch *string
+}
+
+type UpdateProjectRow struct {
+	Slug          string
+	Name          string
+	Repository    string
+	DefaultBranch string
+	CreatedAt     time.Time
+}
+
+// What a change gives: a field it leaves out is kept. The slug is never changed.
+func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (UpdateProjectRow, error) {
+	row := q.db.QueryRow(ctx, updateProject,
+		arg.ID,
+		arg.Name,
+		arg.Repository,
+		arg.DefaultBranch,
+	)
+	var i UpdateProjectRow
+	err := row.Scan(
+		&i.Slug,
+		&i.Name,
+		&i.Repository,
+		&i.DefaultBranch,
+		&i.CreatedAt,
+	)
+	return i, err
 }
