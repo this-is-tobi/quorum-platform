@@ -399,7 +399,7 @@ func TestTheQueuePagesByCursor(t *testing.T) {
 	}{
 		{"a cursor that is no cursor", url.Values{"cursor": {"not-a-cursor"}}, "request.invalid"},
 		{"a cursor of another shape", url.Values{"cursor": {base64.RawURLEncoding.EncodeToString([]byte("1:2"))}}, "request.invalid"},
-		{"a cursor with a rank no row has", url.Values{"cursor": {base64.RawURLEncoding.EncodeToString([]byte("9:1:1"))}}, "request.invalid"},
+		{"a cursor with a rank no row has", url.Values{"cursor": {base64.RawURLEncoding.EncodeToString([]byte("level:9:0::0:1"))}}, "request.invalid"},
 		{"a limit of none", url.Values{"limit": {"0"}}, "request.invalid"},
 		{"a limit over 200", url.Values{"limit": {"201"}}, "request.invalid"},
 	} {
@@ -538,11 +538,14 @@ func TestAFilterOrACursorThatTheDatabaseCannotKeepIsRefused(t *testing.T) {
 		{"U+0000 in a value", url.Values{"q": {"file:src/a" + string(rune(0)) + ".ts"}}, "filter.invalid", badLine},
 		{"a byte that is no UTF-8", url.Values{"q": {"\xff"}}, "filter.invalid", badLine},
 		{"bytes that are no UTF-8 in a value", url.Values{"q": {"profile:\xc3\x28"}}, "filter.invalid", badLine},
-		{"a cursor of a time before the database's", cursorOf("0:-999999999999999999:1"), "request.invalid", badCursor},
-		{"a cursor of a time just before 1970", cursorOf("0:-1:1"), "request.invalid", badCursor},
-		{"a cursor of the largest time a number holds", cursorOf("0:9223372036854775807:1"), "request.invalid", badCursor},
-		{"a cursor of the year 10000", cursorOf("0:253402300800000000:1"), "request.invalid", badCursor},
-		{"a cursor of a number no finding has", cursorOf("0:1000000:0"), "request.invalid", badCursor},
+		{"a cursor of a time before the database's", cursorOf("level:0:999999999999999999::0:1"), "request.invalid", badCursor},
+		{"a cursor of a time just before 1970", cursorOf("level:0:1::0:1"), "request.invalid", badCursor},
+		{"a cursor of the largest time a number holds", cursorOf("level:0:-9223372036854775807::0:1"), "request.invalid", badCursor},
+		{"a cursor of the year 10000", cursorOf("level:0:-253402300800000000::0:1"), "request.invalid", badCursor},
+		{"a cursor of a number no finding has", cursorOf("level:0:0::0:0"), "request.invalid", badCursor},
+		{"a cursor of a rank no row has", cursorOf("level:5:0::0:1"), "request.invalid", badCursor},
+		{"a cursor of the old shape", cursorOf("0:0:1"), "request.invalid", badCursor},
+		{"a file cursor whose path is no text", cursorOf("file:0:0:" + base64.RawURLEncoding.EncodeToString([]byte("a\xff")) + ":0:1"), "request.invalid", badCursor},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -554,7 +557,7 @@ func TestAFilterOrACursorThatTheDatabaseCannotKeepIsRefused(t *testing.T) {
 		})
 	}
 	// The earliest and the latest times the database keeps are cursors all the same, and read as any other.
-	for _, text := range []string{"0:0:1", "4:253402300799000000:2147483647"} {
+	for _, text := range []string{"level:0:0::0:1", "level:4:-253402300799000000::0:2147483647"} {
 		if rec, _ := e.queueAt(cursorOf(text)); rec.Code != http.StatusOK {
 			t.Errorf("the cursor %q answered %d %q, want 200", text, rec.Code, rec.Body)
 		}

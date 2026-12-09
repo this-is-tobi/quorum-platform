@@ -141,7 +141,7 @@ func (q *Queries) OccurrenceVotes(ctx context.Context, occurrenceID uuid.UUID) (
 const queueCounts = `-- name: QueueCounts :one
 with m as (
     select
-        fs.list,
+        fs.number, fs.list,
         ($1::text = 'all' or fs.lifecycle = $1::text)
         and ($2::text = 'all'
              or effective_judgement(fs.judgement, fs.judgement_expires_at, $3::timestamptz) = $2::text)
@@ -157,42 +157,78 @@ with m as (
         and ($9::int is null or fs.first_run = $9::int)
         and ($10::int is null or age_days(fs.first_seen_at, $3::timestamptz) >= $10::int)
         and ($11::int is null or age_days(fs.first_seen_at, $3::timestamptz) <= $11::int) as matched,
-        (case $12::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $12::text end) as listed
+        (case $12::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $12::text end) as listed,
+        (case $13::text when 'level' then fs.rank else 0 end)::int as k1,
+        (case $13::text
+             when 'level' then -round(extract(epoch from fs.last_seen_at) * 1000000)
+             when 'last-seen' then -round(extract(epoch from fs.last_seen_at) * 1000000)
+             when 'first-seen' then round(extract(epoch from fs.first_seen_at) * 1000000)
+             else 0 end)::bigint as k2,
+        (case $13::text when 'file' then fs.file else '' end)::text collate "C" as k3,
+        (case $13::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
-    where fs.project_id = $13::uuid
+    join projects p on p.id = fs.project_id
+    where ($14::uuid is null or fs.project_id = $14::uuid)
+      and ($15::text is null or p.slug = $15::text)
+      and ($14::uuid is not null or $15::text is not null or p.archived_at is null)
+), shown as (
+    select number, list, matched, listed, k1, k2, k3, k4 from m where matched and listed
+), me as (
+    select number, list, matched, listed, k1, k2, k3, k4 from m where m.number = $16::int
 )
 select
-    count(*)::int as total,
-    (count(*) filter (where matched and listed))::int as shown,
-    (count(*) filter (where matched and not listed and list = 'discarded'))::int as discarded_hidden
-from m
+    (select count(*) from m)::int as total,
+    (select count(*) from shown)::int as shown,
+    (select count(*) from m where matched and not listed and list = 'discarded')::int as discarded_hidden,
+    coalesce((select s.number from shown s, me
+     where (s.k1, s.k2, s.k3, s.k4, s.number) < (me.k1, me.k2, me.k3, me.k4, me.number)
+     order by s.k1 desc, s.k2 desc, s.k3 collate "C" desc, s.k4 desc, s.number desc limit 1), 0)::int as previous,
+    coalesce((select s.number from shown s, me
+     where (s.k1, s.k2, s.k3, s.k4, s.number) > (me.k1, me.k2, me.k3, me.k4, me.number)
+     order by s.k1, s.k2, s.k3 collate "C", s.k4, s.number limit 1), 0)::int as next,
+    coalesce((select case when me.matched and me.listed
+                          then (select count(*) from shown s where (s.k1, s.k2, s.k3, s.k4, s.number) <= (me.k1, me.k2, me.k3, me.k4, me.number))
+                     end
+              from me), 0)::int as position
 `
 
 type QueueCountsParams struct {
-	Status    string
-	Judgement string
-	Now       time.Time
-	Profile   string
-	File      string
-	Texts     []string
-	Level     string
-	Run       *int32
-	NewIn     *int32
-	AgeFrom   *int32
-	AgeTo     *int32
-	List      string
-	ProjectID uuid.UUID
+	Status      string
+	Judgement   string
+	Now         time.Time
+	Profile     string
+	File        string
+	Texts       []string
+	Level       string
+	Run         *int32
+	NewIn       *int32
+	AgeFrom     *int32
+	AgeTo       *int32
+	List        string
+	Sort        string
+	ProjectID   *uuid.UUID
+	ProjectSlug *string
+	Number      *int32
 }
 
 type QueueCountsRow struct {
 	Total           int32
 	Shown           int32
 	DiscardedHidden int32
+	Previous        int32
+	Next            int32
+	Position        int32
 }
 
-// What the queue says under its table, for the same filter as the rows: how many findings the project
-// holds, how many the filter shows, and how many discarded findings the list it asks for hides, which
-// are those the rest of the filter keeps. A project's rows are read here as QueueRows reads them.
+// What the queue says under its table, for the same scope and filter as the rows: how many findings the scope
+// holds, how many the filter shows, and how many discarded findings the list it asks for hides, which are
+// those the rest of the filter keeps. A finding is read here as QueueRows reads it.
+//
+// And, when the caller names a number, where that finding stands in the same order, as the sort keys read it:
+// the finding before it and the finding after it among those the filter shows, and its place from 1 when the
+// filter shows it. The finding may be one the filter does not show (one just judged out of the list it was
+// read in): its neighbours are those around the place it would hold. The number is the project's, so the
+// scope must be one. Each of the three is 0 when there is none, since no finding is numbered 0 and no place is.
 func (q *Queries) QueueCounts(ctx context.Context, arg QueueCountsParams) (QueueCountsRow, error) {
 	row := q.db.QueryRow(ctx, queueCounts,
 		arg.Status,
@@ -207,10 +243,20 @@ func (q *Queries) QueueCounts(ctx context.Context, arg QueueCountsParams) (Queue
 		arg.AgeFrom,
 		arg.AgeTo,
 		arg.List,
+		arg.Sort,
 		arg.ProjectID,
+		arg.ProjectSlug,
+		arg.Number,
 	)
 	var i QueueCountsRow
-	err := row.Scan(&i.Total, &i.Shown, &i.DiscardedHidden)
+	err := row.Scan(
+		&i.Total,
+		&i.Shown,
+		&i.DiscardedHidden,
+		&i.Previous,
+		&i.Next,
+		&i.Position,
+	)
 	return i, err
 }
 
@@ -234,25 +280,77 @@ func (q *Queries) QueueLastRun(ctx context.Context, projectID uuid.UUID) (QueueL
 	return i, err
 }
 
+const queueReadRuns = `-- name: QueueReadRuns :one
+select count(*)::int as read_runs
+from runs r
+join projects p on p.id = r.project_id
+where r.status = 'read'
+  and ($1::uuid is null or r.project_id = $1::uuid)
+  and ($2::text is null or p.slug = $2::text)
+  and ($1::uuid is not null or $2::text is not null or p.archived_at is null)
+`
+
+type QueueReadRunsParams struct {
+	ProjectID   *uuid.UUID
+	ProjectSlug *string
+}
+
+// How many runs were read in the queue's scope, as QueueRows reads the scope: a project's, or every active
+// project's, or the project a slug names.
+func (q *Queries) QueueReadRuns(ctx context.Context, arg QueueReadRunsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, queueReadRuns, arg.ProjectID, arg.ProjectSlug)
+	var read_runs int32
+	err := row.Scan(&read_runs)
+	return read_runs, err
+}
+
 const queueRows = `-- name: QueueRows :many
 with m as (
     select
         fs.id, fs.number, fs.profile, fs.file, fs.category, fs.last_seen_at, fs.fingerprint, fs.function, fs.first_run, fs.last_run, fs.occurrences,
         fs.first_seen_at,
         fs.occurrence_id, fs.list, fs.line, fs.rule, fs.summary, fs.confidence, fs.kept_votes, fs.total_votes, fs.rank,
-        lower(concat_ws(' ', fs.file, fs.category, fs.rule, fs.function, fs.summary))::text as haystack,
         fs.judgement_id, fs.judgement, fs.judgement_reason, fs.judgement_locations,
         fs.judgement_expires_at, fs.lifecycle_id,
-        coalesce(fs.judgement = 'not-exploitable' and fs.judgement_expires_at <= $12::timestamptz, false)::boolean as judgement_expired,
-        effective_judgement(fs.judgement, fs.judgement_expires_at, $12::timestamptz) as effective,
-        fs.lifecycle
+        p.slug as project_slug, p.name as project_name,
+        coalesce(fs.judgement = 'not-exploitable' and fs.judgement_expires_at <= $9::timestamptz, false)::boolean as judgement_expired,
+        fs.lifecycle,
+        ($10::text = 'all' or fs.lifecycle = $10::text)
+        and ($11::text = 'all'
+             or effective_judgement(fs.judgement, fs.judgement_expires_at, $9::timestamptz) = $11::text)
+        and ($12::text = '' or fs.profile = $12::text)
+        and ($13::text = '' or strpos(lower(fs.file), lower($13::text)) > 0)
+        and not exists (select 1 from unnest($14::text[]) as t(word)
+                        where strpos(lower(concat_ws(' ', fs.file, fs.category, fs.rule, fs.function, fs.summary)), lower(t.word)) = 0)
+        and (case $15::text when '' then true when 'unreviewed' then fs.list = 'unreviewed'
+             else fs.list = 'kept' and fs.confidence = $15::text end)
+        and ($16::int is null or exists (
+             select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
+             where o2.finding_id = fs.id and r2.number = $16::int))
+        and ($17::int is null or fs.first_run = $17::int)
+        and ($18::int is null or age_days(fs.first_seen_at, $9::timestamptz) >= $18::int)
+        and ($19::int is null or age_days(fs.first_seen_at, $9::timestamptz) <= $19::int) as matched,
+        (case $20::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $20::text end) as listed,
+        (case $21::text when 'level' then fs.rank else 0 end)::int as k1,
+        (case $21::text
+             when 'level' then -round(extract(epoch from fs.last_seen_at) * 1000000)
+             when 'last-seen' then -round(extract(epoch from fs.last_seen_at) * 1000000)
+             when 'first-seen' then round(extract(epoch from fs.first_seen_at) * 1000000)
+             else 0 end)::bigint as k2,
+        (case $21::text when 'file' then fs.file else '' end)::text collate "C" as k3,
+        (case $21::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
-    where fs.project_id = $18::uuid
+    join projects p on p.id = fs.project_id
+    where ($22::uuid is null or fs.project_id = $22::uuid)
+      and ($23::text is null or p.slug = $23::text)
+      and ($22::uuid is not null or $23::text is not null or p.archived_at is null)
 )
 select
     m.id, m.number, m.profile, m.file, m.category, m.last_seen_at, m.fingerprint, m.function, m.first_run, m.last_run, m.occurrences,
+    m.first_seen_at, m.project_slug, m.project_name,
     m.list, m.line, m.rule, m.summary, m.confidence,
     m.kept_votes, m.total_votes, m.rank,
+    m.k1, m.k2, m.k3::text as k3, m.k4,
     coalesce(m.judgement, '')::text as judgement, m.judgement_reason, m.judgement_locations, m.judgement_expires_at,
     m.judgement_expired, m.lifecycle,
     coalesce(m.judgement_id, '00000000-0000-0000-0000-000000000000'::uuid) as judgement_decision,
@@ -262,48 +360,39 @@ select
      from votes v where v.occurrence_id = m.occurrence_id)::jsonb as votes
 from m
 where ($1::int is null or m.number = $1::int)
-  and ($2::text = 'all' or m.lifecycle = $2::text)
-  and ($3::text = 'all' or m.effective = $3::text)
-  and ($4::text = '' or m.profile = $4::text)
-  and ($5::text = '' or strpos(lower(m.file), lower($5::text)) > 0)
-  and not exists (select 1 from unnest($6::text[]) as t(word) where strpos(m.haystack, lower(t.word)) = 0)
-  and (case $7::text when '' then m.list <> 'discarded' when 'all' then true else m.list = $7::text end)
-  and (case $8::text when '' then true when 'unreviewed' then m.list = 'unreviewed'
-       else m.list = 'kept' and m.confidence = $8::text end)
-  and ($9::int is null or exists (
-       select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
-       where o2.finding_id = m.id and r2.number = $9::int))
-  and ($10::int is null or m.first_run = $10::int)
-  and ($11::int is null or age_days(m.first_seen_at, $12::timestamptz) >= $11::int)
-  and ($13::int is null or age_days(m.first_seen_at, $12::timestamptz) <= $13::int)
-  and ($14::int is null
-       or m.rank > $14::int
-       or (m.rank = $14::int
-           and (m.last_seen_at < $15::timestamptz
-                or (m.last_seen_at = $15::timestamptz and m.number > $16::int))))
-order by m.rank, m.last_seen_at desc, m.number
-limit $17::int
+  and m.matched and m.listed
+  and ($2::int is null
+       or (m.k1, m.k2, m.k3, m.k4, m.number, m.project_slug collate "C")
+          > ($2::int, $3::bigint, $4::text collate "C",
+             $5::int, $6::int, $7::text collate "C"))
+order by m.k1, m.k2, m.k3 collate "C", m.k4, m.number, m.project_slug collate "C"
+limit $8::int
 `
 
 type QueueRowsParams struct {
 	Number      *int32
+	AfterK1     *int32
+	AfterK2     *int64
+	AfterK3     *string
+	AfterK4     *int32
+	AfterK5     *int32
+	AfterSlug   *string
+	RowLimit    int32
+	Now         time.Time
 	Status      string
 	Judgement   string
 	Profile     string
 	File        string
 	Texts       []string
-	List        string
 	Level       string
 	Run         *int32
 	NewIn       *int32
 	AgeFrom     *int32
-	Now         time.Time
 	AgeTo       *int32
-	AfterRank   *int32
-	AfterSeen   *time.Time
-	AfterNumber *int32
-	RowLimit    int32
-	ProjectID   uuid.UUID
+	List        string
+	Sort        string
+	ProjectID   *uuid.UUID
+	ProjectSlug *string
 }
 
 type QueueRowsRow struct {
@@ -318,6 +407,9 @@ type QueueRowsRow struct {
 	FirstRun           int32
 	LastRun            int32
 	Occurrences        int32
+	FirstSeenAt        time.Time
+	ProjectSlug        string
+	ProjectName        string
 	List               string
 	Line               *int32
 	Rule               *string
@@ -326,6 +418,10 @@ type QueueRowsRow struct {
 	KeptVotes          *int32
 	TotalVotes         *int32
 	Rank               int32
+	K1                 int32
+	K2                 int64
+	K3                 string
+	K4                 int32
 	Judgement          string
 	JudgementReason    *string
 	JudgementLocations []byte
@@ -337,39 +433,53 @@ type QueueRowsRow struct {
 	Votes              []byte
 }
 
-// The findings of a project that the filter keeps, one row each, in the order of the queue: by level,
-// the high ones first, then the unreviewed ones, then the discarded; then the most recently seen first.
-// A finding is read as finding_state says: its last occurrence, and the judgement and the lifecycle that
-// no decision follows; a not exploitable judgement whose time has come is read as undecided, at the time
-// the caller says it is. The filter is the caller's:
-// the status and the judgement, either of which may be all; a profile, empty for all; part of the file's
-// path; the words of free text, each of which the finding's file, category, rule, function or summary
-// holds; the list, which is empty for the kept and the unreviewed findings, all, or one of the three;
-// the level, empty for any, high, medium or low for a kept finding of that confidence, or unreviewed;
-// the findings a run holds an occurrence of; the findings a run found first; and the finding's age in
-// whole days, from and to, either of which may be none.
-// A number picks one finding, whatever else is asked of it. The cursor is the last row of the page
-// before, and the page has at most the limit's rows.
+// The findings the queue is asked for, one row each, in the order of the sort. A finding is read as finding_state
+// says: its last occurrence, and the judgement and the lifecycle that no decision follows; a not exploitable
+// judgement whose time has come is read as undecided, at the time the caller says it is.
+//
+// The scope is a project (its id), every active project (neither a project nor a slug), or the project a slug
+// names, archived or not: the queue across projects leaves archived projects out unless its filter names one.
+// The filter is the caller's: the status and the judgement, either of which may be all; a profile, empty for
+// all; part of the file's path; the words of free text, each of which the finding's file, category, rule,
+// function or summary holds; the list, which is empty for the kept and the unreviewed findings, all, or one of
+// the three; the level, empty for any, high, medium or low for a kept finding of that confidence, or
+// unreviewed; the findings a run holds an occurrence of; the findings a run found first; and the finding's
+// age in whole days, from and to, either of which may be none. QueueCounts reads the same filter, and says
+// the same of each finding, which a test holds.
+//
+// The sort is level (rank, then the most recently seen), first-seen (the oldest first), last-seen (the most
+// recently seen first) or file (path, line); each ends in the number. Each finding has one tuple of five keys,
+// k1 to k5, all ascending: the rank for level and else 0; the negated microseconds of the last time it was seen
+// for level and last-seen, the microseconds of the first time for first-seen and else 0; the path for file, in
+// byte order, and else empty; the line for file and else 0; the number. Across projects two findings may hold
+// all five alike, since each project numbers its own: the project's slug is the sixth key, which breaks that
+// tie and which a project's own queue holds constant. A number picks one finding, whatever else is asked of it.
+// The cursor is the keys of the last row of the page before, and the page has at most the limit's rows.
 func (q *Queries) QueueRows(ctx context.Context, arg QueueRowsParams) ([]QueueRowsRow, error) {
 	rows, err := q.db.Query(ctx, queueRows,
 		arg.Number,
+		arg.AfterK1,
+		arg.AfterK2,
+		arg.AfterK3,
+		arg.AfterK4,
+		arg.AfterK5,
+		arg.AfterSlug,
+		arg.RowLimit,
+		arg.Now,
 		arg.Status,
 		arg.Judgement,
 		arg.Profile,
 		arg.File,
 		arg.Texts,
-		arg.List,
 		arg.Level,
 		arg.Run,
 		arg.NewIn,
 		arg.AgeFrom,
-		arg.Now,
 		arg.AgeTo,
-		arg.AfterRank,
-		arg.AfterSeen,
-		arg.AfterNumber,
-		arg.RowLimit,
+		arg.List,
+		arg.Sort,
 		arg.ProjectID,
+		arg.ProjectSlug,
 	)
 	if err != nil {
 		return nil, err
@@ -390,6 +500,9 @@ func (q *Queries) QueueRows(ctx context.Context, arg QueueRowsParams) ([]QueueRo
 			&i.FirstRun,
 			&i.LastRun,
 			&i.Occurrences,
+			&i.FirstSeenAt,
+			&i.ProjectSlug,
+			&i.ProjectName,
 			&i.List,
 			&i.Line,
 			&i.Rule,
@@ -398,6 +511,10 @@ func (q *Queries) QueueRows(ctx context.Context, arg QueueRowsParams) ([]QueueRo
 			&i.KeptVotes,
 			&i.TotalVotes,
 			&i.Rank,
+			&i.K1,
+			&i.K2,
+			&i.K3,
+			&i.K4,
 			&i.Judgement,
 			&i.JudgementReason,
 			&i.JudgementLocations,

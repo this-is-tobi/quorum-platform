@@ -14,7 +14,8 @@ import (
 
 const currentDecision = `-- name: CurrentDecision :one
 select d.id, d.axis, d.value, d.reason, d.locations, d.note, d.created_at, d.expires_at, d.supersedes,
-       coalesce(nullif(p.name, ''), p.subject, '')::text as decider
+       coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
+       d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size
 from decisions d
 left join principals p on p.id = d.decider_id
 where d.finding_id = $1 and d.axis = $2 and not exists (select 1 from decisions s where s.supersedes = d.id)
@@ -36,12 +37,14 @@ type CurrentDecisionRow struct {
 	ExpiresAt  *time.Time
 	Supersedes *uuid.UUID
 	Decider    string
+	Batch      *uuid.UUID
+	BatchSize  int32
 }
 
 // The decision that holds one axis of a finding now: the one no other decision follows. Each axis is
 // one chain, since a decision is followed by at most one and a chain has one first decision, so
 // there is at most one. The decider is the name the person signed in under, or their subject when the
-// provider gave no name.
+// provider gave no name. A decision of a batch names it, and how many decisions the batch holds.
 func (q *Queries) CurrentDecision(ctx context.Context, arg CurrentDecisionParams) (CurrentDecisionRow, error) {
 	row := q.db.QueryRow(ctx, currentDecision, arg.FindingID, arg.Axis)
 	var i CurrentDecisionRow
@@ -56,13 +59,16 @@ func (q *Queries) CurrentDecision(ctx context.Context, arg CurrentDecisionParams
 		&i.ExpiresAt,
 		&i.Supersedes,
 		&i.Decider,
+		&i.Batch,
+		&i.BatchSize,
 	)
 	return i, err
 }
 
 const findingDecisions = `-- name: FindingDecisions :many
 select d.id, d.axis, d.value, d.reason, d.locations, d.note, d.created_at, d.expires_at, d.supersedes,
-       coalesce(nullif(p.name, ''), p.subject, '')::text as decider
+       coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
+       d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size
 from decisions d
 left join principals p on p.id = d.decider_id
 where d.finding_id = $1
@@ -80,9 +86,12 @@ type FindingDecisionsRow struct {
 	ExpiresAt  *time.Time
 	Supersedes *uuid.UUID
 	Decider    string
+	Batch      *uuid.UUID
+	BatchSize  int32
 }
 
-// Every decision of a finding on both axes, the newest first, with the name of the person who made it.
+// Every decision of a finding on both axes, the newest first, with the name of the person who made it, and
+// for a decision of a batch the batch's id and how many decisions it holds.
 func (q *Queries) FindingDecisions(ctx context.Context, findingID uuid.UUID) ([]FindingDecisionsRow, error) {
 	rows, err := q.db.Query(ctx, findingDecisions, findingID)
 	if err != nil {
@@ -103,6 +112,8 @@ func (q *Queries) FindingDecisions(ctx context.Context, findingID uuid.UUID) ([]
 			&i.ExpiresAt,
 			&i.Supersedes,
 			&i.Decider,
+			&i.Batch,
+			&i.BatchSize,
 		); err != nil {
 			return nil, err
 		}
@@ -133,9 +144,9 @@ func (q *Queries) FindingIDByNumber(ctx context.Context, arg FindingIDByNumberPa
 
 const insertDecision = `-- name: InsertDecision :one
 insert into decisions (org_id, finding_id, axis, value, reason, locations, note, decider_type, decider_id,
-                       evidence, created_at, expires_at, supersedes, decision_ms)
+                       evidence, created_at, expires_at, supersedes, decision_ms, batch)
 values (app_org(), $1, $2, $3, $7, $8, $9, 'person', $4,
-        $5, $6, $10, $11, $12)
+        $5, $6, $10, $11, $12, $13)
 on conflict do nothing
 returning id
 `
@@ -153,9 +164,11 @@ type InsertDecisionParams struct {
 	ExpiresAt  *time.Time
 	Supersedes *uuid.UUID
 	DecisionMs *int32
+	Batch      *uuid.UUID
 }
 
-// A person's decision, with what they were shown and how long they took. It is the only write a
+// A person's decision, with what they were shown, how long they took, and the batch it was recorded in, when
+// it was one of many. It is the only write a
 // decision ever has: a decision is never updated, and the one it follows is not touched. A decision
 // that follows one that another decision follows already, or that is the first of an axis which has
 // one, meets a unique key and writes nothing, so that no row comes back: that is the person who
@@ -174,6 +187,7 @@ func (q *Queries) InsertDecision(ctx context.Context, arg InsertDecisionParams) 
 		arg.ExpiresAt,
 		arg.Supersedes,
 		arg.DecisionMs,
+		arg.Batch,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

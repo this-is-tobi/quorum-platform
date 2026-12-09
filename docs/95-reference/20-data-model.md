@@ -1,6 +1,6 @@
 # The data model
 
-The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by nine migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
+The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by ten migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
 
 **Every table forces row-level security, and the role the server connects as owns none of them.** A query that forgets to name its organization reads nothing and writes nothing, whatever the code around it does.
 
@@ -19,6 +19,7 @@ Every table but `organizations` holds an `org_id`. Identifiers are `uuid`s from 
 | `00007_profile_facts` | `runs`, `run_files` | What a run says of each of its profiles that makes its silence about a finding no evidence, and the reason of the gap that names a file, both read once when the run is read, so that a finding's history reads no run's `meta`: [runs and history](../20-using/20-runs-and-history.md#the-history-line) |
 | `00008_finding_state` | The view `finding_state`, `effective_judgement`, `age_days`, `run_gaps` | What a finding is now, defined once for the queue and the dashboards' counts, and two indexes the dashboards' queries were measured to need: [what a finding is now](#what-a-finding-is-now) |
 | `00009_project_archive` | `projects` | When a project was archived and by whom, two columns that are both set or both null, kept by a check: an archived project takes no new result, and the organization's totals leave it out. No table and no grant: the app's role already updates the row, and [the boundary](../30-security/10-the-boundary.md) says what is refused |
+| `00010_decision_batch` | `decisions` | `batch`, the id of the batch a decision was recorded in with others by one request, and none for a decision made on its own: a batch's size is the count of the rows that hold its id, read with each decision, and the dashboards' median time to decide reads the decisions of no batch, since nobody was shown a batch's decisions one at a time. A partial index serves the count. The table keeps its grants, `select` and `insert`, and its forced row-level security |
 
 Each migration has its `-- +goose Down`, which drops what it made. A down migration is run by hand and never by the platform.
 
@@ -94,10 +95,10 @@ quorum-platform migrate down-to <version>  # by hand: back to a version, 0 for n
 ```
 
 ```text
-migrated the database from 0 to 9; organization default
+migrated the database from 0 to 10; organization default
 ```
 
-`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 9; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
+`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 10; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
 
 A database that does not answer is waited for, every second, for five minutes. After that `migrate` exits with code 1:
 
@@ -119,8 +120,8 @@ The server looks at the database every five seconds, and `/readyz` answers 503 w
 | Reason | When |
 | --- | --- |
 | `the database did not answer` | The database cannot be reached, or does not answer within three seconds. It is ready again as soon as it answers |
-| `the database's schema 0008 is older than this binary's 0009: run quorum-platform migrate` | The migration was not run |
-| `the database's schema 0010 is newer than this binary's 0009: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
+| `the database's schema 0009 is older than this binary's 0010: run quorum-platform migrate` | The migration was not run |
+| `the database's schema 0011 is newer than this binary's 0010: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
 
 The words keep to the kind of failure. What the database said, a timeout, a refused connection or a grant that was taken away, is in the log, on the record that says the database is not ready, under `cause`.
 

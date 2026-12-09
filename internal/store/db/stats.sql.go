@@ -452,7 +452,7 @@ select count(*)::int as decided, coalesce(percentile_cont(0.5) within group (ord
 from decisions d
 join findings f on f.id = d.finding_id
 join projects p on p.id = f.project_id
-where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.decision_ms is not null
+where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.batch is null and d.decision_ms is not null
   and d.created_at > $1::timestamptz and d.created_at <= $2::timestamptz
   and (($3::uuid is null and p.archived_at is null) or p.id = $3::uuid)
 `
@@ -469,7 +469,8 @@ type MedianDecisionSinceRow struct {
 }
 
 // The median time from a finding being shown to a person's judgement of it, in milliseconds, over the
-// single judgements recorded in the same window that a time was measured for: a batch decision keeps none.
+// single judgements recorded in the same window that a time was measured for: a decision of a batch keeps none,
+// and is told by its batch, not by its missing time, which a single decision with no time has as well.
 // With none of them there is no median, and decided says so.
 func (q *Queries) MedianDecisionSince(ctx context.Context, arg MedianDecisionSinceParams) (MedianDecisionSinceRow, error) {
 	row := q.db.QueryRow(ctx, medianDecisionSince, arg.Since, arg.Now, arg.ProjectID)

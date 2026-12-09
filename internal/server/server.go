@@ -93,6 +93,9 @@ type Deps struct {
 	// Leaf is the certificate the app's port serves now, which the admin page says the name and the expiry of.
 	// Default: none; Run gives the pair it loaded, which a rotation changes.
 	Leaf func() *x509.Certificate
+	// Checker is what a batch of decisions asks, of each project it names, whether the person may read it and decide in it.
+	// Default: the checker of the roles the store holds, which is what a test replaces to refuse one project.
+	Checker triage.Checker
 	// Clock is the time the TLS pair's recheck and the policy reports' allowance
 	// are measured by, and the time decisions are dated and expire by. Default: time.Now.
 	Clock func() time.Time
@@ -158,7 +161,11 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 	members.Register(a, reg, deps.Store, signInIssuer(cfg))
 	projects.Register(a, reg, deps.Store, deps.Clock)
 	ingest.Register(a, reg, deps.Store, deps.Contracts, deps.Metrics, cfg.MaxResultBytes)
-	triage.Register(a, reg, deps.Store, deps.Clock)
+	var checker triage.Checker = authz.New(deps.Store)
+	if deps.Checker != nil {
+		checker = deps.Checker
+	}
+	triage.Register(a, reg, deps.Store, checker, deps.Clock)
 	findings.Register(a, reg, deps.Store, deps.Clock)
 	stats.Register(a, reg, deps.Store, deps.Clock, deps.Contracts)
 	admin.Register(a, reg, choicesSource(cfg, deps))

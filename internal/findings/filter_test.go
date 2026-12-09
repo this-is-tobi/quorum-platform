@@ -82,3 +82,31 @@ func TestParseFilterRefusesTheDashboardsWordsInTheirOwnWords(t *testing.T) {
 		})
 	}
 }
+
+func TestParseOrgFilterReadsTheWordProjectAndTheWordsOfAProjectsQueue(t *testing.T) {
+	rows := []struct {
+		line string
+		want findings.Filter
+	}{
+		{"", findings.Filter{Status: "open", Judgement: "undecided"}},
+		{"project:acme-payments", findings.Filter{Status: "open", Judgement: "undecided", Project: "acme-payments"}},
+		{"project:a project:b level:high", findings.Filter{Status: "open", Judgement: "undecided", Project: "b", Level: "high"}},
+	}
+	for _, row := range rows {
+		t.Run(row.line, func(t *testing.T) {
+			got, err := findings.ParseOrgFilter(row.line)
+			if err != nil || !reflect.DeepEqual(got, row.want) {
+				t.Errorf("ParseOrgFilter(%q) = %+v, %v, want %+v", row.line, got, err, row.want)
+			}
+		})
+	}
+	for line, want := range map[string]string{
+		"project:":     "filter.invalid: Filter project takes a project's slug.",
+		"owner:me":     "filter.unknown: Unknown filter owner: use status, judgement, profile, list, file, level, run, new, age or project.",
+		"level:severe": "filter.invalid: Filter level takes high, medium, low or unreviewed.",
+	} {
+		if _, err := findings.ParseOrgFilter(line); err == nil || err.Error() != want {
+			t.Errorf("ParseOrgFilter(%q) refused with %v, want %q", line, err, want)
+		}
+	}
+}

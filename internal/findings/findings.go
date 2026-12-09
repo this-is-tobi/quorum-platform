@@ -9,13 +9,9 @@ package findings
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -24,7 +20,6 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
-	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -69,13 +64,17 @@ type FindingRow struct {
 	Lifecycle string                `json:"lifecycle" enum:"open,resolved" doc:"open until a person resolves it."`
 	// JudgementDecision, LifecycleDecision and Run are what a decision made from the row sends: as follows, for
 	// the axis it decides, and as run.
-	JudgementDecision *uuid.UUID `json:"judgementDecision,omitempty" format:"uuid" doc:"The id of the decision that holds its judgement, which the next decision of that axis names in follows. Absent while none was made. An expired not exploitable judgement still has it."`
-	LifecycleDecision *uuid.UUID `json:"lifecycleDecision,omitempty" format:"uuid" doc:"The id of the decision that holds its lifecycle, which the next decision of that axis names in follows. Absent while none was made."`
-	Run               int        `json:"run" doc:"The number of the run whose occurrence the row shows, the last run that found the finding: what a decision made from the row sends as run."`
-	File              string     `json:"file" doc:"The file it is in."`
-	Line              int        `json:"line" doc:"The line of it, as the last run that found it wrote it."`
-	Rule              string     `json:"rule,omitempty" doc:"The rule it was found under, when one."`
-	Summary           string     `json:"summary" doc:"What the finding claims, as the result's text."`
+	JudgementDecision *uuid.UUID  `json:"judgementDecision,omitempty" format:"uuid" doc:"The id of the decision that holds its judgement, which the next decision of that axis names in follows. Absent while none was made. An expired not exploitable judgement still has it."`
+	LifecycleDecision *uuid.UUID  `json:"lifecycleDecision,omitempty" format:"uuid" doc:"The id of the decision that holds its lifecycle, which the next decision of that axis names in follows. Absent while none was made."`
+	Run               int         `json:"run" doc:"The number of the run whose occurrence the row shows, the last run that found the finding: what a decision made from the row sends as run."`
+	FirstSeen         time.Time   `json:"firstSeen" doc:"When the platform first received a result that held it."`
+	FirstRun          int         `json:"firstRun" doc:"The first run that found it."`
+	Runs              int         `json:"runs" doc:"The runs that held it."`
+	Project           *ProjectRef `json:"project,omitempty" doc:"The project it is of, on the queue across projects."`
+	File              string      `json:"file" doc:"The file it is in."`
+	Line              int         `json:"line" doc:"The line of it, as the last run that found it wrote it."`
+	Rule              string      `json:"rule,omitempty" doc:"The rule it was found under, when one."`
+	Summary           string      `json:"summary" doc:"What the finding claims, as the result's text."`
 }
 
 // LastRun is the latest run that was read, which the queue says it shows.
@@ -87,11 +86,12 @@ type LastRun struct {
 
 // Queue is the findings the filter keeps, in the order a person reads them, a page at a time.
 type Queue struct {
-	Rows            []FindingRow `json:"rows" nullable:"false" doc:"The page's findings, by level and then the most recently seen first."`
+	Rows            []FindingRow `json:"rows" nullable:"false" doc:"The page's findings, in the order of the sort: by default level and then the most recently seen first."`
 	Shown           int          `json:"shown" doc:"How many findings the filter shows, over every page."`
-	Total           int          `json:"total" doc:"How many findings the project holds."`
+	Total           int          `json:"total" doc:"How many findings the project holds; across projects, the active projects together, or the project the filter's project word names, archived or not."`
 	DiscardedHidden int          `json:"discardedHidden" doc:"How many discarded findings the list the filter asks for hides: those the rest of the filter keeps."`
-	LastRun         *LastRun     `json:"lastRun,omitempty" doc:"The latest run that was read. Absent while none was."`
+	ReadRuns        int          `json:"readRuns" doc:"The runs of the project read so far; across projects, of every active project."`
+	LastRun         *LastRun     `json:"lastRun,omitempty" doc:"The latest run that was read. Absent while none was, and across projects."`
 	Next            string       `json:"next,omitempty" doc:"The cursor that reads the next page. Absent on the last."`
 }
 
@@ -149,6 +149,7 @@ type Occurrence struct {
 type FindingPage struct {
 	Number      int                   `json:"number" doc:"The finding's number in its project."`
 	Profile     string                `json:"profile" doc:"The profile that found it."`
+	File        string                `json:"file" doc:"The file it is in."`
 	Category    string                `json:"category" doc:"Its category, as the verdict that made it wrote it."`
 	Fingerprint string                `json:"fingerprint" doc:"What names it across runs and branches."`
 	Function    string                `json:"function,omitempty" doc:"The latest function a verdict named."`
@@ -160,12 +161,14 @@ type FindingPage struct {
 	Lifecycle   string                `json:"lifecycle" enum:"open,resolved" doc:"open until a person resolves it."`
 	Decisions   []triage.Decision     `json:"decisions" nullable:"false" doc:"Every decision of it, the newest first."`
 	History     []ingest.HistoryItem  `json:"history" nullable:"false" doc:"What each run that ran its profile says of it, in the order of the runs."`
+	Neighbours  Neighbours            `json:"neighbours" doc:"Where it stands in the list the q and the sort say, whether or not that list holds it."`
 }
 
 type queueInput struct {
 	Project string `path:"project" doc:"The project's slug."`
 	Q       string `query:"q" maxLength:"500" doc:"The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new and age, with free text. An unknown word is 422 filter.unknown."`
-	Cursor  string `query:"cursor" maxLength:"200" doc:"The next of a page before, as that page gave it."`
+	Sort    Sort   `query:"sort" enum:"level,first-seen,last-seen,file" default:"level" doc:"The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number."`
+	Cursor  string `query:"cursor" maxLength:"4096" doc:"The next of a page before, as that page gave it. It holds for the sort that page was read in."`
 	Limit   int32  `query:"limit" default:"50" minimum:"1" maximum:"200" doc:"How many findings a page holds."`
 }
 
@@ -174,55 +177,11 @@ type queueOutput struct{ Body Queue }
 type pageInput struct {
 	Project string `path:"project" doc:"The project's slug."`
 	Finding int32  `path:"finding" minimum:"1" doc:"The finding's number in the project."`
+	Q       string `query:"q" maxLength:"500" doc:"The queue's filter line the finding was opened from, which its neighbours are read in. With none, the queue's own default."`
+	Sort    Sort   `query:"sort" enum:"level,first-seen,last-seen,file" default:"level" doc:"The queue's sort the finding was opened from."`
 }
 
 type pageOutput struct{ Body FindingPage }
-
-// ranks are the number of kinds of row the queue orders by: the three levels, the unreviewed and the discarded.
-const ranks = 5
-
-// The times a cursor may name, which are the times a result is received at: from 1970, as microseconds, to the
-// last second of the year 9999. A time past either is one the database may not keep, and no page gave it.
-var (
-	earliestSeen = time.UnixMicro(0).UTC()
-	latestSeen   = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
-)
-
-// cursor is the place in the queue after which a page begins: the last row of the page before, by the three
-// things the queue is ordered by.
-type cursor struct {
-	rank   int32
-	seen   time.Time
-	number int32
-}
-
-func (c cursor) String() string {
-	return base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf("%d:%d:%d", c.rank, c.seen.UnixMicro(), c.number)))
-}
-
-func notACursor() *problem.Problem {
-	return problem.New(http.StatusUnprocessableEntity, "request.invalid", "The request is not valid: cursor: it is not one this platform gave.")
-}
-
-// parseCursor reads a cursor a page gave, and refuses anything else.
-func parseCursor(text string) (*cursor, error) {
-	if text == "" {
-		return nil, nil
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(text)
-	parts := strings.Split(string(raw), ":")
-	if err != nil || len(parts) != 3 {
-		return nil, notACursor()
-	}
-	rank, errRank := strconv.ParseInt(parts[0], 10, 32)
-	micros, errSeen := strconv.ParseInt(parts[1], 10, 64)
-	number, errNumber := strconv.ParseInt(parts[2], 10, 32)
-	if errRank != nil || errSeen != nil || errNumber != nil || rank < 0 || rank >= ranks || number < 1 ||
-		micros < earliestSeen.UnixMicro() || micros > latestSeen.UnixMicro() {
-		return nil, notACursor()
-	}
-	return &cursor{rank: int32(rank), seen: time.UnixMicro(micros).UTC(), number: int32(number)}, nil
-}
 
 // storedVote is a vote as the queue's row holds it, which the row reads for its tally.
 type storedVote struct {
@@ -268,7 +227,8 @@ func decisionOf(id uuid.UUID) *uuid.UUID {
 	return &id
 }
 
-func rowOf(r db.QueueRowsRow) (FindingRow, error) {
+// rowOf is a row of the queue as the API shows it. Across projects it names the project the finding is of.
+func rowOf(r db.QueueRowsRow, across bool) (FindingRow, error) {
 	votes, err := votesOf(r.KeptVotes, r.TotalVotes, r.List, r.Votes)
 	if err != nil {
 		return FindingRow{}, err
@@ -279,8 +239,11 @@ func rowOf(r db.QueueRowsRow) (FindingRow, error) {
 	}
 	row := FindingRow{
 		Number: int(r.Number), Profile: r.Profile, List: r.List, Votes: votes, Judgement: judgement, Lifecycle: r.Lifecycle,
-		File: r.File, Summary: r.Summary, Run: int(r.LastRun),
+		File: r.File, Summary: r.Summary, Run: int(r.LastRun), FirstSeen: r.FirstSeenAt, FirstRun: int(r.FirstRun), Runs: int(r.Occurrences),
 		JudgementDecision: decisionOf(r.JudgementDecision), LifecycleDecision: decisionOf(r.LifecycleDecision),
+	}
+	if across {
+		row.Project = &ProjectRef{Slug: r.ProjectSlug, Name: r.ProjectName}
 	}
 	if r.List == "kept" && r.Confidence != nil {
 		row.Level = *r.Confidence
@@ -294,61 +257,97 @@ func rowOf(r db.QueueRowsRow) (FindingRow, error) {
 	return row, nil
 }
 
-// queueParams is what a filter asks of the queue's queries, over the project's findings and as of now.
-func queueParams(project uuid.UUID, f Filter, now time.Time) db.QueueRowsParams {
+// scope is the findings a queue reads: a project's, every active project's, or the project a filter names, archived
+// or not (the queue across projects leaves an archived project out unless it is named).
+type scope struct {
+	project *uuid.UUID
+	slug    *string
+}
+
+// scopeOf is the scope of a queue across projects, from its filter.
+func scopeOf(f Filter) scope {
+	if f.Project == "" {
+		return scope{}
+	}
+	return scope{slug: &f.Project}
+}
+
+// queueParams is what a filter and a sort ask of the queue's queries, in a scope and as of now.
+func queueParams(in scope, f Filter, sort Sort, now time.Time) db.QueueRowsParams {
 	texts := f.Text
 	if texts == nil {
 		texts = []string{}
 	}
 	return db.QueueRowsParams{
-		ProjectID: project, Now: now, Status: f.Status, Judgement: f.Judgement, Profile: f.Profile, File: f.File, Texts: texts, List: f.List,
-		Level: f.Level, Run: f.Run, NewIn: f.New, AgeFrom: f.AgeFrom, AgeTo: f.AgeTo,
+		ProjectID: in.project, ProjectSlug: in.slug, Now: now, Status: f.Status, Judgement: f.Judgement, Profile: f.Profile, File: f.File, Texts: texts,
+		List: f.List, Level: f.Level, Run: f.Run, NewIn: f.New, AgeFrom: f.AgeFrom, AgeTo: f.AgeTo, Sort: string(sort),
 	}
 }
 
-// queueOf reads a page of a project's queue as the filter keeps it, as of now: the rows, how many the filter
-// shows over every page, how many findings the project holds, how many discarded ones the filter hides, the
-// latest run that was read, and the cursor of the next page.
-func queueOf(ctx context.Context, s *store.Store, project string, f Filter, after *cursor, limit int32, now time.Time) (Queue, error) {
+// countsParams is the same filter, sort and scope, asked of the query that counts and places a finding.
+func countsParams(p db.QueueRowsParams) db.QueueCountsParams {
+	return db.QueueCountsParams{
+		Status: p.Status, Judgement: p.Judgement, Now: p.Now, Profile: p.Profile, File: p.File, Texts: p.Texts, Level: p.Level, Run: p.Run,
+		NewIn: p.NewIn, AgeFrom: p.AgeFrom, AgeTo: p.AgeTo, List: p.List, Sort: p.Sort, ProjectID: p.ProjectID, ProjectSlug: p.ProjectSlug, Number: p.Number,
+	}
+}
+
+// queueOf reads a page of a queue as the filter keeps it, in the sort and as of now. project is the slug of the project
+// whose queue it is, or empty for the queue across projects. It answers the rows, how many the filter shows over
+// every page, how many findings the scope holds, how many discarded ones the filter hides, the runs that were read,
+// the latest of them for a project's queue, and the cursor of the next page.
+func queueOf(ctx context.Context, s *store.Store, project string, f Filter, sort Sort, after *cursor, limit int32, now time.Time) (Queue, error) {
 	out := Queue{Rows: []FindingRow{}}
 	err := s.WithOrgRead(ctx, func(q *db.Queries) error {
-		id, err := q.ProjectIDBySlug(ctx, project)
-		if errors.Is(err, store.ErrNoRows) {
-			return triage.ProjectNotFound()
-		} else if err != nil {
-			return err
+		in := scopeOf(f)
+		var id uuid.UUID
+		if project != "" {
+			var err error
+			if id, err = q.ProjectIDBySlug(ctx, project); errors.Is(err, store.ErrNoRows) {
+				return triage.ProjectNotFound()
+			} else if err != nil {
+				return err
+			}
+			in = scope{project: &id}
 		}
-		params := queueParams(id, f, now)
+		params := queueParams(in, f, sort, now)
 		// One row more than the page, to know whether another page follows.
 		params.RowLimit = limit + 1
 		if after != nil {
-			rank, number := after.rank, after.number
-			params.AfterRank, params.AfterSeen, params.AfterNumber = &rank, &after.seen, &number
+			k1, k2, k3, k4, k5, slug := after.k1, after.k2, after.k3, after.k4, after.number, after.slug
+			if project != "" {
+				// A project's own cursor does not name its project, which is the same for every row.
+				slug = project
+			}
+			params.AfterK1, params.AfterK2, params.AfterK3, params.AfterK4, params.AfterK5, params.AfterSlug = &k1, &k2, &k3, &k4, &k5, &slug
 		}
 		rows, err := q.QueueRows(ctx, params)
 		if err != nil {
 			return err
 		}
-		counts, err := q.QueueCounts(ctx, db.QueueCountsParams{
-			Now: now, ProjectID: id, Status: params.Status, Judgement: params.Judgement, Profile: params.Profile, File: params.File,
-			Texts: params.Texts, List: params.List, Level: params.Level, Run: params.Run, NewIn: params.NewIn,
-			AgeFrom: params.AgeFrom, AgeTo: params.AgeTo,
-		})
+		counts, err := q.QueueCounts(ctx, countsParams(params))
 		if err != nil {
 			return err
 		}
 		out.Shown, out.Total, out.DiscardedHidden = int(counts.Shown), int(counts.Total), int(counts.DiscardedHidden)
 		if len(rows) > int(limit) {
 			rows = rows[:limit]
-			last := rows[len(rows)-1]
-			out.Next = cursor{rank: last.Rank, seen: last.LastSeenAt, number: last.Number}.String()
+			out.Next = cursorOf(sort, rows[len(rows)-1]).String(project == "")
 		}
 		for _, r := range rows {
-			row, err := rowOf(r)
+			row, err := rowOf(r, project == "")
 			if err != nil {
 				return err
 			}
 			out.Rows = append(out.Rows, row)
+		}
+		read, err := q.QueueReadRuns(ctx, db.QueueReadRunsParams{ProjectID: params.ProjectID, ProjectSlug: params.ProjectSlug})
+		if err != nil {
+			return err
+		}
+		out.ReadRuns = int(read)
+		if project == "" {
+			return nil
 		}
 		run, err := q.QueueLastRun(ctx, id)
 		switch {
@@ -426,7 +425,7 @@ func occurrenceOf(o db.FindingOccurrenceRow, votes []db.OccurrenceVotesRow) (Occ
 
 // pageOf reads a finding whole, as of now: its identity, its last occurrence with its votes, what holds its
 // judgement and its lifecycle, every decision of it and its history. They are one transaction.
-func pageOf(ctx context.Context, s *store.Store, project string, number int32, now time.Time) (FindingPage, error) {
+func pageOf(ctx context.Context, s *store.Store, project string, number int32, f Filter, sort Sort, now time.Time) (FindingPage, error) {
 	var page FindingPage
 	err := s.WithOrgRead(ctx, func(q *db.Queries) error {
 		id, err := q.ProjectIDBySlug(ctx, project)
@@ -435,7 +434,7 @@ func pageOf(ctx context.Context, s *store.Store, project string, number int32, n
 		} else if err != nil {
 			return err
 		}
-		params := queueParams(id, Filter{Status: all, Judgement: all, List: all}, now)
+		params := queueParams(scope{project: &id}, Filter{Status: all, Judgement: all, List: all}, SortLevel, now)
 		params.Number, params.RowLimit = &number, 1
 		rows, err := q.QueueRows(ctx, params)
 		if err != nil {
@@ -445,7 +444,13 @@ func pageOf(ctx context.Context, s *store.Store, project string, number int32, n
 			return triage.FindingNotFound()
 		}
 		head := rows[0]
-		row, err := rowOf(head)
+		row, err := rowOf(head, false)
+		if err != nil {
+			return err
+		}
+		placed := queueParams(scope{project: &id}, f, sort, now)
+		placed.Number = &number
+		counts, err := q.QueueCounts(ctx, countsParams(placed))
 		if err != nil {
 			return err
 		}
@@ -486,9 +491,9 @@ func pageOf(ctx context.Context, s *store.Store, project string, number int32, n
 			return err
 		}
 		page = FindingPage{
-			Number: int(head.Number), Profile: head.Profile, Category: head.Category, Fingerprint: head.Fingerprint, Function: deref(head.Function),
+			Number: int(head.Number), Profile: head.Profile, File: head.File, Category: head.Category, Fingerprint: head.Fingerprint, Function: deref(head.Function),
 			FirstRun: int(head.FirstRun), LastRun: int(head.LastRun), Runs: int(head.Occurrences), Occurrence: occurrence,
-			Judgement: row.Judgement, Lifecycle: row.Lifecycle, Decisions: decisions, History: history,
+			Judgement: row.Judgement, Lifecycle: row.Lifecycle, Decisions: decisions, History: history, Neighbours: neighboursOf(counts),
 		}
 		if page.History == nil {
 			page.History = []ingest.HistoryItem{}
@@ -506,19 +511,20 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		Method:      http.MethodGet,
 		Path:        "/v1/projects/{project}/findings",
 		Summary:     "The queue: a project's findings, as the filter keeps them",
-		Description: "Each finding is read as its last occurrence says, in the order of level and then the most recently seen. With no filter the queue " +
-			"shows the open findings that are undecided, of every profile, kept or unreviewed: the discarded ones are hidden, and counted.",
+		Description: "Each finding is read as its last occurrence says, in the order of the sort: by default level and then the most recently seen. " +
+			"With no filter the queue shows the open findings that are undecided, of every profile, kept or unreviewed: the discarded ones are hidden, " +
+			"and counted. A cursor holds for the sort it was given in.",
 		Tags: []string{"findings"},
 	}, authz.FindingsRead, func(ctx context.Context, in *queueInput) (*queueOutput, error) {
 		filter, err := ParseFilter(in.Q)
 		if err != nil {
 			return nil, err
 		}
-		after, err := parseCursor(in.Cursor)
+		after, err := parseCursor(in.Cursor, in.Sort, false)
 		if err != nil {
 			return nil, err
 		}
-		queue, err := queueOf(ctx, s, in.Project, filter, after, in.Limit, store.Timestamp(clock()))
+		queue, err := queueOf(ctx, s, in.Project, filter, in.Sort, after, in.Limit, store.Timestamp(clock()))
 		if err != nil {
 			return nil, err
 		}
@@ -530,12 +536,20 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		Method:      http.MethodGet,
 		Path:        "/v1/projects/{project}/findings/{finding}",
 		Summary:     "A finding: its last occurrence, its decisions and its history",
-		Tags:        []string{"findings"},
+		Description: "With the queue's q and sort, the finding it stands between in that list: the finding before it, the finding after it, " +
+			"and its place, which is absent when the list no longer holds it.",
+		Tags: []string{"findings"},
 	}, authz.FindingsRead, func(ctx context.Context, in *pageInput) (*pageOutput, error) {
-		page, err := pageOf(ctx, s, in.Project, in.Finding, store.Timestamp(clock()))
+		filter, err := ParseFilter(in.Q)
+		if err != nil {
+			return nil, err
+		}
+		page, err := pageOf(ctx, s, in.Project, in.Finding, filter, in.Sort, store.Timestamp(clock()))
 		if err != nil {
 			return nil, err
 		}
 		return &pageOutput{Body: page}, nil
 	})
+
+	registerOrg(a, reg, s, clock)
 }

@@ -28,6 +28,7 @@ type Decision struct {
 	Trigger     []byte
 	Supersedes  *uuid.UUID
 	DecisionMs  *int32
+	Batch       *uuid.UUID
 }
 
 type Deployment struct {
