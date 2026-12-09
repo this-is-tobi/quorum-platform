@@ -30,7 +30,7 @@ const items: Item[] = [
 let fake: ReturnType<typeof fakePlatform>
 const mounted: VueWrapper[] = []
 
-async function card(props: { project?: string } = {}) {
+async function card(props: { project?: string, archived?: { name: string } } = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -126,6 +126,37 @@ describe('needsAttention', () => {
 
     expect(wrapper.findAll('li')).toHaveLength(0)
     expect(wrapper.text()).toContain('Nothing needs attention: every finding is judged and every last run was read whole.')
+  })
+
+  describe('on an archived project', () => {
+    const archived = { name: 'acme-web' }
+
+    it('leaves out the lines that ask for a decision and keeps the runs\' lines', async () => {
+      fake.answer('GET /v1/attention', answer(items.filter(item => item.project.slug !== 'acme-payments')))
+      const wrapper = await card({ project: 'acme-web', archived })
+
+      expect(wrapper.findAll('li').map(line => line.find('span').text())).toEqual([
+        'Run #9 was refused when read: The result is not valid JSON.',
+        'Run #18 is stored, not read: quorum 0.22.0 is newer than this platform.',
+        'Run #7 had 2 gaps: the review reached its deadline.',
+      ])
+    })
+
+    it('says the project is archived once nothing is left, with its name drawn as the text it is', async () => {
+      fake.answer('GET /v1/attention', answer(items.filter(item => item.kind === 'new-not-judged' || item.kind === 'undecided-old')))
+      const wrapper = await card({ project: 'acme-web', archived: { name: `acme${String.fromCharCode(0x202E)}` } })
+
+      expect(wrapper.findAll('li')).toHaveLength(0)
+      expect(wrapper.text()).toContain('Nothing needs attention: acme<U+202E> is archived.')
+      expect(wrapper.text()).not.toContain('every finding is judged')
+    })
+
+    it('counts the eight lines after the decisions are left out', async () => {
+      const undecided = Array.from({ length: 8 }, (_, index): Item => ({ kind: 'undecided-old', project: web, count: index + 1, filter: { project: 'acme-web', q: 'status:open' } }))
+      fake.answer('GET /v1/attention', answer([...undecided, items[1]!]))
+
+      expect((await card({ project: 'acme-web', archived })).findAll('li')).toHaveLength(1)
+    })
   })
 
   it('says what did not load, and reads again on Reload', async () => {

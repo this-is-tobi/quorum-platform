@@ -47,7 +47,7 @@ type Counted = components['schemas']['Counted']
 
 interface Line {
   project: Project
-  repository: { href: string, text: string } | undefined
+  repository: { href: string, parts: string[] } | undefined
   lastRun: [string, string] | undefined
   open: { text: string, to?: ReturnType<typeof filterLink> }
   undecided: { text: string, to?: ReturnType<typeof filterLink> }
@@ -61,13 +61,20 @@ function cell(counted: Counted | undefined, hasRun: boolean) {
     : { text: count(counted.count), to: counted.count > 0 ? filterLink(counted.filter, router) : undefined }
 }
 
+// A repository's address breaks after a slash, or at a hyphen as a last resort, and never inside a word.
+const afterSlashes = (address: string) => address.split(/(?<=\/)/)
+
+// A project's name and its counts are the text's own colour, as the mockup draws them; they are links all the same.
+const quiet = computed(() => props.variant === 'list' ? 'text-foreground hover:text-link' : '')
+const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] uppercase'
+
 const lines = computed<Line[]>(() => shown.value.map((project) => {
   const lastRun = project.counts?.lastRun
   const time = lastRun === undefined ? '' : relativeTime(lastRun.receivedAt, now.value)
   const link = repositoryLink(project.repository)
   return {
     project,
-    repository: link === undefined ? undefined : { href: link.href, text: repositoryAt(link.host, link.path) },
+    repository: link === undefined ? undefined : { href: link.href, parts: afterSlashes(repositoryAt(link.host, link.path)) },
     lastRun: lastRun === undefined ? undefined : aroundTime(lastRunCell(lastRun, time), time),
     open: cell(project.counts?.open, lastRun !== undefined),
     undecided: cell(project.counts?.undecided, lastRun !== undefined),
@@ -80,25 +87,25 @@ const lines = computed<Line[]>(() => shown.value.map((project) => {
   <Table class="qp-stack">
     <TableHeader>
       <Row>
-        <TableHead scope="col">
+        <TableHead scope="col" :class="heading">
           {{ projectColumns.project }}
         </TableHead>
-        <TableHead v-if="variant === 'list'" scope="col">
+        <TableHead v-if="variant === 'list'" scope="col" :class="heading">
           {{ listColumns.repository }}
         </TableHead>
-        <TableHead scope="col">
+        <TableHead scope="col" :class="heading">
           {{ projectColumns.lastRun }}
         </TableHead>
-        <TableHead scope="col" class="text-right">
+        <TableHead scope="col" class="text-right" :class="heading">
           {{ projectColumns.open }}
         </TableHead>
-        <TableHead scope="col" class="text-right">
+        <TableHead scope="col" class="text-right" :class="heading">
           {{ projectColumns.undecided }}
         </TableHead>
-        <TableHead v-if="variant === 'overview'" scope="col">
+        <TableHead v-if="variant === 'overview'" scope="col" :class="heading">
           {{ projectColumns.oldest }}
         </TableHead>
-        <TableHead v-else scope="col">
+        <TableHead v-else scope="col" :class="heading">
           <span class="sr-only">{{ listColumns.actions }}</span>
         </TableHead>
       </Row>
@@ -106,7 +113,7 @@ const lines = computed<Line[]>(() => shown.value.map((project) => {
     <TableBody>
       <Row v-for="line in lines" :key="line.project.slug">
         <TableHead scope="row">
-          <RouterLink :to="{ name: 'dashboard', params: { project: line.project.slug } }" class="inline-flex min-h-6 items-center wrap-anywhere">
+          <RouterLink :to="{ name: 'dashboard', params: { project: line.project.slug } }" class="inline-flex min-h-6 items-center wrap-anywhere" :class="quiet">
             <ShownText :text="line.project.name" />
           </RouterLink>
           <template v-if="variant === 'list'">
@@ -115,7 +122,7 @@ const lines = computed<Line[]>(() => shown.value.map((project) => {
           </template>
         </TableHead>
         <TableCell v-if="variant === 'list'" :data-label="listColumns.repository" class="wrap-anywhere">
-          <a v-if="line.repository" :href="line.repository.href" rel="noopener noreferrer" class="inline-flex min-h-6 items-center underline underline-offset-3"><ShownText :text="line.repository.text" /></a>
+          <a v-if="line.repository" :href="line.repository.href" rel="noopener noreferrer" class="inline-block min-h-6 leading-6"><template v-for="(part, index) in line.repository.parts" :key="index"><ShownText :text="part" /><wbr v-if="index < line.repository.parts.length - 1"></template></a>
           <ShownText v-else :text="line.project.repository" />
         </TableCell>
         <TableCell :data-label="projectColumns.lastRun">
@@ -125,13 +132,13 @@ const lines = computed<Line[]>(() => shown.value.map((project) => {
           <span v-else class="text-muted-foreground">{{ awaitingFirstRun }}</span>
         </TableCell>
         <TableCell :data-label="projectColumns.open" class="text-right tabular-nums">
-          <RouterLink v-if="line.open.to" :to="line.open.to" class="inline-flex min-h-6 min-w-6 items-center justify-end">
+          <RouterLink v-if="line.open.to" :to="line.open.to" class="inline-flex min-h-6 min-w-6 items-center justify-end" :class="quiet">
             {{ line.open.text }}
           </RouterLink>
           <span v-else :class="line.open.text === noValue && 'text-muted-foreground'">{{ line.open.text }}</span>
         </TableCell>
         <TableCell :data-label="projectColumns.undecided" class="text-right tabular-nums">
-          <RouterLink v-if="line.undecided.to" :to="line.undecided.to" class="inline-flex min-h-6 min-w-6 items-center justify-end">
+          <RouterLink v-if="line.undecided.to" :to="line.undecided.to" class="inline-flex min-h-6 min-w-6 items-center justify-end" :class="quiet">
             {{ line.undecided.text }}
           </RouterLink>
           <span v-else :class="line.undecided.text === noValue && 'text-muted-foreground'">{{ line.undecided.text }}</span>

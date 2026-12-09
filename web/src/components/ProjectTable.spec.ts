@@ -70,6 +70,7 @@ afterEach(() => {
 describe('projectTable, as the overview\'s card', () => {
   it('has the columns Project, Last run, Open, Undecided and Oldest undecided', () => {
     expect(table().findAll('thead th').map(header => header.text())).toEqual(['Project', 'Last run', 'Open', 'Undecided', 'Oldest undecided'])
+    expect(table().findAll('thead th').every(header => header.classes().includes('uppercase'))).toBe(true)
   })
 
   it('says each project\'s last run, its counts and how long its oldest undecided finding has waited', () => {
@@ -207,6 +208,41 @@ describe('projectTable, as the projects page\'s list', () => {
     expect(odd!.find('a').exists()).toBe(false)
     expect(odd!.text()).toBe('http://code.example.com/acme/odd')
     expect(odd!.find('[data-shown-text]').exists()).toBe(true)
+  })
+
+  it('breaks a repository after a slash and never inside a word, and keeps its whole address as the link\'s name', () => {
+    const link = list([project('acme-web', 1)]).find('tbody td a')
+
+    expect(link.text()).toBe('code.example.com/acme/acme-web')
+    expect(link.findAll('wbr')).toHaveLength(2)
+    expect(link.html()).toMatch(/code\.example\.com\/<\/span><wbr>.*acme\/<\/span><wbr>.*acme-web<\/span>/)
+  })
+
+  it('draws the repository link in the link colour with no underline until it is hovered, as the mockup does', () => {
+    const link = list([project('acme-web', 1)]).find('tbody td a')
+
+    expect(link.classes().join(' ')).not.toMatch(/underline/)
+  })
+
+  it('draws a name and the counts in the text colour, which stay links', () => {
+    const row = list().find('tbody tr')
+    const links = row.findAll('a').filter(link => link.attributes('href')?.includes('/findings') || link.attributes('href') === '/projects/acme-payments')
+
+    expect(links).toHaveLength(3)
+    for (const link of links) {
+      expect(link.classes()).toContain('text-foreground')
+    }
+  })
+
+  it('sets the column heads in small capitals, which the words do not spell', () => {
+    const heads = list().findAll('thead th')
+
+    expect(heads.map(head => head.text())).toEqual(['Project', 'Repository', 'Last run', 'Open', 'Undecided', 'Actions'])
+    for (const head of heads) {
+      expect(head.classes()).toContain('uppercase')
+      expect(head.classes()).toContain('text-muted-foreground')
+    }
+    expect(list().find('tbody th').classes()).not.toContain('uppercase')
   })
 
   it('marks an archived project with a badge beside its name', () => {

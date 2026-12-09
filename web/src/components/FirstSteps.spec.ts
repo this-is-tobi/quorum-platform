@@ -23,6 +23,13 @@ describe('firstSteps', () => {
     expect(wrapper.find('ol').element.tagName).toBe('OL')
   })
 
+  it('sets `-f json` as code in the second step\'s line', () => {
+    const line = steps({ added: false }).findAll('li')[1]!.find('p')
+
+    expect(line.find('code').text()).toBe('-f json')
+    expect(line.text()).toBe('Run quorum with -f json, then drop the file on Upload.')
+  })
+
   it('draws the first step\'s form while no project is added, and marks that step as the current one', () => {
     const wrapper = steps({ added: false })
     const items = wrapper.findAll('li')

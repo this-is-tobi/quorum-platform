@@ -14,6 +14,8 @@ import { numbered } from '~/lib/words/values'
 export interface Crumb {
   label: string
   to?: RouteLocationRaw
+  /** The label stands in for a name not known yet (a project's slug before the list is read): the title leaves it out. */
+  provisional?: boolean
 }
 
 declare module 'vue-router' {
@@ -29,11 +31,12 @@ declare module 'vue-router' {
 
 /**
  * The document's title: the crumbs, last first, then the product. The overview every crumb list starts
- * from is left out of a longer list, since every page of the app would say it. Each label is drawn as the
- * text it is, as a person or a result may have written it.
+ * from is left out of a longer list, since every page of the app would say it, and so is a crumb that stands in
+ * for a name not known yet: the title names the page alone until then, and never a slug. Each label is drawn as
+ * the text it is, as a person or a result may have written it.
  */
 export function documentTitle(crumbs: Crumb[]): string {
-  const named = crumbs.length > 1 ? crumbs.slice(1) : crumbs
+  const named = (crumbs.length > 1 ? crumbs.slice(1) : crumbs).filter(crumb => crumb.provisional !== true)
   return shownText([...named.map(crumb => crumb.label).reverse(), productName].join(titleJoiner))
 }
 
@@ -49,11 +52,11 @@ export function crumbsOf(route: RouteLocationNormalized): Crumb[] {
 
 const overview: Crumb = { label: pageNames.overview, to: { name: 'overview' } }
 
-// A project's crumb is its name once the list is loaded, and its slug until then; it leads to its dashboard.
+// A project's crumb is its name once the list is loaded, and its slug, provisionally, until then; it leads to its dashboard.
 function projectCrumb(route: RouteLocationNormalized): Crumb {
   const slug = String(route.params.project)
   const name = useProjects().list.value?.find(project => project.slug === slug)?.name
-  return { label: name ?? slug, to: { name: 'dashboard', params: { project: slug } } }
+  return { label: name ?? slug, to: { name: 'dashboard', params: { project: slug } }, provisional: name === undefined }
 }
 
 const projectPage = (label: string) => (route: RouteLocationNormalized): Crumb[] => [overview, projectCrumb(route), { label }]

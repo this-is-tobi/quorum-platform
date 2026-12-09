@@ -130,6 +130,8 @@ const failure = computed(() => problem.value === undefined ? '' : loadWords(summ
 const archived = computed(() => project.value?.archivedAt !== undefined)
 const firstSteps = computed(() => projects.list.value?.length === 1 && !missing.value && summary.value !== undefined && lastRun.value === undefined && !archived.value)
 
+// The summary says no run was read: the page then has one next step to show, and no card of what needs attention.
+const noRun = computed(() => summary.value !== undefined && lastRun.value === undefined)
 const mayUpload = computed(() => session.can('runs.upload') && !archived.value)
 const hasSettings = computed(() => router.hasRoute('project-settings'))
 
@@ -225,7 +227,33 @@ const tiles = computed<Tile[]>(() => {
       </div>
     </header>
 
-    <FirstSteps v-if="firstSteps" added />
+    <FirstSteps v-if="firstSteps" added>
+      <template v-if="mayUpload" #send>
+        <Button as-child variant="outline" size="sm">
+          <RouterLink :to="{ name: 'upload', params: { project: slug } }">
+            {{ uploadResult }}
+          </RouterLink>
+        </Button>
+      </template>
+    </FirstSteps>
+
+    <!-- With no run, the next step comes before the tiles, which stay as `—`: the steps card above, or this card. -->
+    <Empty v-else-if="noRun" class="rounded-xl border bg-card shadow-xs">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Upload />
+        </EmptyMedia>
+        <EmptyTitle>{{ emptyTitle }}</EmptyTitle>
+        <EmptyDescription><ShownText :text="emptyDescription(name)" /></EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent v-if="mayUpload">
+        <Button as-child variant="outline" size="sm">
+          <RouterLink :to="{ name: 'upload', params: { project: slug } }">
+            {{ uploadResult }}
+          </RouterLink>
+        </Button>
+      </EmptyContent>
+    </Empty>
 
     <ProblemNotice v-if="state === 'error'" :message="failure" @reload="stats.reload()" />
     <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -245,32 +273,14 @@ const tiles = computed<Tile[]>(() => {
       </StatTile>
     </div>
 
-    <Empty v-if="summary && !lastRun" class="rounded-xl border bg-card shadow-xs">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Upload />
-        </EmptyMedia>
-        <EmptyTitle>{{ emptyTitle }}</EmptyTitle>
-        <EmptyDescription><ShownText :text="emptyDescription(name)" /></EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent v-if="mayUpload">
-        <Button as-child variant="outline" size="sm">
-          <RouterLink :to="{ name: 'upload', params: { project: slug } }">
-            {{ uploadResult }}
-          </RouterLink>
-        </Button>
-      </EmptyContent>
-    </Empty>
-
-    <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
-      <div v-if="!summary || lastRun" class="flex min-w-0 flex-col gap-4">
-        <OpenByJudgement :project="slug" />
-        <KeptPerRun :project="slug" />
+    <template v-if="!noRun">
+      <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div class="flex min-w-0 flex-col gap-4">
+          <OpenByJudgement :project="slug" />
+          <KeptPerRun :project="slug" />
+        </div>
+        <NeedsAttention :project="slug" :archived="archived ? { name } : undefined" />
       </div>
-      <NeedsAttention :project="slug" :class="!summary || lastRun ? '' : 'xl:col-start-2'" />
-    </div>
-
-    <template v-if="!summary || lastRun">
       <div class="grid items-start gap-4 lg:grid-cols-2">
         <UndecidedAge :project="slug" />
         <JudgementTime :project="slug" />

@@ -209,10 +209,14 @@ const readOnlyRows = computed(() => project.value === undefined
               <Input id="settings-branch" v-model="draft.defaultBranch" required autocomplete="off" spellcheck="false" class="font-mono" />
             </Field>
             <Field>
-              <FieldLabel for="settings-slug">
-                {{ settingsWords.slug }}
-              </FieldLabel>
-              <Input id="settings-slug" :model-value="project.slug" readonly aria-describedby="settings-slug-note" class="font-mono" />
+              <dl>
+                <dt class="text-sm/none font-medium">
+                  {{ settingsWords.slug }}
+                </dt>
+                <dd class="mt-3 font-mono text-sm wrap-anywhere" aria-describedby="settings-slug-note">
+                  <ShownText :text="project.slug" />
+                </dd>
+              </dl>
               <FieldDescription id="settings-slug-note">
                 {{ settingsWords.slugNote }}
               </FieldDescription>

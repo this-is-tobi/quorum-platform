@@ -84,7 +84,7 @@ const spanning = computed(() => props.columns ? 'sm:col-span-2' : undefined)
         :aria-invalid="repositoryRefusal !== '' ? true : undefined"
         :aria-describedby="describedBy(ids.repository, repositoryRefusal)"
       />
-      <FieldDescription :id="`${ids.repository}-help`">
+      <FieldDescription :id="`${ids.repository}-help`" class="text-xs/4">
         {{ addForm.repositoryHelp }}
       </FieldDescription>
       <FieldError v-if="repositoryRefusal" :id="`${ids.repository}-error`">
@@ -95,7 +95,7 @@ const spanning = computed(() => props.columns ? 'sm:col-span-2' : undefined)
       <FieldLabel :for="ids.name">
         {{ addForm.name }}
       </FieldLabel>
-      <Input :id="ids.name" v-model="name" required autocomplete="off" @input="draft.editedName()" />
+      <Input :id="ids.name" v-model="name" :placeholder="addForm.nameExample" required autocomplete="off" @input="draft.editedName()" />
     </Field>
     <Field>
       <FieldLabel :for="ids.slug">
@@ -104,6 +104,7 @@ const spanning = computed(() => props.columns ? 'sm:col-span-2' : undefined)
       <Input
         :id="ids.slug"
         v-model="slug"
+        :placeholder="addForm.slugExample"
         required
         autocomplete="off"
         spellcheck="false"
@@ -112,7 +113,7 @@ const spanning = computed(() => props.columns ? 'sm:col-span-2' : undefined)
         :aria-describedby="describedBy(ids.slug, slugRefusal)"
         @input="draft.editedSlug()"
       />
-      <FieldDescription :id="`${ids.slug}-help`">
+      <FieldDescription :id="`${ids.slug}-help`" class="text-xs/4">
         {{ addForm.slugHelp }}
       </FieldDescription>
       <FieldError v-if="slugRefusal" :id="`${ids.slug}-error`">

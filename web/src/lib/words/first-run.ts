@@ -6,7 +6,7 @@ export const firstRunWords = {
   line: 'Your organization\'s findings, kept across runs and triaged.',
   add: 'Add a repository',
   send: 'Send a first result',
-  sendLine: 'Run quorum with -f json, then drop the file on Upload.',
+  sendLine: { before: 'Run quorum with ', code: '-f json', after: ', then drop the file on Upload.' },
   read: 'Read and triage',
   readLine: 'The project\'s dashboard shows what the panel kept, and what nobody has judged.',
   done: 'Done',

@@ -126,6 +126,14 @@ describe('projectsPage', () => {
     expect(wrapper.find('tbody th').text()).toContain('archived')
   })
 
+  it('puts the search beside the tabs, at their side and not at the far end of the row', async () => {
+    const { wrapper } = await page()
+    const row = wrapper.find('[role="tablist"]').element.closest('div.flex-wrap')!
+
+    expect(row.contains(search(wrapper).element)).toBe(true)
+    expect(row.className).not.toContain('justify-between')
+  })
+
   it('names the panel by the words of the title, and never by a reference to them', async () => {
     const { wrapper } = await page()
 

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import type { UploadOutcome } from '~/lib/words/upload'
-import { Archive, Upload } from '@lucide/vue'
+import type { UploadOutcome, UploadWords } from '~/lib/words/upload'
+import { Archive, CircleAlert, Upload } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
+import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
+import { Card, CardContent, CardFooter, CardHeader } from '~/components/ui/card'
 import { FieldLabel } from '~/components/ui/field'
 import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
 import { useArchiving } from '~/composables/useArchiving'
@@ -16,7 +18,7 @@ import { rolesWith } from '~/lib/roles'
 import { uploadResult } from '~/lib/upload'
 import { deniedWords as deniedSentence, failureWords, problemTitle } from '~/lib/words/problems'
 import { restoreAction } from '~/lib/words/projects'
-import { archivedUpload, chooseUploadProject, unknownUploadProject, uploadWords } from '~/lib/words/upload'
+import { archivedUpload, chooseUploadProject, unknownUploadProject, uploadAnother, uploadWords } from '~/lib/words/upload'
 import { sizeWords } from '~/lib/words/values'
 
 /**
@@ -25,14 +27,15 @@ import { sizeWords } from '~/lib/words/values'
  * a project the list does not hold is said and never replaced by another, an archived one takes no new result and an
  * admin may restore it, and a person whose role cannot upload is told which role can, in place of the zone. At
  * `/upload`, which no project owns yet, a select of the projects that take results chooses, and a choice goes to that
- * project's upload.
+ * project's upload. Each answer is a card headed by what became of the result, with `Open run #<n>` where it names a run and
+ * `Upload another`, which takes the card away and brings the zone back with the focus on its button (the zone's button
+ * that was pressed is gone, so the page names the next place); a refusal is the kit's destructive alert.
  */
 type Phase
   = | { state: 'idle' }
     | { state: 'reading', name: string }
     | { state: 'uploading', size: string }
-    | { state: 'stored', project: string, lines: string[], run: number, link: string }
-    | { state: 'told', lines: string[] }
+    | { state: 'answered', words: UploadWords, project: string, run: number }
     | { state: 'refused', words: string }
     | { state: 'unreached', words: string }
 
@@ -82,6 +85,8 @@ watch(routed, () => {
 })
 // An upload runs from its reading to its answer: the zone and the button wait for it.
 const busy = computed(() => phase.value.state === 'reading' || phase.value.state === 'uploading')
+// An answer takes the zone's place until `Upload another`.
+const answered = computed(() => phase.value.state === 'answered' || phase.value.state === 'refused' || phase.value.state === 'unreached')
 const picker = useTemplateRef<HTMLInputElement>('picker')
 const chooseButton = useTemplateRef<InstanceType<typeof Button>>('chooseButton')
 const over = ref(false)
@@ -108,11 +113,9 @@ async function send(file: File) {
     const uploaded: UploadOutcome = await uploadResult(slug, file)
     // The list the shell holds has not the run: the sidebar, the switcher and the overview read it again.
     void projects.refresh()
-    const { lines, link } = uploadWords(uploaded)
-    // The link leads to the project the result went to, whatever the address holds since.
-    phase.value = uploaded.outcome.status === 'read' && link !== undefined
-      ? { state: 'stored', project: uploaded.project, lines, run: uploaded.outcome.run.number, link }
-      : { state: 'told', lines }
+    // The words name the project as the rest of the app does, and the link leads to the project the result went to, whatever the address holds since.
+    const name = projects.list.value?.find(listed => listed.slug === uploaded.project)?.name ?? uploaded.project
+    phase.value = { state: 'answered', words: uploadWords(uploaded, name), project: uploaded.project, run: uploaded.outcome.run.number }
   } catch (error) {
     phase.value = error instanceof ApiProblem
       ? { state: 'refused', words: `Refused: ${problemTitle(error, denied.value)}` }
@@ -135,6 +138,13 @@ function dropped(event: DragEvent) {
   if (file) {
     void send(file)
   }
+}
+
+// The card's button is gone with the card: the zone is back, and the focus goes to its button.
+async function uploadAnotherResult() {
+  phase.value = { state: 'idle' }
+  await nextTick()
+  chooseButton.value?.$el.focus()
 }
 
 const restoring = ref(false)
@@ -165,7 +175,7 @@ async function restoreProject() {
       <h1 class="text-xl font-semibold tracking-tight">
         Upload a result
       </h1>
-      <p class="text-muted-foreground mt-1 text-sm">
+      <p v-if="canUpload && !archived" class="text-muted-foreground mt-1 text-sm">
         Run quorum anywhere with -f json, then drop its result here, or choose the file.
       </p>
     </header>
@@ -216,7 +226,7 @@ async function restoreProject() {
         {{ deniedWords }}
       </p>
       <div
-        v-else-if="project"
+        v-else-if="project && !answered"
         data-testid="drop-zone"
         :aria-disabled="busy"
         class="bg-muted/40 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-8 text-center" :class="[over ? 'border-link bg-selected' : 'border-border', { 'opacity-50': busy }]"
@@ -232,32 +242,47 @@ async function restoreProject() {
         <input ref="picker" type="file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-hidden="true" :disabled="busy" @change="chosenFile">
       </div>
 
-      <div
-        v-if="project && canUpload && !archived"
-        role="status"
-        class="flex flex-col gap-1 text-sm"
-        :class="phase.state === 'idle' ? 'sr-only' : 'bg-card rounded-lg border p-4'"
-      >
-        <template v-if="phase.state === 'reading'">
-          <p>Reading <ShownText :text="phase.name" />…</p>
-        </template>
-        <template v-else-if="phase.state === 'uploading'">
-          <p>Uploading {{ phase.size }}…</p>
-        </template>
-        <template v-else-if="phase.state === 'stored' || phase.state === 'told'">
-          <p v-for="line in phase.lines" :key="line">
-            <ShownText :text="line" />
+      <template v-if="project && canUpload && !archived">
+        <div role="status" :class="phase.state === 'idle' || phase.state === 'refused' || phase.state === 'unreached' ? 'sr-only' : 'text-sm'">
+          <p v-if="phase.state === 'reading'">
+            Reading <ShownText :text="phase.name" />…
           </p>
-          <p v-if="phase.state === 'stored'">
-            <RouterLink :to="{ name: 'run', params: { project: phase.project, run: phase.run } }" class="inline-flex min-h-6 items-center underline">
-              {{ phase.link }}
-            </RouterLink>
+          <p v-else-if="phase.state === 'uploading'">
+            Uploading {{ phase.size }}…
           </p>
-        </template>
-        <p v-else-if="phase.state === 'refused' || phase.state === 'unreached'" class="text-destructive">
-          <ShownText :text="phase.words" />
-        </p>
-      </div>
+          <Card v-else-if="phase.state === 'answered'" class="gap-3 py-5 shadow-none">
+            <CardHeader v-if="phase.words.title">
+              <h2 class="leading-snug font-semibold wrap-anywhere">
+                <ShownText :text="phase.words.title" />
+              </h2>
+            </CardHeader>
+            <CardContent v-if="phase.words.lines.length > 0" class="flex flex-col gap-1">
+              <p v-for="line in phase.words.lines" :key="line" class="wrap-anywhere">
+                <ShownText :text="line" />
+              </p>
+            </CardContent>
+            <CardFooter class="flex-wrap gap-2">
+              <Button v-if="phase.words.link" as-child size="sm">
+                <RouterLink :to="{ name: 'run', params: { project: phase.project, run: phase.run } }">
+                  {{ phase.words.link }}
+                </RouterLink>
+              </Button>
+              <Button type="button" variant="outline" size="sm" @click="uploadAnotherResult">
+                {{ uploadAnother }}
+              </Button>
+            </CardFooter>
+          </Card>
+        </div>
+        <Alert v-if="phase.state === 'refused' || phase.state === 'unreached'" variant="destructive">
+          <CircleAlert aria-hidden="true" />
+          <AlertDescription class="wrap-anywhere">
+            <ShownText :text="phase.words" />
+          </AlertDescription>
+          <Button type="button" variant="outline" size="sm" class="mt-2 justify-self-start" @click="uploadAnotherResult">
+            {{ uploadAnother }}
+          </Button>
+        </Alert>
+      </template>
     </div>
   </section>
 </template>

@@ -31,6 +31,8 @@ async function openUpload(page: Page, subject: string, slug: string) {
 }
 
 const outcome = (page: Page) => page.getByRole('main').getByRole('status')
+// A refusal is the kit's destructive alert: its words, apart from the button that takes it away.
+const refusal = (page: Page) => page.getByRole('main').getByRole('alert').locator('[data-slot="alert-description"]')
 
 test('uploads a result chosen with the button and shows its run\'s lines', async ({ page }) => {
   const slug = freshSlug('chosen')
@@ -42,9 +44,16 @@ test('uploads a result chosen with the button and shows its run\'s lines', async
   await page.getByRole('button', { name: 'Choose a file' }).click()
   await (await chooser).setFiles(resultFile('minimal'))
 
-  await expect(outcome(page)).toContainText(`Stored run #1 of ${slug}: range 1111111...3333333, quorum 0.18.0`)
+  await expect(outcome(page).getByRole('heading')).toHaveText(`Stored run #1 of ${slug}`)
+  await expect(outcome(page)).toContainText('range 1111111...3333333, quorum 0.18.0')
   await expect(outcome(page)).toContainText('code-review: 1 kept')
   await expect(outcome(page)).toContainText('Open run #1')
+  await expect(page.getByTestId('drop-zone')).toBeHidden()
+
+  // Upload another takes the card away, brings the zone back and puts the focus on its button.
+  await page.getByRole('button', { name: 'Upload another' }).click()
+  await expect(page.getByTestId('drop-zone')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Choose a file' })).toBeFocused()
 })
 
 test('uploads a dropped file', async ({ page }) => {
@@ -64,6 +73,7 @@ test('uploads a dropped file', async ({ page }) => {
   await zone.dispatchEvent('drop', { dataTransfer: transfer })
 
   await expect(outcome(page)).toContainText(`Stored run #1 of ${slug}`)
+  await page.getByRole('button', { name: 'Upload another' }).click()
   await expect(zone).not.toHaveClass(/border-link/)
 })
 
@@ -75,7 +85,13 @@ test('shows the duplicate, the stored-unread and each refusal in its words', asy
   // One listener for the whole test: Playwright intercepts the chooser only while one is on, and
   // Firefox can take the next click before a listener added again between two files turns it back on.
   page.on('filechooser', () => {})
+  let answered = false
   const send = async (file: { name: string, mimeType: string, buffer: Buffer }) => {
+    // The answer of the one before stands in the zone's place until Upload another.
+    if (answered) {
+      await page.getByRole('button', { name: 'Upload another' }).click()
+    }
+    answered = true
     const chooser = page.waitForEvent('filechooser')
     await page.getByRole('button', { name: 'Choose a file' }).click()
     await (await chooser).setFiles(file)
@@ -83,20 +99,21 @@ test('shows the duplicate, the stored-unread and each refusal in its words', asy
 
   // The same bytes, stored already.
   await send(resultFile('minimal'))
-  await expect(outcome(page)).toHaveText('This result is run #1 already: it was stored once, and nothing changed.')
+  await expect(outcome(page).getByRole('heading')).toHaveText('This result is run #1 already: it was stored once, and nothing changed.')
+  await expect(outcome(page).getByRole('link', { name: 'Open run #1' })).toBeVisible()
 
   // A release newer than the platform reads: kept unread, in the platform's own note.
   await send(resultFile('newer'))
-  await expect(outcome(page)).toHaveText('Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.')
+  await expect(outcome(page).getByRole('heading')).toHaveText('Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.')
 
   await send(resultFile('older'))
-  await expect(outcome(page)).toHaveText('Refused: The result is of quorum 0.17.0, older than 0.18.0, the first release this platform reads: review again with quorum 0.18.0 or later.')
+  await expect(refusal(page)).toHaveText('Refused: The result is of quorum 0.17.0, older than 0.18.0, the first release this platform reads: review again with quorum 0.18.0 or later.')
 
   await send({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('this is not json') })
-  await expect(outcome(page)).toHaveText('Refused: The file is not JSON.')
+  await expect(refusal(page)).toHaveText('Refused: The file is not JSON.')
 
   await send(resultFile('judged'))
-  await expect(outcome(page)).toHaveText('Refused: A judgment\'s result measures the panel, not the code: upload a review\'s result.')
+  await expect(refusal(page)).toHaveText('Refused: A judgment\'s result measures the panel, not the code: upload a review\'s result.')
 })
 
 test('tells a viewer that their role cannot upload', async ({ page }) => {
