@@ -193,9 +193,9 @@ test('searches by name, slug or repository, and says when none matches', async (
   await search(page).fill(slug.toUpperCase())
   await expect(page.getByRole('row')).toHaveCount(2)
   await expect(row(page, slug)).toBeVisible()
-  await expect(row(page, slug).getByRole('link', { name: `github.com/example/${slug}` })).toHaveAttribute('href', `https://github.com/example/${slug}`)
+  await expect(row(page, slug).getByRole('link', { name: `code.example.com/example/${slug}` })).toHaveAttribute('href', `https://code.example.com/example/${slug}`)
 
-  await search(page).fill(`github.com/example/${slug}`)
+  await search(page).fill(`code.example.com/example/${slug}`)
   await expect(row(page, slug)).toBeVisible()
 
   await search(page).fill(`${slug}-nothing`)
@@ -245,7 +245,7 @@ test('breaks a repository link after a slash or a hyphen at 375 px, never inside
   await openProjects(page)
   await findRow(page, slug)
 
-  const address = `github.com/example/${slug}`
+  const address = `code.example.com/example/${slug}`
   const link = page.getByRole('link', { name: address, exact: true })
   await expect(link).toBeVisible()
   // Each word between a slash or a hyphen is one box on one line, or the link broke inside it.

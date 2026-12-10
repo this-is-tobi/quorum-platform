@@ -62,6 +62,17 @@ A click with `Shift` on a row's checkbox selects the rows from the last one tick
 | A switch (`Show discarded findings`) | `Space` |
 | The toasts | `Alt+T` moves the focus to them, where `Undo` is a button; a toast with an action stays 8 seconds, and waits while the pointer is over it or the focus is in it |
 
+## How it is checked
+
+The browser suite holds the accessibility of the app to what this page says, in Chromium, with the rest of it in Firefox and WebKit:
+
+- **An automated checker on every view.** Axe, with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa`, reads every page of the app, and each page's empty and error states, every dialog, sheet and menu open once, and each chart in its `Table` view as well. It reads them in the light and the dark theme, each at standard and at more contrast, at 1,280 and at 375 pixels wide, and a single violation fails the suite, with the view and the combination in the test's title. In Firefox and WebKit it reads each view once, in the light theme at standard contrast at 1,280 pixels.
+- **The three keyboard paths.** A finding is judged from the queue, a batch of ten is judged from the bulk bar, and a finding is opened from the dashboard, each with `Tab`, `Shift+Tab`, `Enter`, `Space` and the arrows alone, in the three browsers.
+- **Focus is never hidden.** Tabbing through the queue with ten rows selected, and through the dashboard, no control that has the focus lies under the header or under the bulk bar (WCAG 2.4.11).
+- **Targets.** Every button and link of every view is at least 24 by 24 pixels, or no other target or undersized target's circle of 24 pixels meets it (WCAG 2.5.8). A mark of a chart is the one kind left out, since the same link is in the `Table` view of its card.
+- **Forced colours.** With `forced-colors: active`, each mark of a chart wears its pattern: a true judgement's, a false one's and a not exploitable one's, and an undecided one is the page's own background colour, since a colour no longer tells them apart.
+- **Reduced motion.** With `prefers-reduced-motion: reduce`, no animation is running once a view is drawn, and no element eases a transform for longer than a blink.
+
 ## Next
 
 [What the platform bounds](../30-security/10-the-boundary.md)

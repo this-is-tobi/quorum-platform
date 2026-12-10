@@ -19,48 +19,27 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
-	"slices"
-	"strings"
 	"unicode/utf8"
+
+	"github.com/this-is-tobi/quorum-platform/internal/ingest/testdata/genkit"
 )
 
-type object = map[string]any
+type object = genkit.Object
 
 // The caps of the schema the inputs must stay under, in characters: a scanner's name is the narrowest,
 // and an input fills the summary, the file name and the rule id as well.
 const scannerCap = 64
 
 func main() {
-	out := flag.String("o", defaultOutput(), "the file to write")
-	flag.Parse()
-	data, err := render(contractsDir(), corpusFile())
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "gen-hostile:", err)
-		os.Exit(1)
-	}
-	if err := os.WriteFile(*out, data, 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, "gen-hostile:", err)
-		os.Exit(1)
-	}
+	genkit.Run("gen-hostile", defaultOutput(), func() ([]byte, error) { return render(contractsDir(), corpusFile()) })
 }
 
-// here is this directory, wherever the command is run from.
-func here() string {
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		return "."
-	}
-	return filepath.Dir(file)
-}
-
-func defaultOutput() string { return filepath.Join(here(), "..", "results", "hostile.json") }
-func corpusFile() string    { return filepath.Join(here(), "..", "xss-corpus.json") }
-func contractsDir() string  { return filepath.Join(here(), "..", "..", "..", "contracts", "quorum") }
+func defaultOutput() string { return genkit.Beside("hostile.json", 1, "results", "hostile.json") }
+func corpusFile() string    { return genkit.Beside("xss-corpus.json", 1, "xss-corpus.json") }
+func contractsDir() string  { return genkit.Beside("contracts/quorum", 3, "contracts", "quorum") }
 
 type vector struct {
 	Name       string `json:"name"`
@@ -144,19 +123,16 @@ func render(contracts, corpus string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc := object{
+	encoded, err := genkit.Encode(object{
 		"kept":       verdicts(texts),
 		"discarded":  []object{},
 		"unreviewed": []object{},
 		"meta":       meta(release, texts),
-	}
-	var out bytes.Buffer
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(doc); err != nil {
+	})
+	if err != nil {
 		return nil, err
 	}
-	return escaped(out.Bytes()), nil
+	return escaped(encoded), nil
 }
 
 // escaped writes every character of the encoded JSON that is not printable ASCII as a JSON escape,
@@ -179,88 +155,40 @@ func escaped(encoded []byte) []byte {
 	return out.Bytes()
 }
 
-var lenses = []string{"reachability", "impact", "defenses"}
-
 // verdicts is one kept verdict for each text, found by a scanner, voted for by every lens.
 func verdicts(texts []string) []object {
 	list := make([]object, len(texts))
 	for i, text := range texts {
-		votes := make([]object, len(lenses))
-		for j, lens := range lenses {
-			votes[j] = object{
-				"angle":   lens,
-				"vote":    object{"keep": true, "reasoning": text},
-				"error":   nil,
-				"failure": nil,
-			}
+		votes := make([]object, len(genkit.Lenses))
+		for j, lens := range genkit.Lenses {
+			votes[j] = genkit.Vote(lens, true, text)
 		}
-		list[i] = object{
-			"id":           fmt.Sprintf("%012x", 0x40c000000000+i),
-			"fingerprint":  fmt.Sprintf("%016x:1", 0x4000000000000000+i),
-			"profile":      "security",
-			"file":         text,
-			"line":         i + 1,
-			"category":     "unchecked-input",
-			"summary":      text,
-			"evidence":     " context\n+" + text + "\n context",
-			"evidenceRow":  1,
-			"quoteMatched": true,
-			"foundBy":      object{"kind": "scanner", "report": 0, "scanner": text, "ruleId": text, "level": "warning"},
-			"confidence":   "high",
-			"keptVotes":    len(lenses),
-			"totalVotes":   len(lenses),
-			"votes":        votes,
-		}
+		list[i] = genkit.Verdict{
+			ID:          fmt.Sprintf("%012x", 0x40c000000000+i),
+			Fingerprint: fmt.Sprintf("%016x:1", 0x4000000000000000+i),
+			File:        text,
+			Line:        i + 1,
+			Category:    "unchecked-input",
+			Summary:     text,
+			Evidence:    " context\n+" + text + "\n context",
+			FoundBy:     object{"kind": "scanner", "report": 0, "scanner": text, "ruleId": text, "level": "warning"},
+			Confidence:  "high",
+			KeptVotes:   len(votes),
+			Votes:       votes,
+		}.Object()
 	}
 	return list
 }
 
 func meta(release string, texts []string) object {
-	files := slices.Clone(texts)
-	slices.Sort(files)
-	coverage := make([]object, len(files))
-	for i, file := range files {
-		coverage[i] = object{"file": file, "status": "reviewed"}
-	}
-	provider := object{"id": "local", "model": "example-model"}
-	return object{
-		"version":    release,
-		"startedAt":  "2026-12-01T12:00:00.000Z",
-		"durationMs": 60_000,
-		"source": object{
-			"kind":         "range",
-			"base":         strings.Repeat("1", 40),
-			"mergeBase":    strings.Repeat("2", 40),
-			"head":         strings.Repeat("3", 40),
-			"objectFormat": "sha1",
-		},
-		"settings": nil,
-		"profiles": object{
-			"security": object{
-				"providers": object{
-					"research": provider,
-					"lenses":   object{"reachability": provider, "impact": provider, "defenses": provider},
-				},
-				"policy":          object{"high": 3, "medium": 2, "low": 1},
-				"failOn":          "high",
-				"gating":          false,
-				"invalidFindings": 0,
-				"rules":           object{"listed": 0, "sent": 0},
-				"invalidRules":    0,
-				"research":        object{"parts": 1, "listed": len(texts), "panel": len(texts), "capped": 0, "saturated": 0},
-				"stages":          object{"research": 30_000, "dedup": 1_000, "panel": 29_000},
-				"coverage":        coverage,
-			},
-		},
-		"calls":      object{},
-		"incomplete": []object{},
-		"leftOut":    []object{},
-		"flags":      []object{},
-		"context": object{
-			"documents": []object{},
-			// The scanner report the candidates cite (PF16): its profile is the verdicts'.
-			"reports": []object{{"format": "sarif", "profile": "security", "scanner": "example-scanner", "status": "read", "problems": []any{}}},
-		},
-		"adaptations": []object{},
-	}
+	return genkit.Meta{
+		Version:    release,
+		StartedAt:  "2026-12-01T12:00:00.000Z",
+		DurationMs: 60_000,
+		Research:   object{"parts": 1, "listed": len(texts), "panel": len(texts), "capped": 0, "saturated": 0},
+		Stages:     object{"research": 30_000, "dedup": 1_000, "panel": 29_000},
+		Files:      texts,
+		// The scanner report the candidates cite (PF16): its profile is the verdicts'.
+		Reports: []object{{"format": "sarif", "profile": "security", "scanner": "example-scanner", "status": "read", "problems": []any{}}},
+	}.Object()
 }

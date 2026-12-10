@@ -1,0 +1,182 @@
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import { expect, freshSlug, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
+import { people } from './server'
+
+// The three keyboard paths of the redesign (the design's 7 and 2's exit criteria): a finding judged from the queue, a batch
+// of ten judged from the bulk bar, and a finding opened from the dashboard, each by Tab, Shift+Tab, Enter, Space and the arrows
+// alone, and none with a click. They run in the three browsers (Decision 23): the engines differ on which controls a Tab reaches
+// and where a press leaves the focus, which is what a person at the keyboard lives by.
+
+let admin: APIRequestContext
+
+test.beforeAll(async ({ playwright }) => {
+  admin = await signedIn(playwright, people.admin.subject)
+})
+
+test.afterAll(async () => {
+  await admin.dispose()
+})
+
+async function projectWith(prefix: string, file = resultFile('all-profiles')) {
+  const slug = freshSlug(prefix)
+  await newProject(admin, slug)
+  expect((await upload(admin, slug, file)).status()).toBe(201)
+  return slug
+}
+
+const toast = (page: Page) => page.getByRole('region', { name: /Notifications/ })
+
+/**
+ * The key that moves to the next control. Playwright's WebKit on macOS follows Safari's default, which Tab does not: it
+ * reaches the form controls and skips the buttons and the links, which Option+Tab reaches. Linux's WebKit and the two other
+ * engines reach them all with Tab.
+ */
+const tabKey = (page: Page) => page.context().browser()?.browserType().name() === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+
+/** Presses the key until the element has the focus, which fails with how far it went when it never does. */
+async function pressUntilFocused(page: Page, target: Locator, presses = 150) {
+  await expect(target).toBeAttached()
+  for (let press = 0; press <= presses; press += 1) {
+    if (await target.evaluate(element => element === document.activeElement)) {
+      return press
+    }
+    await page.keyboard.press(tabKey(page))
+  }
+  throw new Error(`${tabKey(page)} did not reach the element in ${presses} presses`)
+}
+
+/** Tabs from the top of the page until the focus is in the grid, which is one tab stop (the header's `Select all shown`, while the header is drawn). */
+async function tabIntoGrid(page: Page) {
+  for (let press = 1; press <= 150; press += 1) {
+    await page.keyboard.press(tabKey(page))
+    if (await page.evaluate(() => document.querySelector('[role="grid"]')?.contains(document.activeElement) ?? false)) {
+      return
+    }
+  }
+  throw new Error('Tab did not reach the grid in 150 presses')
+}
+
+/** Presses the arrow until the element has the focus, a few steps at most: a menu, a radio group or a grid is moved through by arrows. */
+async function arrowTo(page: Page, key: 'ArrowDown' | 'ArrowUp' | 'ArrowRight' | 'ArrowLeft', target: Locator) {
+  for (let press = 0; press < 8; press += 1) {
+    if (await target.evaluate(element => element === document.activeElement)) {
+      return
+    }
+    await page.keyboard.press(key)
+  }
+  await expect(target).toBeFocused()
+}
+
+test.describe('the keyboard paths', { tag: '@browsers' }, () => {
+  test('a finding is judged from the queue', async ({ page }) => {
+    const slug = await projectWith('key-judge')
+    const [, second] = await queueOf(admin, slug)
+    await signIn(page, people.admin.subject)
+    await page.goto(`/projects/${slug}/findings`)
+    await expect(page.getByRole('grid')).toBeVisible()
+
+    // Tab from the top of the page to the grid, down to the second row, right to its claim and then its menu.
+    await tabIntoGrid(page)
+    await expect(page.getByRole('checkbox', { name: 'Select all shown' })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.locator('tbody tr').first().getByRole('checkbox')).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    const row = page.locator('tbody tr').nth(1)
+    await expect(row.getByRole('checkbox')).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(row.getByRole('link')).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    const menu = row.getByRole('button', { name: `Triage #${second!.number}`, exact: true })
+    await expect(menu).toBeFocused()
+
+    // Enter opens the menu on its first item; the arrows go down and back up to `Mark true`, which Enter picks.
+    await page.keyboard.press('Enter')
+    const markTrue = page.getByRole('menuitem', { name: 'Mark true', exact: true })
+    await expect(markTrue).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitem', { name: 'Mark false…', exact: true })).toBeFocused()
+    await arrowTo(page, 'ArrowUp', markTrue)
+    await page.keyboard.press('Enter')
+
+    await expect(toast(page).getByText('Recorded: true.', { exact: true })).toBeVisible()
+    await expect(row.locator('[data-label="Triage"]')).toHaveText('true')
+    // The focus is back on the row's menu button, the control that did it.
+    await expect(menu).toBeFocused()
+  })
+
+  test('a batch of ten is judged', async ({ page }) => {
+    const slug = await projectWith('key-batch', runCFile())
+    await signIn(page, people.admin.subject)
+    await page.goto(`/projects/${slug}/findings`)
+    await expect(page.getByRole('grid')).toBeVisible()
+
+    // Space on the checkbox of ten rows, the arrow between them.
+    await tabIntoGrid(page)
+    for (let row = 0; row < 10; row += 1) {
+      await page.keyboard.press('ArrowDown')
+      await expect(page.locator('tbody tr').nth(row).getByRole('checkbox')).toBeFocused()
+      await page.keyboard.press('Space')
+    }
+    const bar = page.getByRole('region', { name: 'Bulk triage' })
+    await expect(bar).toContainText('10 selected')
+
+    // Tab on to the bar's `Mark false…`, which asks why in a dialog.
+    await pressUntilFocused(page, bar.getByRole('button', { name: 'Mark false…', exact: true }))
+    await page.keyboard.press('Enter')
+    const why = page.getByRole('dialog', { name: 'Why false? (10 findings)', exact: true })
+    await expect(why).toBeVisible()
+
+    // The reasons are a radio group, moved through by the arrows: the second asks where the code is, the first does not.
+    const wrongClaim = why.getByRole('radio', { name: /^Wrong claim/ })
+    const checkedElsewhere = why.getByRole('radio', { name: /^Checked elsewhere/ })
+    await pressUntilFocused(page, wrongClaim)
+    await page.keyboard.press('ArrowDown')
+    await expect(checkedElsewhere).toBeFocused()
+    await expect(checkedElsewhere).toBeChecked()
+    await page.keyboard.press('ArrowUp')
+    await expect(wrongClaim).toBeFocused()
+    await expect(wrongClaim).toBeChecked()
+
+    await pressUntilFocused(page, why.getByRole('button', { name: 'Record false', exact: true }))
+    await page.keyboard.press('Enter')
+
+    await expect(toast(page).getByText('Recorded false: wrong claim on 10 findings.', { exact: true })).toBeVisible()
+    await expect(why).toBeHidden()
+    await expect(bar).toHaveCount(0)
+    expect((await queueOf(admin, slug, 'status:open judgement:false')).length).toBe(10)
+  })
+
+  test('a finding is opened from the dashboard', async ({ page }) => {
+    const slug = await projectWith('key-open')
+    await signIn(page, people.admin.subject)
+    await page.goto(`/projects/${slug}`)
+    const graph = page.getByRole('region', { name: 'Open findings by judgement, per profile', exact: true })
+    await expect(graph.getByRole('figure')).toBeVisible()
+
+    // Tab to the first graph's switch, whose one stop is `Chart`; the arrow goes to `Table`, Space swaps the chart for it, and
+    // Tab goes in to a count, which Enter follows.
+    const table = graph.locator('[data-slot="toggle-group-item"]', { hasText: 'Table' })
+    await pressUntilFocused(page, graph.locator('[data-slot="toggle-group-item"]', { hasText: 'Chart' }))
+    await page.keyboard.press('ArrowRight')
+    await expect(table).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(graph.getByRole('table')).toBeVisible()
+    await expect(table).toBeFocused()
+    const count = graph.getByRole('table').getByRole('link').first()
+    await pressUntilFocused(page, count)
+    await page.keyboard.press('Enter')
+
+    // The list the count stands for: Tab to the grid, down to a row, right to its claim, Enter opens the finding.
+    await expect(page.getByRole('grid')).toBeVisible()
+    await tabIntoGrid(page)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowRight')
+    const claim = page.locator('tbody tr').first().getByRole('link')
+    await expect(claim).toBeFocused()
+    const claimed = ((await claim.textContent()) ?? '').trim().replace(/^(?:discarded|unreviewed): /, '')
+    await page.keyboard.press('Enter')
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(claimed)
+    await expect(page).toHaveURL(new RegExp(`/projects/${slug}/findings/\\d+`))
+  })
+})

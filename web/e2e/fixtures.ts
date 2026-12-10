@@ -1,7 +1,7 @@
-import type { APIRequestContext, APIResponse, Page, PlaywrightWorkerArgs } from '@playwright/test'
+import type { APIRequestContext, APIResponse, Page, PlaywrightWorkerArgs, Request } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { test as base, expect } from '@playwright/test'
-import { breaking, main, root } from './server'
+import { breaking, main, origins, root } from './server'
 
 // What the specs do through the API, at `localhost` and never `127.0.0.1`, whose cookie
 // Playwright's request context would drop (PF7). A person is signed in the way a browser
@@ -29,33 +29,62 @@ const bridge = 'qpPolicyViolation'
 
 function listen(name: string) {
   document.addEventListener('securitypolicyviolation', (event) => {
-    const report = (window as unknown as Record<string, ((violation: Violation) => void) | undefined>)[name]
-    report?.({ document: location.href, directive: event.effectiveDirective, blocked: event.blockedURI, sample: event.sample })
+    const report: unknown = Reflect.get(window, name)
+    if (typeof report === 'function') {
+      report({ document: location.href, directive: event.effectiveDirective, blocked: event.blockedURI, sample: event.sample })
+    }
   })
 }
 
 /**
- * The suite's `test`: every spec takes it, and with it one automatic fixture, `violations`, that fails a test
- * whose pages saw a `securitypolicyviolation` event, on every origin but the one a spec breaks the policy on
- * purpose at (`breaking`). A test may read the list to assert on it as well.
+ * Whether a request is one a page of the suite may make: to a server of the suite (the apps' origins), or, as a
+ * navigation, to the test provider the platform redirects a sign-in to. Anything else is off the origin, and
+ * so is a `data:` address, which the policy never allows.
  */
-export const test = base.extend<{ violations: Violation[] }>({
-  violations: [async ({ context }, use) => {
-    const seen: Violation[] = []
+function offOrigin(request: Request): boolean {
+  const origin = new URL(request.url()).origin
+  return !origins.apps.has(origin) && !(request.isNavigationRequest() && origins.providers.has(origin))
+}
+
+/**
+ * The suite's `test`, whose `page` is the built-in one with two checks over it: before the test, a listener of
+ * every `securitypolicyviolation` event and of every request of the page's context; after it, the test fails
+ * naming each violation (on every origin but the one a spec breaks the policy on purpose at, `breaking`) and each
+ * request whose origin is not a server of the suite's (the design: no request off the origin). A link off the
+ * origin is no request until it is clicked, which `reachable` reads. `violations` and `offOrigin` are the two
+ * lists a test may read, to assert on them as well. A test that never asks for `page` makes no browser context.
+ */
+export const test = base.extend<{ page: Page, violations: Violation[], offOrigin: string[] }>({
+  // Two lists nothing is needed to make: Playwright reads a fixture's needs from its first argument, which must be a pattern.
+  // eslint-disable-next-line no-empty-pattern
+  violations: async ({}, use) => {
+    await use([])
+  },
+  // eslint-disable-next-line no-empty-pattern
+  offOrigin: async ({}, use) => {
+    await use([])
+  },
+  page: async ({ page, context, violations, offOrigin: requested }, use) => {
     const deliberate = new URL(breaking.appURL).origin
     await context.exposeFunction(bridge, (violation: Violation) => {
       if (new URL(violation.document).origin !== deliberate) {
-        seen.push(violation)
+        violations.push(violation)
       }
     })
     await context.addInitScript(listen, bridge)
+    context.on('request', (request) => {
+      if (offOrigin(request)) {
+        requested.push(request.url())
+      }
+    })
 
-    await use(seen)
+    await use(page)
 
     // An event reaches the binding a moment after it fires: a page still open is asked for one more answer.
-    await Promise.all(context.pages().map(page => page.evaluate(() => true).catch(() => false)))
-    expect(seen, 'the policy refused something the pages did').toEqual([])
-  }, { auto: true }],
+    await Promise.all(context.pages().map(open => open.evaluate(() => true).catch(() => false)))
+    expect(violations, 'the policy refused something the pages did').toEqual([])
+    expect(requested, 'a page asked for something off the origin').toEqual([])
+  },
 })
 
 export { expect }
@@ -93,9 +122,10 @@ export function signIn(page: Page, subject: string, appURL = main.appURL): Promi
   return signInRequest(page.request, subject, appURL)
 }
 
-async function sent(response: APIResponse, what: string) {
+/** The body of a response that succeeded, as the caller says it is read: a response that did not fails the test with what it said. */
+async function sent<Body = unknown>(response: APIResponse, what: string): Promise<Body> {
   expect(response.ok(), `${what}: ${response.status()} ${await response.text()}`).toBe(true)
-  return response.json() as Promise<Record<string, unknown>>
+  return response.json()
 }
 
 /** A request context signed in as the person, in a context of its own. */
@@ -112,7 +142,7 @@ export async function signedIn(playwright: Playwright, subject: string, appURL =
 export async function giveRole(playwright: Playwright, admin: APIRequestContext, subject: string, role: 'viewer' | 'triager' | 'admin', appURL = main.appURL): Promise<void> {
   const person = await signedIn(playwright, subject, appURL)
   await person.dispose()
-  const members = await sent(await admin.get('/v1/admin/members'), 'listing the members') as unknown as Array<{ id: string, subject: string }>
+  const members = await sent<Array<{ id: string, subject: string }>>(await admin.get('/v1/admin/members'), 'listing the members')
   const member = members.find(candidate => candidate.subject === subject)
   expect(member, `${subject} is not a member`).toBeDefined()
   await sent(await admin.put(`/v1/admin/members/${member!.id}`, { data: { role }, headers: header }), `giving ${subject} the role ${role}`)
@@ -121,7 +151,7 @@ export async function giveRole(playwright: Playwright, admin: APIRequestContext,
 /** Adds a project, as whoever the request context is signed in as, which must be an admin. */
 export async function newProject(request: APIRequestContext, slug: string): Promise<void> {
   await sent(await request.post('/v1/projects', {
-    data: { repository: `https://github.com/example/${slug}`, name: slug, slug, defaultBranch: 'main' },
+    data: { repository: `https://code.example.com/example/${slug}`, name: slug, slug, defaultBranch: 'main' },
     headers: header,
   }), `adding the project ${slug}`)
 }
@@ -153,7 +183,7 @@ export function runCFile(): { name: string, mimeType: string, buffer: Buffer } {
 
 /** A result the platform's own tests keep, changed by `edit` before it is written: a result as another run of quorum could have made it. */
 export function changedResult(name: string, edit: (result: Record<string, unknown>) => void): { name: string, mimeType: string, buffer: Buffer } {
-  const result = JSON.parse(resultFile(name).buffer.toString()) as Record<string, unknown>
+  const result: Record<string, unknown> = JSON.parse(resultFile(name).buffer.toString())
   edit(result)
   return { name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(result)) }
 }
@@ -188,7 +218,8 @@ export interface QueueRow {
 export async function queueOf(request: APIRequestContext, project: string, q = ''): Promise<QueueRow[]> {
   const response = await request.get(`/v1/projects/${project}/findings`, { params: q === '' ? {} : { q } })
   expect(response.ok(), `reading the queue of ${project}: ${response.status()}`).toBe(true)
-  return ((await response.json()) as { rows: QueueRow[] }).rows
+  const body: { rows: QueueRow[] } = await response.json()
+  return body.rows
 }
 
 /** What a decision of a finding says, as the API reads the chain back, the newest first. */
@@ -205,7 +236,8 @@ export interface DecisionRead {
 export async function decisionsOf(request: APIRequestContext, project: string, number: number): Promise<DecisionRead[]> {
   const response = await request.get(`/v1/projects/${project}/findings/${number}`)
   expect(response.ok(), `reading finding ${number} of ${project}: ${response.status()}`).toBe(true)
-  return ((await response.json()) as { decisions: DecisionRead[] }).decisions
+  const body: { decisions: DecisionRead[] } = await response.json()
+  return body.decisions
 }
 
 /** Records a decision through the API, as a person of the request context does from another window. */

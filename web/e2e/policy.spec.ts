@@ -92,13 +92,36 @@ test('hands the fixture the violation a page saw, on the shared server', { tag: 
   }
 })
 
-// The second is the fixture failing a test, which only a test that fails shows. It passes whatever fails, so
-// the first holds that it fails for this: a violation a page saw.
+// The second is the fixture failing a test, which only a test that fails shows: it is expected to fail, in the three
+// browsers, because the fixture does fail it (the failure is the thing checked, and no other test of the suite does
+// this). It passes whatever fails, so the first holds that it fails for this: a violation a page saw.
 test('fails a test whose page saw a violation on the shared server', { tag: '@browsers' }, async ({ page }) => {
-  test.fail()
+  test.fail(true, 'the fixture fails a test whose page saw a violation: that failure is what this test is of')
   await page.goto('/')
   await expect(signInHeading(page)).toBeVisible()
   await dispatchViolation(page)
+})
+
+// The same two tests for the check of requests. A page goes to an address off the origin, which the test's route answers
+// (no request leaves the machine), and the request the page made is what the fixture holds.
+test('hands the fixture the request a page made off the origin, on the shared server', { tag: '@browsers' }, async ({ page, offOrigin }) => {
+  await page.route('https://example.com/**', route => route.fulfill({ contentType: 'text/html', body: '<p>answered by the test</p>' }))
+  await page.goto('/')
+  await expect(signInHeading(page)).toBeVisible()
+
+  await page.goto('https://example.com/asked-for')
+
+  await expect.poll(() => offOrigin).toEqual(['https://example.com/asked-for'])
+  // Only the deliberate one leaves the list: a real request a page of this test made still fails it.
+  offOrigin.splice(0)
+})
+
+test('fails a test whose page made a request off the origin on the shared server', { tag: '@browsers' }, async ({ page }) => {
+  test.fail(true, 'the fixture fails a test whose page asked for an address off the origin: that failure is what this test is of')
+  await page.route('https://example.com/**', route => route.fulfill({ contentType: 'text/html', body: '<p>answered by the test</p>' }))
+  await page.goto('/')
+  await expect(signInHeading(page)).toBeVisible()
+  await page.goto('https://example.com/asked-for')
 })
 
 function writeThroughInnerHTML(page: Page) {

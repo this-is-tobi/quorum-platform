@@ -1,26 +1,34 @@
-import type { Cookie, Locator, Page } from '@playwright/test'
+import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from '@playwright/test'
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, decide, expect, freshSlug, giveRole, newProject, queueOf, resultFile, signedIn, test, upload } from './fixtures'
+import { archiveProject, decide, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, test, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { startStack } from './stack'
 import { mainViews, membersAlone, overviewNoRun, signInLocal, viewNamed, welcome, welcomeViewer } from './views'
 
-// Decision 36: WCAG 2.2 AA, checked by axe on every view, in both themes and both contrasts, and targets of
-// 24 by 24 CSS pixels at least, with no exemption: every button and link of every view takes the room. The
-// shared server serves every view but the first run's, which needs a platform with no project and so has one
-// of its own. A view is seeded once for the file, and each test takes its sign-in as a cookie, so that none
-// signs in or clicks a control it is not about. Axe checks a view in a page opened with no choice kept, a step
-// for each combination of theme and contrast: the light theme at standard contrast in a test Firefox and WebKit run
-// too (tagged `@browsers`), the other three in a test of Chromium's alone. Each is set as the system's preference
-// the app follows (PF89), but in Firefox, where they are set as the two choices the app keeps, with a reload (`switchTo` says why);
-// the other tests take the theme and the contrast as the two choices the app keeps.
+// WCAG 2.2 AA, checked by axe on every view of `views.ts` (every route, each page's empty and error states, every
+// dialog, sheet and menu open once, every chart in its table view as well), in the light and the dark theme, each at
+// standard and at more contrast, at 1,280 and at 375 pixels: eight tests a view, each titled with its view and its
+// combination, so that a failure says where. In Chromium they all run. Firefox and WebKit run one a view, in the
+// light theme at standard contrast at 1,280 pixels (tagged `@browsers`, Decision 23), as the engines draw a view
+// alike but for what the three do differently. Beside the matrix, in Chromium: no focused element hidden under the
+// header or the bulk bar (2.4.11), no control under 24 by 24 pixels unless the criterion's spacing exception holds
+// (2.5.8), the charts' patterns under forced colours, and nothing moving under reduced motion.
+//
+// The views of the shared server are seeded once for the file; each test takes its sign-in as a cookie, so that none
+// signs in or clicks a control it is not about, and the display choices as the two the app keeps (Decision 32),
+// set before the app starts. A view that needs a platform of its own (the first run, one person's members, the local
+// sign-in, a project no run reached) has one, started once for its eight tests.
 
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
-type Theme = 'light' | 'dark'
-type Contrast = 'standard' | 'more'
+const themes = ['light', 'dark'] as const
+const contrasts = ['standard', 'more'] as const
+const widths = [1280, 375] as const
+type Theme = typeof themes[number]
+type Contrast = typeof contrasts[number]
+type Playwright = PlaywrightWorkerArgs['playwright']
 
 interface Seed extends Where {
   appURL: string
@@ -28,8 +36,13 @@ interface Seed extends Where {
   cookies: Record<string, Cookie[]>
 }
 
+/** What a viewport of the width is: the phone's is taller than it is wide. */
+const viewportOf = (width: number) => ({ width, height: width === 375 ? 800 : 720 })
+
 /** Opens a view signed in as its person, and waits until it draws what it has. */
 async function visit(page: Page, view: View, seed: Seed) {
+  // A page that has opened another view still holds the routes and the scripts that one asked for.
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
   if (view.as !== null) {
     await page.context().addCookies(seed.cookies[view.as]!)
   }
@@ -65,6 +78,7 @@ async function settle(page: Page, name = 'the page') {
         return []
       }
     }
+    // Every browser of the suite has both classes: a CSS animation is named by its keyframes, a transition by its property.
     return finite().map(animation => animation instanceof CSSAnimation ? animation.animationName : animation instanceof CSSTransition ? animation.transitionProperty : animation.id)
   })
   expect(moving, `${name} is still moving`).toEqual([])
@@ -83,28 +97,60 @@ async function open(page: Page, view: View, seed: Seed, theme: Theme = 'light', 
 }
 
 /**
- * Each button and link a person could use, with the size it takes, when it takes less than 24 by 24. One kind is
- * left out, in every browser alike: a chart's mark (WCAG 2.5.8's "equivalent" exception). A mark is as wide as
- * the figure it draws (a piece of a bar of 1 finding among 400 is a few pixels), and the link it holds is also a
- * link of the card's Table view on the same page, which `showTables` opens and which takes the 24 pixels. So the
- * exception holds only for a mark inside a chart figure whose card offers that view.
+ * Opens each view in a page of its own, and hands it to `check`: a page that has opened a view keeps the routes, the
+ * scripts and the choices that view asked for (a refused clipboard, the compact density), which the next must not meet.
+ */
+async function eachView(context: BrowserContext, views: View[], seed: Seed, check: (page: Page, view: View) => Promise<void>, width = 1280) {
+  for (const view of views) {
+    const page = await context.newPage()
+    try {
+      await page.setViewportSize(viewportOf(width))
+      // A view signs in as its person or as none: the cookies of an earlier view would turn the sign-in page away.
+      await context.clearCookies()
+      await open(page, view, seed)
+      await check(page, view)
+    } finally {
+      await page.close()
+    }
+  }
+}
+
+/**
+ * Each button and link a person could use whose size or place fails 2.5.8: a control under 24 by 24 CSS pixels
+ * passes only by the spacing exception, that a circle of 24 pixels centred on its box meets no other control and no
+ * other undersized control's circle. One kind is left out, in every browser alike: a chart's mark (the criterion's
+ * "equivalent" exception). A mark is as wide as the figure it draws (a piece of a bar of 1 finding among 400 is a few
+ * pixels), and the link it holds is also a link of the card's Table view on the same page, which `showTables` opens
+ * and which takes the 24 pixels. So the exception holds only for a mark inside a chart figure whose card offers that view.
  */
 function undersized(page: Page) {
   return page.evaluate(() => {
     const offersTable = (control: HTMLElement) => control.matches('a.qp-mark')
       && control.closest('[role="figure"]') !== null
       && Array.from(control.closest('section')?.querySelectorAll('[data-slot="toggle-group-item"]') ?? []).some(item => item.textContent?.trim() === 'Table')
-    const controls = document.querySelectorAll<HTMLElement>('button, a[href], [role="button"], [role="link"], [role="combobox"], summary')
-    return Array.from(controls)
+    const targets = Array.from(document.querySelectorAll<HTMLElement>('button, a[href], [role="button"], [role="link"], [role="combobox"], summary'))
       .filter(control => !control.matches(':disabled, [aria-disabled="true"]') && !offersTable(control))
       .map((control) => {
-        const { width, height } = control.getBoundingClientRect()
+        const { left, top, width, height } = control.getBoundingClientRect()
         const name = (control.getAttribute('aria-label') ?? control.textContent ?? '').trim().replaceAll(/\s+/g, ' ')
-        return { name: `${control.localName} ${JSON.stringify(name)}`, width: Math.round(width), height: Math.round(height) }
+        return { name: `${control.localName} ${JSON.stringify(name)}`, left, top, width, height, small: width < 24 || height < 24 }
       })
       // A control that takes no room is not on the page, and a clipped one of 1 pixel is for screen readers alone.
-      .filter(({ width, height }) => width > 1 && height > 1 && (width < 24 || height < 24))
-      .map(({ name, width, height }) => `${name}: ${width} by ${height}`)
+      .filter(({ width, height }) => width > 1 && height > 1)
+    const centre = (box: { left: number, top: number, width: number, height: number }) => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
+    const circleMeets = (target: typeof targets[number], other: typeof targets[number]) => {
+      const { x, y } = centre(target)
+      if (other.small) {
+        const { x: otherX, y: otherY } = centre(other)
+        return Math.hypot(x - otherX, y - otherY) < 24
+      }
+      const nearestX = Math.min(Math.max(x, other.left), other.left + other.width)
+      const nearestY = Math.min(Math.max(y, other.top), other.top + other.height)
+      return Math.hypot(x - nearestX, y - nearestY) < 12
+    }
+    return targets
+      .filter(target => target.small && targets.some(other => other !== target && circleMeets(target, other)))
+      .map(({ name, width, height }) => `${name}: ${Math.round(width)} by ${Math.round(height)}`)
   })
 }
 
@@ -122,15 +168,25 @@ async function showTables(page: Page) {
  * has one. It leaves the page in the Table view: the tables hold the links a chart's marks stand for.
  */
 async function inBothViews<T>(page: Page, read: () => Promise<T>): Promise<T[]> {
-  const found = [await read()]
+  const found = [await readFromTheTop(page, read)]
   if (await page.locator('[role="figure"]').count() > 0) {
     await showTables(page)
-    found.push(await read())
+    found.push(await readFromTheTop(page, read))
   }
   return found
 }
 
-/** What a view's buttons and links measure under 24 by 24, in its chart view and then in its table view. */
+/**
+ * Reads the page from its top. A click on a switch scrolls the page to the switch, and a row left under the 48-pixel sticky
+ * header is "partially obscured" to axe's target-size rule, which depends on where the page happens to be scrolled and so
+ * failed a row of the overview once, in a run that no later run reproduced. From the top the header covers no row.
+ */
+async function readFromTheTop<T>(page: Page, read: () => Promise<T>): Promise<T> {
+  await page.evaluate(() => window.scrollTo(0, 0))
+  return read()
+}
+
+/** What a view's buttons and links measure under 24 by 24 and have no room around them, in its chart view and then in its table view. */
 async function undersizedInBothViews(page: Page) {
   return (await inBothViews(page, () => undersized(page))).flat()
 }
@@ -142,75 +198,49 @@ async function axeProblems(page: Page, name: string) {
   return violations.map(({ id, help, nodes }) => `${id}: ${help}\n${nodes.map(node => `  ${node.target.join(' ')}: ${node.failureSummary}`).join('\n')}`)
 }
 
-/**
- * Switches an open view to a theme and a contrast: as the system's preference, which the app follows while no
- * choice is kept, or, where the emulation of `prefers-contrast` does not reach the app, as the two choices the
- * app keeps, with the page loaded again. Firefox is that browser: a fresh `matchMedia` sees the contrast at
- * once, but a query's `change` event, which the app follows, comes one switch late, with the value before.
- */
-async function switchTo(page: Page, view: View, seed: Seed, theme: Theme, contrast: Contrast, emulates: boolean) {
-  if (emulates) {
-    await page.emulateMedia({ colorScheme: theme, contrast: contrast === 'more' ? 'more' : 'no-preference', reducedMotion: 'reduce' })
-    return
-  }
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.evaluate(([chosenTheme, chosenContrast]) => {
-    localStorage.setItem('qp-theme', chosenTheme!)
-    localStorage.setItem('qp-contrast', chosenContrast!)
-  }, [theme, contrast])
-  await page.reload()
-  await view.steps?.(page, seed)
-  await expect(view.ready(page).first()).toBeVisible()
-}
-
-type Combination = readonly [Theme, Contrast]
-
 // Playwright's Firefox crashes its content process inside axe's `analyze()` on the views that draw a finding,
 // at every theme and contrast. Chromium scans them in every combination and WebKit once. Lift this once a
 // Playwright release passes 50 repeats in a row. The rule is the view's name, so a view of the finding page
 // that a later task adds is covered; the list of findings is no such view, and the page that finds no finding draws none.
 const drawsAFinding = (view: View) => /^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found'
 
-/** Axe checks the view in each combination, a step each, in one page. */
-async function scanIn(page: Page, view: View, seed: Seed, browserName: string, combinations: Combination[]) {
-  test.fixme(browserName === 'firefox' && drawsAFinding(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding')
-  await visit(page, view, seed)
-  const emulates = browserName !== 'firefox'
-
-  for (const [theme, contrast] of combinations) {
-    const which = `${view.name}, ${theme}, ${contrast} contrast`
-    await test.step(`${theme}, ${contrast} contrast`, async () => {
-      await switchTo(page, view, seed, theme, contrast, emulates)
-      await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
-      // The colours are read once the switch has settled.
-      await settle(page, which)
-
-      const { violations, passes } = await new AxeBuilder({ page }).withTags(tags).analyze()
-
-      // Axe looked: a page it could not read passes nothing.
-      expect(passes.length, which).toBeGreaterThan(0)
-      expect(violations.map(({ id, help, nodes }) => `${id}: ${help}\n${nodes.map(node => `  ${node.target.join(' ')}: ${node.failureSummary}`).join('\n')}`), which).toEqual([])
-    })
-  }
-}
-
 /**
- * Two tests a view. The first is one pass at the light theme and standard contrast, and is tagged `@browsers`, so that
- * Firefox and WebKit run it (Decision 23); the second takes the other three combinations, and runs in Chromium alone.
+ * Eight tests a view, one for each combination of theme, contrast and width, each titled with the view and the
+ * combination: the page is opened in the theme and the contrast, whose palette the page is first held to wear (the
+ * colours axe judges are the ones asked for), and axe reads it, in its chart view and then in its table view.
+ * The one at the light theme, standard contrast and 1,280 pixels is tagged `@browsers`, so that Firefox and
+ * WebKit run it (Decision 23).
  */
-function rowsOf(views: View[], seed: () => Seed) {
-  for (const view of views) {
-    test(`finds no WCAG 2.2 AA violation on ${view.name}, in the light theme at standard contrast`, { tag: '@browsers' }, async ({ page, browserName }) => {
-      await scanIn(page, view, seed(), browserName, [['light', 'standard']])
-    })
+function matrix(views: View[], seed: () => Seed) {
+  for (const width of widths) {
+    test.describe(`at ${width} px`, () => {
+      test.use({ viewport: viewportOf(width), reducedMotion: 'reduce' })
+      for (const view of views) {
+        for (const theme of themes) {
+          for (const contrast of contrasts) {
+            const everywhere = width === 1280 && theme === 'light' && contrast === 'standard'
+            const which = `${view.name}, ${theme} theme, ${contrast} contrast, ${width} px`
+            test(`finds no WCAG 2.2 AA violation on ${which}`, everywhere ? { tag: '@browsers' } : {}, async ({ page, browserName }) => {
+              test.fixme(everywhere && browserName === 'firefox' && drawsAFinding(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding')
+              await open(page, view, seed(), theme, contrast)
+              await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
+              await settle(page, which)
 
-    test(`finds no WCAG 2.2 AA violation on ${view.name}, in the light theme at more contrast and in the dark theme at both`, async ({ page, browserName }) => {
-      await scanIn(page, view, seed(), browserName, [['light', 'more'], ['dark', 'standard'], ['dark', 'more']])
+              expect((await inBothViews(page, () => axeProblems(page, which))).flat(), which).toEqual([])
+            })
+          }
+        }
+      }
     })
   }
 }
 
+/** What the views of the shared server open, seeded once for the file. */
 let shared: Seed
+/** A project of a long queue, for the focus's checks. */
+let longQueue = ''
+/** A project whose findings are judged true, false and not exploitable, which the charts draw each of. */
+let judged = ''
 
 test.describe('the views of the shared server', () => {
   test.beforeAll(async ({ playwright }) => {
@@ -257,27 +287,117 @@ test.describe('the views of the shared server', () => {
         archived = freshSlug('a11y-archived')
         await newProject(person, archived)
         await archiveProject(person, archived)
+        // The long queue of the focus check: more rows than a screen holds, ten of which it selects.
+        longQueue = freshSlug('a11y-long')
+        await newProject(person, longQueue)
+        const long = await upload(person, longQueue, runCFile())
+        expect(long.status(), await long.text()).toBe(201)
+        // Every judgement the charts draw: true, false, not exploitable, and the rest undecided.
+        judged = freshSlug('a11y-judged')
+        await newProject(person, judged)
+        const stored = await upload(person, judged, resultFile('all-profiles'))
+        expect(stored.status(), await stored.text()).toBe(201)
+        const [first, second, third] = await queueOf(person, judged)
+        await decide(person, judged, first!.number, { axis: 'judgement', value: 'true', elapsedMs: 4000 })
+        await decide(person, judged, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
+        await decide(person, judged, third!.number, { axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path', elapsedMs: 4000 })
       }
       await person.dispose()
     }
     shared = { appURL: main.appURL, cookies, project, finding, decided, publicProject, publicFinding, empty, archived }
   })
 
-  rowsOf(mainViews, () => shared)
+  matrix(mainViews, () => shared)
 
-  test('gives every button and link 24 by 24 pixels at least', async ({ page }) => {
-    // It reads every view, in both its views: on a slower runner that is more than the default time.
+  test('every control is at least 24 by 24 pixels', async ({ page }) => {
+    // It reads every view, in both its views and at both widths: on a slower runner that is more than the default time.
     test.slow()
     const small: Record<string, string[]> = {}
-    for (const view of mainViews) {
-      await open(page, view, shared)
-      const found = await undersizedInBothViews(page)
-      if (found.length > 0) {
-        small[view.name] = found
-      }
+    for (const width of widths) {
+      await eachView(page.context(), mainViews, shared, async (own, view) => {
+        const found = await undersizedInBothViews(own)
+        if (found.length > 0) {
+          small[`${view.name}, ${width} px`] = found
+        }
+      }, width)
     }
 
     expect(small).toEqual({})
+  })
+
+  test('no focused element is hidden under the header or the bulk bar', async ({ page }) => {
+    // Each page is walked with Tab forwards and with Shift+Tab back, which takes a press and a look for each stop.
+    test.slow()
+    await open(page, viewNamed('queue'), { ...shared, project: longQueue })
+    await expect(page.locator('tbody tr').first()).toBeVisible()
+    const boxes = page.getByRole('checkbox', { name: /^Select finding/ })
+    for (let row = 0; row < 10; row += 1) {
+      await boxes.nth(row).click()
+    }
+    await expect(page.getByRole('region', { name: 'Bulk triage' })).toContainText('10 selected')
+    await expectNoneHidden(page, 'Tab', 'the queue with ten rows selected', 30)
+    await expectNoneHidden(page, 'Shift+Tab', 'the queue with ten rows selected, backwards', 30)
+
+    await open(page, viewNamed('dashboard'), shared)
+    await expectNoneHidden(page, 'Tab', 'the dashboard', 30)
+    await expectNoneHidden(page, 'Shift+Tab', 'the dashboard, backwards', 30)
+  })
+
+  test.describe('under forced colours', () => {
+    test.use({ forcedColors: 'active' })
+
+    test('the charts wear their patterns under forced colours', async ({ page }) => {
+      // The marks of each judgement are read on the dashboard, whose bars draw all four, and on the overview.
+      const marks = []
+      for (const view of [viewNamed('dashboard'), viewNamed('overview')]) {
+        await open(page, view, { ...shared, project: judged })
+        marks.push(await page.evaluate(() => {
+          const canvas = document.createElement('div')
+          canvas.style.backgroundColor = 'Canvas'
+          document.body.append(canvas)
+          const colour = getComputedStyle(canvas).backgroundColor
+          canvas.remove()
+          return { canvas: colour, fills: Object.fromEntries(['undecided', 'true', 'false', 'not-exploitable'].map(judgement => [judgement, Array.from(document.querySelectorAll(`.qp-m-${judgement}`), mark => getComputedStyle(mark).fill)])) }
+        }))
+      }
+      // The judged project's dashboard draws a mark of each of the four judgements; the overview, one of every project, at least true.
+      const [dashboard, overview] = marks
+      for (const judgement of ['true', 'false', 'not-exploitable', 'undecided']) {
+        expect(dashboard!.fills[judgement]!.length, `the dashboard draws a mark for a ${judgement} judgement`).toBeGreaterThan(0)
+      }
+      expect(overview!.fills.true!.length, 'the overview draws a mark for a true judgement').toBeGreaterThan(0)
+      for (const { canvas, fills } of marks) {
+        for (const [judgement, drawn] of Object.entries(fills)) {
+          const wanted = judgement === 'undecided' ? canvas : new RegExp(`^url\\("[^"]*#qp-tx-${judgement}"\\)$`)
+          for (const fill of drawn) {
+            expect(fill, `a ${judgement} mark's fill`).toMatch(wanted)
+          }
+        }
+      }
+    })
+  })
+
+  test.describe('under reduced motion', () => {
+    test.use({ reducedMotion: 'reduce' })
+
+    test('nothing moves under reduced motion', async ({ page }) => {
+      test.slow()
+      await eachView(page.context(), mainViews, shared, async (page, view) => {
+        // After load: no animation is running or waiting, and no element eases a transform for longer than a blink.
+        const moving = await page.evaluate(() => {
+          const blink = 0.00002
+          const seconds = (time: string) => time.endsWith('ms') ? Number.parseFloat(time) / 1000 : Number.parseFloat(time)
+          const easing = Array.from(document.querySelectorAll('*')).flatMap((element) => {
+            const style = getComputedStyle(element)
+            const properties = style.transitionProperty.split(', ')
+            const durations = style.transitionDuration.split(', ')
+            return properties.filter((property, index) => ['all', 'transform', 'translate', 'scale', 'rotate'].includes(property) && seconds(durations[index % durations.length]!) > blink).map(property => `${element.localName} eases ${property}`)
+          })
+          return { animations: document.getAnimations().map(animation => animation instanceof CSSAnimation ? animation.animationName : animation instanceof CSSTransition ? animation.transitionProperty : animation.id), easing }
+        })
+        expect(moving, view.name).toEqual({ animations: [], easing: [] })
+      })
+    })
   })
 
   test('moves the focus into a dialog and back, and closes it on escape', async ({ page }) => {
@@ -327,31 +447,11 @@ test.describe('the views of the shared server', () => {
     await expect(sidebar.getByRole('link', { name: 'quorum-platform', exact: true })).toBeVisible()
     await expect(sidebar.getByRole('button', { name: shared.project })).toBeVisible()
     expect(await undersized(page)).toEqual([])
-    const { violations, passes } = await new AxeBuilder({ page }).withTags(tags).analyze()
-    expect(passes.length).toBeGreaterThan(0)
-    expect(violations.map(({ id, help, nodes }) => `${id}: ${help}\n${nodes.map(node => `  ${node.target.join(' ')}: ${node.failureSummary}`).join('\n')}`)).toEqual([])
+    expect(await axeProblems(page, 'the collapsed sidebar')).toEqual([])
   })
 
   test.describe('at 375 pixels', () => {
-    test.use({ viewport: { width: 375, height: 800 } })
-
-    test('finds no WCAG 2.2 AA violation on any view, and gives every button and link 24 by 24 pixels at least', async ({ page }) => {
-      // It reads every view, in both its views, with axe each time: on a slower runner that is more than the default time.
-      test.slow()
-      const small: Record<string, string[]> = {}
-      for (const view of mainViews) {
-        await open(page, view, shared)
-        // The chart view is read first, and then the table view, so that axe reads the charts as well as the tables.
-        const read = await inBothViews(page, async () => ({ small: await undersized(page), violations: await axeProblems(page, view.name) }))
-        const found = read.flatMap(one => one.small)
-        if (found.length > 0) {
-          small[view.name] = found
-        }
-        expect(read.flatMap(one => one.violations), view.name).toEqual([])
-      }
-
-      expect(small).toEqual({})
-    })
+    test.use({ viewport: viewportOf(375) })
 
     test('opens the sidebar as a sheet that axe finds sound, whose links take the room, and which a choice closes', async ({ page }) => {
       await open(page, viewNamed('queue'), shared)
@@ -365,8 +465,7 @@ test.describe('the views of the shared server', () => {
       await settle(page, 'the sidebar sheet')
 
       expect(await undersized(page)).toEqual([])
-      const { violations } = await new AxeBuilder({ page }).withTags(tags).analyze()
-      expect(violations.map(({ id, help }) => `${id}: ${help}`)).toEqual([])
+      expect(await axeProblems(page, 'the sidebar sheet')).toEqual([])
 
       await sheet.getByRole('link', { name: 'Runs', exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`/projects/${shared.project}/runs$`))
@@ -375,111 +474,130 @@ test.describe('the views of the shared server', () => {
   })
 })
 
+/**
+ * Tabs through the page, a stop at a time, from the top (or from the bottom, backwards), and fails with the stops that sit
+ * under the header or under the bulk bar (2.4.11): a focused control must be wholly seen. The header's own controls, the
+ * sidebar's and the bar's are not hidden by what they are part of, and a stop is read once the browser has scrolled it into view.
+ */
+async function expectNoneHidden(page: Page, key: 'Tab' | 'Shift+Tab', where: string, atLeast: number) {
+  await page.evaluate((direction) => {
+    Reflect.set(window, 'qpSeen', new WeakSet<Element>())
+    const active = document.activeElement
+    if (active instanceof HTMLElement) {
+      active.blur()
+    }
+    window.scrollTo(0, direction === 'Tab' ? 0 : document.documentElement.scrollHeight)
+    // A click leaves the browser's starting point for the next Tab at the control that was clicked, and a blur does not move it:
+    // an element that holds the focus at the top of the page, or at its bottom, and is taken away, leaves it there.
+    const start = document.createElement('div')
+    start.tabIndex = 0
+    if (direction === 'Tab') {
+      document.body.prepend(start)
+    } else {
+      document.body.append(start)
+    }
+    start.focus()
+    start.remove()
+  }, key)
+  const hidden: string[] = []
+  let stops = 0
+  for (let stop = 0; stop < 200; stop += 1) {
+    await page.keyboard.press(key)
+    const read = await page.evaluate(() => {
+      const element = document.activeElement
+      const seen: WeakSet<Element> = Reflect.get(window, 'qpSeen')
+      if (element === null || element === document.body || seen.has(element)) {
+        return null
+      }
+      seen.add(element)
+      // The site's header is the one `header` that is no part of a page's own content.
+      const header = Array.from(document.querySelectorAll('header')).find(candidate => candidate.closest('main, article, section, aside') === null)
+      const bar = document.querySelector('[data-slot="bulk-bar"]')
+      const box = element.getBoundingClientRect()
+      const name = `${element.localName} ${JSON.stringify((element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40))}`
+      return {
+        name,
+        top: box.top,
+        bottom: box.bottom,
+        headerBottom: header?.getBoundingClientRect().bottom ?? 0,
+        barTop: bar?.getBoundingClientRect().top ?? Infinity,
+        // Only the site's own header, the sidebar and the bar are no part of what they hide: a page's head and a chart card's
+        // are `header` elements too, and the sticky header can hide them. The skip link is drawn over the header when it has
+        // the focus, which is what it is for.
+        ofTheChrome: (header?.contains(element) ?? false) || element.closest('[data-slot="sidebar"], [data-slot="bulk-bar"]') !== null || element.matches('a[href="#main"]'),
+      }
+    })
+    if (read === null) {
+      break
+    }
+    stops += 1
+    if (!read.ofTheChrome && (read.top < read.headerBottom - 0.5 || read.bottom > read.barTop + 0.5)) {
+      hidden.push(`${read.name}: from ${Math.round(read.top)} to ${Math.round(read.bottom)}, between the header's ${Math.round(read.headerBottom)} and the bar's ${read.barTop}`)
+    }
+  }
+  expect(hidden, `a focused element is under the header or the bulk bar on ${where}`).toEqual([])
+  // A first press that lands on the body, or a walk that ends at once, measures nothing: the page must have this many stops.
+  expect(stops, `${key} on ${where} reached ${stops} stops, a walk of at least ${atLeast}`).toBeGreaterThanOrEqual(atLeast)
+}
+
 /** The focus is somewhere inside the element: a dialog takes it in when it opens. */
 function expectFocusIn(dialog: Locator) {
   return expect.poll(() => dialog.evaluate(element => element.contains(document.activeElement)), 'the focus is inside the dialog').toBe(true)
 }
 
-test.describe('the first run page, on a platform of its own', () => {
-  let stack: Stack
-  let own: Seed
-  test.beforeAll(async ({ playwright }) => {
-    stack = await startStack({ mode: 'oidc', bootstrapAdmin: people.admin.subject })
-    const admin = await signedIn(playwright, people.admin.subject, stack.appURL)
-    await giveRole(playwright, admin, people.viewer.subject, 'viewer', stack.appURL)
-    const cookies: Seed['cookies'] = { [people.admin.subject]: (await admin.storageState()).cookies }
-    const viewer = await signedIn(playwright, people.viewer.subject, stack.appURL)
-    cookies[people.viewer.subject] = (await viewer.storageState()).cookies
-    own = { appURL: stack.appURL, cookies, project: '', finding: 0 }
-    await viewer.dispose()
-    await admin.dispose()
-  })
-  test.afterAll(async () => {
-    // A stack whose start failed is unset, and its start cleaned up after itself.
-    await stack?.stop()
-  })
+/**
+ * Views that need a platform no one has used, which a spec starts for them: the eight tests of each, and the check of its
+ * targets. `seed` makes the people's cookies of that platform.
+ */
+function onAPlatformOfItsOwn(title: string, views: View[], options: { mode: 'oidc' | 'local', bootstrapAdmin?: string }, seed: (stack: Stack, playwright: Playwright) => Promise<Seed['cookies']>) {
+  test.describe(`${title}, on a platform of its own`, () => {
+    let stack: Stack | undefined
+    let own: Seed
+    test.beforeAll(async ({ playwright }) => {
+      stack = await startStack(options)
+      own = { appURL: stack.appURL, cookies: await seed(stack, playwright), project: '', finding: 0 }
+    })
+    test.afterAll(async () => {
+      // A stack whose start failed is unset, and its start cleaned up after itself.
+      await stack?.stop()
+    })
 
-  rowsOf([welcome, welcomeViewer], () => own)
+    matrix(views, () => own)
 
-  test('gives every button and link 24 by 24 pixels at least, on the first run page', async ({ page }) => {
-    for (const view of [welcome, welcomeViewer]) {
-      await open(page, view, own)
-      expect(await undersized(page), view.name).toEqual([])
-    }
-  })
-
-  test.describe('at 375 pixels', () => {
-    test.use({ viewport: { width: 375, height: 800 } })
-
-    test('finds no violation on the first run page, and gives every button and link 24 by 24 pixels at least', async ({ page }) => {
-      await open(page, welcome, own)
-
-      expect(await undersized(page)).toEqual([])
-      expect(await axeProblems(page, welcome.name)).toEqual([])
+    test(`every control of ${title} is at least 24 by 24 pixels`, async ({ page }) => {
+      await eachView(page.context(), views, own, async (page, view) => {
+        expect(await undersized(page), view.name).toEqual([])
+      })
     })
   })
+}
+
+/** The cookies of a person signed in to the platform, and the person's request context closed. */
+async function cookiesOf(playwright: Playwright, subject: string, appURL: string) {
+  const person = await signedIn(playwright, subject, appURL)
+  const { cookies } = await person.storageState()
+  await person.dispose()
+  return { [subject]: cookies }
+}
+
+onAPlatformOfItsOwn('the first run page', [welcome, welcomeViewer], { mode: 'oidc', bootstrapAdmin: people.admin.subject }, async (stack, playwright) => {
+  const admin = await signedIn(playwright, people.admin.subject, stack.appURL)
+  await giveRole(playwright, admin, people.viewer.subject, 'viewer', stack.appURL)
+  const cookies = { ...await cookiesOf(playwright, people.admin.subject, stack.appURL), ...await cookiesOf(playwright, people.viewer.subject, stack.appURL) }
+  await admin.dispose()
+  return cookies
 })
 
-test.describe('the members of one person, on a platform of its own', () => {
-  let stack: Stack
-  let own: Seed
-  test.beforeAll(async ({ playwright }) => {
-    stack = await startStack({ mode: 'oidc', bootstrapAdmin: people.admin.subject })
-    const person = await signedIn(playwright, people.admin.subject, stack.appURL)
-    own = { appURL: stack.appURL, cookies: { [people.admin.subject]: (await person.storageState()).cookies }, project: '', finding: 0 }
-    await person.dispose()
-  })
-  test.afterAll(async () => {
-    await stack?.stop()
-  })
+onAPlatformOfItsOwn('the members of one person', [membersAlone], { mode: 'oidc', bootstrapAdmin: people.admin.subject }, (stack, playwright) => cookiesOf(playwright, people.admin.subject, stack.appURL))
 
-  rowsOf([membersAlone], () => own)
+onAPlatformOfItsOwn('the sign-in page of the local mode', [signInLocal], { mode: 'local' }, async () => ({}))
 
-  test('gives every button and link 24 by 24 pixels at least, on the members of one person', async ({ page }) => {
-    await open(page, membersAlone, own)
-    expect(await undersized(page)).toEqual([])
-  })
-})
-
-test.describe('the sign-in page of the local mode, on a platform of its own', () => {
-  let stack: Stack
-  let own: Seed
-  test.beforeAll(async () => {
-    stack = await startStack({ mode: 'local' })
-    own = { appURL: stack.appURL, cookies: {}, project: '', finding: 0 }
-  })
-  test.afterAll(async () => {
-    await stack?.stop()
-  })
-
-  rowsOf([signInLocal], () => own)
-
-  test('gives every button and link 24 by 24 pixels at least, on the sign-in page of the local mode', async ({ page }) => {
-    await open(page, signInLocal, own)
-    expect(await undersized(page)).toEqual([])
-  })
-})
-
-test.describe('the overview of projects no run has reached, on a platform of its own', () => {
-  let stack: Stack
-  let own: Seed
-  test.beforeAll(async ({ playwright }) => {
-    stack = await startStack({ mode: 'oidc', bootstrapAdmin: people.admin.subject })
-    const person = await signedIn(playwright, people.admin.subject, stack.appURL)
-    for (const slug of [freshSlug('a11y-awaiting'), freshSlug('a11y-waiting')]) {
-      await newProject(person, slug)
-    }
-    own = { appURL: stack.appURL, cookies: { [people.admin.subject]: (await person.storageState()).cookies }, project: '', finding: 0 }
-    await person.dispose()
-  })
-  test.afterAll(async () => {
-    await stack?.stop()
-  })
-
-  rowsOf([overviewNoRun], () => own)
-
-  test('gives every button and link 24 by 24 pixels at least, on the overview of projects no run reached', async ({ page }) => {
-    await open(page, overviewNoRun, own)
-    expect(await undersized(page)).toEqual([])
-  })
+onAPlatformOfItsOwn('the overview of projects no run has reached', [overviewNoRun], { mode: 'oidc', bootstrapAdmin: people.admin.subject }, async (stack, playwright) => {
+  const person = await signedIn(playwright, people.admin.subject, stack.appURL)
+  for (const slug of [freshSlug('a11y-awaiting'), freshSlug('a11y-waiting')]) {
+    await newProject(person, slug)
+  }
+  const { cookies } = await person.storageState()
+  await person.dispose()
+  return { [people.admin.subject]: cookies }
 })

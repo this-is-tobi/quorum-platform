@@ -136,7 +136,7 @@ for (const width of [375, 1280]) {
 
       await expect(own).toHaveValue('admin')
       const after = (await own.boundingBox())!
-      expect(after.width).toBeGreaterThanOrEqual(before.width)
+      expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1)
       // The words sit under the select, inside the page.
       const words = (await refusal.boundingBox())!
       expect(words.y).toBeGreaterThanOrEqual(after.y + after.height)
@@ -162,7 +162,8 @@ for (const width of [375, 1280]) {
       expect(where.y).toBeGreaterThanOrEqual(button.y + button.height)
       expect(where.x + where.width).toBeLessThanOrEqual(width)
       const after = (await identity.boundingBox())!
-      expect(after.width).toBeGreaterThanOrEqual(before.width)
+      // Within a pixel of what it was: the words under the button do not stretch the identity (task 16's ruling).
+      expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1)
       expect(after.x).toBe(before.x)
       expect(await scrollsSideways(page)).toBe(false)
     })

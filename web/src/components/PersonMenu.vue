@@ -64,7 +64,7 @@ const { signOut } = useSignOut()
 </script>
 
 <template>
-  <DropdownMenu v-if="me">
+  <DropdownMenu v-if="me" :modal="false">
     <DropdownMenuTrigger as-child>
       <button type="button" class="hover:bg-accent data-[state=open]:bg-accent flex h-8 items-center gap-2 rounded-md pr-2 pl-1 text-sm font-medium">
         <span aria-hidden="true" class="bg-muted text-foreground grid size-6 shrink-0 place-items-center rounded-full border text-xs/4 font-semibold">{{ initials(name) }}</span>

@@ -15,8 +15,9 @@ export interface Vector {
   showHidden: string
 }
 
+/** A JSON file of the repository, read as the caller says its shape is. */
 function read<T>(path: string): T {
-  return JSON.parse(readFileSync(`${root}${path}`, 'utf8')) as T
+  return JSON.parse(readFileSync(`${root}${path}`, 'utf8'))
 }
 
 /**
