@@ -7,7 +7,7 @@ describe('the words of what needs attention', () => {
     expect(attentionWhat).toBe('what needs attention')
     expect(openFindings).toBe('Open the findings')
     expect(openRun(18)).toBe('Open run #18')
-    expect(attentionEmpty).toBe('Nothing needs attention: every finding is judged and every last run was read whole.')
+    expect(attentionEmpty).toBe('Nothing needs attention: every last run was read whole, its new findings are judged, and no undecided finding is older than 30 days.')
     expect(attentionArchived('acme-payments')).toBe('Nothing needs attention: acme-payments is archived.')
   })
 
