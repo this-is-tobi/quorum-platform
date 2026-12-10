@@ -32,7 +32,7 @@ const findingPath = (number: number) => `/projects/${project}/findings/${number}
 // The vectors whose texts pass through Go and PostgreSQL are the well-formed ones: Task 12's Vitest keeps the rest.
 const wellFormed = vectors.vectors.filter(vector => vector.wellFormed)
 
-test('draws every vector input as quorum shows it, on the queue and the finding page', async ({ page }) => {
+test('draws every vector input as quorum shows it, on the queue and the finding page', { tag: '@browsers' }, async ({ page }) => {
   expect(vectors.format).toBe('quorum-inert-text/1')
   expect(wellFormed.length).toBeGreaterThan(30)
   await signIn(page, people.admin.subject)
@@ -80,7 +80,7 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
   }
 })
 
-test('makes no element, no dialog and no request off the platform\'s origin for an XSS corpus', async ({ page }) => {
+test('makes no element, no dialog and no request off the platform\'s origin for an XSS corpus', { tag: '@browsers' }, async ({ page }) => {
   const requests: string[] = []
   const dialogs: string[] = []
   page.on('request', request => requests.push(request.url()))
@@ -133,7 +133,7 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
   expect(requests.filter(url => new URL(url).origin !== new URL(main.appURL).origin)).toEqual([])
 })
 
-test('leaves document.cookie empty for the page\'s scripts', async ({ page, context }) => {
+test('leaves document.cookie empty for the page\'s scripts', { tag: '@browsers' }, async ({ page, context }) => {
   await signIn(page, people.admin.subject)
   await page.goto(`/projects/${project}/findings`)
   await expect(page.locator('tbody tr').first()).toBeVisible()
@@ -144,7 +144,7 @@ test('leaves document.cookie empty for the page\'s scripts', async ({ page, cont
   expect(await page.evaluate(() => document.cookie)).toBe('')
 })
 
-test('counts an svg that is not the app\'s own, and a link inside one, wherever they are', async ({ page }) => {
+test('counts an svg that is not the app\'s own, and a link inside one, wherever they are', { tag: '@browsers' }, async ({ page }) => {
   await page.setContent(`
     <main><p><span>text</span></p>
       <svg class="lucide lucide-x" aria-hidden="true"><path d="M0 0"/></svg>
