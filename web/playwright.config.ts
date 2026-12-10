@@ -82,14 +82,11 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   // After a crash, each next browser launch can wait its 180 s, and the reusable workflow sets no job
-  // timeout, so a hung run would hold the runner for GitHub's 6 hours. Measured on a laptop with the final
-  // matrix: Chromium runs its 677 tests in 8.1 minutes, Firefox and WebKit their tagged ones in 1.7 and 1.8.
-  // `workers: 1` on both machines, so CI differs from the laptop by the machine's speed alone: 30 minutes is
-  // 3.7 times the laptop's slowest run, and holds while CI is less than 3.7 times slower. (The 10.4 and 11.5
-  // minutes that Firefox and WebKit took on CI in pull request 2 were runs of every spec in each browser, which
-  // they no longer are, and say nothing of this.) The first CI run of the matrix sets the value: about twice
-  // its slowest job.
-  globalTimeout: process.env.CI ? 30 * 60_000 : undefined,
+  // timeout, so a hung run would hold the runner for GitHub's 6 hours. Measured on CI's first run of the
+  // matrix (pull request 4, `workers: 1`): Chromium ran its 689 tests in 19.9 minutes, Firefox and WebKit
+  // their tagged ones in 3.8 and 5.1. 40 minutes is about twice the slowest, so a slower runner still passes
+  // and a hung one stops within the hour. On a laptop the same run takes 11.5 minutes for all three.
+  globalTimeout: process.env.CI ? 40 * 60_000 : undefined,
   reporter: [['list']],
   outputDir: './test-results',
   use: {
