@@ -88,7 +88,11 @@ test('writes each filter into the address, one step of the history each, and goe
   await page.getByRole('searchbox', { name: 'Filter', exact: true }).fill('status:all level:low')
   await page.keyboard.press('Enter')
   await expect.poll(queryOf(page)).toBe('status:all level:low')
-  await page.getByRole('button', { name: 'Clear filters' }).click()
+  // Nothing here is low: once the list is read, its empty state offers a `Clear filters` of its own beside the bar's.
+  const empty = page.locator('[data-slot="empty"]')
+  await expect(empty.getByText('No finding matches these filters.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(2)
+  await empty.getByRole('button', { name: 'Clear filters' }).click()
   await expect.poll(queryOf(page)).toBeNull()
   await expect(page.locator('tbody tr')).toHaveCount(7)
 })
