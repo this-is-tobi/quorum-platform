@@ -203,14 +203,20 @@ test('offers a stored-unread run\'s download', { tag: '@browsers' }, async ({ pa
   expect(served.headers()['content-disposition']).toMatch(/^attachment; filename="run-1\.json"$/)
   expect(await served.body()).toEqual(file.buffer)
 
-  // Clicking it saves that file. Playwright's WebKit starts no download from this page, so the two browsers that do are asked.
-  if (browserName !== 'webkit') {
-    const download = page.waitForEvent('download')
+  // Clicking it saves that file: the bytes saved are the stored result's. Playwright's WebKit on macOS raised no `download` event
+  // for a click on this link within 5 s, while a navigation to the same address downloads it. The cause is not known (the
+  // self-signed certificate of the harness's server is a suspect), so WebKit on macOS is asked for the address, and the click is
+  // left to the other engines, Linux's WebKit included: CI's first run decides whether it takes the click, and if it does not,
+  // the navigation is kept for it too, with the measurement written here.
+  const download = page.waitForEvent('download')
+  if (browserName === 'webkit' && process.platform === 'darwin') {
+    await page.evaluate(href => location.assign(href), (await link.getAttribute('href'))!)
+  } else {
     await link.click()
-    const saved = await download
-    expect(saved.suggestedFilename()).toBe('run-1.json')
-    expect(readFileSync(await saved.path())).toEqual(file.buffer)
   }
+  const saved = await download
+  expect(saved.suggestedFilename()).toBe('run-1.json')
+  expect(readFileSync(await saved.path())).toEqual(file.buffer)
 
   // The list says so too.
   await page.goto(`/projects/${slug}/runs`)
@@ -259,7 +265,7 @@ test('leads to the runs, a run and the dashboard from the frame and from the upl
   await views.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`))
   await expect(head(page)).toHaveText(slug)
-  await expect(page.getByText(new RegExp(`^github\\.com/example/${slug} · default branch main · last run #1 of 3333333 \\(.*, a full result\\)$`))).toBeVisible()
+  await expect(page.getByText(new RegExp(`^code\\.example\\.com/example/${slug} · default branch main · last run #1 of 3333333 \\(.*, a full result\\)$`))).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open: 1, 1 undecided', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: /^Last run: #1, .* · 1 kept · no gap$/ })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Oldest undecided: 0 days, code-review, high · no due dates set', exact: true })).toBeVisible()

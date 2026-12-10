@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { binaries, breaking, main, mainPorts, providerArguments, providerURL, tls } from './e2e/server'
+import { binaries, breaking, main, mainPorts, providerArguments, providerURL, shellWord, tls } from './e2e/server'
 
 // The database comes up and is migrated before each server serves, by the same
 // make targets whoever runs the suite: the test database is started if it is not
@@ -7,6 +7,10 @@ import { binaries, breaking, main, mainPorts, providerArguments, providerURL, tl
 // safe to run again, which the second server does: Playwright starts the servers one
 // after the other, and CI has already run them once.
 const prepare = 'make -C .. --no-print-directory test-db-up test-db-migrate'
+
+// A test server holds no request in flight when it is stopped, and the platform's own 5 s drain (its `DrainDelay`,
+// for a load balancer that has not yet noticed) is for a deployment's: one second of grace is enough here.
+const gracefulShutdown = { signal: 'SIGTERM' as const, timeout: 1_000 }
 
 function platform(server: typeof main) {
   return {
@@ -16,7 +20,7 @@ function platform(server: typeof main) {
     reuseExistingServer: false,
     // Room for a first run that pulls the database's image.
     timeout: 120_000,
-    gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 10_000 },
+    gracefulShutdown,
   }
 }
 
@@ -25,23 +29,28 @@ function platform(server: typeof main) {
 // holds, writes a throwaway certificate authority and the TLS pair it signs for
 // localhost (R4) with the client's secret and the session key into a directory git
 // ignores, and serves the provider over that pair. Only Go and the shell are needed, as
-// `make build` needs them.
+// `make build` needs them. The secrets are written for their owner alone (the umask, on files made new
+// each run), `e2e/secrets.ts` fails the run where it starts if one is open to anyone else, and every
+// path is one word to the shell, whatever the checkout's path holds.
 const provider = {
   command: [
+    'umask 077',
     'cd ..',
-    `mkdir -p .tools/e2e`,
-    `go build -o ${binaries.testCA} ./internal/oidctest/cmd/test-ca`,
-    `go build -o ${binaries.provider} ./internal/oidctest/cmd/oidc-test-provider`,
-    `${binaries.testCA} --dir ${tls.dir}`,
-    `head -c 24 /dev/urandom | base64 > ${tls.clientSecret}`,
-    `head -c 32 /dev/urandom | base64 > ${tls.sessionKey}`,
-    `exec ${binaries.provider} ${providerArguments(mainPorts).map(word => `'${word}'`).join(' ')}`,
+    `mkdir -p ${shellWord(binaries.dir)}`,
+    `go build -o ${shellWord(binaries.testCA)} ./internal/oidctest/cmd/test-ca`,
+    `go build -o ${shellWord(binaries.provider)} ./internal/oidctest/cmd/oidc-test-provider`,
+    `${shellWord(binaries.testCA)} --dir ${shellWord(tls.dir)}`,
+    // The old file goes first: `>` keeps the mode of one that is there, and the umask is for a file that is new.
+    `rm -f ${shellWord(tls.clientSecret)} ${shellWord(tls.sessionKey)}`,
+    `head -c 24 /dev/urandom | base64 > ${shellWord(tls.clientSecret)}`,
+    `head -c 32 /dev/urandom | base64 > ${shellWord(tls.sessionKey)}`,
+    `exec ${shellWord(binaries.provider)} ${providerArguments(mainPorts).map(shellWord).join(' ')}`,
   ].join(' && '),
   url: `${providerURL(mainPorts.provider)}/.well-known/openid-configuration`,
   ignoreHTTPSErrors: true,
   reuseExistingServer: false,
   timeout: 240_000,
-  gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 10_000 },
+  gracefulShutdown,
 }
 
 // The spec that reads the count of policy reports runs last in each browser, as that browser's
@@ -63,13 +72,19 @@ const browsers = [
 // Each browser's zero-reports teardown carries no tag and so takes no `grep`: it runs in all three.
 export default defineConfig({
   testDir: './e2e',
+  globalSetup: './e2e/secrets.ts',
   workers: 1,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
   // After a crash, each next browser launch can wait its 180 s, and the reusable workflow sets no job
-  // timeout, so a hung run would hold the runner for GitHub's 6 hours; the slowest browser job, with every
-  // spec in each browser, took 11.5 minutes on CI. The browser suite's final matrix (task 17) revisits it.
+  // timeout, so a hung run would hold the runner for GitHub's 6 hours. Measured on a laptop with the final
+  // matrix: Chromium runs its 677 tests in 8.1 minutes, Firefox and WebKit their tagged ones in 1.7 and 1.8.
+  // `workers: 1` on both machines, so CI differs from the laptop by the machine's speed alone: 30 minutes is
+  // 3.7 times the laptop's slowest run, and holds while CI is less than 3.7 times slower. (The 10.4 and 11.5
+  // minutes that Firefox and WebKit took on CI in pull request 2 were runs of every spec in each browser, which
+  // they no longer are, and say nothing of this.) The first CI run of the matrix sets the value: about twice
+  // its slowest job.
   globalTimeout: process.env.CI ? 30 * 60_000 : undefined,
   reporter: [['list']],
   outputDir: './test-results',

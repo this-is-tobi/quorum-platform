@@ -13,16 +13,11 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
-	"flag"
 	"fmt"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
-	"runtime"
-	"slices"
 	"strings"
+
+	"github.com/this-is-tobi/quorum-platform/internal/ingest/testdata/genkit"
 )
 
 const (
@@ -43,7 +38,6 @@ var (
 		"loadItems", "parseBody", "routeRequest", "openSession", "readStore", "checkToken",
 		"saveUpload", "runWorker", "buildQuery", "sendMail", "fetchPage", "writeExport",
 	}
-	lenses = []string{"reachability", "impact", "defenses"}
 
 	reasons = []string{
 		"The value reaches the call without passing through a check, so the branch can be taken.",
@@ -56,29 +50,10 @@ var (
 )
 
 func main() {
-	out := flag.String("o", defaultOutput(), "the file to write")
-	flag.Parse()
-	data, err := render()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "gen:", err)
-		os.Exit(1)
-	}
-	if err := os.WriteFile(*out, data, 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, "gen:", err)
-		os.Exit(1)
-	}
+	genkit.Run("gen", genkit.Beside("run-c-size.json", 1, "run-c-size.json"), render)
 }
 
-// defaultOutput is run-c-size.json beside this directory, wherever the command is run from.
-func defaultOutput() string {
-	_, here, _, ok := runtime.Caller(0)
-	if !ok {
-		return "run-c-size.json"
-	}
-	return filepath.Join(filepath.Dir(here), "..", "run-c-size.json")
-}
-
-type object = map[string]any
+type object = genkit.Object
 
 // render is the result as the bytes written: JSON with its keys sorted, and a final line break.
 func render() ([]byte, error) {
@@ -91,14 +66,7 @@ func render() ([]byte, error) {
 		"unreviewed": g.list(unreviewed, "unreviewed"),
 	}
 	doc["meta"] = g.meta()
-
-	var out bytes.Buffer
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(doc); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return genkit.Encode(doc)
 }
 
 type generator struct {
@@ -136,20 +104,20 @@ func (g *generator) list(n int, which string) []object {
 }
 
 // evidence is rows of a diff around the cited row: one added line among its context.
-func (g *generator) evidence(function string) (text string, row int) {
+func (g *generator) evidence(function string) string {
 	rows := []string{
 		fmt.Sprintf(" export function %s(input) {", function),
 		fmt.Sprintf("+  const value = read(input.%s);", g.pick(names)),
 		fmt.Sprintf("   return handle(value, %d);", g.rng.IntN(90)+1),
 		" }",
 	}
-	return strings.Join(rows, "\n"), 1
+	return strings.Join(rows, "\n")
 }
 
 func (g *generator) votes(which string) ([]object, int) {
 	keeps := 0
-	votes := make([]object, len(lenses))
-	for i, lens := range lenses {
+	votes := make([]object, len(genkit.Lenses))
+	for i, lens := range genkit.Lenses {
 		var vote object
 		switch which {
 		case "kept":
@@ -175,40 +143,31 @@ func (g *generator) votes(which string) ([]object, int) {
 }
 
 func (g *generator) vote(lens string, keep bool) object {
-	return object{
-		"angle":   lens,
-		"vote":    object{"keep": keep, "reasoning": g.pick(reasons)},
-		"error":   nil,
-		"failure": nil,
-	}
+	return genkit.Vote(lens, keep, g.pick(reasons))
 }
 
 func (g *generator) verdict(which string) object {
 	g.count++
 	function := g.pick(functions)
-	evidence, row := g.evidence(function)
+	evidence := g.evidence(function)
 	votes, keeps := g.votes(which)
-	v := object{
-		"id":           fmt.Sprintf("%012x", 0xc0de00000000+g.count),
-		"fingerprint":  g.fingerprint(),
-		"profile":      "security",
-		"file":         g.file(),
-		"line":         g.rng.IntN(400) + 1,
-		"category":     g.pick(categories),
-		"summary":      fmt.Sprintf("The function %s passes a value it was given to a call without a check.", function),
-		"evidence":     evidence,
-		"evidenceRow":  row,
-		"quoteMatched": true,
-		"foundBy":      object{"kind": "model"},
-		"function":     function,
-		"keptVotes":    keeps,
-		"totalVotes":   len(votes),
-		"votes":        votes,
+	v := genkit.Verdict{
+		ID:          fmt.Sprintf("%012x", 0xc0de00000000+g.count),
+		Fingerprint: g.fingerprint(),
+		File:        g.file(),
+		Line:        g.rng.IntN(400) + 1,
+		Category:    g.pick(categories),
+		Summary:     fmt.Sprintf("The function %s passes a value it was given to a call without a check.", function),
+		Evidence:    evidence,
+		FoundBy:     object{"kind": "model"},
+		Function:    function,
+		KeptVotes:   keeps,
+		Votes:       votes,
 	}
 	if which == "kept" {
-		v["confidence"] = map[int]string{3: "high", 2: "medium"}[keeps]
+		v.Confidence = map[int]string{3: "high", 2: "medium"}[keeps]
 	}
-	return v
+	return v.Object()
 }
 
 func (g *generator) meta() object {
@@ -216,47 +175,12 @@ func (g *generator) meta() object {
 	for file := range g.files {
 		files = append(files, file)
 	}
-	// The coverage lists each file once, in a fixed order.
-	slices.Sort(files)
-	coverage := make([]object, len(files))
-	for i, file := range files {
-		coverage[i] = object{"file": file, "status": "reviewed"}
-	}
-	provider := object{"id": "local", "model": "example-model"}
-	return object{
-		"version":    "0.18.0",
-		"startedAt":  "2026-11-30T12:00:00.000Z",
-		"durationMs": 1_380_000,
-		"source": object{
-			"kind":         "range",
-			"base":         strings.Repeat("1", 40),
-			"mergeBase":    strings.Repeat("2", 40),
-			"head":         strings.Repeat("3", 40),
-			"objectFormat": "sha1",
-		},
-		"settings": nil,
-		"profiles": object{
-			"security": object{
-				"providers": object{
-					"research": provider,
-					"lenses":   object{"reachability": provider, "impact": provider, "defenses": provider},
-				},
-				"policy":          object{"high": 3, "medium": 2, "low": 1},
-				"failOn":          "high",
-				"gating":          false,
-				"invalidFindings": 0,
-				"rules":           object{"listed": 0, "sent": 0},
-				"invalidRules":    0,
-				"research":        object{"parts": 24, "listed": 133, "panel": 133, "capped": 0, "saturated": 0},
-				"stages":          object{"research": 610_000, "dedup": 4_000, "panel": 760_000},
-				"coverage":        coverage,
-			},
-		},
-		"calls":       object{},
-		"incomplete":  []object{},
-		"leftOut":     []object{},
-		"flags":       []object{},
-		"context":     object{"documents": []object{}, "reports": []object{}},
-		"adaptations": []object{},
-	}
+	return genkit.Meta{
+		Version:    "0.18.0",
+		StartedAt:  "2026-11-30T12:00:00.000Z",
+		DurationMs: 1_380_000,
+		Research:   object{"parts": 24, "listed": 133, "panel": 133, "capped": 0, "saturated": 0},
+		Stages:     object{"research": 610_000, "dedup": 4_000, "panel": 760_000},
+		Files:      files,
+	}.Object()
 }

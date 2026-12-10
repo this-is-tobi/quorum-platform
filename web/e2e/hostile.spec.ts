@@ -23,6 +23,9 @@ test.afterAll(async () => {
   await admin.dispose()
 })
 
+// The session's cookie in the OIDC mode, over https: the __Host- prefix and Http- bind it to the origin and away from scripts.
+const sessionCookie = '__Host-Http-qp-session'
+
 // The reader stores U+0000 as the eight characters that `shownText` draws as it draws the character (PF4).
 const stored = (text: string) => text.replaceAll('\0', '<U+0000>')
 
@@ -80,10 +83,8 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
   }
 })
 
-test('makes no element, no dialog and no request off the platform\'s origin for an XSS corpus', { tag: '@browsers' }, async ({ page }) => {
-  const requests: string[] = []
+test('makes no element, no dialog and no request off the platform\'s origin for an XSS corpus', { tag: '@browsers' }, async ({ page, offOrigin }) => {
   const dialogs: string[] = []
-  page.on('request', request => requests.push(request.url()))
   page.on('dialog', (dialog) => {
     dialogs.push(dialog.message())
     void dialog.dismiss()
@@ -94,25 +95,26 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
   // A page is inspected once it has drawn what the test is about, and not before: the view's own content, as
   // every spec that opens the views says it, and on a finding page the input itself, drawn as text. `links` is
   // the one address the page may link that is not the app's own: the repository an admin gave a project.
+  const looks = (links: string[]) => ({
+    fetching: [],
+    // The script of the display choices, then the app's one module, from its assets, and nothing else inline.
+    scripts: ['the display choices', '/assets/'],
+    links,
+    handlers: [],
+  })
   const inspect = async (address: string, ready: Locator[], links: string[] = []) => {
     await page.goto(address)
     for (const drawn of ready) {
       await expect(drawn.first(), address).toBeVisible()
     }
-    expect(await page.evaluate(reachable), address).toEqual({
-      fetching: [],
-      // The script of the display choices, then the app's one module, from its assets, and nothing else inline.
-      scripts: ['the display choices', '/assets/'],
-      links,
-      handlers: [],
-    })
+    expect(await page.evaluate(reachable), address).toEqual(looks(links))
   }
 
   const where = { project, finding: 0 }
   for (const name of ['queue', 'runs', 'run', 'dashboard', 'overview']) {
     const view = viewNamed(name)
     // The dashboard links the project's repository, an https address the admin gave, and no other.
-    await inspect(view.path(where), [view.ready(page)], name === 'dashboard' ? [`https://github.com/example/${project}`] : [])
+    await inspect(view.path(where), [view.ready(page)], name === 'dashboard' ? [`https://code.example.com/example/${project}`] : [])
   }
   const finding = viewNamed('finding')
   for (const { input } of corpus.inputs) {
@@ -126,11 +128,12 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
   for (const { name, input } of corpus.inputs) {
     await expect(page.getByRole('main').getByText(input, { exact: true }).first(), name).toBeVisible()
   }
-  // A hostile text is not a trigger a moment later: the page is given the time a script would take.
-  await page.waitForTimeout(250)
-
+  // A hostile text is not a trigger a moment later: what one could start shows in what the page holds, so the last
+  // look is taken again until it is clean (a look that stays unclean fails with what it held), and then in the dialogs
+  // and the requests the pages made. The fixture fails the test on any request off the origin as well.
+  await expect.poll(() => page.evaluate(reachable), 'the queue, looked at again').toEqual(looks([]))
   expect(dialogs).toEqual([])
-  expect(requests.filter(url => new URL(url).origin !== new URL(main.appURL).origin)).toEqual([])
+  expect(offOrigin).toEqual([])
 })
 
 test('leaves document.cookie empty for the page\'s scripts', { tag: '@browsers' }, async ({ page, context }) => {
@@ -139,12 +142,12 @@ test('leaves document.cookie empty for the page\'s scripts', { tag: '@browsers' 
   await expect(page.locator('tbody tr').first()).toBeVisible()
 
   // The session cookie is there, and the page cannot read it (T1).
-  const session = (await context.cookies(main.appURL)).filter(cookie => /qp-session/.test(cookie.name))
+  const session = (await context.cookies(main.appURL)).filter(cookie => cookie.name === sessionCookie)
   expect(session.map(cookie => cookie.httpOnly)).toEqual([true])
   expect(await page.evaluate(() => document.cookie)).toBe('')
 })
 
-test('counts an svg that is not the app\'s own, and a link inside one, wherever they are', { tag: '@browsers' }, async ({ page }) => {
+test('counts an svg that is not the app\'s own, a link inside one and an element that loads an address, wherever they are', { tag: '@browsers' }, async ({ page, offOrigin }) => {
   await page.setContent(`
     <main><p><span>text</span></p>
       <svg class="lucide lucide-x" aria-hidden="true"><path d="M0 0"/></svg>
@@ -167,4 +170,12 @@ test('counts an svg that is not the app\'s own, and a link inside one, wherever 
     fetching: ['svg', 'svg', 'svg', 'svg', 'svg', 'svg'],
     links: ['https://evil.example.com/'],
   })
+  // An address an svg of the app's own holds is read too: its `image` is counted, and the page asks for it as it draws it,
+  // which the fixture would fail the test for, so the request is told and taken off its list.
+  await page.route('https://example.com/**', route => route.fulfill({ status: 404, body: '' }))
+  await page.setContent(`
+    <main><div aria-hidden="true"><div><svg class="qp-chart-svg"><image href="https://example.com/" width="1" height="1"/></svg></div></div></main>`)
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: ['image'], links: ['https://example.com/'] })
+  await expect.poll(() => offOrigin.includes('https://example.com/'), 'the page asks for the image').toBe(true)
+  offOrigin.splice(0)
 })

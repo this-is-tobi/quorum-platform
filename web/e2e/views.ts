@@ -36,8 +36,12 @@ const heading = (name: string | RegExp) => (page: Page) => page.getByRole('headi
 // The last graph of the dashboard is done once its figures are read: a figure its title names, or its empty card.
 const lastGraph = (page: Page) => page.getByRole('figure', { name: /^How often the panel/ }).or(page.getByText('No kept finding judged', { exact: true }))
 
+// A `ready` of the run, the overview and the platform page that waited on a role and a name for a region or a figure crashed
+// Playwright's Firefox in the axe scan that follows, on the same page and every time (measured with no fixture of the suite in the
+// way): those three wait on a heading, a text or an attribute selector instead. No rule is known beyond them: `dashboard` and `runs`
+// wait on a named figure and pass in Firefox.
 // The overview is done once its last graph is: the time to a first judgement, or its empty card.
-const lastOverviewGraph = (page: Page) => page.getByRole('figure', { name: 'Time to a first judgement, by week' }).or(page.getByText('No finding has been judged by a person yet.', { exact: true }))
+const lastOverviewGraph = (page: Page) => page.locator('[role="figure"][aria-label="Time to a first judgement, by week"]').or(page.getByText('No finding has been judged by a person yet.', { exact: true }))
 
 /** Answers the read of the age of undecided findings with the platform's problem, so that one graph fails alone. */
 async function refuseAge(page: Page) {
@@ -99,6 +103,17 @@ function rowMenu(item?: string) {
       await page.getByRole('menuitem', { name: item, exact: true }).click()
     }
   }
+}
+
+/** Ticks the first three rows of the queue and asks why they are false, from the bulk bar. */
+async function askWhyThreeAreFalse(page: Page) {
+  await selectRows(page)
+  await page.getByRole('region', { name: 'Bulk triage' }).getByRole('button', { name: 'Mark false…', exact: true }).click()
+}
+
+/** Opens the person's menu, in the header at every width: the display choices and the way out. */
+async function openPersonMenu(page: Page) {
+  await page.getByRole('button', { name: people.admin.name }).click()
 }
 
 /** Opens the dialog of a button of the finding page's triage card, which asks why before it records. */
@@ -183,6 +198,7 @@ export const mainViews: View[] = [
   { name: 'queue-menu', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('menu'), steps: rowMenu() },
   { name: 'queue-why-false', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: rowMenu('Mark false…') },
   { name: 'queue-why-not-exploitable', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why not exploitable?', exact: true }), steps: rowMenu('Mark not exploitable…') },
+  { name: 'queue-bulk-why-false', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false? (3 findings)', exact: true }), steps: askWhyThreeAreFalse },
   { name: 'queue-empty', path: ({ empty }) => `/projects/${empty}/findings`, as: people.admin.subject, ready: page => page.getByText('No result yet. Upload one: run quorum with -f json, then drop the file on Upload.', { exact: true }) },
   { name: 'queue-no-match', path: ({ project }) => `/projects/${project}/findings?q=file:no-such-path`, as: people.admin.subject, ready: page => page.getByText('No finding matches these filters.', { exact: true }) },
   { name: 'queue-filter-refused', path: ({ project }) => `/projects/${project}/findings?q=colour:red`, as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'Unknown filter colour' }) },
@@ -197,7 +213,7 @@ export const mainViews: View[] = [
   { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why not exploitable?', exact: true }), steps: askWhy('Mark not exploitable…') },
   { name: 'finding-viewer', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot triage: a triager or an admin can.', { exact: true }) },
   { name: 'finding-not-found', path: ({ project }) => `/projects/${project}/findings/999999`, as: people.admin.subject, ready: page => page.getByText('No such finding.', { exact: true }) },
-  { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: page => page.getByRole('region', { name: 'Coverage', exact: true }) },
+  { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: page => page.getByText('Coverage', { exact: true }) },
   { name: 'run-public', path: ({ project }) => `/projects/${project}/runs/2`, as: people.admin.subject, ready: page => page.getByText('withheld from a public view').first() },
   { name: 'run-stored', path: ({ project }) => `/projects/${project}/runs/3`, as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'stored, not read' }) },
   { name: 'run-refused', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'refused when read' }), before: refuseRun },
@@ -225,8 +241,9 @@ export const mainViews: View[] = [
   { name: 'members-copy-refused', path: () => '/settings/members', as: people.admin.subject, ready: copyFailure, before: refuseTheClipboard, steps: pressCopy },
   { name: 'members-triager', path: () => '/settings/members', as: people.triager.subject, ready: page => page.getByText(/^The members did not load: Your role, triager, cannot open the members page/) },
   { name: 'members-failed', path: () => '/settings/members', as: people.admin.subject, ready: page => page.getByText(/^The members did not load/), before: refuseMembers },
-  { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByRole('region', { name: 'Sign-in', exact: true }) },
+  { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByRole('heading', { name: 'What the platform chose', level: 1 }) },
   { name: 'platform-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The platform's choices did not load/), before: refuseChoices },
+  { name: 'person-menu', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('menu'), steps: openPersonMenu },
   { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },
 ]
 

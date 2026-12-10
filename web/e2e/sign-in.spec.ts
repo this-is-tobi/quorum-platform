@@ -1,6 +1,6 @@
 import type { Stack } from './stack'
 import { beginSignIn, expect, giveRole, signedIn, signIn, test } from './fixtures'
-import { mainPorts, ownPorts, people, providerURL } from './server'
+import { mainPorts, people, providerURL } from './server'
 import { startStack } from './stack'
 import { copyFailure, refuseTheClipboard } from './views'
 
@@ -71,7 +71,7 @@ test.describe('against a platform of its own, in the OIDC mode', { tag: '@browse
 
     await expect(page.getByRole('heading', { name: 'No role yet' })).toBeVisible()
     await expect(page.getByText(`You are signed in as ${people.newcomer.name}, and this organization gives you no role yet.`)).toBeVisible()
-    await expect(page.getByText(`localhost:${ownPorts.provider} · ${people.newcomer.subject}`)).toBeVisible()
+    await expect(page.getByText(`localhost:${stack.ports.provider} · ${people.newcomer.subject}`)).toBeVisible()
     await expect(page.getByText('No admin exists yet: whoever deploys the platform names the first one with QUORUM_PLATFORM_BOOTSTRAP_ADMIN')).toBeVisible()
     // The page has no menu around it, so it holds the way out.
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
@@ -90,7 +90,7 @@ test.describe('against a platform of its own, in the OIDC mode', { tag: '@browse
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await signIn(page, people.newcomer.subject, stack.appURL)
     await page.goto(stack.appURL)
-    const identity = `localhost:${ownPorts.provider} · ${people.newcomer.subject}`
+    const identity = `localhost:${stack.ports.provider} · ${people.newcomer.subject}`
 
     const copy = page.getByRole('button', { name: 'Copy your identity' })
     await expect(copy).toHaveText('Copy')
@@ -169,13 +169,13 @@ test.describe('against a platform of its own, in the OIDC mode', { tag: '@browse
     await page.goto(stack.appURL)
     await expect(page).toHaveURL(`${stack.appURL}/sign-in`)
 
-    await page.getByRole('link', { name: `Sign in with localhost:${ownPorts.provider}` }).click()
+    await page.getByRole('link', { name: `Sign in with localhost:${stack.ports.provider}` }).click()
 
     await expect(page).toHaveURL(`${stack.appURL}/`)
     await expect(page.getByRole('heading', { name: 'Welcome to quorum-platform' })).toBeVisible()
-    await expect(page.locator('p[data-first-run-foot]')).toHaveText(`Reads results of quorum 0.18.0 to 0.19.0 · your sign-in: localhost:${ownPorts.provider}`)
+    await expect(page.locator('p[data-first-run-foot]')).toHaveText(`Reads results of quorum 0.18.0 to 0.19.0 · your sign-in: localhost:${stack.ports.provider}`)
     await page.getByRole('button', { name: people.admin.name }).click()
-    await expect(page.getByRole('menu')).toContainText(`localhost:${ownPorts.provider} · admin`)
+    await expect(page.getByRole('menu')).toContainText(`localhost:${stack.ports.provider} · admin`)
     await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
     const cookies = await context.cookies(stack.appURL)
     expect(cookies.map(cookie => cookie.name)).toContain('__Host-Http-qp-session')

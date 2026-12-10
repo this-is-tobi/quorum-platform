@@ -23,7 +23,7 @@ Four runs hold the bounds, and each runs again with one command. The counts of t
 | --- | --- | --- |
 | The tenancy suite, `internal/store/tenancy_test.go`: six tests over a real PostgreSQL | `make test`, which starts a throwaway database from `compose.test.yaml` and needs Docker | 6 tests passed, 51 with their subtests |
 | The Go suite as a whole, with the race detector | `make test` | 413 tests passed, 1429 with their subtests, none failed or skipped |
-| The browser suite, in Chromium, Firefox and WebKit, against the binary with the web app inside | `make e2e-web` | every spec passes in Chromium and the specs tagged `@browsers` in Firefox and WebKit (Firefox skips its axe scan of the finding page's views, which crashes it), and in each browser the last spec, which read zero policy reports |
+| The browser suite, in Chromium, Firefox and WebKit, against the binary with the web app inside | `make e2e-web` | 688 tests passed in Chromium (every spec, the accessibility file's 532 among them), 90 in Firefox and 96 in WebKit (the specs tagged `@browsers`; Firefox skips its axe scan of the finding page's 6 views, which crashes it), none failed, and in each browser the last spec, which read zero policy reports |
 | The kind test: the chart installed in a cluster of its own, with a test identity provider, a CloudNativePG database and a certificate for the pod | `make e2e-kind`, which makes the cluster and deletes it | 8 tests passed, 12 with their subtests; the whole of `make e2e-kind` took 105 seconds, its images mostly from the build cache |
 
 What each measures:

@@ -1,8 +1,10 @@
 import type { ChildProcess } from 'node:child_process'
+import type { Server } from 'node:net'
+import type { Ports } from './server'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { connect } from 'node:net'
-import { appURL, binaries, databasePasswordFile, databaseURL, environment, ownPorts, providerArguments, root, sharedDatabase } from './server'
+import { connect, createServer } from 'node:net'
+import { appURL, binaries, databasePasswordFile, databaseURL, environment, origins, providerArguments, providerURL, root, sharedDatabase } from './server'
 
 /**
  * A platform a spec starts for itself, over a database no one has used yet: the first-run
@@ -12,11 +14,14 @@ import { appURL, binaries, databasePasswordFile, databaseURL, environment, ownPo
  */
 export interface Stack {
   appURL: string
+  /** The ports the operating system gave this platform, its internal one and its provider's. */
+  ports: Ports
   /** The one-time code the platform printed on its console, in the local mode. */
   code: () => Promise<string>
   stop: () => Promise<void>
 }
 
+/** What a spec asks of the platform it starts. */
 export interface StackOptions {
   mode: 'oidc' | 'local'
   bootstrapAdmin?: string
@@ -120,14 +125,48 @@ function exited(child: ChildProcess, within = 10_000): Promise<void> {
   })
 }
 
+function portOf(server: Server): number {
+  const address = server.address()
+  if (address === null || typeof address === 'string') {
+    throw new Error('a server that listens on a port has no address of one')
+  }
+  return address.port
+}
+
+/**
+ * Three ports the operating system has free, for the app, its internal listener and the provider: each is asked for
+ * with port 0 and held until all three are known, so that they differ. A platform that took a fixed port could find
+ * the last one's process still holding it, killed or not.
+ */
+async function freePorts(): Promise<Ports> {
+  const listening = () => new Promise<Server>((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => resolve(server))
+  })
+  const held = await Promise.all([listening(), listening(), listening()])
+  const ports = { app: portOf(held[0]), internal: portOf(held[1]), provider: portOf(held[2]) }
+  await Promise.all(held.map(server => new Promise(resolve => server.close(resolve))))
+  return ports
+}
+
 /** Starts a platform of its own, in the mode and with the first admin the options say. */
 export async function startStack(options: StackOptions): Promise<Stack> {
-  const ports = ownPorts
+  const ports = await freePorts()
   const database = `quorum_platform_e2e_${randomBytes(4).toString('hex')}`
   sql(`create database "${database}"`)
+  const settings = { ports, mode: options.mode, database, bootstrapAdmin: options.bootstrapAdmin }
+  // The pages of the spec may ask its platform, and reach its provider by the sign-in's redirects, while it runs.
+  const own = { app: new URL(appURL(settings)).origin, provider: new URL(providerURL(ports.provider)).origin }
+  origins.apps.add(own.app)
+  if (options.mode === 'oidc') {
+    origins.providers.add(own.provider)
+  }
   const children: ChildProcess[] = []
   // Killed, not drained: its database is dropped straight after, and the Go tests hold the graceful stop.
   const stop = async () => {
+    origins.apps.delete(own.app)
+    origins.providers.delete(own.provider)
     for (const child of children) {
       child.kill('SIGKILL')
     }
@@ -139,7 +178,6 @@ export async function startStack(options: StackOptions): Promise<Stack> {
   }
 
   try {
-    const settings = { ports, mode: options.mode, database, bootstrapAdmin: options.bootstrapAdmin }
     // Migrated as the owner, as a deployment's init container does.
     execFileSync(binaries.platform, ['migrate'], {
       env: {
@@ -166,6 +204,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
 
     return {
       appURL: appURL(settings),
+      ports,
       async code() {
         const deadline = Date.now() + 10_000
         while (Date.now() < deadline) {

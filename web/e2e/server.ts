@@ -1,7 +1,9 @@
 import { fileURLToPath } from 'node:url'
 
-// The repository's root, with its trailing slash: the binaries and the tools the suite
-// runs are found from it, whoever starts the suite and from wherever.
+/**
+ * The repository's root, with its trailing slash: the binaries and the tools the suite runs are found
+ * from it, whoever starts the suite and from wherever.
+ */
 export const root = fileURLToPath(new URL('../../', import.meta.url))
 const tools = `${root}.tools/`
 
@@ -12,10 +14,13 @@ const tools = `${root}.tools/`
 // owner, and the servers serve it. A server a spec starts for itself gets a database
 // of its own, since a deployment holds one organization and a spec that needs a
 // platform no one has used yet cannot share one.
+/** The file `make test-db-up` writes the app role's password to, since a password is never a setting. */
 export const databasePasswordFile = `${tools}test-db.password`
 const databaseHost = '127.0.0.1:55432'
+/** The database the two servers Playwright starts share. */
 export const sharedDatabase = 'quorum_platform_e2e'
 
+/** The address of a database of the test server, as one of its two roles. */
 export function databaseURL(role: 'quorum_platform' | 'quorum_platform_app', name: string) {
   return `postgres://${role}@${databaseHost}/${name}?sslmode=disable`
 }
@@ -24,6 +29,7 @@ export function databaseURL(role: 'quorum_platform' | 'quorum_platform_app', nam
 // client's secret and the key that seals the sessions, written at test time by the
 // command that starts the test provider into a directory git ignores. None of it is
 // committed, and none of it is worth anything outside this run.
+/** Where the throwaway authority, the pair it signs and the two secrets are written. */
 export const tls = {
   dir: `${tools}e2e-tls/`,
   ca: `${tools}e2e-tls/ca.crt`,
@@ -33,6 +39,7 @@ export const tls = {
   sessionKey: `${tools}e2e-tls/session-key`,
 }
 
+/** The platform the build wrote, and the two helpers the suite builds for itself. */
 export const binaries = {
   dir: `${tools}e2e/`,
   platform: `${root}bin/quorum-platform`,
@@ -50,10 +57,18 @@ export const people = {
 
 const first = Number(process.env.QP_E2E_PORT ?? '18080')
 
-// An app's port, its internal port and the provider's, for one of the suite's servers:
-// the app and the provider on loopback, opened at `localhost`, never `127.0.0.1`, since a
-// browser treats the two as different sites and the sign-in depends on the name (PF7).
-function ports(offset: number) {
+/** An app's port, its internal port and the provider's, for one of the suite's servers. */
+export interface Ports {
+  app: number
+  internal: number
+  provider: number
+}
+
+// The two servers Playwright starts take fixed ports, which it finds free or refuses to start on: the app
+// and the provider on loopback, opened at `localhost`, never `127.0.0.1`, since a browser treats the two as
+// different sites and the sign-in depends on the name (PF7). The servers a spec starts for itself ask the
+// operating system for theirs (`startStack`), so that none waits on a port an earlier one still held.
+function ports(offset: number): Ports {
   return { app: first + offset, internal: first + 1000 + offset, provider: first + 10 + offset }
 }
 
@@ -61,20 +76,25 @@ function ports(offset: number) {
 export const mainPorts = ports(0)
 /** The ports of the server a spec that breaks the policy on purpose runs against. */
 const breakingPorts = ports(1)
-/** The ports the servers a spec starts for itself take, one after the other. */
-export const ownPorts = ports(2)
 
+/** The address of a test provider that listens on the port, which its issuer is. */
 export function providerURL(port: number) {
   return `https://localhost:${port}`
 }
 
+/** What decides the environment of a server: its ports, its mode, its database and the first admin. */
 export interface Settings {
   /** The app's port and the internal one, as the suite's servers listen on them. */
-  ports: { app: number, internal: number, provider: number }
+  ports: Ports
   /** oidc serves https and signs in through the test provider; local serves http, with a code. */
   mode: 'oidc' | 'local'
   database: string
   bootstrapAdmin?: string
+}
+
+/** A word the shell reads whole, whatever it holds: a path with a space in it is one word. */
+export function shellWord(word: string): string {
+  return `'${word.replaceAll('\'', '\'\\\'\'')}'`
 }
 
 /** The address people open the server at. */
@@ -112,7 +132,7 @@ export function environment(settings: Settings): Record<string, string> {
 }
 
 /** The test provider's command line, for the platform that listens on the app port it is given. */
-export function providerArguments(ports: { app: number, provider: number }): string[] {
+export function providerArguments(ports: Pick<Ports, 'app' | 'provider'>): string[] {
   return [
     '--listen',
     `127.0.0.1:${ports.provider}`,
@@ -146,11 +166,26 @@ function server(settings: Settings) {
 export const main = server({ ports: mainPorts, mode: 'oidc', database: sharedDatabase, bootstrapAdmin: people.admin.subject })
 
 /**
+ * The origins the suite's servers answer at. A page may ask the apps' for anything, and the providers' only by
+ * a redirect of a navigation (the sign-in's), so that a request the page makes of its own to either is no
+ * request the spec's pages may make. A server a spec starts for itself adds its origins while it runs.
+ */
+export const origins = {
+  apps: new Set<string>(),
+  providers: new Set<string>(),
+}
+
+/**
  * The server a spec that breaks the policy on purpose runs against: the policy is the
  * same in both modes, and a report a browser delivers long after the spec ends must
  * never reach the first server's count.
  */
 export const breaking = server({ ports: breakingPorts, mode: 'local', database: sharedDatabase })
+
+for (const { appURL: address } of [main, breaking]) {
+  origins.apps.add(new URL(address).origin)
+}
+origins.providers.add(new URL(providerURL(mainPorts.provider)).origin)
 
 /**
  * How long the suite waits for a policy report to reach a server's count, in milliseconds: the control of
