@@ -48,14 +48,14 @@ async function switcher(path = '/projects/acme-payments/findings', extraRoutes: 
   return { wrapper, router }
 }
 
-const trigger = (wrapper: VueWrapper) => wrapper.find('button[role="combobox"], button[aria-haspopup]')
+const trigger = (wrapper: VueWrapper) => wrapper.find('button[aria-haspopup]')
 
 async function open(wrapper: VueWrapper) {
   await trigger(wrapper).trigger('click')
   await flushPromises()
 }
 
-const options = () => [...document.body.querySelectorAll('[data-slot="combobox-item"]')]
+const options = () => [...document.body.querySelectorAll('[role="option"]')]
 const names = () => options().map(option => option.querySelector('span span')?.textContent)
 
 async function typeIn(text: string) {
@@ -84,17 +84,33 @@ describe('projectSwitcher', () => {
     expect(trigger(wrapper).text()).toBe('Acme paymentsmain · 2h ago')
   })
 
-  it('is named by what it shows, never by the combobox\'s own label, and opens a list', async () => {
+  it('is named by what it shows, never by a label of its own, and opens a popup', async () => {
     const { wrapper } = await switcher()
 
     expect(trigger(wrapper).attributes('aria-label')).toBeUndefined()
-    expect(trigger(wrapper).attributes('aria-haspopup')).toBe('listbox')
+    expect(trigger(wrapper).attributes('aria-haspopup')).toBe('dialog')
     expect(trigger(wrapper).attributes('aria-expanded')).toBe('false')
-    expect(trigger(wrapper).attributes('tabindex')).toBe('0')
 
     await open(wrapper)
 
     expect(trigger(wrapper).attributes('aria-expanded')).toBe('true')
+    expect(document.body.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Choose a project')
+  })
+
+  it('keeps the list to the projects: the search before it and the links after it are outside the listbox', async () => {
+    const { wrapper } = await switcher('/projects/acme-payments/findings', ['projects'])
+    await open(wrapper)
+
+    const list = document.body.querySelector('[role="listbox"]')!
+    const search = document.body.querySelector('input')!
+    const link = document.body.querySelector('a')!
+    expect([...list.children].map(child => child.getAttribute('role'))).toEqual(['group', 'group'])
+    expect(list.contains(search)).toBe(false)
+    expect(list.contains(link)).toBe(false)
+    expect(search.getAttribute('role')).toBe('combobox')
+    expect(search.getAttribute('aria-controls')).toBe(list.id)
+    expect(search.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(list.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('shows the project in the address, and a project that awaits its first run says so', async () => {
@@ -183,6 +199,8 @@ describe('projectSwitcher', () => {
     await typeIn('zzz')
 
     expect(options()).toEqual([])
+    expect(document.body.querySelector('[role="listbox"]')).toBeNull()
+    expect(document.body.querySelector('input')!.getAttribute('aria-controls')).toBeNull()
     expect(document.body.textContent).toContain('No project matches.')
   })
 
@@ -260,6 +278,32 @@ describe('projectSwitcher', () => {
     await flushPromises()
 
     expect(options()).toEqual([])
+  })
+
+  it('closes after a click on the project that is checked already, and keeps it chosen', async () => {
+    const { wrapper, router } = await switcher('/projects/acme-payments/findings')
+    await open(wrapper)
+
+    options()[0]!.dispatchEvent(new Event('click', { bubbles: true }))
+    await flushPromises()
+
+    expect(options()).toEqual([])
+    expect(localStorage.getItem('qp-project')).toBe('acme-payments')
+    expect(router.currentRoute.value.path).toBe('/projects/acme-payments/findings')
+  })
+
+  it('closes on Enter at once after it opens: the search holds the focus and names the current project as highlighted', async () => {
+    const { wrapper } = await switcher('/projects/acme-payments/findings')
+    await open(wrapper)
+    const search = document.body.querySelector<HTMLInputElement>('input')!
+    expect(document.activeElement).toBe(search)
+    expect(document.getElementById(search.getAttribute('aria-activedescendant')!)?.textContent).toContain('Acme payments')
+
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await flushPromises()
+
+    expect(options()).toEqual([])
+    expect(localStorage.getItem('qp-project')).toBe('acme-payments')
   })
 
   describe('when the projects did not load', () => {

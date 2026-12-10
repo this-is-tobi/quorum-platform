@@ -171,7 +171,7 @@ The web app is built with the word `QP_CSP_NONCE` where a nonce goes: Vite write
 
 **The shell is never cached**, because its nonce is fresh for each response: `Cache-Control: no-store`. The files under `/assets/` have a hash in their names, so a response never changes and may be kept for good: `Cache-Control: public, max-age=31536000, immutable`.
 
-Reka UI, the library of the app's dialogs, selects, tooltips and toasts, writes one `<style>` element when a select opens. The policy lets it run only with the nonce, so the app hands the nonce to the library once, from the meta tag. No template of the app has a `style` attribute: its styles are classes.
+Reka UI, the library of the app's dialogs, menus, tooltips and toasts, writes one `<style>` element when one of its scrolling lists (a select's or a combobox's) opens; no part the app draws does it today, since every select is the native one. The policy lets such an element run only with the nonce, so the app hands the nonce to the library once, from the meta tag, and a part added later wears it. No template of the app has a `style` attribute: its styles are classes.
 
 ## Trusted Types
 
