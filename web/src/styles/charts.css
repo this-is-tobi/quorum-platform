@@ -138,6 +138,16 @@
   grid-template-columns: 40px minmax(0, 1fr);
 }
 
+/* The title of one of two charts that share an x axis, over its plot and in line with it. */
+.qp-cplot-title {
+  margin: 0 0 6px 40px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+.qp-cplot-next { margin-top: 10px; }
+
 .qp-dirows { display: grid; gap: 4px; }
 
 .qp-dirow, .qp-dirow-axis {

@@ -48,6 +48,20 @@ async function refuseAge(page: Page) {
   }))
 }
 
+// The runs page is done once its last graph is, and its table when the runs it lists are drawn.
+const lastRunsGraph = (page: Page) => page.getByRole('figure', { name: 'Coverage of each run' })
+async function runsTableDrawn(page: Page) {
+  await expect(page.getByRole('table', { name: /^Runs of .+, newest first$/ })).toBeVisible()
+}
+
+/** Answers the read of a run with a run the platform refused when it read it, which no upload leaves on a platform that holds every release. */
+async function refuseRun(page: Page) {
+  await page.route(/\/v1\/projects\/[^/]+\/runs\/1$/, route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ number: 1, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '9.0.0', status: 'refused', profiles: [], receivedAt: '2026-11-30T10:12:00Z', refusal: { code: 'upload.not-valid', title: 'The result is not one quorum 9.0.0 writes, at meta.profiles.' } }),
+  }))
+}
+
 // The projects page is done once its table is drawn.
 const projectsTable = (page: Page) => page.getByRole('table')
 
@@ -132,8 +146,13 @@ export const mainViews: View[] = [
   { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why not exploitable?', exact: true }), steps: askWhy('Mark not exploitable…') },
   { name: 'finding-viewer', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot triage: a triager or an admin can.', { exact: true }) },
   { name: 'finding-not-found', path: ({ project }) => `/projects/${project}/findings/999999`, as: people.admin.subject, ready: page => page.getByText('No such finding.', { exact: true }) },
-  { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: heading(/^Run #1 · /) },
-  { name: 'runs', path: ({ project }) => `/projects/${project}/runs`, as: people.admin.subject, ready: page => page.getByText(/^Run #1 · /) },
+  { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: page => page.getByRole('region', { name: 'Coverage', exact: true }) },
+  { name: 'run-public', path: ({ project }) => `/projects/${project}/runs/2`, as: people.admin.subject, ready: page => page.getByText('withheld from a public view').first() },
+  { name: 'run-stored', path: ({ project }) => `/projects/${project}/runs/3`, as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'stored, not read' }) },
+  { name: 'run-refused', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'refused when read' }), before: refuseRun },
+  { name: 'run-not-found', path: ({ project }) => `/projects/${project}/runs/999999`, as: people.admin.subject, ready: page => page.getByText('No such run.', { exact: true }) },
+  { name: 'runs', path: ({ project }) => `/projects/${project}/runs`, as: people.admin.subject, ready: lastRunsGraph, steps: runsTableDrawn },
+  { name: 'runs-empty', path: ({ empty }) => `/projects/${empty}/runs`, as: people.admin.subject, ready: page => page.getByText('No run yet.', { exact: true }) },
   { name: 'project-upload', path: ({ project }) => `/projects/${project}/upload`, as: people.admin.subject, ready: page => page.getByTestId('drop-zone') },
   { name: 'project-upload-viewer', path: ({ project }) => `/projects/${project}/upload`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot upload: a triager or an admin can.', { exact: true }) },
   { name: 'project-upload-archived', path: ({ archived }) => `/projects/${archived}/upload`, as: people.admin.subject, ready: page => page.getByText(/ is archived: it takes no new result\.$/) },

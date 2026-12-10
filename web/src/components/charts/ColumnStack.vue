@@ -15,23 +15,29 @@ import { useShownLabels } from './useShownLabels'
  * column that has them. Positions along x are percentages of the plot and along y pixels, so no mark is
  * placed by a measure. A column's hit rect is its whole band, so that a tap on a crowded phone never reaches a
  * neighbour's mark. A label, and a note under it, is drawn when the plot has room for it (`useShownLabels`), the first
- * and the last column's label where they fit.
+ * and the last column's label where they fit. Two charts that share their x axis are told so: the first is `unlabelled`,
+ * and takes the `scale` its parent drew (a duration's axis, not a count's). A column with nothing to draw may say
+ * why in a word written up the plot (`absent`).
  */
-const props = defineProps<{ columns: Column[], yFormat: (value: number) => string, plotHeight: number }>()
+const props = defineProps<{ columns: Column[], yFormat: (value: number) => string, plotHeight: number, scale?: { max: number, ticks: number[] }, unlabelled?: boolean }>()
 
 const top = 8
 const columnWidth = 12
 // What lies under the axis: the labels alone, or the labels with the notes and the alert icons.
 const labelsRoom = 22
 const labelsAndNotesRoom = 60
+const unlabelledRoom = 4
+// The word of an absent column stands this far above the axis, and this far right of the centre of its band.
+const absentLift = 4
+const absentShift = 4
 
 const { hrefOf, follow } = useMarkLink()
 const chart = useChartTip()
 const plot = useTemplateRef<SVGSVGElement>('plot')
 const shown = useShownLabels(plot, () => props.columns.map(column => shownText(column.label)), () => props.columns.map(column => column.note === undefined ? undefined : shownText(column.note)))
 
-const scale = computed(() => axis(Math.max(0, ...props.columns.map(column => column.segments.reduce((sum, segment) => sum + segment.value, 0)))))
-const bottom = computed(() => props.plotHeight - (props.columns.some(column => column.flag || column.note) ? labelsAndNotesRoom : labelsRoom))
+const scale = computed(() => props.scale ?? axis(Math.max(0, ...props.columns.map(column => column.segments.reduce((sum, segment) => sum + segment.value, 0)))))
+const bottom = computed(() => props.plotHeight - (props.unlabelled ? unlabelledRoom : props.columns.some(column => column.flag || column.note) ? labelsAndNotesRoom : labelsRoom))
 const px = (value: number) => Math.round(value * 100) / 100
 const gridLines = computed(() => scale.value.ticks.map(tick => ({ tick, y: px(yOf(tick, scale.value.max, top, bottom.value)) })))
 
@@ -82,9 +88,12 @@ const shape = (mark: Mark) => ['qp-m', `qp-m-${mark}`]
           </svg>
         </a>
         <svg x="50%" width="1" height="1" overflow="visible">
-          <text class="qp-tick qp-label" :class="[stack.hidden && 'qp-alt']" x="0" :y="bottom + 18" text-anchor="middle">{{ shownText(stack.column.label) }}</text>
-          <text v-if="stack.column.note" class="qp-tick qp-note" :class="[stack.noteHidden && 'qp-alt']" x="0" :y="bottom + 32" text-anchor="middle">{{ shownText(stack.column.note) }}</text>
-          <TriangleAlert v-if="stack.column.flag === 'gap'" class="qp-icon" :size="14" :x="-7" :y="bottom + (stack.column.note ? 38 : 24)" />
+          <text v-if="stack.column.absent" class="qp-tick qp-absent" :transform="`translate(${absentShift} ${bottom - absentLift}) rotate(-90)`" x="0" y="0">{{ shownText(stack.column.absent) }}</text>
+          <template v-if="!unlabelled">
+            <text class="qp-tick qp-label" :class="[stack.hidden && 'qp-alt']" x="0" :y="bottom + 18" text-anchor="middle">{{ shownText(stack.column.label) }}</text>
+            <text v-if="stack.column.note" class="qp-tick qp-note" :class="[stack.noteHidden && 'qp-alt']" x="0" :y="bottom + 32" text-anchor="middle">{{ shownText(stack.column.note) }}</text>
+            <TriangleAlert v-if="stack.column.flag === 'gap'" class="qp-icon" :size="14" :x="-7" :y="bottom + (stack.column.note ? 38 : 24)" />
+          </template>
         </svg>
       </svg>
     </svg>

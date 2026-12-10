@@ -162,6 +162,34 @@ describe('columnStack', () => {
     expect(mountColumns().find('line.qp-axis').attributes('y1')).toBe('168.5')
   })
 
+  it('takes the axis its parent gives it, whatever the columns hold', () => {
+    const wrapper = mountColumns({ scale: { max: 100, ticks: [0, 50, 100] } })
+
+    expect(wrapper.findAll('.qp-yaxis text').map(tick => tick.text())).toEqual(['0 f', '50 f', '100 f'])
+    expect(wrapper.findAll('line.qp-grid').map(line => line.attributes('y1'))).toEqual(['168.5', '88.5', '8.5'])
+    expect(wrapper.findAll('.qp-column')[0]?.find('rect.qp-m').attributes('height')).toBe('3.2')
+  })
+
+  it('writes no label, note or icon when it is not the chart that carries the x axis, and keeps the room of the axis alone', () => {
+    const wrapper = mountColumns({ unlabelled: true })
+
+    expect(wrapper.find('.qp-label').exists()).toBe(false)
+    expect(wrapper.find('.qp-note').exists()).toBe(false)
+    expect(wrapper.findComponent(TriangleAlert).exists()).toBe(false)
+    expect(wrapper.find('line.qp-axis').attributes('y1')).toBe('224.5')
+    expect(wrapper.findAll('.qp-column')[0]?.findAll('rect.qp-m').length).toBeGreaterThan(0)
+  })
+
+  it('writes the word of an absent column up the plot, over its band, through the shown text', () => {
+    const wrapper = mountColumns({ columns: [{ key: '1', label: '#1', absent: `with${String.fromCharCode(0x202E)}held`, segments: [] }, columns[0]!], unlabelled: true })
+    const word = wrapper.findAll('.qp-column')[0]!.find('.qp-absent')
+
+    expect(word.text()).toBe('with<U+202E>held')
+    expect(word.attributes('transform')).toBe('translate(4 220) rotate(-90)')
+    expect(wrapper.findAll('.qp-absent')).toHaveLength(1)
+    expect(wrapper.findAll('.qp-column')[0]?.find('rect.qp-m').exists()).toBe(false)
+  })
+
   it('draws an axis of 0 to 1 for no columns at all', () => {
     const wrapper = mountColumns({ columns: [] })
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asOf, commitWords, compactCount, count, duration, durationTick, localDateTime, numbered, plural, relativeTime, sizeWords } from './values'
+import { asOf, commitWords, compactCount, count, dollars, duration, durationTick, localDateTime, localTime, numbered, plural, relativeTime, sizeWords, usd } from './values'
 
 describe('duration', () => {
   it.each([
@@ -144,6 +144,34 @@ describe('localDateTime', () => {
 
   it('draws nothing for a time that is none', () => {
     expect(localDateTime('')).toBe('')
+  })
+})
+
+describe('localTime', () => {
+  it('writes the browser\'s time on a 24-hour clock, to the second', () => {
+    expect(localTime(new Date(2026, 11, 6, 14, 2, 11))).toBe('14:02:11')
+    expect(localTime(new Date(2026, 11, 6, 0, 5, 9))).toBe('00:05:09')
+  })
+})
+
+describe('dollars', () => {
+  it.each([
+    [1.5, '1.50'],
+    [0.25, '0.25'],
+    [0.0042, '0.0042'],
+    [12, '12.00'],
+  ])('writes a cost of %d as %s', (cost, words) => {
+    expect(dollars(cost)).toBe(words)
+  })
+})
+
+describe('usd', () => {
+  it.each([
+    [1.5, '$1.50'],
+    [0.0042, '$0.0042'],
+    [12, '$12.00'],
+  ])('writes a cost of %d as %s', (cost, words) => {
+    expect(usd(cost)).toBe(words)
   })
 })
 

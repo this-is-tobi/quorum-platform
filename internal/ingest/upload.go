@@ -40,6 +40,9 @@ const (
 	StatusDuplicate    = "duplicate"
 )
 
+// ViewPublic is the view of a result that withholds what a person would not share: a full result is the other.
+const ViewPublic = "public"
+
 // RunRef says which run an upload is, and what it is.
 type RunRef struct {
 	Number        int            `json:"number" doc:"The run's number in its project: the order the project received its results."`

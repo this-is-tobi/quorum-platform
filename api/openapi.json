@@ -2203,6 +2203,32 @@
         ],
         "type": "object"
       },
+      "RunCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "refused": {
+            "description": "Of them, the runs refused when they were read.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "storedUnread": {
+            "description": "Of them, the runs stored unread.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Every run of the project.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "storedUnread",
+          "refused"
+        ],
+        "type": "object"
+      },
       "RunFiles": {
         "additionalProperties": false,
         "properties": {
@@ -2280,6 +2306,10 @@
       "RunPage": {
         "additionalProperties": false,
         "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/RunCounts",
+            "description": "The project's runs by what became of them, over every page and not the page's alone."
+          },
           "next": {
             "description": "The cursor that reads the next page. Absent on the last.",
             "type": "string"
@@ -2293,7 +2323,8 @@
           }
         },
         "required": [
-          "rows"
+          "rows",
+          "counts"
         ],
         "type": "object"
       },
@@ -2379,8 +2410,23 @@
       "RunRow": {
         "additionalProperties": false,
         "properties": {
+          "durationMs": {
+            "description": "How long the review took, as the result states it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "gaps": {
+            "description": "The gaps its result lists (meta.incomplete). Absent for a run that was not read.",
+            "format": "int64",
+            "type": "integer"
+          },
           "kept": {
             "description": "The findings the panel kept, over every profile.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "new": {
+            "description": "Of its kept, the findings it found first.",
             "format": "int64",
             "type": "integer"
           },
@@ -2412,6 +2458,16 @@
             ],
             "type": "string"
           },
+          "tokensIn": {
+            "description": "meta.usage.inputTokens. Absent in a public view and when the result holds none.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tokensOut": {
+            "description": "meta.usage.outputTokens. Absent in a public view and when the result holds none.",
+            "format": "int64",
+            "type": "integer"
+          },
           "view": {
             "description": "A full result or a public view. Empty while nothing was read of it.",
             "enum": [
@@ -2426,7 +2482,8 @@
           "quorumVersion",
           "status",
           "receivedAt",
-          "kept"
+          "kept",
+          "new"
         ],
         "type": "object"
       },
@@ -2554,6 +2611,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "files": {
+            "$ref": "#/components/schemas/RunFiles",
+            "description": "What the run reviewed of its files, one for each profile's coverage of a path, as the graph of each run's coverage counts them. Absent for a run that was not read."
+          },
           "ingestMs": {
             "description": "How long reading the result took, in milliseconds.",
             "format": "int32",
@@ -2616,6 +2677,10 @@
               "refused"
             ],
             "type": "string"
+          },
+          "unread": {
+            "$ref": "#/components/schemas/Unread",
+            "description": "Why the run waits, for a run stored, not read."
           },
           "uploadedBy": {
             "description": "The name of the person who uploaded it, empty when it was not a person.",
@@ -2944,6 +3009,24 @@
           "true",
           "false",
           "notExploitable"
+        ],
+        "type": "object"
+      },
+      "Unread": {
+        "additionalProperties": false,
+        "properties": {
+          "newer": {
+            "description": "Its release is newer than the newest this platform holds, as opposed to one between releases it holds.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The quorum release that wrote the result.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "newer"
         ],
         "type": "object"
       },

@@ -22,7 +22,8 @@ select
         || case when n % 10 = 0
                 then jsonb_build_object('incomplete', jsonb_build_array(jsonb_build_object('profile', 'security', 'reason', 'vote-failed', 'file', 'src/a.ts', 'detail', 'a vote failed')))
                 else '{}'::jsonb end,
-    jsonb_build_object('kept', 800, 'discarded', 100, 'unreviewed', 100),
+    (select jsonb_object_agg(profile, jsonb_build_object('kept', 100, 'new', n % 7, 'seen', 100 - n % 7, 'unreviewed', 10, 'discarded', 10))
+     from unnest('{security,code-review,best-practices}'::text[]) as profile),
     received - interval '4 minutes', 240000 + n, received, received
 from seed_projects sp
 cross join lateral generate_series(1, sp.runs) as n

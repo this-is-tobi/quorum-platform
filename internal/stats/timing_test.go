@@ -13,10 +13,15 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 )
 
+// capBound is the bound of a request at an API's maximum. The pages' budget is 200 ms (Decision 13) for the calls
+// they make, at the sizes they ask for; a request at the maximum is not one a page makes, and is bounded all the same,
+// at twice that, so that a query growing faster than what it reads fails here, while a runner of two vCPUs does not.
+const capBound = 400 * time.Millisecond
+
 // The race detector slows what it watches by a factor that depends on the machine, so a bound on a time is no
 // bound under it: this test is built without it, and run by `make test-perf` and by a job of CI's own.
 
-func TestStatsAnswerUnder200msAt1000FindingsAnd100Runs(t *testing.T) {
+func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 	const (
 		warm     = 3
 		calls    = 40
@@ -52,11 +57,22 @@ func TestStatsAnswerUnder200msAt1000FindingsAnd100Runs(t *testing.T) {
 	}
 	admin, _ := p.SignIn("ada", authz.Admin)
 
+	// The calls at an API's maximum, which have capBound in place of the pages' bound.
+	atTheCap := []string{
+		"/v1/stats/runs?project=acme-payments&last=100",
+		"/v1/stats/judgement-time?weeks=52",
+		"/v1/projects/acme-payments/runs?limit=200",
+	}
 	paths := []string{
 		"/v1/stats/summary",
 		"/v1/stats/open?by=project",
 		"/v1/stats/open?by=profile&project=acme-payments",
 		"/v1/stats/runs?project=acme-payments",
+		// The caps of the two aggregates a person can widen: the runs a graph draws, and the weeks of judgements; and the
+		// runs page's list, at the most runs a page holds.
+		atTheCap[0],
+		atTheCap[1],
+		atTheCap[2],
 		"/v1/stats/age",
 		"/v1/stats/age?project=acme-payments",
 		"/v1/stats/judgement-time",
@@ -68,6 +84,7 @@ func TestStatsAnswerUnder200msAt1000FindingsAnd100Runs(t *testing.T) {
 		"/v1/attention?project=acme-payments",
 		"/v1/projects",
 		"/v1/projects/acme-payments",
+		"/v1/projects/acme-payments/runs",
 		// The queue, over the 1,000 findings of a project and the 1,150 of the organization, in each order, with a finding's place in it.
 		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall&sort=level&limit=200",
 		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall&sort=first-seen&limit=200",
@@ -96,8 +113,12 @@ func TestStatsAnswerUnder200msAt1000FindingsAnd100Runs(t *testing.T) {
 		// The 95th percentile of 40 samples, by the nearest rank: the 38th.
 		p95 := took[calls*95/100-1]
 		t.Logf("%s: median %v, p95 %v", path, took[calls/2], p95)
-		if p95 >= bound {
-			t.Errorf("%s: the 95th percentile is %v, want under %v", path, p95, bound)
+		limit := bound
+		if slices.Contains(atTheCap, path) {
+			limit = capBound
+		}
+		if p95 >= limit {
+			t.Errorf("%s: the 95th percentile is %v, want under %v", path, p95, limit)
 		}
 	}
 }

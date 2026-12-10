@@ -75,12 +75,32 @@ limit 1;
 
 -- name: ListRuns :many
 -- A page of the runs of a project, the newest first: those numbered below the cursor's when there is one, and at
--- most the limit's.
-select number, source, quorum_version, view, status, received_at, counts
+-- most the limit's. With, for a run that was read, the gaps it lists, how long it took and its usage as the result
+-- states it.
+select number, source, quorum_version, view, status, received_at, counts, run_gaps(meta) as gaps, duration_ms,
+       (meta -> 'usage')::jsonb as usage
 from runs
 where project_id = sqlc.arg(project_id)::uuid and (sqlc.narg(after)::int is null or number < sqlc.narg(after)::int)
 order by number desc
 limit sqlc.arg(row_limit)::int;
+
+-- name: RunFoundFirst :many
+-- How many of the findings each of the runs named kept were found first in it: a finding is new in the run whose
+-- number is its first, however late that run was read. One rule for the runs' list and for the graphs of the
+-- stats, so that the two say the same of a run. A run that found none first has no row.
+select r.number, count(*)::int as found_first
+from runs r
+join occurrences o on o.run_id = r.id and o.list = 'kept'
+join findings f on f.id = o.finding_id and f.first_run = r.number
+where r.project_id = sqlc.arg(project_id)::uuid and r.number = any(sqlc.arg(runs)::int[])
+group by r.number;
+
+-- name: RunCounts :one
+-- How many runs a project holds, over every page of its list, and how many of them are stored unread and refused.
+select count(*)::int as total,
+       (count(*) filter (where status = 'stored-unread'))::int as stored_unread,
+       (count(*) filter (where status = 'refused'))::int as refused
+from runs where project_id = $1;
 
 -- name: GetRun :one
 -- A run of a project by its number, with the name of the person who uploaded it.

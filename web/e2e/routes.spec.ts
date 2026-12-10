@@ -56,7 +56,7 @@ test.describe('on the shared server, as the admin', () => {
       [`/projects/${slug}/findings`, 'Findings'],
       [`/projects/${slug}/findings/${finding}`, /./],
       [`/projects/${slug}/runs`, 'Runs'],
-      [`/projects/${slug}/runs/1`, /^Run #1 · /],
+      [`/projects/${slug}/runs/1`, /^Run #1$/],
     ] as const) {
       await page.goto(path)
 

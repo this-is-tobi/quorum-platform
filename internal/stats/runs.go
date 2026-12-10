@@ -2,8 +2,6 @@ package stats
 
 import (
 	"context"
-	"encoding/json"
-	"math"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -13,12 +11,6 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
-)
-
-const (
-	defaultRuns = 20
-	mostRuns    = 100
-	viewPublic  = "public"
 )
 
 // RunStats is what the last runs that were read say, for the graphs of kept findings, coverage, time and tokens.
@@ -46,14 +38,8 @@ type RunStat struct {
 	CostUsd              *float64  `json:"costUsd,omitempty" doc:"meta.usage.costUsd, only when the result states one."`
 }
 
-// RunFiles is a run's coverage, each file of each profile in one of five places.
-type RunFiles struct {
-	Whole      int `json:"whole" doc:"Reviewed, nothing left and no gap."`
-	Part       int `json:"part" doc:"Partial, or reviewed with a range left."`
-	Excluded   int `json:"excluded" doc:"Left out of the review."`
-	Unreviewed int `json:"unreviewed" doc:"Any other status."`
-	Gap        int `json:"gap" doc:"Reviewed, no range left, and a gap of the profile names the file."`
-}
+// RunFiles is a run's coverage, the one a run's own page gives.
+type RunFiles = ingest.RunFiles
 
 type runsInput struct {
 	Project string `query:"project" required:"true" maxLength:"64" doc:"The project's slug."`
@@ -61,30 +47,6 @@ type runsInput struct {
 }
 
 type runsOutput struct{ Body RunStats }
-
-// usageOf reads a run's usage as its result states it: tokens as whole numbers, the cost when it is stated.
-// A usage that is no object, or a number that is no number, is none.
-func usageOf(raw []byte) (in, out *int64, cost *float64) {
-	if len(raw) == 0 {
-		return nil, nil, nil
-	}
-	var usage struct {
-		InputTokens  *float64 `json:"inputTokens"`
-		OutputTokens *float64 `json:"outputTokens"`
-		CostUsd      *float64 `json:"costUsd"`
-	}
-	if json.Unmarshal(raw, &usage) != nil {
-		return nil, nil, nil
-	}
-	whole := func(n *float64) *int64 {
-		if n == nil || math.IsNaN(*n) || math.IsInf(*n, 0) || *n < 0 || *n > math.MaxInt64/2 {
-			return nil
-		}
-		v := int64(math.Round(*n))
-		return &v
-	}
-	return whole(usage.InputTokens), whole(usage.OutputTokens), usage.CostUsd
-}
 
 // coverageKey is a run's coverage of one file of one profile.
 type coverageKey struct {
@@ -135,6 +97,14 @@ func registerRuns(a huma.API, reg *routes.Registry, s *store.Store, clock func()
 				for i, r := range rows {
 					numbers[i] = r.Number
 				}
+				found, err := q.RunFoundFirst(ctx, db.RunFoundFirstParams{ProjectID: id, Runs: numbers})
+				if err != nil {
+					return err
+				}
+				foundFirst := make(map[int32]int32, len(found))
+				for _, f := range found {
+					foundFirst[f.Number] = f.FoundFirst
+				}
 				covered, err := q.RunFileCounts(ctx, db.RunFileCountsParams{ProjectID: id, Runs: numbers})
 				if err != nil {
 					return err
@@ -149,18 +119,18 @@ func registerRuns(a huma.API, reg *routes.Registry, s *store.Store, clock func()
 				}
 				files := make(map[int32]RunFiles, len(covered))
 				for _, c := range covered {
-					files[c.Run] = RunFiles{Whole: int(c.Whole), Part: int(c.Part), Excluded: int(c.Excluded), Unreviewed: int(c.Unreviewed), Gap: int(c.Gap)}
+					files[c.Run] = ingest.RunFilesOf(c)
 				}
 				whole, noEvidence := absences(silent, coverage)
 				for _, r := range rows {
 					run := RunStat{
-						Number: int(r.Number), ReceivedAt: r.ReceivedAt, View: r.View, Kept: int(r.Kept), New: int(r.FoundFirst),
-						SeenBefore:           int(r.Kept - r.FoundFirst),
+						Number: int(r.Number), ReceivedAt: r.ReceivedAt, View: r.View, Kept: int(r.Kept), New: int(foundFirst[r.Number]),
+						SeenBefore:           int(r.Kept - foundFirst[r.Number]),
 						NotSeenReviewedWhole: whole[r.Number], NotSeenNoEvidence: noEvidence[r.Number],
 						Gaps: int(r.Gaps), FirstGap: r.FirstGap, Files: files[r.Number], DurationMs: r.DurationMs,
 					}
-					if r.View != viewPublic {
-						run.TokensIn, run.TokensOut, run.CostUsd = usageOf(r.Usage)
+					if r.View != ingest.ViewPublic {
+						run.TokensIn, run.TokensOut, run.CostUsd = ingest.UsageOf(r.Usage)
 					}
 					out.Runs = append(out.Runs, run)
 				}

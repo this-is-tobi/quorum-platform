@@ -125,13 +125,12 @@ join projects p on p.id = r.project_id and p.archived_at is null
 where r.received_at > sqlc.arg(since)::timestamptz;
 
 -- name: RunStatsRows :many
--- The last runs of a project that were read, the oldest first: what each kept, how many of those findings it
--- found first and how many it had seen before, the gaps it lists with the reason of the first, how long it
--- took and its usage as the result states it. A finding is new in the run whose number is its first.
+-- The last runs of a project that were read, the oldest first: what each kept, the gaps it lists with the
+-- reason of the first, how long it took and its usage as the result states it. How many of the kept
+-- findings it found first is RunFoundFirst's, which the runs' list reads as well.
 select
     r.number, r.received_at, coalesce(r.view, 'full')::text as view,
     coalesce(k.kept, 0)::int as kept,
-    coalesce(k.found_first, 0)::int as found_first,
     run_gaps(r.meta) as gaps,
     coalesce(r.meta #>> '{incomplete,0,reason}', '')::text as first_gap,
     r.duration_ms,
@@ -143,12 +142,9 @@ from (
     limit sqlc.arg(last)::int
 ) r
 left join lateral (
-    select
-        count(*) filter (where o.list = 'kept') as kept,
-        count(*) filter (where o.list = 'kept' and f.first_run = r.number) as found_first
+    select count(*) as kept
     from occurrences o
-    join findings f on f.id = o.finding_id
-    where o.run_id = r.id
+    where o.run_id = r.id and o.list = 'kept'
 ) k on true
 order by r.number;
 

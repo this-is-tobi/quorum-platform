@@ -1,12 +1,11 @@
 import type { components } from '~/types/api'
-import { describe, expect, it } from 'vitest'
-import { runRowWords, runWords, storedReason } from './run'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { coverageLine, coverageWords, profileColumns, runPage, runTitle, runWords, storedReason } from './run'
 
 type Run = components['schemas']['RunView']
-type Row = components['schemas']['RunRow']
 
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
-const context = { project: 'example-project', quorum: { first: '0.18.0', last: '0.19.0' } }
+const context = { quorum: { first: '0.18.0', last: '0.19.0' } }
 
 const stages = { research: 1200, dedup: 5, panel: 2900 }
 const profileMeta = (research: object | undefined, extra: object = {}) => ({ ...research === undefined ? {} : { research }, stages, ...extra })
@@ -44,19 +43,43 @@ function full(meta: object = {}, extra: Partial<Run> = {}): Run {
   }
 }
 
+// The times a run starts at are the browser's, so that every spec of them fixes the zone.
+const zone = process.env.TZ
+beforeEach(() => {
+  process.env.TZ = 'America/New_York'
+})
+afterEach(() => {
+  if (zone === undefined) {
+    delete process.env.TZ
+  } else {
+    process.env.TZ = zone
+  }
+})
+
 describe('runWords', () => {
   it('words a full result: its head, when it ran, each profile with its stages and what recovery did, and the lines that are none', () => {
     const words = runWords(full(), context)
 
-    expect(words.head).toBe('Run #3 · example-project · range aaaaaaa...ccccccc · quorum 0.18.0 · a full result · uploaded by Ada')
-    expect(words.facts).toBe('security, code-review · started 10:04:05 UTC on 2026-11-30 · took 7m42s · read in 1.5s')
+    expect(words.head).toBe('Run #3')
+    expect(words.about).toBe('range aaaaaaa...ccccccc · quorum 0.18.0 · a full result · uploaded by Ada')
+    expect(words.facts).toBe('security, code-review · started 05:04:05 on 2026-11-30 · took 7m42s · read in 1.5s')
     expect(words.profiles).toEqual([
       {
-        line: 'security  research 2 parts · 7 findings listed · panel 18 votes · 2 kept, 4 discarded, 1 unreviewed',
+        profile: 'security',
+        research: '2 parts · 7 listed',
+        panel: '18 votes',
+        kept: '2',
+        discarded: '4',
+        unreviewed: '1',
         stages: 'stages: research 1.2s · dedup 0.0s · panel 2.9s',
       },
       {
-        line: 'code-review  research 1 part · 1 finding listed · panel 1 vote · 1 kept, 0 discarded, 0 unreviewed',
+        profile: 'code-review',
+        research: '1 part · 1 listed',
+        panel: '1 vote',
+        kept: '1',
+        discarded: '0',
+        unreviewed: '0',
         stages: 'stages: research 1.2s · dedup 0.0s · panel 2.9s',
         recovered: 'recovered: 1 part split into 3 pieces, 2 hunks unread',
       },
@@ -68,7 +91,21 @@ describe('runWords', () => {
       { label: 'left out', items: ['none'] },
       { label: 'flags', items: ['none'] },
     ])
+    expect(words.cards.map(card => card.title)).toEqual(['Gaps', 'Adapted', 'Tokens and calls', 'Left out', 'Flags'])
     expect(words.download).toBe(false)
+  })
+
+  it('groups the listed count of a research in threes, as every full count is', () => {
+    const words = runWords(full({ profiles: { security: profileMeta({ parts: 2, listed: 1204, panel: 6, capped: 0, saturated: 0 }) } }), context)
+
+    expect(words.profiles[0]!.research).toBe('2 parts · 1,204 listed')
+  })
+
+  it('words the time a run started in the browser\'s zone, and the date it falls on there', () => {
+    process.env.TZ = 'Asia/Tokyo'
+
+    expect(runWords(full({}, { startedAt: '2026-11-30T20:04:05.000Z' }), context).facts).toContain('started 05:04:05 on 2026-12-01')
+    expect(runWords(full({}, { startedAt: 'not a time' }), context).facts).not.toContain('started')
   })
 
   it('words the tokens with the cost when the result states one, and without it when it does not', () => {
@@ -125,8 +162,9 @@ describe('runWords', () => {
     })
     const words = runWords(view, context)
 
-    expect(words.head).toBe('Run #3 · example-project · range aaaaaaa...ccccccc · quorum 0.18.0 · a public view · uploaded by Ada')
-    expect(words.profiles).toEqual([{ line: 'code-review  research withheld from a public view · 1 kept, 4 discarded, 0 unreviewed', stages: 'stages: research 1.2s · dedup 0.0s · panel 2.9s' }])
+    expect(words.head).toBe('Run #3')
+    expect(words.about).toBe('range aaaaaaa...ccccccc · quorum 0.18.0 · a public view · uploaded by Ada')
+    expect(words.profiles).toEqual([{ profile: 'code-review', research: 'withheld', panel: 'withheld', kept: '1', discarded: '4', unreviewed: '0', stages: 'stages: research 1.2s · dedup 0.0s · panel 2.9s' }])
     expect(words.details).toEqual([
       { label: 'adapted', items: ['none'] },
       { label: 'tokens', items: ['withheld from a public view'] },
@@ -138,19 +176,19 @@ describe('runWords', () => {
   })
 
   it('names the provenance of a run and who uploaded it', () => {
-    expect(runWords(full({}, { provenance: 'ci', uploadedBy: '' }), context).head).toMatch(/ · sent by CI$/)
-    expect(runWords(full({}, { provenance: 'runner', uploadedBy: '' }), context).head).toMatch(/ · run by a runner$/)
-    expect(runWords(full({}, { uploadedBy: '' }), context).head).toMatch(/ · uploaded$/)
+    expect(runWords(full({}, { provenance: 'ci', uploadedBy: '' }), context).about).toMatch(/ · sent by CI$/)
+    expect(runWords(full({}, { provenance: 'runner', uploadedBy: '' }), context).about).toMatch(/ · run by a runner$/)
+    expect(runWords(full({}, { uploadedBy: '' }), context).about).toMatch(/ · uploaded$/)
   })
 
   it('reads a profile a result names like an object\'s own key, never through its prototype', () => {
     const words = runWords(full({ profiles: {} }, { profiles: [{ profile: 'constructor', kept: 1, unreviewed: 0, discarded: 0, votes: 3 }] }), context)
 
-    expect(words.profiles).toEqual([{ line: 'constructor · 1 kept, 0 discarded, 0 unreviewed' }])
+    expect(words.profiles).toEqual([{ profile: 'constructor', research: '—', panel: '—', kept: '1', discarded: '0', unreviewed: '0' }])
   })
 
   it('words a run stored and not read, newer than the platform, with its download', () => {
-    const stored = runWords({ number: 2, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '9.0.0', status: 'stored-unread', profiles: [], receivedAt: '2026-11-30T10:12:00Z' }, context)
+    const stored = runWords({ number: 2, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '9.0.0', status: 'stored-unread', unread: { version: '9.0.0', newer: true }, profiles: [], receivedAt: '2026-11-30T10:12:00Z' }, context)
 
     expect(stored.head).toBe('Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.')
     expect(stored.download).toBe(true)
@@ -158,14 +196,16 @@ describe('runWords', () => {
     expect(stored.details).toEqual([])
   })
 
-  it('words a stored run of a release the platform does not hold, which is not one newer than the last', () => {
+  it('words why a stored run waits as the platform says it, and compares no version itself', () => {
     const base = { number: 2, provenance: 'upload' as const, uploadedBy: 'Ada', status: 'stored-unread' as const, profiles: [], receivedAt: '2026-11-30T10:12:00Z' }
-    const wide = { project: 'example-project', quorum: { first: '0.18.0', last: '0.20.0' } }
+    const wide = { quorum: { first: '0.18.0', last: '0.20.0' } }
+    const unread = (version: string, newer: boolean) => ({ ...base, quorumVersion: version, unread: { version, newer } })
 
-    expect(runWords({ ...base, quorumVersion: '0.19.0-rc.1' }, wide).head).toBe('Run #2 · stored, not read: quorum 0.19.0-rc.1 is a release this platform does not hold, which reads 0.18.0 to 0.20.0. It is read once the platform is updated.')
-    expect(runWords({ ...base, quorumVersion: '0.21.0' }, wide).head).toContain('quorum 0.21.0 is newer than this platform')
-    expect(runWords({ ...base, quorumVersion: '0.19.0' }, wide).head).toContain('quorum 0.19.0 is a release this platform does not hold')
-    expect(runWords({ ...base, quorumVersion: '0.21.0+build' }, wide).head).toContain('is a release this platform does not hold')
+    expect(runWords(unread('0.19.0-rc.1', false), wide).head).toBe('Run #2 · stored, not read: quorum 0.19.0-rc.1 is a release this platform does not hold, which reads 0.18.0 to 0.20.0. It is read once the platform is updated.')
+    expect(runWords(unread('0.21.0', true), wide).head).toContain('quorum 0.21.0 is newer than this platform')
+    // The words follow the field alone: a release that looks newer to a comparison, said not to be, is not one.
+    expect(runWords(unread('0.21.0', false), wide).head).toContain('quorum 0.21.0 is a release this platform does not hold')
+    expect(runWords({ ...base, quorumVersion: '0.21.0' }, wide).head).toContain('is a release this platform does not hold')
   })
 
   it('words a run refused when it was read with the title of the problem, as it was sent', () => {
@@ -179,22 +219,92 @@ describe('runWords', () => {
     const bare = runWords(full({ adaptations: undefined, calls: undefined, incomplete: undefined, leftOut: undefined, flags: undefined }), context)
 
     expect(bare.details).toEqual([])
+    expect(bare.cards).toEqual([])
+  })
+
+  it('groups the lines into cards in the order the page draws them, the tokens and the calls in one', () => {
+    const words = runWords(full({ usage: { inputTokens: 5, outputTokens: 6 }, relatedCode: { status: 'off', reason: 'diff' }, calls: { local: { model: 'm', served: [], vote: { calls: 1, failed: {}, stopped: 0, retried: 0 } } } }), context)
+
+    expect(words.cards.map(card => [card.title, card.lines.map(line => line.label)])).toEqual([
+      ['Gaps', ['gaps']],
+      ['Adapted', ['adapted']],
+      ['Tokens and calls', ['tokens', 'calls']],
+      ['Left out', ['left out']],
+      ['Flags', ['flags']],
+      ['Related', ['related']],
+    ])
   })
 })
 
-describe('runRowWords', () => {
-  const row = (extra: Partial<Row> = {}): Row => ({ number: 4, source: range, quorumVersion: '0.18.0', view: 'full', status: 'read', receivedAt: '2026-11-30T10:12:00Z', kept: 3, ...extra })
-  const now = new Date('2026-11-30T12:12:00Z')
-
-  it('words a run as the list shows it: its number, source, release, when it was received and how many it kept', () => {
-    expect(runRowWords(row(), now)).toBe('Run #4 · range aaaaaaa...ccccccc · quorum 0.18.0 · 2h ago · 3 kept')
+describe('runPage', () => {
+  it('titles the page with the run\'s number', () => {
+    expect(runTitle(16)).toBe('Run #16')
   })
 
-  it('ends a run that was stored and not read with that, and one that was refused with that', () => {
-    expect(runRowWords(row({ status: 'stored-unread', source: undefined, view: undefined, kept: 0, quorumVersion: '9.0.0' }), now)).toBe('Run #4 · quorum 9.0.0 · 2h ago · 0 kept · stored, not read')
-    expect(runRowWords(row({ status: 'refused' }), now)).toBe('Run #4 · range aaaaaaa...ccccccc · quorum 0.18.0 · 2h ago · 3 kept · refused when read')
+  it('names the actions and the cards of the page, and the state of a run the platform does not hold', () => {
+    expect(runPage).toEqual({
+      findings: 'Open its findings',
+      download: 'Download the result',
+      profiles: 'Profiles',
+      coverage: 'Coverage',
+      loading: 'the run',
+      noSuchRun: { title: 'No such run.', back: 'Back to the runs' },
+    })
+  })
+})
+
+describe('profileColumns', () => {
+  it('names the columns of the profiles\' table', () => {
+    expect(profileColumns).toEqual({ profile: 'Profile', research: 'Research', panel: 'Panel', kept: 'Kept', discarded: 'Discarded', unreviewed: 'Unreviewed' })
+  })
+})
+
+describe('coverageLine', () => {
+  it('words how many files were reviewed whole, in part and left', () => {
+    expect(coverageLine(41, 38, 2, 1)).toBe('41 files: 38 reviewed whole · 2 in part · 1 left')
+    expect(coverageLine(1, 1, 0, 0)).toBe('1 file: 1 reviewed whole · 0 in part · 0 left')
+    expect(coverageLine(1204, 1000, 100, 104)).toBe('1,204 files: 1,000 reviewed whole · 100 in part · 104 left')
+  })
+})
+
+describe('coverageWords', () => {
+  const files = { whole: 38, part: 2, excluded: 1, unreviewed: 0, gap: 0 }
+  const coverage = [
+    { file: 'src/a.ts', status: 'reviewed' },
+    { file: 'src/io/legacy.ts', status: 'partial', reason: 'token-cap' },
+    { file: 'src/b.ts', status: 'reviewed', left: [{ start: 1, end: 4, reason: 'token-cap' }] },
+    { file: 'docs/notes.md', status: 'excluded', reason: 'skipped' },
+    { file: 'src/c.ts', status: 'unreviewed' },
+  ]
+
+  it('counts the files by what the platform says, and names each one not reviewed whole as the result lists it', () => {
+    const words = coverageWords(full({ profiles: { security: { coverage }, 'code-review': { coverage: [coverage[1]] } }, leftOut: [{ file: 'docs/notes.md', reason: 'skipped', rule: 'lockfile' }] }, { files }))
+
+    expect(words?.line).toBe('41 files: 38 reviewed whole · 2 in part · 1 left')
+    expect(words?.bar).toEqual({ whole: 38, part: 2, left: 1 })
+    expect(words?.files.map(file => [file.file, file.words])).toEqual([
+      ['src/io/legacy.ts', 'reviewed in part (the review\'s token cap stopped part of the profile\'s work) · security'],
+      ['src/b.ts', 'reviewed in part · security'],
+      ['docs/notes.md', 'excluded (a path review skipped the file (a lockfile)) · security'],
+      ['src/c.ts', 'not reviewed · security'],
+      ['src/io/legacy.ts', 'reviewed in part (the review\'s token cap stopped part of the profile\'s work) · code-review'],
+    ])
   })
 
+  it('counts a file left to a gap as left, says none for a run that covered no file, and nothing for a run not read', () => {
+    expect(coverageWords(full({}, { files: { whole: 3, part: 0, excluded: 0, unreviewed: 1, gap: 2 } }))?.line).toBe('6 files: 3 reviewed whole · 0 in part · 3 left')
+    expect(coverageWords(full({}, { files: { whole: 0, part: 0, excluded: 0, unreviewed: 0, gap: 0 } }))?.line).toBe('none')
+    expect(coverageWords(full())).toBeUndefined()
+  })
+
+  it('reads a coverage a result names like an object\'s own key, never through its prototype', () => {
+    const words = coverageWords(full({ profiles: {} }, { profiles: [{ profile: 'constructor', kept: 0, unreviewed: 0, discarded: 0, votes: 0 }], files }))
+
+    expect(words?.files).toEqual([])
+  })
+})
+
+describe('storedReason', () => {
   it('says why a run was stored and not read, after its quorum version', () => {
     expect(storedReason(true)).toBe('is newer than this platform')
     expect(storedReason(false)).toBe('is a release this platform does not hold')
