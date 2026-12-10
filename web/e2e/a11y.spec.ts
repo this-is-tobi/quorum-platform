@@ -199,10 +199,12 @@ async function axeProblems(page: Page, name: string) {
 }
 
 // Playwright's Firefox crashes its content process inside axe's `analyze()` on the views that draw a finding,
-// at every theme and contrast. Chromium scans them in every combination and WebKit once. Lift this once a
-// Playwright release passes 50 repeats in a row. The rule is the view's name, so a view of the finding page
-// that a later task adds is covered; the list of findings is no such view, and the page that finds no finding draws none.
-const drawsAFinding = (view: View) => /^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found'
+// at every theme and contrast, and on the two that draw a run's cards (`run` and `run-public`): scanned alone 30
+// times, `run` crashed 14 times and `run-public` 7, while `run-stored`, `run-refused` and `runs` never did. Chromium
+// scans them in every combination and WebKit once. Lift this once a Playwright release passes 50 repeats in a row
+// of each. The rule is the view's name, so a view of the finding page that a later task adds is covered; the list
+// of findings is no such view, and the page that finds no finding draws none.
+const crashesFirefox = (view: View) => (/^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found') || view.name === 'run' || view.name === 'run-public'
 
 /**
  * Eight tests a view, one for each combination of theme, contrast and width, each titled with the view and the
@@ -221,7 +223,7 @@ function matrix(views: View[], seed: () => Seed) {
             const everywhere = width === 1280 && theme === 'light' && contrast === 'standard'
             const which = `${view.name}, ${theme} theme, ${contrast} contrast, ${width} px`
             test(`finds no WCAG 2.2 AA violation on ${which}`, everywhere ? { tag: '@browsers' } : {}, async ({ page, browserName }) => {
-              test.fixme(everywhere && browserName === 'firefox' && drawsAFinding(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding')
+              test.fixme(everywhere && browserName === 'firefox' && crashesFirefox(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding or a run')
               await open(page, view, seed(), theme, contrast)
               await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
               await settle(page, which)
