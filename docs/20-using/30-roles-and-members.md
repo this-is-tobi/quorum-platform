@@ -54,7 +54,7 @@ The app does not keep this table. It reads each role and the permissions the pla
 
 ## The members page
 
-An admin opens `Members` at `/settings/members`, in the sidebar's `Administration` group (`/admin`, which 0.1.0 opened, leads there). It reads `GET /v1/admin/members` and alone, so it loads and fails on its own: a list that did not load says so, with a `Reload`, and never draws a table it could not read.
+An admin opens `Members` at `/settings/members`, in the sidebar's `Administration` group (`/admin`, which 0.1.0 opened, leads there). It reads `GET /v1/admin/members` and that call alone, so it loads and fails on its own: a list that did not load says so, with a `Reload`, and never draws a table it could not read.
 
 - **The table** has a row for each person: their `Name`, their `Identity`, `<issuer host> · <subject>` in monospace, whole in the page and selectable with one click, with a `Copy` button named for the person (`Copy Ada's identity`) that copies it whole, their `Role` and when they were `Last seen`. A person who signed in with the local mode's code has `this machine` for a host.
 - **The count** above the table is `<n> people · <a> admin(s)`, and `1 person` in the singular, of everyone listed, whatever the search shows. With one person the table is followed by `Invite colleagues: they appear here after their first sign-in.`
@@ -111,7 +111,7 @@ The check holds when two admins lower each other at once. The platform decides t
 
 This release holds roles at the organization's level alone: no team, no membership of a project beside the organization's role, and no step-up for the admin, a fresh sign-in asked before an admin's change. The function that decides already takes the project a request names, and answers the same for every project of the organization.
 
-Four permissions are named and granted to no role yet, so that no route can name one before its version needs it: `findings.export`, `proofs.view`, `keys.manage` and `audit.read`.
+Four permissions are named and granted to no role, and no route names one: `findings.export`, `proofs.view`, `keys.manage` and `audit.read`.
 
 ## Next
 

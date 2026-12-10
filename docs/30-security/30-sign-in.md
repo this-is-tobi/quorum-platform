@@ -146,7 +146,7 @@ The database keeps its SHA-256 and nothing else, and the platform compares what 
 Set-Cookie: qp-session=<32 random bytes in base64url>; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict
 ```
 
-It differs from the cookie of the other mode, above, in two words: **no `__Host-` prefix and no `Secure`**. Browsers differ on both on `http://localhost`, a Linux WebKit drops a `Secure` cookie on a loopback `http` origin, and the platform cannot see a browser refuse a cookie, so this mode sets the one cookie every browser keeps. It is `HttpOnly`, `SameSite=Strict` and without a `Domain` all the same, and set on a loopback origin alone: a public URL that is none signs no one in, and spends no code. The start log's `sign-in` line says it, as the admin page's does: `a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix`.
+It differs from the cookie of the other mode, above, in two words: **no `__Host-` prefix and no `Secure`**. Browsers differ on both on `http://localhost`, a Linux WebKit drops a `Secure` cookie on a loopback `http` origin, and the platform cannot see a browser refuse a cookie, so this mode sets the one cookie every browser keeps. It is `HttpOnly`, `SameSite=Strict` and without a `Domain` all the same, and set on a loopback origin alone: a public URL that is none signs no one in, and spends no code. The start log's `sign-in` line says it, as the platform page's does: `a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix`.
 
 Everywhere the platform reads the session's cookie, the sign-out's check included, it reads the name of its mode, so `qp-session` is no session in the other mode, and `__Host-Http-qp-session` is none in this one. The session itself is the same row, of mode `local`, keyed by the cookie's SHA-256, ended when idle, at its absolute end or when it signs out, as in [the other mode's lifetimes](#how-long-a-session-lives). It keeps no token, since there is no provider: signing out answers `/` as where the browser goes next.
 
@@ -171,7 +171,7 @@ The web app is built with the word `QP_CSP_NONCE` where a nonce goes: Vite write
 
 **The shell is never cached**, because its nonce is fresh for each response: `Cache-Control: no-store`. The files under `/assets/` have a hash in their names, so a response never changes and may be kept for good: `Cache-Control: public, max-age=31536000, immutable`.
 
-Reka UI, the library of the app's dialogs, menus, tooltips and toasts, writes one `<style>` element when one of its scrolling lists (a select's or a combobox's) opens; no part the app draws does it today, since every select is the native one. The policy lets such an element run only with the nonce, so the app hands the nonce to the library once, from the meta tag, and a part added later wears it. No template of the app has a `style` attribute: its styles are classes.
+Reka UI, the library of the app's dialogs, menus and tooltips (the toasts are vue-sonner's), writes one `<style>` element when one of its scrolling lists (a select's or a combobox's) opens; no part the app draws does it today, since every select is the native one. The policy lets such an element run only with the nonce, so the app hands the nonce to the library once, from the meta tag, and a part added later wears it. No template of the app has a `style` attribute: its styles are classes.
 
 ## Trusted Types
 
@@ -179,7 +179,7 @@ Reka UI, the library of the app's dialogs, menus, tooltips and toasts, writes on
 
 The app renders text as text. A lint rule makes `v-html` an error, so no string a model, a diff or a person wrote is ever read as markup.
 
-**The browser suite checks it in Chromium, Firefox and WebKit.** It opens each primitive the app uses, the dialog, the selects, the tooltip and the toast, under the enforced policy. It then writes a string through `innerHTML` and sees the browser refuse it with a `TypeError`. A browser that does not enforce Trusted Types ignores those two directives, and the rest of the policy holds.
+**The browser suite checks it in Chromium, Firefox and WebKit.** It opens each primitive the app uses, the switcher's popover, the menus, the dialogs, the tooltip and the toast, under the enforced policy. It then writes a string through `innerHTML` and sees the browser refuse it with a `TypeError`. A browser that does not enforce Trusted Types ignores those two directives, and the rest of the policy holds.
 
 Two checks hold the whole suite, not one spec. The first is the page's own: every spec of the suite fails when a page it opened saw a `securitypolicyviolation` event, whatever the spec was about, which is how Chromium is held, since a headless Chromium never delivers its reports. The second is the count of reports: the last spec of each browser reads `quorum_platform_csp_reports_total` and expects none, which holds what Firefox and WebKit sent. The suite also draws a result made of quorum's hostile inputs and of a corpus of markup, scripts and links, and sees that no element, dialog or request off the platform's origin comes of it, and axe finds no WCAG 2.2 AA violation on any view under the same policy: in both themes and both contrasts in Chromium, and in one pass a view, at the light theme and standard contrast, in Firefox and WebKit, but for the finding page in Firefox, which crashes there.
 
@@ -197,7 +197,7 @@ The route is public and takes no header from the page: the browser sends a repor
 
 `QUORUM_PLATFORM_CSP_REPORT_ONLY` is `false` by default: the policy above is enforced, on one machine, in a container and on a cluster alike, and the chart sets it `false` too. The browser suite runs with it `false`, in Chromium, Firefox and WebKit, and the last spec of each browser holds that the whole suite caused no report.
 
-The variable is there for someone who has to debug a page the policy breaks. Set it to `true` and the platform sends the same policy under `Content-Security-Policy-Report-Only`: a browser reports what it would have refused, and refuses nothing, so a page the policy would break is a line in the metric and not a blank screen. The shell keeps one directive enforced, `frame-ancestors 'none'`, which a report-only policy cannot hold and which no page of the app can break. Read the reports, fix the page, and set it back: while it is `true` the page is not protected, and the admin page's `policy` line says `report-only`.
+The variable is there for someone who has to debug a page the policy breaks. Set it to `true` and the platform sends the same policy under `Content-Security-Policy-Report-Only`: a browser reports what it would have refused, and refuses nothing, so a page the policy would break is a line in the metric and not a blank screen. The shell keeps one directive enforced, `frame-ancestors 'none'`, which a report-only policy cannot hold and which no page of the app can break. Read the reports, fix the page, and set it back: while it is `true` the page is not protected, and the platform page's `policy` line says `report-only`.
 
 ## Next
 

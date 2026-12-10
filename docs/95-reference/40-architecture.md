@@ -27,6 +27,7 @@ make build        # builds the app, then the binary that embeds it
 make web-lint     # ESLint, vue-tsc and knip
 make web-test     # Vitest
 make e2e-web      # Playwright, in Chromium, Firefox and WebKit, against bin/quorum-platform; needs Docker
+make docs-screenshots   # writes the README's two screenshots from the suite's fixture, on purpose and never in CI; needs Docker
 ```
 
 The binary serves from a database, so the browser suite needs one: `make e2e-web` needs Docker and the test database, and the suite's configuration starts and migrates it before its servers (`make test-db-up test-db-migrate`: the throwaway PostgreSQL of `compose.test.yaml`, on `127.0.0.1` alone).
@@ -34,6 +35,8 @@ The binary serves from a database, so the browser suite needs one: `make e2e-web
 The container image builds the app in its own stage, with the Bun the repository pins, and the Go stage takes the result in. A binary built before `make web` serves the API and answers the app's shell with 503, `the web app is not in this build: run make web, then make build`.
 
 The app's types are generated from the API's document, `make generate` writing `web/src/types/api.d.ts`, and `make generate-check` fails when the committed file differs; the web app's own job in CI fails on the same drift. The app talks to the API through one typed client, `web/src/lib/api.ts`, which adds the header the platform asks of a request that changes something and throws a refusal as the problem it is.
+
+**Every line a person reads lives in `src/lib/words/`**, one module for each part of the app, each with a spec that holds the exact string. It is the seam a translation would replace with message lookups of the same names: a page and a component never write a sentence of their own.
 
 The policy the shell runs under, and how it is checked, is on [the sign-in's page](../30-security/30-sign-in.md).
 
@@ -45,13 +48,15 @@ Every file takes the same three changes: the registry's `cn` package becomes the
 
 | Component | What differs from the registry's |
 | --- | --- |
+| `alert-dialog`, `dialog` | The overlay is the mockups' (`rgb(9 9 12 / 0.5)` in light, black at 0.6 in dark) with a 4-pixel backdrop blur, left out under `prefers-reduced-transparency: reduce`; the dialog's Close is a 24 by 24 pixel target, its icon staying 16 |
 | `badge` | The variants `judgement` and `status`, and a `tone` prop that colours the icon with a data colour while the words keep the text colour |
+| `button` | A button that is no link and names no type is `type="button"`, so that inside a form it submits only when it says `type="submit"`; a `busy` prop and `aria-disabled` make it look disabled and ignore a press while it keeps the focus, which `disabled` drops to `body` in every engine |
 | `checkbox` | `Minus`, for the box that holds part of a selection |
 | `progress` | The indicator's `:style` is an object, set through the browser's style object, not a string |
 | `sidebar` | The open state is kept in `localStorage` under `qp-sidebar` (`collapsed`, and absent when open) inside a `try`, in place of a cookie; the Ctrl or Cmd with `b` key is removed; the layout turns narrow under 1,024 pixels, in place of 768 |
 | `skeleton`, `spinner` | `motion-reduce:animate-none` |
 
-The other 25 are the registry's, unchanged. Two primitives of the app's own sit beside the kit in the same folder and are not part of it: `ui/select`, a Reka select, and `ui/popover`.
+The other 22 are the registry's, unchanged.
 
 **The tokens** are in `web/src/styles/tokens.css`: the roles of the kit (`--background`, `--card`, `--border`, `--primary`, `--ring` and the rest) and the platform's own (`--qp-link`, `--qp-selected`, the judgements, the counts, the statuses), written as hex, since a browser maps a colour outside sRGB its own way and the contrast table was computed on these values. There are four palettes, light and dark each with standard and with more contrast, written in full in every block that selects one: the four of a person's choices (`data-theme` and `data-contrast` on `<html>`), the three of the system's preferences while a choice is not made (`prefers-color-scheme` and `prefers-contrast`), and the two where one is chosen and the other left to the system. Each block sets `color-scheme`, so a native select or a scrollbar draws in the theme. `web/src/styles/main.css` maps them to Tailwind's colours, sets the radii on one `--radius` and the rows' height (`--qp-row`, 44 pixels, and 32 under the compact density) and holds the reduced-motion rule. The focus outline (2 pixels, solid, in `--ring`) is written outside every CSS layer, so that no utility, such as the kit's `outline-none`, cancels it: it is the one cue every focusable element shares, and a test reads it in each palette. A test holds every value, and the contrast of each pair the design names.
 

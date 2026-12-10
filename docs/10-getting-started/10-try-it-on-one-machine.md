@@ -1,6 +1,16 @@
 # Try it on one machine
 
-With no identity provider set, the platform is made for one person on one machine: it listens on the loopback, and signs in with a code it prints on its console. The shortest way to it is Docker Compose, which starts PostgreSQL and the platform together. The rest of the page runs it from the binary and a PostgreSQL of your own, and says what is different on one machine. [Deploy on Kubernetes](./20-deploy-on-kubernetes.md) is the way for a team.
+With no identity provider set, the platform is made for one person on one machine: it listens on the loopback, and signs in with a code it prints on its console. The shortest way to it is Docker Compose, which starts PostgreSQL and the platform together, and ten minutes are enough to go from a clone to a result read on a dashboard. [Deploy on Kubernetes](./20-deploy-on-kubernetes.md) is the way for a team.
+
+## The ten minutes
+
+1. **Clone and start it.** `git clone`, then `make compose-up`, which makes the passwords with `compose/make-secrets.sh` and runs `docker compose up --build`. [With Docker Compose](#with-docker-compose) says what each step does, and the first build takes a few minutes.
+2. **Sign in.** When the console prints `sign in at http://localhost:8080/sign-in/local with the code ...`, open <http://localhost:8080> and type the code. [The code](#the-code) says the rest.
+3. **Add a repository.** The first page, `Welcome to quorum-platform`, asks for a repository and fills the name and the slug from it. [The first run](./30-your-first-upload.md#the-first-run) says what it holds.
+4. **Upload a result.** Run quorum with `-f json` and drop its file on `Upload`: [the upload page](./30-your-first-upload.md#the-upload-page) says what each answer is.
+5. **Read the dashboard.** The project's dashboard shows what the panel kept and what nobody has judged, and each count opens the list it counts: [the dashboard](./30-your-first-upload.md#the-dashboard) is drawn there.
+
+The rest of this page runs the platform from the binary and a PostgreSQL of your own, and says what is different on one machine.
 
 ## With Docker Compose
 
@@ -25,7 +35,7 @@ It runs in the foreground, until `make compose-down` in another terminal ends it
 platform-1  | sign in at http://localhost:8080/sign-in/local with the code ABCD-EFGH-JKMN (valid 10 minutes, once)
 ```
 
-Open that address and type the code: the page `Sign in on this machine` asks for it as `One-time code`. The case, the dashes and the spaces do not matter, [the code](#the-code) says the rest. With the code spent, you are the local admin. The sidebar's `Platform` page, at `/settings/platform`, then says what the platform chose, and two of its lines are what Compose makes of this machine:
+Open that address and type the code: the page `Sign in on this machine` asks for it as `One-time code`. The case, the dashes and the spaces do not matter, [the code](#the-code) says the rest. With the code spent, you are the local admin, and you land on the first run, where [your first upload](./30-your-first-upload.md) begins. The sidebar's `Platform` page, at `/settings/platform`, says what the platform chose, and two of its lines are what Compose makes of this machine:
 
 ```text
 transport: plaintext on this machine's loopback
@@ -42,7 +52,7 @@ docker compose up --build --detach
 docker compose logs platform
 ```
 
-[Your first upload](./30-your-first-upload.md) adds a project and uploads a result of quorum.
+[Your first upload](./30-your-first-upload.md) adds a repository and uploads a result of quorum.
 
 CI runs this same path on a Linux runner for every change to the code: `make compose-check`.
 
@@ -69,7 +79,7 @@ docker image rm quorum-platform:compose
 - **The build never sees the passwords:** `compose/secrets/` is in `.dockerignore` as it is in `.gitignore`.
 - **The page is served under the enforced policy.** Compose sets no `QUORUM_PLATFORM_CSP_REPORT_ONLY`, and the binary run by hand sets none either, so the default holds: [the policy](../30-security/30-sign-in.md#the-policy) says what it holds the app to.
 
-[The boundary](../30-security/10-the-boundary.md) says what each line of the admin page promises. What the one-machine mode bounds is [below](#what-is-different-here): one person, on this machine, with no identity provider to answer for them.
+[The boundary](../30-security/10-the-boundary.md) says what each line of the platform page promises. What the one-machine mode bounds is [below](#what-is-different-here): one person, on this machine, with no identity provider to answer for them.
 
 ## From the binary
 

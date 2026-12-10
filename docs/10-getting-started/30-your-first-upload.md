@@ -1,6 +1,6 @@
 # Your first upload
 
-The platform reads what quorum writes. This page signs in, adds the first project and uploads the first result, in the web app, and then shows the requests the app makes, which a terminal can make as well. It follows [Try it on one machine](./10-try-it-on-one-machine.md) or [Deploy on Kubernetes](./20-deploy-on-kubernetes.md), and needs a platform that is running and a person who holds the admin role: the first admin is the one [the bootstrap variable names](../20-using/30-roles-and-members.md#the-first-admin), or the local admin on one machine.
+The platform reads what quorum writes. This page signs in, adds the first project and uploads the first result, in the web app, then reads the project's dashboard, and last shows the requests the app makes, which a terminal can make as well. It follows [Try it on one machine](./10-try-it-on-one-machine.md) or [Deploy on Kubernetes](./20-deploy-on-kubernetes.md), and needs a platform that is running and a person who holds the admin role: the first admin is the one [the bootstrap variable names](../20-using/30-roles-and-members.md#the-first-admin), or the local admin on one machine.
 
 ## Sign in
 
@@ -75,6 +75,16 @@ Drop the file on the zone or choose it with the button. The page says what it is
 
 A file name, a project's name and anything else a result or a person wrote is shown as text, with each control character, each invisible formatting character and each unpaired surrogate written as `<U+XXXX>`: what you read is what is there.
 
+## The dashboard
+
+After the first result is read, the project's dashboard, at `/projects/<project>`, is where the findings are read first. It is drawn here from the browser suite's fixture, a project named `payments` of two results and four decisions, in the light and the dark theme, which a person chooses in the menu at the right of the header:
+
+![The dashboard of the payments project in the light theme](../images/dashboard-light.png)
+
+![The dashboard of the payments project in the dark theme](../images/dashboard-dark.png)
+
+Five tiles stand on top: what is `Open`, the `Last run`, what was `Judged, last 7 days`, the `Oldest undecided` finding and the findings with `No decision after 14 days`. Under them, each graph says what it counts and leaves out, and a `Table` button beside it swaps the chart for the numbers it is drawn from. Every count of a tile or a graph is a link to the queue filtered to the findings it counts, and the list says as many as the count did. [Dashboards and graphs](../20-using/15-dashboards-and-graphs.md) says what each counts, and [the queue and triage](../20-using/10-the-queue-and-triage.md) is where a person decides what is real.
+
 ## From a terminal
 
 The requests the pages make, for a script or a pipeline. The session is the cookie that signing in gave.
@@ -86,11 +96,11 @@ A project is a repository the organization follows, and what results are uploade
 ```bash
 curl -s -b cookies.txt http://localhost:8080/v1/projects -H 'X-Quorum-Platform: 1' \
   -H 'Content-Type: application/json' \
-  -d '{"repository":"https://github.com/example/project","name":"Example project","slug":"example-project","defaultBranch":"main"}'
+  -d '{"repository":"https://code.example.com/example/project","name":"Example project","slug":"example-project","defaultBranch":"main"}'
 ```
 
 ```json
-{"slug":"example-project","name":"Example project","repository":"https://github.com/example/project","defaultBranch":"main","createdAt":"2026-12-02T09:30:00Z"}
+{"slug":"example-project","name":"Example project","repository":"https://code.example.com/example/project","defaultBranch":"main","createdAt":"2026-12-02T09:30:00Z"}
 ```
 
 - **The repository** reads `https://<host>/<owner>/<name>`, with no credentials, port, query or fragment, and at most 200 characters. Anything else is 422 `project.repository-invalid`.

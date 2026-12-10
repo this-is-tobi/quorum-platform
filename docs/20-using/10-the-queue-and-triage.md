@@ -172,7 +172,7 @@ Every text of a result or of a person, a summary, a path, a rule, a quote, a not
 | A scanner's candidate | `from the scanner <scanner>, rule <ruleId>`, then `, file-level` and `, marked suppressed in its report, which quorum does not honour` when so |
 | A public view | `the public view withheld reasoning and the finder's discarded findings` once, in place of the votes' reasoning |
 
-The head says `advisory` for any profile whose `failOn` is `none`, and `unmeasured` for the two built-in profiles whose rules measure nothing yet.
+The head says `advisory` for any profile whose `failOn` is `none`, and `unmeasured` for the two built-in profiles whose rules measure nothing.
 
 ## Two axes
 
@@ -229,7 +229,7 @@ The answer is 201 with the decision: its `id`, the `axis`, `value`, `reason`, `l
 
 ## When a judgement expires
 
-**A not exploitable judgement holds for 180 days.** The decision says when, `expiresAt`, 180 days after it was made. From then the judgement reads as `undecided`, with `expired: { on }`, and the queue's `judgement:undecided` keeps the finding again, so that a mitigation nobody checked since is looked at again. The expired decision is still the last of its chain, and the next decision follows it. No other judgement expires. The organization's own setting, and never, for an admin, arrive with a later version.
+**A not exploitable judgement holds for 180 days.** The decision says when, `expiresAt`, 180 days after it was made. From then the judgement reads as `undecided`, with `expired: { on }`, and the queue's `judgement:undecided` keeps the finding again, so that a mitigation nobody checked since is looked at again. The expired decision is still the last of its chain, and the next decision follows it. No other judgement expires. The 180 days are the same for everyone: the platform has no setting for them, and no role can choose never.
 
 ## Two people deciding at once
 
@@ -255,7 +255,7 @@ A decision keeps the occurrence of the finding it was made on, so that it is rea
 
 - **The run**, its number and the SHA-256 of its result, which names the exact bytes.
 - **The occurrence** of that run: its list, line and cited line, its summary, its evidence and the row of it that counts, whether the quote matched, its votes kept and total, its confidence and its function, and its votes, each as the lens, whether it kept, and why it gave no answer.
-- **The proof**, `validation`, which is empty in this version: no validator runs on this platform yet.
+- **The proof**, `validation`, which is empty in this version: no validator runs on this platform.
 
 Beside it, the decision keeps who decided it, a person, when, and how long they took (a decision of a batch keeps its batch instead of the time it took), and, in the finding's page, which decision follows it.
 

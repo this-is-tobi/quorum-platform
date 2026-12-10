@@ -1,7 +1,9 @@
 package repo
 
 import (
+	"bytes"
 	"fmt"
+	"image/png"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -640,7 +642,7 @@ func TestNoTrackedFileHidesACharacter(t *testing.T) {
 // trackedFilesLeftUnread are the files git tracks that this test does not read, each by its exact
 // path or by its extension (".png"), with the reason beside it. A file that holds a character
 // nobody sees is fixed when it is ours and never listed here to pass.
-var trackedFilesLeftUnread = map[string]string{}
+var trackedFilesLeftUnread = map[string]string{".png": "the docs' screenshots, which are images and no text"}
 
 // hiddenInTrackedFiles says, one entry each and sorted by file, where a file git tracks under root
 // holds a character no reader can see, or is no UTF-8 at all.
@@ -692,4 +694,66 @@ func gitIn(dir string, args ...string) *exec.Cmd {
 		}
 	}
 	return cmd
+}
+
+// A page says what the platform does, and a promise of a later version rots the day the plan
+// changes: nothing holds it, and a reader plans around it. Each phrase below is how such a
+// promise is worded, and a page that holds one says what the platform does now instead. A number
+// of a release is no promise: the docs quote quorum's releases, which stand above the platform's own.
+var laterVersionPromises = regexp.MustCompile(
+	`(?i)\b(a later version|a future version|a later release|a future release|will come|is coming|coming soon|planned for)\b`)
+
+func TestNoPagePromisesALaterVersion(t *testing.T) {
+	for _, tc := range []struct {
+		line  string
+		found bool
+	}{
+		{"Another setting arrives with a later version.", true},
+		{"A Future Release writes it.", true},
+		{"More will come.", true},
+		{"Search is coming soon.", true},
+		{"Exports are planned for 0.4.0.", true},
+		{"The release a later one may follow.", false},
+		{"quorum 0.18.0 and later are read.", false},
+		{"A page that comes with a setting.", false},
+	} {
+		if got := laterVersionPromises.MatchString(tc.line); got != tc.found {
+			t.Errorf("%q: found = %v, want %v", tc.line, got, tc.found)
+		}
+	}
+
+	root := repoRoot(t)
+	for _, page := range pages(t, root) {
+		for i, line := range strings.Split(readFile(t, root, page), "\n") {
+			if found := laterVersionPromises.FindString(line); found != "" {
+				t.Errorf("%s:%d promises a later version (%q); say what the platform does now", page, i+1, found)
+			}
+		}
+	}
+}
+
+// The README leads with two screenshots, and an image committed is in the history for good: each is
+// held to what the screenshots' spec writes (a dashboard at 1,280 by 800) and to the size a
+// rewrite may cost, so that a larger or differently shaped one fails before it is committed.
+func TestTheDocsImagesAreTheShotsTheSpecWritesAndUnder250KB(t *testing.T) {
+	root := repoRoot(t)
+	for _, name := range []string{"dashboard-light.png", "dashboard-dark.png"} {
+		rel := "docs/images/" + name
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Errorf("%s: %v", rel, err)
+			continue
+		}
+		if len(data) > 250*1024 {
+			t.Errorf("%s is %d bytes, over 250 KB: compress it losslessly", rel, len(data))
+		}
+		config, err := png.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			t.Errorf("%s is no PNG: %v", rel, err)
+			continue
+		}
+		if config.Width != 1280 || config.Height != 800 {
+			t.Errorf("%s is %d by %d, want 1280 by 800", rel, config.Width, config.Height)
+		}
+	}
 }

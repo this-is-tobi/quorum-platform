@@ -29,7 +29,7 @@ A list that did not load is said, with how to go on, and the page draws no actio
 
 ## Adding a project
 
-`Add a project`, at the head of the page and in the project switcher's list, opens a dialog for an admin; the address `/projects#add-project` opens it too, so that a link can lead to it. Its fields:
+`Add a project`, at the head of the page and in the project switcher's popup, after its list of projects, opens a dialog for an admin; the address `/projects#add-project` opens it too, so that a link can lead to it. Its fields:
 
 | Field | What it takes |
 | --- | --- |

@@ -292,6 +292,10 @@ web-browsers: web-install ## Install the browsers the browser suite runs in
 e2e-web: build web-install ## Run the browser suite in three browsers against bin/quorum-platform
 	cd $(WEBDIR) && bun run e2e
 
+# Run on purpose, when the dashboard's look changes, and never by CI: the two images are committed.
+docs-screenshots: build ## Write the README's two screenshots of the dashboard, light and dark, from the test fixture
+	cd $(WEBDIR) && QP_SCREENSHOTS=1 bunx playwright test --project=chromium screenshots.spec.ts
+
 ##@ Check
 
 fmt: ## Format every Go file in the repository

@@ -1,31 +1,40 @@
 # Quorum platform :bar_chart:
 
-**Quorum platform** is the server that reads the results of [quorum](https://github.com/this-is-tobi/quorum), the code-review CLI: run quorum anywhere, upload its result in the browser, then read its findings, follow them from one run to the next and triage them, signed in through your OpenID Connect provider or, on one machine, with a one-time code.
+**Quorum platform** is a self-hosted platform over [quorum](https://github.com/this-is-tobi/quorum), the code-review CLI: run quorum anywhere, upload its result, and the platform keeps every run's findings. It follows each finding from one run to the next, lets people triage them with typed reasons that stay on record, and draws what the panel's votes and people's decisions mean, on a dashboard for each project and one across them. It is one Go binary with its web app inside, over PostgreSQL, and quorum needs nothing of it: the platform reads quorum's result files, and never the other way round.
 
-It is one Go binary with its web app inside, over PostgreSQL. quorum needs nothing of it: the platform reads quorum's result files, and never the other way round.
+![A project's dashboard in the light theme: five tiles, the open findings by judgement for each profile, and what needs attention](./docs/images/dashboard-light.png)
 
-## Try it
+![The same dashboard in the dark theme](./docs/images/dashboard-dark.png)
 
-[Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) runs the platform on your machine with Docker Compose and nothing else: PostgreSQL, the platform's image and a migration that runs once. The platform listens on your loopback alone, and signs you in with a one-time code it prints on its console, standard error, beside its log's records and never as one of them.
+## Try it in ten minutes
+
+You need Docker with Compose and `make`, and for the last step quorum with a model it can reach: the image builds the web app and the binary itself.
 
 ```bash
 git clone https://github.com/this-is-tobi/quorum-platform.git && cd quorum-platform
-make compose-up      # three random passwords in compose/secrets, then the image, the database, the migration and the platform
+sh compose/make-secrets.sh compose/secrets   # three random passwords, each made once and never printed
+docker compose up --build                    # the image, PostgreSQL, the migration and the platform
 ```
 
-Open <http://localhost:8080> once the console prints `sign in at http://localhost:8080/sign-in/local with the code ...`, and type the code. `make compose-down` stops it and keeps the database, its passwords and the image; the page says how to remove them. The same page runs the platform from its binary instead, here with the throwaway database the tests use, which needs Docker too:
+`make compose-up` runs the last two lines. When the console prints `sign in at http://localhost:8080/sign-in/local with the code ...`, open <http://localhost:8080> and type the code. The first page asks for a repository: give it one, such as `https://code.example.com/acme/payments`, then drop quorum's result on `Upload`:
 
 ```bash
-mise trust && mise install                 # the Go and Bun versions it builds with
-mise exec -- make build                    # the web app, then bin/quorum-platform with it inside
-./bin/quorum-platform version              # quorum-platform dev, with no tag in reach; a release prints quorum-platform <version> (<commit>)
-make test-db-up test-db-migrate            # a throwaway PostgreSQL on 127.0.0.1:55432 (it needs Docker), migrated
-QUORUM_PLATFORM_DATABASE_URL='postgres://quorum_platform_app@127.0.0.1:55432/quorum_platform_e2e?sslmode=disable' \
-QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
-  ./bin/quorum-platform serve              # open http://localhost:8080; the code to sign in with is on the console
+git diff origin/main...HEAD | quorum -f json > result.json
 ```
 
-`make help` lists every target, and `make ci` runs the checks the pipeline runs for the Go code. The web app's are `make web-lint web-test`, and `make e2e-web` runs its browser suite in Chromium, Firefox and WebKit, which `make web-browsers` installs once.
+The project's dashboard then shows what the panel kept and what nobody has judged yet, and each count opens the list it counts. `make compose-down` stops the platform and keeps the database. [Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) says what each step does and runs the platform from its binary instead, and [your first upload](./docs/10-getting-started/30-your-first-upload.md) says what each answer to an upload means.
+
+## Deploy on Kubernetes
+
+A cluster needs three things: the Helm chart, a PostgreSQL (CloudNativePG, which the chart renders, or one of your own) and an OpenID Connect provider such as Keycloak, since people sign in through it and never on their own. [Deploy on Kubernetes](./docs/10-getting-started/20-deploy-on-kubernetes.md) starts on the provider's side with the client the platform signs in through, then gives the two secrets, the database and the chart, and what each start does.
+
+## What it reads
+
+Results of quorum 0.18.0 and later. Each release's JSON Schemas are vendored by their digest and embedded in the binary: nothing is fetched while the platform runs, and a result of a release it does not hold is stored, unread, until the platform holds it. [The quorum releases it reads](./docs/95-reference/30-quorum-releases.md) lists the releases held and the checks a result passes.
+
+## Security in short
+
+Each of these is held by a control that a test runs against: one organization's rows are not read through another's, text a result or a person wrote is drawn as text under an enforced content security policy, no token reaches the browser, an upload is bounded, an archived project takes no new result, and a batch of decisions is checked for every project before one is recorded. It does not hold a second proof from an admin at the action, that a result is true, a tamper-evident record of who did what, or the removal of what was uploaded. [What the platform bounds](./docs/30-security/10-the-boundary.md) says each bound with the test that holds it, and what the platform trusts without checking.
 
 ## Documentation
 
@@ -39,7 +48,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 *Getting started*
 - [Try it on one machine](./docs/10-getting-started/10-try-it-on-one-machine.md) *- Docker Compose, or the binary and a PostgreSQL of your own, and the one-time code the console prints to sign in, for this machine alone*
 - [Deploy on Kubernetes](./docs/10-getting-started/20-deploy-on-kubernetes.md) *- The Keycloak client the platform signs people in through, the database, the chart and TLS to the pod*
-- [Your first upload](./docs/10-getting-started/30-your-first-upload.md) *- Adding a project, uploading a quorum result, and what each answer means*
+- [Your first upload](./docs/10-getting-started/30-your-first-upload.md) *- Adding a project, uploading a quorum result, reading its dashboard, and what each answer means*
 
 *Using it*
 - [Projects](./docs/20-using/05-projects.md) *- The projects page, adding a project, a project's settings, and what archiving and restoring one keeps and refuses*
@@ -51,7 +60,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 - [Themes and accessibility](./docs/20-using/45-themes-and-accessibility.md) *- The theme, the contrast and the density a person chooses, where they are kept, what the system chooses, and the sidebar on wide and narrow screens*
 
 *Security*
-- [The boundary](./docs/30-security/10-the-boundary.md) *- What was measured, what the platform bounds and what it does not, and what the admin page states of the deployment, line by line*
+- [The boundary](./docs/30-security/10-the-boundary.md) *- What was measured, what the platform bounds and what it does not, and what the platform page states of the deployment, line by line*
 - [The threat model](./docs/30-security/20-threat-model.md) *- Each threat this version defends, what holds against it and the tests that hold it, and the threats it does not hold*
 - [Sign-in and the policy](./docs/30-security/30-sign-in.md) *- How a person signs in through the identity provider, the session's cookie, the tokens kept on the server, their refresh and the lifetimes; and the content security policy the web app runs under*
 
@@ -61,3 +70,11 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=.tools/test-db.password \
 - [The quorum releases it reads](./docs/95-reference/30-quorum-releases.md) *- The releases held, what is done with a version it does not hold, the checks a result passes, and how a release is vendored*
 - [How the platform is built](./docs/95-reference/40-architecture.md) *- The binary, its two ports, the web app inside it and the packages*
 - [Glossary](./docs/95-reference/50-glossary.md) *- The words the pages use in one particular way, and the acronyms they assume*
+
+## Status
+
+Version 0.2.0 is the platform with its look and its dashboards: projects added, edited, archived and restored in the app; an overview across projects and a dashboard for each project, whose every count opens the list it counts; a queue with filters, sorting and batches of decisions; findings, runs and a run, read in light, dark and more contrast, on a laptop or a phone; and members and the platform's choices as pages of their own. Every action is a button, and every page can be used with the keyboard alone. A person adds results by uploading them, in the browser or with the API, and decides each finding by hand: the platform runs no review and holds no provider key. The browser suite checks every view in every theme at two widths for accessibility, and that the page makes no request off its origin.
+
+## Licence
+
+Apache-2.0: [LICENSE](./LICENSE).

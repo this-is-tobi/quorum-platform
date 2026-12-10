@@ -117,11 +117,12 @@ tls:
 ```
 
 ```bash
+helm show chart oci://ghcr.io/this-is-tobi/charts/quorum-platform | grep '^version:'
 helm install quorum-platform oci://ghcr.io/this-is-tobi/charts/quorum-platform \
-  --version 0.1.0 --namespace quorum-platform --values values.yaml
+  --version <version> --namespace quorum-platform --values values.yaml
 ```
 
-The version is pinned on purpose, so that an install never moves by itself: 0.1.0 is the first one published. `helm show chart oci://ghcr.io/this-is-tobi/charts/quorum-platform`, with no `--version`, shows the newest, and the `version` it prints is the one to pin.
+The first command prints the `version` line of the newest chart, and that version is the one to write in place of `<version>`. The version is pinned on purpose, so that a re-run of the install gets the same chart and never one that moved by itself. The chart has a version of its own, which is not the platform's.
 
 Do not run `helm test` on the release: its one test is the CloudNativePG `cluster` chart's ping, a Job that reads the database owner's password from an environment variable and runs `alpine:3.17`, an image past its end of life, as root, which a namespace that enforces the `restricted` pod security level refuses.
 
@@ -141,7 +142,7 @@ TLS does not end at the Gateway: the Gateway connects to the pod's app port over
 - **What the Gateway checks it against.** With `httpRoute.enabled`, the chart renders a `BackendTLSPolicy` for the Service's `http` port, which names the Service's host and the authority the Gateway trusts. **Name that authority in a ConfigMap:** `tls.caConfigMap` is the name of one in the platform's namespace, whose key `ca.crt` holds the PEM bundle of the authority that issued the pod's certificate. That is the one reference Gateway API gives Core support in a `BackendTLSPolicy`: a single ConfigMap, with the bundle in a key named `ca.crt`.
 - **Left empty, `tls.caConfigMap` names a Secret,** the certificate's own, and that is not Core: the Gateway API leaves every kind of reference but a ConfigMap to the implementation. Whether your Gateway reads a Secret there is your Gateway's to say, and one that does not marks the reference invalid, `InvalidKind`, and fails the connections that use it with a 5xx. Set `tls.caConfigMap` unless your Gateway's documentation says it reads a Secret. A ConfigMap with no `ca.crt` is an invalid reference too.
 - **The Gateway API's version.** `BackendTLSPolicy` is `gateway.networking.k8s.io/v1`, which the chart renders. The standard channel of Gateway API v1.7.0, the release the kind test installs, serves it at `v1`, which is also the version it stores. The CRD still lists `v1alpha3`, marked deprecated, and no longer serves it. A cluster whose Gateway API CRDs are older than v1.4.0, the first release whose standard channel serves the policy at `v1`, cannot take it.
-- **Without a certificate** (`tls.enabled: false`), the app's port is plaintext, the chart renders no policy, and the Gateway speaks plaintext to the pod. That is allowed, and it is said: the admin page's `transport` line then reads `TLS ends in front of the platform: the hop to the pod is plaintext`, and with the certificate it reads `TLS to the pod, certificate for <service>.<namespace>.svc, expires <date>`, which the kind test checks. [The configuration page](../20-using/40-configuration.md#the-two-ports-and-tls-to-the-pod) has the three states the line can take.
+- **Without a certificate** (`tls.enabled: false`), the app's port is plaintext, the chart renders no policy, and the Gateway speaks plaintext to the pod. That is allowed, and it is said: the platform page's `transport` line then reads `TLS ends in front of the platform: the hop to the pod is plaintext`, and with the certificate it reads `TLS to the pod, certificate for <service>.<namespace>.svc, expires <date>`, which the kind test checks. [The configuration page](../20-using/40-configuration.md#the-two-ports-and-tls-to-the-pod) has the three states the line can take.
 
 ## What a start does
 

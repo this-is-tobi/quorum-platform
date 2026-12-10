@@ -4,7 +4,7 @@ A threat model is a list of what could go wrong and what stands in its way. This
 
 Each name in the last column is a Go test function or the title of a Playwright spec, and a test fails when a name is neither, or when one of the threats this version tests cites none. A test shows that a control holds as far as the test goes, and no further: the rows say what each control holds, and the boundary page says what none of them reaches. The Go tests run with `make test`, and the specs with `make e2e-web`.
 
-The numbers are the threats' own in the design the platform follows. That design is not published, and its numbers are kept so that the rows a later version adds keep theirs. They skip where the platform has nothing to defend: a threat with no row here is not one the platform claims to hold. T26 and T27 are this version's own, threats the design's list, which ends at T25, does not name: the web app's own markup breaking the policy it runs under, and a result or a decision written to a project its admins retired.
+The numbers are the threats' own in the design the platform follows. That design is not published, and its numbers are kept so that a row keeps its number when a threat is added. They skip where the platform has nothing to defend: a threat with no row here is not one the platform claims to hold. T26 and T27 are this version's own, threats the design's list, which ends at T25, does not name: the web app's own markup breaking the policy it runs under, and a result or a decision written to a project its admins retired.
 
 ## The threats
 
@@ -29,9 +29,9 @@ The numbers are the threats' own in the design the platform follows. That design
 
 The design's other threats are of parts this version does not have: a runner that reads code, a provider key held for others, a webhook, a sandbox. There is nothing of them here to defend, and no row claims it. The same goes for the principles the design holds for those parts:
 
-- **No key where untrusted text is read.** There is no provider key in this version: the admin page says `key custody: none`.
+- **No key where untrusted text is read.** There is no provider key in this version: the platform page says `key custody: none`.
 - **Inert everywhere.** Every text a result or a person wrote is drawn as text, as T10 holds.
-- **Nothing fails open.** A cap answers with the problem that names it, and cuts nothing silently. A result of an older release than the platform reads is refused, and a result of a newer one is stored unread, and its run says so. A database whose schema is older or newer than the binary's fails `/readyz`, and one whose role owns a table or bypasses row-level security says so on the admin page.
+- **Nothing fails open.** A cap answers with the problem that names it, and cuts nothing silently. A result of an older release than the platform reads is refused, and a result of a newer one is stored unread, and its run says so. A database whose schema is older or newer than the binary's fails `/readyz`, and one whose role owns a table or bypasses row-level security says so on the platform page.
 - **Only code grants `confirmed`, and the core runs no reviewed code.** No code of a reviewed repository runs here and no model decides anything: the platform reads what quorum wrote, and a person decides.
 - **Tenants apart.** Row-level security is on every table, as T6 holds.
 
