@@ -236,7 +236,7 @@ async function restoreProject() {
         <p class="min-w-0 flex-1">
           <ShownText :text="archivedUpload(project.name)" />
         </p>
-        <Button v-if="can('projects.write')" type="button" variant="outline" size="sm" :disabled="restoring" @click="restoreProject">
+        <Button v-if="can('projects.write')" type="button" variant="outline" size="sm" :busy="restoring" @click="restoreProject">
           {{ restoreAction }}
         </Button>
         <p v-if="restoreRefusal" role="alert" class="basis-full">
@@ -257,7 +257,7 @@ async function restoreProject() {
       >
         <Upload class="text-muted-foreground size-6" aria-hidden="true" />
         <p>Drop result.json here</p>
-        <Button ref="chooseButton" :disabled="busy" @click="picker?.click()">
+        <Button ref="chooseButton" :busy="busy" @click="picker?.click()">
           Choose a file
         </Button>
         <input ref="picker" type="file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-hidden="true" :disabled="busy" @change="chosenFile">

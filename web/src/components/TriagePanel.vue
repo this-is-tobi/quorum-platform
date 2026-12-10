@@ -23,7 +23,7 @@ import { conflictToast, recorded } from '~/lib/words/queue'
 /**
  * The triage card of a finding's page (the design's 5.5): its judgement and its lifecycle, and the buttons that change
  * them, each a button a person presses. `Mark true`, `Set back to undecided` and `Resolve` or `Reopen` decide at once;
- * the two judgements that need a reason open their dialog. While a decision is recorded every button is disabled and
+ * the two judgements that need a reason open their dialog. While a decision is recorded every button is busy (aria-disabled, which keeps the focus) and
  * the pressed one says `Recording…`. What was recorded is what the card says at once, and the page is told
  * (`decided`) to read what else it changed. A decision lost to one made first shows the one that won, which the
  * platform sent, with no second request. The toast names the decision and holds its `Undo`. A role that cannot decide
@@ -284,7 +284,7 @@ function setDialog(kind: 'false' | 'not-exploitable', open: boolean) {
         type="button"
         variant="outline"
         :data-action="action"
-        :disabled="busy"
+        :busy="busy"
         class="xl:w-full xl:justify-start"
         @click="press(action)"
       >

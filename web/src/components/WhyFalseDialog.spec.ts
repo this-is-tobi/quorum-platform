@@ -113,7 +113,8 @@ describe('whyFalseDialog', () => {
     radios()[0]!.click()
     await flushPromises()
 
-    expect(button('Record false').disabled).toBe(true)
+    expect(button('Record false').getAttribute('aria-disabled')).toBe('true')
+    expect(button('Record false').disabled).toBe(false)
   })
 
   it('closes on Cancel and on Escape, and gives the focus back to where it was', async () => {

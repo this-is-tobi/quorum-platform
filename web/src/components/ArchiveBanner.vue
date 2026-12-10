@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
 import { Archive } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { useArchiving } from '~/composables/useArchiving'
 import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
+import { focusLost } from '~/lib/focus'
 import { failureWords, problemTitle } from '~/lib/words/problems'
 import { archivedBanner, restoreAction } from '~/lib/words/projects'
 
 /**
  * The banner on every page of an archived project (the design's 5.2): it reads as it was and takes no new result,
  * and an admin may `Restore` it, which acts at once. The page that holds the banner drops it once the shared list says
- * the project is active again. A refusal is shown under the sentence, as the text it is.
+ * the project is active again, and the focus goes to the page's heading when the button that held it has left with the banner.
+ * A refusal is shown under the sentence, as the text it is.
  */
 const props = defineProps<{ project: components['schemas']['Project'] }>()
 
@@ -23,11 +25,23 @@ const mayRestore = computed(() => can('projects.write'))
 const refusal = ref('')
 const busy = ref(false)
 
+// The banner leaves once the project is active, and the button that held the focus with it: the page's heading takes it, which
+// the page's own heading does not offer until it is made a place the focus may go to.
+async function placeFocus() {
+  await nextTick()
+  if (focusLost()) {
+    const heading = document.querySelector<HTMLElement>('#main h1')
+    heading?.setAttribute('tabindex', '-1')
+    ;(heading ?? document.getElementById('main'))?.focus({ preventScroll: true })
+  }
+}
+
 async function restoreProject() {
   busy.value = true
   refusal.value = ''
   try {
     await restore(props.project)
+    await placeFocus()
   } catch (error) {
     refusal.value = error instanceof ApiProblem ? problemTitle(error) : failureWords('The platform did not answer', error)
   } finally {
@@ -42,7 +56,7 @@ async function restoreProject() {
     <p class="min-w-0 flex-1">
       {{ archivedBanner }}
     </p>
-    <Button v-if="mayRestore" type="button" variant="outline" size="sm" :disabled="busy" @click="restoreProject">
+    <Button v-if="mayRestore" type="button" variant="outline" size="sm" :busy="busy" @click="restoreProject">
       {{ restoreAction }}
     </Button>
     <p v-if="refusal" role="alert" class="basis-full">

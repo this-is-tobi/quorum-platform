@@ -68,7 +68,7 @@ async function printNewCode() {
         <Input id="code" v-model="code" class="font-mono" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required />
       </Field>
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" :disabled="busy">
+        <Button type="submit" :busy="busy">
           Sign in
         </Button>
         <Button type="button" variant="secondary" @click="printNewCode">

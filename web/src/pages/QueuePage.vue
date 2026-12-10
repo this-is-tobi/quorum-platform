@@ -723,7 +723,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
           <div class="flex flex-col items-start gap-1 border-t px-5 py-3.5 text-sm text-muted-foreground">
             <p><ShownText :text="footer(meta.discardedHidden, meta.lastRun)" /></p>
             <p>{{ proofsLine }}</p>
-            <Button v-if="meta.next" type="button" variant="outline" size="sm" class="mt-2 self-center" :disabled="loadingMore.pending.value" @click="more()">
+            <Button v-if="meta.next" type="button" variant="outline" size="sm" class="mt-2 self-center" :busy="loadingMore.pending.value" @click="more()">
               {{ showMore }}
             </Button>
             <p v-if="loadingMore.words.value" role="status" class="self-center">

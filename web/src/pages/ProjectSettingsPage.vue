@@ -87,6 +87,10 @@ watch(draft, () => {
 }, { flush: 'sync' })
 
 async function save() {
+  // A press with nothing to save does nothing: the button says so with `aria-disabled`, which keeps the focus.
+  if (!dirty.value) {
+    return
+  }
   // The answer is for the project that was asked: one that arrives after the person switched is dropped.
   const asked = slug.value
   busy.value = true
@@ -225,7 +229,7 @@ const readOnlyRows = computed(() => project.value === undefined
               <ShownText :text="formRefusal" />
             </p>
             <div class="flex flex-wrap items-center gap-3">
-              <Button type="submit" :disabled="!dirty || busy">
+              <Button type="submit" :busy="busy" :aria-disabled="dirty ? undefined : 'true'">
                 {{ settingsWords.save }}
               </Button>
               <p role="status" class="text-muted-foreground text-sm">

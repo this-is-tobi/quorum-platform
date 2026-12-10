@@ -131,7 +131,7 @@ const spanning = computed(() => props.columns ? 'sm:col-span-2' : undefined)
     </p>
     <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end" :class="spanning">
       <slot name="actions" />
-      <Button type="submit" :disabled="busy">
+      <Button type="submit" :busy="busy">
         {{ addForm.submit }}
       </Button>
     </div>
