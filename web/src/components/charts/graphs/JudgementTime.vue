@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { LegendEntry, LinePoint, TableColumn, TableRow } from '../types'
 import { computed } from 'vue'
-import { useCardState } from '~/composables/useCardState'
+import { useGraphCard } from '~/composables/useGraphCard'
 import { useNoRunYet } from '~/composables/useNoRunYet'
-import { useStats } from '~/composables/useStats'
 import { graphCaptions, graphEmpty, graphEmptyAcross, graphTitles, graphWhat, judgementColumns, judgementDescription, judgementLegend, judgementTimeTip, shortDate, weekRow } from '~/lib/words/graphs'
 import { durationTick } from '~/lib/words/values'
 import ChartFrame from '../ChartFrame.vue'
@@ -17,10 +16,8 @@ import LineSeries from '../LineSeries.vue'
  */
 const props = defineProps<{ project?: string }>()
 
-const stats = useStats('/v1/stats/judgement-time', () => ({ project: props.project }))
-const weeks = computed(() => stats.data.value?.weeks ?? [])
+const { stats, rows: weeks, state, failure } = useGraphCard('/v1/stats/judgement-time', () => ({ project: props.project }), graphWhat.judgement, answer => answer.weeks, weeks => weeks.every(week => week.judged === 0))
 const minimum = computed(() => stats.data.value?.minimum ?? 5)
-const { state, failure } = useCardState(stats, graphWhat.judgement, () => weeks.value.every(week => week.judged === 0))
 
 // Drawn for every project, the card never says "this project": it says no run came, or that nobody judged, of them all.
 const noRunYet = useNoRunYet()

@@ -3,8 +3,7 @@ import type { DotRow, TableColumn, TableRow } from '../types'
 import { computed, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
-import { useCardState } from '~/composables/useCardState'
-import { useStats } from '~/composables/useStats'
+import { useGraphCard } from '~/composables/useGraphCard'
 import { filterLink } from '~/lib/filters'
 import { agreementWords, graphEmpty, graphTitles, graphWhat, groupByLabel, heldCaption, heldColumns, heldDescription, heldGroupings, heldRange, heldText, heldTip, tooFewJudged } from '~/lib/words/graphs'
 import { count } from '~/lib/words/values'
@@ -23,9 +22,7 @@ const router = useRouter()
 const selectId = useId()
 
 const by = ref<'agreement' | 'level' | 'profile'>('agreement')
-const stats = useStats('/v1/stats/held', () => ({ project: props.project, by: by.value }))
-const groups = computed(() => stats.data.value?.groups ?? [])
-const { state, failure } = useCardState(stats, graphWhat.held, () => groups.value.length === 0)
+const { stats, rows: groups, state, failure } = useGraphCard('/v1/stats/held', () => ({ project: props.project, by: by.value }), graphWhat.held, answer => answer.groups)
 
 // The fixed groups of the panel's agreement are words of the app's; a level or a profile is its own name, even when it is spelled as one of them.
 const nameOf = (group: typeof groups.value[number]) => stats.data.value?.by === 'agreement' ? agreementWords(group.key) : (group.label ?? group.key)

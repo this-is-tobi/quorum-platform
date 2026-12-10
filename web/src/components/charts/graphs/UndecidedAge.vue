@@ -2,9 +2,8 @@
 import type { Column, TableColumn, TableRow } from '../types'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useCardState } from '~/composables/useCardState'
+import { useGraphCard } from '~/composables/useGraphCard'
 import { useNoRunYet } from '~/composables/useNoRunYet'
-import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
 import { ageBinWords, ageColumns, ageDescription, ageTip, graphCaptions, graphTitles, graphWhat, noDueDates } from '~/lib/words/graphs'
 import { compactCount, count } from '~/lib/words/values'
@@ -19,12 +18,10 @@ import ColumnStack from '../ColumnStack.vue'
 const props = defineProps<{ project?: string }>()
 const router = useRouter()
 
-const stats = useStats('/v1/stats/age', () => ({ project: props.project }))
-// The platform answers the youngest bin first; the graph reads the oldest, which is what needs a person, at the left.
-const bins = computed(() => (stats.data.value?.bins ?? []).toReversed())
 // Four bins of nothing say nothing: on the overview, while no run came to any project, the card says so instead.
 const noRunYet = useNoRunYet()
-const { state, failure } = useCardState(stats, graphWhat.age, () => props.project === undefined && noRunYet.noRun.value)
+// The platform answers the youngest bin first; the graph reads the oldest, which is what needs a person, at the left.
+const { stats, rows: bins, state, failure } = useGraphCard('/v1/stats/age', () => ({ project: props.project }), graphWhat.age, answer => answer.bins.toReversed(), () => props.project === undefined && noRunYet.noRun.value)
 
 const columns = computed<Column[]>(() => bins.value.map(bin => ({
   key: bin.key,

@@ -3,9 +3,8 @@ import type { BarRow, LegendEntry, Segment, TableColumn, TableRow } from '../typ
 import type { components } from '~/types/api'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useCardState } from '~/composables/useCardState'
+import { useGraphCard } from '~/composables/useGraphCard'
 import { useNoRunYet } from '~/composables/useNoRunYet'
-import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
 import { graphCaptions, graphEmpty, graphEmptyAcross, graphTitles, graphWhat, judgementNames, openColumns, openDescription, openEnd, openEndTip, openSegmentTip } from '~/lib/words/graphs'
 import { count } from '~/lib/words/values'
@@ -25,9 +24,7 @@ const props = defineProps<{ project?: string }>()
 const router = useRouter()
 
 const by = computed(() => props.project === undefined ? 'project' : 'profile')
-const stats = useStats('/v1/stats/open', () => ({ by: by.value, project: props.project }))
-const groups = computed(() => stats.data.value?.groups ?? [])
-const { state, failure } = useCardState(stats, graphWhat.open, () => groups.value.length === 0)
+const { stats, rows: groups, state, failure } = useGraphCard('/v1/stats/open', () => ({ by: by.value, project: props.project }), graphWhat.open, answer => answer.groups)
 
 // Drawn for every project, the card never says "this project": it says no run came, or that none is open, of them all.
 const noRunYet = useNoRunYet()
