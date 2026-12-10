@@ -117,12 +117,12 @@ type Metrics struct {
 
 	requests *prometheus.CounterVec
 	seconds  *prometheus.HistogramVec
-	// cspSeen is how many policy reports came since the metrics were made, which the admin page says.
+	// cspSeen is how many policy reports came since the metrics were made, which the platform page says.
 	cspSeen atomic.Int64
 }
 
 // CountCSPReport counts a policy report by the directive it names, and in the total since the start that the
-// admin page says.
+// platform page says.
 func (m *Metrics) CountCSPReport(directive string) {
 	m.CSPReports.WithLabelValues(directive).Inc()
 	m.cspSeen.Add(1)

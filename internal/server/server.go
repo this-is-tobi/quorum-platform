@@ -90,7 +90,7 @@ type Deps struct {
 	// other route for reaches. Default: none, so that a test of the middleware sees
 	// the routes it registered alone; Run serves the app embedded in the binary.
 	Web http.Handler
-	// Leaf is the certificate the app's port serves now, which the admin page says the name and the expiry of.
+	// Leaf is the certificate the app's port serves now, which the platform page says the name and the expiry of.
 	// Default: none; Run gives the pair it loaded, which a rotation changes.
 	Leaf func() *x509.Certificate
 	// Checker is what a batch of decisions asks, of each project it names, whether the person may read it and decide in it.
@@ -146,7 +146,12 @@ func (d Deps) withDefaults() Deps {
 // Build makes the API and the registry that holds every route of the platform:
 // the one source the server, the openapi command and the tests read.
 func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
-	deps = deps.withDefaults()
+	return build(cfg, deps.withDefaults(), signInIssuer(cfg))
+}
+
+// build is Build with the issuer of the people who can sign in, which the caller computed once for everything
+// that reads it: the members, the choices and the sign-in's check for an organization with no admin.
+func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.API) {
 	reg := &routes.Registry{}
 	if deps.Registry != nil {
 		for _, route := range deps.Registry.Routes() {
@@ -155,10 +160,10 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 	}
 	a := api.New(reg, api.Version)
 	first, last := deps.Contracts.Range()
-	api.RegisterConfig(a, reg, cfg, deps.Version, api.QuorumRange{First: first, Last: last})
+	api.RegisterConfig(a, reg, cfg, deps.Version, api.QuorumRange{First: first, Last: last}, rolesOf())
 	api.RegisterCSPReports(a, reg, deps.Metrics, deps.Clock)
 	authn.Register(a, reg, deps.Sessions)
-	members.Register(a, reg, deps.Store, signInIssuer(cfg))
+	members.Register(a, reg, deps.Store, issuer)
 	projects.Register(a, reg, deps.Store, deps.Clock)
 	ingest.Register(a, reg, deps.Store, deps.Contracts, deps.Metrics, cfg.MaxResultBytes)
 	var checker triage.Checker = authz.New(deps.Store)
@@ -168,7 +173,7 @@ func Build(cfg config.Config, deps Deps) (*routes.Registry, huma.API) {
 	triage.Register(a, reg, deps.Store, checker, deps.Clock)
 	findings.Register(a, reg, deps.Store, deps.Clock)
 	stats.Register(a, reg, deps.Store, deps.Clock, deps.Contracts)
-	admin.Register(a, reg, choicesSource(cfg, deps))
+	admin.Register(a, reg, choicesSource(cfg, deps, issuer))
 	addWeb(reg, deps.Web)
 	return reg, a
 }
@@ -203,8 +208,9 @@ func OpenAPI() ([]byte, error) {
 func Handler(cfg config.Config, deps Deps) http.Handler {
 	deps = deps.withDefaults()
 	checker := authz.New(deps.Store)
-	wireRoles(cfg, deps, checker)
-	reg, _ := Build(cfg, deps)
+	issuer := signInIssuer(cfg)
+	wireRoles(cfg, deps, checker, issuer)
+	reg, _ := build(cfg, deps, issuer)
 	check := func(r *http.Request, route routes.Route) error {
 		noteRoute(r, route)
 		if deps.Check != nil {
@@ -287,7 +293,7 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	choices, err := choicesSource(cfg, deps).Choices(ctx)
+	choices, err := choicesSource(cfg, deps, signInIssuer(cfg)).Choices(ctx)
 	if err != nil {
 		return fmt.Errorf("reading what the platform chose: %w", err)
 	}

@@ -1,7 +1,7 @@
 // Package admin says what the platform chose: how people sign in, how the hop to the pod is served, what the
 // database is, whether the storage is encrypted, which releases of quorum are read, what the policy does, how
 // much an upload may hold and how the first admin is named. Decision 31's lines are written here, once, in
-// ChoiceLines: the start log prints them, and GET /v1/admin/choices answers them, which the admin page draws as
+// ChoiceLines: the start log prints them, and GET /v1/admin/choices answers them, which the platform page draws as
 // they come.
 package admin
 
@@ -15,11 +15,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
-	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
-	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
@@ -100,7 +98,7 @@ type Choices struct {
 	Policy           Policy     `json:"policy" doc:"What the content security policy does."`
 	Uploads          Uploads    `json:"uploads" doc:"What an upload may hold."`
 	Bootstrap        *Bootstrap `json:"bootstrap,omitempty" doc:"The first admin's variable, when it is set."`
-	Lines            []string   `json:"lines" nullable:"false" doc:"What the platform chose, one line for each, in the order a person reads them: what the start log prints and the admin page draws as they come."`
+	Lines            []string   `json:"lines" nullable:"false" doc:"What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws as they come."`
 }
 
 func plural(n int, noun string) string {
@@ -182,7 +180,7 @@ func (b Bootstrap) line() string {
 
 // ChoiceLines is what the platform chose, one line each, in the order a person reads them: Decision 31's lines,
 // the one place their words are written. The start log prints them and the response of GET /v1/admin/choices
-// carries them as lines, which the admin page draws as they come. Each is its name, a colon and what it says.
+// carries them as lines, which the platform page draws as they come. Each is its name, a colon and what it says.
 // A line the choices hold nothing for is left out: the database's, with no database, and the first admin's,
 // when the variable is not set.
 func ChoiceLines(c Choices) []string {
@@ -218,6 +216,12 @@ type Source struct {
 	Store     *store.Store
 	Contracts *contracts.Contracts
 	Metrics   *obs.Metrics
+	// SignInIssuer is the issuer of the people who can sign in, which the server computes once: the first
+	// admin's line counts the admins among them.
+	SignInIssuer string
+	// UploadsAtOnce is how many uploads are read at once, which the ingest package holds and this one does
+	// not import: the server hands it over.
+	UploadsAtOnce int
 }
 
 func (s Source) transport() Transport {
@@ -249,21 +253,13 @@ func (s Source) signIn() SignIn {
 	}
 }
 
-// signInIssuer is the issuer of the people who can sign in: the configured one, or `local` in the local mode.
-func (s Source) signInIssuer() string {
-	if s.Config.OIDC != nil {
-		return s.Config.OIDC.Issuer
-	}
-	return authn.LocalIssuer
-}
-
 // Choices reads what the platform chose, as of now.
 func (s Source) Choices(ctx context.Context) (Choices, error) {
 	cfg := s.Config
 	choices := Choices{
 		SignIn: s.signIn(), Transport: s.transport(), StorageEncrypted: cfg.StorageEncrypted,
 		Policy:  Policy{Enforced: !cfg.CSPReportOnly},
-		Uploads: Uploads{Cap: cfg.MaxResultBytes, AtOnce: ingest.Concurrent},
+		Uploads: Uploads{Cap: cfg.MaxResultBytes, AtOnce: s.UploadsAtOnce},
 	}
 	if choices.Uploads.Cap <= 0 {
 		choices.Uploads.Cap = config.DefaultMaxResultBytes
@@ -284,7 +280,7 @@ func (s Source) Choices(ctx context.Context) (Choices, error) {
 			choices.Bootstrap = &Bootstrap{}
 			err := s.Store.WithOrgRead(ctx, func(q *db.Queries) error {
 				var err error
-				choices.Bootstrap.Admins, err = countAdmins(ctx, q, s.signInIssuer())
+				choices.Bootstrap.Admins, err = countAdmins(ctx, q, s.SignInIssuer)
 				return err
 			})
 			if err != nil {

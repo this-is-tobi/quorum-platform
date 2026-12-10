@@ -118,8 +118,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects/:project/upload', name: 'upload', component: () => import('~/pages/UploadPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.upload) } },
   { path: '/projects/:project/settings', name: 'project-settings', component: () => import('~/pages/ProjectSettingsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.settings) } },
   { path: '/upload', name: 'upload-chooser', component: () => import('~/pages/UploadPage.vue'), beforeEnter: chooseUpload, meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.upload }] } },
-  { path: '/settings/members', name: 'members', component: () => import('~/pages/AdminPage.vue'), props: { part: 'members' }, meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.members }] } },
-  { path: '/settings/platform', name: 'platform', component: () => import('~/pages/AdminPage.vue'), props: { part: 'platform' }, meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.platform }] } },
+  { path: '/settings/members', name: 'members', component: () => import('~/pages/MembersPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.members }] } },
+  { path: '/settings/platform', name: 'platform', component: () => import('~/pages/PlatformPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.platform }] } },
   { path: '/admin', redirect: { name: 'members' } },
   { path: '/:path(.*)*', name: 'not-found', component: () => import('~/pages/NotFoundPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.nothingHere }] } },
 ]

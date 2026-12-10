@@ -30,7 +30,7 @@ const (
 	// LocalCookieName is the session's cookie in the local mode: with no __Host- prefix
 	// and no Secure, since it is set on a loopback origin alone, where a browser may
 	// refuse either (a Linux WebKit drops a Secure cookie on http loopback), and the
-	// server cannot see that it did. The admin page's sign-in line says so.
+	// server cannot see that it did. The platform page's sign-in line says so.
 	LocalCookieName = "qp-session"
 
 	modeOIDC  = "oidc"

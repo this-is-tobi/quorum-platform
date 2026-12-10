@@ -340,7 +340,7 @@ const (
 	TLSNone TLS = "none"
 )
 
-// DatabaseFacts is what the platform found of the database it is connected to: what the admin page and the start
+// DatabaseFacts is what the platform found of the database it is connected to: what the platform page and the start
 // log say of it.
 type DatabaseFacts struct {
 	// Version is the server's, such as 16.4.

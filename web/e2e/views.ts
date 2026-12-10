@@ -119,11 +119,62 @@ async function refuseQueue(page: Page) {
   }))
 }
 
+// The members page is done once its table is drawn.
+const membersTable = (page: Page) => page.getByRole('table', { name: 'Members' })
+
+/** Types into the members' search a name nobody holds. */
+async function searchNobody(page: Page) {
+  await expect(membersTable(page)).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Search people' }).fill('nobody-is-called-this')
+}
+
+/** Lowers the one admin to viewer, which the platform refuses: the refusal shows under their select. */
+async function lowerTheOneAdmin(page: Page) {
+  await expect(membersTable(page)).toBeVisible()
+  await page.getByRole('combobox', { name: new RegExp(`^Role of ${people.admin.name}: `) }).selectOption('viewer')
+}
+
+/** The words a refused copy draws beside the button (the live region says them too, which is not them). */
+export const copyFailure = (page: Page) => page.getByText('Not copied: select the identity and copy it.', { exact: true }).and(page.locator('span'))
+
+/** Makes the clipboard refuse, as a browser does that was not allowed to write to it, so that a copy says it failed. */
+export async function refuseTheClipboard(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new DOMException('denied', 'NotAllowedError')) }, configurable: true })
+  })
+}
+
+/** Presses the first `Copy` of the page, which the refused clipboard answers with its words. */
+async function pressCopy(page: Page) {
+  const copy = page.getByRole('button', { name: /^Copy / }).first()
+  await expect(copy).toBeVisible()
+  await copy.click()
+}
+
+/** Answers the read of the members with the platform's problem, so that the page says they did not load. */
+async function refuseMembers(page: Page) {
+  await page.route('**/v1/admin/members', route => route.fulfill({
+    status: 500,
+    contentType: 'application/problem+json',
+    body: JSON.stringify({ status: 500, code: 'internal', title: 'Something went wrong on the platform\'s side.' }),
+  }))
+}
+
+/** Answers the read of the platform's choices with the platform's problem, so that the page says they did not load. */
+async function refuseChoices(page: Page) {
+  await page.route('**/v1/admin/choices', route => route.fulfill({
+    status: 500,
+    contentType: 'application/problem+json',
+    body: JSON.stringify({ status: 500, code: 'internal', title: 'Something went wrong on the platform\'s side.' }),
+  }))
+}
+
 /** The views of the shared server, which a project of a result and a finding of it open. */
 export const mainViews: View[] = [
   { name: 'sign-in', path: () => '/sign-in', as: null, ready: heading('Sign in to quorum-platform') },
   { name: 'sign-in-failed', path: () => '/sign-in?failed=unavailable', as: null, ready: page => page.getByRole('alert').filter({ hasText: 'The identity provider did not answer: try again in a few seconds.' }) },
   { name: 'no-role', path: () => '/no-role', as: people.newcomer.subject, ready: heading('No role yet') },
+  { name: 'no-role-copy-refused', path: () => '/no-role', as: people.newcomer.subject, ready: copyFailure, before: refuseTheClipboard, steps: pressCopy },
   { name: 'upload', path: () => '/upload', as: people.admin.subject, ready: page => page.getByRole('combobox', { name: 'Project', exact: true }) },
   { name: 'queue', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: queueGrid },
   { name: 'queue-chips', path: ({ project }) => `/projects/${project}/findings?q=status:open+judgement:all+run:1+new:1+age:0-`, as: people.admin.subject, ready: page => page.getByText('Run #1', { exact: true }) },
@@ -168,8 +219,14 @@ export const mainViews: View[] = [
   { name: 'project-settings', path: ({ project }) => `/projects/${project}/settings`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Save changes', exact: true }) },
   { name: 'project-settings-viewer', path: ({ project }) => `/projects/${project}/settings`, as: people.viewer.subject, ready: page => page.getByRole('region', { name: 'Details', exact: true }) },
   { name: 'project-settings-archived', path: ({ archived }) => `/projects/${archived}/settings`, as: people.admin.subject, ready: page => page.getByText('This project is archived', { exact: false }) },
-  { name: 'members', path: () => '/settings/members', as: people.admin.subject, ready: heading('Members') },
-  { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: heading('What the platform chose') },
+  { name: 'members', path: () => '/settings/members', as: people.admin.subject, ready: membersTable },
+  { name: 'members-no-match', path: () => '/settings/members', as: people.admin.subject, ready: page => page.getByText('No person matches this search.', { exact: true }), steps: searchNobody },
+  { name: 'members-role-refused', path: () => '/settings/members', as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'The organization keeps at least one admin.' }), steps: lowerTheOneAdmin },
+  { name: 'members-copy-refused', path: () => '/settings/members', as: people.admin.subject, ready: copyFailure, before: refuseTheClipboard, steps: pressCopy },
+  { name: 'members-triager', path: () => '/settings/members', as: people.triager.subject, ready: page => page.getByText(/^The members did not load: Your role, triager, cannot open the members page/) },
+  { name: 'members-failed', path: () => '/settings/members', as: people.admin.subject, ready: page => page.getByText(/^The members did not load/), before: refuseMembers },
+  { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByRole('region', { name: 'Sign-in', exact: true }) },
+  { name: 'platform-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The platform's choices did not load/), before: refuseChoices },
   { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },
 ]
 
@@ -181,6 +238,9 @@ export const welcome: View = { name: 'welcome', path: () => '/', as: people.admi
 
 /** The first run page of a viewer, who is told who adds the first repository. */
 export const welcomeViewer: View = { name: 'welcome-viewer', path: () => '/', as: people.viewer.subject, ready: heading('Welcome. No project yet: an admin adds the first repository.') }
+
+/** The members of an organization of one person, which needs a platform no one else has signed in to. */
+export const membersAlone: View = { name: 'members-alone', path: () => '/settings/members', as: people.admin.subject, ready: page => page.getByText('Invite colleagues: they appear here after their first sign-in.', { exact: true }) }
 
 /** The sign-in page of the local mode, which needs a platform of that mode. */
 export const signInLocal: View = { name: 'sign-in-local', path: () => '/sign-in/local', as: null, ready: heading('Sign in on this machine') }

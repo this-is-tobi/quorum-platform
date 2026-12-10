@@ -26,7 +26,7 @@ Each route names the permission it needs, and the permission is one of three kin
 | `runs.upload` | Uploading a result to a project | no | yes | yes |
 | `decisions.write` | Recording a decision on a finding | no | yes | yes |
 | `projects.write` | Adding a project, changing it, archiving it and restoring it | no | no | yes |
-| `settings.read` | What the platform chose, which [the platform page](../30-security/10-the-boundary.md), `/settings/platform`, shows | no | no | yes |
+| `settings.read` | What the platform chose, which [the platform page](./40-configuration.md#where-each-setting-is-shown), `/settings/platform`, shows | no | no | yes |
 | `members.read` | The list of members and their roles | no | no | yes |
 | `members.write` | Giving a member a role, changing it or taking it away | no | no | yes |
 
@@ -38,7 +38,29 @@ Each route names the permission it needs, and the permission is one of three kin
 
 Anyone the identity provider lets in is written down at their first sign-in, and holds no role until an admin gives them one. They are signed in: `GET /v1/me` answers who they are with an empty `role` and no permissions, and they can sign out. Every route that needs a role is answered 403 `authz.denied`.
 
-They need an admin to give them one, and the admin needs to know who they are: the members' list, the `Members` page at `/settings/members`, shows each person's name, the host of the issuer they signed in through and their subject there.
+They need an admin to give them one, and the admin needs to know who they are: the page tells them their identity, `<issuer host> · <subject>`, drawn whole so that one click selects it, with a `Copy` button that puts it on the clipboard. Where the browser gives no clipboard, as on a page served over plain HTTP at a network address, which is no secure context, or where it refuses, the page says `Not copied: select the identity and copy it.` beside the button, and keeps saying it until the next press, and the selected identity is copied by hand. The admin finds the same identity on [the members page](#the-members-page).
+
+## What each role does in the app
+
+| Action | `viewer` | `triager` | `admin` | Permission |
+| --- | --- | --- | --- | --- |
+| Read projects, dashboards, findings, runs and graphs | yes | yes | yes | `projects.read`, `findings.read`, `runs.read` |
+| Upload a result | | yes | yes | `runs.upload` |
+| Triage a finding or a batch | | yes | yes | `decisions.write` |
+| Add a project, edit it, archive it, restore it | | | yes | `projects.write` |
+| Members and the platform's choices | | | yes | `members.read`, `members.write`, `settings.read` |
+
+The app does not keep this table. It reads each role and the permissions the platform holds for it from `GET /v1/config`, which answers `roles` as a list, the lowest role first, each `{ "name", "permissions" }`; a page that cannot do what a person's role cannot says which roles can, from that list: `Your role, viewer, cannot upload: a triager or an admin can.` The sidebar's `Administration` group, `Members` and `Platform`, is an admin's.
+
+## The members page
+
+An admin opens `Members` at `/settings/members`, in the sidebar's `Administration` group (`/admin`, which 0.1.0 opened, leads there). It reads `GET /v1/admin/members` and alone, so it loads and fails on its own: a list that did not load says so, with a `Reload`, and never draws a table it could not read.
+
+- **The table** has a row for each person: their `Name`, their `Identity`, `<issuer host> · <subject>` in monospace, whole in the page and selectable with one click, with a `Copy` button named for the person (`Copy Ada's identity`) that copies it whole, their `Role` and when they were `Last seen`. A person who signed in with the local mode's code has `this machine` for a host.
+- **The count** above the table is `<n> people · <a> admin(s)`, and `1 person` in the singular, of everyone listed, whatever the search shows. With one person the table is followed by `Invite colleagues: they appear here after their first sign-in.`
+- **The search**, `Search people`, filters the loaded list by name and identity in the browser. A search that matches nobody says `No person matches this search.` with `Clear the search`.
+- **The role** is a select of `viewer`, `triager`, `admin` and `no role`, named for the person and their role (`Role of Ada: admin`). A change that succeeds says `<name> is now <role>.` in a toast, and `<name> has no role now.` when the role is taken away. An admin who changes their own role is asked who they are again at once, so that the selects and the sidebar follow the role they hold now. The organization keeps at least one admin: the platform's refusal, `The organization keeps at least one admin.`, is shown under that person's select, tied to it, and the select shows the role the platform holds. A role that holds only `members.read` sees each role as words, with no select.
+- **Under 640 pixels** each person is a card: the name heads it and each other value is a line with its label at the left.
 
 ## Giving a role
 

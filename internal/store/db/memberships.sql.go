@@ -20,7 +20,7 @@ where m.object_type = 'organization' and m.object_id = app_org() and m.relation 
   and p.issuer = $1
 `
 
-// How many admins of the issuer the organization has, which the admin page says beside the bootstrap
+// How many admins of the issuer the organization has, which the platform page says beside the bootstrap
 // admin's variable: once there is one, the variable does nothing. Counted as OrganizationHasAdmin does.
 func (q *Queries) CountOrganizationAdmins(ctx context.Context, issuer string) (int32, error) {
 	row := q.db.QueryRow(ctx, countOrganizationAdmins, issuer)

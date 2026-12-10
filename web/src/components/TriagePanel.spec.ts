@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { fakePlatform, problem } from '~/test/platform'
+import { fakePlatform, platformConfig, problem } from '~/test/platform'
 import TriagePanel from './TriagePanel.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -73,6 +73,7 @@ beforeEach(() => {
   platform.current = fake.fetch
   fake.answer('GET /v1/projects', { body: [] })
   useSession().reset()
+  useSession().config.value = platformConfig()
   useProjects().reset()
 })
 

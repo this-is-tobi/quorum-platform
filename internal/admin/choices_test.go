@@ -228,7 +228,7 @@ func TestTheSourceReadsTheSettingsAndTheCounters(t *testing.T) {
 	metrics.CountCSPReport("script-src")
 	metrics.CountCSPReport("img-src")
 
-	choices, err := admin.Source{Config: cfg, Metrics: metrics}.Choices(context.Background())
+	choices, err := admin.Source{Config: cfg, Metrics: metrics, UploadsAtOnce: 4}.Choices(context.Background())
 
 	if err != nil {
 		t.Fatal(err)

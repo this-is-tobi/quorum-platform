@@ -82,7 +82,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   useSession().reset()
-  useSession().config.value = { version: '0.1.0', mode: 'oidc', quorum: { first: '0.18.0', last: '0.19.0' }, cspReportOnly: false }
+  useSession().config.value = { version: '0.1.0', mode: 'oidc', quorum: { first: '0.18.0', last: '0.19.0' }, cspReportOnly: false, roles: [] }
   fake.answer(platformPath, { body: run })
 })
 

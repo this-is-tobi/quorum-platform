@@ -6,7 +6,7 @@ import { archiveProject, decide, expect, freshSlug, giveRole, newProject, queueO
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { startStack } from './stack'
-import { mainViews, overviewNoRun, signInLocal, viewNamed, welcome, welcomeViewer } from './views'
+import { mainViews, membersAlone, overviewNoRun, signInLocal, viewNamed, welcome, welcomeViewer } from './views'
 
 // Decision 36: WCAG 2.2 AA, checked by axe on every view, in both themes and both contrasts, and targets of
 // 24 by 24 CSS pixels at least, with no exemption: every button and link of every view takes the room. The
@@ -225,7 +225,9 @@ test.describe('the views of the shared server', () => {
     const admin = await signedIn(playwright, people.admin.subject)
     // The viewer reads the projects and a project's settings without the admin's controls.
     await giveRole(playwright, admin, people.viewer.subject, 'viewer')
-    for (const { subject } of [people.admin, people.viewer, people.newcomer]) {
+    // The triager is told which role opens the members page.
+    await giveRole(playwright, admin, people.triager.subject, 'triager')
+    for (const { subject } of [people.admin, people.viewer, people.triager, people.newcomer]) {
       const person = subject === people.admin.subject ? admin : await signedIn(playwright, subject)
       cookies[subject] = (await person.storageState()).cookies
       if (subject === people.admin.subject) {
@@ -415,6 +417,27 @@ test.describe('the first run page, on a platform of its own', () => {
       expect(await undersized(page)).toEqual([])
       expect(await axeProblems(page, welcome.name)).toEqual([])
     })
+  })
+})
+
+test.describe('the members of one person, on a platform of its own', () => {
+  let stack: Stack
+  let own: Seed
+  test.beforeAll(async ({ playwright }) => {
+    stack = await startStack({ mode: 'oidc', bootstrapAdmin: people.admin.subject })
+    const person = await signedIn(playwright, people.admin.subject, stack.appURL)
+    own = { appURL: stack.appURL, cookies: { [people.admin.subject]: (await person.storageState()).cookies }, project: '', finding: 0 }
+    await person.dispose()
+  })
+  test.afterAll(async () => {
+    await stack?.stop()
+  })
+
+  rowsOf([membersAlone], () => own)
+
+  test('gives every button and link 24 by 24 pixels at least, on the members of one person', async ({ page }) => {
+    await open(page, membersAlone, own)
+    expect(await undersized(page)).toEqual([])
   })
 })
 

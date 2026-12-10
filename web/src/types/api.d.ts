@@ -677,7 +677,7 @@ export interface components {
             bootstrap?: components["schemas"]["Bootstrap"];
             /** @description What the platform found of its database. */
             database?: components["schemas"]["Database"];
-            /** @description What the platform chose, one line for each, in the order a person reads them: what the start log prints and the admin page draws as they come. */
+            /** @description What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws as they come. */
             lines: string[];
             /** @description What the content security policy does. */
             policy: components["schemas"]["Policy"];
@@ -704,6 +704,8 @@ export interface components {
             mode: "oidc" | "local";
             /** @description The quorum releases this platform reads. */
             quorum: components["schemas"]["QuorumRange"];
+            /** @description Each role and the permissions it holds, as the server checks them, the lowest role first. */
+            roles: components["schemas"]["Role"][];
             /** @description The platform's version. */
             version: string;
         };
@@ -1621,6 +1623,12 @@ export interface components {
             code: string;
             /** @description The problem's title: the sentence a person reads. */
             title: string;
+        };
+        Role: {
+            /** @description The role's name. */
+            name: string;
+            /** @description What the role may do, each as the server checks it. */
+            permissions: string[];
         };
         RunCounts: {
             /**

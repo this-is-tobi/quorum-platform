@@ -29,7 +29,7 @@ const (
 	// organization has (PF51, members.GrantLocalAdmin): no one else can sign in there.
 	LocalIssuer  = "local"
 	LocalSubject = "admin"
-	// localAdminName is what the local admin is called, on the admin page and in GET /v1/me.
+	// localAdminName is what the local admin is called, on the members page and in GET /v1/me.
 	localAdminName = "Local admin"
 
 	// codeSymbols is Crockford's base32: no I, L, O or U, so that a code read off a

@@ -1,16 +1,12 @@
-/**
- * What each role holds (Decision 21), as the platform's permissions name them: the
- * views read the roles that can do what a person cannot, to tell them which to ask.
- */
-const permissionsOf = {
-  viewer: ['projects.read', 'runs.read', 'findings.read'],
-  triager: ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write'],
-  admin: ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write', 'projects.write', 'members.read', 'members.write', 'settings.read'],
-} as const
+import { useSession } from '~/composables/useSession'
 
-/** The roles that hold a permission, the lowest first; none for a name no role holds. */
+/**
+ * The roles that hold a permission, the lowest first: the views read them to tell a person which roles can do what theirs
+ * cannot. They come from the platform's own table, which `GET /v1/config` lists, so that no copy of it is kept here; none
+ * for a permission no role holds, and none before the config is loaded.
+ */
 export function rolesWith(permission: string): string[] {
-  return Object.entries(permissionsOf)
-    .filter(([, held]) => (held as readonly string[]).includes(permission))
-    .map(([role]) => role)
+  return (useSession().config.value?.roles ?? [])
+    .filter(role => role.permissions.includes(permission))
+    .map(role => role.name)
 }

@@ -89,7 +89,7 @@ select exists (
 ) as has_admin;
 
 -- name: CountOrganizationAdmins :one
--- How many admins of the issuer the organization has, which the admin page says beside the bootstrap
+-- How many admins of the issuer the organization has, which the platform page says beside the bootstrap
 -- admin's variable: once there is one, the variable does nothing. Counted as OrganizationHasAdmin does.
 select count(*)::int as admins
 from memberships m

@@ -6,7 +6,7 @@ import { toast } from 'vue-sonner'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { fakePlatform, problem } from '~/test/platform'
+import { fakePlatform, platformConfig, problem } from '~/test/platform'
 import FindingPage from './FindingPage.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -139,6 +139,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   useSession().reset()
+  useSession().config.value = platformConfig()
   useSession().me.value = triager
   useProjects().reset()
   useAnnouncer().reset()

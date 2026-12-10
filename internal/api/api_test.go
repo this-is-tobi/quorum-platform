@@ -292,7 +292,7 @@ func TestConfigNamesTheModeAndTheVersion(t *testing.T) {
 	get := func(t *testing.T, cfg config.Config) (map[string]any, *huma.Operation) {
 		t.Helper()
 		a, reg := newAPI()
-		api.RegisterConfig(a, reg, cfg, "1.2.3", api.QuorumRange{})
+		api.RegisterConfig(a, reg, cfg, "1.2.3", api.QuorumRange{}, nil)
 		rec := httptest.NewRecorder()
 		reg.Mux(nil).ServeHTTP(rec, httptest.NewRequest("GET", "/v1/config", nil))
 		if rec.Code != http.StatusOK {
@@ -309,6 +309,7 @@ func TestConfigNamesTheModeAndTheVersion(t *testing.T) {
 			"mode":          "local",
 			"quorum":        map[string]any{"first": "", "last": ""},
 			"cspReportOnly": true,
+			"roles":         []any{},
 		}
 		if len(body) != len(want) {
 			t.Errorf("body %v, want exactly %v: no issuer host in the local mode", body, want)
@@ -351,7 +352,7 @@ func mustJSON(t *testing.T, v any) string {
 
 func TestConfigNamesTheReleasesOfQuorumTheServerReads(t *testing.T) {
 	a, reg := newAPI()
-	api.RegisterConfig(a, reg, config.Config{}, "1.2.3", api.QuorumRange{First: "0.18.0", Last: "0.20.0"})
+	api.RegisterConfig(a, reg, config.Config{}, "1.2.3", api.QuorumRange{First: "0.18.0", Last: "0.20.0"}, nil)
 	rec := httptest.NewRecorder()
 
 	reg.Mux(nil).ServeHTTP(rec, httptest.NewRequest("GET", "/v1/config", nil))
