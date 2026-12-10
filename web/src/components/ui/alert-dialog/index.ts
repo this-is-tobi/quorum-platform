@@ -1,4 +1,4 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: none.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the overlay in AlertDialogContent is the mockups' (rgb(9 9 12 / 0.5) light, black at 0.6 dark) with a 4-px backdrop blur, left out under prefers-reduced-transparency: reduce, as DialogOverlay's is.
 export { default as AlertDialog } from './AlertDialog.vue'
 export { default as AlertDialogAction } from './AlertDialogAction.vue'
 export { default as AlertDialogCancel } from './AlertDialogCancel.vue'

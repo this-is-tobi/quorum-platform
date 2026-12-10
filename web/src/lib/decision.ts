@@ -108,6 +108,9 @@ export function draftOf(action: TriageAction): Draft | undefined {
 /** The most findings a batch decides, which the platform allows. */
 export const maxBatch = 100
 
+/** The most characters a decision's note holds (the API's limit). */
+export const maxNote = 2000
+
 /** A finding as a queue across projects names it: its project and its number. */
 export function itemKey(project: string, finding: number): string {
   return `${project}/${finding}`

@@ -15,7 +15,8 @@ import { sortBy, columns as words } from '~/lib/words/queue'
  * and last control of the row, Ctrl+Home and Ctrl+End to the first and last row loaded, Page Up and Page Down 10 rows, and
  * a move past the last row loaded asks for the next page and goes on when it comes. Space is the checkbox's own and
  * Shift+Space selects the row from any of its controls; Enter is the claim's link's and the menu button's own. A key
- * while a menu or a dialog is open is theirs. Under 640 pixels each row is a card of labelled lines, and the head, which
+ * while a menu or a dialog is open is theirs. Under 640 pixels each row is a card (`styles/stack.css`: the mockup's grid of
+ * areas, which the cells' `data-column` name), and the head, which
  * is only clipped there (its words stay for assistive technology), has no control in the grid's roving set: the first
  * Tab lands on the first row, and the Up arrow stays on it.
  */
@@ -286,7 +287,7 @@ defineExpose({
       data-slot="table"
       role="grid"
       :aria-multiselectable="selectable || undefined"
-      class="qp-stack w-full text-sm"
+      class="qp-stack qp-grid w-full text-sm"
       :aria-label="label"
       :aria-rowcount="total + 1"
       @keydown.capture="onKeydown"
@@ -321,14 +322,14 @@ defineExpose({
           :aria-selected="selectable ? selected.has(rowKey(row)) : undefined"
           class="h-(--qp-row) aria-selected:bg-selected aria-selected:hover:bg-selected"
         >
-          <TableCell v-if="selectable" class="w-11 pr-0 pl-5">
+          <TableCell v-if="selectable" data-column="select" class="w-11 pr-0 pl-5">
             <Checkbox class="size-6 rounded-md" :model-value="selected.has(rowKey(row))" :aria-label="selectLabel(row)" @click="toggle(rowKey(row), $event.shiftKey)" />
           </TableCell>
           <template v-for="column in columns" :key="column.key">
-            <TableHead v-if="column.rowHeader" scope="row" :class="cn('h-auto font-normal', column.class)">
+            <TableHead v-if="column.rowHeader" scope="row" :data-column="column.key" :class="cn('h-auto font-normal', column.class)">
               <slot name="cell" :row="row" :column="column" :index="index" />
             </TableHead>
-            <TableCell v-else :data-label="column.srOnly ? undefined : column.label" :class="column.class">
+            <TableCell v-else :data-column="column.key" :data-label="column.srOnly ? undefined : column.label" :class="column.class">
               <slot name="cell" :row="row" :column="column" :index="index" />
             </TableCell>
           </template>

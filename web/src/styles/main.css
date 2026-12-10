@@ -4,7 +4,8 @@
 @import "./charts.css";
 @import "./stack.css";
 @import "./fonts.css";
-@import "vue-sonner/style.css";
+/* In `layer(components)` so that the toaster's lifted rule (the toast above the bulk bar, in the app's own CSS) wins over vue-sonner's own. */
+@import "vue-sonner/style.css" layer(components);
 
 /*
  * `dark:` follows the theme the page wears: the one a person chose, or the system's while

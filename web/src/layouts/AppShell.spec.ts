@@ -330,7 +330,7 @@ describe('appShell', () => {
   })
 
   describe('the crumbs under 640 pixels', () => {
-    it('keeps the page and folds the crumbs before it behind an ellipsis, drawn by the stylesheet alone', async () => {
+    it('keeps the page and its parent and folds the crumbs before the parent behind an ellipsis, drawn by the stylesheet alone', async () => {
       const { wrapper } = await shell('/projects/acme-payments/findings/12')
       const items = wrapper.findAll('header nav [data-slot="breadcrumb-item"]')
 
@@ -338,11 +338,41 @@ describe('appShell', () => {
         ['', true, false],
         ['Overview', false, true],
         ['Acme payments', false, true],
-        ['Findings', false, true],
+        ['Findings', false, false],
         ['#12', false, false],
       ])
       const separators = wrapper.findAll('header nav [data-slot="breadcrumb-separator"]')
-      expect(separators.map(separator => separator.classes().includes('max-sm:hidden'))).toEqual([true, true, false])
+      expect(separators.map(separator => separator.classes().includes('max-sm:hidden'))).toEqual([true, false, false])
+    })
+
+    it('keeps the project\'s crumb beside the queue\'s, and folds the overview alone', async () => {
+      const { wrapper } = await shell('/projects/acme-payments/findings')
+
+      const items = wrapper.findAll('header nav [data-slot="breadcrumb-item"]')
+      expect(items.map(item => [item.text().replace('More', ''), item.classes().includes('max-sm:hidden')])).toEqual([
+        ['', false],
+        ['Overview', true],
+        ['Acme payments', false],
+        ['Findings', false],
+      ])
+      await wrapper.find('header nav button').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect([...document.body.querySelectorAll('[role="menu"] a')].map(link => link.textContent?.trim())).toEqual(['Overview'])
+    })
+
+    it('keeps the page\'s word whole beside a long project name, which is the crumb that shrinks', async () => {
+      const { wrapper } = await shell('/projects/acme-payments/findings')
+
+      const items = wrapper.findAll('header nav [data-slot="breadcrumb-item"]')
+      expect(items.map(item => item.classes().includes('shrink-0'))).toEqual([false, false, false, true])
+      expect(items.slice(1, 3).map(item => item.classes().includes('min-w-0'))).toEqual([true, true])
+    })
+
+    it('draws no ellipsis for a trail of two, which both stay', async () => {
+      const { wrapper } = await shell('/settings/members')
+
+      expect(wrapper.find('header nav button').exists()).toBe(false)
+      expect(wrapper.findAll('header nav [data-slot="breadcrumb-item"]').map(item => item.classes().includes('max-sm:hidden'))).toEqual([false, false])
     })
 
     it('names the ellipsis by its words, and makes it a target of 24 by 24 pixels', async () => {
@@ -364,13 +394,12 @@ describe('appShell', () => {
       expect(links.map(link => [link.textContent?.trim(), link.getAttribute('href')])).toEqual([
         ['Overview', '/'],
         ['Acme payments', '/projects/acme-payments'],
-        ['Findings', '/projects/acme-payments/findings'],
       ])
     })
 
     it('draws a project name that holds a hidden character as its labels, in the menu too', async () => {
       fake.answer('GET /v1/projects', { body: [project('acme-payments', `Ac${String.fromCharCode(0x202E)}me`)] })
-      const { wrapper } = await shell('/projects/acme-payments/runs')
+      const { wrapper } = await shell('/projects/acme-payments/findings/12')
 
       await wrapper.find('header nav button').trigger('keydown', { key: 'Enter' })
       await flushPromises()

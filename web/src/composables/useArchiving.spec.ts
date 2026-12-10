@@ -46,13 +46,13 @@ describe('useArchiving', () => {
     await useArchiving().restore(alpha)
 
     expect(fake.made('POST /v1/projects/alpha/restore')).toHaveLength(1)
-    expect(toast).toHaveBeenLastCalledWith('Restored Alpha.')
+    expect(toast).toHaveBeenLastCalledWith('Restored Alpha.', expect.objectContaining({ icon: expect.anything() }))
   })
 
   it('draws a name that holds a hidden character as its labels in the toast', async () => {
     await useArchiving().restore({ ...alpha, name: `Al${String.fromCharCode(0x202E)}pha` })
 
-    expect(toast).toHaveBeenLastCalledWith('Restored Al<U+202E>pha.')
+    expect(toast).toHaveBeenLastCalledWith('Restored Al<U+202E>pha.', expect.anything())
   })
 
   it('throws the platform\'s refusal and says nothing in a toast', async () => {
@@ -69,6 +69,6 @@ describe('useArchiving', () => {
     ;(vi.mocked(toast).mock.calls.at(-1)![1]!.action as { onClick: () => void }).onClick()
     await flushPromises()
 
-    expect(toast).toHaveBeenLastCalledWith('Your role<U+202E> cannot do this.')
+    expect(toast).toHaveBeenLastCalledWith('Your role<U+202E> cannot do this.', expect.objectContaining({ classes: { title: 'text-destructive' } }))
   })
 })

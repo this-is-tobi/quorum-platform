@@ -95,7 +95,7 @@ describe('adminPage', () => {
 
     const [sent] = fake.made(setRole('2'))
     expect(await sent!.json()).toEqual({ role: 'admin' })
-    expect(toast).toHaveBeenLastCalledWith('Bob is now admin.')
+    expect(toast).toHaveBeenLastCalledWith('Bob is now admin.', expect.anything())
     expect(wrapper.findAllComponents(Select)[1]!.props('modelValue')).toBe('admin')
   })
 
@@ -107,7 +107,7 @@ describe('adminPage', () => {
     await flushPromises()
 
     expect(await fake.made(setRole('2'))[0]!.json()).toEqual({ role: 'none' })
-    expect(toast).toHaveBeenLastCalledWith('Bob is now no role.')
+    expect(toast).toHaveBeenLastCalledWith('Bob is now no role.', expect.anything())
   })
 
   it('keeps the last admin: the platform\'s refusal is shown as it was sent, and the role stays', async () => {

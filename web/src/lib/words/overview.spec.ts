@@ -50,6 +50,7 @@ describe('the overview\'s words', () => {
     expect(medianLine(68_000)).toBe('median 1m08s to decide')
     expect(medianLine(undefined)).toBe('no decision timed yet')
     expect(staleLine(47)).toBe('of 47 shown 14 days or more')
+    expect(staleLine(0)).toBe('none shown 14 days or more')
   })
 
   it('says the runs tile, each part left out at zero and the line when both are', () => {

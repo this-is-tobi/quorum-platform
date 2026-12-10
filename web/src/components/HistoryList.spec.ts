@@ -1,12 +1,17 @@
 import type { components } from '~/types/api'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount as mountWith } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import HistoryList from './HistoryList.vue'
 
 type Item = components['schemas']['HistoryItem']
 
 const item = (run: number, extra: Partial<Item> = {}): Item => ({ run, file: 'src/a.ts', state: 'found', list: 'kept', ...extra })
-const lines = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('li').map(li => li.text())
+const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/projects/:project/runs/:run', name: 'run', component: { render: () => null } }] })
+function mount(component: typeof HistoryList, options: { props: { runs: number, items: Item[] }, attachTo?: HTMLElement }) {
+  return mountWith(component, { ...options, props: { project: 'example-project', ...options.props }, global: { plugins: [router] } })
+}
+const lines = (wrapper: ReturnType<typeof mountWith>) => wrapper.findAll('li').map(li => li.text())
 
 afterEach(() => {
   document.body.replaceChildren()
@@ -54,6 +59,18 @@ describe('historyList', () => {
     const wrapper = mount(HistoryList, { props: { runs: 10, items: Array.from({ length: 10 }, (_, index) => item(index + 1)) } })
 
     expect(wrapper.find('button').exists()).toBe(false)
+  })
+
+  it('links each run to its page, named by its number, and draws a path in mono', () => {
+    const wrapper = mount(HistoryList, { props: { runs: 2, items: [item(3, { state: 'not-seen' }), item(12)] } })
+
+    const [newest, oldest] = wrapper.findAll('li')
+    expect(newest!.get('a').attributes('href')).toBe('/projects/example-project/runs/12')
+    expect(newest!.get('a').text()).toBe('#12')
+    expect(newest!.findAll('.font-mono')).toHaveLength(0)
+    expect(oldest!.get('a').attributes('href')).toBe('/projects/example-project/runs/3')
+    expect(oldest!.findAll('a')).toHaveLength(1)
+    expect(oldest!.findAll('.font-mono').map(path => path.text())).toEqual(['src/a.ts'])
   })
 
   it('draws a path and a scanner\'s name as the text they are', () => {

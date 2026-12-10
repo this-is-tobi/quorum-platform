@@ -114,6 +114,8 @@ defineExpose({
 
 const label = 'text-muted-foreground'
 const control = 'h-8 py-1'
+// Under 640 px each control takes the width its label leaves, so that every one ends at the card's right edge.
+const field = 'flex items-center gap-2 max-sm:w-full max-sm:*:data-[slot=native-select-wrapper]:min-w-0 max-sm:*:data-[slot=native-select-wrapper]:flex-1'
 </script>
 
 <template>
@@ -130,7 +132,7 @@ const control = 'h-8 py-1'
     </Alert>
 
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <div v-if="scope === 'org'" class="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
+      <div v-if="scope === 'org'" :class="field">
         <label :for="`${id}-project`" :class="label">{{ filterLabels.project }}</label>
         <NativeSelect :id="`${id}-project`" :model-value="state.project ?? 'all'" class="min-w-34" :class="[control]" @update:model-value="write({ project: $event === 'all' ? undefined : String($event) })">
           <NativeSelectOption value="all">
@@ -141,7 +143,7 @@ const control = 'h-8 py-1'
           </NativeSelectOption>
         </NativeSelect>
       </div>
-      <div class="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
+      <div :class="field">
         <label :for="`${id}-status`" :class="label">{{ filterLabels.status }}</label>
         <NativeSelect :id="`${id}-status`" :model-value="state.status" class="min-w-34" :class="[control]" @update:model-value="write({ status: String($event) as FilterState['status'] })">
           <NativeSelectOption v-for="option in statusOptions" :key="option.value" :value="option.value">
@@ -149,7 +151,7 @@ const control = 'h-8 py-1'
           </NativeSelectOption>
         </NativeSelect>
       </div>
-      <div class="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
+      <div :class="field">
         <label :for="`${id}-judgement`" :class="label">{{ filterLabels.judgement }}</label>
         <NativeSelect :id="`${id}-judgement`" :model-value="state.judgement" class="min-w-34" :class="[control]" @update:model-value="write({ judgement: String($event) as FilterState['judgement'] })">
           <NativeSelectOption v-for="option in judgementOptions" :key="option.value" :value="option.value">
@@ -157,7 +159,7 @@ const control = 'h-8 py-1'
           </NativeSelectOption>
         </NativeSelect>
       </div>
-      <div class="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
+      <div :class="field">
         <label :for="`${id}-profile`" :class="label">{{ filterLabels.profile }}</label>
         <NativeSelect :id="`${id}-profile`" :model-value="state.profile" class="min-w-34" :class="[control]" @update:model-value="write({ profile: String($event) })">
           <NativeSelectOption value="all">
@@ -168,7 +170,7 @@ const control = 'h-8 py-1'
           </NativeSelectOption>
         </NativeSelect>
       </div>
-      <div class="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
+      <div :class="field">
         <label :for="`${id}-level`" :class="label">{{ filterLabels.level }}</label>
         <NativeSelect :id="`${id}-level`" :model-value="state.level" class="min-w-34" :class="[control]" @update:model-value="write({ level: String($event) as FilterState['level'] })">
           <NativeSelectOption v-for="option in levelOptions" :key="option.value" :value="option.value">
@@ -176,9 +178,9 @@ const control = 'h-8 py-1'
           </NativeSelectOption>
         </NativeSelect>
       </div>
-      <div class="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
+      <div :class="field">
         <label :for="`${id}-path`" :class="label">{{ filterLabels.path }}</label>
-        <Input :id="`${id}-path`" :model-value="path" :placeholder="pathPlaceholder" autocomplete="off" spellcheck="false" class="w-52 max-sm:w-auto max-sm:flex-1" :class="[control]" @update:model-value="typePath" />
+        <Input :id="`${id}-path`" :model-value="path" :placeholder="pathPlaceholder" autocomplete="off" spellcheck="false" class="w-52 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1" :class="[control]" @update:model-value="typePath" />
       </div>
     </div>
 
@@ -187,7 +189,7 @@ const control = 'h-8 py-1'
         <Switch :id="`${id}-discarded`" class="h-6 w-10 px-1" :model-value="state.discarded" @update:model-value="write({ discarded: $event })" />
         <label :for="`${id}-discarded`">{{ showDiscarded }}</label>
       </div>
-      <div class="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
+      <div :class="field">
         <label :for="`${id}-sort`" :class="label">{{ filterLabels.sort }}</label>
         <NativeSelect :id="`${id}-sort`" :model-value="sort" class="min-w-48" :class="[control]" @update:model-value="go(q, parseSort($event))">
           <NativeSelectOption v-for="option in sortOptions" :key="option.value" :value="option.value">

@@ -21,10 +21,10 @@ const pips = computed(() => {
 </script>
 
 <template>
-  <span class="inline-flex items-center gap-2">
+  <span class="inline-flex max-w-full items-center gap-2">
     <span data-pips class="inline-flex shrink-0 gap-1" aria-hidden="true">
       <VotePip v-for="(kind, index) in pips" :key="index" :kind="kind" />
     </span>
-    <ShownText :text="votesWords(votes)" />
+    <ShownText :text="votesWords(votes)" class="min-w-0 sm:truncate" />
   </span>
 </template>

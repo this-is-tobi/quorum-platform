@@ -79,9 +79,9 @@ export function oldestLine(profile: string, level: string | undefined): string {
 /** The oldest tile's line when no finding is undecided. */
 export const nothingUndecided = 'nothing undecided'
 
-/** The stale tile's line: what its count is of. */
+/** The stale tile's line: what its count is of, or that none was shown that long. */
 export function staleLine(shown: number): string {
-  return `of ${count(shown)} shown 14 days or more`
+  return shown === 0 ? 'none shown 14 days or more' : `of ${count(shown)} shown 14 days or more`
 }
 
 /** A tile that is one link, named by its label, its value, its line and the words of its action: what a screen reader reads of it. */

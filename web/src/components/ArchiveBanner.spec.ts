@@ -68,7 +68,7 @@ describe('archiveBanner', () => {
     await flushPromises()
 
     expect(fake.made('POST /v1/projects/acme-legacy/restore')).toHaveLength(1)
-    expect(toast).toHaveBeenLastCalledWith('Restored Acme legacy.')
+    expect(toast).toHaveBeenLastCalledWith('Restored Acme legacy.', expect.objectContaining({ icon: expect.anything() }))
     expect(useProjects().archived.value).toEqual([])
   })
 

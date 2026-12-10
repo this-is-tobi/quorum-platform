@@ -82,6 +82,7 @@ async function page(at = route) {
     routes: [
       { path: '/projects/:project/findings', name: 'queue', component: { render: () => null } },
       { path: '/projects/:project/findings/:finding', name: 'finding', component: FindingPage },
+      { path: '/projects/:project/runs/:run', name: 'run', component: { render: () => null } },
     ],
   })
   await router.push(at)
@@ -98,6 +99,7 @@ async function pageInApp(at = route) {
       { path: '/', name: 'dashboard', component: { render: () => null } },
       { path: '/projects/:project/findings', name: 'queue', component: { render: () => null } },
       { path: '/projects/:project/findings/:finding', name: 'finding', component: FindingPage },
+      { path: '/projects/:project/runs/:run', name: 'run', component: { render: () => null } },
     ],
   })
   await router.push(at)
@@ -114,6 +116,7 @@ function standingUndos() {
 
 const card = (wrapper: ReturnType<typeof mount>, title: string) => wrapper.findAll('section').find(section => section.find('h2').exists() && section.get('h2').text().startsWith(title))!
 const pagerLinks = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav[aria-label="Findings in the queue"] a')
+const pagerButtons = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav[aria-label="Findings in the queue"] [data-slot="button"]')
 const dialogButton = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(candidate => candidate.textContent?.trim() === name)!
 
 // Holds the answers to the requests of these keys until the test lets them through, each key apart.
@@ -284,16 +287,28 @@ describe('findingPage', () => {
       expect(next!.attributes('href')).toBe('/projects/example-project/findings/9?q=file:src&sort=file')
     })
 
-    it('draws no Previous at the start of the list and no Next at its end, and counts 1 of <t> and <t> of <t>', async () => {
+    it('draws Previous disabled at the start of the list and Next disabled at its end, and counts 1 of <t> and <t> of <t>', async () => {
       fake.answer(get, { body: { ...found, neighbours: { next: 9, position: 1, total: 12 } } })
       const first = await page()
-      expect(first.wrapper.get('nav').text()).toBe('1 of 12Next')
+      expect(first.wrapper.get('nav').text()).toBe('Previous1 of 12Next')
+      expect(pagerButtons(first.wrapper).map(button => [button.text(), button.element.localName, button.attributes('disabled') !== undefined])).toEqual([['Previous', 'button', true], ['Next', 'a', false]])
       first.wrapper.unmount()
       mounted = undefined
 
       fake.answer(get, { body: { ...found, neighbours: { previous: 5, position: 12, total: 12 } } })
       const last = await page()
-      expect(last.wrapper.get('nav').text()).toBe('Previous12 of 12')
+      expect(last.wrapper.get('nav').text()).toBe('Previous12 of 12Next')
+      expect(pagerButtons(last.wrapper).map(button => [button.text(), button.element.localName, button.attributes('disabled') !== undefined])).toEqual([['Previous', 'a', false], ['Next', 'button', true]])
+    })
+
+    it('draws both disabled for a finding that is alone in its list, in the outline button\'s look', async () => {
+      fake.answer(get, { body: { ...found, neighbours: { position: 1, total: 1 } } })
+
+      const { wrapper } = await page()
+
+      expect(pagerButtons(wrapper).map(button => button.attributes('disabled') !== undefined)).toEqual([true, true])
+      expect(pagerButtons(wrapper).map(button => button.attributes('data-variant'))).toEqual(['outline', 'outline'])
+      expect(pagerLinks(wrapper)).toHaveLength(0)
     })
 
     it('says <t> in the list when the filter no longer lists the finding, and still has the neighbours it reads', async () => {
@@ -310,7 +325,7 @@ describe('findingPage', () => {
 
       const { wrapper } = await page()
 
-      expect(wrapper.get('nav').text()).toBe('1 of 1,204Next')
+      expect(wrapper.get('nav').text()).toBe('Previous1 of 1,204Next')
     })
 
     it('goes to the next finding with the carried address, and shows it once it is read', async () => {
@@ -322,11 +337,11 @@ describe('findingPage', () => {
 
       expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/findings/9?q=file:src')
       expect(wrapper.get('h1').text()).toBe('The ninth.')
-      expect(wrapper.get('nav').text()).toBe('Previous3 of 3')
+      expect(wrapper.get('nav').text()).toBe('Previous3 of 3Next')
       expect(new URL(fake.made('GET /v1/projects/example-project/findings/9')[0]!.url).searchParams.get('q')).toBe('file:src')
     })
 
-    it('keeps the focus in the pager when the finding it shows is the last, on the one button that is left', async () => {
+    it('moves the focus to Previous when Next, which was pressed, reaches the last finding and is disabled', async () => {
       fake.answer('GET /v1/projects/example-project/findings/9', { body: { ...found, number: 9, neighbours: { previous: 7, position: 3, total: 3 } } })
       const { wrapper } = await page()
       const nextLink = pagerLinks(wrapper)[1]!
@@ -336,7 +351,35 @@ describe('findingPage', () => {
       await flushPromises()
 
       expect(pagerLinks(wrapper)).toHaveLength(1)
+      expect(pagerButtons(wrapper)[1]!.attributes('disabled')).toBeDefined()
       expect(document.activeElement).toBe(pagerLinks(wrapper)[0]!.element)
+    })
+
+    it('moves the focus to Next when Previous, which was pressed, reaches the first finding and is disabled', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/5', { body: { ...found, number: 5, neighbours: { next: 7, position: 1, total: 3 } } })
+      const { wrapper } = await page()
+      const previousLink = pagerLinks(wrapper)[0]!
+      ;(previousLink.element as HTMLElement).focus()
+
+      await previousLink.trigger('click')
+      await flushPromises()
+
+      expect(pagerButtons(wrapper)[0]!.attributes('disabled')).toBeDefined()
+      expect(document.activeElement).toBe(pagerLinks(wrapper)[0]!.element)
+      expect(pagerLinks(wrapper)[0]!.attributes('rel')).toBe('next')
+    })
+
+    it('moves the focus to the page\'s heading when the finding reached has no neighbour at all', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/9', { body: { ...found, number: 9, neighbours: { position: 1, total: 1 } } })
+      const { wrapper } = await page()
+      const nextLink = pagerLinks(wrapper)[1]!
+      ;(nextLink.element as HTMLElement).focus()
+
+      await nextLink.trigger('click')
+      await flushPromises()
+
+      expect(pagerLinks(wrapper)).toHaveLength(0)
+      expect(document.activeElement).toBe(wrapper.get('h1').element)
     })
   })
 
@@ -398,7 +441,7 @@ describe('findingPage', () => {
       await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
       await flushPromises()
 
-      expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.')
+      expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.', expect.anything())
       expect(card(wrapper, 'Triage').text()).toContain('Judgement false: wrong claim')
       expect(card(wrapper, 'Decisions').text()).toContain('false: wrong claim · Ada')
     })
@@ -667,7 +710,7 @@ describe('findingPage', () => {
         undo.onClick()
         await flushPromises()
 
-        expect(vi.mocked(toast).mock.calls).toEqual([['Not undone: another decision of this finding is still being recorded.']])
+        expect(vi.mocked(toast).mock.calls).toEqual([['Not undone: another decision of this finding is still being recorded.', { classes: { title: 'text-destructive' } }]])
         expect(fake.made(post)).toHaveLength(1)
         held.release()
         await flushPromises()

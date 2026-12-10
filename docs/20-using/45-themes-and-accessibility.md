@@ -20,7 +20,7 @@ Each choice is a key of this browser's storage: `qp-theme` (`light` or `dark`), 
 
 ## What the system chooses
 
-While no theme is chosen, or `System` is, the page follows the system's: dark when the system asks for dark, light otherwise, and it changes with the system. While no contrast is chosen, the page asks for `More` when the system asks for more contrast (`prefers-contrast`), and the menu checks it. Choosing `Light`, `Dark` or `Standard` says what you want, and the system's preference no longer decides that one. Under reduced motion (`prefers-reduced-motion`) nothing moves: what changes does so in a blink.
+While no theme is chosen, or `System` is, the page follows the system's: dark when the system asks for dark, light otherwise, and it changes with the system. While no contrast is chosen, the page asks for `More` when the system asks for more contrast (`prefers-contrast`), and the menu checks it. Choosing `Light`, `Dark` or `Standard` says what you want, and the system's preference no longer decides that one. Under reduced motion (`prefers-reduced-motion`) nothing moves: what changes does so in a blink. Under reduced transparency (`prefers-reduced-transparency`) a dialog's backdrop is not blurred.
 
 Every pair of text and background the app draws is held to the contrast of WCAG 2.2 level AA in all four looks, light and dark each with standard and with more contrast, and the browser suite checks every page with an automated checker in all four.
 
@@ -32,7 +32,7 @@ Under 1,024 pixels the sidebar is a sheet. The same button, named `Open the menu
 
 ## The keyboard
 
-Every control of the app is reached and worked by keyboard, in the order it is read, and a control that has the focus is outlined. The app binds no single-letter key of its own: a letter typed in a field is the field's, and every decision of a finding is a button, on the queue's rows and on the finding's page, where `Previous` and `Next` are links. Only the kit's widgets (menus, dialogs, selects, tabs, radio groups and the toasts), the grid and a chart's tooltip listen for keys.
+Every control of the app is reached and worked by keyboard, in the order it is read, and a control that has the focus is outlined. The app binds no single-letter key of its own: a letter typed in a field is the field's, and every decision of a finding is a button, on the queue's rows and on the finding's page, where `Previous` and `Next` are links (disabled buttons at the ends of the list, where there is no finding to go to). Only the kit's widgets (menus, dialogs, selects, tabs, radio groups and the toasts), the grid and a chart's tooltip listen for keys.
 
 ### The queue's grid
 

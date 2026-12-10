@@ -22,7 +22,7 @@ import { crumbsOf } from '~/router'
  * projects, for the sidebar, the switcher and the pages to read, and reads them again, quietly, on each page it
  * reaches and when the tab comes back to a list more than 5 minutes old, so that the counts of the sidebar and the
  * switcher follow what was uploaded and decided. It names the document by the breadcrumbs. Under 640 px the
- * header holds the current page alone, and the crumbs before it are one ellipsis away in a menu: drawn by the
+ * header holds the page and its parent, and the crumbs before the parent are one ellipsis away in a menu: drawn by the
  * stylesheet and not by a measure, so that nothing flashes, and the crumbs stay in the page for the document's title.
  * The pages of an archived project open with its banner, but its upload page, which says it itself.
  */
@@ -76,7 +76,9 @@ watch(archivedProject, (now, before) => {
 }, { flush: 'post' })
 
 const crumbs = computed(() => crumbsOf(route))
-const earlier = computed(() => crumbs.value.slice(0, -1).flatMap(crumb => crumb.to ? [{ label: crumb.label, to: crumb.to }] : []))
+// Under 640 px the trail keeps its parent and the page, and folds the crumbs before the parent behind an ellipsis.
+const folded = computed(() => Math.max(0, crumbs.value.length - 2))
+const earlier = computed(() => crumbs.value.slice(0, folded.value).flatMap(crumb => crumb.to ? [{ label: crumb.label, to: crumb.to }] : []))
 
 // A link of the page is not a route: the browser would add `#main` to the address, so the focus is moved by hand.
 function skip() {
@@ -113,8 +115,8 @@ function skip() {
               </DropdownMenu>
             </BreadcrumbItem>
             <template v-for="(crumb, index) in crumbs" :key="index">
-              <BreadcrumbSeparator v-if="index > 0" :class="index < crumbs.length - 1 && 'max-sm:hidden'" />
-              <BreadcrumbItem :class="index < crumbs.length - 1 ? 'min-w-0 max-sm:hidden' : 'min-w-0'">
+              <BreadcrumbSeparator v-if="index > 0" :class="index < folded && 'max-sm:hidden'" />
+              <BreadcrumbItem :class="[index < folded ? 'min-w-0 max-sm:hidden' : 'min-w-0', index === crumbs.length - 1 && 'shrink-0']">
                 <BreadcrumbLink v-if="crumb.to" as-child>
                   <RouterLink :to="crumb.to" class="text-muted-foreground hover:text-foreground inline-flex min-h-6 min-w-6 items-center truncate hover:no-underline">
                     <ShownText :text="crumb.label" />

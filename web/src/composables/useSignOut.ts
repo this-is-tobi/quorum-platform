@@ -13,7 +13,7 @@ import { useToast } from './useToast'
  */
 export function useSignOut(): { signOut: () => Promise<void> } {
   const session = useSession()
-  const { say } = useToast()
+  const { fail } = useToast()
 
   async function signOut() {
     let target: string
@@ -23,7 +23,7 @@ export function useSignOut(): { signOut: () => Promise<void> } {
       if (error instanceof ApiProblem && error.status === 401) {
         return
       }
-      say(shownText(error instanceof ApiProblem ? signOutRefused(error.title) : failureWords(signOutUnreached, error)))
+      fail(shownText(error instanceof ApiProblem ? signOutRefused(error.title) : failureWords(signOutUnreached, error)))
       return
     }
     window.location.assign(target)

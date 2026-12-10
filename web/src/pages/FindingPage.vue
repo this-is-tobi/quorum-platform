@@ -33,7 +33,8 @@ import { historyHeading } from '~/lib/words/history'
  * page; across projects the address carries the filter less its `project` words, and they walk the finding's own project.
  * The related code is read from the page's own fields. The page is the same one from a finding to the next: the answer for
  * a finding the person has left is dropped, the card is made anew for the finding that comes, and the focus never falls
- * to `body`. While the next finding loads the last one stays, its triage card inert.
+ * to `body`. At the start and the end of the list the button with nowhere to go is drawn disabled, so that the pager keeps
+ * its place. While the next finding loads the last one stays, its triage card inert.
  */
 const route = useRoute()
 const session = useSession()
@@ -72,17 +73,17 @@ watch([project, number, q, sort], () => {
 
 const pagerNav = useTemplateRef<HTMLElement>('pagerElement')
 
-// The focus is lost where the finding it was on went: it goes to the pager's first link, else the page's container.
+// The focus is lost where the finding it was on went: it goes to the pager's button that is still enabled, else the page's heading.
 function placeFocus(closedDialog = false) {
   // A dialog that is closing may still hold the focus at the moment its card tells the page: it is going.
   if (focusLost() || (closedDialog && document.activeElement?.closest('[role="dialog"]') !== null)) {
-    (pagerNav.value?.querySelector<HTMLElement>('a') ?? document.getElementById('main'))?.focus({ preventScroll: true })
+    (pagerNav.value?.querySelector<HTMLElement>('a') ?? document.getElementById('f-claim') ?? document.getElementById('main'))?.focus({ preventScroll: true })
   }
 }
 
-// A finding that comes where the person pressed `Next` or `Previous` leaves the focus on the one that is still there, else
-// the other: at the end of the list the button that was pressed has gone. Nothing else says the page has changed, so the
-// polite region does: the heading and the place, as a route announcer reads a title.
+// A finding that comes where the person pressed `Next` or `Previous` leaves the focus on the one that is still enabled, else
+// the page's heading: at the end of the list the button that was pressed is disabled now. Nothing else says the page has
+// changed, so the polite region does: the heading and the place, as a route announcer reads a title.
 watch(answer, async (now, before) => {
   if (now === undefined || before === undefined || (now.project === before.project && now.number === before.number)) {
     return
@@ -125,12 +126,20 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
             {{ pager.previous }}
           </RouterLink>
         </Button>
+        <Button v-else type="button" variant="outline" size="sm" class="text-foreground" disabled>
+          <ChevronLeft aria-hidden="true" />
+          {{ pager.previous }}
+        </Button>
         <span class="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{{ position }}</span>
         <Button v-if="neighbours.next !== undefined" as-child variant="outline" size="sm" class="text-foreground">
           <RouterLink :to="toFinding(neighbours.next)" rel="next">
             {{ pager.next }}
             <ChevronRight aria-hidden="true" />
           </RouterLink>
+        </Button>
+        <Button v-else type="button" variant="outline" size="sm" class="text-foreground" disabled>
+          {{ pager.next }}
+          <ChevronRight aria-hidden="true" />
         </Button>
       </nav>
     </header>
@@ -173,7 +182,7 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
           </span>
           <span><ShownText :text="head.right" /></span>
         </div>
-        <h1 id="f-claim" class="mt-3 max-w-240 text-base/6 font-medium">
+        <h1 id="f-claim" tabindex="-1" class="mt-3 max-w-240 text-base/6 font-medium">
           <ShownText :text="page.occurrence.summary" />
         </h1>
         <p class="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
@@ -271,7 +280,7 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
             <h2 id="history-title" :class="cardTitle">
               {{ historyHeading(page.history.length) }}
             </h2>
-            <HistoryList :items="page.history" :runs="page.history.length" />
+            <HistoryList :project="project" :items="page.history" :runs="page.history.length" />
           </section>
         </div>
       </div>

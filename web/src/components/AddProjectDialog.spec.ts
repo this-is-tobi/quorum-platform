@@ -127,7 +127,7 @@ describe('addProjectDialog', () => {
     expect(await fake.made('POST /v1/projects')[0]!.json()).toEqual({ repository: 'https://code.example.com/acme/payments', name: 'payments', slug: 'acme-payments', defaultBranch: 'main' })
     expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
     expect(wrapper.emitted('added')?.[0]).toEqual([added])
-    expect(toast).toHaveBeenLastCalledWith('Added payments.')
+    expect(toast).toHaveBeenLastCalledWith('Added payments.', expect.objectContaining({ icon: expect.anything() }))
     expect(router.currentRoute.value.fullPath).toBe('/projects/acme-payments')
   })
 
@@ -160,7 +160,7 @@ describe('addProjectDialog', () => {
 
     await submit()
 
-    expect(toast).toHaveBeenLastCalledWith('Added pay<U+202E>ments.')
+    expect(toast).toHaveBeenLastCalledWith('Added pay<U+202E>ments.', expect.anything())
   })
 
   it('shows project.slug-taken under the slug, and stays open on the page it is on', async () => {

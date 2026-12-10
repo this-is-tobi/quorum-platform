@@ -1,3 +1,5 @@
+import type { Component } from 'vue'
+import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
 import { toast } from 'vue-sonner'
@@ -7,7 +9,26 @@ describe('useToast', () => {
   it('shows a sentence', () => {
     useToast().say('Recorded: true. u sets it back to undecided.')
 
-    expect(toast).toHaveBeenCalledExactlyOnceWith('Recorded: true. u sets it back to undecided.')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('Recorded: true. u sets it back to undecided.', { icon: expect.anything() })
+  })
+
+  it('draws the check icon before every toast\'s text, hidden from a screen reader, which the toast\'s own words serve', () => {
+    useToast().say('Recorded: true.')
+    useToast().say('Recorded: true.', { label: 'Undo', run: vi.fn() })
+
+    for (const [, options] of vi.mocked(toast).mock.calls) {
+      const icon = mount(options!.icon as Component)
+      expect(icon.find('svg').classes()).toEqual(expect.arrayContaining(['lucide-circle-check', 'size-4']))
+      expect(icon.find('svg').attributes('aria-hidden')).toBe('true')
+    }
+  })
+
+  it('draws the action in the outline button\'s look, in the kit\'s small size', () => {
+    useToast().say('Recorded: true.', { label: 'Undo', run: vi.fn() })
+
+    const look = vi.mocked(toast).mock.calls[0]![1]!.classes!.actionButton!.split(' ')
+    expect(look).toEqual(expect.arrayContaining(['border', 'bg-background', 'shadow-xs', 'hover:bg-accent', 'h-8', 'px-3', 'text-foreground']))
+    expect(look).not.toContain('bg-primary')
   })
 
   it('keeps a toast with an action 8 seconds, and runs the action when it is taken', () => {
@@ -15,8 +36,45 @@ describe('useToast', () => {
 
     useToast().say('Recorded: true.', { label: 'Undo', run })
 
-    expect(toast).toHaveBeenCalledExactlyOnceWith('Recorded: true.', { action: { label: 'Undo', onClick: run }, duration: 8000 })
+    expect(toast).toHaveBeenCalledExactlyOnceWith('Recorded: true.', { icon: expect.anything(), action: { label: 'Undo', onClick: run }, duration: 8000, classes: { actionButton: expect.stringContaining('border') } })
     expect(run).not.toHaveBeenCalled()
+  })
+
+  describe('the mark follows what happened', () => {
+    it('draws the check before a sentence saying the action happened as asked, in the text colour', () => {
+      useToast().say('Recorded: true.')
+
+      const options = vi.mocked(toast).mock.lastCall![1]!
+      expect(options.icon).toBeDefined()
+      expect(options.classes).toBeUndefined()
+    })
+
+    it('draws a sentence saying the action did not happen with no mark, in --destructive, the text colour of an error', () => {
+      useToast().fail('Your role cannot do this.')
+
+      expect(toast).toHaveBeenCalledExactlyOnceWith('Your role cannot do this.', { classes: { title: 'text-destructive' } })
+      expect(vi.mocked(toast).mock.lastCall![1]).not.toHaveProperty('icon')
+    })
+
+    it('draws a sentence saying the action happened in part with neither the check nor the colour', () => {
+      useToast().partly('Recorded on 2 of 3: 1 finding was decided by someone else.')
+
+      expect(toast).toHaveBeenCalledExactlyOnceWith('Recorded on 2 of 3: 1 finding was decided by someone else.', {})
+    })
+
+    it('keeps the action of a failure or a partial toast in the outline look, for 8 seconds', () => {
+      const run = vi.fn()
+
+      useToast().fail('Not done.', { label: 'Retry', run })
+      useToast().partly('In part.', { label: 'Undo', run })
+
+      const [failed, partial] = vi.mocked(toast).mock.calls.map(call => call[1]!)
+      expect(failed).toMatchObject({ action: { label: 'Retry', onClick: run }, duration: 8000, classes: { title: 'text-destructive', actionButton: expect.stringContaining('border') } })
+      expect(failed).not.toHaveProperty('icon')
+      expect(partial).toMatchObject({ action: { label: 'Undo', onClick: run }, duration: 8000, classes: { actionButton: expect.stringContaining('border') } })
+      expect(partial!.classes).not.toHaveProperty('title')
+      expect(partial).not.toHaveProperty('icon')
+    })
   })
 
   it('dismisses every toast, for a test', () => {
@@ -48,6 +106,16 @@ describe('usePageToasts', () => {
 
     expect(vi.mocked(toast.dismiss).mock.calls).toEqual([[one], [two]])
     expect(vi.mocked(toast.dismiss).mock.calls.flat()).not.toContain(elsewhere)
+  })
+
+  it('raises every form of toast, and forgets each', () => {
+    const page = usePageToasts()
+    const ids = [page.say('Done.'), page.fail('Not done.'), page.partly('In part.')]
+
+    page.forget()
+
+    expect(vi.mocked(toast).mock.calls.map(call => call[0])).toEqual(['Done.', 'Not done.', 'In part.'])
+    expect(vi.mocked(toast.dismiss).mock.calls).toEqual(ids.map(id => [id]))
   })
 
   it('dismisses them when the page\'s scope ends', () => {

@@ -2,7 +2,8 @@
  * A table that stacks (Decision 16): under 640 px each row is a card. The head stays for assistive technology,
  * visually hidden and never `display: none`; the row's header cell is the card's head; every other cell is one
  * line, its words the `data-label` the table wrote from its column's word. Unlayered, so no utility of the kit's
- * table cancels it. Every table of the app that lists projects, runs or members takes the class.
+ * table cancels it. Every table of the app that lists projects, runs or members takes the class. The queue's grid
+ * (`qp-grid`) is the one table whose rows are laid out otherwise, as the mockup draws them: see the end of this file.
  */
 @media (max-width: 639.98px) {
   .qp-stack thead {
@@ -60,5 +61,99 @@
 
   .qp-stack td:not([data-label])::before {
     content: none;
+  }
+
+  /*
+   * The queue's rows (`qp-grid`, the mockup's): each row a grid of areas, the checkbox in a column of its own, the level on
+   * the first line with the row's menu at its right, then the claim and its path (which wrap, never cut), and `Profile`,
+   * `Votes` and `Triage` as a label 5.5rem wide and its value after it, left-aligned. `Seen` is the finding page's. The cells
+   * name their column (`data-column`); an area a row has no cell for (the project of a queue of one project, the checkbox
+   * and the menu of a viewer's) takes no room, since the rows have no gap and each cell holds its own 4 px above it.
+   */
+  .qp-grid tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "cb level menu"
+      "cb finding finding"
+      "cb project project"
+      "cb profile profile"
+      "cb votes votes"
+      "cb triage triage";
+  }
+
+  .qp-grid tbody td,
+  .qp-grid tbody th[scope="row"] {
+    min-width: 0;
+    max-width: none;
+    padding: 4px 0 0;
+    font-weight: 400;
+    text-align: left;
+  }
+
+  .qp-grid tbody td > * {
+    min-width: 0;
+  }
+
+  .qp-grid [data-column="select"] {
+    grid-area: cb;
+    display: block;
+    margin-right: 12px;
+    padding-top: 4px;
+  }
+
+  .qp-grid [data-column="level"] {
+    grid-area: level;
+    align-self: center;
+    padding-top: 0;
+  }
+
+  .qp-grid [data-column="level"]::before {
+    content: none;
+  }
+
+  .qp-grid [data-column="menu"] {
+    grid-area: menu;
+    justify-self: end;
+    padding-top: 0;
+  }
+
+  .qp-grid [data-column="finding"] {
+    grid-area: finding;
+  }
+
+  .qp-grid [data-column="project"],
+  .qp-grid [data-column="profile"],
+  .qp-grid [data-column="votes"],
+  .qp-grid [data-column="triage"] {
+    justify-content: flex-start;
+    gap: 0;
+  }
+
+  .qp-grid [data-column="project"] {
+    grid-area: project;
+  }
+
+  .qp-grid [data-column="profile"] {
+    grid-area: profile;
+  }
+
+  .qp-grid [data-column="votes"] {
+    grid-area: votes;
+  }
+
+  .qp-grid [data-column="triage"] {
+    grid-area: triage;
+  }
+
+  .qp-grid [data-column="project"]::before,
+  .qp-grid [data-column="profile"]::before,
+  .qp-grid [data-column="votes"]::before,
+  .qp-grid [data-column="triage"]::before {
+    width: 5.5rem;
+  }
+
+  .qp-grid [data-column="seen"] {
+    display: none;
   }
 }

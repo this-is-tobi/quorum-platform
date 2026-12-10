@@ -1,4 +1,4 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the Close in DialogContent is a 24-px target (size-6, centred, top-3 right-3), the icon staying where it was, since WCAG 2.2's target size asks 24 by 24 px and the kit draws 16.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the Close in DialogContent is a 24-px target (size-6, centred, top-3 right-3), the icon staying where it was, since WCAG 2.2's target size asks 24 by 24 px and the kit draws 16; the overlay is the mockups' (rgb(9 9 12 / 0.5) light, black at 0.6 dark) with a 4-px backdrop blur, left out under prefers-reduced-transparency: reduce.
 export { default as Dialog } from './Dialog.vue'
 export { default as DialogClose } from './DialogClose.vue'
 export { default as DialogContent } from './DialogContent.vue'

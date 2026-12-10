@@ -24,7 +24,7 @@ afterEach(() => {
 })
 
 describe('whyFalseDialog', () => {
-  it('asks why false, with its two reasons as a radio group, a note, Cancel and a Record that waits for a reason', async () => {
+  it('asks why false, with its two reasons as a radio group, a note, Cancel and a Record that is always there to press', async () => {
     await dialog()
 
     expect(document.getElementById(content()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why false?')
@@ -35,7 +35,7 @@ describe('whyFalseDialog', () => {
     expect(document.body.querySelector('[role="radiogroup"]')?.getAttribute('aria-required')).toBe('true')
     expect(field('Note (optional)')).toBeDefined()
     expect(button('Cancel').getAttribute('type')).toBe('button')
-    expect(button('Record false').disabled).toBe(true)
+    expect(button('Record false').disabled).toBe(false)
   })
 
   it('titles a batch with the number of findings it decides', async () => {

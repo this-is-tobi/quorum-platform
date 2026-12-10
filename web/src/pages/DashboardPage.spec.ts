@@ -175,6 +175,16 @@ describe('dashboardPage', () => {
     expect(tiles[4]!.attributes('aria-label')).toBeUndefined()
   })
 
+  it('says none was shown 14 days or more, not of 0, when the stale tile is of nothing', async () => {
+    fake.answer('GET /v1/projects/acme-payments', {
+      body: { ...project, summary: { ...summary, noDecisionAfter14Days: { ...summary.noDecisionAfter14Days, count: 0, of: 0 } } },
+    })
+    const tiles = (await page()).findAll('[data-tile]')
+
+    expect(tiles[4]!.text().replaceAll(/\s+/g, ' ')).toContain('none shown 14 days or more')
+    expect(tiles[4]!.text()).not.toContain('of 0')
+  })
+
   it('says a week with no decision timed, and no finding undecided', async () => {
     fake.answer('GET /v1/projects/acme-payments', {
       body: { ...project, summary: { ...summary, triage: { ...summary.triage, medianDecisionMs: undefined }, oldestUndecided: undefined, undecided: { count: 0 }, unreviewed: { count: 0 } } },

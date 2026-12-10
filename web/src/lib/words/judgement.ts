@@ -55,6 +55,12 @@ export function decisionWords(decision: Decision): string {
   return judgementValueWords(decision)
 }
 
+/** The legend over the reasons of both dialogs, and what pressing their button with none chosen says under them. */
+export const reasonGroup = {
+  legend: 'Reason',
+  choose: 'Choose a reason.',
+} as const
+
 /** What the finding's `Why false?` dialog says (the design's 5.5), which the queue's batches use as well. */
 export const whyFalse = {
   title: 'Why false?',
