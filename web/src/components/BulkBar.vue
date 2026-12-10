@@ -59,7 +59,7 @@ onBeforeUnmount(() => {
   <div v-if="shown" ref="bar" data-slot="bulk-bar" role="region" :aria-label="bulk.label" class="bg-popover sticky bottom-4 z-15 mt-3 flex flex-wrap items-center gap-2 rounded-xl border py-2 pr-2 pl-4 shadow-lg max-sm:bottom-2 max-sm:pl-3">
     <span class="mr-1 font-semibold tabular-nums">{{ bulk.selected(count) }}</span>
     <span class="bg-border h-5 w-px" aria-hidden="true" />
-    <Button v-for="action in actions" :key="action" type="button" variant="outline" size="sm" :disabled="busy" @click="emit('act', action)">
+    <Button v-for="action in actions" :key="action" type="button" variant="outline" size="sm" :busy="busy" @click="emit('act', action)">
       <component :is="triageLooks[action].icon" :class="triageLooks[action].tone" aria-hidden="true" />
       {{ triageLooks[action].label }}
     </Button>
@@ -67,7 +67,7 @@ onBeforeUnmount(() => {
       {{ bulk.clear }}
     </Button>
     <div v-if="offersAll" ref="offer" class="basis-full pt-1">
-      <Button type="button" variant="link" size="sm" class="h-6 px-1" :disabled="busy" @click="emit('selectAll')">
+      <Button type="button" variant="link" size="sm" class="h-6 px-1" :busy="busy" @click="emit('selectAll')">
         {{ bulk.selectAllMatching(matching) }}
       </Button>
     </div>

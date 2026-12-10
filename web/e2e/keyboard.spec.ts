@@ -24,6 +24,26 @@ async function projectWith(prefix: string, file = resultFile('all-profiles')) {
   return slug
 }
 
+/**
+ * Holds the answer of every decision the page sends until `release` is called, so that a test sees the button while it waits, and
+ * counts the decisions it sent: a press on a button that waits records nothing more.
+ */
+async function holdDecisions(page: Page) {
+  let posts = 0
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(/\/decisions(?:\/batch)?$/, async (route) => {
+    if (route.request().method() === 'POST') {
+      posts += 1
+      await gate
+    }
+    await route.continue()
+  })
+  return { release, posts: () => posts }
+}
+
 const toast = (page: Page) => page.getByRole('region', { name: /Notifications/ })
 
 /**
@@ -152,7 +172,9 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
     await page.goto('/projects')
     const trigger = page.locator('[data-slot="sidebar"] button[aria-haspopup="dialog"]')
     const search = page.getByRole('combobox', { name: 'Search projects' })
-    await expect(trigger).toBeVisible()
+    // The button is disabled, with skeletons in it, until the list of projects has come: a page that is slow to load it
+    // takes an Enter pressed before as no press.
+    await expect(trigger).toBeEnabled()
 
     // Enter on the button opens the popup with the focus in the search, which Escape closes, and the focus is back on the button.
     await trigger.focus()
@@ -195,6 +217,81 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
     await expect(page.getByRole('listbox')).toBeHidden()
     await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`))
     await expect(trigger).toBeFocused()
+  })
+
+  test('a Tab in the switcher is not undone by a page that is slow to run its timers', async ({ page }) => {
+    // A busy page runs a one-millisecond timer late: here 150 ms late, in the page alone.
+    await page.addInitScript(() => {
+      const real = window.setTimeout.bind(window)
+      window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) => real(handler, delay === 1 ? 150 : delay, ...rest)) as typeof window.setTimeout
+    })
+    await signIn(page, people.admin.subject)
+    await page.goto('/projects')
+    const trigger = page.locator('[data-slot="sidebar"] button[aria-haspopup="dialog"]')
+    await expect(trigger).toBeEnabled()
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('combobox', { name: 'Search projects' })).toBeFocused()
+    await page.keyboard.press(tabKey(page))
+    const link = page.getByRole('link', { name: 'All projects' })
+    await expect(link).toBeFocused()
+    // A timer of the same delay, set now, runs after every one set before it: the late timers of the popup have run, and
+    // the focus stays where the person put it.
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 1)))
+    await expect(link).toBeFocused()
+  })
+
+  // A button that waits for its own request is `aria-disabled`, not `disabled`: every engine drops the focus of a disabled
+  // button to `body`, and a person at the keyboard loses their place until the answer comes.
+  test('a decision on the finding page keeps the focus on its button while it is recorded', async ({ page }) => {
+    const slug = await projectWith('key-busy-finding')
+    const [first] = await queueOf(admin, slug)
+    await signIn(page, people.admin.subject)
+    await page.goto(`/projects/${slug}/findings/${first!.number}`)
+    // The pressed button says `Recording…` while it waits, so it is found by what it does.
+    const markTrue = page.locator('button[data-action="true"]')
+    await expect(markTrue).toHaveText('Mark true')
+    const { release, posts } = await holdDecisions(page)
+
+    await markTrue.focus()
+    await page.keyboard.press('Enter')
+    await expect(markTrue).toHaveAttribute('aria-disabled', 'true')
+    await expect(markTrue).toHaveAttribute('aria-busy', 'true')
+    await expect(markTrue).toBeFocused()
+    await expect(markTrue).toHaveText('Recording…')
+    // A second press while it waits records nothing more.
+    await page.keyboard.press('Enter')
+    await expect(markTrue).toBeFocused()
+
+    release()
+    await expect(toast(page).getByText('Recorded: true.', { exact: true })).toBeVisible()
+    expect(posts(), 'the decisions sent').toBe(1)
+    expect((await queueOf(admin, slug, 'status:open judgement:true')).length).toBe(1)
+  })
+
+  test('a decision on the bulk bar keeps the focus on its button while it is recorded', async ({ page }) => {
+    const slug = await projectWith('key-busy-bulk')
+    await signIn(page, people.admin.subject)
+    await page.goto(`/projects/${slug}/findings`)
+    await expect(page.getByRole('grid')).toBeVisible()
+    await tabIntoGrid(page)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Space')
+    const bar = page.getByRole('region', { name: 'Bulk triage' })
+    await expect(bar).toContainText('1 selected')
+    const markTrue = bar.getByRole('button', { name: 'Mark true', exact: true })
+    const { release, posts } = await holdDecisions(page)
+
+    await pressUntilFocused(page, markTrue)
+    await page.keyboard.press('Enter')
+    await expect(markTrue).toHaveAttribute('aria-disabled', 'true')
+    await expect(markTrue).toBeFocused()
+    // A second press while it waits records nothing more.
+    await page.keyboard.press('Enter')
+    await expect(markTrue).toBeFocused()
+    release()
+    await expect(toast(page).getByText('Recorded true on 1 finding.', { exact: true })).toBeVisible()
+    expect(posts(), 'the batches sent').toBe(1)
   })
 
   test('a finding is opened from the dashboard', async ({ page }) => {

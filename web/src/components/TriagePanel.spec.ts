@@ -152,7 +152,7 @@ describe('triagePanel', () => {
     void press(wrapper, 'resolve')
     await flushPromises()
 
-    expect(buttons(wrapper).every(button => button.attributes('disabled') !== undefined)).toBe(true)
+    expect(buttons(wrapper).every(button => button.attributes('aria-disabled') === 'true' && button.attributes('aria-busy') === 'true' && button.attributes('disabled') === undefined)).toBe(true)
     const pressed = wrapper.get('button[data-action="resolve"]')
     expect(pressed.text()).toBe('Recording…')
     expect(pressed.get('svg').classes()).toEqual(expect.arrayContaining(['animate-spin', 'motion-reduce:animate-none']))
@@ -160,7 +160,7 @@ describe('triagePanel', () => {
     expect(wrapper.get('button[data-action="true"]').text()).toBe('Mark true')
     release()
     await flushPromises()
-    expect(buttons(wrapper).some(button => button.attributes('disabled') !== undefined)).toBe(false)
+    expect(buttons(wrapper).some(button => button.attributes('aria-disabled') !== undefined)).toBe(false)
   })
 
   it('records a decision at once: the card says it, the page is told, and the toast names it with Undo', async () => {

@@ -88,6 +88,38 @@ describe('projectSettingsPage', () => {
     expect(card(wrapper, 'Details')!.attributes('aria-labelledby')).toBeUndefined()
   })
 
+  it('keeps Save busy, and unavailable, for as long as the save runs, though the form is dirty the whole time', async () => {
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => { release = resolve })
+    let patches = 0
+    const wrapper = await page()
+    platform.current = async (request) => {
+      if (request.method === 'PATCH') {
+        patches += 1
+        await held
+      }
+      return fake.fetch(request)
+    }
+    fake.answer('PATCH /v1/projects/acme-payments', { body: { ...payments, name: 'Payments' } })
+    await type(wrapper, 'Name', 'Payments')
+    expect(saveButton(wrapper).attributes('aria-disabled')).toBeUndefined()
+    expect(saveButton(wrapper).attributes('aria-busy')).toBeUndefined()
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(saveButton(wrapper).attributes('aria-disabled')).toBe('true')
+    expect(saveButton(wrapper).attributes('aria-busy')).toBe('true')
+    expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
+    // A press while it waits sends nothing more.
+    await saveButton(wrapper).trigger('click')
+    expect(patches).toBe(1)
+
+    release()
+    await flushPromises()
+    expect(saveButton(wrapper).attributes('aria-busy')).toBeUndefined()
+  })
+
   it('lets an admin edit the name, the repository and the default branch, and never the slug, which says why', async () => {
     const wrapper = await page()
 
@@ -106,11 +138,11 @@ describe('projectSettingsPage', () => {
   it('saves what changed, alone, says Saved. and reads the projects again', async () => {
     fake.answer('PATCH /v1/projects/acme-payments', { body: { ...payments, name: 'Payments' } })
     const wrapper = await page()
-    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(saveButton(wrapper).attributes('aria-disabled')).toBe('true')
     expect(saveButton(wrapper).attributes('type')).toBe('submit')
 
     await type(wrapper, 'Name', 'Payments')
-    expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(saveButton(wrapper).attributes('aria-disabled')).toBeUndefined()
     fake.answer('GET /v1/projects', { body: [{ ...payments, name: 'Payments' }, legacy] })
     await wrapper.find('form').trigger('submit')
     await flushPromises()
@@ -119,7 +151,7 @@ describe('projectSettingsPage', () => {
     expect(wrapper.find('[role="status"]').text()).toBe('Saved.')
     expect(useProjects().list.value?.[0]?.name).toBe('Payments')
     expect(input(wrapper, 'Name').value).toBe('Payments')
-    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(saveButton(wrapper).attributes('aria-disabled')).toBe('true')
     expect(toast).not.toHaveBeenCalled()
 
     await type(wrapper, 'Default branch', 'trunk')
@@ -392,7 +424,7 @@ describe('projectSettingsPage', () => {
       expect(fake.made('PATCH /v1/projects/acme-payments')).toHaveLength(1)
       expect(values(wrapper)).toEqual(['Acme web', 'https://code.example.com/acme/web', 'trunk'])
       expect(wrapper.find('[role="status"]').text()).toBe('')
-      expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+      expect(saveButton(wrapper).attributes('aria-disabled')).toBe('true')
     })
 
     it('drops the refusal of a save that arrives once the person has left the project', async () => {

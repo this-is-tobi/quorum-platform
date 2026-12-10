@@ -64,7 +64,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', checkAgain))
       <span>No admin exists yet: whoever deploys the platform names the first one with QUORUM_PLATFORM_BOOTSTRAP_ADMIN (the chart's bootstrapAdmin.subject).</span>
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button type="button" :aria-busy="busy" @click="checkAgain">
+      <Button type="button" :busy="busy" @click="checkAgain">
         {{ checkAgainLabel }}
       </Button>
       <Button type="button" variant="outline" @click="signOut">

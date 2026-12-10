@@ -449,7 +449,7 @@ describe('uploadPage', () => {
     await vi.waitFor(() => expect(wrapper.find('[role="status"]').text()).toBe('Uploading 1.5 KiB…'))
 
     expect(zone.attributes('aria-disabled')).toBe('true')
-    expect(button().attributes('disabled')).toBeDefined()
+    expect(button().attributes('aria-disabled')).toBe('true')
     const drop = new Event('drop', { bubbles: true, cancelable: true })
     Object.defineProperty(drop, 'dataTransfer', { value: { files: [file()] } })
     zone.element.dispatchEvent(drop)
@@ -463,7 +463,7 @@ describe('uploadPage', () => {
     expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
 
     await wrapper.findAll('button').find(found => found.text() === 'Upload another')!.trigger('click')
-    expect(button().attributes('disabled')).toBeUndefined()
+    expect(button().attributes('aria-disabled')).toBeUndefined()
     expect(wrapper.find('[data-testid="drop-zone"]').attributes('aria-disabled')).toBe('false')
   })
 

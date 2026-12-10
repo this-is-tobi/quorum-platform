@@ -145,7 +145,7 @@ function record() {
           <Button type="button" variant="outline" @click="open = false">
             {{ words.cancel }}
           </Button>
-          <Button type="submit" :disabled="busy || tooMany">
+          <Button type="submit" :busy="busy" :disabled="tooMany">
             {{ words.record }}
           </Button>
         </DialogFooter>

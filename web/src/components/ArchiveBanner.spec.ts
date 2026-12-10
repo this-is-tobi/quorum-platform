@@ -2,6 +2,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
 import { toast } from 'vue-sonner'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
@@ -70,6 +71,46 @@ describe('archiveBanner', () => {
     expect(fake.made('POST /v1/projects/acme-legacy/restore')).toHaveLength(1)
     expect(toast).toHaveBeenLastCalledWith('Restored Acme legacy.', expect.objectContaining({ icon: expect.anything() }))
     expect(useProjects().archived.value).toEqual([])
+  })
+
+  // The page that holds the banner drops it once the shared list says the project is active again.
+  const page = () => defineComponent({
+    render: () => h('main', { id: 'main', tabindex: '-1' }, [
+      h('h1', 'Runs'),
+      h('a', { href: '#elsewhere' }, 'Elsewhere'),
+      useProjects().archived.value.length > 0 ? h(ArchiveBanner, { project: archived }) : null,
+    ]),
+  })
+
+  it('puts the focus on the page\'s heading when the banner and the button that held it have left', async () => {
+    useSession().me.value = person(['projects.read', 'projects.write'])
+    await useProjects().load()
+    mounted = mount(page(), { attachTo: document.body })
+    fake.answer('GET /v1/projects', { body: [active] })
+    const restore = mounted.get<HTMLButtonElement>('button')
+    restore.element.focus()
+    expect(document.activeElement).toBe(restore.element)
+
+    await restore.trigger('click')
+    await flushPromises()
+
+    expect(mounted.find('[data-slot="archive-banner"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(mounted.get('h1').element)
+    expect(mounted.get('h1').attributes('tabindex')).toBe('-1')
+  })
+
+  it('leaves the focus where the person has put it, when it was not lost', async () => {
+    useSession().me.value = person(['projects.read', 'projects.write'])
+    await useProjects().load()
+    mounted = mount(page(), { attachTo: document.body })
+    fake.answer('GET /v1/projects', { body: [active] })
+    const elsewhere = mounted.get<HTMLAnchorElement>('a')
+    elsewhere.element.focus()
+
+    await mounted.get('button').trigger('click')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(elsewhere.element)
   })
 
   it('shows the title of a refusal as the text it is, and says no restore', async () => {

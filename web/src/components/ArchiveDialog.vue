@@ -52,7 +52,7 @@ async function confirm() {
       </p>
       <AlertDialogFooter>
         <AlertDialogCancel>{{ archiveDialog.cancel }}</AlertDialogCancel>
-        <Button type="button" variant="destructive" :disabled="busy" @click="confirm">
+        <Button type="button" variant="destructive" :busy="busy" @click="confirm">
           {{ archiveDialog.confirm }}
         </Button>
       </AlertDialogFooter>

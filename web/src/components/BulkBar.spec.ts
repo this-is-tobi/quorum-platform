@@ -115,13 +115,14 @@ describe('bulkBar', () => {
   it('waits while a decision is recorded, but for clearing the selection', () => {
     bar({ busy: true })
 
-    expect([...document.body.querySelectorAll('button')].map(button => [button.textContent?.trim(), button.disabled])).toEqual([
-      ['Mark true', true],
-      ['Mark false…', true],
-      ['Mark not exploitable…', true],
-      ['Set back to undecided', true],
-      ['Resolve', true],
-      ['Clear selection', false],
+    // The buttons are busy, not disabled, so that the focus a press had stays on them.
+    expect([...document.body.querySelectorAll('button')].map(button => [button.textContent?.trim(), button.getAttribute('aria-disabled') === 'true', button.disabled])).toEqual([
+      ['Mark true', true, false],
+      ['Mark false…', true, false],
+      ['Mark not exploitable…', true, false],
+      ['Set back to undecided', true, false],
+      ['Resolve', true, false],
+      ['Clear selection', false, false],
     ])
   })
 })

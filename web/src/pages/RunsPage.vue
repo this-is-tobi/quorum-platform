@@ -250,7 +250,7 @@ const quiet = 'text-muted-foreground'
     </section>
 
     <div v-if="listed && next" class="flex flex-col items-center gap-2">
-      <Button variant="outline" :disabled="more.pending.value" @click="readMore">
+      <Button variant="outline" :busy="more.pending.value" @click="readMore">
         {{ showMoreRuns }}
       </Button>
       <p v-if="more.words.value" role="status" class="text-sm text-muted-foreground">
