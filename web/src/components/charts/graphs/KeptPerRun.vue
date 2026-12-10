@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { Column, LegendEntry, TableColumn, TableRow } from '../types'
 import { computed } from 'vue'
-import { useCardState } from '~/composables/useCardState'
-import { useStats } from '~/composables/useStats'
+import { useGraphCard } from '~/composables/useGraphCard'
 import { graphCaptions, graphEmpty, graphTitles, graphWhat, keptColumns, keptDescription, keptLegend, keptTip, keptWords, shortDate } from '~/lib/words/graphs'
 import { compactCount, count, numbered } from '~/lib/words/values'
 import ChartFrame from '../ChartFrame.vue'
@@ -16,9 +15,7 @@ import ColumnStack from '../ColumnStack.vue'
  */
 const props = defineProps<{ project: string }>()
 
-const stats = useStats('/v1/stats/runs', () => ({ project: props.project }))
-const runs = computed(() => stats.data.value?.runs ?? [])
-const { state, failure } = useCardState(stats, graphWhat.kept, () => runs.value.length === 0)
+const { stats, rows: runs, state, failure } = useGraphCard('/v1/stats/runs', () => ({ project: props.project }), graphWhat.kept, answer => answer.runs)
 
 const legend: LegendEntry[] = [{ mark: 'ramp-3', label: keptLegend.new }, { mark: 'ramp-1', label: keptLegend.seen }]
 
