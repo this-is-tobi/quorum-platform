@@ -59,6 +59,8 @@ export interface Column {
   flag?: 'gap'
   /** A word under the label, `public` or `withheld`. */
   note?: string
+  /** A word written up the plot where the column would stand when it has nothing to draw: `withheld`. */
+  absent?: string
   to?: RouteLocationRaw
   segments: Segment[]
 }

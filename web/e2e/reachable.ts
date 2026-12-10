@@ -4,8 +4,9 @@
  * nothing. One rule for the whole document: an `svg` passes only when it is the app's own, and any other counts,
  * inside `main` or outside it.
  *
- * An svg is the app's own when it is `aria-hidden`, or sits in one that is, the outermost one carries a class
- * of the icon set's, the plot's or the chart patterns', and it is not inside a ShownText element (it carries
+ * An svg is the app's own when it is `aria-hidden`, or sits in an element that is (a bar drawn in a hidden wrapper),
+ * the outermost one carries a class of the icon set's, the plot's or the chart patterns', and it is not inside a
+ * ShownText element (it carries
  * `data-shown-text`, whatever class a caller adds, and only ever holds text). Every link, HTML or SVG, is read through its attribute, never through
  * `anchor.href`, which an SVG `<a>` answers with an object and not an address.
  */
@@ -20,7 +21,7 @@ export function reachable() {
   }
   const isOwn = (svg: Element) => {
     const top = outermost(svg)
-    return top.getAttribute('aria-hidden') === 'true' && ownClasses.some(name => top.classList.contains(name)) && svg.closest('[data-shown-text]') === null
+    return top.closest('[aria-hidden="true"]') !== null && ownClasses.some(name => top.classList.contains(name)) && svg.closest('[data-shown-text]') === null
   }
   const addressOf = (anchor: Element) => anchor.getAttribute('href') ?? anchor.getAttribute('xlink:href') ?? ''
   return {

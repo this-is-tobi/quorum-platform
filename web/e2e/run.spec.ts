@@ -3,8 +3,11 @@ import { readFileSync } from 'node:fs'
 import { changedResult, expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
-// The run view, the runs list and the dashboard, in Chromium (Decision 23; its stored-unread download in the three): what a
-// run says of itself in the words of Decision 34, the people who sent it, and how the frame and the upload page lead to them.
+// The run's page, the runs page and the dashboard, in Chromium (Decision 23; the stored-unread download and a refused run's
+// page in the three): what a run says of itself in the words of Decision 34, the people who sent it, and how the frame and
+// the upload page lead to them. A time is the browser's, so the zone is fixed.
+
+test.use({ timezoneId: 'UTC' })
 
 let admin: APIRequestContext
 let triager: APIRequestContext
@@ -49,7 +52,8 @@ async function open(page: Page, subject: string, path: string) {
 }
 
 const head = (page: Page) => page.getByRole('heading', { level: 1 })
-const detail = (page: Page, label: string) => page.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]')
+const about = (page: Page) => page.locator('header p').first()
+const card = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true })
 
 test('draws a full result\'s run and a public view\'s', async ({ page }) => {
   const slug = freshSlug('runs')
@@ -58,32 +62,128 @@ test('draws a full result\'s run and a public view\'s', async ({ page }) => {
   expect((await upload(triager, slug, detailed(undefined, 7654321))).status()).toBe(201)
   expect((await upload(admin, slug, resultFile('public-view'))).status()).toBe(201)
 
-  // A full result with the cost its result states: the head, when it ran, the profile and its stages, then each line.
+  // A full result with the cost its result states: the title, what it is, when it ran, the profile and its stages, then each card.
   await open(page, people.admin.subject, `/projects/${slug}/runs/1`)
-  await expect(head(page)).toHaveText(`Run #1 · ${slug} · range 1111111...3333333 · quorum 0.18.0 · a full result · uploaded by ${people.triager.name}`)
-  await expect(page.getByText(/^code-review · started 10:00:00 UTC on 2026-11-30 · took 4\.2s · read in /)).toBeVisible()
-  await expect(page.getByLabel('Profiles')).toContainText('code-review research 1 part · 1 finding listed · panel 3 votes · 1 kept, 0 discarded, 0 unreviewed')
-  await expect(page.getByLabel('Profiles')).toContainText('stages: research 1.2s · dedup 0.0s · panel 2.9s')
-  await expect(detail(page, 'adapted')).toHaveText('local: thinking from high to low (a reply ran out of room while reasoning)')
-  await expect(detail(page, 'lanes')).toHaveText('local: from 4, between 2 and 8, 1 cut')
-  await expect(detail(page, 'tokens')).toHaveText('1,234,567 in · 89,000 out · $1.50')
-  await expect(detail(page, 'calls')).toHaveText('local: 7 calls, 1 failed, 2 retried')
-  for (const none of ['gaps', 'left out', 'flags']) {
-    await expect(detail(page, none)).toHaveText('none')
+  await expect(head(page)).toHaveText('Run #1')
+  await expect(about(page)).toHaveText(`range 1111111...3333333 · quorum 0.18.0 · a full result · uploaded by ${people.triager.name}`)
+  await expect(page.getByText(/^code-review · started 10:00:00 on 2026-11-30 · took 4\.2s · read in /)).toBeVisible()
+  await expect(card(page, 'Profiles')).toContainText('code-review1 part · 1 listed3 votes100')
+  await expect(card(page, 'Profiles')).toContainText('stages: research 1.2s · dedup 0.0s · panel 2.9s')
+  await expect(card(page, 'Coverage')).toContainText(/\d+ files?: \d+ reviewed whole · \d+ in part · \d+ left/)
+  await expect(card(page, 'Adapted')).toContainText('local: thinking from high to low (a reply ran out of room while reasoning)')
+  await expect(card(page, 'Lanes')).toContainText('local: from 4, between 2 and 8, 1 cut')
+  await expect(card(page, 'Tokens and calls')).toContainText('1,234,567 in · 89,000 out · $1.50')
+  await expect(card(page, 'Tokens and calls')).toContainText('local: 7 calls, 1 failed, 2 retried')
+  for (const none of ['Gaps', 'Left out', 'Flags']) {
+    await expect(card(page, none).locator('li')).toHaveText('none')
   }
-  await expect(page.getByRole('link', { name: 'Download the result' })).toBeHidden()
+  await expect(page.getByRole('link', { name: 'Download the result' })).toBeVisible()
 
   // The same run with no cost stated says no cost.
   await page.goto(`/projects/${slug}/runs/2`)
-  await expect(detail(page, 'tokens')).toHaveText('7,654,321 in · 89,000 out')
+  await expect(card(page, 'Tokens and calls')).toContainText('7,654,321 in · 89,000 out')
+  await expect(card(page, 'Tokens and calls')).not.toContainText('$')
 
   // A public view: the research is withheld, and so are the tokens and the calls.
   await page.goto(`/projects/${slug}/runs/3`)
-  await expect(head(page)).toHaveText(`Run #3 · ${slug} · range 1111111...3333333 · quorum 0.18.0 · a public view · uploaded by ${people.admin.name}`)
-  await expect(page.getByLabel('Profiles')).toContainText('code-review research withheld from a public view · 1 kept, 4 discarded, 0 unreviewed')
-  await expect(detail(page, 'tokens')).toHaveText('withheld from a public view')
-  await expect(detail(page, 'calls')).toHaveText('withheld from a public view')
-  await expect(page.locator('dt', { hasText: /^lanes$/ })).toBeHidden()
+  await expect(about(page)).toHaveText(`range 1111111...3333333 · quorum 0.18.0 · a public view · uploaded by ${people.admin.name}`)
+  await expect(card(page, 'Profiles')).toContainText('code-review')
+  await expect(card(page, 'Profiles')).toContainText('withheldwithheld140')
+  await expect(card(page, 'Tokens and calls').locator('dd')).toHaveText(['withheld from a public view', 'withheld from a public view'])
+  await expect(card(page, 'Lanes')).toBeHidden()
+})
+
+test('opens the findings of a run, and offers its result to download', async ({ page }) => {
+  const slug = freshSlug('open')
+  await newProject(admin, slug)
+  expect((await upload(triager, slug, resultFile('all-profiles'))).status()).toBe(201)
+
+  await open(page, people.admin.subject, `/projects/${slug}/runs/1`)
+  const findings = page.getByRole('link', { name: 'Open its findings' })
+  await expect(findings).toHaveAttribute('href', `/projects/${slug}/findings?q=status:all+judgement:all+run:1`)
+  await findings.click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/findings\\?q=status:all\\+judgement:all\\+run:1$`))
+  await expect(page.getByRole('grid')).toBeVisible()
+
+  // A run that was read keeps its bytes, which its page offers.
+  await page.goBack()
+  const served = await page.request.get((await page.getByRole('link', { name: 'Download the result' }).getAttribute('href')) ?? '')
+  expect(served.status()).toBe(200)
+  expect(await served.body()).toEqual(resultFile('all-profiles').buffer)
+})
+
+test('draws the runs page: the time and tokens beside the coverage, then a row for each run', async ({ page }) => {
+  const slug = freshSlug('list')
+  await newProject(admin, slug)
+  expect((await upload(triager, slug, detailed(1.5))).status()).toBe(201)
+  expect((await upload(admin, slug, resultFile('public-view'))).status()).toBe(201)
+  expect((await upload(triager, slug, resultFile('newer'))).status()).toBe(202)
+
+  await open(page, people.admin.subject, `/projects/${slug}/runs`)
+  await expect(head(page)).toHaveText('Runs')
+  await expect(page.locator('header p').first()).toHaveText(`${slug} · 3 runs · 1 stored, not read`)
+  await expect(page.getByRole('figure', { name: 'Time and tokens per run' })).toBeVisible()
+  await expect(page.getByRole('figure', { name: 'Coverage of each run' })).toBeVisible()
+
+  const rows = page.getByRole('table', { name: `Runs of ${slug}, newest first` }).locator('tbody tr')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(0)).toContainText('stored, not read')
+  await expect(rows.nth(1)).toContainText('range 1111111...3333333')
+  await expect(rows.nth(1)).toContainText('withheld')
+  await expect(rows.nth(2)).toContainText('1 · 1 new')
+  await expect(rows.nth(2)).toContainText('4.2s')
+  await expect(rows.nth(2)).toContainText('1.2M in · 89k out')
+
+  // A row opens its run by the link of its first cell.
+  await rows.nth(2).getByRole('link', { name: '#1' }).click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs/1$`))
+  await page.goBack()
+
+  // Under 640 px each row is a card, which keeps the link and names each value.
+  await page.setViewportSize({ width: 375, height: 800 })
+  await expect(page.getByRole('table', { name: `Runs of ${slug}, newest first` })).toHaveCSS('display', 'block')
+  await expect(rows.nth(2).getByRole('link', { name: '#1' })).toBeVisible()
+  await expect(rows.nth(2).locator('td').nth(3)).toHaveAttribute('data-label', 'Kept')
+
+  // The upload is offered where it can be made.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.getByRole('link', { name: 'Upload a result' }).click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/upload$`))
+})
+
+test('says a project has no run yet, and offers the upload', async ({ page }) => {
+  const slug = freshSlug('norun')
+  await newProject(admin, slug)
+
+  await open(page, people.admin.subject, `/projects/${slug}/runs`)
+  await expect(page.getByText('No run yet.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Upload a result' }).first()).toBeVisible()
+})
+
+test('says there is no such run, and leads back to the runs', async ({ page }) => {
+  const slug = freshSlug('nosuch')
+  await newProject(admin, slug)
+
+  await open(page, people.admin.subject, `/projects/${slug}/runs/999`)
+  await expect(page.getByText('No such run.', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Back to the runs' }).click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs$`))
+})
+
+test('says a run was refused when it was read, with the title of its problem', { tag: '@browsers' }, async ({ page }) => {
+  const slug = freshSlug('refused')
+  await newProject(admin, slug)
+  expect((await upload(triager, slug, resultFile('minimal'))).status()).toBe(201)
+  // No upload leaves a run refused when it was read on a platform that holds every release it was sent: the answer is the platform's, as the API gives it.
+  await page.route(`**/v1/projects/${slug}/runs/1`, route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ number: 1, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '9.0.0', status: 'refused', profiles: [], receivedAt: '2026-11-30T10:12:00Z', refusal: { code: 'upload.not-valid', title: 'The result is not one quorum 9.0.0 writes, at meta.profiles.' } }),
+  }))
+
+  await open(page, people.admin.subject, `/projects/${slug}/runs/1`)
+  await expect(head(page)).toHaveText('Run #1')
+  await expect(page.getByRole('alert')).toHaveText('Run #1 · refused when read: The result is not one quorum 9.0.0 writes, at meta.profiles.')
+  await expect(page.getByRole('link', { name: 'Download the result' })).toBeHidden()
 })
 
 test('offers a stored-unread run\'s download', { tag: '@browsers' }, async ({ page, browserName }) => {
@@ -93,7 +193,8 @@ test('offers a stored-unread run\'s download', { tag: '@browsers' }, async ({ pa
   expect((await upload(triager, slug, file)).status()).toBe(202)
 
   await open(page, people.triager.subject, `/projects/${slug}/runs/1`)
-  await expect(head(page)).toHaveText('Run #1 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.')
+  await expect(head(page)).toHaveText('Run #1')
+  await expect(page.getByRole('alert')).toContainText('Run #1 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.')
 
   // What the link names is the result, byte for byte, as an attachment.
   const link = page.getByRole('link', { name: 'Download the result' })
@@ -113,7 +214,7 @@ test('offers a stored-unread run\'s download', { tag: '@browsers' }, async ({ pa
 
   // The list says so too.
   await page.goto(`/projects/${slug}/runs`)
-  await expect(page.getByRole('link', { name: /^Run #1 · quorum 9\.0\.0 · .* · 0 kept · stored, not read$/ })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'stored, not read' }).getByRole('link', { name: '#1' })).toBeVisible()
 })
 
 test('names the provenance and the uploader of every run', async ({ page }) => {
@@ -123,9 +224,9 @@ test('names the provenance and the uploader of every run', async ({ page }) => {
   expect((await upload(admin, slug, detailed(1.5, 2))).status()).toBe(201)
 
   await open(page, people.viewer.subject, `/projects/${slug}/runs/1`)
-  await expect(head(page)).toHaveText(new RegExp(`· a full result · uploaded by ${people.triager.name}$`))
+  await expect(about(page)).toHaveText(new RegExp(`· a full result · uploaded by ${people.triager.name}$`))
   await page.goto(`/projects/${slug}/runs/2`)
-  await expect(head(page)).toHaveText(new RegExp(`· a full result · uploaded by ${people.admin.name}$`))
+  await expect(about(page)).toHaveText(new RegExp(`· a full result · uploaded by ${people.admin.name}$`))
 
   // The API says the same: an upload is a claim, whose provenance is `upload` and whose uploader is the person.
   const first = await (await admin.get(`/v1/projects/${slug}/runs/1`)).json() as { provenance: string, uploadedBy: string }
@@ -148,11 +249,12 @@ test('leads to the runs, a run and the dashboard from the frame and from the upl
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs$`))
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(`${slug}`)
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current="page"]')).toHaveText('Runs')
-  await expect(page.getByRole('listitem').filter({ hasText: 'Run #' })).toHaveCount(2)
-  await expect(page.getByRole('link', { name: /^Run #2 · / })).toBeVisible()
-  await page.getByRole('link', { name: /^Run #1 · range 1111111\.\.\.3333333/ }).click()
+  await expect(page.getByRole('table', { name: /^Runs of .+, newest first$/ }).locator('tbody tr')).toHaveCount(2)
+  await expect(page.getByRole('link', { name: '#2', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: '#1', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs/1$`))
-  await expect(head(page)).toContainText(`Run #1 · ${slug}`)
+  await expect(head(page)).toHaveText('Run #1')
+  await expect(about(page)).toContainText('range 1111111...3333333')
 
   await views.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`))
@@ -171,5 +273,5 @@ test('leads to the runs, a run and the dashboard from the frame and from the upl
   }))
   await page.getByRole('link', { name: 'Open run #3' }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs/3$`))
-  await expect(head(page)).toContainText(`Run #3 · ${slug}`)
+  await expect(head(page)).toHaveText('Run #3')
 })

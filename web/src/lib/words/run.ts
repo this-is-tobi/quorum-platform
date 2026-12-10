@@ -3,14 +3,12 @@ import { relatedBasis } from './finding'
 import { causeWords, flagWords, gapWords, leftOutWords, relatedOffWords } from './quorum'
 import { releaseRange } from './shell'
 import { sourceWords } from './source'
-import { commitWords, duration, isRecord, plural, relativeTime } from './values'
+import { commitWords, duration, count as full, isRecord, localDate, localTime, plural, usd } from './values'
 
 type Run = components['schemas']['RunView']
-type Row = components['schemas']['RunRow']
 
-/** What a run's words need besides the run: its project, and the releases of quorum the platform reads. */
+/** What a run's words need besides the run: the releases of quorum the platform reads. */
 export interface RunContext {
-  project: string
   quorum: { first: string, last: string }
 }
 
@@ -20,40 +18,55 @@ interface DetailLine {
   items: string[]
 }
 
-/** A profile of the run view: its line, the line of its stages, and the line of what recovery did. */
+/** A profile of the run view as the cells of its row, and under it the line of its stages and the line of what recovery did. */
 interface ProfileWords {
-  line: string
+  profile: string
+  research: string
+  panel: string
+  kept: string
+  discarded: string
+  unreviewed: string
   stages?: string
   recovered?: string
 }
 
+/** The headers of the profiles' table. */
+export const profileColumns = { profile: 'Profile', research: 'Research', panel: 'Panel', kept: 'Kept', discarded: 'Discarded', unreviewed: 'Unreviewed' } as const
+
+/** A card of the run's page: its title and the lines it holds (a line's label says what it is when a card holds more than one). */
+interface CardWords {
+  title: string
+  lines: DetailLine[]
+}
+
 /** The run view's lines (Decision 34), each of them text that a result or a person wrote parts of. */
 export interface RunWords {
+  /** The page's title, `Run #3`; for a run not read, the sentence that says why. */
   head: string
+  /** What the run is, after its number: its source, release, whether it is a full result or a public view, and who sent it. */
+  about?: string
   facts?: string
   profiles: ProfileWords[]
   details: DetailLine[]
+  /** The cards of what the result lists besides its profiles, each with its lines, in the order the page draws them. */
+  cards: CardWords[]
   /** Whether the result's bytes are offered: for a run stored and not read. */
   download: boolean
 }
 
+/** The page's title: the run's number. */
+export const runTitle = (number: number) => `Run #${number}`
+
 const withheld = 'withheld from a public view'
+const none = '—'
 
 // What a result holds, read as an object's own keys and checked for its type: a result is an
 // attacker's text, and `constructor` is no profile of it.
 const own = (root: Record<string, unknown> | undefined, key: string): unknown => root !== undefined && Object.hasOwn(root, key) ? root[key] : undefined
 const record = (value: unknown): Record<string, unknown> | undefined => isRecord(value) ? value : undefined
-const count = (value: unknown): number | undefined => typeof value === 'number' && Number.isFinite(value) ? value : undefined
+const finite = (value: unknown): number | undefined => typeof value === 'number' && Number.isFinite(value) ? value : undefined
 const text = (value: unknown): string | undefined => typeof value === 'string' ? value : undefined
 const records = (value: unknown): Record<string, unknown>[] | undefined => Array.isArray(value) ? value.filter(isRecord) : undefined
-
-const grouped = new Intl.NumberFormat('en-US')
-
-/** A cost in dollars with the cents at least, and a tiny cost as far as it goes: `1.50`, `0.0042`. */
-function dollars(cost: number): string {
-  const [whole = '0', cents = ''] = cost.toFixed(4).split('.')
-  return `${whole}.${cents.replace(/0+$/, '').padEnd(2, '0')}`
-}
 
 const provenanceWords: Record<Run['provenance'], string> = {
   upload: 'uploaded',
@@ -61,25 +74,10 @@ const provenanceWords: Record<Run['provenance'], string> = {
   runner: 'run by a runner',
 }
 
-function headOf(run: Run, context: RunContext): string {
-  const parts = [`Run #${run.number}`, context.project, sourceWords(run.source ?? {}), `quorum ${run.quorumVersion}`, run.view === 'public' ? 'a public view' : 'a full result']
+function aboutOf(run: Run): string {
+  const parts = [sourceWords(run.source ?? {}), `quorum ${run.quorumVersion}`, run.view === 'public' ? 'a public view' : 'a full result']
   const by = run.provenance === 'upload' && run.uploadedBy !== '' ? ` by ${run.uploadedBy}` : ''
   return [...parts, `${Object.hasOwn(provenanceWords, run.provenance) ? provenanceWords[run.provenance] : run.provenance}${by}`].join(' · ')
-}
-
-function plainVersion(version: string): [number, number, number] | undefined {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined
-}
-
-// A release is newer than the platform's when it is a plain release past the last it reads; a
-// pre-release, a build and a version between two held are releases it does not hold.
-function isNewer(version: string, last: string): boolean {
-  const [a, b] = [plainVersion(version), plainVersion(last)]
-  if (a === undefined || b === undefined) {
-    return false
-  }
-  return a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2]
 }
 
 /** Why a run was stored and not read, after `quorum <version>`: its release is newer than the platform's, or one it does not hold. */
@@ -87,14 +85,15 @@ export function storedReason(newer: boolean): string {
   return newer ? 'is newer than this platform' : 'is a release this platform does not hold'
 }
 
+// Whether the release is newer than the platform's is the platform's to say (`unread.newer`): the browser compares no version.
 function storedWords(run: Run, { quorum }: RunContext): string {
-  return `Run #${run.number} · stored, not read: quorum ${run.quorumVersion} ${storedReason(isNewer(run.quorumVersion, quorum.last))}, which reads ${releaseRange(quorum.first, quorum.last)}. It is read once the platform is updated.`
+  return `Run #${run.number} · stored, not read: quorum ${run.quorumVersion} ${storedReason(run.unread?.newer ?? false)}, which reads ${releaseRange(quorum.first, quorum.last)}. It is read once the platform is updated.`
 }
 
-// When the review started, as the result says it, in UTC, which the words name: `started 10:04:05 UTC on 2026-11-30`.
+// When the review started, as the result says it, in the browser's zone: `started 14:02:11 on 2026-12-06`.
 function startedWords(startedAt: string): string | undefined {
   const at = new Date(startedAt)
-  return Number.isNaN(at.getTime()) ? undefined : `started ${at.toISOString().slice(11, 19)} UTC on ${at.toISOString().slice(0, 10)}`
+  return Number.isNaN(at.getTime()) ? undefined : `started ${localTime(at)} on ${localDate(at)}`
 }
 
 function factsOf(run: Run): string {
@@ -109,26 +108,26 @@ function factsOf(run: Run): string {
 function profileWords(profile: Run['profiles'][number], meta: Record<string, unknown> | undefined, isPublic: boolean): ProfileWords {
   const held = record(own(record(own(meta, 'profiles')), profile.profile))
   const research = record(own(held, 'research'))
-  const kept = `${profile.kept} kept, ${profile.discarded} discarded, ${profile.unreviewed} unreviewed`
-  const parts = count(own(research, 'parts'))
-  const listed = count(own(research, 'listed'))
-  let line = `${profile.profile} · ${kept}`
+  const parts = finite(own(research, 'parts'))
+  const listed = finite(own(research, 'listed'))
+  const words: ProfileWords = { profile: profile.profile, research: none, panel: none, kept: full(profile.kept), discarded: full(profile.discarded), unreviewed: full(profile.unreviewed) }
   if (isPublic) {
-    line = `${profile.profile}  research withheld from a public view · ${kept}`
+    words.research = 'withheld'
+    words.panel = 'withheld'
   } else if (parts !== undefined && listed !== undefined) {
-    line = `${profile.profile}  research ${plural(parts, 'part')} · ${plural(listed, 'finding')} listed · panel ${plural(profile.votes, 'vote')} · ${kept}`
+    words.research = `${plural(parts, 'part')} · ${full(listed)} listed`
+    words.panel = plural(profile.votes, 'vote')
   }
 
-  const words: ProfileWords = { line }
   const stages = ['research', 'dedup', 'panel'].flatMap((stage) => {
-    const took = count(own(record(own(held, 'stages')), stage))
+    const took = finite(own(record(own(held, 'stages')), stage))
     return took === undefined ? [] : [`${stage} ${duration(took)}`]
   })
   if (stages.length > 0) {
     words.stages = `stages: ${stages.join(' · ')}`
   }
   const recovery = record(own(held, 'recovery'))
-  const [recovered, pieces, unread] = [count(own(recovery, 'parts')), count(own(recovery, 'pieces')), count(own(recovery, 'unreadHunks'))]
+  const [recovered, pieces, unread] = [finite(own(recovery, 'parts')), finite(own(recovery, 'pieces')), finite(own(recovery, 'unreadHunks'))]
   if (recovered !== undefined && pieces !== undefined && unread !== undefined) {
     words.recovered = `recovered: ${plural(recovered, 'part')} split into ${plural(pieces, 'piece')}, ${plural(unread, 'hunk')} unread`
   }
@@ -147,7 +146,7 @@ function lanesLine(meta: Record<string, unknown> | undefined): DetailLine | unde
   return lanes && {
     label: 'lanes',
     items: listOrNone(Object.entries(lanes).flatMap(([provider, lane]) => {
-      const [start, lowest, highest, cuts] = ['start', 'lowest', 'highest', 'cuts'].map(key => count(own(record(lane), key)))
+      const [start, lowest, highest, cuts] = ['start', 'lowest', 'highest', 'cuts'].map(key => finite(own(record(lane), key)))
       return start === undefined || lowest === undefined || highest === undefined || cuts === undefined
         ? []
         : [`${provider}: from ${start}, between ${lowest} and ${highest}, ${plural(cuts, 'cut')}`]
@@ -160,11 +159,11 @@ function tokensLine(meta: Record<string, unknown> | undefined, isPublic: boolean
     return { label: 'tokens', items: [withheld] }
   }
   const usage = record(own(meta, 'usage'))
-  const [input, output, cost] = ['inputTokens', 'outputTokens', 'costUsd'].map(key => count(own(usage, key)))
+  const [input, output, cost] = ['inputTokens', 'outputTokens', 'costUsd'].map(key => finite(own(usage, key)))
   if (input === undefined || output === undefined) {
     return undefined
   }
-  return { label: 'tokens', items: [`${grouped.format(input)} in · ${grouped.format(output)} out${cost === undefined ? '' : ` · $${dollars(cost)}`}`] }
+  return { label: 'tokens', items: [`${full(input)} in · ${full(output)} out${cost === undefined ? '' : ` · ${usd(cost)}`}`] }
 }
 
 // What one part of a provider's calls (its research or its votes) counts.
@@ -172,9 +171,9 @@ function callCounts(part: unknown): { calls: number, failed: number, retried: nu
   const held = record(part)
   const failures = record(own(held, 'failed'))
   return {
-    calls: count(own(held, 'calls')) ?? 0,
-    failed: Object.values(failures ?? {}).reduce<number>((sum, n) => sum + (count(n) ?? 0), 0),
-    retried: count(own(held, 'retried')) ?? 0,
+    calls: finite(own(held, 'calls')) ?? 0,
+    failed: Object.values(failures ?? {}).reduce<number>((sum, n) => sum + (finite(n) ?? 0), 0),
+    retried: finite(own(held, 'retried')) ?? 0,
   }
 }
 
@@ -213,7 +212,7 @@ function flagsLine(meta: Record<string, unknown> | undefined): DetailLine | unde
   return flags && {
     label: 'flags',
     items: listOrNone(flags.map((flag) => {
-      const [profile, file, line] = [text(flag.profile), text(flag.file), count(flag.line)]
+      const [profile, file, line] = [text(flag.profile), text(flag.file), finite(flag.line)]
       const where = file === undefined ? '' : ` · ${file}${line === undefined ? '' : `:${line}`}`
       return `${profile === undefined ? '' : `${profile}: `}${flagWords(text(flag.code) ?? '')}${where}`
     })),
@@ -222,7 +221,7 @@ function flagsLine(meta: Record<string, unknown> | undefined): DetailLine | unde
 
 function relatedLine(meta: Record<string, unknown> | undefined, source: Record<string, unknown> | undefined): DetailLine | undefined {
   const related = record(own(meta, 'relatedCode'))
-  const [commit, findings, given] = [text(own(related, 'commit')), count(own(related, 'findings')), count(own(related, 'given'))]
+  const [commit, findings, given] = [text(own(related, 'commit')), finite(own(related, 'findings')), finite(own(related, 'given'))]
   if (own(related, 'status') === 'on' && commit !== undefined && findings !== undefined && given !== undefined) {
     const basis = relatedBasis(source)
     return { label: 'related', items: [`read at ${commitWords(commit)}${basis === '' ? '' : `, ${basis}`}: ${given} of ${plural(findings, 'finding')} given some`] }
@@ -231,57 +230,132 @@ function relatedLine(meta: Record<string, unknown> | undefined, source: Record<s
   return own(related, 'status') === 'off' && reason !== undefined ? { label: 'related', items: [`off: ${relatedOffWords(reason)}`] } : undefined
 }
 
+/** The coverage card's line: how many files the run's profiles covered, and how many of them it reviewed whole, in part and left. */
+export function coverageLine(files: number, whole: number, part: number, left: number): string {
+  return `${full(files)} ${files === 1 ? 'file' : 'files'}: ${full(whole)} reviewed whole · ${full(part)} in part · ${full(left)} left`
+}
+
+/** One file the run did not review whole: where it is, what became of it and which profile covered it. */
+interface CoverageFile {
+  key: string
+  file: string
+  words: string
+}
+
+/** What the coverage card draws: its line, the shares of its bar, and each file not reviewed whole. */
+export interface CoverageWords {
+  line: string
+  bar: { whole: number, part: number, left: number }
+  files: CoverageFile[]
+}
+
+const fileStatusWords: Record<string, string> = { partial: 'reviewed in part', excluded: 'excluded', unreviewed: 'not reviewed' }
+
+// Why a file was not reviewed whole: a reason of the result's left-out list when it is one, else a reason of a gap.
+function whyWords(reason: string, rule: string | undefined): string {
+  const left = leftOutWords(reason, rule)
+  return left === reason ? gapWords(reason) : left
+}
+
+function coverageFiles(run: Run): CoverageFile[] {
+  const leftOut = new Map(records(own(run.meta, 'leftOut'))?.map(entry => [text(entry.file), text(entry.rule)]))
+  const listed = new Set<string>()
+  return run.profiles.flatMap(({ profile }) => (records(own(record(own(record(own(run.meta, 'profiles')), profile)), 'coverage')) ?? []).flatMap((entry) => {
+    const [file, status, reason] = [text(entry.file), text(entry.status), text(entry.reason)]
+    const key = JSON.stringify([profile, file])
+    const range = Array.isArray(entry.left) && entry.left.length > 0
+    if (file === undefined || status === undefined || listed.has(key) || (status === 'reviewed' && !range)) {
+      return []
+    }
+    listed.add(key)
+    const words = status === 'reviewed' ? fileStatusWords.partial! : Object.hasOwn(fileStatusWords, status) ? fileStatusWords[status]! : status
+    const why = reason === undefined ? '' : ` (${whyWords(reason, leftOut.get(file))})`
+    return [{ key, file, words: `${words}${why} · ${profile}` }]
+  }))
+}
+
+/**
+ * What the coverage card says of a run that was read: the files its profiles covered by the counts the platform
+ * gives (a file is one profile's coverage of one path), left being those excluded, left unreviewed and those a gap
+ * names; and each file not reviewed whole, as the result's own coverage lists it. Nothing for a run not read.
+ */
+export function coverageWords(run: Run): CoverageWords | undefined {
+  const { files } = run
+  if (files === undefined) {
+    return undefined
+  }
+  const left = files.excluded + files.unreviewed + files.gap
+  const total = files.whole + files.part + left
+  return {
+    line: total === 0 ? 'none' : coverageLine(total, files.whole, files.part, left),
+    bar: { whole: files.whole, part: files.part, left },
+    files: coverageFiles(run),
+  }
+}
+
+// The card each line of a run's page belongs to, and the order the cards come in.
+const cardTitles: Record<string, string> = {
+  gaps: 'Gaps',
+  adapted: 'Adapted',
+  lanes: 'Lanes',
+  tokens: 'Tokens and calls',
+  calls: 'Tokens and calls',
+  'left out': 'Left out',
+  flags: 'Flags',
+  related: 'Related',
+}
+const cardOrder = ['Gaps', 'Adapted', 'Lanes', 'Tokens and calls', 'Left out', 'Flags', 'Related']
+
+function cardsOf(details: DetailLine[]): CardWords[] {
+  return cardOrder.flatMap((title) => {
+    const lines = details.filter(line => cardTitles[line.label] === title)
+    return lines.length === 0 ? [] : [{ title, lines }]
+  })
+}
+
 /**
  * The lines of the run view (Decision 34): its head, when it ran, each profile with its stages and
  * what recovery did, then the lines of what adapted, the lanes, the tokens, the calls, the gaps,
- * what was left out, the flags and the related code. A line is `none` when its list is empty and is
+ * what was left out, the flags and the related code, which the page draws as cards. A line is `none` when its list is empty and is
  * left out when the result holds no such field, a public view's tokens and calls read `withheld`.
  * A run that was stored and not read, or refused when it was read, has its head alone.
  */
 export function runWords(run: Run, context: RunContext): RunWords {
   if (run.status === 'stored-unread') {
-    return { head: storedWords(run, context), profiles: [], details: [], download: true }
+    return { head: storedWords(run, context), profiles: [], details: [], cards: [], download: true }
   }
   if (run.status === 'refused') {
-    return { head: `Run #${run.number} · refused when read: ${run.refusal?.title ?? 'the platform has no reason of it'}`, profiles: [], details: [], download: false }
+    return { head: `Run #${run.number} · refused when read: ${run.refusal?.title ?? 'the platform has no reason of it'}`, profiles: [], details: [], cards: [], download: false }
   }
   const { meta } = run
   const isPublic = run.view === 'public'
+  const details = [
+    adaptedLine(meta),
+    lanesLine(meta),
+    tokensLine(meta, isPublic),
+    callsLine(meta, isPublic),
+    gapsLine(meta),
+    leftOutLine(meta),
+    flagsLine(meta),
+    relatedLine(meta, run.source),
+  ].filter(line => line !== undefined)
   return {
-    head: headOf(run, context),
+    head: runTitle(run.number),
+    about: aboutOf(run),
     facts: factsOf(run),
     profiles: run.profiles.map(profile => profileWords(profile, meta, isPublic)),
-    details: [
-      adaptedLine(meta),
-      lanesLine(meta),
-      tokensLine(meta, isPublic),
-      callsLine(meta, isPublic),
-      gapsLine(meta),
-      leftOutLine(meta),
-      flagsLine(meta),
-      relatedLine(meta, run.source),
-    ].filter(line => line !== undefined),
+    details,
+    cards: cardsOf(details),
     download: false,
   }
 }
 
-const rowEnds: Partial<Record<Row['status'], string>> = {
-  'stored-unread': 'stored, not read',
-  refused: 'refused when read',
-}
-
-/**
- * A run as the list says it (Decision 34): `Run #<n> · <source> · quorum <version> · <time> · <k> kept`,
- * then `· stored, not read` for a run kept unread and `· refused when read` for one refused when it was read.
- * A run nothing was read of has no source to say.
- */
-export function runRowWords(row: Row, now: Date): string {
-  return [
-    `Run #${row.number}`,
-    row.source === undefined ? undefined : sourceWords(row.source),
-    `quorum ${row.quorumVersion}`,
-    relativeTime(row.receivedAt, now),
-    `${row.kept} kept`,
-    Object.hasOwn(rowEnds, row.status) ? rowEnds[row.status] : undefined,
-  ].filter(part => part !== undefined).join(' · ')
-}
+/** The words of a run's page besides what the result says: its actions, its cards, and the state of a run the platform does not hold. */
+export const runPage = {
+  findings: 'Open its findings',
+  download: 'Download the result',
+  profiles: 'Profiles',
+  coverage: 'Coverage',
+  loading: 'the run',
+  noSuchRun: { title: 'No such run.', back: 'Back to the runs' },
+} as const

@@ -1622,6 +1622,23 @@ export interface components {
             /** @description The problem's title: the sentence a person reads. */
             title: string;
         };
+        RunCounts: {
+            /**
+             * Format: int64
+             * @description Of them, the runs refused when they were read.
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Of them, the runs stored unread.
+             */
+            storedUnread: number;
+            /**
+             * Format: int64
+             * @description Every run of the project.
+             */
+            total: number;
+        };
         RunFiles: {
             /**
              * Format: int64
@@ -1670,6 +1687,8 @@ export interface components {
             view: "full" | "public";
         };
         RunPage: {
+            /** @description The project's runs by what became of them, over every page and not the page's alone. */
+            counts: components["schemas"]["RunCounts"];
             /** @description The cursor that reads the next page. Absent on the last. */
             next?: string;
             /** @description The page's runs, the newest first. */
@@ -1725,9 +1744,24 @@ export interface components {
         RunRow: {
             /**
              * Format: int64
+             * @description How long the review took, as the result states it.
+             */
+            durationMs?: number;
+            /**
+             * Format: int64
+             * @description The gaps its result lists (meta.incomplete). Absent for a run that was not read.
+             */
+            gaps?: number;
+            /**
+             * Format: int64
              * @description The findings the panel kept, over every profile.
              */
             kept: number;
+            /**
+             * Format: int64
+             * @description Of its kept, the findings it found first.
+             */
+            new: number;
             /**
              * Format: int64
              * @description The run's number in its project.
@@ -1749,6 +1783,16 @@ export interface components {
              * @enum {string}
              */
             status: "read" | "stored-unread" | "refused";
+            /**
+             * Format: int64
+             * @description meta.usage.inputTokens. Absent in a public view and when the result holds none.
+             */
+            tokensIn?: number;
+            /**
+             * Format: int64
+             * @description meta.usage.outputTokens. Absent in a public view and when the result holds none.
+             */
+            tokensOut?: number;
             /**
              * @description A full result or a public view. Empty while nothing was read of it.
              * @enum {string}
@@ -1841,6 +1885,8 @@ export interface components {
              * @description How long the review took.
              */
             durationMs?: number;
+            /** @description What the run reviewed of its files, one for each profile's coverage of a path, as the graph of each run's coverage counts them. Absent for a run that was not read. */
+            files?: components["schemas"]["RunFiles"];
             /**
              * Format: int32
              * @description How long reading the result took, in milliseconds.
@@ -1885,6 +1931,8 @@ export interface components {
              * @enum {string}
              */
             status: "read" | "stored-unread" | "refused";
+            /** @description Why the run waits, for a run stored, not read. */
+            unread?: components["schemas"]["Unread"];
             /** @description The name of the person who uploaded it, empty when it was not a person. */
             uploadedBy: string;
             /**
@@ -2059,6 +2107,12 @@ export interface components {
              * @description The open findings no judgement was made of, or whose not exploitable one expired.
              */
             undecided: number;
+        };
+        Unread: {
+            /** @description Its release is newer than the newest this platform holds, as opposed to one between releases it holds. */
+            newer: boolean;
+            /** @description The quorum release that wrote the result. */
+            version: string;
         };
         Uploads: {
             /**

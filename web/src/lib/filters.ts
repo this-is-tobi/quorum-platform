@@ -137,3 +137,8 @@ export function queueQuery(q: string, sort: Sort): LocationQueryRaw {
     ...(sort === 'level' ? {} : { sort }),
   }
 }
+
+/** The queue of one run's findings, whatever their status or judgement: the address' query that opens `run:<n> status:all judgement:all`. */
+export function runQueue(run: number): LocationQueryRaw {
+  return queueQuery(writeQ({ ...parseQ(defaultQ), status: 'all', judgement: 'all', run }), 'level')
+}

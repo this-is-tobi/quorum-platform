@@ -235,6 +235,9 @@ test.describe('the views of the shared server', () => {
           const stored = await upload(person, project, resultFile(name))
           expect(stored.status(), await stored.text()).toBe(201)
         }
+        // A run of a release the platform does not hold, which it stores and does not read: run 3, for the views of a run stored and not read.
+        const unread = await upload(person, project, resultFile('newer'))
+        expect(unread.status(), await unread.text()).toBe(202)
         const rows = await queueOf(person, project)
         finding = rows[0]!.number
         // The last finding of the queue, judged false and resolved: the card that offers Reopen, and a decisions list with two.

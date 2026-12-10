@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { defaultQ, filterLink, isFiltered, parseQ, parseSort, queueQuery, writeQ } from './filters'
+import { defaultQ, filterLink, isFiltered, parseQ, parseSort, queueQuery, runQueue, writeQ } from './filters'
 
 const page = { render: () => null }
 
@@ -135,6 +135,13 @@ describe('queueQuery', () => {
     expect(queueQuery('judgement:all status:open', 'level')).toEqual({ q: 'judgement:all status:open' })
     expect(queueQuery(defaultQ, 'first-seen')).toEqual({ sort: 'first-seen' })
     expect(queueQuery('status:all', 'file')).toEqual({ q: 'status:all', sort: 'file' })
+  })
+})
+
+describe('runQueue', () => {
+  it('opens every finding of one run, whatever its status or judgement', () => {
+    expect(runQueue(16)).toEqual({ q: 'status:all judgement:all run:16' })
+    expect(parseQ(String(runQueue(16).q))).toMatchObject({ status: 'all', judgement: 'all', run: 16, rest: '' })
   })
 })
 

@@ -176,7 +176,8 @@ func (q *Queries) InsertRunFiles(ctx context.Context, arg InsertRunFilesParams) 
 }
 
 const listRuns = `-- name: ListRuns :many
-select number, source, quorum_version, view, status, received_at, counts
+select number, source, quorum_version, view, status, received_at, counts, run_gaps(meta) as gaps, duration_ms,
+       (meta -> 'usage')::jsonb as usage
 from runs
 where project_id = $1::uuid and ($2::int is null or number < $2::int)
 order by number desc
@@ -197,10 +198,14 @@ type ListRunsRow struct {
 	Status        string
 	ReceivedAt    time.Time
 	Counts        []byte
+	Gaps          int32
+	DurationMs    *int64
+	Usage         []byte
 }
 
 // A page of the runs of a project, the newest first: those numbered below the cursor's when there is one, and at
-// most the limit's.
+// most the limit's. With, for a run that was read, the gaps it lists, how long it took and its usage as the result
+// states it.
 func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsRow, error) {
 	rows, err := q.db.Query(ctx, listRuns, arg.ProjectID, arg.After, arg.RowLimit)
 	if err != nil {
@@ -218,6 +223,9 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.Status,
 			&i.ReceivedAt,
 			&i.Counts,
+			&i.Gaps,
+			&i.DurationMs,
+			&i.Usage,
 		); err != nil {
 			return nil, err
 		}
@@ -372,6 +380,69 @@ func (q *Queries) RunByDigest(ctx context.Context, arg RunByDigestParams) (RunBy
 		&i.Counts,
 	)
 	return i, err
+}
+
+const runCounts = `-- name: RunCounts :one
+select count(*)::int as total,
+       (count(*) filter (where status = 'stored-unread'))::int as stored_unread,
+       (count(*) filter (where status = 'refused'))::int as refused
+from runs where project_id = $1
+`
+
+type RunCountsRow struct {
+	Total        int32
+	StoredUnread int32
+	Refused      int32
+}
+
+// How many runs a project holds, over every page of its list, and how many of them are stored unread and refused.
+func (q *Queries) RunCounts(ctx context.Context, projectID uuid.UUID) (RunCountsRow, error) {
+	row := q.db.QueryRow(ctx, runCounts, projectID)
+	var i RunCountsRow
+	err := row.Scan(&i.Total, &i.StoredUnread, &i.Refused)
+	return i, err
+}
+
+const runFoundFirst = `-- name: RunFoundFirst :many
+select r.number, count(*)::int as found_first
+from runs r
+join occurrences o on o.run_id = r.id and o.list = 'kept'
+join findings f on f.id = o.finding_id and f.first_run = r.number
+where r.project_id = $1::uuid and r.number = any($2::int[])
+group by r.number
+`
+
+type RunFoundFirstParams struct {
+	ProjectID uuid.UUID
+	Runs      []int32
+}
+
+type RunFoundFirstRow struct {
+	Number     int32
+	FoundFirst int32
+}
+
+// How many of the findings each of the runs named kept were found first in it: a finding is new in the run whose
+// number is its first, however late that run was read. One rule for the runs' list and for the graphs of the
+// stats, so that the two say the same of a run. A run that found none first has no row.
+func (q *Queries) RunFoundFirst(ctx context.Context, arg RunFoundFirstParams) ([]RunFoundFirstRow, error) {
+	rows, err := q.db.Query(ctx, runFoundFirst, arg.ProjectID, arg.Runs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RunFoundFirstRow
+	for rows.Next() {
+		var i RunFoundFirstRow
+		if err := rows.Scan(&i.Number, &i.FoundFirst); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const runVotes = `-- name: RunVotes :many

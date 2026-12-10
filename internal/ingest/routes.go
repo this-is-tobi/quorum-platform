@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -55,6 +56,11 @@ type RunRow struct {
 	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"read, stored unread for a release the platform does not hold yet, or refused when it was read."`
 	ReceivedAt    time.Time      `json:"receivedAt" doc:"When the platform received the result."`
 	Kept          int            `json:"kept" doc:"The findings the panel kept, over every profile."`
+	New           int            `json:"new" doc:"Of its kept, the findings it found first."`
+	Gaps          *int           `json:"gaps,omitempty" doc:"The gaps its result lists (meta.incomplete). Absent for a run that was not read."`
+	DurationMs    *int64         `json:"durationMs,omitempty" doc:"How long the review took, as the result states it."`
+	TokensIn      *int64         `json:"tokensIn,omitempty" doc:"meta.usage.inputTokens. Absent in a public view and when the result holds none."`
+	TokensOut     *int64         `json:"tokensOut,omitempty" doc:"meta.usage.outputTokens. Absent in a public view and when the result holds none."`
 }
 
 // RunProfile is what a run holds of one profile: the counts of its findings, and the votes the panel cast on them.
@@ -66,10 +72,39 @@ type RunProfile struct {
 	Votes      int    `json:"votes" doc:"The votes the panel cast on the findings it was asked about, one for each lens of each finding, a vote that gave no answer included. A public view lists the votes of the findings it holds alone."`
 }
 
+// RunFiles is a run's coverage, each file of each profile in one of five places.
+type RunFiles struct {
+	Whole      int `json:"whole" doc:"Reviewed, nothing left and no gap."`
+	Part       int `json:"part" doc:"Partial, or reviewed with a range left."`
+	Excluded   int `json:"excluded" doc:"Left out of the review."`
+	Unreviewed int `json:"unreviewed" doc:"Any other status."`
+	Gap        int `json:"gap" doc:"Reviewed, no range left, and a gap of the profile names the file."`
+}
+
+// RunFilesOf is the files of a run as the database counts them.
+func RunFilesOf(row db.RunFileCountsRow) RunFiles {
+	return RunFiles{Whole: int(row.Whole), Part: int(row.Part), Excluded: int(row.Excluded), Unreviewed: int(row.Unreviewed), Gap: int(row.Gap)}
+}
+
+// RunCounts is how many runs a project holds over every page of its list, by what became of them.
+type RunCounts struct {
+	Total        int `json:"total" doc:"Every run of the project."`
+	StoredUnread int `json:"storedUnread" doc:"Of them, the runs stored unread."`
+	Refused      int `json:"refused" doc:"Of them, the runs refused when they were read."`
+}
+
 // RunPage is a page of a project's runs, the newest first.
 type RunPage struct {
-	Rows []RunRow `json:"rows" nullable:"false" doc:"The page's runs, the newest first."`
-	Next string   `json:"next,omitempty" doc:"The cursor that reads the next page. Absent on the last."`
+	Rows   []RunRow  `json:"rows" nullable:"false" doc:"The page's runs, the newest first."`
+	Next   string    `json:"next,omitempty" doc:"The cursor that reads the next page. Absent on the last."`
+	Counts RunCounts `json:"counts" doc:"The project's runs by what became of them, over every page and not the page's alone."`
+}
+
+// Unread says why a run stored, not read, waits: the release that wrote it, and whether that release is newer than
+// the newest this platform holds.
+type Unread struct {
+	Version string `json:"version" doc:"The quorum release that wrote the result."`
+	Newer   bool   `json:"newer" doc:"Its release is newer than the newest this platform holds, as opposed to one between releases it holds."`
 }
 
 // RunView is a run, with its meta as it was stored.
@@ -82,6 +117,8 @@ type RunView struct {
 	View          string         `json:"view,omitempty" enum:"full,public" doc:"A full result or a public view."`
 	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"read, stored unread for a release the platform does not hold yet, or refused when it was read."`
 	Refusal       *Refusal       `json:"refusal,omitempty" doc:"Why the run was refused when it was read, for a run that was."`
+	Unread        *Unread        `json:"unread,omitempty" doc:"Why the run waits, for a run stored, not read."`
+	Files         *RunFiles      `json:"files,omitempty" doc:"What the run reviewed of its files, one for each profile's coverage of a path, as the graph of each run's coverage counts them. Absent for a run that was not read."`
 	Profiles      []RunProfile   `json:"profiles" nullable:"false" doc:"What the run holds of each profile, in the order the result lists them. Empty while nothing was read of it."`
 	StartedAt     *time.Time     `json:"startedAt,omitempty" doc:"When the review started, as the result says."`
 	DurationMs    *int64         `json:"durationMs,omitempty" doc:"How long the review took."`
@@ -253,13 +290,27 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 			return nil, err
 		}
 		var rows []db.ListRunsRow
-		err = s.WithOrgRead(ctx, func(q *db.Queries) error {
+		var found []db.RunFoundFirstRow
+		var counts db.RunCountsRow
+		// One snapshot, so that the counts of every page add up to the pages.
+		err = s.WithOrgSnapshot(ctx, func(q *db.Queries) error {
 			id, err := q.ProjectIDBySlug(ctx, in.Project)
 			if err != nil {
 				return err
 			}
 			// One row more than the page, to know whether another page follows.
-			rows, err = q.ListRuns(ctx, db.ListRunsParams{ProjectID: id, After: after, RowLimit: in.Limit + 1})
+			if rows, err = q.ListRuns(ctx, db.ListRunsParams{ProjectID: id, After: after, RowLimit: in.Limit + 1}); err != nil {
+				return err
+			}
+			// The findings each run found first are counted as the graphs count them, in the list's snapshot.
+			numbers := make([]int32, len(rows))
+			for i, r := range rows {
+				numbers[i] = r.Number
+			}
+			if found, err = q.RunFoundFirst(ctx, db.RunFoundFirstParams{ProjectID: id, Runs: numbers}); err != nil {
+				return err
+			}
+			counts, err = q.RunCounts(ctx, id)
 			return err
 		})
 		if errors.Is(err, store.ErrNoRows) {
@@ -268,26 +319,21 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 		if err != nil {
 			return nil, err
 		}
-		page := RunPage{Rows: []RunRow{}}
+		page := RunPage{Rows: []RunRow{}, Counts: RunCounts{Total: int(counts.Total), StoredUnread: int(counts.StoredUnread), Refused: int(counts.Refused)}}
 		if len(rows) > int(in.Limit) {
 			rows = rows[:in.Limit]
 			page.Next = runCursor(rows[len(rows)-1].Number)
 		}
+		foundFirst := make(map[int32]int32, len(found))
+		for _, f := range found {
+			foundFirst[f.Number] = f.FoundFirst
+		}
 		for _, r := range rows {
-			row := RunRow{Number: int(r.Number), QuorumVersion: r.QuorumVersion, Status: r.Status, ReceivedAt: r.ReceivedAt}
-			if row.Source, err = objectColumn(r.Source); err != nil {
-				return nil, err
-			}
-			if r.View != nil {
-				row.View = *r.View
-			}
-			counts, err := countsOf(r.Counts)
+			row, err := runRowOf(r)
 			if err != nil {
 				return nil, err
 			}
-			for _, c := range counts {
-				row.Kept += c.Kept
-			}
+			row.New = int(foundFirst[r.Number])
 			page.Rows = append(page.Rows, row)
 		}
 		return &runsOutput{Body: page}, nil
@@ -302,6 +348,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 	}, authz.RunsRead, func(ctx context.Context, in *runInput) (*runOutput, error) {
 		var row db.GetRunRow
 		var votes []db.RunVotesRow
+		var files []db.RunFileCountsRow
 		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
 			id, err := q.ProjectIDBySlug(ctx, in.Project)
 			if err != nil {
@@ -310,7 +357,10 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 			if row, err = q.GetRun(ctx, db.GetRunParams{ProjectID: id, Number: in.Run}); err != nil {
 				return err
 			}
-			votes, err = q.RunVotes(ctx, db.RunVotesParams{ProjectID: id, Number: in.Run})
+			if votes, err = q.RunVotes(ctx, db.RunVotesParams{ProjectID: id, Number: in.Run}); err != nil {
+				return err
+			}
+			files, err = q.RunFileCounts(ctx, db.RunFileCountsParams{ProjectID: id, Runs: []int32{in.Run}})
 			return err
 		})
 		if errors.Is(err, store.ErrNoRows) {
@@ -320,7 +370,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 		if err != nil {
 			return nil, err
 		}
-		view, err := runViewOf(row, votes)
+		view, err := runViewOf(row, votes, files, c)
 		if err != nil {
 			return nil, err
 		}
@@ -395,6 +445,61 @@ func objectColumn(raw []byte) (map[string]any, error) {
 	return object, nil
 }
 
+// runRowOf is a run as the list shows it. What only a read run holds (its gaps, its time) is left out of one that
+// was not read, and the tokens of a public view, which withholds them. The findings it found first are not the stored
+// counts': the list counts them at every read, as the graphs do, since a run read after a later one can take a finding's
+// first run from it.
+func runRowOf(r db.ListRunsRow) (RunRow, error) {
+	row := RunRow{Number: int(r.Number), QuorumVersion: r.QuorumVersion, Status: r.Status, ReceivedAt: r.ReceivedAt}
+	var err error
+	if row.Source, err = objectColumn(r.Source); err != nil {
+		return RunRow{}, err
+	}
+	if r.View != nil {
+		row.View = *r.View
+	}
+	counts, err := countsOf(r.Counts)
+	if err != nil {
+		return RunRow{}, err
+	}
+	for _, c := range counts {
+		row.Kept += c.Kept
+	}
+	if r.Status != StatusRead {
+		return row, nil
+	}
+	gaps := int(r.Gaps)
+	row.Gaps, row.DurationMs = &gaps, r.DurationMs
+	if row.View != ViewPublic {
+		row.TokensIn, row.TokensOut, _ = UsageOf(r.Usage)
+	}
+	return row, nil
+}
+
+// UsageOf reads a run's usage as its result states it: tokens as whole numbers, the cost when it is stated.
+// A usage that is no object, or a number that is no number, is none.
+func UsageOf(raw []byte) (in, out *int64, cost *float64) {
+	if len(raw) == 0 {
+		return nil, nil, nil
+	}
+	var usage struct {
+		InputTokens  *float64 `json:"inputTokens"`
+		OutputTokens *float64 `json:"outputTokens"`
+		CostUsd      *float64 `json:"costUsd"`
+	}
+	if json.Unmarshal(raw, &usage) != nil {
+		return nil, nil, nil
+	}
+	whole := func(n *float64) *int64 {
+		if n == nil || math.IsNaN(*n) || math.IsInf(*n, 0) || *n < 0 || *n > math.MaxInt64/2 {
+			return nil
+		}
+		v := int64(math.Round(*n))
+		return &v
+	}
+	return whole(usage.InputTokens), whole(usage.OutputTokens), usage.CostUsd
+}
+
 // runCursor is the place after which a page of runs begins: the number of the last run of the page before.
 func runCursor(number int32) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(int(number))))
@@ -444,7 +549,7 @@ func runProfilesOf(row db.GetRunRow, votes []db.RunVotesRow) ([]RunProfile, erro
 	return profiles, nil
 }
 
-func runViewOf(row db.GetRunRow, votes []db.RunVotesRow) (RunView, error) {
+func runViewOf(row db.GetRunRow, votes []db.RunVotesRow, files []db.RunFileCountsRow, held *contracts.Contracts) (RunView, error) {
 	view := RunView{
 		Number: int(row.Number), Provenance: row.Provenance, UploadedBy: row.UploadedBy, QuorumVersion: row.QuorumVersion,
 		Status: row.Status, StartedAt: row.StartedAt, DurationMs: row.DurationMs, ReceivedAt: row.ReceivedAt, IngestMs: row.IngestMs,
@@ -461,6 +566,15 @@ func runViewOf(row db.GetRunRow, votes []db.RunVotesRow) (RunView, error) {
 	}
 	if view.Meta, err = objectColumn(row.Meta); err != nil {
 		return RunView{}, err
+	}
+	if row.Status == StatusRead {
+		view.Files = &RunFiles{}
+		if len(files) > 0 {
+			*view.Files = RunFilesOf(files[0])
+		}
+	}
+	if row.Status == StatusStoredUnread {
+		view.Unread = &Unread{Version: row.QuorumVersion, Newer: held.Newer(row.QuorumVersion)}
 	}
 	if len(row.Refusal) > 0 {
 		view.Refusal = &Refusal{}

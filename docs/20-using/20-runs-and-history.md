@@ -38,6 +38,8 @@ An upload that reads the result answers, for each profile, what it holds, and of
 
 reads `code-review: 3 kept (1 new, 2 seen before) · 0 unreviewed · 1 discarded`. A kept finding is **new** when this run made its finding, and **seen before** when the project held it already, which another run found, whatever list that run found it in. A result stored unread has no counts until it is read, and the same bytes sent again answer the counts the run was read as.
 
+The list of the runs and the graphs count `new` by the run's number instead: a finding is new in the run whose number is the finding's first, so a run stored for a release the platform did not hold, and read after a later run that made the same finding, is the one that found it first, and the later run counts it as seen before. The upload's answer keeps the counts as the run was read.
+
 The counts are of verdicts: a fingerprint a result holds twice, which quorum does not write, counts twice. A public view's discarded count is the number the view states, which includes the findings it withheld.
 
 ## The history line
@@ -78,41 +80,56 @@ This version has no rule that closes a finding after some runs of silence. A fin
 
 ## The run view
 
-A run's page, `/projects/<project>/runs/<number>`, says what the result says of itself, in the result's own numbers and in words that never change, so that two runs read side by side:
+A run's page, `/projects/<project>/runs/<number>`, says what the result says of itself, in the result's own numbers and in words that never change, so that two runs read side by side. Its head is the run's number, `Run #3`, and two lines under it:
 
 ```text
-Run #3 · example-project · range 1111111...3333333 · quorum 0.18.0 · a full result · uploaded by Ada
-code-review, security · started 10:04:05 UTC on 2026-11-30 · took 7m42s · read in 1.5s
+range 1111111...3333333 · quorum 0.18.0 · a full result · uploaded by Ada
+code-review, security · started 05:04:05 on 2026-11-30 · took 7m42s · read in 1.5s
 ```
 
-The first line is the run's number, its project, where its diff came from, the release of quorum that wrote it, whether it is a full result or a public view, and how it reached the platform: `uploaded by <name>` for an upload, which is a claim of the person who made it and not a proof of the code (the run keeps its provenance, `upload`, and the uploader on every run), `sent by CI` or `run by a runner` for the ones that arrive in later versions. The second is the profiles in the order the result lists them, when the review started, in UTC as the result gives it and as the line says (`UTC` follows the time of day), how long it took and how long the platform took to read it. Each profile then reads one line, and its stages under it:
+The first line is where the run's diff came from, the release of quorum that wrote it, whether it is a full result or a public view, and how it reached the platform: `uploaded by <name>` for an upload, which is a claim of the person who made it and not a proof of the code (the run keeps its provenance, `upload`, and the uploader on every run), `sent by CI` or `run by a runner` for the ones that arrive in later versions. The second is the profiles in the order the result lists them, when the review started, in the browser's own time zone, how long it took and how long the platform took to read it. `Open its findings` opens the queue at the findings of this run, whatever their status or judgement, and `Download the result` saves the exact bytes it was uploaded as.
 
-```text
-security  research 2 parts · 7 findings listed · panel 18 votes · 2 kept, 4 discarded, 1 unreviewed
-    stages: research 1.2s · dedup 0.0s · panel 2.9s
-    recovered: 1 part split into 3 pieces, 2 hunks unread
-```
+The rest of the page is cards. **Profiles** is a table, a row for each profile:
 
-`panel <v> votes` is every vote the panel cast on the findings of the profile, those it discarded and those left unreviewed included, a vote that gave no answer too. The `recovered` line is there when a reply was cut off and quorum split the part. A public view has no research to say, and says so: `research withheld from a public view`, with its discarded count read from the number the view states.
-
-Below the profiles come the lines of what the review did, each one `none` when the result holds the field and it is empty, and left out when the result holds no such field:
-
-| Line | What it says |
+| Column | What it says |
 | --- | --- |
-| `adapted` | Each setting quorum moved by itself, `<provider>: <setting> from <from> to <to> (<why>)`, in the words of quorum's JSON result page |
-| `lanes` | How many calls ran at once, for each provider: `<provider>: from <start>, between <lowest> and <highest>, <n> cuts` |
-| `tokens` | `<in> in · <out> out`, then ` · $<cost>` when the result states one. A public view says `withheld from a public view` |
-| `calls` | For each provider, `<n> calls, <f> failed, <r> retried`, over its research and its votes. A public view says `withheld from a public view` |
-| `gaps` | What part of the review could not read, by profile and in quorum's words, with the file when there is one |
-| `left out` | Each file the review left out, and why, with the rule that did |
-| `flags` | Each advisory flag, by profile, with the file and the line when it names them |
-| `related` | `read at <commit>, <basis>: <g> of <f> findings given some` when the review read related code, or why it did not |
+| `Profile` | The profile's name |
+| `Research` | `<n> parts · <m> listed`: how many parts the research split the review into, and how many findings they listed. A public view has no research to say, and says `withheld` |
+| `Panel` | `<v> votes`: every vote the panel cast on the findings of the profile, those it discarded and those left unreviewed included, a vote that gave no answer too |
+| `Kept`, `Discarded`, `Unreviewed` | The profile's counts, a public view's discarded read from the number the view states |
 
-A run **stored and not read** says `Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.`, or `is a release this platform does not hold` for a pre-release, a build and a version between two held, and offers `Download the result`, the exact bytes it was uploaded as. A run **refused when it was read** says `Run #5 · refused when read:` and the title of the problem the read met.
+Under a profile's row come its stages, `stages: research 1.2s · dedup 0.0s · panel 2.9s`, and, when a reply was cut off and quorum split the part, `recovered: 1 part split into 3 pieces, 2 hunks unread`.
+
+**Coverage** counts the run's files, a file being one profile's coverage of a path, and draws them as one bar in the same ramp as the runs page's graph:
+
+```text
+41 files: 38 reviewed whole · 2 in part · 1 left
+```
+
+`left` is the files the run excluded, left unreviewed or lost to a gap. Under the bar each file that was not reviewed whole is listed with quorum's words for what became of it and why, `src/io/legacy.ts reviewed in part (the review's token cap stopped part of the profile's work) · security`. A run that covered no file says `none`.
+
+The cards that follow each hold one part of what the review did, `none` when the result holds the field and it is empty, and left out when the result holds no such field:
+
+| Card | What it says |
+| --- | --- |
+| `Gaps` | What part of the review could not read, by profile and in quorum's words, with the file when there is one |
+| `Adapted` | Each setting quorum moved by itself, `<provider>: <setting> from <from> to <to> (<why>)`, in the words of quorum's JSON result page |
+| `Lanes` | How many calls ran at once, for each provider: `<provider>: from <start>, between <lowest> and <highest>, <n> cuts` |
+| `Tokens and calls` | `tokens`, `<in> in · <out> out`, then ` · $<cost>` when the result states one; and `calls`, for each provider, `<n> calls, <f> failed, <r> retried`, over its research and its votes. A public view says `withheld from a public view` for both |
+| `Left out` | Each file the review left out, and why, with the rule that did |
+| `Flags` | Each advisory flag, by profile, with the file and the line when it names them |
+| `Related` | `read at <commit>, <basis>: <g> of <f> findings given some` when the review read related code, or why it did not |
+
+A run **stored and not read** has a warning in place of the cards, `Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.`, or `is a release this platform does not hold` for a pre-release, a build and a version between two held, which the platform decides and the page only words, and offers `Download the result`. A run **refused when it was read** has a critical one, `Run #5 · refused when read:` and the title of the problem the read met. A number the project does not hold says `No such run.`, with `Back to the runs`.
 
 ## The runs list
 
-`/projects/<project>/runs` lists the runs, the newest first, one line each: `Run #4 · range 1111111...3333333 · quorum 0.18.0 · 2h ago · 3 kept`, and `· stored, not read` or `· refused when read` at the end of one that was. A run nothing was read of has no source to say. The platform answers 50 runs at a time and the page's `Show more runs` reads the next page with the cursor it was given, so a project with a thousand runs reads the same few at once.
+`/projects/<project>/runs` is the project's runs. Its line says the project, how many runs it holds, and, when there are any, how many were stored and not read and how many were refused when read: `acme-payments · 16 runs · 1 stored, not read`. Those counts are of every page. Two graphs lead the page: **Time and tokens per run** and **Coverage of each run**, each of the last 20 runs that were read, oldest first, a column for each that opens its run.
+
+- **Time and tokens per run** is two charts on one row of runs: how long each run took, then the tokens each used, in and out together, and under them the runs' numbers. A public view withholds its tokens, which its column says as `withheld`. The table adds the tokens in and out, and a `Cost` column when some run's result states one. Tokens are as quorum counted them.
+- **Coverage of each run** stacks each run's files in the count's ramp: those reviewed whole at the base, then those in part, then those not reviewed. A run whose result lists a gap has an alert icon under its column. The table counts each way a file is left: `Excluded`, `Left unreviewed` and `Had a gap`. A file not reviewed whole gives no evidence that a finding left it.
+
+Under the graphs the runs are a table, the newest first, a row each: `Run` (a link to the run), `Source`, `quorum`, `Received`, `Kept` (`4 · 3 new`), `Gaps` (`none`, or the count under an alert icon), `Took` and `Tokens` (`412k in · 61k out`, `withheld` for a public view). A run that was stored and not read, or refused when it was read, shows a dash in the cells it has nothing to say in, and a badge, `stored, not read` or `refused when read`. Under 640 px each row is a card. The platform answers 50 runs at a time and the page's `Show more runs` reads the next page with the cursor it was given, so a project with a thousand runs reads the same few at once. A project with no run yet says `No run yet.`, and offers `Upload a result` to whoever may upload.
 
 ## The dashboard
 

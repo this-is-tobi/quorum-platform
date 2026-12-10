@@ -105,6 +105,54 @@ describe('useLoadMore', () => {
     expect(more.words.value).toBe('')
   })
 
+  it('a re-read clears the next page\'s failure sentence', async () => {
+    const more = useLoadMore('more runs')
+    await more.run(async () => {
+      throw new TypeError('Failed to fetch')
+    }, () => undefined)
+    expect(more.words.value).toBe('More runs did not load: Failed to fetch Reload to try again.')
+
+    more.rereading()
+
+    expect(more.words.value).toBe('')
+    expect(more.pending.value).toBe(false)
+  })
+
+  it('a next page asked while its list is read again is asked again once the list is read', async () => {
+    const more = useLoadMore('more runs')
+    const taken: string[] = []
+    const read = vi.fn(async () => 'second page')
+
+    more.rereading()
+    const asked = more.run(read, value => taken.push(value))
+    await asked
+
+    expect(read).not.toHaveBeenCalled()
+    expect(more.pending.value).toBe(true)
+    // The button asks again meanwhile: the one ask is held.
+    await more.run(vi.fn(async () => 'another'), value => taken.push(value))
+
+    more.reset()
+    await flushPromises()
+
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(taken).toEqual(['second page'])
+    expect(more.pending.value).toBe(false)
+  })
+
+  it('keeps a next page held through a second re-read, and asks it once the list is read', async () => {
+    const more = useLoadMore('more runs')
+    const taken: string[] = []
+
+    more.rereading()
+    await more.run(async () => 'held', value => taken.push(value))
+    more.rereading()
+    more.reset()
+    await flushPromises()
+
+    expect(taken).toEqual(['held'])
+  })
+
   it('reads one page at a time', async () => {
     const more = useLoadMore('more runs')
     const read = vi.fn(after('a', 100))

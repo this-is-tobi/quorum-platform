@@ -1,5 +1,5 @@
 import type { components } from '~/types/api'
-import { count, duration, plural } from './values'
+import { compactCount, count, duration, plural } from './values'
 
 type Interval = components['schemas']['Interval']
 type Week = components['schemas']['JudgementWeek']
@@ -88,6 +88,8 @@ export const graphWhat = {
   age: 'the age of undecided findings',
   judgement: 'the time to a first judgement',
   held: 'the findings a person judged',
+  coverage: 'the coverage of each run',
+  usage: 'the time and tokens of each run',
 } as const
 
 /** What a graph of the overview says while no run has come to any project. */
@@ -102,6 +104,8 @@ export const graphEmpty = {
   kept: { title: 'No run read', description: 'No run of this project was read yet: a run stored and not read is not drawn.' },
   judgement: { title: 'No finding of this project has been judged by a person yet.' },
   held: { title: 'No kept finding judged' },
+  coverage: { title: 'No run read', description: 'No run of this project was read yet: a run stored and not read is not drawn.' },
+  usage: { title: 'No run read', description: 'No run of this project was read yet: a run stored and not read is not drawn.' },
 } as const
 
 /** What a graph of every project says when it holds nothing to draw: the same cases as `graphEmpty`, said of the organization's projects. */
@@ -265,4 +269,25 @@ export function coverageDescription(run: number, whole: number, files: number): 
 /** The description of the usage: how long the last run took. */
 export function usageDescription(run: number, durationMs: number): string {
   return `Run #${run} took ${duration(durationMs)}.`
+}
+
+/** The legend of the coverage: the three pieces of a column, in the count ramp. */
+export const coverageLegend = { whole: 'reviewed whole', part: 'in part', left: 'not reviewed' } as const
+
+/** A column's tooltip: how many of the run's files it reviewed whole, then which run, how many in part and not reviewed, and how many a gap names. */
+export function coverageTip(run: number, whole: number, files: number, part: number, left: number, gapped: number): [string, string] {
+  return [`${count(whole)} of ${count(files)} files reviewed whole`, `run #${run} · ${count(part)} in part · ${count(left)} not reviewed${gapped > 0 ? `, ${count(gapped)} had a gap` : ''}`]
+}
+
+/** The titles of the two charts of the usage, and the word of a run whose tokens a public view withholds. */
+export const usageWords = { took: 'Took', tokens: 'Tokens', withheld: 'withheld', none: '—' } as const
+
+/** The tooltip of a run's time: what it took, then which run and when. */
+export function tookTip(durationMs: number, run: number, day: string): [string, string] {
+  return [duration(durationMs), `run #${run} · ${day}`]
+}
+
+/** The tooltip of a run's tokens: how many in all, then which run and how many in and out. */
+export function tokensTip(tokensIn: number, tokensOut: number, run: number): [string, string] {
+  return [`${compactCount(tokensIn + tokensOut)} tokens`, `run #${run} · ${compactCount(tokensIn)} in · ${compactCount(tokensOut)} out`]
 }

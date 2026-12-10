@@ -80,6 +80,11 @@ export function localDate(at: Date): string {
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
 }
 
+/** The time of day in the browser's zone on a 24-hour clock, to the second: `14:02:11`. */
+export function localTime(at: Date): string {
+  return `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`
+}
+
 /** Whether a time is one: a moment that was not read, as an empty `asOf` of a card that has no figures yet, is none. */
 export function isTime(at: string | Date): boolean {
   return !Number.isNaN(new Date(at).getTime())
@@ -131,6 +136,17 @@ export function localDateTime(at: string | Date): string {
   const when = new Date(at)
   const zone = new Intl.DateTimeFormat('en', { timeZoneName: 'short' }).formatToParts(when).find(part => part.type === 'timeZoneName')?.value ?? ''
   return `${localDate(when)} ${pad(when.getHours())}:${pad(when.getMinutes())} ${zone}`.trim()
+}
+
+/** A cost in dollars with the cents at least, and a tiny cost as far as it goes: `1.50`, `0.0042`. */
+export function dollars(cost: number): string {
+  const [whole = '0', cents = ''] = cost.toFixed(4).split('.')
+  return `${whole}.${cents.replace(/0+$/, '').padEnd(2, '0')}`
+}
+
+/** A cost as a person reads it, the dollar sign before the figure `dollars` writes: `$1.50`, `$0.0042`. */
+export function usd(cost: number): string {
+  return `$${dollars(cost)}`
 }
 
 /** A run's or a finding's number as a person says it: `#16`. */

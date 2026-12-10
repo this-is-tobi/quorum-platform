@@ -510,7 +510,7 @@ func TestARunIsListedNewestFirstWithItsWords(t *testing.T) {
 	if rows[1]["status"] != "read" || rows[1]["kept"] != 1.0 || rows[1]["view"] != "full" || at(rows[1], "source", "kind") != "range" || rows[1]["receivedAt"] == nil {
 		t.Errorf("run #3 is %v, want read, full, 1 kept, with its source and the time it was received", rows[1])
 	}
-	if rec := e.get("/v1/projects/beta/runs"); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"rows":[]}` {
+	if rec := e.get("/v1/projects/beta/runs"); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"rows":[],"counts":{"total":0,"storedUnread":0,"refused":0}}` {
 		t.Errorf("another project's runs answered %d %q, want an empty page", rec.Code, rec.Body)
 	}
 }

@@ -149,6 +149,7 @@ test('counts an svg that is not the app\'s own, and a link inside one, wherever 
     <main><p><span>text</span></p>
       <svg class="lucide lucide-x" aria-hidden="true"><path d="M0 0"/></svg>
       <svg class="qp-chart-svg" aria-hidden="true"><svg x="1"><rect/></svg></svg>
+      <div aria-hidden="true"><svg class="qp-chart-svg" width="100%"><rect/></svg></div>
     </main>`)
   expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [] })
 
@@ -159,9 +160,11 @@ test('counts an svg that is not the app\'s own, and a link inside one, wherever 
       <svg><a href="https://evil.example.com/"><text>x</text></a></svg>
       <span class="font-medium" data-shown-text><svg class="lucide" aria-hidden="true"></svg></span>
       <svg class="lucide"></svg>
+      <div aria-hidden="true"><svg><circle r="1"/></svg></div>
+      <div><svg class="qp-chart-svg"><rect/></svg></div>
     </main>`)
   expect(await page.evaluate(reachable)).toMatchObject({
-    fetching: ['svg', 'svg', 'svg', 'svg'],
+    fetching: ['svg', 'svg', 'svg', 'svg', 'svg', 'svg'],
     links: ['https://evil.example.com/'],
   })
 })

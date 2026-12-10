@@ -7,6 +7,8 @@ import {
   agreementWords,
   coverageColumns,
   coverageDescription,
+  coverageLegend,
+  coverageTip,
   graphCaptions,
   graphEmpty,
   graphEmptyAcross,
@@ -38,9 +40,12 @@ import {
   openEndTip,
   openSegmentTip,
   shortDate,
+  tokensTip,
   tooFewJudged,
+  tookTip,
   usageColumns,
   usageDescription,
+  usageWords,
   weekRow,
 } from './graphs'
 
@@ -109,6 +114,8 @@ describe('the graphs\' titles, captions and table headers', () => {
       age: 'the age of undecided findings',
       judgement: 'the time to a first judgement',
       held: 'the findings a person judged',
+      coverage: 'the coverage of each run',
+      usage: 'the time and tokens of each run',
     })
   })
 
@@ -240,5 +247,24 @@ describe('the words of the coverage and the usage of runs (G6, G7)', () => {
     expect(graphEmpty.kept.title).toBe('No run read')
     expect(graphEmpty.judgement).toEqual({ title: 'No finding of this project has been judged by a person yet.' })
     expect(graphEmpty.held).toEqual({ title: 'No kept finding judged' })
+    expect(graphEmpty.coverage).toEqual(graphEmpty.kept)
+    expect(graphEmpty.usage).toEqual(graphEmpty.kept)
+  })
+
+  it('names the three pieces of the coverage, and the titles and word of the usage', () => {
+    expect(coverageLegend).toEqual({ whole: 'reviewed whole', part: 'in part', left: 'not reviewed' })
+    expect(usageWords).toEqual({ took: 'Took', tokens: 'Tokens', withheld: 'withheld', none: '—' })
+  })
+
+  it('words the tooltip of a coverage column as the mockup does', () => {
+    expect(coverageTip(16, 38, 41, 2, 1, 0)).toEqual(['38 of 41 files reviewed whole', 'run #16 · 2 in part · 1 not reviewed'])
+    expect(coverageTip(15, 5, 9, 1, 3, 2)).toEqual(['5 of 9 files reviewed whole', 'run #15 · 1 in part · 3 not reviewed, 2 had a gap'])
+    expect(coverageTip(1, 1204, 1300, 0, 96, 0)[0]).toBe('1,204 of 1,300 files reviewed whole')
+  })
+
+  it('words the tooltips of the time and of the tokens', () => {
+    expect(tookTip(468_000, 16, 'Dec 6')).toEqual(['7m48s', 'run #16 · Dec 6'])
+    expect(tokensTip(412_000, 61_000, 16)).toEqual(['473k tokens', 'run #16 · 412k in · 61k out'])
+    expect(tokensTip(900, 50, 2)).toEqual(['950 tokens', 'run #2 · 900 in · 50 out'])
   })
 })

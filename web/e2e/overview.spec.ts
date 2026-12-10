@@ -132,7 +132,8 @@ test.describe('its figures', () => {
     await line.getByRole('link', { name: 'Open run #1', exact: true }).click()
 
     await expect(page).toHaveURL(new RegExp(`/projects/${hostile}/runs/1$`))
-    await expect(page.getByRole('heading', { name: `Run #1 · refused when read: ${refusal.title}` })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Run #1', exact: true })).toBeVisible()
+    await expect(page.getByRole('alert').filter({ hasText: `Run #1 · refused when read: ${refusal.title}` })).toBeVisible()
   })
 })
 
