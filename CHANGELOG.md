@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.2.0](https://github.com/this-is-tobi/quorum-platform/compare/v0.1.0...v0.2.0) (2026-12-10)
+
+
+### Features
+
+* draw charts as SVG from the app's own templates, each with its table ([e44da10](https://github.com/this-is-tobi/quorum-platform/commit/e44da10c3b234ebc679d88e29fb3bc94cd4f0e28))
+* edit, archive and restore projects, and refuse new results for an archived one ([0251edb](https://github.com/this-is-tobi/quorum-platform/commit/0251edb979dad7a91b3a0fc01aa101854be62486))
+* frame every page in the sidebar, the switcher and the person's menu ([fa0da23](https://github.com/this-is-tobi/quorum-platform/commit/fa0da23200be23d75d51626dd205fbda886c8fe2))
+* give every page its address, keep 0.1.0's working, and load each page alone ([8c841b4](https://github.com/this-is-tobi/quorum-platform/commit/8c841b450d8b059cc03f2f85872d2ecf34f4e7f6))
+* guide the first run, and restyle upload, sign-in and the no-role page ([267b471](https://github.com/this-is-tobi/quorum-platform/commit/267b4714d8092940c92c792e1155aecf68c75fb2))
+* list, add, edit, archive and restore projects in the app ([1b51dae](https://github.com/this-is-tobi/quorum-platform/commit/1b51dae07bb8039263313a8935aec617ae6f954d))
+* manage members and read the platform's choices under settings ([cfa1c69](https://github.com/this-is-tobi/quorum-platform/commit/cfa1c6971c6c3df7797df52366c7469165d83277))
+* open on an overview of every project's findings, runs and judgements ([f36da60](https://github.com/this-is-tobi/quorum-platform/commit/f36da60a020c84903dfa23d7ed3058a6a54ae909))
+* read the results of quorum 0.19.0 ([c0c4473](https://github.com/this-is-tobi/quorum-platform/commit/c0c44732ede5f28e83adece6b14dafcbf0e0ecc9))
+* restyle the web app on the owner's kit, its tokens and its fonts ([6ae97c0](https://github.com/this-is-tobi/quorum-platform/commit/6ae97c0b30734f89cb98e116e0844cd446011830))
+* serve the dashboards' aggregates from one view of each finding's state ([4903cbf](https://github.com/this-is-tobi/quorum-platform/commit/4903cbfb2d1724dda47315ffd2f050ac50cc2870))
+* show each project's dashboard with its tiles, five graphs and what needs attention ([b353f4e](https://github.com/this-is-tobi/quorum-platform/commit/b353f4eef68e0d7098ebef91b428b3272f396286))
+* show each run's time, tokens and coverage, and a run's page as cards ([7f42623](https://github.com/this-is-tobi/quorum-platform/commit/7f42623c496942a90d91f6999fa00223f57bbba7))
+* sort the queue, list findings across projects, and decide a batch of findings ([492ce98](https://github.com/this-is-tobi/quorum-platform/commit/492ce986b9f923a9b326e2f1c6bbaf3f58f2ce18))
+* triage a finding with buttons beside its evidence, and walk its list past the first page ([0b1c6d8](https://github.com/this-is-tobi/quorum-platform/commit/0b1c6d8405f622cade1b02f9443bfa88e576c298))
+* triage the queue with filters, sorting, a data grid and batches, across projects too ([a22b6f4](https://github.com/this-is-tobi/quorum-platform/commit/a22b6f4f2071ebcbda607ae019897f46ab93e24f))
+
+
+### Bug Fixes
+
+* keep the keyboard's focus on a button while its request runs ([1ed4b0a](https://github.com/this-is-tobi/quorum-platform/commit/1ed4b0aa3bcb4230a652f8c70a583a8bedd0bcce))
+* keep the project switcher's list to its projects, with its search and links beside it ([9e998d3](https://github.com/this-is-tobi/quorum-platform/commit/9e998d300a7c801d276ffb9f6d20f633ec3130a7))
+* match the projects' pages to their mockups, and settle the upload's card and empty states ([47a9fc6](https://github.com/this-is-tobi/quorum-platform/commit/47a9fc6cc294c326ece01323e92d00988a4bfee1))
+* match the queues, the reason dialogs and the pager to their mockups at every width ([7d411b3](https://github.com/this-is-tobi/quorum-platform/commit/7d411b3d38588a25f4fbff126429faae4363831e))
+* say only what the attention card checks when nothing needs attention ([1ea3e05](https://github.com/this-is-tobi/quorum-platform/commit/1ea3e05a5afa9eee06b6da2f6333d56ccc407407))
+* thin the graphs' labels to their room, and settle what the redesign's first reviews left ([db2c845](https://github.com/this-is-tobi/quorum-platform/commit/db2c845da48feb2003eb3847b3694c4684ed08db))
+
+
+### Code Refactoring
+
+* read each graph card's figures and state through useGraphCard ([1ecd61c](https://github.com/this-is-tobi/quorum-platform/commit/1ecd61cc44379c0711734c63c236d4d3c6cbbc2f))
+
 ## 0.1.0 (2026-12-06)
 
 
