@@ -125,7 +125,7 @@ describe('needsAttention', () => {
     const wrapper = await card()
 
     expect(wrapper.findAll('li')).toHaveLength(0)
-    expect(wrapper.text()).toContain('Nothing needs attention: every finding is judged and every last run was read whole.')
+    expect(wrapper.text()).toContain('Nothing needs attention: every last run was read whole, its new findings are judged, and no undecided finding is older than 30 days.')
   })
 
   describe('on an archived project', () => {
@@ -148,7 +148,7 @@ describe('needsAttention', () => {
 
       expect(wrapper.findAll('li')).toHaveLength(0)
       expect(wrapper.text()).toContain('Nothing needs attention: acme<U+202E> is archived.')
-      expect(wrapper.text()).not.toContain('every finding is judged')
+      expect(wrapper.text()).not.toContain('every last run was read whole')
     })
 
     it('counts the eight lines after the decisions are left out', async () => {

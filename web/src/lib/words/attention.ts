@@ -9,7 +9,7 @@ export const attentionTitle = 'Needs attention'
 export const attentionWhat = 'what needs attention'
 
 /** The card's line when nothing needs a person. */
-export const attentionEmpty = 'Nothing needs attention: every finding is judged and every last run was read whole.'
+export const attentionEmpty = 'Nothing needs attention: every last run was read whole, its new findings are judged, and no undecided finding is older than 30 days.'
 
 /** The card's line on an archived project, whose findings take no decision, once its runs ask for nothing. */
 export function attentionArchived(project: string): string {
