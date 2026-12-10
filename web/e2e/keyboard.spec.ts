@@ -2,7 +2,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { expect, freshSlug, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
-// The three keyboard paths of the redesign (the design's 7 and 2's exit criteria): a finding judged from the queue, a batch
+// The keyboard paths of the redesign (the design's 7 and 2's exit criteria): a finding judged from the queue, a batch
 // of ten judged from the bulk bar, and a finding opened from the dashboard, each by Tab, Shift+Tab, Enter, Space and the arrows
 // alone, and none with a click. They run in the three browsers (Decision 23): the engines differ on which controls a Tab reaches
 // and where a press leaves the focus, which is what a person at the keyboard lives by.
@@ -144,6 +144,57 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
     await expect(why).toBeHidden()
     await expect(bar).toHaveCount(0)
     expect((await queueOf(admin, slug, 'status:open judgement:false')).length).toBe(10)
+  })
+
+  test('a project is chosen in the switcher', async ({ page }) => {
+    const slug = await projectWith('key-switch')
+    await signIn(page, people.admin.subject)
+    await page.goto('/projects')
+    const trigger = page.locator('[data-slot="sidebar"] button[aria-haspopup="dialog"]')
+    const search = page.getByRole('combobox', { name: 'Search projects' })
+    await expect(trigger).toBeVisible()
+
+    // Enter on the button opens the popup with the focus in the search, which Escape closes, and the focus is back on the button.
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('listbox')).toBeVisible()
+    await expect(search).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('listbox')).toBeHidden()
+    await expect(trigger).toBeFocused()
+
+    // The next Tab goes from the search to the two links under the list, and Escape from a link closes it too.
+    await page.keyboard.press('Enter')
+    await expect(search).toBeFocused()
+    await page.keyboard.press(tabKey(page))
+    await expect(page.getByRole('link', { name: 'All projects' })).toBeFocused()
+    await page.keyboard.press(tabKey(page))
+    await expect(page.getByRole('link', { name: 'Add a project' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('listbox')).toBeHidden()
+    await expect(trigger).toBeFocused()
+
+    // Typing keeps the projects the words match, the arrow moves through them, and Enter opens the chosen one.
+    await page.keyboard.press('Enter')
+    await expect(search).toBeFocused()
+    await page.keyboard.type(slug)
+    await expect(page.getByRole('option')).toHaveCount(1)
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('option').first()).toHaveAttribute('data-highlighted', '')
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`))
+    await expect(page.getByRole('listbox')).toBeHidden()
+    await expect(trigger).toBeFocused()
+
+    // Enter at once on the project the page is of, the one the list highlights when it opens, closes the popup and keeps the
+    // project chosen: the focus lands where the choice of another project put it.
+    await page.keyboard.press('Enter')
+    await expect(search).toBeFocused()
+    await expect(page.getByRole('listbox').getByRole('option', { selected: true })).toHaveAttribute('data-highlighted', '')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('listbox')).toBeHidden()
+    await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`))
+    await expect(trigger).toBeFocused()
   })
 
   test('a finding is opened from the dashboard', async ({ page }) => {

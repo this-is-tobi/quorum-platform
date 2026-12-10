@@ -11,8 +11,8 @@ function nonceOf(page: Page) {
   )
 }
 
-// The nonce of every <style> element in the document: Reka's Select adds one
-// when it opens, which the policy lets run only with the nonce (PF2).
+// The nonce of every <style> element in the document: a Reka viewport (a Select's, a Combobox's) adds one when it
+// opens, which the policy lets run only with the nonce (PF2). No part in use draws one today, so there is none to read.
 function styleNonces(page: Page) {
   return page.evaluate(
     () => Array.from(document.querySelectorAll('style'), style => style.nonce),
@@ -31,17 +31,16 @@ test('runs the shell under the enforced policy with Trusted Types, with no viola
   expect(nonce).toMatch(/^[A-Z0-9+/]{22}$/i)
   expect(policy).toContain(`'nonce-${nonce}'`)
 
-  // The shell, signed in: the switcher is the kit's Combobox, whose <style> element carries the nonce.
+  // The shell, signed in: the switcher is the kit's Popover over a Listbox, opened once under the enforced policy.
   await signIn(page, people.admin.subject)
   await page.goto('/')
-  const switcher = page.locator('[data-slot="sidebar"] button[aria-haspopup="listbox"]')
+  const switcher = page.locator('[data-slot="sidebar"] button[aria-haspopup="dialog"]')
   await expect(switcher).toBeVisible()
   await switcher.click()
   await expect(page.getByRole('listbox')).toBeVisible()
-  const nonces = await styleNonces(page)
-  expect(nonces.length).toBeGreaterThan(0)
-  // Each response carries a nonce of its own: the shell's page is a new response.
-  expect(new Set(nonces)).toEqual(new Set([await nonceOf(page)]))
+  // Each response carries a nonce of its own: the shell's page is a new response, and a <style> a part draws wears it.
+  const pageNonce = await nonceOf(page)
+  expect((await styleNonces(page)).filter(styled => styled !== pageNonce)).toEqual([])
   await page.keyboard.press('Escape')
   await expect(page.getByRole('listbox')).toBeHidden()
 

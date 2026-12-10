@@ -36,9 +36,10 @@ function reload(address: string) {
   loadAfresh(address)
 }
 
-// Reka's Select, and the kit's Combobox, render a <style> element, which the policy lets run only with
-// the page's nonce. Vite's runtime reads the nonce from the meta tag it writes, for
-// the tags it adds; Reka is handed it here, once, for its own.
+// Reka's viewports (a Select's, a Combobox's, a ScrollArea's) render a <style> element, which the policy lets run
+// only with the page's nonce. No part in use draws one today (every select is the native one, the project switcher is a
+// Popover over a Listbox); Reka is handed the nonce here, once, so that a part added later draws it with the nonce.
+// Vite's runtime reads the nonce from the meta tag it writes, for the tags it adds.
 const nonce = (document.querySelector('meta[property="csp-nonce"]') as HTMLMetaElement | null)?.nonce
 </script>
 

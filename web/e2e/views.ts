@@ -116,6 +116,18 @@ async function openPersonMenu(page: Page) {
   await page.getByRole('button', { name: people.admin.name }).click()
 }
 
+/** Opens the project switcher's popup, in the sidebar, or on a phone in the sheet the header's button opens. */
+async function openSwitcher(page: Page) {
+  const sheet = page.getByRole('button', { name: 'Open the menu' })
+  const switcher = page.locator('[data-slot="sidebar"] button[aria-haspopup="dialog"]')
+  // The shell is drawn when one of the two is: the sidebar's own button, or the header's that opens the sheet.
+  await expect(sheet.or(switcher)).toBeVisible()
+  if (await sheet.isVisible()) {
+    await sheet.click()
+  }
+  await switcher.click()
+}
+
 /** Opens the dialog of a button of the finding page's triage card, which asks why before it records. */
 function askWhy(button: string) {
   return async (page: Page) => {
@@ -244,6 +256,7 @@ export const mainViews: View[] = [
   { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByRole('heading', { name: 'What the platform chose', level: 1 }) },
   { name: 'platform-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The platform's choices did not load/), before: refuseChoices },
   { name: 'person-menu', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('menu'), steps: openPersonMenu },
+  { name: 'project-switcher', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('listbox'), steps: openSwitcher },
   { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },
 ]
 
