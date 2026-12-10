@@ -48,21 +48,29 @@ const provider = {
 // teardown: CI selects one browser a job, and a project that depended on all three would never run.
 const zero = 'zz-zero-reports.spec.ts'
 const browsers = [
-  { name: 'chromium', device: 'Desktop Chrome' },
-  { name: 'firefox', device: 'Desktop Firefox' },
-  { name: 'webkit', device: 'Desktop Safari' },
+  { name: 'chromium', device: 'Desktop Chrome', onlyTagged: false },
+  { name: 'firefox', device: 'Desktop Firefox', onlyTagged: true },
+  { name: 'webkit', device: 'Desktop Safari', onlyTagged: true },
 ] as const
 
 // One worker, against the binary `make build` wrote, which this starts on loopback.
-// Chromium, Firefox and WebKit all run every spec, and all three enforce Trusted Types: they
-// differ on cookies, on what a policy report holds, and on whether a report is delivered at all
-// (headless Chromium delivers none here).
+// Chromium runs every spec. Firefox and WebKit run the tests tagged `@browsers` (Decision 23):
+// the ones the three engines can differ on, since all three enforce Trusted Types but differ on
+// cookies, on what a policy report holds, and on whether a report is delivered at all (headless
+// Chromium delivers none here), and one axe pass a view. The pages' own specs, which hold what
+// no engine changes, run in Chromium alone, as a page's Firefox and WebKit runs would only
+// repeat them and meet an engine's own quirks (a click that gives WebKit's buttons no focus).
+// Each browser's zero-reports teardown carries no tag and so takes no `grep`: it runs in all three.
 export default defineConfig({
   testDir: './e2e',
   workers: 1,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
+  // After a crash, each next browser launch can wait its 180 s, and the reusable workflow sets no job
+  // timeout, so a hung run would hold the runner for GitHub's 6 hours; the slowest browser job, with every
+  // spec in each browser, took 11.5 minutes on CI. The browser suite's final matrix (task 17) revisits it.
+  globalTimeout: process.env.CI ? 30 * 60_000 : undefined,
   reporter: [['list']],
   outputDir: './test-results',
   use: {
@@ -71,8 +79,8 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',
   },
-  projects: browsers.flatMap(({ name, device }) => [
-    { name, use: { ...devices[device] }, testIgnore: zero, teardown: `${name}-zero` },
+  projects: browsers.flatMap(({ name, device, onlyTagged }) => [
+    { name, use: { ...devices[device] }, testIgnore: zero, teardown: `${name}-zero`, ...(onlyTagged && { grep: /@browsers/ }) },
     // Each browser's last spec, run once its project has: a project selected alone runs it too (PF36).
     { name: `${name}-zero`, use: { ...devices[device] }, testMatch: zero },
   ]),

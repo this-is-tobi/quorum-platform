@@ -8,7 +8,7 @@ import { startStack } from './stack'
 
 const issuer = providerURL(mainPorts.provider)
 
-test.describe('the refused callbacks, on the server every spec shares', () => {
+test.describe('the refused callbacks, on the server every spec shares', { tag: '@browsers' }, () => {
   const causes = [
     { cause: 'expired', words: 'Sign-in failed: it took longer than 10 minutes, or the link was used already.' },
     { cause: 'refused', words: 'Sign-in failed: the identity provider refused it (access_denied).' },
@@ -52,7 +52,7 @@ test.describe('the refused callbacks, on the server every spec shares', () => {
 
 // The first run page and the person with no role need a platform no one has used, so
 // they run against one of their own, over a database of its own.
-test.describe('against a platform of its own, in the OIDC mode', () => {
+test.describe('against a platform of its own, in the OIDC mode', { tag: '@browsers' }, () => {
   test.describe.configure({ mode: 'serial' })
   let stack: Stack
   test.beforeAll(async () => {
@@ -138,7 +138,7 @@ test.describe('against a platform of its own, in the OIDC mode', () => {
   })
 })
 
-test.describe('against a platform of its own, in the local mode', () => {
+test.describe('against a platform of its own, in the local mode', { tag: '@browsers' }, () => {
   let stack: Stack
   test.beforeAll(async () => {
     stack = await startStack({ mode: 'local' })

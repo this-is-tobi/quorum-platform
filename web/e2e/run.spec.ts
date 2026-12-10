@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import { changedResult, expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
-// The run view, the runs list and the dashboard, in the three browsers: what a run says of itself in the words of
-// Decision 34, the people who sent it, and how the frame and the upload page lead to them.
+// The run view, the runs list and the dashboard, in Chromium (Decision 23; its stored-unread download in the three): what a
+// run says of itself in the words of Decision 34, the people who sent it, and how the frame and the upload page lead to them.
 
 let admin: APIRequestContext
 let triager: APIRequestContext
@@ -86,7 +86,7 @@ test('draws a full result\'s run and a public view\'s', async ({ page }) => {
   await expect(page.locator('dt', { hasText: /^lanes$/ })).toBeHidden()
 })
 
-test('offers a stored-unread run\'s download', async ({ page, browserName }) => {
+test('offers a stored-unread run\'s download', { tag: '@browsers' }, async ({ page, browserName }) => {
   const slug = freshSlug('stored')
   await newProject(admin, slug)
   const file = resultFile('newer')

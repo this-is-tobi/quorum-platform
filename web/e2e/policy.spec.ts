@@ -19,7 +19,7 @@ function styleNonces(page: Page) {
   )
 }
 
-test('runs the shell under the enforced policy with Trusted Types, with no violation', async ({ page, violations }) => {
+test('runs the shell under the enforced policy with Trusted Types, with no violation', { tag: '@browsers' }, async ({ page, violations }) => {
   const response = await page.goto('/')
   const policy = response?.headers()['content-security-policy'] ?? ''
   expect(policy).toMatch(/^default-src 'none'; script-src 'nonce-[A-Za-z0-9+/]{22}' 'strict-dynamic'; style-src 'self' 'nonce-[A-Za-z0-9+/]{22}'; /)
@@ -77,7 +77,7 @@ function dispatchViolation(page: Page) {
   }, violation)
 }
 
-test('hands the fixture the violation a page saw, on the shared server', async ({ page, violations }) => {
+test('hands the fixture the violation a page saw, on the shared server', { tag: '@browsers' }, async ({ page, violations }) => {
   await page.goto('/')
   await expect(signInHeading(page)).toBeVisible()
 
@@ -94,7 +94,7 @@ test('hands the fixture the violation a page saw, on the shared server', async (
 
 // The second is the fixture failing a test, which only a test that fails shows. It passes whatever fails, so
 // the first holds that it fails for this: a violation a page saw.
-test('fails a test whose page saw a violation on the shared server', async ({ page }) => {
+test('fails a test whose page saw a violation on the shared server', { tag: '@browsers' }, async ({ page }) => {
   test.fail()
   await page.goto('/')
   await expect(signInHeading(page)).toBeVisible()
@@ -122,7 +122,7 @@ function writeThroughInnerHTML(page: Page) {
 // is the only write on this server in the test, so a count above what it was before the write is this one's
 // report. Headless Chromium delivers no report to the server here, so there is nothing to count in it: the
 // page's check holds it.
-test('refuses a string written through innerHTML, since Trusted Types are enforced, and has the browser report it', async ({ page, request, browserName }) => {
+test('refuses a string written through innerHTML, since Trusted Types are enforced, and has the browser report it', { tag: '@browsers' }, async ({ page, request, browserName }) => {
   await page.goto(breaking.appURL)
   await expect(signInHeading(page)).toBeVisible()
   const before = await reportsCounted(request, breaking)

@@ -8,6 +8,9 @@ export interface Where {
   finding: number
   /** A finding the seed judged and resolved, for the views of one. */
   decided?: number
+  /** A project holding a public view, and the number of its finding, for the view of one. */
+  publicProject?: string
+  publicFinding?: number
   /** A project no result has reached, for the views of one. */
   empty?: string
   /** An archived project, for the views of one. */
@@ -123,6 +126,7 @@ export const mainViews: View[] = [
   { name: 'queue-failed', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByText(/^The queue did not load/), before: refuseQueue },
   { name: 'findings', path: () => '/findings', as: people.admin.subject, ready: page => page.getByRole('grid', { name: 'Findings across projects', exact: true }) },
   { name: 'finding', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByText('the quote matched line') },
+  { name: 'finding-public', path: ({ publicProject, publicFinding }) => `/projects/${publicProject}/findings/${publicFinding}`, as: people.admin.subject, ready: page => page.getByText('the public view withheld reasoning and the finder\'s discarded findings') },
   { name: 'finding-decided', path: ({ project, decided }) => `/projects/${project}/findings/${decided}`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Reopen', exact: true }) },
   { name: 'finding-why-false', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: askWhy('Mark false…') },
   { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why not exploitable?', exact: true }), steps: askWhy('Mark not exploitable…') },

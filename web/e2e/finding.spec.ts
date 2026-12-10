@@ -2,7 +2,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
-// The finding page, in the three browsers: what each profile's finding shows, where the evidence is read, how a triager
+// The finding page, in Chromium (Decision 23): what each profile's finding shows, where the evidence is read, how a triager
 // judges it from the buttons beside the evidence, what the page says when two people decide at once, and how Next walks
 // the queue's list past its first page. The admin adds a project of its own to each test and reads back through the API
 // what the page recorded.

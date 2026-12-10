@@ -12,14 +12,15 @@ import { mainViews, overviewNoRun, signInLocal, viewNamed, welcome, welcomeViewe
 // 24 by 24 CSS pixels at least, with no exemption: every button and link of every view takes the room. The
 // shared server serves every view but the first run's, which needs a platform with no project and so has one
 // of its own. A view is seeded once for the file, and each test takes its sign-in as a cookie, so that none
-// signs in or clicks a control it is not about. Axe checks a view in one page opened with no choice kept, the
-// four combinations of theme and contrast a step each, set as the system's preference the app follows (PF89),
-// but in Firefox, where they are set as the two choices the app keeps, with a reload (`switchTo` says why);
+// signs in or clicks a control it is not about. Axe checks a view in a page opened with no choice kept, a step
+// for each combination of theme and contrast: the light theme at standard contrast in a test Firefox and WebKit run
+// too (tagged `@browsers`), the other three in a test of Chromium's alone. Each is set as the system's preference
+// the app follows (PF89), but in Firefox, where they are set as the two choices the app keeps, with a reload (`switchTo` says why);
 // the other tests take the theme and the contrast as the two choices the app keeps.
 
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
-const themes = ['light', 'dark'] as const
-const contrasts = ['standard', 'more'] as const
+type Theme = 'light' | 'dark'
+type Contrast = 'standard' | 'more'
 
 interface Seed extends Where {
   appURL: string
@@ -70,7 +71,7 @@ async function settle(page: Page, name = 'the page') {
 }
 
 /** Opens a view in the theme and contrast, kept as chosen, signed in as its person, and waits until it draws what it has. */
-async function open(page: Page, view: View, seed: Seed, theme: typeof themes[number] = 'light', contrast: typeof contrasts[number] = 'standard') {
+async function open(page: Page, view: View, seed: Seed, theme: Theme = 'light', contrast: Contrast = 'standard') {
   // What the controls keep (Decision 32), set before the app starts: the test is not about the controls.
   await page.addInitScript(([chosenTheme, chosenContrast]) => {
     localStorage.setItem('qp-theme', chosenTheme!)
@@ -147,7 +148,7 @@ async function axeProblems(page: Page, name: string) {
  * app keeps, with the page loaded again. Firefox is that browser: a fresh `matchMedia` sees the contrast at
  * once, but a query's `change` event, which the app follows, comes one switch late, with the value before.
  */
-async function switchTo(page: Page, view: View, seed: Seed, theme: typeof themes[number], contrast: typeof contrasts[number], emulates: boolean) {
+async function switchTo(page: Page, view: View, seed: Seed, theme: Theme, contrast: Contrast, emulates: boolean) {
   if (emulates) {
     await page.emulateMedia({ colorScheme: theme, contrast: contrast === 'more' ? 'more' : 'no-preference', reducedMotion: 'reduce' })
     return
@@ -162,29 +163,49 @@ async function switchTo(page: Page, view: View, seed: Seed, theme: typeof themes
   await expect(view.ready(page).first()).toBeVisible()
 }
 
+type Combination = readonly [Theme, Contrast]
+
+// Playwright's Firefox crashes its content process inside axe's `analyze()` on the views that draw a finding,
+// at every theme and contrast. Chromium scans them in every combination and WebKit once. Lift this once a
+// Playwright release passes 50 repeats in a row. The rule is the view's name, so a view of the finding page
+// that a later task adds is covered; the list of findings is no such view, and the page that finds no finding draws none.
+const drawsAFinding = (view: View) => /^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found'
+
+/** Axe checks the view in each combination, a step each, in one page. */
+async function scanIn(page: Page, view: View, seed: Seed, browserName: string, combinations: Combination[]) {
+  test.fixme(browserName === 'firefox' && drawsAFinding(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding')
+  await visit(page, view, seed)
+  const emulates = browserName !== 'firefox'
+
+  for (const [theme, contrast] of combinations) {
+    const which = `${view.name}, ${theme}, ${contrast} contrast`
+    await test.step(`${theme}, ${contrast} contrast`, async () => {
+      await switchTo(page, view, seed, theme, contrast, emulates)
+      await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
+      // The colours are read once the switch has settled.
+      await settle(page, which)
+
+      const { violations, passes } = await new AxeBuilder({ page }).withTags(tags).analyze()
+
+      // Axe looked: a page it could not read passes nothing.
+      expect(passes.length, which).toBeGreaterThan(0)
+      expect(violations.map(({ id, help, nodes }) => `${id}: ${help}\n${nodes.map(node => `  ${node.target.join(' ')}: ${node.failureSummary}`).join('\n')}`), which).toEqual([])
+    })
+  }
+}
+
+/**
+ * Two tests a view. The first is one pass at the light theme and standard contrast, and is tagged `@browsers`, so that
+ * Firefox and WebKit run it (Decision 23); the second takes the other three combinations, and runs in Chromium alone.
+ */
 function rowsOf(views: View[], seed: () => Seed) {
   for (const view of views) {
-    test(`finds no WCAG 2.2 AA violation on ${view.name}, in both themes and both contrasts`, async ({ page, browserName }) => {
-      await visit(page, view, seed())
-      const emulates = browserName !== 'firefox'
+    test(`finds no WCAG 2.2 AA violation on ${view.name}, in the light theme at standard contrast`, { tag: '@browsers' }, async ({ page, browserName }) => {
+      await scanIn(page, view, seed(), browserName, [['light', 'standard']])
+    })
 
-      for (const theme of themes) {
-        for (const contrast of contrasts) {
-          const which = `${view.name}, ${theme}, ${contrast} contrast`
-          await test.step(`${theme}, ${contrast} contrast`, async () => {
-            await switchTo(page, view, seed(), theme, contrast, emulates)
-            await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
-            // The colours are read once the switch has settled.
-            await settle(page, which)
-
-            const { violations, passes } = await new AxeBuilder({ page }).withTags(tags).analyze()
-
-            // Axe looked: a page it could not read passes nothing.
-            expect(passes.length, which).toBeGreaterThan(0)
-            expect(violations.map(({ id, help, nodes }) => `${id}: ${help}\n${nodes.map(node => `  ${node.target.join(' ')}: ${node.failureSummary}`).join('\n')}`), which).toEqual([])
-          })
-        }
-      }
+    test(`finds no WCAG 2.2 AA violation on ${view.name}, in the light theme at more contrast and in the dark theme at both`, async ({ page, browserName }) => {
+      await scanIn(page, view, seed(), browserName, [['light', 'more'], ['dark', 'standard'], ['dark', 'more']])
     })
   }
 }
@@ -199,6 +220,8 @@ test.describe('the views of the shared server', () => {
     let archived = ''
     let finding = 0
     let decided = 0
+    let publicProject = ''
+    let publicFinding = 0
     const admin = await signedIn(playwright, people.admin.subject)
     // The viewer reads the projects and a project's settings without the admin's controls.
     await giveRole(playwright, admin, people.viewer.subject, 'viewer')
@@ -218,6 +241,12 @@ test.describe('the views of the shared server', () => {
         decided = rows.at(-1)!.number
         await decide(person, project, decided, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
         await decide(person, project, decided, { axis: 'lifecycle', value: 'resolved', elapsedMs: 4000 })
+        // A project of its own for the public view, whose finding says once that the reasoning was withheld.
+        publicProject = freshSlug('a11y-public')
+        await newProject(person, publicProject)
+        const publicUpload = await upload(person, publicProject, resultFile('public-view'))
+        expect(publicUpload.status(), await publicUpload.text()).toBe(201)
+        publicFinding = (await queueOf(person, publicProject))[0]!.number
         empty = freshSlug('a11y-empty')
         await newProject(person, empty)
         archived = freshSlug('a11y-archived')
@@ -226,7 +255,7 @@ test.describe('the views of the shared server', () => {
       }
       await person.dispose()
     }
-    shared = { appURL: main.appURL, cookies, project, finding, decided, empty, archived }
+    shared = { appURL: main.appURL, cookies, project, finding, decided, publicProject, publicFinding, empty, archived }
   })
 
   rowsOf(mainViews, () => shared)

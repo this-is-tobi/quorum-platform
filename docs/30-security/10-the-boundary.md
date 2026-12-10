@@ -4,7 +4,7 @@ A platform that says what it holds without saying what was measured asks to be b
 
 ## The short answer
 
-This version holds five things, each by a control that a test runs against:
+This version holds six things, each by a control that a test runs against:
 
 - **One organization's rows are not read through another's.** Row-level security is forced on every table and the role the platform connects as owns none of them, so a transaction bound to one organization reads and writes that organization's rows alone, whatever its queries ask, and one bound to none reads nothing. The aggregates of the dashboards hold to it: the view they read, `finding_state`, is `security_invoker`, so it reads each table with the caller's rights and the policies of the tables apply to every row it returns.
 - **Text is drawn as text.** A result, a diff and a person's reason never become markup, an image or a request, under a content security policy that is enforced.
@@ -17,13 +17,13 @@ It does not hold, in this version: a second proof from an admin at the action, t
 
 ## What was measured
 
-Four runs hold the bounds, and each runs again with one command. The counts are those of the four runs on the tree 0.1.0 is released from.
+Four runs hold the bounds, and each runs again with one command. The counts of the Go suite, the tenancy suite and the kind test are those of the runs on the tree 0.1.0 is released from; the browser suite's row says how it runs since 0.2.0, which is not how it ran then.
 
 | What | Rerun | What it showed |
 | --- | --- | --- |
 | The tenancy suite, `internal/store/tenancy_test.go`: six tests over a real PostgreSQL | `make test`, which starts a throwaway database from `compose.test.yaml` and needs Docker | 6 tests passed, 51 with their subtests |
 | The Go suite as a whole, with the race detector | `make test` | 413 tests passed, 1429 with their subtests, none failed or skipped |
-| The browser suite, in Chromium, Firefox and WebKit, against the binary with the web app inside | `make e2e-web` | 168 specs passed: those of each browser, and in each the last, which read zero policy reports |
+| The browser suite, in Chromium, Firefox and WebKit, against the binary with the web app inside | `make e2e-web` | every spec passes in Chromium and the specs tagged `@browsers` in Firefox and WebKit (Firefox skips its axe scan of the finding page's views, which crashes it), and in each browser the last spec, which read zero policy reports |
 | The kind test: the chart installed in a cluster of its own, with a test identity provider, a CloudNativePG database and a certificate for the pod | `make e2e-kind`, which makes the cluster and deletes it | 8 tests passed, 12 with their subtests; the whole of `make e2e-kind` took 105 seconds, its images mostly from the build cache |
 
 What each measures:
