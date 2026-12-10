@@ -34,7 +34,7 @@ Each graph has a `Chart` and a `Table` view. The table holds the same numbers as
 
 ## Needs attention
 
-The card lists at most eight lines, in the order the platform sends them: runs that were refused when read, runs stored and not read, runs with gaps, new findings not yet judged and old undecided ones. Each line links to the run or to the findings it is about. On a project's dashboard the lines leave the project's name out.
+The card lists at most eight lines, in the order the platform sends them: runs that were refused when read, runs stored and not read, runs with gaps, new findings not yet judged and old undecided ones. Each line links to the run or to the findings it is about. On a project's dashboard the lines leave the project's name out. When none of them applies, the card says what it checked: `Nothing needs attention: every last run was read whole, its new findings are judged, and no undecided finding is older than 30 days.` An undecided finding that the last run did not find and that is under 30 days old is on no line, so the sentence does not say that every finding is judged.
 
 ## The overview
 

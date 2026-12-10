@@ -1,8 +1,12 @@
 # Quorum platform :bar_chart:
 
-**Quorum platform** keeps what [quorum](https://github.com/this-is-tobi/quorum), the code-review CLI, finds. quorum reviews a diff with several model calls and writes a result file; the platform is where that file goes to be read. Upload it in the browser, and its findings are a queue to work through: each one is followed from one run to the next as the code changes, and each is decided by a person, with a reason that stays on record.
+**Quorum platform** is a self-hosted platform over [quorum](https://github.com/this-is-tobi/quorum), the code-review CLI: run quorum anywhere, upload its result, and the platform keeps every run's findings. It follows each finding from one run to the next, lets people triage them with typed reasons that stay on record, and draws what the panel's votes and people's decisions mean, on a dashboard for each project and one across them. It is one Go binary with its web app inside, over PostgreSQL, and quorum needs nothing of it: the platform reads quorum's result files, and never the other way round.
 
-It is one binary, `quorum-platform`, with its web app inside, over PostgreSQL, where every row is read under row-level security. People sign in through your OpenID Connect provider, Keycloak for one, and on one machine with a one-time code, with no provider at all.
+![A project's dashboard in the light theme: five tiles, the open findings by judgement for each profile, and what needs attention](./images/dashboard-light.png)
+
+![The same dashboard in the dark theme](./images/dashboard-dark.png)
+
+People sign in through your OpenID Connect provider, Keycloak for one, and on one machine with a one-time code, with no provider at all. Every row is read under row-level security.
 
 Nothing needs reading in order. Pick what you came to do. Each track lists its pages in reading order, and every page outside the reference section ends by naming the one that follows it.
 
@@ -15,7 +19,7 @@ Nothing needs reading in order. Pick what you came to do. Each track lists its p
 | Track | You want to | Read | Afterwards you can |
 | --- | --- | --- | --- |
 | **A. Try it** | See the platform on your own machine, with a result of your own | Two pages | Have the platform running on your loopback, signed in with a code the console printed, and a project holding one run of quorum |
-| **B. Work through findings** | Read a queue, decide what is real, and follow a finding across runs | Three pages | Filter the queue, decide a finding with a button and a reason that is kept, and read why a run that did not see a finding resolved nothing |
+| **B. Work through findings** | Add projects, read what the panel kept, decide what is real, and follow a finding across runs | Five pages | Add and archive a project, read a dashboard and open the list behind each count, decide a finding or a batch with a button and a reason that is kept, and read why a run that did not see a finding resolved nothing |
 | **C. Run it for a team** | Put it on a cluster, sign people in through your provider and give them roles | Three pages | Have a chart installed, people who sign in through your identity provider holding a viewer's, a triager's or an admin's role, and every setting known |
 | **D. Know what it bounds** | Decide whether to trust it with your results | Three pages, and the reference | Say what the platform holds, with the test that holds it, and what it does not hold |
 
@@ -26,9 +30,11 @@ Nothing needs reading in order. Pick what you came to do. Each track lists its p
 
 ### B. Work through findings
 
-1. [The queue and triage](./20-using/10-the-queue-and-triage.md) — the queue and its filter, the finding's page, the two axes a person decides on, and the evidence a decision keeps.
-2. [Runs and history](./20-using/20-runs-and-history.md) — how a verdict becomes a finding of the project, what makes two verdicts one finding, and the history of a finding run by run.
-3. [Themes and accessibility](./20-using/45-themes-and-accessibility.md) — the theme, the contrast and the density a person chooses, where they are kept, and the sidebar on wide and narrow screens.
+1. [Projects](./20-using/05-projects.md) — the projects page, adding a project, a project's settings, and what archiving and restoring one keeps and refuses.
+2. [Dashboards and graphs](./20-using/15-dashboards-and-graphs.md) — the five tiles and the five graphs of a project's dashboard, what each counts and leaves out, and how every count opens the list it counts.
+3. [The queue and triage](./20-using/10-the-queue-and-triage.md) — the queue and its filter, the finding's page, the two axes a person decides on, and the evidence a decision keeps.
+4. [Runs and history](./20-using/20-runs-and-history.md) — how a verdict becomes a finding of the project, what makes two verdicts one finding, and the history of a finding run by run.
+5. [Themes and accessibility](./20-using/45-themes-and-accessibility.md) — the theme, the contrast and the density a person chooses, where they are kept, and the sidebar on wide and narrow screens.
 
 ### C. Run it for a team
 
@@ -38,7 +44,7 @@ Nothing needs reading in order. Pick what you came to do. Each track lists its p
 
 ### D. Know what it bounds
 
-1. [What the platform bounds](./30-security/10-the-boundary.md) — what was measured, what the platform holds and what it does not, and what each line of the admin page says of a deployment.
+1. [What the platform bounds](./30-security/10-the-boundary.md) — what was measured, what the platform holds and what it does not, and what each line of the platform page says of a deployment.
 2. [The threat model](./30-security/20-threat-model.md) — each threat this version defends, what holds against it, and the tests that hold it.
 3. [Sign-in and the policy](./30-security/30-sign-in.md) — how a person signs in and stays signed in, and the content security policy the web app runs under.
 

@@ -56,6 +56,10 @@ const provider = {
 // The spec that reads the count of policy reports runs last in each browser, as that browser's
 // teardown: CI selects one browser a job, and a project that depended on all three would never run.
 const zero = 'zz-zero-reports.spec.ts'
+// The README's two screenshots are written by one spec, tagged `@screenshots`, which no project runs but under
+// `make docs-screenshots` (QP_SCREENSHOTS=1): a run of the suite never rewrites an image.
+const screenshots = process.env.QP_SCREENSHOTS === '1'
+const leftOut = screenshots ? {} : { grepInvert: /@screenshots/ }
 const browsers = [
   { name: 'chromium', device: 'Desktop Chrome', onlyTagged: false },
   { name: 'firefox', device: 'Desktop Firefox', onlyTagged: true },
@@ -95,9 +99,9 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: browsers.flatMap(({ name, device, onlyTagged }) => [
-    { name, use: { ...devices[device] }, testIgnore: zero, teardown: `${name}-zero`, ...(onlyTagged && { grep: /@browsers/ }) },
+    { name, use: { ...devices[device] }, testIgnore: zero, teardown: `${name}-zero`, ...leftOut, ...(onlyTagged && { grep: /@browsers/ }) },
     // Each browser's last spec, run once its project has: a project selected alone runs it too (PF36).
-    { name: `${name}-zero`, use: { ...devices[device] }, testMatch: zero },
+    { name: `${name}-zero`, use: { ...devices[device] }, testMatch: zero, ...leftOut },
   ]),
   // The OIDC platform serves https, and Playwright asks its readiness at the internal
   // port, which is http.

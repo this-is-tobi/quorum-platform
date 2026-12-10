@@ -133,7 +133,7 @@ not ready: the database did not answer; the OIDC issuer did not answer
 
 ## What the start log says
 
-One line, in the order of the other choices, says how the platform is connected, after `database: `, as the admin page draws it ([the boundary](../30-security/10-the-boundary.md#database)):
+One line, in the order of the other choices, says how the platform is connected, after `database: `, as the platform page draws it ([the boundary](../30-security/10-the-boundary.md#database)):
 
 ```text
 PostgreSQL 18.7, row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified
@@ -143,6 +143,6 @@ The last word is `verified` when the connection is encrypted and the server's ce
 
 ## What is reserved
 
-**`validations` is empty, and nothing reads it.** A later release writes a validation when it runs a proof of a finding in a sandbox, and the finding page says "not validated" from this release on. The table is keyed by the result's digest and the finding's fingerprint, so a validation lands without a migration of what people already use, and the app's role may only read it until the release that writes it grants more.
+**`validations` is empty, and nothing reads it.** Nothing in this release runs a proof of a finding in a sandbox, so nothing writes a validation, and the finding page says "not validated". The table is keyed by the result's digest and the finding's fingerprint, so a validation would land without a migration of what people already use, and the app's role may only read the table.
 
-Teams, trust bindings for CI, run events, match proposals, the audit chain and the keys of the runners each arrive with their release, in a migration of their own. Nothing in this release needs a column of theirs.
+This release has no table for teams, trust bindings for CI, run events, match proposals, the audit chain or the keys of the runners, and nothing in it needs a column of theirs.
