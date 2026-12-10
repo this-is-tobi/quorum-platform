@@ -77,7 +77,7 @@ test.describe('its figures', () => {
       ? said('Undecided', grouped(read.undecided.count), `of ${grouped(read.open.count)} open ${read.open.count === 1 ? 'finding' : 'findings'}`, 'Open the findings')
       : said('Undecided', grouped(read.undecided.count), `of ${grouped(read.open.count)} open ${read.open.count === 1 ? 'finding' : 'findings'}`))
     await expect(tiles.nth(1)).toHaveText(said('Judged, last 7 days', grouped(read.judgedLast7Days), '.+'))
-    await expect(tiles.nth(2)).toHaveText(new RegExp(`^No decision after 14 days\\s+${grouped(read.noDecisionAfter14Days.count)}\\s+of ${grouped(read.noDecisionAfter14Days.of)} shown 14 days or more${read.noDecisionAfter14Days.count > 0 ? '\\s+Open the findings' : ''}$`))
+    await expect(tiles.nth(2)).toHaveText(new RegExp(`^No decision after 14 days\\s+${grouped(read.noDecisionAfter14Days.count)}\\s+${read.noDecisionAfter14Days.of === 0 ? 'none' : `of ${grouped(read.noDecisionAfter14Days.of)}`} shown 14 days or more${read.noDecisionAfter14Days.count > 0 ? '\\s+Open the findings' : ''}$`))
     await expect(tiles.nth(3)).toHaveText(new RegExp(`^Runs, last 7 days\\s+${grouped(read.runsLast7Days.count)}(\\s+.+)?$`))
     await expect(page.locator('header p').first()).toHaveText(new RegExp(`^${read.projects} projects? · as of \\d{2}:\\d{2}$`))
 

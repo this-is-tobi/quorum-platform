@@ -127,7 +127,12 @@ async function select(wrapper: VueWrapper, ...numbers: number[]) {
 }
 
 // What the last toast said and the action it offered.
-const said = () => vi.mocked(toast).mock.lastCall as unknown as [string, { action?: { label: string, onClick: () => void } }?]
+const said = () => vi.mocked(toast).mock.lastCall as unknown as [string, { icon?: unknown, classes?: { title?: string }, action?: { label: string, onClick: () => void } }?]
+// The mark of the last toast: the check of an action done, the failure's colour of one that did not happen, or neither.
+function mark() {
+  const options = said()[1]
+  return options?.icon === undefined ? options?.classes?.title === 'text-destructive' ? 'failed' : 'partly' : 'done'
+}
 async function undo() {
   said()[1]!.action!.onClick()
   await flushPromises()
@@ -489,6 +494,7 @@ describe('queuePage', () => {
       await flushPromises()
 
       expect(said()[0]).toBe('Someone else decided this finding since you opened it: the page now shows their decision.')
+      expect(mark()).toBe('failed')
       expect(cell(wrapper, 0, 'Triage')).toBe('false: wrong claim')
     })
 
@@ -501,6 +507,7 @@ describe('queuePage', () => {
       await flushPromises()
 
       expect(said()[0]).toBe('Your role, triager, cannot decide: a triager or an admin can.')
+      expect(mark()).toBe('failed')
     })
   })
 
@@ -537,6 +544,7 @@ describe('queuePage', () => {
         items: [{ project: 'acme-payments', finding: 1, follows: 'j1', run: 6 }, { project: 'acme-payments', finding: 2, run: 4 }, { project: 'acme-payments', finding: 3, run: 4 }],
       })
       expect(said()[0]).toBe('Recorded true on 3 findings.')
+      expect(mark()).toBe('done')
       expect(said()[1]!.action!.label).toBe('Undo')
       expect(triageCells(wrapper)).toEqual(['true', 'true', 'true'])
       expect(bulkBar()).toBeNull()
@@ -605,7 +613,25 @@ describe('queuePage', () => {
       await flushPromises()
 
       expect(said()[0]).toBe('Recorded on 2 of 3: 1 finding was decided by someone else since you loaded them. The queue now shows their decisions.')
+      expect(mark()).toBe('partly')
       expect(triageCells(wrapper)).toEqual(['true', 'false: wrong claim', 'true'])
+    })
+
+    it('draws a batch that recorded none of its findings as a failure: no check, in the failure\'s colour', async () => {
+      fake.answer(payment, { body: three() })
+      fake.answer(batch, { body: { batch: 'b1', recorded: 0, outcomes: [
+        { outcome: 'conflict', project: 'acme-payments', finding: 1, current: decision('w1', 'judgement', 'false', { reason: 'wrong-claim' }) },
+        { outcome: 'conflict', project: 'acme-payments', finding: 2, current: decision('w2', 'judgement', 'false', { reason: 'wrong-claim' }) },
+      ] } })
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2)
+
+      button(bulkBar()!, 'Mark true')!.click()
+      await flushPromises()
+
+      expect(said()[0]).toBe('Recorded on 0 of 2: 2 findings were decided by someone else since you loaded them. The queue now shows their decisions.')
+      expect(mark()).toBe('failed')
+      expect(said()[1]?.action).toBeUndefined()
     })
 
     it('says how many could not be decided at all, which stay as they are', async () => {
@@ -622,6 +648,7 @@ describe('queuePage', () => {
       await flushPromises()
 
       expect(said()[0]).toBe('Recorded on 1 of 3: 2 findings could not be decided; the queue now shows them as they are.')
+      expect(mark()).toBe('partly')
       expect(triageCells(wrapper)).toEqual(['true', 'undecided', 'undecided'])
     })
 
@@ -668,6 +695,7 @@ describe('queuePage', () => {
       await flushPromises()
 
       expect(said()[0]).toBe('At most 100 findings at once: narrow the filter.')
+      expect(mark()).toBe('failed')
       expect(fake.made(batch)).toHaveLength(0)
     })
 
@@ -924,7 +952,7 @@ describe('queuePage', () => {
       expect(fake.made(payment)).toHaveLength(2)
       expect(fake.made(projectsList)).toHaveLength(1)
       expect(bulkBar()).toBeNull()
-      expect(said()).toHaveLength(1)
+      expect(said()[1]?.action).toBeUndefined()
       expect(said()[0]).toContain('The platform failed.')
       expect(grid()!.contains(document.activeElement)).toBe(true)
     })

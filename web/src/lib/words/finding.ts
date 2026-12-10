@@ -47,7 +47,8 @@ export const headSeparator = ' · '
 
 /**
  * The head of a finding's page (Decisions 34 and 35): on the left `<profile> · <level | unreviewed |
- * discarded> · <category> · kept by <k> of <t>`, then the rule's id when it cites one, `advisory`
+ * discarded> · <category> · kept by <k> of <t>`, then the rule's id when it cites one that is not the category (a word is
+ * said once), `advisory`
  * for a profile whose `failOn` is `none`, `unmeasured` for the built-in profiles that measure
  * nothing, and what names a scanner's candidate; on the right where it was first seen. `parts` are
  * the left's words one by one, the level the second, for a page that draws it with its icon, each with
@@ -61,7 +62,7 @@ export function findingHead(page: FindingPage): { parts: Array<{ text: string, s
     levelOf(page),
     page.category,
     `kept by ${occurrence.keptVotes ?? 0} of ${occurrence.totalVotes ?? 0}`,
-    occurrence.rule === undefined ? undefined : `rule ${occurrence.rule}`,
+    occurrence.rule === undefined || occurrence.rule === page.category ? undefined : `rule ${occurrence.rule}`,
     occurrence.run.failOn === 'none' ? 'advisory' : undefined,
     unmeasured.has(page.profile) ? 'unmeasured' : undefined,
     scannerWords(occurrence.foundBy),

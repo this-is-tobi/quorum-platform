@@ -62,7 +62,7 @@ interface Held {
 }
 
 // The card's toasts are the finding's: they go when the page moves on to another finding or leaves, with their Undo.
-const { say, forget: forgetToasts } = usePageToasts()
+const { say, fail, forget: forgetToasts } = usePageToasts()
 const card = useTemplateRef<HTMLElement>('card')
 
 function heldBy(finding: components['schemas']['FindingPage']): Held {
@@ -189,15 +189,15 @@ async function takeBack(made: Decision, replaced: Replaced | undefined, action: 
     say(recorded(decisionWords(outcome.decision)))
     emit('decided', outcome.decision)
   } else if (outcome.kind === 'conflict') {
-    say(conflictToast)
+    fail(conflictToast)
     if (outcome.current !== undefined) {
       apply(outcome.current)
       emit('decided', outcome.current)
     }
   } else if (outcome.kind === 'refused') {
-    say(outcome.words)
+    fail(outcome.words)
   } else if (outcome.kind === 'busy') {
-    say(triageCard.notUndone)
+    fail(triageCard.notUndone)
   }
   if (outcome.kind !== 'busy' && outcome.kind !== 'left') {
     void settleFocus(action)
@@ -221,7 +221,7 @@ async function record(action: TriageAction, draft: Draft) {
     emit('decided', decision)
     closeDialog(action)
   } else if (outcome.kind === 'conflict') {
-    say(conflictToast)
+    fail(conflictToast)
     if (outcome.current !== undefined) {
       apply(outcome.current)
       emit('decided', outcome.current)
@@ -229,7 +229,7 @@ async function record(action: TriageAction, draft: Draft) {
     closeDialog(action)
   } else if (outcome.kind === 'refused' && dialog.value === '') {
     // A refusal that no dialog is open to show under its field is a toast.
-    say(outcome.words)
+    fail(outcome.words)
     void settleFocus(action)
   }
 }

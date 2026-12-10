@@ -180,7 +180,7 @@ test('records a reason from a row\'s menu, in the dialog of its judgement, and g
   await page.getByRole('menuitem', { name: 'Mark false…', exact: true }).click()
   const why = page.getByRole('dialog', { name: 'Why false?', exact: true })
   await expect(why).toBeVisible()
-  await expect(why.getByRole('button', { name: 'Record false' })).toBeDisabled()
+  await expect(why.getByRole('button', { name: 'Record false' })).toBeEnabled()
   await why.getByRole('radio', { name: /^Checked elsewhere/ }).click()
   await why.getByRole('textbox', { name: 'Where is that code?' }).fill('src/guard.ts:3-9')
   await why.getByRole('textbox', { name: 'Note (optional)' }).fill('The guard stops it.')
@@ -518,4 +518,141 @@ test('is one page for the project and for every project: the selection of the qu
   await expect(page.getByRole('grid', { name: 'Findings across projects' })).toBeVisible()
   await expect(bar(page)).toHaveCount(0)
   await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
+})
+
+// What fits and what is laid out, measured in the browser: the queue's columns at 1,280 and 1,024 px, the room the bulk bar
+// leaves, and the stacked rows and filter bar at 375 px.
+function fits(page: Page) {
+  return page.evaluate(() => {
+    const wrapper = document.querySelector('[data-slot="table-container"]')!
+    return { scroll: wrapper.scrollWidth, client: wrapper.clientWidth }
+  })
+}
+function shownColumns(page: Page) {
+  return page.evaluate(() => [...document.querySelectorAll<HTMLElement>('thead th')]
+    .filter(head => head.getClientRects().length > 0)
+    .map(head => head.querySelector('.sr-only') ? '' : head.textContent!.trim())
+    .filter(Boolean))
+}
+const rowHeights = (page: Page) => page.evaluate(() => [...document.querySelectorAll('tbody tr')].map(row => Math.round(row.getBoundingClientRect().height)))
+
+for (const width of [1280, 1024]) {
+  test(`fits the grid in its card at ${width} px, on a project's queue and across projects, every row one height`, async ({ page }) => {
+    const slug = await projectWith(`fit-${width}`)
+    await page.setViewportSize({ width, height: 900 })
+    await openProject(page, slug)
+    await expect(page.locator('tbody tr')).toHaveCount(7)
+
+    const project = await fits(page)
+    expect(await shownColumns(page)).toEqual(['Level', 'Finding', 'Profile', 'Votes', 'Triage', ...width === 1280 ? ['Seen'] : []])
+    expect(project.scroll).toBeLessThanOrEqual(project.client)
+    expect(new Set(await rowHeights(page)).size).toBe(1)
+
+    await page.goto(`/findings?q=${encodeURIComponent(`status:open judgement:undecided project:${slug}`)}`)
+    await expect(page.getByRole('grid', { name: 'Findings across projects' })).toBeVisible()
+    await expect(page.locator('tbody tr')).toHaveCount(7)
+    const across = await fits(page)
+    // Across projects the grid is 791 px wide at 1,024 with the claim at its minimum, in a card of 702: `Profile` waits for 1,280.
+    expect(await shownColumns(page)).toEqual(['Project', 'Level', 'Finding', ...width === 1280 ? ['Profile'] : [], 'Votes', 'Triage'])
+    expect(across.scroll).toBeLessThanOrEqual(across.client)
+    expect(new Set(await rowHeights(page)).size).toBe(1)
+    // The text cut by the stylesheet is whole in the page, and the votes of a kept finding are never cut.
+    await expect(page.locator('tbody tr', { hasText: '0 of 3, 3 failed' }).first()).toHaveCount(1)
+    const cut = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-column="votes"] [data-shown-text]')]
+      .filter(votes => votes.scrollWidth > votes.clientWidth && !votes.textContent!.includes('failed'))
+      .map(votes => votes.textContent))
+    expect(cut).toEqual([])
+  })
+}
+
+test('leaves the end of the list above the bulk bar, and the toast above it too', async ({ page }) => {
+  const slug = await projectWith('bar-room', runCFile())
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await openProject(page, slug)
+  await page.getByRole('checkbox', { name: 'Select all shown' }).click()
+  await expect(bar(page)).toContainText('50 selected')
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const above = await page.evaluate(() => {
+    const footer = document.querySelector('section[aria-label="The queue"] > div:last-child')!.getBoundingClientRect()
+    const barTop = document.querySelector('[data-slot="bulk-bar"]')!.getBoundingClientRect().top
+    return { footerBottom: footer.bottom, barTop }
+  })
+  expect(above.footerBottom).toBeLessThanOrEqual(above.barTop)
+})
+
+test('stands a toast above the bulk bar, which it does not cover', async ({ page }) => {
+  const slug = await projectWith('bar-toast')
+  const [first, second, third] = await queueOf(admin, slug)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await openProject(page, slug)
+  await tick(page, first!.number)
+  await bar(page).getByRole('button', { name: 'Mark true', exact: true }).click()
+  await expect(toast(page).getByText(/^Recorded true on 1 finding/)).toBeVisible()
+
+  await tick(page, second!.number)
+  await tick(page, third!.number)
+  await expect(bar(page)).toContainText('2 selected')
+  // The lift follows the bar's measured height, which the page reads a frame after the bar is drawn.
+  await expect.poll(() => page.evaluate(() => {
+    const toastBottom = document.querySelector('[data-sonner-toast]')!.getBoundingClientRect().bottom
+    return toastBottom <= document.querySelector('[data-slot="bulk-bar"]')!.getBoundingClientRect().top
+  })).toBe(true)
+})
+
+test('lays a stacked row out as its mockup does: the menu on the level\'s line, the values after their labels', async ({ page }) => {
+  const slug = await projectWith('stack-rows')
+  await page.setViewportSize({ width: 375, height: 800 })
+  await openProject(page, slug)
+  await expect(page.locator('tbody tr')).toHaveCount(7)
+
+  const lines = await page.evaluate(() => [...document.querySelectorAll('tbody tr')].map((row) => {
+    const box = (element: Element | null) => element?.getBoundingClientRect()
+    const level = box(row.querySelector('[data-column="level"]'))!
+    const menu = box(row.querySelector('[data-slot="dropdown-menu-trigger"]'))!
+    const seen = row.querySelector('[data-column="seen"]')!
+    return {
+      levelMiddle: level.top + level.height / 2,
+      menuMiddle: menu.top + menu.height / 2,
+      seen: getComputedStyle(seen).display,
+      values: Object.fromEntries(['profile', 'votes', 'triage'].map(column => [column, Math.round(box(row.querySelector(`[data-column="${column}"] > *`))!.left)])),
+    }
+  }))
+  for (const line of lines) {
+    expect(Math.abs(line.levelMiddle - line.menuMiddle)).toBeLessThanOrEqual(4)
+    expect(line.seen).toBe('none')
+  }
+  for (const column of ['profile', 'votes', 'triage'] as const) {
+    expect(new Set(lines.map(line => line.values[column])).size, `${column} values start at one x`).toBe(1)
+  }
+  // Each label is 5.5rem (88 px) wide: the three values start at the same x.
+  expect(new Set(lines.flatMap(line => Object.values(line.values))).size).toBe(1)
+})
+
+test('stretches the filter bar\'s controls to the card\'s right edge at 375 px, the upload link keeping its own width', async ({ page }) => {
+  const slug = await projectWith('stack-filters')
+  await page.setViewportSize({ width: 375, height: 800 })
+  await openProject(page, slug)
+
+  const rights = []
+  for (const name of ['Status', 'Judgement', 'Profile', 'Level', 'Sort']) {
+    rights.push((await page.getByLabel(name, { exact: true }).boundingBox())!)
+  }
+  rights.push((await page.getByLabel('Path', { exact: true }).boundingBox())!)
+  const edges = rights.map(box => box.x + box.width)
+  expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1)
+  const upload = (await page.getByRole('link', { name: 'Upload a result' }).first().boundingBox())!
+  expect(upload.width).toBeLessThan(200)
+})
+
+test('keeps the project\'s crumb beside the queue\'s at 375 px, the overview folded behind the ellipsis', async ({ page }) => {
+  const slug = await projectWith('stack-crumbs', null)
+  await page.setViewportSize({ width: 375, height: 800 })
+  await signIn(page, people.triager.subject)
+  await page.goto(`/projects/${slug}/findings`)
+
+  const trail = page.getByRole('navigation', { name: 'Breadcrumb' })
+  await expect(trail.getByRole('link', { name: slug, exact: true })).toBeVisible()
+  await expect(trail.getByRole('link', { name: 'Overview' })).toBeHidden()
+  await expect(trail.getByRole('button', { name: 'Earlier pages' })).toBeVisible()
 })

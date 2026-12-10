@@ -16,7 +16,7 @@ type Project = components['schemas']['Project']
  */
 export function useArchiving() {
   const projects = useProjects()
-  const { say } = useToast()
+  const { say, fail } = useToast()
 
   async function restore(project: Project): Promise<void> {
     await projects.restore(project.slug)
@@ -27,7 +27,7 @@ export function useArchiving() {
     try {
       await restore(project)
     } catch (error) {
-      say(shownText(error instanceof ApiProblem ? problemTitle(error) : failureWords('The platform did not answer', error)))
+      fail(shownText(error instanceof ApiProblem ? problemTitle(error) : failureWords('The platform did not answer', error)))
     }
   }
 

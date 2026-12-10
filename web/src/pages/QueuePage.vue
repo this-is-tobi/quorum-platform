@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ToastAction } from '~/composables/useToast'
 import type { Draft, Replaced, TriageAction } from '~/lib/decision'
 import type { Sort } from '~/lib/filters'
 import type { components } from '~/types/api'
@@ -40,6 +41,7 @@ import { decisionWords } from '~/lib/words/judgement'
 import { failureWords, problemTitle } from '~/lib/words/problems'
 import { undo } from '~/lib/words/projects'
 import {
+  batchRecorded,
   batchWords,
   chips,
   columns as columnWords,
@@ -83,7 +85,7 @@ const route = useRoute()
 const router = useRouter()
 const session = useSession()
 const projects = useProjects()
-const { say, forget: forgetToasts } = usePageToasts()
+const { say, fail, partly, forget: forgetToasts } = usePageToasts()
 
 const scope = computed(() => route.meta.scope)
 const slug = computed(() => scope.value === 'project' ? String(route.params.project) : undefined)
@@ -231,13 +233,18 @@ const heading = computed(() => {
 })
 const label = computed(() => shownText(gridLabel(scope.value === 'org' ? undefined : projects.current.value?.name ?? slug.value)))
 
+// The columns balance as the mockup's do: the claim and its path take what is left and are cut with an ellipsis (whole in the
+// DOM), the votes stay on one line, and what can wait leaves as the screen narrows: `Seen` under 1,280 px in a project's queue and
+// under 1,536 across projects. Across projects, `Profile` and the votes' pips leave under 1,280 px as well: at 1,024 px that grid
+// is 791 px wide with the claim at its 112-px minimum, in a card of 702. A project's queue keeps its `Profile` and fits. Under
+// 1,280 px the cells' padding is a little closer. Stacked, a row shows its profile and drops `Seen`.
 const columns = computed(() => [
-  ...scope.value === 'org' ? [{ key: 'project', label: columnWords.project, class: 'min-w-28' }] : [],
-  { key: 'level', label: columnWords.level, sortable: true, class: 'w-28' },
-  { key: 'finding', label: columnWords.finding, rowHeader: true, class: 'w-full max-w-0 min-w-64' },
-  { key: 'profile', label: columnWords.profile, class: 'whitespace-nowrap' },
-  { key: 'votes', label: columnWords.votes, class: 'max-w-64 min-w-48 whitespace-normal' },
-  { key: 'triage', label: columnWords.triage, class: 'whitespace-nowrap' },
+  ...scope.value === 'org' ? [{ key: 'project', label: columnWords.project, class: 'whitespace-nowrap max-xl:px-1.5' }] : [],
+  { key: 'level', label: columnWords.level, sortable: true, class: 'w-24 max-xl:px-1.5' },
+  { key: 'finding', label: columnWords.finding, rowHeader: true, class: 'w-full max-w-0 min-w-36 max-xl:min-w-28 max-xl:px-1.5' },
+  { key: 'profile', label: columnWords.profile, class: scope.value === 'org' ? 'whitespace-nowrap max-xl:px-1.5 sm:max-xl:hidden' : 'whitespace-nowrap max-xl:px-1.5' },
+  { key: 'votes', label: columnWords.votes, class: 'max-w-64 whitespace-nowrap max-xl:max-w-52 max-xl:px-1.5' },
+  { key: 'triage', label: columnWords.triage, class: 'whitespace-nowrap max-xl:px-1.5' },
   { key: 'seen', label: columnWords.seen, sortable: true, class: scope.value === 'org' ? 'whitespace-nowrap max-2xl:hidden' : 'whitespace-nowrap max-xl:hidden' },
   ...mayDecide.value ? [{ key: 'menu', label: columnWords.triage, srOnly: true, class: 'w-12 pr-3 text-right' }] : [],
 ])
@@ -388,13 +395,20 @@ async function undoRow(row: Row, made: Decision, replaced: Replaced | undefined,
       return
     }
     if (error instanceof ApiProblem && error.code === 'decision.conflict') {
-      say(conflictToast)
+      fail(conflictToast)
       await rereadFinding(row, mine)
     } else {
-      say(refusalWords(error))
+      fail(refusalWords(error))
     }
   }
   void settleFocus()
+}
+
+// A batch's sentence takes its mark from its counts: the check when every finding was recorded, none when only some were, and the
+// failure's colour when none was.
+function sayBatch(results: BatchResult[], recordedWords: (words: string, total: number) => string, action?: ToastAction) {
+  const show = { all: say, some: partly, none: fail }[batchRecorded(results)]
+  show(batchWords(results, recordedWords), action)
 }
 
 async function undoBatch(targets: Row[], result: BatchResult, replaced: Map<string, Replaced | undefined>, mine: number) {
@@ -407,10 +421,10 @@ async function undoBatch(targets: Row[], result: BatchResult, replaced: Map<stri
     for (const answer of answers) {
       applyBatch(targets, answer)
     }
-    say(batchWords(answers, words => recorded(words)))
+    sayBatch(answers, words => recorded(words))
   } catch (error) {
     if (mine === epoch) {
-      say(refusalWords(error))
+      fail(refusalWords(error))
       readAgain()
     }
   }
@@ -436,7 +450,7 @@ async function recordOne(row: Row, draft: Draft, mine: number): Promise<boolean>
       return false
     }
     if (error instanceof ApiProblem && error.code === 'decision.conflict') {
-      say(conflictToast)
+      fail(conflictToast)
       dialog.value = undefined
       await rereadFinding(row, mine)
       return true
@@ -457,7 +471,7 @@ async function recordMany(targets: Row[], draft: Draft, mine: number): Promise<b
     applyBatch(targets, result)
     selected.value = new Set()
     const any = result.outcomes.some(outcome => outcome.outcome === 'recorded')
-    say(batchWords([result], recordedOn), any ? { label: undo, run: () => void undoBatch(targets, result, replaced, mine) } : undefined)
+    sayBatch([result], recordedOn, any ? { label: undo, run: () => void undoBatch(targets, result, replaced, mine) } : undefined)
     return true
   } catch (error) {
     if (mine === epoch) {
@@ -472,7 +486,7 @@ async function recordMany(targets: Row[], draft: Draft, mine: number): Promise<b
 function report(error: unknown) {
   const words = refusalWords(error)
   if (dialog.value === undefined) {
-    say(words)
+    fail(words)
   } else {
     refusal.value = words
   }
@@ -480,7 +494,7 @@ function report(error: unknown) {
 
 async function record(targets: Row[], draft: Draft, single: boolean): Promise<boolean> {
   if (targets.length > maxBatch) {
-    say(tooMany)
+    fail(tooMany)
     return false
   }
   refusal.value = ''
@@ -659,7 +673,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
             @load-more="more()"
           >
             <template #cell="{ row, column }">
-              <ShownText v-if="column.key === 'project'" :text="row.project?.name ?? ''" class="block max-w-32 truncate" />
+              <ShownText v-if="column.key === 'project'" :text="row.project?.name ?? ''" class="block max-w-28 truncate max-xl:max-w-20 max-sm:max-w-none max-sm:whitespace-normal" />
               <LevelBadge v-else-if="column.key === 'level'" :list="row.list" :level="row.level" />
               <div v-else-if="column.key === 'finding'" class="min-w-0 text-left">
                 <Tooltip>
@@ -672,10 +686,10 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
                     <ShownText :text="claimWords(row)" />
                   </TooltipContent>
                 </Tooltip>
-                <ShownText :text="place(row.file, row.line, row.rule, row.number)" class="block truncate font-mono text-xs/4 text-muted-foreground" />
+                <ShownText :text="place(row.file, row.line, row.rule, row.number)" class="block font-mono text-xs/4 text-muted-foreground [overflow-wrap:anywhere] sm:truncate" />
               </div>
               <ShownText v-else-if="column.key === 'profile'" :text="row.profile" />
-              <VotePips v-else-if="column.key === 'votes'" :votes="row.votes" />
+              <VotePips v-else-if="column.key === 'votes'" :votes="row.votes" :class="scope === 'org' && 'sm:max-xl:[&_[data-pips]]:hidden'" />
               <JudgementBadge v-else-if="column.key === 'triage'" :judgement="row.judgement" :lifecycle="row.lifecycle" class="border-transparent px-0" />
               <span v-else-if="column.key === 'seen'" class="text-muted-foreground">{{ seenCell(row.firstRun, row.run, row.runs) }}</span>
               <DropdownMenu v-else-if="column.key === 'menu'" :modal="false">

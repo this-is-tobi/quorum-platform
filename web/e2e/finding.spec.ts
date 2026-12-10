@@ -58,7 +58,7 @@ const heads = [
   ['security', 'The query text is built from the request\'s search parameter.', 'security · high · injection · kept by 3 of 3 · rule cwe-89 · advisory'],
   ['code-review', 'The handler returns before the response is written.', 'code-review · high · logic-error · kept by 3 of 3 · advisory'],
   ['best-practices', 'The write\'s result is never checked.', 'best-practices · medium · unchecked-io · kept by 2 of 3 · rule io-errors · advisory · unmeasured'],
-  ['performance', 'A query runs once for each row of the list.', 'performance · high · query-in-loop · kept by 3 of 3 · rule query-in-loop · advisory · unmeasured'],
+  ['performance', 'A query runs once for each row of the list.', 'performance · high · query-in-loop · kept by 3 of 3 · advisory · unmeasured'],
   ['a profile of the team', 'A constant is named in lower case.', 'team-style · medium · naming · kept by 2 of 2 · advisory'],
   ['a profile that extends one', 'A token is compared with a plain equality.', 'security-strict · high · weak-compare · kept by 3 of 3 · rule cwe-208 · advisory'],
   ['a scanner\'s candidate', 'The scanner flags the file for a value that looks like a credential.', 'security · discarded · hardcoded-secret · kept by 0 of 3 · rule cwe-798 · advisory · from the scanner example-scanner, rule EX-1001, file-level, marked suppressed in its report, which quorum does not honour'],
@@ -164,8 +164,14 @@ test('opens a finding from the queue, and judges it from the buttons: each dialo
   await press(page, 'Mark false…').click()
   const why = page.getByRole('dialog', { name: 'Why false?', exact: true })
   await expect(why).toBeVisible()
-  await expect(why.getByRole('button', { name: 'Record false' })).toBeDisabled()
+  // Pressed with no reason, the button records nothing, says why under the choices and puts the focus on the first.
+  await why.getByRole('button', { name: 'Record false' }).click()
+  await expect(why.getByText('Choose a reason.')).toBeVisible()
+  await expect(why.getByRole('radio', { name: /^Wrong claim/ })).toBeFocused()
+  await expect(why.getByRole('radiogroup')).toHaveAttribute('aria-invalid', 'true')
+  expect((await decisionsOf(admin, slug, number)).map(decision => decision.value)).toEqual(['undecided', 'true'])
   await why.getByRole('radio', { name: /^Checked elsewhere/ }).click()
+  await expect(why.getByText('Choose a reason.')).toHaveCount(0)
   await why.getByRole('textbox', { name: 'Where is that code?' }).fill('the guard in the router')
   await why.getByRole('button', { name: 'Record false' }).click()
   await expect(why.getByRole('alert')).toContainText('checked-elsewhere needs 1 to 16, each path:start-end')

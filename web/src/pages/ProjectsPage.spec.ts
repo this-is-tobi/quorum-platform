@@ -372,7 +372,7 @@ describe('projectsPage', () => {
       await flushPromises()
 
       expect(fake.made('POST /v1/projects/acme-legacy/restore')).toHaveLength(1)
-      expect(toast).toHaveBeenLastCalledWith('Restored Acme legacy.')
+      expect(toast).toHaveBeenLastCalledWith('Restored Acme legacy.', expect.anything())
       expect(tabs(wrapper).map(tab => tab.text())).toEqual(['Active (4)', 'Archived (0)'])
     })
 

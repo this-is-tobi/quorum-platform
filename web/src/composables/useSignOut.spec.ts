@@ -55,7 +55,7 @@ describe('useSignOut', () => {
     await useSignOut().signOut()
     await flushPromises()
 
-    expect(toast).toHaveBeenLastCalledWith('The sign-out did not reach the platform: Failed to fetch. Try again.')
+    expect(toast).toHaveBeenLastCalledWith('The sign-out did not reach the platform: Failed to fetch. Try again.', { classes: { title: 'text-destructive' } })
     expect(assign).not.toHaveBeenCalled()
     expect(useSession().me.value).toEqual(ada)
   })
@@ -65,7 +65,7 @@ describe('useSignOut', () => {
 
     await useSignOut().signOut()
 
-    expect(toast).toHaveBeenLastCalledWith('The platform did not sign you out: The identity provider did not answer<U+202E>: try again in a few seconds. Try again.')
+    expect(toast).toHaveBeenLastCalledWith('The platform did not sign you out: The identity provider did not answer<U+202E>: try again in a few seconds. Try again.', { classes: { title: 'text-destructive' } })
     expect(assign).not.toHaveBeenCalled()
     expect(useSession().me.value).toEqual(ada)
   })

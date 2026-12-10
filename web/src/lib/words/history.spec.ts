@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { historyHeading, historyShown, historyWords, showAllRuns } from './history'
+import { historyHeading, historyParts, historyShown, historyWords, showAllRuns } from './history'
 
 type Item = components['schemas']['HistoryItem']
 
@@ -26,6 +26,13 @@ describe('historyWords', () => {
     ['no why', item({}), '#3 not seen, so no evidence'],
   ])('words %s', (_name, given, words) => {
     expect(historyWords(given)).toBe(words)
+  })
+
+  it('gives the run, each path and the words around them apart, so that a page links the run and draws the paths in mono', () => {
+    expect(historyParts(item({ state: 'found' }))).toEqual([{ text: '#3', kind: 'run' }, { text: ' found' }])
+    expect(historyParts(item({ state: 'not-seen' }))).toEqual([{ text: '#3', kind: 'run' }, { text: ' not seen (' }, { text: 'src/a.ts', kind: 'path' }, { text: ' reviewed whole)' }])
+    expect(historyParts(item({ why: 'gap', reason: 'research-failed' })).filter(part => part.kind === 'path')).toEqual([{ text: 'src/a.ts', kind: 'path' }])
+    expect(historyParts(item({ why: 'withheld' })).some(part => part.kind === 'path')).toBe(false)
   })
 
   it('words the card\'s title and the button that shows the rest, after the first ten runs', () => {

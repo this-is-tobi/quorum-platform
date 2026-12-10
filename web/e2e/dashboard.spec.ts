@@ -69,7 +69,7 @@ test('lists as many findings as each figure counts, from the tiles and from ever
   // The server's own test holds a count above 0.
   await page.goto(`/projects/${slug}`)
   const staleTile = page.locator('[data-tile]', { hasText: 'No decision after 14 days' })
-  await expect(staleTile).toHaveText(new RegExp(`^No decision after 14 days\\s+0\\s+of ${stale.of} shown 14 days or more$`))
+  await expect(staleTile).toHaveText(new RegExp(`^No decision after 14 days\\s+0\\s+${stale.of === 0 ? 'none' : `of ${stale.of}`} shown 14 days or more$`))
   await expect(staleTile).not.toHaveAttribute('href')
   await expect(page.getByRole('link', { name: /^No decision after 14 days/ })).toHaveCount(0)
 
@@ -183,12 +183,12 @@ test('sets the figures of one row of tiles on one baseline, whether a label wrap
 test.describe('at 375 pixels', () => {
   test.use({ viewport: { width: 375, height: 800 } })
 
-  test('folds the crumbs before the page behind an ellipsis a finger can hit, and lists them there', async ({ page }) => {
+  test('keeps the parent crumb, folds the ones before it behind an ellipsis a finger can hit, and lists them there', async ({ page }) => {
     await openDashboard(page)
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' })
 
     await expect(crumbs.getByRole('link', { name: 'Overview', exact: true })).toBeHidden()
-    await expect(crumbs.getByRole('link', { name: slug, exact: true })).toBeHidden()
+    await expect(crumbs.getByRole('link', { name: slug, exact: true })).toBeVisible()
     await expect(crumbs.locator('[data-slot="breadcrumb-page"]')).toHaveText('Dashboard')
     const ellipsis = crumbs.getByRole('button', { name: 'Earlier pages', exact: true })
     const box = (await ellipsis.boundingBox())!
@@ -196,7 +196,7 @@ test.describe('at 375 pixels', () => {
     expect(box.height).toBeGreaterThanOrEqual(24)
 
     await ellipsis.click()
-    await expect(page.getByRole('menuitem')).toHaveText(['Overview', slug])
+    await expect(page.getByRole('menuitem')).toHaveText(['Overview'])
     await page.getByRole('menuitem', { name: 'Overview', exact: true }).click()
     await expect(page).toHaveURL(/\/$/)
   })

@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { decisionWords, judgementValueWords, judgementWords, whyFalse, whyNotExploitable } from './judgement'
+import { decisionWords, judgementValueWords, judgementWords, reasonGroup, whyFalse, whyNotExploitable } from './judgement'
 
 type State = components['schemas']['JudgementState']
 type Decision = components['schemas']['Decision']
@@ -66,6 +66,10 @@ describe('decisionWords', () => {
 })
 
 describe('the dialogs\' words', () => {
+  it('names the group of reasons, and says what to do when none is chosen', () => {
+    expect(reasonGroup).toEqual({ legend: 'Reason', choose: 'Choose a reason.' })
+  })
+
   it('asks why a finding is false, in the design\'s words', () => {
     expect(whyFalse).toEqual({
       title: 'Why false?',

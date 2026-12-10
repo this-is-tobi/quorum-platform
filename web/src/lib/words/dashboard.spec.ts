@@ -80,6 +80,8 @@ describe('the dashboard\'s words', () => {
   })
 
   it('says what the stale tile is of', () => {
+    expect(staleLine(0)).toBe('none shown 14 days or more')
+    expect(staleLine(3)).toBe('of 3 shown 14 days or more')
     expect(staleLine(17)).toBe('of 17 shown 14 days or more')
     expect(staleLine(1204)).toBe('of 1,204 shown 14 days or more')
   })

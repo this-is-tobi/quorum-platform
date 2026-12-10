@@ -16,7 +16,7 @@ The browser draws and the platform computes. The graphs are drawn in the browser
 | Last run | The number of the last run that was read, when it came, how many findings it kept and how many gaps its result lists | The run's page |
 | Judged, last 7 days | The judgements a person made in the last 7 days, and the median time they took, from the finding being shown to the decision | None: it counts decisions, not a list |
 | Oldest undecided | The whole days the oldest open undecided finding has waited, and its profile and level | The queue of the undecided findings, the oldest first |
-| No decision after 14 days | The open findings first seen 14 days ago or more that no person judged, of all those shown 14 days or more | The queue of those findings |
+| No decision after 14 days | The open findings first seen 14 days ago or more that no person judged, of all those shown 14 days or more, or `none shown 14 days or more` where there are none | The queue of those findings |
 
 The whole tile is one link, named by its label, its value and its line, so that a screen reader reads one stop. The median leaves out what has no time to count: setting a judgement back to undecided undoes a decision and is not one, resolving or reopening is no judgement, a decision made through the API with no `elapsedMs` has no time, and a decision of a batch keeps no time either, since one batch is one choice for many findings. A project no result has reached shows `—` in every tile and one card, `Awaiting first run`, in place of the graphs; the card offers the upload to anyone who may upload.
 
@@ -44,7 +44,7 @@ The overview is the page at `/`, and it reads across every active project (an ar
 | --- | --- |
 | Undecided | The open findings no person judged, and under it how many findings are open in all |
 | Judged, last 7 days | The judgements a person made in the last 7 days, and the median time they took to decide, or `no decision timed yet` |
-| No decision after 14 days | The open findings first seen 14 days ago or more that no person judged, of all those shown 14 days or more |
+| No decision after 14 days | The open findings first seen 14 days ago or more that no person judged, of all those shown 14 days or more, or `none shown 14 days or more` where there are none |
 | Runs, last 7 days | The runs received in the last 7 days, and under it how many of those read have a gap and how many were stored and not read, each part left out at zero |
 
 Below the tiles come three graphs, each read across projects: the open findings by judgement with a bar for each project, the age of the undecided findings and the time to a first judgement by week. A project's bar and its row in the table are its dashboard, and each piece of a bar and each count in the table opens that project's queue at the filter the platform wrote. The counts across projects, the tiles' and the age bins', open the queue across projects at the filter the platform wrote for them; a count of one project opens that project's queue, and a count of nothing is text, since there is no list to open.

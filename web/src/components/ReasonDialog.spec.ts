@@ -38,7 +38,82 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
+const choose = () => document.body.querySelector<HTMLElement>('[role="dialog"] [role="alert"]')
+
 describe('reasonDialog', () => {
+  describe('the choices', () => {
+    it('are a fieldset named Reason by its legend, whose group keeps the name, each choice a framed row that is its own label', async () => {
+      await dialog()
+
+      const set = document.body.querySelector('[role="dialog"] fieldset')!
+      const legend = set.querySelector('legend')!
+      expect(legend.textContent?.trim()).toBe('Reason')
+      const group = set.querySelector('[role="radiogroup"]')!
+      expect(group.getAttribute('aria-labelledby')).toBe(legend.id)
+      const rows = [...group.querySelectorAll('label')]
+      expect(rows).toHaveLength(2)
+      for (const row of rows) {
+        expect(row.classList.contains('border')).toBe(true)
+        expect(row.contains(row.querySelector('[role="radio"]'))).toBe(true)
+      }
+    })
+
+    it('are followed by a note of three lines, a textarea that holds at most 2,000 characters', async () => {
+      await dialog()
+
+      const note = [...document.body.querySelectorAll<HTMLTextAreaElement>('[role="dialog"] textarea')].find(field => field.id.endsWith('-note'))!
+      expect(note.getAttribute('rows')).toBe('3')
+      expect(note.maxLength).toBe(2000)
+      expect(document.body.querySelector('[role="dialog"] input[type="text"]')).toBeNull()
+    })
+  })
+
+  describe('the button pressed with no reason chosen', () => {
+    it('records nothing, says Choose a reason. under the choices, marks the group invalid and tied to it, and moves the focus to the first choice', async () => {
+      const wrapper = await dialog()
+      expect(recordButton('Record false').disabled).toBe(false)
+
+      recordButton('Record false').click()
+      await flushPromises()
+
+      expect(wrapper.emitted('record')).toBeUndefined()
+      expect(choose()!.textContent?.trim()).toBe('Choose a reason.')
+      const group = document.body.querySelector('[role="radiogroup"]')!
+      expect(group.getAttribute('aria-invalid')).toBe('true')
+      expect(describedBy(group)).toEqual([choose()!.id])
+      expect(group.nextElementSibling).toBe(choose())
+      expect(document.activeElement).toBe(radio(0))
+    })
+
+    it('takes the sentence away once a reason is chosen, and then records it', async () => {
+      const wrapper = await dialog()
+      recordButton('Record false').click()
+      await flushPromises()
+
+      radio(0).click()
+      await flushPromises()
+
+      expect(choose()).toBeNull()
+      expect(document.body.querySelector('[role="radiogroup"]')!.hasAttribute('aria-invalid')).toBe(false)
+      recordButton('Record false').click()
+      await flushPromises()
+      expect(wrapper.emitted('record')![0]![0]).toMatchObject({ value: 'false', reason: 'wrong-claim' })
+    })
+
+    it('says it for the not exploitable dialog as well, and forgets it when the dialog opens again', async () => {
+      const wrapper = await dialog({ value: 'not-exploitable', words: whyNotExploitable })
+      recordButton('Record not exploitable').click()
+      await flushPromises()
+      expect(choose()!.textContent?.trim()).toBe('Choose a reason.')
+
+      await wrapper.setProps({ open: false })
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+
+      expect(choose()).toBeNull()
+    })
+  })
+
   describe('a refusal of the platform', () => {
     it('is drawn under the reasons, which are marked invalid and tied to it, when the dialog asks for no locations', async () => {
       await dialog({ refusal: 'reason: false needs wrong-claim or checked-elsewhere' })

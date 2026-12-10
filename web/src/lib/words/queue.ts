@@ -196,6 +196,16 @@ export function batchWords(results: BatchResult[], recordedWords: (words: string
   return conflicts === outcomes.length - done.length ? partial(done.length, outcomes.length, conflicts) : notDecided(done.length, outcomes.length, outcomes.length - done.length)
 }
 
+/** How many of a batch's findings were recorded: every one, some, or none, which the toast's mark follows. */
+export function batchRecorded(results: BatchResult[]): 'all' | 'some' | 'none' {
+  const outcomes = results.flatMap(result => result.outcomes)
+  const done = outcomes.filter(wasRecorded).length
+  if (done === outcomes.length) {
+    return 'all'
+  }
+  return done === 0 ? 'none' : 'some'
+}
+
 /** What the page says when a batch is past the platform's cap. */
 export const tooMany = 'At most 100 findings at once: narrow the filter.'
 

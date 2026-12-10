@@ -173,7 +173,7 @@ describe('triagePanel', () => {
     expect(wrapper.get('dd').text()).toBe('true')
     expect(names(wrapper)).toEqual(['Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Resolve'])
     expect(wrapper.emitted('decided')).toEqual([[decision({})]])
-    expect(toast).toHaveBeenLastCalledWith('Recorded: true.', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }), duration: 8000 }))
+    expect(toast).toHaveBeenLastCalledWith('Recorded: true.', expect.objectContaining({ icon: expect.anything(), action: expect.objectContaining({ label: 'Undo' }), duration: 8000 }))
     expect(fake.made('GET /v1/projects')).toHaveLength(1)
   })
 
@@ -189,7 +189,7 @@ describe('triagePanel', () => {
 
     expect(await fake.made(post)[1]!.json()).toEqual({ axis: 'judgement', value: 'undecided', follows: 'made', run: 4 })
     expect(wrapper.get('dd').text()).toBe('undecided')
-    expect(toast).toHaveBeenLastCalledWith('Recorded: undecided.')
+    expect(toast).toHaveBeenLastCalledWith('Recorded: undecided.', expect.anything())
     expect(wrapper.emitted('decided')).toHaveLength(2)
     expect(fake.made('GET /v1/projects')).toHaveLength(2)
   })
@@ -207,7 +207,7 @@ describe('triagePanel', () => {
 
     expect(await fake.made(post)[1]!.json()).toEqual({ axis: 'lifecycle', value: 'open', follows: 'closed', run: 4 })
     expect(names(wrapper).at(-1)).toBe('Resolve')
-    expect(toast).toHaveBeenLastCalledWith('Recorded: reopened.')
+    expect(toast).toHaveBeenLastCalledWith('Recorded: reopened.', expect.anything())
   })
 
   it('shows the decision that won after a conflict, from what the platform sent, with no second request', async () => {
@@ -218,7 +218,7 @@ describe('triagePanel', () => {
     await press(wrapper, 'true')
     await flushPromises()
 
-    expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.')
+    expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.', { classes: { title: 'text-destructive' } })
     expect(wrapper.get('dd').text()).toBe('false: wrong claim')
     expect(wrapper.emitted('decided')).toEqual([[winner]])
     expect(fake.requests.map(request => `${request.method} ${new URL(request.url).pathname}`)).toEqual([post])
@@ -231,7 +231,7 @@ describe('triagePanel', () => {
     await press(wrapper, 'true')
     await flushPromises()
 
-    expect(toast).toHaveBeenLastCalledWith('This project is archived: it reads as it was and takes no new result.')
+    expect(toast).toHaveBeenLastCalledWith('This project is archived: it reads as it was and takes no new result.', { classes: { title: 'text-destructive' } })
     expect(wrapper.get('dd').text()).toBe('undecided')
     expect(wrapper.emitted('decided')).toBeUndefined()
   })

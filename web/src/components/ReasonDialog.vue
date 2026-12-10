@@ -5,22 +5,25 @@ import { computed, ref, useId, watch } from 'vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
-import { Input } from '~/components/ui/input'
+import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '~/components/ui/field'
 import { Label } from '~/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '~/components/ui/radio-group'
 import { Textarea } from '~/components/ui/textarea'
-import { locationsOf } from '~/lib/decision'
+import { locationsOf, maxNote } from '~/lib/decision'
+import { reasonGroup } from '~/lib/words/judgement'
 import { batchTitle } from '~/lib/words/queue'
 
 /**
  * The dialog of a judgement that needs its reason (the design's 5.5), which `WhyFalseDialog` and `WhyNotExploitableDialog`
- * word: a required radio group, a note, and for checked elsewhere the places of the code, one a line and at most 16: a
- * seventeenth stays as it was typed and is refused under the field, which cannot be recorded until 16 or fewer remain.
- * It records nothing and closes by itself on nothing: the page that asked records the decision, and closes it once it is
- * recorded, so that a refusal stays here, under its field: the places' when the dialog asks for them, else the reasons'
- * (the field is marked invalid and names the refusal). For a batch, `count` puts the findings it decides in the title.
- * Where the focus goes when it closes is the page's to say (`closeAutoFocus`) when what opened it is gone.
+ * word: the `Reason` fieldset of framed choices, each row whole its own label, a note of three lines, and for checked
+ * elsewhere the places of the code, one a line and at most 16: a seventeenth stays as it was typed and is refused under the
+ * field, which cannot be recorded until 16 or fewer remain. The button that records is never disabled for want of a reason:
+ * pressed with none chosen it records nothing, says `Choose a reason.` under the choices (the group is marked invalid and
+ * names the sentence) and puts the focus on the first choice; choosing one takes the sentence away. It records nothing and
+ * closes by itself on nothing: the page that asked records the decision, and closes it once it is recorded, so that a
+ * refusal stays here, under its field: the places' when the dialog asks for them, else the reasons' (the field is marked
+ * invalid and names the refusal). For a batch, `count` puts the findings it decides in the title. Where the focus goes when
+ * it closes is the page's to say (`closeAutoFocus`) when what opened it is gone.
  */
 const props = defineProps<{
   value: 'false' | 'not-exploitable'
@@ -40,12 +43,14 @@ const id = useId()
 const reason = ref('')
 const locations = ref('')
 const note = ref('')
+const unchosen = ref(false)
 
 const title = computed(() => props.count === undefined ? props.words.title : batchTitle(props.words.title, props.count))
 const asksLocations = computed(() => 'locations' in props.words && reason.value === 'checked-elsewhere')
 const tooMany = computed(() => asksLocations.value && locationsOf(locations.value).length > maxLocations)
 // The refusal belongs to the field the person last filled in the dialog: the places' when it asks for them, else the reasons'.
 const refusedReasons = computed(() => (props.refusal ?? '') !== '' && !asksLocations.value)
+const reasonsDescribedBy = computed(() => [unchosen.value ? `${id}-choose` : '', refusedReasons.value ? `${id}-refusal` : ''].filter(part => part !== '').join(' '))
 const refusedLocations = computed(() => tooMany.value || ((props.refusal ?? '') !== '' && asksLocations.value))
 const locationsDescribedBy = computed(() => [`${id}-locations-help`, tooMany.value ? `${id}-too-many` : '', asksLocations.value && props.refusal ? `${id}-refusal` : ''].filter(part => part !== '').join(' '))
 
@@ -54,11 +59,20 @@ watch(open, (now) => {
     reason.value = ''
     locations.value = ''
     note.value = ''
+    unchosen.value = false
   }
+})
+watch(reason, () => {
+  unchosen.value = false
 })
 
 function record() {
-  if (reason.value === '' || props.busy || tooMany.value) {
+  if (props.busy || tooMany.value) {
+    return
+  }
+  if (reason.value === '') {
+    unchosen.value = true
+    document.getElementById(`${id}-${props.words.reasons[0].value}`)?.focus()
     return
   }
   emit('record', {
@@ -78,17 +92,23 @@ function record() {
         <DialogTitle>{{ title }}</DialogTitle>
       </DialogHeader>
       <form class="grid gap-4" @submit.prevent="record">
-        <RadioGroup v-model="reason" required :aria-label="words.title" class="gap-2" :aria-invalid="refusedReasons ? 'true' : undefined" :aria-describedby="refusedReasons ? `${id}-refusal` : undefined">
-          <div v-for="option in words.reasons" :key="option.value" class="flex items-start gap-2">
-            <RadioGroupItem :id="`${id}-${option.value}`" :value="option.value" class="size-6" />
-            <Label :for="`${id}-${option.value}`" class="pt-0.5 leading-5 font-normal">
-              {{ option.words }}
+        <FieldSet class="gap-2">
+          <FieldLegend :id="`${id}-legend`" variant="label" class="mb-0">
+            {{ reasonGroup.legend }}
+          </FieldLegend>
+          <RadioGroup v-model="reason" required :aria-labelledby="`${id}-legend`" class="gap-2" :aria-invalid="unchosen || refusedReasons ? 'true' : undefined" :aria-describedby="reasonsDescribedBy || undefined">
+            <Label v-for="option in words.reasons" :key="option.value" :for="`${id}-${option.value}`" class="hover:bg-muted/60 has-[[data-state=checked]]:border-foreground has-[[data-state=checked]]:bg-muted cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 leading-5 font-normal transition-colors">
+              <RadioGroupItem :id="`${id}-${option.value}`" :value="option.value" class="size-6" />
+              <span class="pt-0.5">{{ option.words }}</span>
             </Label>
-          </div>
-        </RadioGroup>
-        <p v-if="refusedReasons" :id="`${id}-refusal`" role="alert" class="text-destructive text-sm">
-          <ShownText :text="refusal ?? ''" />
-        </p>
+          </RadioGroup>
+          <p v-if="unchosen" :id="`${id}-choose`" role="alert" class="text-destructive text-sm">
+            {{ reasonGroup.choose }}
+          </p>
+          <p v-if="refusedReasons" :id="`${id}-refusal`" role="alert" class="text-destructive text-sm">
+            <ShownText :text="refusal ?? ''" />
+          </p>
+        </FieldSet>
         <Field v-if="'locations' in words && asksLocations">
           <FieldLabel :for="`${id}-locations`">
             {{ words.locations.label }}
@@ -98,7 +118,7 @@ function record() {
             v-model="locations"
             rows="3"
             spellcheck="false"
-            class="font-mono"
+            class="field-sizing-fixed font-mono"
             :aria-invalid="refusedLocations ? 'true' : undefined"
             :aria-describedby="locationsDescribedBy"
           />
@@ -116,7 +136,7 @@ function record() {
           <FieldLabel :for="`${id}-note`">
             {{ words.note }}
           </FieldLabel>
-          <Input :id="`${id}-note`" v-model="note" autocomplete="off" />
+          <Textarea :id="`${id}-note`" v-model="note" rows="3" :maxlength="maxNote" class="field-sizing-fixed" />
           <FieldDescription v-if="'expires' in words" class="text-xs/4">
             {{ words.expires }}
           </FieldDescription>
@@ -125,7 +145,7 @@ function record() {
           <Button type="button" variant="outline" @click="open = false">
             {{ words.cancel }}
           </Button>
-          <Button type="submit" :disabled="reason === '' || busy || tooMany">
+          <Button type="submit" :disabled="busy || tooMany">
             {{ words.record }}
           </Button>
         </DialogFooter>

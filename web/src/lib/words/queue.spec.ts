@@ -1,6 +1,7 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
 import {
+  batchRecorded,
   batchTitle,
   batchWords,
   bulk,
@@ -183,6 +184,17 @@ describe('the queue\'s words', () => {
 
     it('counts a finding recorded with no decision as missed, never as recorded', () => {
       expect(batchWords([result(done(1, 'true'), { outcome: 'recorded', project: 'acme', finding: 2 } as never)], recordedOn)).toBe('Recorded on 1 of 2: 1 finding could not be decided; the queue now shows them as they are.')
+    })
+
+    it('tells whether every finding was recorded, some, or none, for the toast\'s mark', () => {
+      const missed = { outcome: 'conflict' as const, project: 'acme', finding: 2 }
+
+      expect(batchRecorded([result(done(1, 'true'), done(2, 'true'))])).toBe('all')
+      expect(batchRecorded([result(done(1, 'true'))])).toBe('all')
+      expect(batchRecorded([result(done(1, 'true'), missed)])).toBe('some')
+      expect(batchRecorded([result(done(1, 'true')), result(missed)])).toBe('some')
+      expect(batchRecorded([result(missed, { outcome: 'archived', project: 'acme', finding: 3 })])).toBe('none')
+      expect(batchRecorded([result({ outcome: 'recorded', project: 'acme', finding: 2 } as never)])).toBe('none')
     })
   })
 })
