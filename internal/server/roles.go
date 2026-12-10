@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
@@ -16,7 +17,7 @@ import (
 // members, which both import it (PF1), so the server hands it two functions: what a person's
 // role and permissions are, for GET /v1/me, and the naming of the first admin, which runs in the
 // transaction that begins a session. A function a caller already set is left as it is.
-func wireRoles(cfg config.Config, deps Deps, checker *authz.Checker) {
+func wireRoles(cfg config.Config, deps Deps, checker *authz.Checker, issuer string) {
 	s := deps.Sessions
 	if s == nil {
 		return
@@ -28,8 +29,25 @@ func wireRoles(cfg config.Config, deps Deps, checker *authz.Checker) {
 		s.OnSignIn = bootstrapAtSignIn(cfg, deps.Logger)
 	}
 	if s.NoAdmin == nil && deps.Store != nil {
-		s.NoAdmin = noAdmin(deps.Store, signInIssuer(cfg))
+		s.NoAdmin = noAdmin(deps.Store, issuer)
 	}
+}
+
+// rolesOf is each role of the platform with the permissions it holds, as authz's table gives them, the lowest
+// first: what GET /v1/config says, for the pages that tell a person which role can do what theirs cannot.
+// The server reads the table here because internal/api may not (PF1).
+func rolesOf() []api.Role {
+	named := []authz.Role{authz.Viewer, authz.Triager, authz.Admin}
+	roles := make([]api.Role, 0, len(named))
+	for _, role := range named {
+		held := authz.PermissionsOf(role)
+		permissions := make([]string, len(held))
+		for i, permission := range held {
+			permissions[i] = string(permission)
+		}
+		roles = append(roles, api.Role{Name: string(role), Permissions: permissions})
+	}
+	return roles
 }
 
 // noAdmin says whether the organization has no admin among the people the issuer signs in:

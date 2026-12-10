@@ -1,4 +1,5 @@
 import type { ClientOptions } from 'openapi-fetch'
+import type { components } from '~/types/api'
 
 /** One answer a fake platform gives: a status and a JSON body (a problem, for a refusal). */
 export interface Answer {
@@ -42,4 +43,16 @@ export function fakePlatform() {
       return requests.filter(request => `${request.method} ${new URL(request.url).pathname}` === key)
     },
   }
+}
+
+/** The roles of the platform and what each holds, as `GET /v1/config` lists them: the lowest first. */
+const platformRoles: components['schemas']['Role'][] = [
+  { name: 'viewer', permissions: ['projects.read', 'runs.read', 'findings.read'] },
+  { name: 'triager', permissions: ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write'] },
+  { name: 'admin', permissions: ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write', 'projects.write', 'members.read', 'members.write', 'settings.read'] },
+]
+
+/** The config of an OIDC platform that reads quorum 0.18.0 to 0.21.0, as a test of a page that reads it holds it. */
+export function platformConfig(given: Partial<components['schemas']['Config']> = {}): components['schemas']['Config'] {
+  return { version: '0.2.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false, roles: platformRoles, ...given }
 }

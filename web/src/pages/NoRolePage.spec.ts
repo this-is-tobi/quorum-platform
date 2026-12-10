@@ -2,6 +2,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useSession } from '~/composables/useSession'
 import { fakePlatform } from '~/test/platform'
 import NoRolePage from './NoRolePage.vue'
@@ -37,7 +38,8 @@ beforeEach(() => {
   platform.current = fake.fetch
   signOut.mockReset()
   useSession().reset()
-  useSession().config.value = { version: '0.2.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false }
+  useSession().config.value = { version: '0.2.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false, roles: [] }
+  useAnnouncer().reset()
 })
 
 afterEach(() => {
@@ -64,6 +66,51 @@ describe('noRolePage', () => {
     const identity = wrapper.find('.font-mono')
     expect(identity.text()).toBe('keycloak.example.com · ada-1')
     expect(identity.attributes('data-shown-text')).toBeDefined()
+  })
+
+  it('draws the identity whole and selectable with one click', async () => {
+    useSession().me.value = { ...ada, subject: 'a'.repeat(90) }
+
+    const { wrapper } = await page()
+
+    const identity = wrapper.get('.font-mono')
+    expect(identity.text()).toBe(`keycloak.example.com · ${'a'.repeat(90)}`)
+    expect(identity.classes()).toContain('select-all')
+  })
+
+  describe('the copy button', () => {
+    afterEach(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    })
+
+    it('says Copy, is named Copy your identity, and copies the identity whole, said once in the live region', async () => {
+      const writeText = vi.fn(async () => undefined)
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+      useSession().me.value = ada
+      const { wrapper } = await page()
+
+      const copy = wrapper.get('button[aria-label="Copy your identity"]')
+      expect(copy.text()).toBe('Copy')
+      await copy.trigger('click')
+      await flushPromises()
+
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('keycloak.example.com · ada-1')
+      expect(useAnnouncer().message.value).toBe('Copied.')
+      expect(wrapper.text()).toContain('Copied.')
+      expect(copy.attributes('aria-label')).toBe('Copy your identity')
+    })
+
+    it('says what to do where the browser gives no clipboard', async () => {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+      useSession().me.value = ada
+      const { wrapper } = await page()
+
+      await wrapper.get('button[aria-label="Copy your identity"]').trigger('click')
+      await flushPromises()
+
+      expect(useAnnouncer().message.value).toBe('Not copied: select the identity and copy it.')
+      expect(wrapper.text()).toContain('Not copied: select the identity and copy it.')
+    })
   })
 
   it('says how the first admin is named while no admin exists', async () => {

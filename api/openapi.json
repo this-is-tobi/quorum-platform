@@ -276,7 +276,7 @@
             "description": "What the platform found of its database."
           },
           "lines": {
-            "description": "What the platform chose, one line for each, in the order a person reads them: what the start log prints and the admin page draws as they come.",
+            "description": "What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws as they come.",
             "items": {
               "type": "string"
             },
@@ -340,6 +340,13 @@
             "$ref": "#/components/schemas/QuorumRange",
             "description": "The quorum releases this platform reads."
           },
+          "roles": {
+            "description": "Each role and the permissions it holds, as the server checks them, the lowest role first.",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "type": "array"
+          },
           "version": {
             "description": "The platform's version.",
             "type": "string"
@@ -349,7 +356,8 @@
           "version",
           "mode",
           "quorum",
-          "cspReportOnly"
+          "cspReportOnly",
+          "roles"
         ],
         "type": "object"
       },
@@ -2200,6 +2208,27 @@
         "required": [
           "code",
           "title"
+        ],
+        "type": "object"
+      },
+      "Role": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The role's name.",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "What the role may do, each as the server checks it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "permissions"
         ],
         "type": "object"
       },

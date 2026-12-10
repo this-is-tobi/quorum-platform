@@ -712,7 +712,7 @@ func TestTheChartRendersTheCertificateAndTheBackendTLSPolicy(t *testing.T) {
 		}
 		names, _ := certificate.Spec["dnsNames"].([]any)
 		if want := []any{host, release, release + "." + namespace}; !slices.Equal(names, want) {
-			t.Errorf("the Certificate's names are %v, want %v: the Service's host first, which the Gateway checks and the admin page's transport line names, then its shorter names", names, want)
+			t.Errorf("the Certificate's names are %v, want %v: the Service's host first, which the Gateway checks and the platform page's transport line names, then its shorter names", names, want)
 		}
 		ref, _ := certificate.Spec["issuerRef"].(map[string]any)
 		if ref["kind"] != "ClusterIssuer" || ref["name"] != "cluster-ca" {

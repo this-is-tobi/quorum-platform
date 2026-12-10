@@ -98,9 +98,29 @@ At start, the `transport` line says how the hop to the pod is served, and there 
 
 `GET /v1/admin/choices` answers the same three as the `state` of its transport: `tls`, `tls-in-front` and `loopback`. On a cluster the chart sets the two variables to the pair it mounts while `tls.enabled` is `true`, which is its default, so the line reads the first row; with `tls.enabled: false` it reads the second. [Deploy on Kubernetes](../10-getting-started/20-deploy-on-kubernetes.md#tls-to-the-pod) says what the certificate is and what the Gateway checks it against.
 
+## Where each setting is shown
+
+An admin reads what the platform chose on the platform page, `/settings/platform`, titled `What the platform chose`, a card for each choice, each holding the line the API sends for it and the start log prints below. The lines are written once: a card is only their name's title. A line that names a setting says which one overrides it.
+
+| Card | What it says | The setting that changes it |
+| --- | --- | --- |
+| `Sign-in` | The identity provider's host and PKCE, and how long a session lives; or the one-time code of the local mode | `QUORUM_PLATFORM_OIDC_ISSUER`, `QUORUM_PLATFORM_SESSION_IDLE`, `QUORUM_PLATFORM_SESSION_MAX` |
+| `Transport` | How the hop to the pod is served: TLS with its certificate and expiry, TLS ended in front, or the loopback | `QUORUM_PLATFORM_TLS_CERT_FILE`, `QUORUM_PLATFORM_TLS_KEY_FILE`, `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` |
+| `Database` | The server's version, the tables under forced row-level security, the role the platform connects as and its TLS | `QUORUM_PLATFORM_DATABASE_URL` |
+| `Storage` | What the deployer stated of the volume's encryption, or that nothing was stated | `QUORUM_PLATFORM_STORAGE_ENCRYPTED` |
+| `Runner` | None in this version: it reads uploaded results only | None |
+| `Keys` | None in this version: the platform holds no provider key | None |
+| `Audit` | None in this version: the log has a line for each request, with no person and no content | `QUORUM_PLATFORM_LOG_FORMAT`, `QUORUM_PLATFORM_LOG_LEVEL` |
+| `quorum releases` | The releases of quorum it reads, and how many it holds | None: the releases are vendored in the binary |
+| `Content security policy` | Whether it is enforced, and the reports received since the start | `QUORUM_PLATFORM_CSP_REPORT_ONLY` |
+| `Uploads` | The largest result and how many are read at once | `QUORUM_PLATFORM_MAX_RESULT_BYTES` |
+| `First admin` | How the first admin is named, and whether it still does anything; shown only while the variable is set | `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` |
+
+The page reads nothing else and holds no secret: no database address or password, no client secret and no session key. A card of a choice the platform makes no line for, such as the database's with no database, is not drawn. The page is an admin's (`settings.read`); another role that opens it is told which role can. The sidebar shows it, as `Platform` under `Administration`, to an admin alone.
+
 ## What the platform prints at start
 
-Its choices, one log record each, named `choice` and holding the one line that says it, before it serves: the role, when one is set, and the address it is opened at and the port of its probes, then the lines [the admin page](../30-security/10-the-boundary.md) draws, which are the same words written once: how people sign in, how the hop to the pod is served, how it is connected to the database, what it was told about the volume's encryption, what it does not do in this version, the releases of quorum it reads ([the releases page](../95-reference/30-quorum-releases.md#the-releases-read) says which), what the content security policy does, what an upload may hold and, when it is set, how the first admin is named. A record beside them names the organization it serves. With an issuer, the sign-in's line names its host and the session's lifetimes:
+Its choices, one log record each, named `choice` and holding the one line that says it, before it serves: the role, when one is set, and the address it is opened at and the port of its probes, then the lines [the platform page](#where-each-setting-is-shown) draws, which are the same words written once: how people sign in, how the hop to the pod is served, how it is connected to the database, what it was told about the volume's encryption, what it does not do in this version, the releases of quorum it reads ([the releases page](../95-reference/30-quorum-releases.md#the-releases-read) says which), what the content security policy does, what an upload may hold and, when it is set, how the first admin is named. A record beside them names the organization it serves. With an issuer, the sign-in's line names its host and the session's lifetimes:
 
 ```text
 sign-in: the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most

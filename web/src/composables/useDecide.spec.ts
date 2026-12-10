@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { fakePlatform, problem } from '~/test/platform'
+import { fakePlatform, platformConfig, problem } from '~/test/platform'
 import { useDecide } from './useDecide'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -32,6 +32,7 @@ beforeEach(() => {
   platform.current = fake.fetch
   fake.answer('GET /v1/projects', { body: [] })
   useSession().reset()
+  useSession().config.value = platformConfig()
   useSession().me.value = { name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc', role: 'viewer', permissions: ['findings.read'], noAdmin: false }
   useProjects().reset()
   shown = { run: 4, judgementDecision: 'older', lifecycleDecision: 'opened', since: Date.now() - 4_000 }

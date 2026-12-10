@@ -2,6 +2,7 @@ import type { Stack } from './stack'
 import { beginSignIn, expect, giveRole, signedIn, signIn, test } from './fixtures'
 import { mainPorts, ownPorts, people, providerURL } from './server'
 import { startStack } from './stack'
+import { copyFailure, refuseTheClipboard } from './views'
 
 // The sign-in, in the three browsers: they differ on cookies, which is what the OIDC mode's
 // __Host- prefixed, Secure cookies and the local mode's plain one depend on (PF7).
@@ -82,6 +83,52 @@ test.describe('against a platform of its own, in the OIDC mode', { tag: '@browse
     await page.reload()
     await expect(page.getByRole('heading', { name: 'No role yet' })).toBeVisible()
     await expect(page.getByText('No admin exists yet')).toBeHidden()
+  })
+
+  test('copies the identity of a person with no role, whole, and selects it whole with one click', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only Chromium lets a test grant the clipboard')
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await signIn(page, people.newcomer.subject, stack.appURL)
+    await page.goto(stack.appURL)
+    const identity = `localhost:${ownPorts.provider} · ${people.newcomer.subject}`
+
+    const copy = page.getByRole('button', { name: 'Copy your identity' })
+    await expect(copy).toHaveText('Copy')
+    await copy.click()
+
+    await expect(page.getByRole('status').filter({ hasText: 'Copied.' })).toHaveCount(1)
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(identity)
+    await expect(copy).toHaveAccessibleName('Copy your identity')
+    await page.getByText(identity, { exact: true }).click()
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(identity)
+  })
+
+  test('says to select the identity where the browser gives no clipboard, as on plain HTTP', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }))
+    await signIn(page, people.newcomer.subject, stack.appURL)
+    await page.goto(stack.appURL)
+
+    await page.getByRole('button', { name: 'Copy your identity' }).click()
+
+    await expect(page.getByRole('status').filter({ hasText: 'Not copied: select the identity and copy it.' })).toHaveCount(1)
+  })
+
+  test('wraps the words of a refused copy inside the page, at 375 pixels', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'the layout is measured in Chromium')
+    await page.setViewportSize({ width: 375, height: 800 })
+    await refuseTheClipboard(page)
+    await signIn(page, people.newcomer.subject, stack.appURL)
+    await page.goto(stack.appURL)
+    const copy = page.getByRole('button', { name: 'Copy your identity' })
+
+    await copy.click()
+
+    const words = copyFailure(page)
+    await expect(words).toBeVisible()
+    await expect(copy).toHaveAccessibleDescription('Not copied: select the identity and copy it.')
+    const box = (await words.boundingBox())!
+    expect(box.x + box.width).toBeLessThanOrEqual(375)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
   })
 
   test('leaves the no-role page on Check again once an admin has given the role, and when the tab regains its focus', async ({ browser, playwright }) => {

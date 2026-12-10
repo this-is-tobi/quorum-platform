@@ -111,6 +111,13 @@ var layers = []layer{
 		seenIn: "internal/server",
 	},
 	{
+		// admin said the uploads read at once from ingest's constant: the server hands it over in its Source.
+		rule:   "admin never imports ingest: the concurrency reaches it through its Source",
+		binds:  []string{"internal/admin"},
+		breaks: imports(module + "/internal/ingest"),
+		seenIn: "internal/server",
+	},
+	{
 		rule:   "internal/web reads no database: none of its dependencies is the store, the driver or database/sql",
 		binds:  []string{"internal/web"},
 		breaks: dependsOn(module+"/internal/store", "github.com/jackc/pgx/", "database/sql"),

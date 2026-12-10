@@ -7,7 +7,7 @@ import { toast } from 'vue-sonner'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { useToast } from '~/composables/useToast'
-import { fakePlatform, problem } from '~/test/platform'
+import { fakePlatform, platformConfig, problem } from '~/test/platform'
 import QueuePage from './QueuePage.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -161,6 +161,7 @@ beforeEach(() => {
     return fake.fetch(request)
   }
   useSession().reset()
+  useSession().config.value = platformConfig()
   useSession().me.value = triager
   useProjects().reset()
   useProjects().list.value = [payments, web]

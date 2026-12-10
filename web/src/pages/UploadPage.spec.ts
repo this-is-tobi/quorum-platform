@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { fakePlatform, problem } from '~/test/platform'
+import { fakePlatform, platformConfig, problem } from '~/test/platform'
 import UploadPage from './UploadPage.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -66,6 +66,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   useSession().reset()
+  useSession().config.value = platformConfig()
   useProjects().reset()
   useSession().me.value = triager
   fake.answer('GET /v1/projects', { body: [project] })

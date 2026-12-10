@@ -1,0 +1,165 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSession } from '~/composables/useSession'
+import { fakePlatform, problem } from '~/test/platform'
+import PlatformPage from './PlatformPage.vue'
+
+const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
+
+vi.mock('~/lib/api', async (original) => {
+  const module = await original<typeof import('~/lib/api')>()
+  return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
+
+const roles = [
+  { name: 'viewer', permissions: ['projects.read'] },
+  { name: 'admin', permissions: ['projects.read', 'members.read', 'members.write', 'settings.read'] },
+]
+const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, noAdmin: false })
+
+// Decision 31's lines, as the platform writes them: a name, a colon and what it says.
+const lines = [
+  'sign-in: the identity provider at sso.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most',
+  'transport: TLS to the pod, certificate for code.example.com, expires 2027-01-02',
+  'database: PostgreSQL 17.2, row-level security forced on 9 tables; the platform connects as quorum_app, which owns none of them and has no BYPASSRLS; TLS verified',
+  'storage: the volume\'s encryption is not stated: set QUORUM_PLATFORM_STORAGE_ENCRYPTED (the chart\'s config.storageEncrypted)',
+  'runner: none: this version reads uploaded results only',
+  'key custody: none: the platform holds no provider key in this version',
+  'audit: no audit store in this version; the log has a line for each request, with no person and no content',
+  'quorum: reads results of quorum 0.18.0 to 0.19.0 (2 releases held); a newer one is stored, not read, until the platform is updated',
+  'policy: content security policy enforced, 0 reports since start',
+  'uploads: results up to 16.0 MiB, 4 read at once',
+  'first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; 1 admin now, so it does nothing',
+]
+const choices = (given: string[] = lines) => ({ body: { lines: given, signIn: {}, transport: {}, quorum: {}, policy: {}, uploads: {} } })
+
+let fake: ReturnType<typeof fakePlatform>
+let mounted: ReturnType<typeof mount> | undefined
+
+async function page() {
+  mounted = mount(PlatformPage, { attachTo: document.body })
+  await flushPromises()
+  return mounted
+}
+
+function cards(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('section[aria-labelledby]').map(card => ({
+    title: card.get('h2').text(),
+    lines: card.findAll('li').map(li => li.text()),
+  }))
+}
+
+beforeEach(() => {
+  fake = fakePlatform()
+  platform.current = fake.fetch
+  useSession().reset()
+  useSession().config.value = { version: '0.2.0', mode: 'oidc', quorum: { first: '0.18.0', last: '0.19.0' }, cspReportOnly: false, roles }
+  useSession().me.value = person('admin', ['settings.read'])
+  fake.answer('GET /v1/admin/choices', choices())
+})
+
+afterEach(() => {
+  mounted?.unmount()
+  mounted = undefined
+  document.body.replaceChildren()
+})
+
+describe('platformPage', () => {
+  it('names the page What the platform chose', async () => {
+    const wrapper = await page()
+
+    expect(wrapper.findAll('h1').map(h1 => h1.text())).toEqual(['What the platform chose'])
+  })
+
+  it('draws each line the platform sends in the card of its name, as it comes and without its name', async () => {
+    const wrapper = await page()
+
+    expect(cards(wrapper)).toEqual([
+      { title: 'Sign-in', lines: [lines[0]!.slice('sign-in: '.length)] },
+      { title: 'Transport', lines: [lines[1]!.slice('transport: '.length)] },
+      { title: 'Database', lines: [lines[2]!.slice('database: '.length)] },
+      { title: 'Storage', lines: [lines[3]!.slice('storage: '.length)] },
+      { title: 'Runner', lines: ['none: this version reads uploaded results only'] },
+      { title: 'Keys', lines: ['none: the platform holds no provider key in this version'] },
+      { title: 'Audit', lines: [lines[6]!.slice('audit: '.length)] },
+      { title: 'quorum releases', lines: [lines[7]!.slice('quorum: '.length)] },
+      { title: 'Content security policy', lines: [lines[8]!.slice('policy: '.length)] },
+      { title: 'Uploads', lines: ['results up to 16.0 MiB, 4 read at once'] },
+      { title: 'First admin', lines: [lines[10]!.slice('first admin: '.length)] },
+    ])
+  })
+
+  it('leaves out the card of a line the platform does not send, as a platform with no database does', async () => {
+    fake.answer('GET /v1/admin/choices', choices(lines.filter(line => !line.startsWith('database:') && !line.startsWith('first admin:'))))
+
+    const wrapper = await page()
+
+    expect(cards(wrapper).map(card => card.title)).toEqual(['Sign-in', 'Transport', 'Storage', 'Runner', 'Keys', 'Audit', 'quorum releases', 'Content security policy', 'Uploads'])
+  })
+
+  it('names each card for its heading, so that a screen reader reads them as regions', async () => {
+    const wrapper = await page()
+
+    const card = wrapper.get('section[aria-labelledby]')
+    expect(card.get(`#${card.attributes('aria-labelledby')}`).text()).toBe('Sign-in')
+  })
+
+  it('keeps a later platform\'s lines in the same cards, and gives a name it has no card for a card of its own', async () => {
+    fake.answer('GET /v1/admin/choices', choices([lines[0]!, 'runner: a sandbox on this cluster', lines[4]!, 'tracing: spans go to otel.example.com']))
+
+    const wrapper = await page()
+
+    expect(cards(wrapper)).toEqual([
+      { title: 'Sign-in', lines: [lines[0]!.slice('sign-in: '.length)] },
+      { title: 'Runner', lines: ['a sandbox on this cluster', 'none: this version reads uploaded results only'] },
+      { title: 'tracing', lines: ['spans go to otel.example.com'] },
+    ])
+  })
+
+  it('draws a line that holds no name as a card with a heading of its own words', async () => {
+    fake.answer('GET /v1/admin/choices', choices(['a line with no name']))
+
+    const wrapper = await page()
+
+    expect(cards(wrapper)).toEqual([{ title: 'Other', lines: ['a line with no name'] }])
+  })
+
+  it('draws the characters a person could not see as their labels', async () => {
+    fake.answer('GET /v1/admin/choices', choices([`sign-in: the provider${String.fromCharCode(0x202E)} at sso.example.com`, `t${String.fromCharCode(0x200B)}x: one`]))
+
+    const wrapper = await page()
+
+    expect(cards(wrapper)).toEqual([
+      { title: 'Sign-in', lines: ['the provider<U+202E> at sso.example.com'] },
+      { title: 't<U+200B>x', lines: ['one'] },
+    ])
+  })
+
+  it('reads the choices alone: the members are another page\'s call', async () => {
+    await page()
+
+    expect(fake.requests.map(request => `${request.method} ${new URL(request.url).pathname}`)).toEqual(['GET /v1/admin/choices'])
+  })
+
+  it('says the choices did not load as the platform said it, in the frame\'s error with a Reload that asks again', async () => {
+    fake.answer('GET /v1/admin/choices', problem(500, 'internal', 'Something went wrong on the platform\'s side; its log holds request abc.'))
+    const wrapper = await page()
+
+    expect(wrapper.text()).toContain('The platform\'s choices did not load: Something went wrong on the platform\'s side; its log holds request abc. Reload to try again.')
+    expect(wrapper.findAll('section[aria-labelledby]')).toHaveLength(0)
+    fake.answer('GET /v1/admin/choices', choices(lines.slice(0, 1)))
+    await wrapper.findAll('button').find(button => button.text() === 'Reload')!.trigger('click')
+    await flushPromises()
+
+    expect(cards(wrapper).map(card => card.title)).toEqual(['Sign-in'])
+  })
+
+  it('says which role can open the page to a role that cannot', async () => {
+    useSession().me.value = person('viewer', ['projects.read'])
+    fake.answer('GET /v1/admin/choices', problem(403, 'authz.denied', 'Your role cannot do this.'))
+
+    const wrapper = await page()
+
+    expect(wrapper.text()).toContain('The platform\'s choices did not load: Your role, viewer, cannot open the platform page: an admin can. Reload to try again.')
+  })
+})

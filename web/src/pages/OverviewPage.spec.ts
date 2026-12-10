@@ -89,7 +89,7 @@ function answerAll() {
 
 async function page(options: { me?: Me, list?: Project[], routes?: string[], mode?: 'oidc' | 'local' } = {}) {
   useSession().me.value = options.me ?? admin
-  useSession().config.value = { version: '0.2.0', mode: options.mode ?? 'oidc', issuerHost: options.mode === 'local' ? '' : 'sso.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false }
+  useSession().config.value = { version: '0.2.0', mode: options.mode ?? 'oidc', issuerHost: options.mode === 'local' ? '' : 'sso.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false, roles: [] }
   useProjects().list.value = options.list ?? [listed('acme-payments', 12), listed('acme-web', 6)]
   const component = { render: () => null }
   router = createRouter({
