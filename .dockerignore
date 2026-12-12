@@ -6,6 +6,7 @@
 .github/
 bin/
 .tools/
+dist/
 *.test
 coverage.out
 coverage.html
