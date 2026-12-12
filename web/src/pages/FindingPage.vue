@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { ChevronLeft, ChevronRight, FileCode, SearchX, SignalHigh, SignalLow, SignalMedium } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, ExternalLink, FileCode, SearchX, SignalHigh, SignalLow, SignalMedium } from '@lucide/vue'
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import ClampedText from '~/components/ClampedText.vue'
@@ -22,7 +22,8 @@ import { useSession } from '~/composables/useSession'
 import { api, ApiProblem } from '~/lib/api'
 import { parseSort } from '~/lib/filters'
 import { focusLost } from '~/lib/focus'
-import { announceFinding, cards, coverageWords, findingHead, loadingFinding, noSuchFinding, pager, relatedLines, voteLines, voteWhy, whereParts, withheldWords } from '~/lib/words/finding'
+import { announceFinding, cards, coverageWords, fileOf, findingHead, loadingFinding, noSuchFinding, pager, relatedLines, voteLines, voteWhy, whereParts, withheldWords } from '~/lib/words/finding'
+import { viewOnForge } from '~/lib/words/forge'
 import { historyHeading } from '~/lib/words/history'
 
 /**
@@ -31,6 +32,7 @@ import { historyHeading } from '~/lib/words/history'
  * screen). `Previous` and `Next` follow the queue the person came from: the filter and the sort the address carries go to
  * the platform, which reads the neighbours in the same order the queue shows, so that they reach past the queue's first
  * page; across projects the address carries the filter less its `project` words, and they walk the finding's own project.
+ * A finding found by a CI job's run links its place to the file on the job's forge, `View on <host>`, from what the platform names of the run.
  * The related code is read from the page's own fields. The page is the same one from a finding to the next: the answer for
  * a finding the person has left is dropped, the card is made anew for the finding that comes, and the focus never falls
  * to `body`. At the start and the end of the list the button with nowhere to go is drawn disabled, so that the pager keeps
@@ -99,6 +101,7 @@ const position = computed(() => neighbours.value === undefined ? '' : neighbours
 
 const head = computed(() => page.value && findingHead(page.value))
 const where = computed(() => page.value && whereParts(page.value))
+const onForge = computed(() => page.value && viewOnForge(page.value.occurrence.link, fileOf(page.value), page.value.occurrence.line))
 const withheld = computed(() => page.value && withheldWords(page.value))
 const votes = computed(() => page.value ? voteLines(page.value) : [])
 const related = computed(() => page.value ? relatedLines(page.value) : [])
@@ -189,6 +192,10 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
           <FileCode class="size-4" aria-hidden="true" />
           <span class="font-mono text-foreground"><ShownText :text="where.place" /></span>
           <ShownText :text="where.rest" />
+          <a v-if="onForge" :href="onForge.href" rel="noopener noreferrer" referrerpolicy="no-referrer" class="inline-flex min-h-6 items-center gap-1 text-foreground underline underline-offset-3">
+            <ExternalLink class="size-3.5" aria-hidden="true" />
+            <ShownText :text="onForge.text" />
+          </a>
         </p>
       </section>
 

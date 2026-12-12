@@ -166,13 +166,16 @@ from runs where project_id = $1 and status = 'read' order by number desc limit 1
 -- name: FindingOccurrence :one
 -- The occurrence of a finding in the run the caller names, or in the last run that found it when none is
 -- named, as it was stored; no row when the named run holds none. With what the page needs of the run: its
--- number and digest, its view, the commit its diff ended at, the profile's failOn and the run's
--- related-code summary.
+-- number and digest, its view, the commit its diff ended at, the profile's failOn, the run's related-code
+-- summary, and what a link to the file on the forge is built from: the run's provenance and claims, and the
+-- kind of its source and the commit of one that lists paths.
 select
     o.id, o.list, o.verdict_id, o.line, o.cited_line, o.category, o.rule, o.summary, o.evidence, o.evidence_row,
     o.quote_matched, o.found_by, o.test_coverage, o.kept_votes, o.total_votes, o.confidence, o.related_code, o.function,
-    r.number as run, r.digest, r.view,
+    r.number as run, r.digest, r.view, r.provenance, r.claims,
     coalesce(r.source ->> 'head', '')::text as head,
+    coalesce(r.source ->> 'kind', '')::text as source_kind,
+    coalesce(r.source ->> 'commit', '')::text as source_commit,
     coalesce(r.meta #>> array['profiles', f.profile, 'failOn'], '')::text as fail_on,
     (r.meta -> 'relatedCode')::jsonb as run_related_code
 from findings f

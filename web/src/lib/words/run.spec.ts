@@ -175,6 +175,13 @@ describe('runWords', () => {
     ])
   })
 
+  it('leaves the provenance of a run whose CI claims it holds to the line the page draws under it', () => {
+    const claims = { forge: 'github', host: 'github.com', repository: 'example/project', repositoryId: 74, workflow: '.github/workflows/quorum.yml', ref: 'refs/heads/main', event: 'push', commit: 'd'.repeat(40), runId: 1234, runAttempt: 1 }
+
+    expect(runWords(full({}, { provenance: 'ci', uploadedBy: '', claims }), context).about).toBe('range aaaaaaa...ccccccc · quorum 0.18.0 · a full result')
+    expect(runWords(full({}, { provenance: 'upload', claims }), context).about).toMatch(/ · uploaded by Ada$/)
+  })
+
   it('names the provenance of a run and who uploaded it', () => {
     expect(runWords(full({}, { provenance: 'ci', uploadedBy: '' }), context).about).toMatch(/ · sent by CI$/)
     expect(runWords(full({}, { provenance: 'runner', uploadedBy: '' }), context).about).toMatch(/ · run by a runner$/)

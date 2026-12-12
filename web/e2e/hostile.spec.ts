@@ -1,8 +1,9 @@
 import type { APIRequestContext, Locator } from '@playwright/test'
 import { corpus, vectors } from './corpus'
-import { expect, freshSlug, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { expect, freshSlug, githubJob, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { reachable } from './reachable'
 import { main, people } from './server'
+import { markRunAsCI } from './stack'
 import { viewNamed } from './views'
 
 // The result of quorum's hostile inputs, uploaded once for the file: every text it holds (a summary, the
@@ -10,6 +11,8 @@ import { viewNamed } from './views'
 // XSS corpus's, which `gen-hostile` wrote into it (PF28). What the pages draw of it is text.
 let admin: APIRequestContext
 let project: string
+// The same result in a project of its own, whose one run a CI job's claims are written on, as a forge's token would make them.
+let ciProject: string
 
 test.beforeAll(async ({ playwright }) => {
   admin = await signedIn(playwright, people.admin.subject)
@@ -17,6 +20,10 @@ test.beforeAll(async ({ playwright }) => {
   await newProject(admin, project)
   const stored = await upload(admin, project, resultFile('hostile'))
   expect(stored.status(), await stored.text()).toBe(201)
+  ciProject = freshSlug('hostile-ci')
+  await newProject(admin, ciProject)
+  const ciStored = await upload(admin, ciProject, resultFile('hostile'))
+  expect(ciStored.status(), await ciStored.text()).toBe(201)
 })
 
 test.afterAll(async () => {
@@ -132,6 +139,92 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
   // look is taken again until it is clean (a look that stays unclean fails with what it held), and then in the dialogs
   // and the requests the pages made. The fixture fails the test on any request off the origin as well.
   await expect.poll(() => page.evaluate(reachable), 'the queue, looked at again').toEqual(looks([]))
+  expect(dialogs).toEqual([])
+  expect(offOrigin).toEqual([])
+})
+
+// What a page of the CI run holds that could act is what the hostile project's own pages hold, and the links of the forge the
+// claims make, which are the only addresses it may name besides its own.
+const noneBut = (links: string[]) => ({ fetching: [], scripts: ['the display choices', '/assets/'], links, handlers: [] })
+const ciRepository = () => `https://github.com/example/${ciProject}`
+
+test('draws the claims of a CI run as text, whatever the corpus puts in them, and links the forge the claims name and nothing else', { tag: '@browsers' }, async ({ page, offOrigin }) => {
+  const dialogs: string[] = []
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message())
+    void dialog.dismiss()
+  })
+  await signIn(page, people.admin.subject)
+
+  for (const { name, input } of corpus.inputs) {
+    // The text of every claim a CI's token carries and the line draws: the repository, the workflow, the ref, the event, the commit.
+    // No repository of the corpus is the shape of one, so the run has no link to a forge at all.
+    markRunAsCI(ciProject, 1, { ...githubJob, repository: input, workflow: input, ref: input, event: input, commit: input, actor: input, runnerEnvironment: input })
+    await page.goto(`/projects/${ciProject}/runs/1`)
+    const provenance = page.locator('[data-slot="run-provenance"]')
+    await expect(provenance, name).toContainText('What CI says it ran')
+    await expect(provenance.locator('p').first(), name).toContainText(`from CI on github.com: ${input} · `)
+    await expect(provenance.locator('p').first(), name).toContainText(` · commit ${input.slice(0, 7)} · run 1234 attempt 1`)
+    expect(await page.evaluate(reachable), name).toEqual(noneBut([]))
+
+    // A repository of the shape, with the corpus in the rest: what the text says changes no address of the line.
+    markRunAsCI(ciProject, 1, { ...githubJob, repository: `example/${ciProject}`, workflow: input, ref: input, event: input, actor: input, runnerEnvironment: input })
+    await page.goto(`/projects/${ciProject}/runs/1`)
+    await expect(provenance, name).toContainText('What CI says it ran')
+    await expect(provenance.locator('p').first(), name).toContainText(` · ${input} · commit 1f3a9c2 · `)
+    expect(await page.evaluate(reachable), name).toEqual(noneBut([ciRepository(), `${ciRepository()}/commit/${githubJob.commit}`, `${ciRepository()}/actions/runs/1234/attempts/1`]))
+  }
+
+  // The runs' list says the event in a few words, and draws the corpus as text there as well.
+  await page.goto(`/projects/${ciProject}/runs`)
+  await expect(page.locator('td[data-label="Provenance"]').first()).toBeVisible()
+  expect(await page.evaluate(reachable)).toEqual(noneBut([]))
+  expect(dialogs).toEqual([])
+  expect(offOrigin).toEqual([])
+})
+
+test('links a finding of a CI run to its file on the forge only as the file\'s own path, written a segment at a time', { tag: '@browsers' }, async ({ page, offOrigin }) => {
+  test.setTimeout(180_000)
+  const dialogs: string[] = []
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message())
+    void dialog.dismiss()
+  })
+  markRunAsCI(ciProject, 1, { ...githubJob, repository: `example/${ciProject}` })
+  await signIn(page, people.admin.subject)
+  const head = '3333333333333333333333333333333333333333'
+  const rows = await queueOf(admin, ciProject)
+  expect(rows.length).toBeGreaterThan(30)
+
+  let linked = 0
+  for (const row of rows) {
+    await page.goto(`/projects/${ciProject}/findings/${row.number}`)
+    await expect(page.locator('[data-slot="finding-head"]'), row.file).toBeVisible()
+    const looked = await page.evaluate(reachable)
+    // A file the platform can name has the one link of its path, and one it cannot (an empty or a dot segment, a lone surrogate) has none.
+    const segments = row.file.split('/')
+    const nameable = row.file.isWellFormed() && segments.every(segment => segment !== '' && segment !== '.' && segment !== '..')
+    if (!nameable) {
+      expect(looked, row.file).toEqual(noneBut([]))
+      continue
+    }
+    const prefix = `${ciRepository()}/blob/${head}/`
+    expect(looked.links, row.file).toHaveLength(1)
+    const [href] = looked.links as [string]
+    expect(href.startsWith(prefix), row.file).toBe(true)
+    // The address is a path of components and, at most, the line's fragment: no character of it says anything but a name.
+    const [path, fragment] = href.slice(prefix.length).split('#')
+    expect(path, row.file).toMatch(/^[\w.!~*'()%-]+(?:\/[\w.!~*'()%-]+)*$/)
+    expect(fragment ?? '', row.file).toBe(row.line > 0 ? `L${row.line}` : '')
+    expect(path!.split('/').map(decodeURIComponent).join('/'), row.file).toBe(row.file)
+    expect({ ...looked, links: [] }, row.file).toEqual(noneBut([]))
+    const link = page.locator('a[referrerpolicy="no-referrer"]')
+    await expect(link, row.file).toHaveAttribute('href', href)
+    await expect(link, row.file).toHaveAttribute('rel', 'noopener noreferrer')
+    await expect(link, row.file).toHaveAttribute('referrerpolicy', 'no-referrer')
+    linked += 1
+  }
+  expect(linked).toBeGreaterThan(5)
   expect(dialogs).toEqual([])
   expect(offOrigin).toEqual([])
 })

@@ -1,7 +1,9 @@
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { changedResult, expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { changedResult, expect, freshSlug, githubJob, giveRole, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { reachable } from './reachable'
 import { people } from './server'
+import { markRunAsCI } from './stack'
 
 // The run's page, the runs page and the dashboard, in Chromium (Decision 23; the stored-unread download and a refused run's
 // page in the three): what a run says of itself in the words of Decision 34, the people who sent it, and how the frame and
@@ -143,7 +145,7 @@ test('draws the runs page: the time and tokens beside the coverage, then a row f
   await page.setViewportSize({ width: 375, height: 800 })
   await expect(page.getByRole('table', { name: `Runs of ${slug}, newest first` })).toHaveCSS('display', 'block')
   await expect(rows.nth(2).getByRole('link', { name: '#1' })).toBeVisible()
-  await expect(rows.nth(2).locator('td').nth(3)).toHaveAttribute('data-label', 'Kept')
+  await expect(rows.nth(2).locator('td').nth(4)).toHaveAttribute('data-label', 'Kept')
 
   // The upload is offered where it can be made.
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -237,6 +239,52 @@ test('names the provenance and the uploader of every run', async ({ page }) => {
   // The API says the same: an upload is a claim, whose provenance is `upload` and whose uploader is the person.
   const first = await (await admin.get(`/v1/projects/${slug}/runs/1`)).json() as { provenance: string, uploadedBy: string }
   expect(first).toMatchObject({ provenance: 'upload', uploadedBy: people.triager.name })
+})
+
+// What an anchor of the page says of where it goes and what it hands over, read from the DOM.
+function anchorsOf(anchors: Locator) {
+  return anchors.evaluateAll(links => links.map(link => ({
+    text: link.textContent,
+    href: link.getAttribute('href'),
+    rel: link.getAttribute('rel'),
+    referrerpolicy: link.getAttribute('referrerpolicy'),
+  })))
+}
+
+test('links a CI run\'s repository, pull request, commit and run, and its findings\' files, to its forge and nowhere else', async ({ page }) => {
+  const slug = freshSlug('forge')
+  await newProject(admin, slug)
+  expect((await upload(admin, slug, resultFile('all-profiles'))).status()).toBe(201)
+  markRunAsCI(slug, 1, { ...githubJob, repository: `example/${slug}`, event: 'pull_request', ref: 'refs/pull/7/merge', pullRequest: 7 })
+  const repository = `https://github.com/example/${slug}`
+  const noReferrer = { rel: 'noopener noreferrer', referrerpolicy: 'no-referrer' }
+
+  await open(page, people.admin.subject, `/projects/${slug}/runs/1`)
+  const provenance = page.locator('[data-slot="run-provenance"]')
+  await expect(provenance).toContainText('What CI says it ran')
+  expect(await anchorsOf(provenance.locator('a'))).toEqual([
+    { text: `example/${slug}`, href: repository, ...noReferrer },
+    { text: 'pull request 7', href: `${repository}/pull/7`, ...noReferrer },
+    { text: 'commit 1f3a9c2', href: `${repository}/commit/${githubJob.commit}`, ...noReferrer },
+    { text: 'run 1234 attempt 1', href: `${repository}/actions/runs/1234/attempts/1`, ...noReferrer },
+  ])
+  // Nothing else of the page reaches off the platform: the four links are the page's only addresses, and it fetches and runs nothing.
+  expect(await page.evaluate(reachable)).toMatchObject({
+    fetching: [],
+    handlers: [],
+    links: [repository, `${repository}/pull/7`, `${repository}/commit/${githubJob.commit}`, `${repository}/actions/runs/1234/attempts/1`],
+  })
+
+  // A finding's file is at the head of the run's range, the line after a fragment, each segment of the path written as a component.
+  const [found] = await queueOf(admin, slug)
+  const head = (JSON.parse(resultFile('all-profiles').buffer.toString()) as { meta: { source: { head: string } } }).meta.source.head
+  await page.goto(`/projects/${slug}/findings/${found!.number}`)
+  const onForge = page.locator('a[referrerpolicy="no-referrer"]')
+  await expect(onForge).toBeVisible()
+  const file = found!.file.split('/').map(encodeURIComponent).join('/')
+  const href = `${repository}/blob/${head}/${file}#L${found!.line}`
+  expect(await anchorsOf(onForge)).toEqual([{ text: 'View on github.com', href, ...noReferrer }])
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], handlers: [], links: [href] })
 })
 
 test('leads to the runs, a run and the dashboard from the frame and from the upload page', async ({ page }) => {

@@ -10,7 +10,7 @@ const row = (extra: Partial<Row> = {}): Row => ({ number: 16, provenance: 'uploa
 describe('the words of the runs page (5.6)', () => {
   it('names the page and its columns as the design does', () => {
     expect(runsTitle).toBe('Runs')
-    expect(runsColumns).toEqual({ run: 'Run', source: 'Source', quorum: 'quorum', received: 'Received', kept: 'Kept', gaps: 'Gaps', took: 'Took', tokens: 'Tokens', status: 'Status' })
+    expect(runsColumns).toEqual({ run: 'Run', source: 'Source', quorum: 'quorum', provenance: 'Provenance', received: 'Received', kept: 'Kept', gaps: 'Gaps', took: 'Took', tokens: 'Tokens', status: 'Status' })
     expect(showMoreRuns).toBe('Show more runs')
     expect(noRunsYet.title).toBe('No run yet.')
     expect(runsTable('acme-payments')).toEqual({ label: 'Runs of acme-payments', caption: 'Runs of acme-payments, newest first' })
@@ -34,6 +34,7 @@ describe('the words of the runs page (5.6)', () => {
   it('words the cells of a run that was read', () => {
     expect(runCells(row())).toEqual({
       source: `range ${'a'.repeat(7)}...${'c'.repeat(7)}`,
+      provenance: 'uploaded by Ada',
       kept: '4 · 3 new',
       gaps: { text: 'none', count: 0 },
       took: '7m48s',
@@ -53,7 +54,33 @@ describe('the words of the runs page (5.6)', () => {
   it('has a dash in every cell of a run nothing was read of', () => {
     const unread = runCells(row({ status: 'stored-unread', source: undefined, kept: 0, new: 0, gaps: undefined, durationMs: undefined, tokensIn: undefined, tokensOut: undefined }))
 
-    expect(unread).toEqual({ source: '', kept: '—', gaps: { text: '—', count: 0 }, took: '—', tokens: '—', quiet: { kept: true, gaps: true, took: true, tokens: true } })
+    expect(unread).toEqual({ source: '', provenance: 'uploaded by Ada', kept: '—', gaps: { text: '—', count: 0 }, took: '—', tokens: '—', quiet: { kept: true, gaps: true, took: true, tokens: true } })
     expect(runCells(row({ status: 'refused' })).kept).toBe('—')
+  })
+})
+
+describe('the provenance cell', () => {
+  const ci = { forge: 'github', host: 'github.com', repository: 'example/project', repositoryId: 74, workflow: '.github/workflows/quorum.yml', ref: 'refs/heads/main', event: 'push', commit: 'd'.repeat(40), runId: 1234, runAttempt: 1 }
+
+  it('says who uploaded a run, and that a run was uploaded when no name is known', () => {
+    expect(runCells(row()).provenance).toBe('uploaded by Ada')
+    expect(runCells(row({ uploadedBy: '' })).provenance).toBe('uploaded')
+  })
+
+  it('says a CI run by what started it, as the run page words the event', () => {
+    expect(runCells(row({ provenance: 'ci', uploadedBy: '', claims: ci })).provenance).toBe('CI · push to main')
+    expect(runCells(row({ provenance: 'ci', uploadedBy: '', claims: { ...ci, ref: 'refs/tags/v1.2.0' } })).provenance).toBe('CI · push of tag v1.2.0')
+    expect(runCells(row({ provenance: 'ci', uploadedBy: '', claims: { ...ci, event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231 } })).provenance).toBe('CI · pull request 231')
+    expect(runCells(row({ provenance: 'ci', uploadedBy: '', claims: { ...ci, event: 'schedule' } })).provenance).toBe('CI · schedule on main')
+    expect(runCells(row({ provenance: 'ci', uploadedBy: '', claims: { ...ci, event: 'workflow_dispatch' } })).provenance).toBe('CI · run by hand on main')
+  })
+
+  it('says the words of a run it has no claims of, as the run page does', () => {
+    expect(runCells(row({ provenance: 'ci', uploadedBy: '' })).provenance).toBe('sent by CI')
+    expect(runCells(row({ provenance: 'runner', uploadedBy: '' })).provenance).toBe('run by a runner')
+  })
+
+  it('says the provenance of a run nothing was read of', () => {
+    expect(runCells(row({ status: 'stored-unread', provenance: 'ci', uploadedBy: '', claims: ci })).provenance).toBe('CI · push to main')
   })
 })

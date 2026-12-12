@@ -1,6 +1,8 @@
 import type { components } from '~/types/api'
+import { commitURL, pullRequestURL, repositoryURL, runURL } from '~/lib/forge'
 
 type Binding = components['schemas']['Binding']
+type CIClaims = components['schemas']['CIClaims']
 
 /** The settings card's title, its anchor (the dashboard's link ends in it) and what its load is of. */
 export const ciTitle = 'Results from CI'
@@ -214,3 +216,76 @@ export function removeBody(project: string): string {
 }
 
 export const removeDialog = { confirm: 'Remove', cancel: 'Cancel' } as const
+
+/** A piece of a CI run's line: plain words, or words that are a link to the forge when the claims make one. */
+export interface Part { text: string, href?: string }
+
+/** What a run page says under a CI run's line: the platform checks who submitted, and the result is the job's word. */
+export const provenanceNote = 'What CI says it ran: the platform checked which job submitted, not what it ran.'
+
+// A ref's own name: the branch or the tag a person knows it by, and any other ref as the claims wrote it.
+function refName(ref: string): string {
+  return ref.replace(/^refs\/(?:heads|tags)\//, '')
+}
+
+/**
+ * What started a CI job, in a few words: `push to <branch>`, `push of tag <tag>`, `pull request <n>`, `schedule on <branch>`
+ * and `run by hand on <branch>`. An event the platform has no words for is written as the claims name it.
+ */
+export function eventWords(c: Pick<CIClaims, 'event' | 'ref' | 'pullRequest'>): string {
+  const on = (words: string, preposition: string) => c.ref === '' ? words : `${words} ${preposition} ${refName(c.ref)}`
+  switch (c.event) {
+    case 'push':
+      return c.ref.startsWith('refs/tags/') ? `push of tag ${refName(c.ref)}` : on('push', 'to')
+    case 'pull_request':
+      return c.pullRequest === undefined || c.pullRequest === 0 ? 'pull request' : `pull request ${c.pullRequest}`
+    case 'schedule':
+      return on('schedule', 'on')
+    case 'workflow_dispatch':
+      return on('run by hand', 'on')
+    default:
+      return c.event
+  }
+}
+
+// A workflow is named by its file, whichever directory the claims put it in.
+const fileNameOf = (workflow: string) => workflow.slice(workflow.lastIndexOf('/') + 1)
+
+// Pieces whose neighbours are plain words read as one piece of words, so that a line is its links and what is between them.
+function merged(parts: Part[]): Part[] {
+  return parts.reduce<Part[]>((line, part) => {
+    const last = line.at(-1)
+    if (last !== undefined && last.href === undefined && part.href === undefined) {
+      line[line.length - 1] = { text: last.text + part.text }
+    } else {
+      line.push(part)
+    }
+    return line
+  }, [])
+}
+
+/**
+ * The line a CI run says of itself, `from CI on <host>: <repository> · <workflow file> · <event> · commit <first 7> · run <id>
+ * attempt <n>`, as the pieces the page draws: the repository, the pull request of a pull request's event, the commit and the run
+ * are links to the forge, each only where the claims make an address (`forge.ts`), and every piece is the text a CI wrote, which
+ * the page draws through `ShownText`. A claim that is no host makes no link of the rest, and a host that is missing is not said.
+ */
+export function provenanceLine(c: CIClaims): Part[] {
+  const link = (text: string, href: string | undefined): Part => href === undefined ? { text } : { text, href }
+  const items: Part[] = [
+    link(c.repository, repositoryURL(c)),
+    { text: fileNameOf(c.workflow) },
+    link(eventWords(c), c.event === 'pull_request' ? pullRequestURL(c) : undefined),
+    ...c.commit === '' ? [] : [link(`commit ${c.commit.slice(0, 7)}`, commitURL(c, c.commit))],
+    link(`run ${c.runId} attempt ${c.runAttempt}`, runURL(c)),
+  ].filter(part => part.text !== '')
+  return merged([
+    { text: c.host === '' ? 'from CI: ' : `from CI on ${c.host}: ` },
+    ...items.flatMap((part, index) => index === 0 ? [part] : [{ text: ' · ' }, part]),
+  ])
+}
+
+/** What the runs' list says of a CI run: `CI · <event>`. */
+export function provenanceShort(c: CIClaims): string {
+  return `CI · ${eventWords(c)}`
+}

@@ -1,3 +1,4 @@
+import type { components } from '~/types/api'
 import { commitWords, plural } from './values'
 
 /**
@@ -34,4 +35,21 @@ export function sourceWords(source: Source | Record<string, unknown>): string {
     default:
       return 'a source this platform cannot describe'
   }
+}
+
+type Run = components['schemas']['RunView']
+
+const provenanceWords: Record<Run['provenance'], string> = {
+  upload: 'uploaded',
+  ci: 'sent by CI',
+  runner: 'run by a runner',
+}
+
+/**
+ * How a run reached the platform, in a few words: `uploaded by <name>`, `uploaded`, `sent by CI` and `run by a runner`. It lives
+ * with the source's words, which the run's page and the runs' list both draw, so that neither page's words depend on the other's.
+ */
+export function provenanceOf(run: Pick<Run, 'provenance' | 'uploadedBy'>): string {
+  const by = run.provenance === 'upload' && run.uploadedBy !== '' ? ` by ${run.uploadedBy}` : ''
+  return `${Object.hasOwn(provenanceWords, run.provenance) ? provenanceWords[run.provenance] : run.provenance}${by}`
 }

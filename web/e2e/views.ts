@@ -17,6 +17,9 @@ export interface Where {
   archived?: string
   /** A project that holds a trust binding, for the views of CI's trust. */
   ci?: string
+  /** A project whose first run is a CI job's, with GitHub's claims, and the number of a finding of it, for the views of a CI run. */
+  ciRun?: string
+  ciRunFinding?: number
 }
 
 /** A view of the app, as the specs that open every view say it. */
@@ -257,6 +260,7 @@ export const mainViews: View[] = [
   { name: 'queue-failed', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByText(/^The queue did not load/), before: refuseQueue },
   { name: 'findings', path: () => '/findings', as: people.admin.subject, ready: page => page.getByRole('grid', { name: 'Findings across projects', exact: true }) },
   { name: 'finding', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByText('the quote matched line') },
+  { name: 'finding-ci', path: ({ ciRun, ciRunFinding }) => `/projects/${ciRun}/findings/${ciRunFinding}`, as: people.admin.subject, ready: page => page.getByText('View on github.com', { exact: true }) },
   { name: 'finding-public', path: ({ publicProject, publicFinding }) => `/projects/${publicProject}/findings/${publicFinding}`, as: people.admin.subject, ready: page => page.getByText('the public view withheld reasoning and the finder\'s discarded findings') },
   { name: 'finding-decided', path: ({ project, decided }) => `/projects/${project}/findings/${decided}`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Reopen', exact: true }) },
   { name: 'finding-why-false', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: askWhy('Mark false…') },
@@ -264,6 +268,7 @@ export const mainViews: View[] = [
   { name: 'finding-viewer', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot triage: a triager or an admin can.', { exact: true }) },
   { name: 'finding-not-found', path: ({ project }) => `/projects/${project}/findings/999999`, as: people.admin.subject, ready: page => page.getByText('No such finding.', { exact: true }) },
   { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: page => page.getByText('Coverage', { exact: true }) },
+  { name: 'run-ci', path: ({ ciRun }) => `/projects/${ciRun}/runs/1`, as: people.admin.subject, ready: page => page.getByText('What CI says it ran: the platform checked which job submitted, not what it ran.', { exact: true }) },
   { name: 'run-public', path: ({ project }) => `/projects/${project}/runs/2`, as: people.admin.subject, ready: page => page.getByText('withheld from a public view').first() },
   { name: 'run-stored', path: ({ project }) => `/projects/${project}/runs/3`, as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'stored, not read' }) },
   { name: 'run-refused', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'refused when read' }), before: refuseRun },

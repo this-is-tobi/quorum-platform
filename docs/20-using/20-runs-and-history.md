@@ -87,7 +87,15 @@ range 1111111...3333333 · quorum 0.18.0 · a full result · uploaded by Ada
 code-review, security · started 05:04:05 on 2026-11-30 · took 7m42s · read in 1.5s
 ```
 
-The first line is where the run's diff came from, the release of quorum that wrote it, whether it is a full result or a public view, and how it reached the platform: `uploaded by <name>` for an upload, which is a claim of the person who made it and not a proof of the code (the run keeps its provenance, `upload`, and the uploader), or `sent by CI` for a result a CI job submitted with a submit token, which is a claim of that job as much (the run keeps its provenance, `ci`, and the claims the forge's token made of the job, which [the API](../95-reference/10-api.md) shows, and no uploader, since no person of the platform sent it). The second is the profiles in the order the result lists them, when the review started, in the browser's own time zone, how long it took and how long the platform took to read it. `Open its findings` opens the queue at the findings of this run, whatever their status or judgement, and `Download the result` saves the exact bytes it was uploaded as.
+The first line is where the run's diff came from, the release of quorum that wrote it, whether it is a full result or a public view, and, for an upload, `uploaded by <name>`: a claim of the person who made it and not a proof of the code (the run keeps its provenance, `upload`, and the uploader). A result a CI job submitted with a submit token is a claim of that job as much, and says so in two lines of its own under the first, in place of `uploaded by`:
+
+```text
+range 1111111...3333333 · quorum 0.19.0 · a full result
+from CI on github.com: acme/payments · review.yml · pull request 42 · commit 3333333 · run 1234 attempt 1
+What CI says it ran: the platform checked which job submitted, not what it ran.
+```
+
+The run keeps its provenance, `ci`, and the claims the forge's token made of the job, which [the API](../95-reference/10-api.md) shows, and no uploader, since no person of the platform sent it. [Results from CI](./25-results-from-ci.md#what-a-run-from-ci-shows) says what each part of the line is and where its links go. The head's last line is the profiles in the order the result lists them, when the review started, in the browser's own time zone, how long it took and how long the platform took to read it. `Open its findings` opens the queue at the findings of this run, whatever their status or judgement, and `Download the result` saves the exact bytes it was uploaded as.
 
 The rest of the page is cards. **Profiles** is a table, a row for each profile:
 
@@ -129,7 +137,7 @@ A run **stored and not read** has a warning in place of the cards, `Run #2 · st
 - **Time and tokens per run** is two charts on one row of runs: how long each run took, then the tokens each used, in and out together, and under them the runs' numbers. A public view withholds its tokens, which its column says as `withheld`. The table adds the tokens in and out, and a `Cost` column when some run's result states one. Tokens are as quorum counted them.
 - **Coverage of each run** stacks each run's files in the count's ramp: those reviewed whole at the base, then those in part, then those not reviewed. A run whose result lists a gap has an alert icon under its column. The table counts each way a file is left: `Excluded`, `Left unreviewed` and `Had a gap`. A file not reviewed whole gives no evidence that a finding left it.
 
-Under the graphs the runs are a table, the newest first, a row each: `Run` (a link to the run), `Source`, `quorum`, `Received`, `Kept` (`4 · 3 new`), `Gaps` (`none`, or the count under an alert icon), `Took` and `Tokens` (`412k in · 61k out`, `withheld` for a public view). A run that was stored and not read, or refused when it was read, shows a dash in the cells it has nothing to say in, and a badge, `stored, not read` or `refused when read`. Under 640 px each row is a card. The platform answers 50 runs at a time and the page's `Show more runs` reads the next page with the cursor it was given, so a project with a thousand runs reads the same few at once. A project with no run yet says `No run yet.`, and offers `Upload a result` to whoever may upload.
+Under the graphs the runs are a table, the newest first, a row each: `Run` (a link to the run), `Source`, `quorum`, `Provenance` (`uploaded by Ada`, or `CI · push to main` for a result a CI job submitted), `Received`, `Kept` (`4 · 3 new`), `Gaps` (`none`, or the count under an alert icon), `Took` and `Tokens` (`412k in · 61k out`, `withheld` for a public view). A run that was stored and not read, or refused when it was read, shows a dash in the cells it has nothing to say in, and a badge, `stored, not read` or `refused when read`. Under 640 px each row is a card. The platform answers 50 runs at a time and the page's `Show more runs` reads the next page with the cursor it was given, so a project with a thousand runs reads the same few at once. A project with no run yet says `No run yet.`, and offers `Upload a result` to whoever may upload.
 
 ## The dashboard
 

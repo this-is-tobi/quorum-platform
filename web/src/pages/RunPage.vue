@@ -4,6 +4,7 @@ import { computed, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { percent } from '~/components/charts/scale'
 import ProblemNotice from '~/components/ProblemNotice.vue'
+import RunProvenance from '~/components/RunProvenance.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
@@ -17,7 +18,7 @@ import { runQueue } from '~/lib/filters'
 import { coverageWords, profileColumns, runPage, runTitle, runWords } from '~/lib/words/run'
 
 /**
- * A run (the design's 5.7): who sent it and how, when it ran, then cards: each profile with its stages, the files it
+ * A run (the design's 5.7): who sent it and how (a CI job's claims, with their links to the forge, in a line of their own), when it ran, then cards: each profile with its stages, the files it
  * covered as counts and one bar in the count ramp, and what adapted, the lanes, the tokens, the calls, the gaps, what was
  * left out, the flags and the related code, in the result's own numbers. A run stored and not read says so in a warning,
  * and offers the result to download; a run refused when it was read says why, in the title of the problem the read met.
@@ -103,6 +104,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
           <p v-if="words.about" class="mt-1 text-sm text-muted-foreground wrap-anywhere">
             <ShownText :text="words.about" />
           </p>
+          <RunProvenance v-if="run.provenance === 'ci' && run.claims" :claims="run.claims" />
           <p v-if="words.facts" class="mt-1 text-sm text-muted-foreground wrap-anywhere">
             <ShownText :text="words.facts" />
           </p>

@@ -1768,6 +1768,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "link": {
+            "$ref": "#/components/schemas/SourceLink",
+            "description": "Where its file is on the forge of the CI job that submitted the run, for a run whose provenance is ci and whose source names a commit. Absent for any other run, and for claims an address could not be built from."
+          },
           "list": {
             "description": "The list the run holds it in.",
             "enum": [
@@ -3148,6 +3152,29 @@
         },
         "required": [
           "endSessionUrl"
+        ],
+        "type": "object"
+      },
+      "SourceLink": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "description": "The commit the run's review ended at: 40 or 64 lowercase hexadecimal characters.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The forge's host, as the CI job's claims name it, which is how an operator's issuer names it: a host name or an address, dots and letters, digits and hyphens, with no port.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository, owner/name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "repository",
+          "commit"
         ],
         "type": "object"
       },

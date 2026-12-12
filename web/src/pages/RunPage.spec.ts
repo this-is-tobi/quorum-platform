@@ -206,6 +206,59 @@ describe('runPage', () => {
     expect(wrapper.find('header p').text()).toMatch(/uploaded by Ada<U\+202E>$/)
   })
 
+  it('reads a CI run\'s claims in the place of who uploaded it, with its links and its note', async () => {
+    const claims = { forge: 'github', host: 'github.com', repository: 'example/project', repositoryId: 74, workflow: '.github/workflows/quorum.yml', ref: 'refs/heads/main', event: 'push', commit: '1f3a9c2b7e4d0a5c6b8f9e1d2c3b4a5968778695', runId: 1234, runAttempt: 1 }
+    fake.answer(platformPath, { body: { ...run, provenance: 'ci', uploadedBy: '', claims } })
+    const { wrapper } = await page()
+    const header = wrapper.find('header')
+
+    expect(header.findAll('p').map(line => line.text())).toEqual([
+      'range aaaaaaa...ccccccc · quorum 0.18.0 · a full result',
+      'from CI on github.com: example/project · quorum.yml · push to main · commit 1f3a9c2 · run 1234 attempt 1',
+      'What CI says it ran: the platform checked which job submitted, not what it ran.',
+      'security, code-review · started 05:04:05 on 2026-11-30 · took 7m42s · read in 1.5s',
+    ])
+    const links = header.findAll('a[rel~="noopener"]')
+    expect(links.map(link => [link.text(), link.attributes('href')])).toEqual([
+      ['example/project', 'https://github.com/example/project'],
+      ['commit 1f3a9c2', 'https://github.com/example/project/commit/1f3a9c2b7e4d0a5c6b8f9e1d2c3b4a5968778695'],
+      ['run 1234 attempt 1', 'https://github.com/example/project/actions/runs/1234/attempts/1'],
+    ])
+    for (const link of links) {
+      expect(link.attributes('rel')).toBe('noopener noreferrer')
+      expect(link.attributes('referrerpolicy')).toBe('no-referrer')
+    }
+    expect(header.text()).not.toContain('uploaded')
+  })
+
+  it.each([
+    ['stored and not read', stored],
+    ['refused when it was read', { ...stored, status: 'refused', unread: undefined, refusal: { code: 'upload.judged', title: 'A judgment\'s result measures the panel, not the code: upload a review\'s result.' } }],
+  ] as const)('says which job sent a CI run that was %s, as the run\'s page does of one that was read', async (_status, held) => {
+    const claims = { forge: 'github', host: 'github.com', repository: 'example/project', repositoryId: 74, workflow: '.github/workflows/quorum.yml', ref: 'refs/heads/main', event: 'push', commit: '1f3a9c2b7e4d0a5c6b8f9e1d2c3b4a5968778695', runId: 1234, runAttempt: 1 }
+    fake.answer(platformPath, { body: { ...held, provenance: 'ci', uploadedBy: '', claims } })
+    const { wrapper } = await page()
+    const header = wrapper.find('header')
+
+    expect(header.find('[data-slot="run-provenance"]').exists()).toBe(true)
+    expect(header.findAll('p').map(line => line.text())).toEqual([
+      'from CI on github.com: example/project · quorum.yml · push to main · commit 1f3a9c2 · run 1234 attempt 1',
+      'What CI says it ran: the platform checked which job submitted, not what it ran.',
+    ])
+    expect(header.findAll('a[rel~="noopener"]').map(link => link.attributes('href'))).toContain('https://github.com/example/project/actions/runs/1234/attempts/1')
+  })
+
+  it('draws a CI run\'s words as text and links nothing a claim made up', async () => {
+    const hostile = `<img src=x onerror=alert(1)>${String.fromCharCode(0x202E)}`
+    const claims = { forge: 'github', host: 'github.com', repository: 'example/project', repositoryId: 74, workflow: `.github/workflows/${hostile}.yml`, ref: `refs/heads/${hostile}`, event: 'push', commit: 'e'.repeat(40), runId: 9, runAttempt: 2, actor: hostile }
+    fake.answer(platformPath, { body: { ...run, provenance: 'ci', uploadedBy: '', claims: { ...claims, host: 'localhost:18080' } } })
+    const { wrapper } = await page()
+
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.find('header').text()).toContain('from CI on localhost:18080: example/project · <img src=x onerror=alert(1)><U+202E>.yml · push to <img src=x onerror=alert(1)><U+202E> · commit eeeeeee · run 9 attempt 2')
+    expect(wrapper.find('header').findAll('a[rel~="noopener"]')).toHaveLength(0)
+  })
+
   it('says there is no such run, and leads back to the runs', async () => {
     fake.answer(platformPath, problem(404, 'run.not-found', 'No such run.'))
     const { wrapper } = await page()

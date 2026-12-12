@@ -134,14 +134,32 @@ describe('runsPage', () => {
 
     expect(wrapper.find('table caption').text()).toBe('Runs of example-project, newest first')
     expect(wrapper.find('section[aria-label="Runs of example-project"]').exists()).toBe(true)
-    expect(wrapper.findAll('thead th').map(cell => cell.text())).toEqual(['Run', 'Source', 'quorum', 'Received', 'Kept', 'Gaps', 'Took', 'Tokens', 'Status'])
+    expect(wrapper.findAll('thead th').map(cell => cell.text())).toEqual(['Run', 'Source', 'quorum', 'Provenance', 'Received', 'Kept', 'Gaps', 'Took', 'Tokens', 'Status'])
     expect(wrapper.find('table').classes()).toContain('qp-stack')
     expect(rows.map(tr => tr.find('th').attributes('scope'))).toEqual(['row', 'row', 'row'])
     expect(rows.map(tr => tr.find('th a').attributes('href'))).toEqual(['/projects/example-project/runs/3', '/projects/example-project/runs/2', '/projects/example-project/runs/1'])
-    expect(rows[0]!.findAll('td').map(cell => cell.text())).toEqual(['range aaaaaaa...ccccccc', '0.18.0', '2h ago', '3 · 2 new', '2', '7m48s', '412k in · 61k out', ''])
-    expect(rows[0]!.findAll('td').map(cell => cell.attributes('data-label'))).toEqual(['Source', 'quorum', 'Received', 'Kept', 'Gaps', 'Took', 'Tokens', undefined])
-    expect(rows[1]!.findAll('td').map(cell => cell.text()).slice(3, 7)).toEqual(['2 · 1 new', 'none', '7m48s', 'withheld'])
+    expect(rows[0]!.findAll('td').map(cell => cell.text())).toEqual(['range aaaaaaa...ccccccc', '0.18.0', 'uploaded by Ada', '2h ago', '3 · 2 new', '2', '7m48s', '412k in · 61k out', ''])
+    expect(rows[0]!.findAll('td').map(cell => cell.attributes('data-label'))).toEqual(['Source', 'quorum', 'Provenance', 'Received', 'Kept', 'Gaps', 'Took', 'Tokens', undefined])
+    expect(rows[1]!.findAll('td').map(cell => cell.text()).slice(4, 8)).toEqual(['2 · 1 new', 'none', '7m48s', 'withheld'])
     expect(rows.every(tr => tr.classes().includes('h-(--qp-row)'))).toBe(true)
+  })
+
+  it('says in each row who sent the run: the person who uploaded it, or what started the CI job that submitted it', async () => {
+    const ci = { forge: 'github', host: 'github.com', repository: 'example/project', repositoryId: 74, workflow: '.github/workflows/quorum.yml', ref: 'refs/heads/main', event: 'push', commit: 'd'.repeat(40), runId: 1234, runAttempt: 1 }
+    const hostile = `<img src=x>${String.fromCharCode(0x202E)}`
+    fake.answer(platformPath, { body: { rows: [
+      row(4, { provenance: 'ci', uploadedBy: '', claims: { ...ci, event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231 } }),
+      row(3, { provenance: 'ci', uploadedBy: '', claims: ci }),
+      row(2, { uploadedBy: hostile }),
+      row(1),
+    ], counts: counts(4) } })
+    const { wrapper } = await page()
+
+    const cells = wrapper.findAll('tbody tr').map(tr => tr.find('td[data-label="Provenance"]'))
+    expect(cells.map(cell => cell.text())).toEqual(['CI · pull request 231', 'CI · push to main', 'uploaded by <img src=x><U+202E>', 'uploaded by Ada'])
+    expect(cells[2]!.find('[data-shown-text]').exists()).toBe(true)
+    expect(wrapper.find('tbody img').exists()).toBe(false)
+    expect(wrapper.find('tbody td[data-label="Provenance"] a').exists()).toBe(false)
   })
 
   it('draws a run stored and not read with dashes and its badge, and a refused one with its own', async () => {
@@ -149,7 +167,7 @@ describe('runsPage', () => {
     const { wrapper } = await page()
     const rows = wrapper.findAll('tbody tr')
 
-    expect(rows[0]!.findAll('td').map(cell => cell.text())).toEqual(['—', '9.0.0', '2h ago', '—', '—', '—', '—', 'stored, not read'])
+    expect(rows[0]!.findAll('td').map(cell => cell.text())).toEqual(['—', '9.0.0', 'uploaded by Ada', '2h ago', '—', '—', '—', '—', 'stored, not read'])
     expect(rows[0]!.find('td:last-child').attributes('data-label')).toBe('Status')
     expect(rows[1]!.find('td:last-child').text()).toBe('refused when read')
     expect(rows[0]!.find('[data-slot="badge"] svg').classes()).toContain('lucide-clock')

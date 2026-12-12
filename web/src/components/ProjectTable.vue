@@ -122,7 +122,7 @@ const lines = computed<Line[]>(() => shown.value.map((project) => {
           </template>
         </TableHead>
         <TableCell v-if="variant === 'list'" :data-label="listColumns.repository" class="wrap-anywhere">
-          <a v-if="line.repository" :href="line.repository.href" rel="noopener noreferrer" class="inline-block min-h-6 leading-6"><template v-for="(part, index) in line.repository.parts" :key="index"><ShownText :text="part" /><wbr v-if="index < line.repository.parts.length - 1"></template></a>
+          <a v-if="line.repository" :href="line.repository.href" rel="noopener noreferrer" referrerpolicy="no-referrer" class="inline-block min-h-6 leading-6"><template v-for="(part, index) in line.repository.parts" :key="index"><ShownText :text="part" /><wbr v-if="index < line.repository.parts.length - 1"></template></a>
           <ShownText v-else :text="line.project.repository" />
         </TableCell>
         <TableCell :data-label="projectColumns.lastRun">

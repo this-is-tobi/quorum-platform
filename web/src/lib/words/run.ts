@@ -2,7 +2,7 @@ import type { components } from '~/types/api'
 import { relatedBasis } from './finding'
 import { causeWords, flagWords, gapWords, leftOutWords, relatedOffWords } from './quorum'
 import { releaseRange } from './shell'
-import { sourceWords } from './source'
+import { provenanceOf, sourceWords } from './source'
 import { commitWords, duration, count as full, isRecord, localDate, localTime, plural, usd } from './values'
 
 type Run = components['schemas']['RunView']
@@ -68,16 +68,11 @@ const finite = (value: unknown): number | undefined => typeof value === 'number'
 const text = (value: unknown): string | undefined => typeof value === 'string' ? value : undefined
 const records = (value: unknown): Record<string, unknown>[] | undefined => Array.isArray(value) ? value.filter(isRecord) : undefined
 
-const provenanceWords: Record<Run['provenance'], string> = {
-  upload: 'uploaded',
-  ci: 'sent by CI',
-  runner: 'run by a runner',
-}
-
+// A run whose CI claims it holds says who sent it in the line the page draws under this one (`RunProvenance`), with the links the
+// claims make; the words here are for a run it has no claims of.
 function aboutOf(run: Run): string {
   const parts = [sourceWords(run.source ?? {}), `quorum ${run.quorumVersion}`, run.view === 'public' ? 'a public view' : 'a full result']
-  const by = run.provenance === 'upload' && run.uploadedBy !== '' ? ` by ${run.uploadedBy}` : ''
-  return [...parts, `${Object.hasOwn(provenanceWords, run.provenance) ? provenanceWords[run.provenance] : run.provenance}${by}`].join(' · ')
+  return (run.provenance === 'ci' && run.claims !== undefined ? parts : [...parts, provenanceOf(run)]).join(' · ')
 }
 
 /** Why a run was stored and not read, after `quorum <version>`: its release is newer than the platform's, or one it does not hold. */
