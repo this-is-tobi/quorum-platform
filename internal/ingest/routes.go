@@ -50,6 +50,9 @@ type Refusal struct {
 // RunRow is a run as the list of a project's runs shows it.
 type RunRow struct {
 	Number        int            `json:"number" doc:"The run's number in its project."`
+	Provenance    string         `json:"provenance" enum:"upload,ci,runner" doc:"How the result reached the platform."`
+	UploadedBy    string         `json:"uploadedBy" doc:"The name of the person who uploaded it, empty when it was not a person."`
+	Claims        *CIClaims      `json:"claims,omitempty" doc:"What the CI job that submitted it was, for a run whose provenance is ci."`
 	Source        map[string]any `json:"source,omitempty" doc:"Where the review's diff came from. Empty while nothing was read of the result."`
 	QuorumVersion string         `json:"quorumVersion" doc:"The quorum release that wrote the result."`
 	View          string         `json:"view,omitempty" enum:"full,public" doc:"A full result or a public view. Empty while nothing was read of it."`
@@ -112,6 +115,7 @@ type RunView struct {
 	Number        int            `json:"number" doc:"The run's number in its project."`
 	Provenance    string         `json:"provenance" enum:"upload,ci,runner" doc:"How the result reached the platform."`
 	UploadedBy    string         `json:"uploadedBy" doc:"The name of the person who uploaded it, empty when it was not a person."`
+	Claims        *CIClaims      `json:"claims,omitempty" doc:"What the CI job that submitted it was, for a run whose provenance is ci: the claims its forge's token made, as the platform verified them."`
 	Source        map[string]any `json:"source,omitempty" doc:"Where the review's diff came from."`
 	QuorumVersion string         `json:"quorumVersion" doc:"The quorum release that wrote the result."`
 	View          string         `json:"view,omitempty" enum:"full,public" doc:"A full result or a public view."`
@@ -235,7 +239,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 	// the pointer is kept to say, once it is registered, that an empty file is no more required than another
 	// is valid, and is refused by the platform's checks as the file that is no JSON it is.
 	requestBody := &huma.RequestBody{Description: "The result's bytes, exactly as quorum wrote them with -f json."}
-	api.Register(a, reg, huma.Operation{
+	api.RegisterBearer(a, reg, huma.Operation{
 		OperationID: "upload-run",
 		Method:      http.MethodPost,
 		Path:        "/v1/projects/{project}/runs",
@@ -243,7 +247,11 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 		Description: "The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the " +
 			"release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, " +
 			"and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. " +
-			"A project that is archived takes no new result: 409 project.archived.",
+			"A project that is archived takes no new result: 409 project.archived. " +
+			"The route takes a person's session, or a submit token as `Authorization: Bearer`, which a CI job is given at POST /v1/token and which " +
+			"submits to its own project alone: the run is then of the provenance `ci` and keeps the claims of the job. A request with an " +
+			"Authorization header is read by it alone, and a cookie beside it is not read: 401 auth.token-invalid for a token that is unknown, " +
+			"has ended or is none, and 403 auth.token-scope for a token of another project.",
 		Tags:            []string{"runs"},
 		DefaultStatus:   http.StatusCreated,
 		MaxBodyBytes:    limit + 1,
@@ -433,6 +441,19 @@ func notFoundOf(ctx context.Context, s *store.Store, project string) error {
 	return runNotFound()
 }
 
+// claimsOf reads the claims a run keeps of the CI job that submitted it, nil when the column is null: a run that nobody's
+// CI submitted has none.
+func claimsOf(raw []byte) (*CIClaims, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	claims := &CIClaims{}
+	if err := json.Unmarshal(raw, claims); err != nil {
+		return nil, err
+	}
+	return claims, nil
+}
+
 // objectColumn reads a jsonb column that holds an object, nil when the column is null.
 func objectColumn(raw []byte) (map[string]any, error) {
 	if len(raw) == 0 {
@@ -450,8 +471,14 @@ func objectColumn(raw []byte) (map[string]any, error) {
 // counts': the list counts them at every read, as the graphs do, since a run read after a later one can take a finding's
 // first run from it.
 func runRowOf(r db.ListRunsRow) (RunRow, error) {
-	row := RunRow{Number: int(r.Number), QuorumVersion: r.QuorumVersion, Status: r.Status, ReceivedAt: r.ReceivedAt}
+	row := RunRow{
+		Number: int(r.Number), Provenance: r.Provenance, UploadedBy: r.UploadedBy, QuorumVersion: r.QuorumVersion, Status: r.Status,
+		ReceivedAt: r.ReceivedAt,
+	}
 	var err error
+	if row.Claims, err = claimsOf(r.Claims); err != nil {
+		return RunRow{}, err
+	}
 	if row.Source, err = objectColumn(r.Source); err != nil {
 		return RunRow{}, err
 	}
@@ -558,6 +585,9 @@ func runViewOf(row db.GetRunRow, votes []db.RunVotesRow, files []db.RunFileCount
 		view.View = *row.View
 	}
 	var err error
+	if view.Claims, err = claimsOf(row.Claims); err != nil {
+		return RunView{}, err
+	}
 	if view.Profiles, err = runProfilesOf(row, votes); err != nil {
 		return RunView{}, err
 	}

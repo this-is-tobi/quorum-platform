@@ -111,6 +111,13 @@ func denied() *problem.Problem {
 	return problem.New(http.StatusForbidden, "authz.denied", "Your role cannot do this.")
 }
 
+// TokenScope is the refusal of a submit token asked for what it does not hold, with the challenge RFC 6750 section 3
+// asks of it. Check makes it, and so does an upload that finds its token held to another project than the route's.
+func TokenScope() *problem.Problem {
+	return problem.New(http.StatusForbidden, "auth.token-scope", "The submit token is for another project, or for submitting alone.").
+		WithHeader("WWW-Authenticate", `Bearer error="insufficient_scope"`)
+}
+
 // RoleOf is the role p holds in the organization, empty when they hold none. A failure
 // of the database is returned as it is, and never read as a role.
 func (c *Checker) RoleOf(ctx context.Context, p authn.Principal) (Role, error) {
@@ -155,15 +162,20 @@ func (c *Checker) Describe(ctx context.Context, p authn.Principal) (role string,
 // is held when the principal's role at the organization holds it, and what is not known
 // is refused: a permission no role holds, an object of no kind this version reads, and
 // every atom when there is no store to read a role from.
+//
+// A principal with a scope, a submit token's, is held to it first: it holds the permission its scope names, over the
+// project its scope names, and nothing else, whatever a role would give.
 func (c *Checker) Check(ctx context.Context, p authn.Principal, permission routes.Permission, obj Object) error {
 	if permission == routes.Public {
 		return nil
 	}
-	if p.ID == uuid.Nil {
-		return required()
-	}
-	if permission == routes.Session {
-		return nil
+	if p.Scope == nil {
+		if p.ID == uuid.Nil {
+			return required()
+		}
+		if permission == routes.Session {
+			return nil
+		}
 	}
 	if !knownKind(obj.Kind) {
 		return denied()
@@ -177,15 +189,28 @@ func (c *Checker) Check(ctx context.Context, p authn.Principal, permission route
 
 // decide is what Check and Route answer once the role is read: the one place a permission
 // is held or not, so that the two never read a table differently.
+//
+// A scope is read before the person is: a submit token holds what its scope names and no more, and a CI job has no
+// person to read a role of. With a scope, the permission must be the scope's, the object a project, and the project
+// the scope's own; a project that does not exist has no id, which no scope names. The scope of a person's token also
+// needs the role that holds the permission, and a CI job's needs none.
 func decide(p authn.Principal, permission routes.Permission, obj Object, role Role) error {
 	switch {
 	case permission == routes.Public:
 		return nil
+	case p.Scope != nil:
+		if permission != p.Scope.Permission || obj.Kind != KindProject || obj.ID == uuid.Nil || obj.ID != p.Scope.Project {
+			return TokenScope()
+		}
+		if p.ID == uuid.Nil {
+			return nil
+		}
 	case p.ID == uuid.Nil:
 		return required()
 	case permission == routes.Session:
 		return nil
-	case !knownKind(obj.Kind), !slices.Contains(permissions[role], permission):
+	}
+	if !knownKind(obj.Kind) || !slices.Contains(permissions[role], permission) {
 		return denied()
 	}
 	return nil
@@ -221,6 +246,10 @@ func (c *Checker) access(ctx context.Context, p authn.Principal, route routes.Ro
 			default:
 				object.ID = id
 			}
+		}
+		// A CI job has no row, and so no role to read.
+		if p.ID == uuid.Nil {
+			return nil
 		}
 		var err error
 		role, err = roleIn(ctx, q, p)

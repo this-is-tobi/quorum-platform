@@ -33,6 +33,37 @@ func refusal(add func()) (message string) {
 	return ""
 }
 
+// A route that takes a submit token names an atom: a token holds one permission of the roles' table, and a public route or a
+// session's is answered with no look at what it holds.
+func TestAddRefusesABearerOnARouteThatNamesNoAtom(t *testing.T) {
+	routes.Atoms("things.read")
+
+	for _, tc := range []struct {
+		name       string
+		permission routes.Permission
+		refused    bool
+	}{
+		{"public", routes.Public, true},
+		{"session", routes.Session, true},
+		{"an atom", "things.read", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reg routes.Registry
+
+			got := refusal(func() {
+				reg.Add(routes.Route{Method: "GET", Pattern: "/x", Permission: tc.permission, Bearer: true, Handler: ok})
+			})
+
+			if want := "route GET /x takes a bearer and names no atom of the roles' table"; tc.refused && got != want {
+				t.Errorf("Add panicked with %q, want %q", got, want)
+			}
+			if !tc.refused && got != "" {
+				t.Errorf("Add panicked with %q, want it to take the route", got)
+			}
+		})
+	}
+}
+
 func TestAddRefusesARouteWithNoPermission(t *testing.T) {
 	routes.Atoms("things.read")
 

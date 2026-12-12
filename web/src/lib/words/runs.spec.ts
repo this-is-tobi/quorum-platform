@@ -5,7 +5,7 @@ import { noRunsYet, runCells, runsColumns, runsLine, runsNone, runsTable, runsTi
 type Row = components['schemas']['RunRow']
 
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
-const row = (extra: Partial<Row> = {}): Row => ({ number: 16, quorumVersion: '0.18.0', receivedAt: '2026-12-06T10:00:00Z', status: 'read', kept: 4, new: 3, gaps: 0, source: range, view: 'full', durationMs: 468_000, tokensIn: 412_000, tokensOut: 61_000, ...extra })
+const row = (extra: Partial<Row> = {}): Row => ({ number: 16, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '0.18.0', receivedAt: '2026-12-06T10:00:00Z', status: 'read', kept: 4, new: 3, gaps: 0, source: range, view: 'full', durationMs: 468_000, tokensIn: 412_000, tokensOut: 61_000, ...extra })
 
 describe('the words of the runs page (5.6)', () => {
   it('names the page and its columns as the design does', () => {

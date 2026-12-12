@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
@@ -125,6 +127,38 @@ func TestEveryOperationOfTheDocumentSaysThatAnyOtherAnswerIsAProblem(t *testing.
 	}
 	if operations == 0 {
 		t.Fatal("the document holds no operation, which cannot be right")
+	}
+}
+
+// An operation that takes a submit token is marked in the registry, which the check reads, and in the document, which a client
+// reads: it lists the session and the bearer as the two ways in. Every other operation names neither, and the document defines
+// both once.
+func TestAnOperationThatTakesABearerSaysSoInTheRegistryAndTheDocument(t *testing.T) {
+	routes.Atoms("things.write")
+	a, reg := newAPI()
+	handler := func(context.Context, *struct{}) (*okOutput, error) { return &okOutput{}, nil }
+	api.RegisterBearer(a, reg, huma.Operation{OperationID: "submit", Method: http.MethodPost, Path: "/submit"}, "things.write", handler)
+	api.Register(a, reg, huma.Operation{OperationID: "read", Method: http.MethodGet, Path: "/read"}, "things.write", handler)
+
+	for _, route := range reg.Routes() {
+		if want := route.Pattern == "/submit"; route.Bearer != want {
+			t.Errorf("%s %s takes a bearer: %v, want %v", route.Method, route.Pattern, route.Bearer, want)
+		}
+	}
+	paths := a.OpenAPI().Paths
+	want := []map[string][]string{{api.CookieAuth: {}}, {api.BearerAuth: {}}}
+	if got := paths["/submit"].Post.Security; !reflect.DeepEqual(got, want) {
+		t.Errorf("the bearer operation's security is %v, want %v", got, want)
+	}
+	if got := paths["/read"].Get.Security; got != nil {
+		t.Errorf("an operation that takes no token names the security %v", got)
+	}
+	schemes := a.OpenAPI().Components.SecuritySchemes
+	if cookie := schemes[api.CookieAuth]; cookie == nil || cookie.Type != "apiKey" || cookie.In != "cookie" || cookie.Name != authn.CookieName {
+		t.Errorf("the cookie scheme is %+v, want the session cookie %s", cookie, authn.CookieName)
+	}
+	if bearer := schemes[api.BearerAuth]; bearer == nil || bearer.Type != "http" || bearer.Scheme != "bearer" {
+		t.Errorf("the bearer scheme is %+v, want http bearer", bearer)
 	}
 }
 

@@ -6,6 +6,7 @@ package platformtest
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -43,8 +44,9 @@ type Options struct {
 	Contracts *contracts.Contracts
 	// MaxResultBytes is the most a result may hold. Default: the platform's own, 16 MiB.
 	MaxResultBytes int64
-	// Clock is the platform's time, which decisions are dated and expire by: hand it a Clock's Now to move
-	// it. Default: the real time.
+	// Clock is the platform's time, which decisions are dated and expire by, and which submit tokens end by: hand it a
+	// Clock's Now to move it. Sessions follow it and last a year of it, so that moving it by days ends none. Default: the
+	// real time, and sessions of the one hour and the twelve a server has by default.
 	Clock func() time.Time
 	// Checker is what a batch of decisions asks of each project it names: hand it one that refuses a project, which
 	// the roles of an organization never do. Default: the real one.
@@ -112,7 +114,14 @@ func New(t testing.TB, opts Options) *Platform {
 	d := dbtest.New(t)
 	st := d.Store(t)
 	logs := &LockedBuffer{}
-	sessions := &authn.Sessions{Store: st, OIDC: oidc, Secrets: secrets, Idle: time.Hour, Max: 12 * time.Hour}
+	// The sessions are of the platform's time, as they are of a server's, so that what a test does by moving it is seen by
+	// what reads a submit token's end. A test that moves it by days, for what ages, is not testing when a sign-in ends, and
+	// its sessions last the year that moving it never passes.
+	idle, most := time.Hour, 12*time.Hour
+	if opts.Clock != nil {
+		idle, most = 365*24*time.Hour, 365*24*time.Hour
+	}
+	sessions := &authn.Sessions{Store: st, OIDC: oidc, Secrets: secrets, Idle: idle, Max: most, Clock: opts.Clock}
 	deps := server.Deps{
 		Store: st, Sessions: sessions, Registry: opts.Routes, Web: http.NotFoundHandler(),
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Contracts: held, Clock: opts.Clock,
@@ -198,25 +207,61 @@ func (p *Platform) Do(method, target string, cookie *http.Cookie, body string) *
 	return p.DoWith(method, target, cookie, body, nil)
 }
 
-// DoWith is Do with headers the page would send besides, such as a precondition.
+// DoWith is Do with headers the page would send besides, such as a precondition or an Authorization, and a Content-Type of its
+// own: a body with none is JSON.
 func (p *Platform) DoWith(method, target string, cookie *http.Cookie, body string, header http.Header) *httptest.ResponseRecorder {
 	p.T.Helper()
-	req := httptest.NewRequestWithContext(context.Background(), method, p.Config.PublicURL.String()+target, strings.NewReader(body))
+	if body != "" && header.Get("Content-Type") == "" {
+		header = header.Clone()
+		if header == nil {
+			header = http.Header{}
+		}
+		header.Set("Content-Type", "application/json")
+	}
+	return p.DoBody(method, target, cookie, strings.NewReader(body), header)
+}
+
+// DoBody is DoWith for a body that is read as it arrives: a test that gives it a pipe holds the request between the
+// bytes it writes, as a slow client does, and does what it must in the time between. A Content-Type is the header's.
+func (p *Platform) DoBody(method, target string, cookie *http.Cookie, body io.Reader, header http.Header) *httptest.ResponseRecorder {
+	p.T.Helper()
+	req := httptest.NewRequestWithContext(context.Background(), method, p.Config.PublicURL.String()+target, body)
 	req.Header.Set("X-Quorum-Platform", "1")
 	for name, values := range header {
 		for _, value := range values {
 			req.Header.Add(name, value)
 		}
 	}
-	if body != "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
 	rec := httptest.NewRecorder()
-	p.Handler.ServeHTTP(rec, req)
+	p.Handler.ServeHTTP(&connection{ResponseRecorder: rec}, req)
 	return rec
+}
+
+// connection is the writer a request is served through: a recorder that takes the deadlines a handler sets, as the
+// connection of a server does, so that a request made in the process behaves as one that came over a socket. A handler
+// that cannot set its read deadline refuses the request, and no recorder has one of its own. The deadlines are kept and
+// never held: a test of what a deadline does serves over a real listener.
+type connection struct {
+	*httptest.ResponseRecorder
+	mu                          sync.Mutex
+	readDeadline, writeDeadline time.Time
+}
+
+func (c *connection) SetReadDeadline(deadline time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.readDeadline = deadline
+	return nil
+}
+
+func (c *connection) SetWriteDeadline(deadline time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.writeDeadline = deadline
+	return nil
 }
 
 // AddProject writes a project of the organization, as the owner does, and returns its id.

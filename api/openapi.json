@@ -421,6 +421,80 @@
         ],
         "type": "object"
       },
+      "CIClaims": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "description": "The account that started the run, as the forge named it.",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit the job ran on, 40 hexadecimal characters.",
+            "type": "string"
+          },
+          "event": {
+            "description": "The event that started the job: push, pull_request, workflow_dispatch or schedule.",
+            "type": "string"
+          },
+          "forge": {
+            "description": "The forge: github.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The host of the forge's repositories: github.com for GitHub's own issuer, and the issuer's own host for any other.",
+            "type": "string"
+          },
+          "pullRequest": {
+            "description": "The pull request's number, read from refs/pull/\u003cn\u003e/merge or refs/pull/\u003cn\u003e/head. Absent for any other ref.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ref": {
+            "description": "The ref the job ran on: refs/heads/main, or refs/pull/\u003cn\u003e/merge.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository, owner/name, as the forge named it when the job ran.",
+            "type": "string"
+          },
+          "repositoryId": {
+            "description": "The repository's numeric id, which a rename does not change.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "runAttempt": {
+            "description": "Which attempt of the workflow run the job was.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "runId": {
+            "description": "The forge's id of the workflow run.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "runnerEnvironment": {
+            "description": "github-hosted or self-hosted.",
+            "type": "string"
+          },
+          "workflow": {
+            "description": "The workflow's file, from the repository's root: .github/workflows/quorum.yml.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "forge",
+          "host",
+          "repository",
+          "repositoryId",
+          "workflow",
+          "ref",
+          "event",
+          "commit",
+          "runId",
+          "runAttempt"
+        ],
+        "type": "object"
+      },
       "CITrust": {
         "additionalProperties": false,
         "properties": {
@@ -1972,6 +2046,11 @@
             "description": "True when these exact bytes are a run of the project already: nothing changed.",
             "type": "boolean"
           },
+          "gaps": {
+            "description": "The gaps the result lists (meta.incomplete): what the review could not cover. Zero for a result stored unread.",
+            "format": "int64",
+            "type": "integer"
+          },
           "note": {
             "description": "The platform's words for a result that was kept unread.",
             "type": "string"
@@ -1982,6 +2061,10 @@
               "$ref": "#/components/schemas/ProfileCounts"
             },
             "type": "array"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRef",
+            "description": "The project the result was uploaded to: the slug of the address and the name people read, so that a job's log can say where its result went."
           },
           "run": {
             "$ref": "#/components/schemas/RunRef"
@@ -1998,8 +2081,10 @@
         },
         "required": [
           "run",
+          "project",
           "status",
           "duplicate",
+          "gaps",
           "profiles"
         ],
         "type": "object"
@@ -2658,6 +2743,10 @@
       "RunRow": {
         "additionalProperties": false,
         "properties": {
+          "claims": {
+            "$ref": "#/components/schemas/CIClaims",
+            "description": "What the CI job that submitted it was, for a run whose provenance is ci."
+          },
           "durationMs": {
             "description": "How long the review took, as the result states it.",
             "format": "int64",
@@ -2682,6 +2771,15 @@
             "description": "The run's number in its project.",
             "format": "int64",
             "type": "integer"
+          },
+          "provenance": {
+            "description": "How the result reached the platform.",
+            "enum": [
+              "upload",
+              "ci",
+              "runner"
+            ],
+            "type": "string"
           },
           "quorumVersion": {
             "description": "The quorum release that wrote the result.",
@@ -2716,6 +2814,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "uploadedBy": {
+            "description": "The name of the person who uploaded it, empty when it was not a person.",
+            "type": "string"
+          },
           "view": {
             "description": "A full result or a public view. Empty while nothing was read of it.",
             "enum": [
@@ -2727,6 +2829,8 @@
         },
         "required": [
           "number",
+          "provenance",
+          "uploadedBy",
           "quorumVersion",
           "status",
           "receivedAt",
@@ -2854,6 +2958,10 @@
       "RunView": {
         "additionalProperties": false,
         "properties": {
+          "claims": {
+            "$ref": "#/components/schemas/CIClaims",
+            "description": "What the CI job that submitted it was, for a run whose provenance is ci: the claims its forge's token made, as the platform verified them."
+          },
           "durationMs": {
             "description": "How long the review took.",
             "format": "int64",
@@ -3392,6 +3500,20 @@
           "failed"
         ],
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "qps_ and 43 characters",
+        "description": "A submit token, which a CI job exchanges its forge's token for at POST /v1/token. It is good for ten minutes, for one project and for submitting a result alone.",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "cookieAuth": {
+        "description": "A person's session, which the sign-in sets. The platform in its local mode names the cookie qp-session.",
+        "in": "cookie",
+        "name": "__Host-Http-qp-session",
+        "type": "apiKey"
       }
     }
   },
@@ -4523,7 +4645,7 @@
         "x-permission": "runs.read"
       },
       "post": {
-        "description": "The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. A project that is archived takes no new result: 409 project.archived.",
+        "description": "The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. A project that is archived takes no new result: 409 project.archived. The route takes a person's session, or a submit token as `Authorization: Bearer`, which a CI job is given at POST /v1/token and which submits to its own project alone: the run is then of the provenance `ci` and keeps the claims of the job. A request with an Authorization header is read by it alone, and a cookie beside it is not read: 401 auth.token-invalid for a token that is unknown, has ended or is none, and 403 auth.token-scope for a token of another project.",
         "operationId": "upload-run",
         "parameters": [
           {
@@ -4591,6 +4713,14 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Upload a quorum result",
         "tags": [
           "runs"

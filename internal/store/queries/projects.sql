@@ -65,10 +65,11 @@ where slug = $1;
 -- left as it is.
 update projects set archived_at = null, archived_by = null where slug = $1;
 
--- name: ProjectArchived :one
--- Whether a project is archived, read as the statement runs and held by nothing: an early refusal for the
--- upload, whose own check is the one made once the project's row is held.
-select (archived_at is not null)::boolean as archived from projects where id = $1;
+-- name: ProjectToUpload :one
+-- The project an upload names: its id, the name its outcome calls it by, and whether it is archived, read as the
+-- statement runs and held by nothing: an early refusal for the upload, whose own check is the one made once the
+-- project's row is held.
+select id, name, (archived_at is not null)::boolean as archived from projects where slug = $1;
 
 -- name: ProjectArchivedForShare :one
 -- Whether a project is archived, its row held for share until the transaction ends: an archive that

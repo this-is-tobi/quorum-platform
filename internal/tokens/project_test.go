@@ -16,8 +16,7 @@ import (
 // An archived project still gets a token: the exchange does not decide what an archive refuses, the upload does, twice,
 // whichever way the archive and the upload raced (T27), so the token is of no use to a project that takes no result and
 // the exchange does not tell a holder of any CI token which projects are archived. The row of the token says whose it is.
-// The upload's own refusal, 409 project.archived, is held by the upload's tests; the bearer that would meet it is the
-// token's reader, which is a later task's.
+// The upload refuses the token it was issued, 409 project.archived, which the end of this test holds.
 func TestAnExchangeForAnArchivedProjectIssuesATokenTheUploadWillRefuse(t *testing.T) {
 	e := newEnv(t)
 	if rec := e.Do(http.MethodPost, "/v1/projects/"+slug+"/archive", e.admin, ""); rec.Code != http.StatusOK {
@@ -34,6 +33,15 @@ func TestAnExchangeForAnArchivedProjectIssuesATokenTheUploadWillRefuse(t *testin
 	}
 	if n := e.count("select count(*) from projects where id = $1 and archived_at is not null", e.project); n != 1 {
 		t.Error("the project is not archived")
+	}
+
+	rec := e.submit(answer.AccessToken, slug, result(t, 1))
+
+	if got := platformtest.ProblemOf(t, rec); rec.Code != http.StatusConflict || got["code"] != "project.archived" {
+		t.Errorf("the token issued for the archived project answered %d %v, want 409 project.archived", rec.Code, got)
+	}
+	if n := e.runs(); n != 0 {
+		t.Errorf("the archived project holds %d runs of the submission, want none", n)
 	}
 }
 

@@ -46,12 +46,10 @@ type Votes struct {
 }
 
 // ProjectRef names a project beside what is counted of it: its slug, which routes and filters name it by, and the
-// name people read. It is declared here so that the aggregates, which count across projects, import it and this
-// package never imports them.
-type ProjectRef struct {
-	Slug string `json:"slug" doc:"The project's slug."`
-	Name string `json:"name" doc:"The name people read, as the admin who added the project wrote it."`
-}
+// name people read. It is declared in ingest, whose upload's outcome names its project as well, and kept under its name
+// here so that the aggregates, which count across projects, import it from this package as they did and the document
+// holds one schema of it.
+type ProjectRef = ingest.ProjectRef
 
 // FindingRow is a finding as the queue shows it: its last occurrence, and what people decided of it.
 type FindingRow struct {

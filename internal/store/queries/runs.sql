@@ -1,7 +1,7 @@
 -- name: RunByDigest :one
 -- The run of a project that holds exactly these bytes, if there is one: the same bytes twice are
--- one run.
-select number, quorum_version, view, source, status, counts
+-- one run. With the gaps it lists, which the outcome of an upload names.
+select number, quorum_version, view, source, status, counts, run_gaps(meta) as gaps
 from runs where project_id = $1 and digest = $2;
 
 -- name: TakeRunNumber :one
@@ -77,12 +77,13 @@ limit 1;
 -- name: ListRuns :many
 -- A page of the runs of a project, the newest first: those numbered below the cursor's when there is one, and at
 -- most the limit's. With, for a run that was read, the gaps it lists, how long it took and its usage as the result
--- states it.
-select number, source, quorum_version, view, status, received_at, counts, run_gaps(meta) as gaps, duration_ms,
-       (meta -> 'usage')::jsonb as usage
-from runs
-where project_id = sqlc.arg(project_id)::uuid and (sqlc.narg(after)::int is null or number < sqlc.narg(after)::int)
-order by number desc
+-- states it, and for every run how it reached the platform: its provenance, the name of the person who uploaded
+-- it and the claims of the CI job that submitted it.
+select r.number, r.source, r.quorum_version, r.view, r.status, r.received_at, r.counts, run_gaps(r.meta) as gaps, r.duration_ms,
+       (r.meta -> 'usage')::jsonb as usage, r.provenance, r.claims, coalesce(p.name, '')::text as uploaded_by
+from runs r left join principals p on p.id = r.uploaded_by
+where r.project_id = sqlc.arg(project_id)::uuid and (sqlc.narg(after)::int is null or r.number < sqlc.narg(after)::int)
+order by r.number desc
 limit sqlc.arg(row_limit)::int;
 
 -- name: RunFoundFirst :many
@@ -104,8 +105,9 @@ select count(*)::int as total,
 from runs where project_id = $1;
 
 -- name: GetRun :one
--- A run of a project by its number, with the name of the person who uploaded it.
-select r.number, r.provenance, r.quorum_version, r.view, r.source, r.status, r.refusal, r.meta, r.counts, r.profiles,
+-- A run of a project by its number, with the name of the person who uploaded it and the claims of the CI job that
+-- submitted it.
+select r.number, r.provenance, r.claims, r.quorum_version, r.view, r.source, r.status, r.refusal, r.meta, r.counts, r.profiles,
        r.started_at, r.duration_ms, r.received_at, r.ingest_ms, coalesce(p.name, '')::text as uploaded_by
 from runs r left join principals p on p.id = r.uploaded_by
 where r.project_id = $1 and r.number = $2;

@@ -195,6 +195,13 @@ func TestPermissionsOfEachRoleAreDecision21s(t *testing.T) {
 	})
 }
 
+// A submit token holds the permission the upload names, and authn, which cannot import authz, names it as well.
+func TestASubmitTokenHoldsTheUploadsPermission(t *testing.T) {
+	if authn.SubmitTokenPermission != authz.RunsUpload {
+		t.Errorf("a submit token holds %q, want %q", authn.SubmitTokenPermission, authz.RunsUpload)
+	}
+}
+
 func sorted(permissions []routes.Permission) []routes.Permission {
 	out := slices.Clone(permissions)
 	slices.Sort(out)
@@ -208,8 +215,18 @@ func TestCheckDecidesEachPermissionAsItsNamesItAndFailsClosed(t *testing.T) {
 	_, viewer := p.SignIn("viewer", authz.Viewer)
 	_, admin := p.SignIn("admin", authz.Admin)
 	_, nobody := p.SignIn("nobody", "")
+	_, triager := p.SignIn("triager", authz.Triager)
 	organization := authz.Object{Kind: authz.KindOrganization, ID: p.Store.Org()}
 	project := authz.Object{Kind: authz.KindProject, ID: uuid.New()}
+	// ci is the principal of a CI job's submit token: no row, and a scope.
+	ci := func(project uuid.UUID, permission routes.Permission) authn.Principal {
+		return authn.Principal{Scope: &authn.Scope{Project: project, Permission: permission}}
+	}
+	// scoped is a person who holds a scope, as the token of a person's terminal will be.
+	scoped := func(person authn.Principal, project uuid.UUID, permission routes.Permission) authn.Principal {
+		person.Scope = &authn.Scope{Project: project, Permission: permission}
+		return person
+	}
 
 	cases := []struct {
 		name       string
@@ -237,6 +254,20 @@ func TestCheckDecidesEachPermissionAsItsNamesItAndFailsClosed(t *testing.T) {
 		{"an atom, with no database to read the role from", authz.New(nil), admin, authz.ProjectsRead, organization, 403, "authz.denied"},
 		{"public, with no database", authz.New(nil), authn.Principal{}, routes.Public, organization, 0, ""},
 		{"session, with no database", authz.New(nil), nobody, routes.Session, organization, 0, ""},
+
+		// A submit token's scope is read before any role, and a CI job has none.
+		{"a CI scope, for its permission over its project", checker, ci(project.ID, authz.RunsUpload), authz.RunsUpload, project, 0, ""},
+		{"a CI scope, over another project", checker, ci(uuid.New(), authz.RunsUpload), authz.RunsUpload, project, 403, "auth.token-scope"},
+		{"a CI scope, over the organization", checker, ci(project.ID, authz.RunsUpload), authz.RunsUpload, organization, 403, "auth.token-scope"},
+		{"a CI scope, for another permission", checker, ci(project.ID, authz.RunsUpload), authz.RunsRead, project, 403, "auth.token-scope"},
+		{"a CI scope, for a session", checker, ci(project.ID, authz.RunsUpload), routes.Session, project, 403, "auth.token-scope"},
+		{"a CI scope, for a project that does not exist", checker, ci(uuid.Nil, authz.RunsUpload), authz.RunsUpload, authz.Object{Kind: authz.KindProject}, 403, "auth.token-scope"},
+		{"a CI scope, for a scope of another permission than its own", checker, ci(project.ID, authz.ProjectsWrite), authz.RunsUpload, project, 403, "auth.token-scope"},
+		{"a CI scope, for what anyone may do", checker, ci(project.ID, authz.RunsUpload), routes.Public, organization, 0, ""},
+		{"a person's scope, whose role holds its permission", checker, scoped(triager, project.ID, authz.RunsUpload), authz.RunsUpload, project, 0, ""},
+		{"a person's scope, whose role does not", checker, scoped(viewer, project.ID, authz.RunsUpload), authz.RunsUpload, project, 403, "authz.denied"},
+		{"a person's scope, over another project", checker, scoped(triager, uuid.New(), authz.RunsUpload), authz.RunsUpload, project, 403, "auth.token-scope"},
+		{"a person's scope, for a permission their role holds and the scope does not", checker, scoped(admin, project.ID, authz.RunsUpload), authz.MembersWrite, organization, 403, "auth.token-scope"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

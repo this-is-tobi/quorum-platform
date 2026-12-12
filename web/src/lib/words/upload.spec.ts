@@ -2,6 +2,7 @@ import type { UploadOutcome, UploadWords } from './upload'
 import { describe, expect, it } from 'vitest'
 import { archivedUpload, chooseUploadProject, unknownUploadProject, uploadAnother, uploadWords } from './upload'
 
+const located = { project: { slug: 'example-project', name: 'Example project' }, gaps: 0 }
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
 const security = { profile: 'security', kept: 3, new: 2, seen: 1, unreviewed: 4, discarded: 5 }
 const review = { profile: 'code-review', kept: 0, new: 0, seen: 0, unreviewed: 0, discarded: 7 }
@@ -13,7 +14,7 @@ describe('uploadWords', () => {
   it.each<[string, UploadOutcome, UploadWords]>([
     ['read', {
       project: 'example-project',
-      outcome: { status: 'read', duplicate: false, run: { number: 7, quorumVersion: '0.18.0', status: 'read', source: range, view: 'full' }, profiles: [security, review] },
+      outcome: { ...located, status: 'read', duplicate: false, run: { number: 7, quorumVersion: '0.18.0', status: 'read', source: range, view: 'full' }, profiles: [security, review] },
     }, {
       title: 'Stored run #7 of example-project',
       lines: [
@@ -25,7 +26,7 @@ describe('uploadWords', () => {
     }],
     ['read, as a public view', {
       project: 'example-project',
-      outcome: { status: 'read', duplicate: false, run: { number: 1, quorumVersion: '0.18.0', status: 'read', source: { kind: 'diff' }, view: 'public' }, profiles: [security] },
+      outcome: { ...located, status: 'read', duplicate: false, run: { number: 1, quorumVersion: '0.18.0', status: 'read', source: { kind: 'diff' }, view: 'public' }, profiles: [security] },
     }, {
       title: 'Stored run #1 of example-project',
       lines: [
@@ -36,7 +37,7 @@ describe('uploadWords', () => {
     }],
     ['duplicate', {
       project: 'example-project',
-      outcome: { status: 'duplicate', duplicate: true, run: { number: 4, quorumVersion: '0.18.0', status: 'read' }, profiles: [] },
+      outcome: { ...located, status: 'duplicate', duplicate: true, run: { number: 4, quorumVersion: '0.18.0', status: 'read' }, profiles: [] },
     }, {
       title: 'This result is run #4 already: it was stored once, and nothing changed.',
       lines: [],
@@ -44,11 +45,11 @@ describe('uploadWords', () => {
     }],
     ['stored-unread newer', {
       project: 'example-project',
-      outcome: { status: 'stored-unread', duplicate: false, run: { number: 5, quorumVersion: '9.0.0', status: 'stored-unread' }, profiles: [], note: newer },
+      outcome: { ...located, status: 'stored-unread', duplicate: false, run: { number: 5, quorumVersion: '9.0.0', status: 'stored-unread' }, profiles: [], note: newer },
     }, { title: newer, lines: [] }],
     ['stored-unread unknown', {
       project: 'example-project',
-      outcome: { status: 'stored-unread', duplicate: false, run: { number: 6, quorumVersion: '0.19.0', status: 'stored-unread' }, profiles: [], note: unknown },
+      outcome: { ...located, status: 'stored-unread', duplicate: false, run: { number: 6, quorumVersion: '0.19.0', status: 'stored-unread' }, profiles: [], note: unknown },
     }, { title: unknown, lines: [] }],
   ])('words the outcome %s', (_name, outcome, words) => {
     expect(uploadWords(outcome)).toEqual(words)
@@ -57,7 +58,7 @@ describe('uploadWords', () => {
   it('shows no words of its own for a stored-unread result the API sent no note with', () => {
     const words = uploadWords({
       project: 'example-project',
-      outcome: { status: 'stored-unread', duplicate: false, run: { number: 5, quorumVersion: '9.0.0', status: 'stored-unread' }, profiles: [] },
+      outcome: { ...located, status: 'stored-unread', duplicate: false, run: { number: 5, quorumVersion: '9.0.0', status: 'stored-unread' }, profiles: [] },
     })
 
     expect(words).toEqual({ lines: [] })
@@ -66,7 +67,7 @@ describe('uploadWords', () => {
   it('words a duplicate of a run that was stored unread as the duplicate it is', () => {
     const words = uploadWords({
       project: 'example-project',
-      outcome: { status: 'duplicate', duplicate: true, run: { number: 5, quorumVersion: '9.0.0', status: 'stored-unread' }, profiles: [] },
+      outcome: { ...located, status: 'duplicate', duplicate: true, run: { number: 5, quorumVersion: '9.0.0', status: 'stored-unread' }, profiles: [] },
     })
 
     expect(words).toEqual({ title: 'This result is run #5 already: it was stored once, and nothing changed.', lines: [], link: 'Open run #5' })
@@ -75,7 +76,7 @@ describe('uploadWords', () => {
   it('names the project by the name it is given, and by its slug when none is', () => {
     const outcome: UploadOutcome = {
       project: 'acme-payments',
-      outcome: { status: 'read', duplicate: false, run: { number: 7, quorumVersion: '0.18.0', status: 'read', source: { kind: 'diff' }, view: 'full' }, profiles: [] },
+      outcome: { ...located, status: 'read', duplicate: false, run: { number: 7, quorumVersion: '0.18.0', status: 'read', source: { kind: 'diff' }, view: 'full' }, profiles: [] },
     }
 
     expect(uploadWords(outcome, 'Acme payments').title).toBe('Stored run #7 of Acme payments')
