@@ -3,11 +3,16 @@ package server
 import (
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/admin"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 )
+
+// submitTokenLifetime is how long a submit token lives, which the choices say and admin, which does not import
+// what mints them, is handed.
+const submitTokenLifetime = 10 * time.Minute
 
 // choicesSource is what the platform's choices are read from: the settings, the certificate served now, the
 // database, the releases held and the counters. The platform page reads them again at each request, and the start
@@ -16,7 +21,7 @@ import (
 func choicesSource(cfg config.Config, deps Deps, issuer string) admin.Source {
 	return admin.Source{
 		Config: cfg, Leaf: deps.Leaf, Store: deps.Store, Contracts: deps.Contracts, Metrics: deps.Metrics,
-		SignInIssuer: issuer, UploadsAtOnce: ingest.Concurrent,
+		SignInIssuer: issuer, UploadsAtOnce: ingest.Concurrent, SubmitTokenLifetime: submitTokenLifetime,
 	}
 }
 

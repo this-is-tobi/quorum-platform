@@ -21,7 +21,7 @@ import (
 const (
 	oidcSignIn  = "sign-in: the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most"
 	localSignIn = "sign-in: a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"
-	runner      = "runner: none: this version reads uploaded results only"
+	runner      = "runner: none: this version validates nothing itself; results arrive by upload or from CI"
 	custody     = "key custody: none: the platform holds no provider key in this version"
 	audit       = "audit: no audit store in this version; the log has a line for each request, with no person and no content"
 	quorum      = "quorum: reads results of quorum 0.18.0 to 0.19.0 (2 releases held); a newer one is stored, not read, until the platform is updated"
@@ -29,6 +29,7 @@ const (
 	unstated    = "storage: the volume's encryption is not stated: set QUORUM_PLATFORM_STORAGE_ENCRYPTED (the chart's config.storageEncrypted)"
 	uploads     = "uploads: results up to 16.0 MiB, 4 read at once"
 	enforced    = "policy: content security policy enforced, 0 reports since start"
+	ciGitHub    = "ci: CI tokens from token.actions.githubusercontent.com, checked against the keys it publishes, which the platform fetches; a submit token lives 10 minutes"
 )
 
 // base is a deployment behind an issuer, with its pair, its database, a stated volume and the policy enforced.
@@ -43,6 +44,7 @@ func base() admin.Choices {
 		Quorum:           admin.Quorum{First: "0.18.0", Last: "0.19.0", Held: 2},
 		Policy:           admin.Policy{Enforced: true},
 		Uploads:          admin.Uploads{Cap: 16 << 20, AtOnce: 4},
+		CI:               admin.CITrust{Issuers: []string{"token.actions.githubusercontent.com"}, TokenSeconds: 600},
 	}
 }
 
@@ -80,20 +82,20 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			[]string{
 				oidcSignIn,
 				"transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads, ciGitHub,
 			},
 		},
 		{
 			"the local mode on this machine's loopback, nothing stated",
 			storage(local(base()), nil),
-			[]string{localSignIn, "transport: plaintext on this machine's loopback", database, unstated, runner, custody, audit, quorum, enforced, uploads},
+			[]string{localSignIn, "transport: plaintext on this machine's loopback", database, unstated, runner, custody, audit, quorum, enforced, uploads, ciGitHub},
 		},
 		{
 			"TLS that ends in front of the platform",
 			storage(transport(base(), admin.TransportInFront, nil), &no),
 			[]string{
 				oidcSignIn, "transport: TLS ends in front of the platform: the hop to the pod is plaintext",
-				database, "storage: not encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads,
+				database, "storage: not encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads, ciGitHub,
 			},
 		},
 		{
@@ -101,7 +103,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			policy(storage(base(), &yes), false, 3),
 			[]string{
 				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, "policy: report-only, 3 reports since start", uploads,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, "policy: report-only, 3 reports since start", uploads, ciGitHub,
 			},
 		},
 		{
@@ -109,7 +111,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			policy(base(), true, 1),
 			[]string{
 				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, "policy: content security policy enforced, 1 report since start", uploads,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, "policy: content security policy enforced, 1 report since start", uploads, ciGitHub,
 			},
 		},
 		{
@@ -117,7 +119,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			bootstrap(base(), 0),
 			[]string{
 				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads, ciGitHub,
 				"first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; no admin yet",
 			},
 		},
@@ -126,7 +128,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			bootstrap(base(), 2),
 			[]string{
 				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads, ciGitHub,
 				"first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; 2 admins now, so it does nothing",
 			},
 		},
@@ -135,7 +137,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			bootstrap(base(), 1),
 			[]string{
 				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads, ciGitHub,
 				"first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; 1 admin now, so it does nothing",
 			},
 		},
@@ -170,6 +172,55 @@ func TestTheDatabaseLineSaysWhatTheConnectionIs(t *testing.T) {
 		if strings.HasPrefix(line, "database:") {
 			t.Errorf("with no database a line still says %q", line)
 		}
+	}
+}
+
+func TestTheChoicesSayTheCIIssuers(t *testing.T) {
+	c := base()
+	for _, tc := range []struct {
+		name string
+		ci   admin.CITrust
+		want string
+	}{
+		{"GitHub's", admin.CITrust{Issuers: []string{"token.actions.githubusercontent.com"}, TokenSeconds: 600}, ciGitHub},
+		{"none", admin.CITrust{Issuers: []string{}, TokenSeconds: 600}, "ci: no CI issuer is trusted: results arrive by upload alone"},
+		{"no list at all", admin.CITrust{TokenSeconds: 600}, "ci: no CI issuer is trusted: results arrive by upload alone"},
+		{"two issuers, one on a port", admin.CITrust{Issuers: []string{"ci.example.com", "127.0.0.1:5556"}, TokenSeconds: 600},
+			"ci: CI tokens from ci.example.com and 127.0.0.1:5556, checked against the keys each publishes, which the platform fetches; a submit token lives 10 minutes"},
+		{"three issuers", admin.CITrust{Issuers: []string{"a.example.com", "b.example.com", "c.example.com"}, TokenSeconds: 600},
+			"ci: CI tokens from a.example.com, b.example.com and c.example.com, checked against the keys each publishes, which the platform fetches; a submit token lives 10 minutes"},
+		{"a token that lives a minute", admin.CITrust{Issuers: []string{"ci.example.com"}, TokenSeconds: 60},
+			"ci: CI tokens from ci.example.com, checked against the keys it publishes, which the platform fetches; a submit token lives 1 minute"},
+	} {
+		c.CI = tc.ci
+		lines := admin.ChoiceLines(c)
+		if !slices.Contains(lines, tc.want) {
+			t.Errorf("%s: the lines are\n%s\nwant %q among them", tc.name, strings.Join(lines, "\n"), tc.want)
+		}
+	}
+}
+
+func TestTheSourceReadsTheCIIssuersAsHosts(t *testing.T) {
+	cfg := platformtest.OIDCConfig()
+	cfg.CI.Issuers = []string{"https://token.actions.githubusercontent.com", "http://127.0.0.1:5556", "https://ci.example.com/oidc"}
+
+	choices, err := admin.Source{Config: cfg, SubmitTokenLifetime: 10 * time.Minute}.Choices(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := admin.CITrust{Issuers: []string{"token.actions.githubusercontent.com", "127.0.0.1:5556", "ci.example.com"}, TokenSeconds: 600}
+	if !slices.Equal(choices.CI.Issuers, want.Issuers) || choices.CI.TokenSeconds != want.TokenSeconds {
+		t.Errorf("the CI choices are %+v, want %+v", choices.CI, want)
+	}
+
+	cfg.CI.Issuers = nil
+	choices, err = admin.Source{Config: cfg, SubmitTokenLifetime: 10 * time.Minute}.Choices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if choices.CI.Issuers == nil || len(choices.CI.Issuers) != 0 {
+		t.Errorf("with none trusted the issuers are %#v, want an empty list that is written as [] and never null", choices.CI.Issuers)
 	}
 }
 
@@ -227,8 +278,9 @@ func TestTheSourceReadsTheSettingsAndTheCounters(t *testing.T) {
 	metrics := obs.NewMetrics()
 	metrics.CountCSPReport("script-src")
 	metrics.CountCSPReport("img-src")
+	cfg.CI.Issuers = []string{"https://token.actions.githubusercontent.com"}
 
-	choices, err := admin.Source{Config: cfg, Metrics: metrics, UploadsAtOnce: 4}.Choices(context.Background())
+	choices, err := admin.Source{Config: cfg, Metrics: metrics, UploadsAtOnce: 4, SubmitTokenLifetime: 10 * time.Minute}.Choices(context.Background())
 
 	if err != nil {
 		t.Fatal(err)
@@ -240,6 +292,7 @@ func TestTheSourceReadsTheSettingsAndTheCounters(t *testing.T) {
 		"quorum: reads no release of quorum: every result is stored, not read",
 		"policy: report-only, 2 reports since start",
 		"uploads: results up to 16.0 MiB, 4 read at once",
+		ciGitHub,
 	}
 	if !slices.Equal(choices.Lines, want) {
 		t.Errorf("the lines are\n%s\nwant\n%s", strings.Join(choices.Lines, "\n"), strings.Join(want, "\n"))
@@ -269,6 +322,9 @@ func TestTheAdminReadsWhatThePlatformChoseAndNoOneElseDoes(t *testing.T) {
 	}
 	if choices.Bootstrap == nil || choices.Bootstrap.Admins != 1 {
 		t.Errorf("the bootstrap is %+v, want the variable set and the one admin of the issuer counted", choices.Bootstrap)
+	}
+	if choices.CI.TokenSeconds != 600 || choices.CI.Issuers == nil || len(choices.CI.Issuers) != 0 {
+		t.Errorf("the CI choices are %+v, want a submit token of 600 seconds and no issuer, as the platform under test trusts none", choices.CI)
 	}
 	if choices.SignIn.Mode != admin.SignInOIDC || choices.SignIn.IssuerHost != p.IssuerHost {
 		t.Errorf("the sign-in is %+v, want the issuer %s", choices.SignIn, p.IssuerHost)

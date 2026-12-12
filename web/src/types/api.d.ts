@@ -663,6 +663,15 @@ export interface components {
              */
             admins: number;
         };
+        CITrust: {
+            /** @description The host of each CI issuer whose tokens the platform checks, with its port when the issuer's URL names one. Empty when none is trusted: results then arrive by upload alone. */
+            issuers: string[];
+            /**
+             * Format: int64
+             * @description How long a submit token lives, in seconds.
+             */
+            tokenSeconds: number;
+        };
         Certificate: {
             /**
              * Format: date-time
@@ -675,6 +684,8 @@ export interface components {
         Choices: {
             /** @description The first admin's variable, when it is set. */
             bootstrap?: components["schemas"]["Bootstrap"];
+            /** @description What the platform trusts of CI. */
+            ci: components["schemas"]["CITrust"];
             /** @description What the platform found of its database. */
             database?: components["schemas"]["Database"];
             /** @description What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws as they come. */

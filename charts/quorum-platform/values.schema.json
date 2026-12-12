@@ -71,6 +71,7 @@
         "sessionMax": { "$ref": "#/definitions/duration" },
         "storageEncrypted": { "type": "string", "enum": ["", "true", "false"] },
         "cspReportOnly": { "type": "boolean" },
+        "ciIssuers": { "type": "array", "items": { "type": "string", "pattern": "^https?://" }, "maxItems": 4, "uniqueItems": true },
         "logFormat": { "type": "string", "enum": ["json", "text"] },
         "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"] }
       }
@@ -193,6 +194,14 @@
           "properties": {
             "oidc": { "$ref": "#/definitions/peers" },
             "otel": { "$ref": "#/definitions/peers" },
+            "ci": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "peers": { "$ref": "#/definitions/peers" },
+                "port": { "$ref": "#/definitions/port" }
+              }
+            },
             "dns": { "type": "boolean" }
           }
         }

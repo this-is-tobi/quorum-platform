@@ -245,6 +245,28 @@
         ],
         "type": "object"
       },
+      "CITrust": {
+        "additionalProperties": false,
+        "properties": {
+          "issuers": {
+            "description": "The host of each CI issuer whose tokens the platform checks, with its port when the issuer's URL names one. Empty when none is trusted: results then arrive by upload alone.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tokenSeconds": {
+            "description": "How long a submit token lives, in seconds.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "issuers",
+          "tokenSeconds"
+        ],
+        "type": "object"
+      },
       "Certificate": {
         "additionalProperties": false,
         "properties": {
@@ -270,6 +292,10 @@
           "bootstrap": {
             "$ref": "#/components/schemas/Bootstrap",
             "description": "The first admin's variable, when it is set."
+          },
+          "ci": {
+            "$ref": "#/components/schemas/CITrust",
+            "description": "What the platform trusts of CI."
           },
           "database": {
             "$ref": "#/components/schemas/Database",
@@ -313,6 +339,7 @@
           "quorum",
           "policy",
           "uploads",
+          "ci",
           "lines"
         ],
         "type": "object"

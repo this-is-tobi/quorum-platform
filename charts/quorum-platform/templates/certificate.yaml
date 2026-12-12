@@ -1,6 +1,6 @@
 {{- if and .Values.enabled (include "quorum-platform.certificate" .) }}
 {{- $service := include "quorum-platform.fullname" . }}
-{{- /* The Service's host first, `<service>.<namespace>.svc`: the Gateway checks it, and the admin page's transport line names the first name. A client in the namespace may use the shorter ones after it. */}}
+{{- /* The Service's host first, `<service>.<namespace>.svc`: the Gateway checks it, and the platform page's transport line names the first name. A client in the namespace may use the shorter ones after it. */}}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:

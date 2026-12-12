@@ -23,12 +23,13 @@ const lines = [
   'transport: TLS to the pod, certificate for code.example.com, expires 2027-01-02',
   'database: PostgreSQL 17.2, row-level security forced on 9 tables; the platform connects as quorum_app, which owns none of them and has no BYPASSRLS; TLS verified',
   'storage: the volume\'s encryption is not stated: set QUORUM_PLATFORM_STORAGE_ENCRYPTED (the chart\'s config.storageEncrypted)',
-  'runner: none: this version reads uploaded results only',
+  'runner: none: this version validates nothing itself; results arrive by upload or from CI',
   'key custody: none: the platform holds no provider key in this version',
   'audit: no audit store in this version; the log has a line for each request, with no person and no content',
   'quorum: reads results of quorum 0.18.0 to 0.19.0 (2 releases held); a newer one is stored, not read, until the platform is updated',
   'policy: content security policy enforced, 0 reports since start',
   'uploads: results up to 16.0 MiB, 4 read at once',
+  'ci: CI tokens from token.actions.githubusercontent.com, checked against the keys it publishes, which the platform fetches; a submit token lives 10 minutes',
   'first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; 1 admin now, so it does nothing',
 ]
 const choices = (given: string[] = lines) => ({ body: { lines: given, signIn: {}, transport: {}, quorum: {}, policy: {}, uploads: {} } })
@@ -79,13 +80,14 @@ describe('platformPage', () => {
       { title: 'Transport', lines: [lines[1]!.slice('transport: '.length)] },
       { title: 'Database', lines: [lines[2]!.slice('database: '.length)] },
       { title: 'Storage', lines: [lines[3]!.slice('storage: '.length)] },
-      { title: 'Runner', lines: ['none: this version reads uploaded results only'] },
+      { title: 'Runner', lines: ['none: this version validates nothing itself; results arrive by upload or from CI'] },
       { title: 'Keys', lines: ['none: the platform holds no provider key in this version'] },
       { title: 'Audit', lines: [lines[6]!.slice('audit: '.length)] },
       { title: 'quorum releases', lines: [lines[7]!.slice('quorum: '.length)] },
       { title: 'Content security policy', lines: [lines[8]!.slice('policy: '.length)] },
       { title: 'Uploads', lines: ['results up to 16.0 MiB, 4 read at once'] },
-      { title: 'First admin', lines: [lines[10]!.slice('first admin: '.length)] },
+      { title: 'CI\'s trust', lines: [lines[10]!.slice('ci: '.length)] },
+      { title: 'First admin', lines: [lines[11]!.slice('first admin: '.length)] },
     ])
   })
 
@@ -94,7 +96,15 @@ describe('platformPage', () => {
 
     const wrapper = await page()
 
-    expect(cards(wrapper).map(card => card.title)).toEqual(['Sign-in', 'Transport', 'Storage', 'Runner', 'Keys', 'Audit', 'quorum releases', 'Content security policy', 'Uploads'])
+    expect(cards(wrapper).map(card => card.title)).toEqual(['Sign-in', 'Transport', 'Storage', 'Runner', 'Keys', 'Audit', 'quorum releases', 'Content security policy', 'Uploads', 'CI\'s trust'])
+  })
+
+  it('draws the line of CI\'s trust in a card titled CI\'s trust, whichever issuers or none it says', async () => {
+    fake.answer('GET /v1/admin/choices', choices(['ci: no CI issuer is trusted: results arrive by upload alone']))
+
+    const wrapper = await page()
+
+    expect(cards(wrapper)).toEqual([{ title: 'CI\'s trust', lines: ['no CI issuer is trusted: results arrive by upload alone'] }])
   })
 
   it('names each card for its heading, so that a screen reader reads them as regions', async () => {
@@ -111,7 +121,7 @@ describe('platformPage', () => {
 
     expect(cards(wrapper)).toEqual([
       { title: 'Sign-in', lines: [lines[0]!.slice('sign-in: '.length)] },
-      { title: 'Runner', lines: ['a sandbox on this cluster', 'none: this version reads uploaded results only'] },
+      { title: 'Runner', lines: ['a sandbox on this cluster', 'none: this version validates nothing itself; results arrive by upload or from CI'] },
       { title: 'tracing', lines: ['spans go to otel.example.com'] },
     ])
   })

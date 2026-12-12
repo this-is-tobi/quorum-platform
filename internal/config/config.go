@@ -59,6 +59,12 @@ func (o OIDC) IssuerHost() string {
 	return issuer.Host
 }
 
+// CI is what the platform trusts of continuous integration: the issuers whose tokens a CI job may
+// exchange for a submit token. An empty list is the exchange off.
+type CI struct {
+	Issuers []string
+}
+
 // Config is every setting, validated. Secrets are never in it, only the files
 // that hold them.
 type Config struct {
@@ -74,6 +80,7 @@ type Config struct {
 	BootstrapAdmin           string
 	LocalPublishedOnLoopback bool
 	MaxResultBytes           int64
+	CI                       CI
 	CSPReportOnly            bool
 	StorageEncrypted         *bool
 	LogFormat, LogLevel      string
@@ -91,6 +98,11 @@ const (
 	DefaultMaxResultBytes = 16 << 20
 	minResultBytes        = 1 << 20
 	maxResultBytes        = 256 << 20
+
+	// defaultCIIssuer is GitHub Actions' issuer, which the platform trusts when QUORUM_PLATFORM_CI_ISSUERS says
+	// nothing, so that CI on GitHub works with no setting.
+	defaultCIIssuer = "https://token.actions.githubusercontent.com"
+	maxCIIssuers    = 4
 )
 
 // laterRoles are the roles of the binary that this version does not serve. The
@@ -173,6 +185,7 @@ func Load(env func(string) (string, bool), checkFile func(string) error, readFil
 	cfg.BootstrapAdmin = l.get("BOOTSTRAP_ADMIN")
 	cfg.LocalPublishedOnLoopback = l.boolean("LOCAL_PUBLISHED_ON_LOOPBACK", false)
 	cfg.MaxResultBytes = l.resultBytes()
+	cfg.CI = l.ci()
 	cfg.CSPReportOnly = l.boolean("CSP_REPORT_ONLY", false)
 	cfg.StorageEncrypted = l.optionalBoolean("STORAGE_ENCRYPTED")
 	cfg.LogFormat = l.oneOf("LOG_FORMAT", "json", "json", "text")
@@ -190,7 +203,7 @@ func Variables() []string {
 		"DATABASE_URL", "DATABASE_PASSWORD_FILE", "ORGANIZATION",
 		"OIDC_ISSUER", "OIDC_CA_FILE", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET_FILE", "SESSION_KEY_FILE",
 		"SESSION_IDLE", "SESSION_MAX", "BOOTSTRAP_ADMIN", "LOCAL_PUBLISHED_ON_LOOPBACK",
-		"MAX_RESULT_BYTES", "CSP_REPORT_ONLY", "STORAGE_ENCRYPTED", "LOG_FORMAT", "LOG_LEVEL",
+		"MAX_RESULT_BYTES", "CI_ISSUERS", "CSP_REPORT_ONLY", "STORAGE_ENCRYPTED", "LOG_FORMAT", "LOG_LEVEL",
 	}
 	for i, name := range names {
 		names[i] = prefix + name
@@ -667,6 +680,64 @@ func (l *loader) resultBytes() int64 {
 		return DefaultMaxResultBytes
 	}
 	return parsed
+}
+
+// ci reads the issuers whose tokens the platform trusts: a comma-separated list of at most four issuer URLs, each
+// https, or http on a loopback host (the tests' forge), with no credentials, query or fragment, none twice. The
+// word none is an empty list, and unset is GitHub's. A list with any problem trusts nothing, since what is
+// trusted is never what a setting that is wrong half-said.
+func (l *loader) ci() CI {
+	const name = "CI_ISSUERS"
+	switch raw := l.get(name); raw {
+	case "":
+		return CI{Issuers: []string{defaultCIIssuer}}
+	case "none":
+		return CI{}
+	default:
+		const fix = "name each issuer's https address, or none"
+		problems := len(l.problems)
+		entries := strings.Split(raw, ",")
+		seen := map[string]int{}
+		var issuers []string
+		for _, entry := range entries {
+			entry = strings.TrimSpace(entry)
+			if what := ciIssuerProblem(entry); what != "" {
+				l.fail(name, what, fix)
+				continue
+			}
+			if seen[entry]++; seen[entry] == 2 {
+				l.fail(name, "names "+entry+" twice", "name each issuer once")
+				continue
+			}
+			issuers = append(issuers, entry)
+		}
+		if len(entries) > maxCIIssuers {
+			l.fail(name, fmt.Sprintf("names %d issuers, more than the %d this release trusts", len(entries), maxCIIssuers),
+				fmt.Sprintf("name %d at most", maxCIIssuers))
+		}
+		if len(l.problems) > problems {
+			return CI{}
+		}
+		return CI{Issuers: issuers}
+	}
+}
+
+// ciIssuerProblem says what is wrong with one issuer of the list, "" when nothing is. It never repeats an entry that
+// carries credentials or a query, which may hold a secret.
+func ciIssuerProblem(entry string) string {
+	parsed, err := url.Parse(entry)
+	switch {
+	case err != nil || parsed.Hostname() == "":
+		// The host name, not the host: https://:443 has a Host and no name, and every exchange of its tokens would fail.
+		return "holds an entry that is no URL"
+	case parsed.User != nil:
+		return "holds an entry that carries credentials"
+	case strings.ContainsAny(entry, "?#"):
+		return "holds an entry with a query or a fragment"
+	case parsed.Scheme != "https" && (parsed.Scheme != "http" || !loopbackHost(parsed.Hostname())):
+		return fmt.Sprintf("is %s, which is not https and not on a loopback address", entry)
+	}
+	return ""
 }
 
 func (l *loader) oneOf(name, fallback string, allowed ...string) string {

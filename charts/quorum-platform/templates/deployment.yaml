@@ -93,6 +93,8 @@ spec:
         {{- end }}
         - name: QUORUM_PLATFORM_MAX_RESULT_BYTES
           value: {{ .Values.config.maxResultBytes | int64 | toString | quote }}
+        - name: QUORUM_PLATFORM_CI_ISSUERS
+          value: {{ .Values.config.ciIssuers | join "," | default "none" | quote }}
         - name: QUORUM_PLATFORM_CSP_REPORT_ONLY
           value: {{ .Values.config.cspReportOnly | toString | quote }}
         {{- with .Values.config.storageEncrypted }}

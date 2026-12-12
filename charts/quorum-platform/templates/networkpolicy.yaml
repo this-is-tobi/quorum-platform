@@ -58,6 +58,13 @@ spec:
     - protocol: TCP
       port: {{ include "quorum-platform.urlPort" $.Values.oidc.issuer }}
   {{- end }}
+  {{- /* A trust of no issuer reaches none, so a peer is never opened for it. */}}
+  {{- if and $policy.egress.ci.peers .Values.config.ciIssuers }}
+  - to: {{- toYaml $policy.egress.ci.peers | nindent 4 }}
+    ports:
+    - protocol: TCP
+      port: {{ $policy.egress.ci.port | int }}
+  {{- end }}
   {{- if and $policy.egress.otel .Values.otel.endpoint }}
   - to: {{- toYaml $policy.egress.otel | nindent 4 }}
     ports:

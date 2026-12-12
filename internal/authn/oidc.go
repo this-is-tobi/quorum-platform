@@ -174,7 +174,7 @@ func NewOIDC(ctx context.Context, cfg config.OIDC, publicURL *url.URL, secrets *
 	if secrets == nil || secrets.clientSecret == "" || publicURL == nil {
 		return nil, errors.New("authn: the OIDC sign-in needs the secrets authn.Load read and the public URL")
 	}
-	client, err := httpClient(cfg.CAFile)
+	client, err := HTTPClient(cfg.CAFile)
 	if err != nil {
 		return nil, err
 	}
@@ -186,9 +186,10 @@ func NewOIDC(ctx context.Context, cfg config.OIDC, publicURL *url.URL, secrets *
 	return o, nil
 }
 
-// httpClient trusts the system's roots, and the CA file's certificates beside them.
+// HTTPClient trusts the system's roots, and the CA file's certificates beside them, which the
+// platform's calls to an issuer all use: the sign-in's and CI's. An empty caFile trusts the roots alone.
 // It follows no redirect: an issuer's endpoints answer where the document says.
-func httpClient(caFile string) (*http.Client, error) {
+func HTTPClient(caFile string) (*http.Client, error) {
 	roots, err := x509.SystemCertPool()
 	if err != nil || roots == nil {
 		roots = x509.NewCertPool()

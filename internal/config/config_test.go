@@ -117,6 +117,9 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 		if cfg.CSPReportOnly {
 			t.Error("CSP report-only true, want false: the policy is enforced unless someone asks for it to be reported")
 		}
+		if !slices.Equal(cfg.CI.Issuers, []string{"https://token.actions.githubusercontent.com"}) {
+			t.Errorf("CI issuers %v, want GitHub's alone", cfg.CI.Issuers)
+		}
 		if cfg.StorageEncrypted != nil {
 			t.Errorf("storage encrypted %v, want unstated", *cfg.StorageEncrypted)
 		}
@@ -149,6 +152,7 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 			"QUORUM_PLATFORM_BOOTSTRAP_ADMIN":             "subject-1",
 			"QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK": "true",
 			"QUORUM_PLATFORM_MAX_RESULT_BYTES":            "33554432",
+			"QUORUM_PLATFORM_CI_ISSUERS":                  "https://ci.example.com, http://127.0.0.1:5556",
 			"QUORUM_PLATFORM_CSP_REPORT_ONLY":             "true",
 			"QUORUM_PLATFORM_STORAGE_ENCRYPTED":           "true",
 			"QUORUM_PLATFORM_LOG_FORMAT":                  "text",
@@ -195,6 +199,9 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 		}
 		if cfg.MaxResultBytes != 33554432 || !cfg.CSPReportOnly {
 			t.Errorf("result cap %d, report-only %v", cfg.MaxResultBytes, cfg.CSPReportOnly)
+		}
+		if want := []string{"https://ci.example.com", "http://127.0.0.1:5556"}; !slices.Equal(cfg.CI.Issuers, want) {
+			t.Errorf("CI issuers %v, want %v, in the order written and with the white space around each gone", cfg.CI.Issuers, want)
 		}
 		if cfg.StorageEncrypted == nil || !*cfg.StorageEncrypted {
 			t.Errorf("storage encrypted %v, want true", cfg.StorageEncrypted)
@@ -869,19 +876,123 @@ func TestLoadRefusesAnIssuerThatIsNotHTTPSOffLoopback(t *testing.T) {
 	}
 }
 
+func TestCIIssuersDefaultToGitHubs(t *testing.T) {
+	cfg, problems := Load(env(nil), anyFile, noRead)
+
+	if len(problems) != 0 {
+		t.Fatalf("problems %v, want none", problems)
+	}
+	if want := []string{"https://token.actions.githubusercontent.com"}; !slices.Equal(cfg.CI.Issuers, want) {
+		t.Errorf("CI issuers %v, want %v", cfg.CI.Issuers, want)
+	}
+}
+
+func TestCIIssuersNoneTurnsTheExchangeOff(t *testing.T) {
+	cfg, problems := Load(env(map[string]string{"QUORUM_PLATFORM_CI_ISSUERS": "none"}), anyFile, noRead)
+
+	if len(problems) != 0 {
+		t.Fatalf("problems %v, want none", problems)
+	}
+	if len(cfg.CI.Issuers) != 0 {
+		t.Errorf("CI issuers %v, want none: the exchange is off", cfg.CI.Issuers)
+	}
+}
+
+func TestCIIssuersAreReadInTheLocalModeToo(t *testing.T) {
+	cfg, problems := Load(env(map[string]string{"QUORUM_PLATFORM_CI_ISSUERS": "https://ci.example.com"}), anyFile, noRead)
+
+	if len(problems) != 0 || cfg.OIDC != nil {
+		t.Fatalf("problems %v and OIDC %+v, want the local mode with no problem", problems, cfg.OIDC)
+	}
+	if want := []string{"https://ci.example.com"}; !slices.Equal(cfg.CI.Issuers, want) {
+		t.Errorf("CI issuers %v, want %v", cfg.CI.Issuers, want)
+	}
+}
+
+func TestCIIssuersRefuseWhatIsNotHTTPSOffTheLoopback(t *testing.T) {
+	const (
+		fix  = "name each issuer's https address, or none"
+		name = "QUORUM_PLATFORM_CI_ISSUERS"
+	)
+	cases := []struct {
+		name  string
+		value string
+		want  []string
+	}{
+		{"http off the loopback", "http://ci.example.com",
+			[]string{name + ": is http://ci.example.com, which is not https and not on a loopback address: " + fix}},
+		{"credentials", "https://user:pw-123@ci.example.com",
+			[]string{name + ": holds an entry that carries credentials: " + fix}},
+		{"a user alone", "https://user@ci.example.com",
+			[]string{name + ": holds an entry that carries credentials: " + fix}},
+		{"credentials on http", "http://user@ci.example.com",
+			[]string{name + ": holds an entry that carries credentials: " + fix}},
+		{"a query", "https://ci.example.com?audience=x",
+			[]string{name + ": holds an entry with a query or a fragment: " + fix}},
+		{"a fragment", "https://ci.example.com#x",
+			[]string{name + ": holds an entry with a query or a fragment: " + fix}},
+		{"no host", "https:///oidc", []string{name + ": holds an entry that is no URL: " + fix}},
+		// A port is no host name: the URL's Host is :443, and the issuer would fail every exchange as unavailable.
+		{"a port and no host name", "https://:443", []string{name + ": holds an entry that is no URL: " + fix}},
+		{"a loopback scheme with a port and no host name", "http://:5556/oidc", []string{name + ": holds an entry that is no URL: " + fix}},
+		{"a word that is no URL", "github", []string{name + ": holds an entry that is no URL: " + fix}},
+		{"none beside an issuer", "none,https://ci.example.com", []string{name + ": holds an entry that is no URL: " + fix}},
+		{"an empty entry", "https://ci.example.com,,https://ci2.example.com", []string{name + ": holds an entry that is no URL: " + fix}},
+		{"five issuers", "https://a.example.com,https://b.example.com,https://c.example.com,https://d.example.com,https://e.example.com",
+			[]string{name + ": names 5 issuers, more than the 4 this release trusts: name 4 at most"}},
+		{"a duplicate", "https://ci.example.com,https://other.example.com,https://ci.example.com",
+			[]string{name + ": names https://ci.example.com twice: name each issuer once"}},
+		{"every entry is judged", "http://a.example.com,https://b.example.com?x=1",
+			[]string{
+				name + ": is http://a.example.com, which is not https and not on a loopback address: " + fix,
+				name + ": holds an entry with a query or a fragment: " + fix,
+			}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, problems := Load(env(map[string]string{name: tc.value}), anyFile, noRead)
+
+			var got []string
+			for _, p := range problems {
+				got = append(got, p.String())
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("problems\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+			}
+			if len(cfg.CI.Issuers) != 0 {
+				t.Errorf("CI issuers %v kept beside a problem: a setting that is wrong trusts nothing", cfg.CI.Issuers)
+			}
+			if strings.Contains(strings.Join(got, "\n"), "pw-123") {
+				t.Errorf("a refusal repeats the credentials: %v", got)
+			}
+		})
+	}
+
+	for _, accepted := range []string{
+		"http://127.0.0.1:5556", "http://localhost:5556", "http://[::1]:5556", "https://ci.example.com/oidc",
+		"https://a.example.com,https://b.example.com,https://c.example.com,https://d.example.com",
+	} {
+		cfg, problems := Load(env(map[string]string{name: accepted}), anyFile, noRead)
+		if len(problems) != 0 || strings.Join(cfg.CI.Issuers, ",") != accepted {
+			t.Errorf("%s: problems %v and issuers %v, want none and the list kept exactly", accepted, problems, cfg.CI.Issuers)
+		}
+	}
+}
+
 func TestLoadTreatsAnEmptyVariableAsUnset(t *testing.T) {
 	cfg, problems := Load(env(map[string]string{
 		"QUORUM_PLATFORM_LISTEN":       "",
 		"QUORUM_PLATFORM_OIDC_ISSUER":  "",
 		"QUORUM_PLATFORM_SESSION_IDLE": "  ",
 		"QUORUM_PLATFORM_OIDC_CA_FILE": "",
+		"QUORUM_PLATFORM_CI_ISSUERS":   "",
 		"PGPASSWORD":                   "",
 	}), anyFile, noRead)
 
 	if len(problems) != 0 {
 		t.Fatalf("problems %v, want none: a rendered but empty value is unset", problems)
 	}
-	if cfg.Listen != "127.0.0.1:8080" || cfg.OIDC != nil || cfg.SessionIdle != time.Hour {
+	if cfg.Listen != "127.0.0.1:8080" || cfg.OIDC != nil || cfg.SessionIdle != time.Hour || len(cfg.CI.Issuers) != 1 {
 		t.Errorf("config %+v, want the defaults", cfg)
 	}
 }

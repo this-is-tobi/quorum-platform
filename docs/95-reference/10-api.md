@@ -132,7 +132,7 @@ Two answers are no problem, and are plain text: a 404 for a `GET` of a path unde
 | `request.too-large` | 413 | `The request is over the platform's cap of <cap>.` |
 | `request.timeout` | 408 | `The request did not arrive within <timeout>: try again.` |
 | `request.invalid` | 400 or 422 | `The request is not valid: <where and why>.` |
-| `request.throttled` | 429 | `Too many reports: try again in a second.`, or, beginning a sign-in, `Too many sign-ins begin at once: try again in a second.` |
+| `request.throttled` | 429 | `Too many reports: try again in a second.`, or, beginning a sign-in, `Too many sign-ins begin at once: try again in a second.`, or, from an address over its limit, `Too many requests from this address: try again after the time Retry-After gives.`, with `Retry-After` in whole seconds and a `detail` that says the number |
 | `internal` | 500 | `Something went wrong on the platform's side; its log holds request <id>.` |
 | `request.abandoned` | 499 | `The request was abandoned by its client.` |
 
