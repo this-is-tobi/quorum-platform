@@ -1,6 +1,6 @@
 # The quorum releases it reads
 
-The platform reads a result with the contracts of the release of quorum that wrote it: the JSON Schemas of a result and of its public view, and the inert-text vectors, vendored by release with the SHA-256 of each file. They are embedded in the binary and checked when the platform starts. **Nothing is fetched while it runs**, the platform never imports quorum's code and never runs quorum: a result is a file, read with the files of the release its `meta.version` names.
+The platform reads a result with the contracts of the release of quorum that wrote it: the JSON Schemas of a result and of its public view, and the inert-text vectors, vendored by release with the SHA-256 of each file. They are embedded in the binary and checked when the platform starts. **No contract is fetched while the platform runs**, the platform never imports quorum's code and never runs quorum: a result is a file, read with the files of the release its `meta.version` names.
 
 ## The releases read
 

@@ -3,9 +3,12 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,14 +16,18 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/quorum-platform/internal/runner"
 )
 
 // What these tests read of the deployment is the pods, the objects the chart renders and the
-// platform's own answers, through the forwards and the client of forward.go. None reads a
-// Secret: the throwaway CA's certificate is a ConfigMap, and the sign-in goes through the test
-// provider.
+// platform's own answers, through the forwards and the client of forward.go. The only Secret one
+// reads is the CI forge's request token, the credential of a forge that exists in this cluster
+// alone and writes tokens for nothing else, which a job of a real CI is given as well: the
+// throwaway CA's certificate is a ConfigMap, and the sign-in goes through the test provider.
 
 type podList struct {
 	Items []struct {
@@ -55,6 +62,7 @@ func podsReady(t *testing.T) {
 	wanted := map[string]int{
 		"app.kubernetes.io/name=" + release:         2,
 		"app.kubernetes.io/name=" + providerService: 1,
+		"app.kubernetes.io/name=" + forgeService:    1,
 		"cnpg.io/cluster=" + release + "-cnpg":      1,
 	}
 	deadline := time.Now().Add(3 * time.Minute)
@@ -123,7 +131,8 @@ func deploy(t *testing.T) deployment {
 	pool := authority(t)
 	app := forward(t, "svc/"+service, appPort)
 	provider := forward(t, "svc/"+providerService, providerPort)
-	return deployment{pool: pool, app: app, browser: newBrowser(t, pool, app, provider)}
+	forge := forward(t, "svc/"+forgeService, forgePort)
+	return deployment{pool: pool, app: app, browser: newBrowser(t, pool, app, provider, forge)}
 }
 
 // signedInAdmin is the browser after the bootstrap admin signed in through the test provider.
@@ -331,7 +340,7 @@ func TestTheHTTPRouteAndTheBackendTLSPolicyNameTheirTargets(t *testing.T) {
 	}
 }
 
-// choicesLine is the admin page's line of a name, as the platform answers it.
+// choicesLine is the platform page's line of a name, as the platform answers it.
 func choicesLine(t *testing.T, d deployment, name string) string {
 	t.Helper()
 	var choices struct {
@@ -420,7 +429,8 @@ func TestTheTransportLineReadsTLSToThePod(t *testing.T) {
 // reaches a port and one that does not differ by the network policy alone.
 type probe struct {
 	namespace, name, target string
-	labels                  string
+	// labels are the pod's own, one `key: value` to a line.
+	labels string
 }
 
 // The image is the one ci/kind/versions.env pins; `make e2e-kind-test` hands it over.
@@ -436,7 +446,7 @@ func probeImage(t *testing.T) string {
 func (p probe) manifest(image string) string {
 	labels := ""
 	if p.labels != "" {
-		labels = "\n    " + p.labels
+		labels = "\n    " + strings.ReplaceAll(p.labels, "\n", "\n    ")
 	}
 	return fmt.Sprintf(`apiVersion: v1
 kind: Pod
@@ -511,12 +521,7 @@ func TestTheNetworkPolicyRefusesAPodOutsideItsPeers(t *testing.T) {
 
 	app := fmt.Sprintf("%s.%s.svc.cluster.local:%d", service, namespace, appPort)
 	issuer := fmt.Sprintf("%s.%s.svc.cluster.local:%d", providerService, namespace, providerPort)
-	cases := []struct {
-		name      string
-		probe     probe
-		reaches   bool
-		explained string
-	}{
+	cases := []probeCase{
 		{
 			// The control: the policy's own peer, a pod the chart's ingressFrom names, reaches the app's port.
 			name:      "a pod the policy admits reaches the app's port",
@@ -539,6 +544,22 @@ func TestTheNetworkPolicyRefusesAPodOutsideItsPeers(t *testing.T) {
 			explained: "the pod of another namespace reaches nothing: its name or route is broken, which makes its timeout on the app's port no proof",
 		},
 	}
+	runProbes(t, image, cases)
+}
+
+// probeCase is one probe, and whether its pod reaches its target, with what it means when it does not
+// do as the case says.
+type probeCase struct {
+	name      string
+	probe     probe
+	reaches   bool
+	explained string
+}
+
+// runProbes runs the cases at once and judges each: a pod that reaches what it should not, or fails to reach what it
+// should, is the failure, with what its probe logged.
+func runProbes(t *testing.T, image string, cases []probeCase) {
+	t.Helper()
 	results := make([]struct {
 		reached bool
 		logs    string
@@ -557,4 +578,324 @@ func TestTheNetworkPolicyRefusesAPodOutsideItsPeers(t *testing.T) {
 			t.Errorf("%s: it reached its target: %v, want %v (%s); the probe logged %q", tc.name, results[i].reached, tc.reaches, tc.explained, results[i].logs)
 		}
 	}
+}
+
+// forgeClaims is what the CI forge's tokens claim, as ci/kind/ci-test-forge.yaml writes them: the job of a repository
+// the test's project binds. Each token the forge writes is a new one, with a jti of its own.
+type forgeClaims struct {
+	Repository, Owner, Workflow, Ref, SHA, Event string
+	RepositoryID, OwnerID, RunID, RunAttempt     int64
+}
+
+// forgeJob is a project that trusts the forge's job and what a submission as that job takes: the job's environment,
+// which the runner reads, and the client it sends through.
+type forgeJob struct {
+	d            deployment
+	slug         string
+	claims       forgeClaims
+	requestToken string
+	exchanges    *statuses
+}
+
+// statuses notes the status each request of a method and a path was answered with.
+type statuses struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	seen map[string][]int
+}
+
+func (s *statuses) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := s.next.RoundTrip(request)
+	if err == nil {
+		s.mu.Lock()
+		key := request.Method + " " + request.URL.Path
+		s.seen[key] = append(s.seen[key], response.StatusCode)
+		s.mu.Unlock()
+	}
+	return response, err
+}
+
+func (s *statuses) of(method, path string) []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]int(nil), s.seen[method+" "+path]...)
+}
+
+// newForgeJob adds a project and the trust binding that accepts the forge's claims, as an admin does through the API.
+func newForgeJob(t *testing.T, d deployment) forgeJob {
+	t.Helper()
+	var configMap struct {
+		Data map[string]string `json:"data"`
+	}
+	kubectlJSON(t, &configMap, "get", "configmap", forgeService+"-claims", "--namespace", namespace)
+	var claims forgeClaims
+	if err := json.Unmarshal([]byte(configMap.Data["claims.json"]), &claims); err != nil || claims.RepositoryID == 0 {
+		t.Fatalf("the ConfigMap %s-claims holds no claims.json of a job: %v", forgeService, err)
+	}
+	// The request token is the one Secret a test reads: the credential a job of a real CI is given as well.
+	encoded := kubectl(t, "get", "secret", forgeService, "--namespace", namespace, "--output", "jsonpath={.data.request-token}")
+	token, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+	if err != nil || len(token) == 0 {
+		t.Fatalf("the Secret %s holds no request-token", forgeService)
+	}
+
+	slug := fmt.Sprintf("ci-%d", time.Now().UnixNano())
+	created, content := d.browser.do(t, http.MethodPost, platformURL("/v1/projects"),
+		[]byte(fmt.Sprintf(`{"repository":"https://github.com/example/%s","name":"%s","slug":"%s","defaultBranch":"main"}`, slug, slug, slug)), "application/json")
+	if created.StatusCode != http.StatusCreated && created.StatusCode != http.StatusOK {
+		t.Fatalf("adding the project %s answered %d: %s", slug, created.StatusCode, content)
+	}
+	binding, err := json.Marshal(map[string]any{
+		"issuer": forgeIssuer(), "repository": claims.Repository, "repositoryId": claims.RepositoryID,
+		"ownerId": claims.OwnerID, "workflow": claims.Workflow, "events": []string{claims.Event},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bound, content := d.browser.do(t, http.MethodPut, platformURL("/v1/projects/"+slug+"/trust-bindings/ci"), binding, "application/json"); bound.StatusCode != http.StatusCreated {
+		t.Fatalf("the admin's binding of the forge's job to %s answered %d, want 201: %s", slug, bound.StatusCode, content)
+	}
+	return forgeJob{d: d, slug: slug, claims: claims, requestToken: string(token), exchanges: &statuses{next: d.browser.Transport, seen: map[string][]int{}}}
+}
+
+// submit runs quorum-runner as the forge's job would, in this process: its requests go through the forwards, the
+// public URL being the platform's and the CI forge's address the one the job was given. What the host could not do,
+// resolve the platform's name and trust the throwaway CA, the client does.
+func (j forgeJob) submit(t *testing.T, result string) (code int, stdout, stderr string) {
+	t.Helper()
+	env := map[string]string{
+		"ACTIONS_ID_TOKEN_REQUEST_URL":   forgeIssuer() + "/actions/token",
+		"ACTIONS_ID_TOKEN_REQUEST_TOKEN": j.requestToken,
+	}
+	var out, errOut bytes.Buffer
+	code = runner.Main(t.Context(), []string{"submit", "--url", "https://" + publicHost, "--project", j.slug, "--timeout", "90s", result},
+		func(key string) (string, bool) { value, found := env[key]; return value, found }, &out, &errOut,
+		runner.Deps{Client: &http.Client{Transport: j.exchanges}})
+	if strings.Contains(out.String()+errOut.String(), j.requestToken) {
+		t.Errorf("the runner printed the job's request token")
+	}
+	return code, out.String(), errOut.String()
+}
+
+const minimalResult = "../../internal/ingest/testdata/results/minimal.json"
+
+func TestACIResultArrivesThroughTheExchange(t *testing.T) {
+	job := newForgeJob(t, signedInAdmin(t))
+
+	code, stdout, stderr := job.submit(t, minimalResult)
+	if code != runner.ExitDone {
+		t.Fatalf("quorum-runner exited %d, want 0: it said %q on stdout and %q on stderr", code, stdout, stderr)
+	}
+	if want := fmt.Sprintf("submitted run #1 of %s: ", job.slug); !strings.HasPrefix(stdout, want) {
+		t.Errorf("the runner said %q, want a line that begins %q", stdout, want)
+	}
+	if got := job.exchanges.of(http.MethodPost, "/v1/token"); len(got) != 1 || got[0] != http.StatusOK {
+		t.Errorf("the exchange was answered %v, want one 200: the platform fetched the forge's keys to check the token", got)
+	}
+
+	var run struct {
+		Provenance string `json:"provenance"`
+		Claims     struct {
+			Forge, Host, Repository, Workflow, Ref, Event, Commit string
+			RepositoryID                                          int64 `json:"repositoryId"`
+			RunID                                                 int64 `json:"runId"`
+			RunAttempt                                            int64 `json:"runAttempt"`
+		} `json:"claims"`
+	}
+	job.d.browser.getJSON(t, "/v1/projects/"+job.slug+"/runs/1", &run)
+	if run.Provenance != "ci" {
+		t.Errorf("the run's provenance is %q, want ci", run.Provenance)
+	}
+	claims := run.Claims
+	want := job.claims
+	if claims.Forge != "github" || claims.Host != forgeHost()+fmt.Sprintf(":%d", forgePort) || claims.Repository != want.Repository ||
+		claims.RepositoryID != want.RepositoryID || claims.Workflow != want.Workflow || claims.Ref != want.Ref ||
+		claims.Event != want.Event || claims.Commit != want.SHA || claims.RunID != want.RunID || claims.RunAttempt != want.RunAttempt {
+		t.Errorf("the run's claims are %+v, want the forge's job %+v on the forge's own host", claims, want)
+	}
+}
+
+func TestASecondSubmissionOfTheSameResultIsTheSameRun(t *testing.T) {
+	job := newForgeJob(t, signedInAdmin(t))
+
+	if code, stdout, stderr := job.submit(t, minimalResult); code != runner.ExitDone {
+		t.Fatalf("the first submission exited %d, want 0: %q, %q", code, stdout, stderr)
+	}
+	code, stdout, stderr := job.submit(t, minimalResult)
+	if code != runner.ExitDone {
+		t.Fatalf("the second submission exited %d, want 0: it said %q on stdout and %q on stderr", code, stdout, stderr)
+	}
+	if want := fmt.Sprintf("already submitted: run #1 of %s holds these exact bytes\n", job.slug); !strings.HasPrefix(stdout, want) {
+		t.Errorf("the second submission said %q, want a line that begins %q", stdout, want)
+	}
+	if got := job.exchanges.of(http.MethodPost, "/v1/token"); len(got) != 2 || got[0] != http.StatusOK || got[1] != http.StatusOK {
+		t.Errorf("the two exchanges were answered %v, want two 200s: the second used a CI token of its own, as the platform takes each once", got)
+	}
+
+	var runs struct {
+		Rows []struct {
+			Number int `json:"number"`
+		} `json:"rows"`
+	}
+	job.d.browser.getJSON(t, "/v1/projects/"+job.slug+"/runs", &runs)
+	if len(runs.Rows) != 1 {
+		t.Errorf("the project holds %d runs after the same result was submitted twice, want 1", len(runs.Rows))
+	}
+}
+
+// agnhostPod is a restricted pod of the probe image that stays up: the outsider serves a port that no rule of the
+// chart's network policy names, and the pod that stands for the platform sits idle and is run commands in. readiness
+// is the container's probe, as YAML.
+func agnhostPod(image, name, labels string, args, readiness string) string {
+	if labels != "" {
+		labels = "\n    " + strings.ReplaceAll(labels, "\n", "\n    ")
+	}
+	return fmt.Sprintf(`apiVersion: v1
+kind: Pod
+metadata:
+  name: %s
+  namespace: %s
+  labels:
+    e2e: probe%s
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: agnhost
+    image: %s
+    imagePullPolicy: IfNotPresent
+    args: %s
+    readinessProbe:
+%s
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}
+      limits: {cpu: 100m, memory: 64Mi}
+`, name, namespace, labels, image, args, readiness)
+}
+
+// connects tries one connection from a pod that is running and says whether it was made, and what the probe said when it
+// was not: TIMEOUT for a packet that was dropped, REFUSED for one that arrived.
+func connects(t *testing.T, pod, target string) (reached bool, said string) {
+	t.Helper()
+	out, err := kubectlOutput(t.Context(), "", "exec", pod, "--namespace", namespace, "--", "/agnhost", "connect", target, "--timeout=3s")
+	if err != nil {
+		return false, err.Error()
+	}
+	return true, out
+}
+
+// startPod applies a pod, deletes it when the test ends and waits for it to run.
+func startPod(t *testing.T, name, manifest string) {
+	t.Helper()
+	if _, err := kubectlOutput(t.Context(), manifest, "apply", "--filename", "-"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = kubectlOutput(context.Background(), "", "delete", "pod", name, "--namespace", namespace, "--ignore-not-found", "--wait=true", "--timeout=60s")
+	})
+	kubectl(t, "wait", "--for=jsonpath={.status.phase}=Running", "pod/"+name, "--namespace", namespace, "--timeout=120s")
+}
+
+func TestThePlatformReachesTheCIIssuerOnlyThroughItsEgress(t *testing.T) {
+	d := signedInAdmin(t)
+	image := probeImage(t)
+
+	var policy struct {
+		Spec struct {
+			PodSelector struct {
+				MatchLabels map[string]string `json:"matchLabels"`
+			} `json:"podSelector"`
+			Egress []struct {
+				To []struct {
+					PodSelector struct {
+						MatchLabels map[string]string `json:"matchLabels"`
+					} `json:"podSelector"`
+				} `json:"to"`
+				Ports []struct {
+					Port int `json:"port"`
+				} `json:"ports"`
+			} `json:"egress"`
+		} `json:"spec"`
+	}
+	kubectlJSON(t, &policy, "get", "networkpolicy", release, "--namespace", namespace)
+	var opening []int
+	for _, rule := range policy.Spec.Egress {
+		for _, peer := range rule.To {
+			if peer.PodSelector.MatchLabels["app.kubernetes.io/name"] == forgeService {
+				for _, port := range rule.Ports {
+					opening = append(opening, port.Port)
+				}
+			}
+		}
+	}
+	if len(opening) != 1 || opening[0] != forgePort {
+		t.Fatalf("the network policy opens the forge's pods on ports %v, want %d by one rule alone, which is egress.ci's: the sign-in provider's rule must not be what lets the exchange through", opening, forgePort)
+	}
+
+	// The exchange still answers 200 with the rule in place. The verifier keeps an issuer's discovery document and keys
+	// for 24 hours, so after an earlier test of the run has exchanged, this answer may come from that cache and proves
+	// nothing of the rule: what proves it is the policy read above, the probes below, and the first exchange of the run,
+	// which fetches the forge's keys and fails on its own without the rule. Run alone, this is that first exchange.
+	job := newForgeJob(t, d)
+	if code, stdout, stderr := job.submit(t, minimalResult); code != runner.ExitDone {
+		t.Fatalf("the submission exited %d, want 0: %q, %q", code, stdout, stderr)
+	}
+	if got := job.exchanges.of(http.MethodPost, "/v1/token"); len(got) != 1 || got[0] != http.StatusOK {
+		t.Fatalf("the exchange was answered %v, want one 200", got)
+	}
+
+	// The rule opens the forge's port and nothing else. A pod that carries the labels the policy selects is bound by it as
+	// the platform's own pods are, and a distroless pod cannot be asked to try a connection itself.
+	var selected []string
+	for key, value := range policy.Spec.PodSelector.MatchLabels {
+		selected = append(selected, key+": "+value)
+	}
+	startPod(t, "egress-outsider", agnhostPod(image, "egress-outsider", "", `["netexec", "--http-port=8080", "--udp-port=-1"]`,
+		"      tcpSocket:\n        port: 8080\n      periodSeconds: 2"))
+	// Its readiness never passes, so that no Service of the platform's labels sends it a request while it runs.
+	startPod(t, "egress-platform", agnhostPod(image, "egress-platform", strings.Join(selected, "\n"), `["pause"]`,
+		"      exec:\n        command: [\"/agnhost\", \"fails\"]"))
+	outsider := strings.TrimSpace(kubectl(t, "get", "pod", "egress-outsider", "--namespace", namespace, "--output", "jsonpath={.status.podIP}")) + ":8080"
+
+	// The engine of a cluster's network policies learns of a pod after it runs, so a connection made at once is made before
+	// the policy binds it: the pod is asked until the outsider times out, and the policy is held not to bind at all when
+	// it never does.
+	var said string
+	bound := false
+	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline) && !bound; {
+		var reached bool
+		if reached, said = connects(t, "egress-platform", outsider); !reached && strings.Contains(said, "TIMEOUT") {
+			bound = true
+		} else {
+			time.Sleep(2 * time.Second)
+		}
+	}
+	if !bound {
+		t.Fatalf("a pod that carries the platform's labels still reaches a pod no rule of the policy names after 90 seconds (%s): the policy does not bind its egress, or egress.ci opened more than the forge's pods", said)
+	}
+	forgeAddress := fmt.Sprintf("%s.%s.svc.cluster.local:%d", forgeService, namespace, forgePort)
+	if reached, said := connects(t, "egress-platform", forgeAddress); !reached {
+		t.Errorf("a pod that carries the platform's labels cannot reach the forge's port, though the policy is bound to it (%s): egress.ci's rule does not open it", said)
+	}
+	if reached, said := connects(t, "egress-platform", outsider); reached || !strings.Contains(said, "TIMEOUT") {
+		t.Errorf("a pod that carries the platform's labels reached a pod outside its peers, or did not time out (%s): egress.ci opened more than the forge's pods", said)
+	}
+	// The control of the refusal: a pod the policy does not select reaches the same pod, so the timeouts above are the
+	// policy's and not a pod that does not answer.
+	runProbes(t, image, []probeCase{{
+		name:      "a pod the policy does not select reaches that pod",
+		probe:     probe{namespace: namespace, name: "probe-other-outsider", target: outsider},
+		reaches:   true,
+		explained: "the outsider pod answers nobody, which makes the timeouts of the pod the policy selects no proof",
+	}})
 }

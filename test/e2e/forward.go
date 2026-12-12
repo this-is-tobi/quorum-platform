@@ -38,8 +38,13 @@ const (
 
 	providerService = "oidc-test-provider"
 	providerPort    = 8443
-	appPort         = 8080
-	internalPort    = 9090
+
+	// The CI forge, a Deployment of its own (ci/kind/ci-test-forge.yaml) whose issuer is its Service's address: the
+	// platform fetches its keys through the network policy's egress.ci, and a job asks it for a token.
+	forgeService = "ci-test-forge"
+	forgePort    = 8443
+	appPort      = 8080
+	internalPort = 9090
 
 	// The throwaway authority's certificate, which deploy.sh hands the platform (oidc.caBundle) and
 	// the Gateway's policy (tls.caConfigMap) alike.
@@ -61,6 +66,12 @@ func serviceHost() string { return service + "." + namespace + ".svc" }
 
 // issuerHost is the name the test provider's certificate is issued for, and the issuer's URL names.
 func issuerHost() string { return providerService + "." + namespace + ".svc" }
+
+// forgeHost is the name the CI forge's certificate is issued for, and its issuer's URL names.
+func forgeHost() string { return forgeService + "." + namespace + ".svc" }
+
+// forgeIssuer is the CI issuer the platform trusts here, which the forge names in its tokens.
+func forgeIssuer() string { return "https://" + forgeHost() + ":" + strconv.Itoa(forgePort) }
 
 // kubectlOutput runs kubectl against the cluster the kubeconfig names, which requireKind has
 // checked is kind's. The returned error holds what kubectl said on its error output.
@@ -179,11 +190,13 @@ func authority(t *testing.T) *x509.CertPool {
 	return pool
 }
 
-// route is a client's two ways out: the name people open the platform at goes to the pod's
-// forwarded port, over TLS, and the issuer's in-cluster name goes to the test provider's. So the
-// platform that sends a person to the issuer, and the client that follows, see one issuer's URL.
+// route is a client's three ways out: the name people open the platform at goes to the pod's
+// forwarded port, over TLS, the issuer's in-cluster name goes to the test provider's, and the CI
+// forge's goes to the forge's. So the platform that sends a person to the issuer, and the client
+// that follows, see one issuer's URL, and a job that asks the forge for a token reaches it by the
+// name its tokens carry.
 type route struct {
-	platform, provider *http.Transport
+	platform, provider, forge *http.Transport
 }
 
 func (r route) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -192,8 +205,10 @@ func (r route) RoundTrip(request *http.Request) (*http.Response, error) {
 		return r.platform.RoundTrip(request)
 	case issuerHost():
 		return r.provider.RoundTrip(request)
+	case forgeHost():
+		return r.forge.RoundTrip(request)
 	}
-	return nil, fmt.Errorf("e2e: the client reaches %s and %s, not %s", publicHost, issuerHost(), request.URL.Host)
+	return nil, fmt.Errorf("e2e: the client reaches %s, %s and %s, not %s", publicHost, issuerHost(), forgeHost(), request.URL.Host)
 }
 
 // dialer always dials the forwarded port, whatever address the request names.
@@ -211,9 +226,10 @@ type browser struct {
 
 // newBrowser makes a client whose requests for the public URL go to the pod's forwarded app port,
 // over TLS with the Service's name as the server name (the certificate's, as the Gateway checks
-// it) and the public URL's host as the Host, and whose requests for the issuer go to the test
-// provider's forwarded port. Both trust the throwaway CA alone.
-func newBrowser(t *testing.T, pool *x509.CertPool, appForward, providerForward int) *browser {
+// it) and the public URL's host as the Host, whose requests for the issuer go to the test
+// provider's forwarded port, and whose requests for the CI forge go to the forge's. All three trust
+// the throwaway CA alone.
+func newBrowser(t *testing.T, pool *x509.CertPool, appForward, providerForward, forgeForward int) *browser {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -227,12 +243,17 @@ func newBrowser(t *testing.T, pool *x509.CertPool, appForward, providerForward i
 		DialContext:     dialer(providerForward),
 		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
 	}
+	forge := &http.Transport{
+		DialContext:     dialer(forgeForward),
+		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+	}
 	t.Cleanup(func() {
 		platform.CloseIdleConnections()
 		provider.CloseIdleConnections()
+		forge.CloseIdleConnections()
 	})
 	return &browser{Client: &http.Client{
-		Transport:     route{platform: platform, provider: provider},
+		Transport:     route{platform: platform, provider: provider, forge: forge},
 		Jar:           jar,
 		Timeout:       30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

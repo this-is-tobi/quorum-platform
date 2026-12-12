@@ -63,9 +63,10 @@ config:
   cspReportOnly: false
   # -- The CI issuers whose tokens the platform trusts, at most 4, each `https://` with no user, query or fragment (`http://` is for a
   # forge on the loopback, in tests). A CI job exchanges its issuer's token for a submit token, and the platform checks the token
-  # against the keys the issuer publishes, which it fetches over HTTPS, through `HTTPS_PROXY` when `extraEnv` sets it: the one address
-  # it reaches outside your network, and only where `networkPolicy.egress.ci` allows it. The default is GitHub Actions'. An empty list
-  # trusts none and turns the exchange off: results arrive by upload alone.
+  # against the keys the issuer publishes, which it fetches over HTTPS, through `HTTPS_PROXY` when `extraEnv` sets it. For CI, the issuers
+  # are the only addresses it reaches, and the chart's network policy has one rule for them, `networkPolicy.egress.ci` (the identity
+  # provider and an OTLP endpoint have rules of their own). The default is GitHub Actions'. An empty list trusts none and turns the
+  # exchange off: results arrive by upload alone.
   # @section -- Config
   ciIssuers:
     - https://token.actions.githubusercontent.com

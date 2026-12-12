@@ -104,6 +104,8 @@ A submit token lasts 10 minutes and uploads a result to that project, and to no 
 
 **What a binding takes back, it takes back at once.** Replacing a binding, which narrows what it trusts, ends every submit token it issued at that moment, and keeps their `jti`s, so that a CI token that was exchanged cannot be exchanged again. Deleting a binding forgets them: its tokens are deleted with it, and with them the identifiers of the CI tokens they came from. So a CI token that was exchanged under a deleted binding can be exchanged again only if an admin creates a binding that accepts it while the token still has minutes left of its 10, and nothing but that re-creation reopens it.
 
+**The exchange is tested on a cluster, behind the chart's network policy.** `make e2e-kind` deploys, beside the platform, a forge of CI tokens that stands for GitHub's, as a Deployment of its own, and sets `config.ciIssuers` and `networkPolicy.egress.ci` to it: the one rule that lets the platform's pods reach it. The test adds a binding for the forge's job through the API, runs `quorum-runner`'s code in the test, and not the built binary, with the platform's public address and the forge's request token, and reads the run: its provenance is `ci`, with the claims the forge's token made. The same file submitted again, with a CI token of its own, ends `already submitted: run #1 of <project> holds these exact bytes`, and the project holds one run. [Trust in CI](../30-security/10-the-boundary.md#trust-in-ci) says what the platform checks, and what it does not.
+
 ## What a run from CI shows
 
 A run a job submitted says so in its head, under the line that says where its diff came from, in a line of its own and a note under it:
@@ -172,7 +174,7 @@ Run it after the step that writes `result.json`. A job with no such permission h
 | `--timeout` | How long the whole command may take, retries included: `5m` by default |
 | the file | The one result file, a regular file. It is sent as it is, read from the disk as it goes, and never held whole in memory |
 
-`quorum-runner version` prints the build's version, and `quorum-runner help` the usage. The runner follows no redirect, since a redirect could carry a token to another host. It gives the CI's token request and the exchange 30 seconds each, and the upload 2 minutes, which is the time the platform itself allows a result's body to arrive in, so that a request the platform would take is not cut short by the runner on a slow link. `--timeout` bounds the whole.
+A self-hosted runner that runs in a cluster submits to the public address too, and [Deploy on Kubernetes](../10-getting-started/20-deploy-on-kubernetes.md#the-chart) says what its network must reach. `quorum-runner version` prints the build's version, and `quorum-runner help` the usage. The runner follows no redirect, since a redirect could carry a token to another host. It gives the CI's token request and the exchange 30 seconds each, and the upload 2 minutes, which is the time the platform itself allows a result's body to arrive in, so that a request the platform would take is not cut short by the runner on a slow link. `--timeout` bounds the whole.
 
 ### The step summary
 
