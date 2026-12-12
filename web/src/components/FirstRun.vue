@@ -30,7 +30,7 @@ const added = computed(() => (projects.list.value?.length ?? 0) > 0)
           {{ firstRunWords.line }}
         </p>
       </div>
-      <FirstSteps :added="added" class="mt-6">
+      <FirstSteps :added="added" may-add-ci class="mt-6">
         <AddProjectForm v-model:busy="busy" prefix="first" columns class="mt-4" />
       </FirstSteps>
       <p data-first-run-foot class="text-muted-foreground mt-4 text-center text-xs/4">

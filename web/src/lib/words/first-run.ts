@@ -6,7 +6,8 @@ export const firstRunWords = {
   line: 'Your organization\'s findings, kept across runs and triaged.',
   add: 'Add a repository',
   send: 'Send a first result',
-  sendLine: { before: 'Run quorum with ', code: '-f json', after: ', then drop the file on Upload.' },
+  /** The second step's line: the step to CI is named to a person who may add it (the dashboard's empty state does the same). */
+  sendLine: (withCi: boolean) => ({ before: 'Upload a first result: run quorum with ', code: '-f json', after: `, then drop the file on Upload${withCi ? ', or add one step to its CI' : ''}.` }),
   read: 'Read and triage',
   readLine: 'The project\'s dashboard shows what the panel kept, and what nobody has judged.',
   done: 'Done',

@@ -55,7 +55,7 @@ describe('firstRun', () => {
       expect(wrapper.find('h1').text()).toBe('Welcome to quorum-platform')
       expect(wrapper.text()).toContain('Your organization\'s findings, kept across runs and triaged.')
       expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Add a repository', 'Send a first result', 'Read and triage'])
-      expect(wrapper.text()).toContain('Run quorum with -f json, then drop the file on Upload.')
+      expect(wrapper.text()).toContain('Upload a first result: run quorum with -f json, then drop the file on Upload, or add one step to its CI.')
       expect(wrapper.text()).toContain('The project\'s dashboard shows what the panel kept, and what nobody has judged.')
       expect(wrapper.findAll('li')[0]!.findAll('label').map(label => label.text())).toEqual(['Repository', 'Name', 'Slug', 'Default branch'])
       expect(wrapper.find('button[type="submit"]').text()).toBe('Add the project')

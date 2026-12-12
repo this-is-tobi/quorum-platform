@@ -4,6 +4,7 @@ import type { UploadOutcome, UploadWords } from '~/lib/words/upload'
 import { Archive, CircleAlert, Upload } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Alert, AlertDescription } from '~/components/ui/alert'
@@ -11,6 +12,8 @@ import { Button } from '~/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '~/components/ui/card'
 import { FieldLabel } from '~/components/ui/field'
 import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
+import { Skeleton } from '~/components/ui/skeleton'
+import { useAddressProject } from '~/composables/useAddressProject'
 import { useArchiving } from '~/composables/useArchiving'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
@@ -18,6 +21,7 @@ import { ApiProblem } from '~/lib/api'
 import { focusLost } from '~/lib/focus'
 import { rolesWith } from '~/lib/roles'
 import { uploadResult } from '~/lib/upload'
+import { lookingForProject, projectUnchecked } from '~/lib/words/dashboard'
 import { deniedWords as deniedSentence, failureWords, problemTitle } from '~/lib/words/problems'
 import { restoreAction } from '~/lib/words/projects'
 import { archivedUpload, chooseUploadProject, unknownUploadProject, uploadAnother, uploadWords } from '~/lib/words/upload'
@@ -49,9 +53,10 @@ const projects = useProjects()
 const { restore } = useArchiving()
 
 const routed = computed(() => typeof route.params.project === 'string' ? route.params.project : undefined)
-const project = computed(() => routed.value === undefined ? undefined : projects.list.value?.find(listed => listed.slug === routed.value))
-// The list loaded and does not hold the address's project: nothing here may be uploaded to another in its place.
-const unknown = computed(() => routed.value !== undefined && projects.list.value !== null && project.value === undefined)
+// The list loaded and does not hold the address's project: nothing here may be uploaded to another in its place, and the
+// project is said unknown only once a read of the list that was asked for after the address was reached lacks it.
+const address = useAddressProject(routed)
+const project = address.project
 const archived = computed(() => project.value?.archivedAt !== undefined)
 // What the chooser offers: the projects that take results.
 const slugs = computed(() => projects.active.value.map(listed => listed.slug))
@@ -202,11 +207,19 @@ async function restoreProject() {
     </header>
 
     <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
-    <div v-else-if="unknown && routed !== undefined" class="flex flex-col items-start gap-2" role="status">
+    <div v-else-if="address.state.value === 'unknown' && routed !== undefined" class="flex flex-col items-start gap-2" role="status">
       <p><ShownText :text="unknownUploadProject(routed)" /></p>
       <RouterLink :to="{ name: 'upload-chooser' }" class="inline-flex min-h-6 items-center underline">
         {{ chooseUploadProject }}
       </RouterLink>
+    </div>
+    <ProblemNotice v-else-if="address.state.value === 'unread' && routed !== undefined" :message="projectUnchecked(routed)" @reload="address.check()" />
+    <div v-else-if="address.state.value === 'looking' && routed !== undefined" class="flex flex-col gap-3">
+      <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
+      <p role="status" class="min-h-5 text-sm text-muted-foreground">
+        <ShownText v-if="address.slow.value" :text="lookingForProject(routed)" />
+      </p>
+      <Skeleton v-if="address.slow.value" class="h-24 w-full" />
     </div>
     <div v-else-if="project || slugs.length > 0" class="bg-card text-card-foreground flex flex-col gap-4 rounded-xl border p-5 shadow-xs sm:p-6">
       <dl v-if="project" class="flex flex-wrap gap-x-2 text-sm">

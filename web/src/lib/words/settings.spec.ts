@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { choiceCards, copied, copyIdentity, copyLabel, copyYourIdentity, identity, inviteColleagues, isNow, memberColumns, membersLead, noPersonMatches, notCopied, otherChoice, peopleLine, roleOf, roleOptions, roleWord } from './settings'
+import { choiceCards, copied, copyIdentity, copyLabel, copyYourIdentity, identity, inviteColleagues, isNow, memberColumns, membersLead, noPersonMatches, notCopied, otherChoice, peopleLine, roleOf, roleOptions, roleWord, theIdentity } from './settings'
 
 describe('peopleLine', () => {
   it.each([
@@ -34,7 +34,8 @@ describe('the members page\'s words', () => {
       expect(name.startsWith(copyLabel)).toBe(true)
     }
     expect(copied).toBe('Copied.')
-    expect(notCopied).toBe('Not copied: select the identity and copy it.')
+    expect(notCopied(theIdentity)).toBe('Not copied: select the identity and copy it.')
+    expect(notCopied('the job')).toBe('Not copied: select the job and copy it.')
   })
 
   it('says each role as a person does, the API\'s none as no role', () => {

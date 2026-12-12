@@ -303,6 +303,27 @@ describe('router', () => {
       expect(await scrollBehavior!(at('/projects?q=a'), at('/projects'), null)).toBe(false)
       expect(await scrollBehavior!(at('/projects#add-project'), at('/projects'), null)).toBe(false)
     })
+
+    it('opens a new page at the part its link names when the page holds it, below the sticky header, and at its top when it holds none', async () => {
+      const { scrollBehavior } = createAppRouter(createMemoryHistory()).options
+      const scratch = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:rest(.*)*', component: { render: () => null } }] })
+      const at = (path: string) => ({ ...scratch.resolve(path), name: undefined })
+      document.documentElement.style.scrollPaddingTop = '56px'
+      const card = document.createElement('h2')
+      card.id = 'results-from-ci'
+      document.body.append(card)
+
+      try {
+        expect(await scrollBehavior!(at('/projects/acme/settings#results-from-ci'), at('/projects/acme'), null)).toEqual({ el: '#results-from-ci', top: 56 })
+        expect(await scrollBehavior!(at('/projects/acme/settings#nothing-here'), at('/projects/acme'), null)).toEqual({ top: 0 })
+        expect(await scrollBehavior!(at('/projects/acme/settings#results-from-ci'), at('/projects/acme/settings'), null)).toBe(false)
+        const saved = { left: 0, top: 480 }
+        expect(await scrollBehavior!(at('/projects/acme/settings#results-from-ci'), at('/projects/acme'), saved)).toBe(saved)
+      } finally {
+        card.remove()
+        document.documentElement.style.scrollPaddingTop = ''
+      }
+    })
   })
 
   it.each([

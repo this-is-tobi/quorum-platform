@@ -44,7 +44,8 @@ const project: Project = {
 }
 
 const person = (role: string, permissions: string[]): Me => ({ issuerHost: 'sso.example.com', mode: 'oidc', name: 'Ada', noAdmin: false, permissions, role, subject: 'ada' })
-const admin = person('admin', ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write'])
+const admin = person('admin', ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write', 'projects.write'])
+const triager = person('triager', ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write'])
 const viewer = person('viewer', ['projects.read', 'runs.read', 'findings.read'])
 
 const asOf = '2026-12-07T14:02:00'
@@ -82,6 +83,7 @@ async function page(me: Me = admin, listed: Project | null = project, others: Pr
       { path: '/projects/:project/findings', name: 'queue', component },
       { path: '/projects/:project/runs/:run', name: 'run', component },
       { path: '/projects/:project/upload', name: 'upload', component },
+      { path: '/projects/:project/settings', name: 'project-settings', component },
     ],
   })
   await router.push('/projects/acme-payments')
@@ -244,10 +246,43 @@ describe('dashboardPage', () => {
       expect(wrapper.find('header p').text()).toContain('awaiting first run')
       expect(wrapper.text()).toContain('Awaiting first run')
       expect(wrapper.find('[data-slot="empty-icon"]').exists()).toBe(true)
-      expect(wrapper.text()).toContain('No result has reached Acme payments yet. Run quorum with -f json and upload the file.')
+      expect(wrapper.text()).toContain('No result has reached Acme payments yet. Run quorum with -f json and upload the file, or add one step to its CI.')
       expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(2)
       expect(wrapper.find('[role="figure"]').exists()).toBe(false)
       expect(wrapper.text()).not.toContain('Open findings by judgement')
+    })
+
+    const ciLinks = (wrapper: VueWrapper) => wrapper.find('[data-slot="empty"]').findAll('a').filter(link => link.text() === 'Add one step to its CI').map(link => link.attributes('href'))
+
+    const sentence = (wrapper: VueWrapper) => wrapper.find('[data-slot="empty-description"]').text()
+    const withCi = 'No result has reached Acme payments yet. Run quorum with -f json and upload the file, or add one step to its CI.'
+    const withoutCi = 'No result has reached Acme payments yet. Run quorum with -f json and upload the file.'
+
+    it('links Add one step to its CI to the card of the settings that holds it, for a role that manages CI\'s trust, and says so in the sentence', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      const wrapper = await page(admin, awaiting, [other])
+
+      expect(ciLinks(wrapper)).toEqual(['/projects/acme-payments/settings#results-from-ci'])
+      expect(sentence(wrapper)).toBe(withCi)
+    })
+
+    it.each([['a triager', triager], ['a viewer', viewer]])('draws no link to the card, and no clause about it, for %s, who cannot manage CI\'s trust', async (_who, me) => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      const wrapper = await page(me, awaiting, [other])
+
+      expect(ciLinks(wrapper)).toEqual([])
+      expect(sentence(wrapper)).toBe(withoutCi)
+      expect(wrapper.text()).not.toContain('Add one step to its CI')
+    })
+
+    it('offers no Add one step to its CI for an archived project, which takes no result from CI either', async () => {
+      const archived = { ...awaiting, archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
+      fake.answer('GET /v1/projects/acme-payments', { body: archived })
+
+      const wrapper = await page(admin, archived, [other])
+
+      expect(ciLinks(wrapper)).toEqual([])
+      expect(sentence(wrapper)).toBe(withoutCi)
     })
 
     it('puts the empty card before the tiles, so that the next step is not below five empty cards', async () => {
@@ -291,8 +326,32 @@ describe('dashboardPage', () => {
       expect(uploads).toHaveLength(2)
       expect(uploads.map(link => link.element.closest('header') !== null)).toEqual([true, false])
       expect(steps(wrapper).findAll('li')[1]!.find('a').text()).toBe('Upload a result')
+      expect(steps(wrapper).findAll('li')[1]!.findAll('a').map(link => [link.text(), link.attributes('href')])).toEqual([
+        ['Upload a result', '/projects/acme-payments/upload'],
+        ['Add one step to its CI', '/projects/acme-payments/settings#results-from-ci'],
+      ])
       expect(steps(wrapper).find('section[aria-label="Needs attention"]').exists()).toBe(false)
       expect(wrapper.find('section[aria-label="Needs attention"]').exists()).toBe(false)
+    })
+
+    it('offers the step to its CI to a role that manages the trust, and the upload alone to one that cannot', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+
+      const links = async (me: Me) => steps(await page(me, awaiting)).findAll('li')[1]!.findAll('a').map(link => link.text())
+      expect(await links(triager)).toEqual(['Upload a result'])
+      mounted?.unmount()
+      expect(await links(viewer)).toEqual([])
+    })
+
+    it('says the step to its CI in the second step\'s line to the role that may add it, and not to one that may not', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+
+      const line = async (me: Me) => steps(await page(me, awaiting)).findAll('li')[1]!.find('p').text()
+      expect(await line(admin)).toBe('Upload a first result: run quorum with -f json, then drop the file on Upload, or add one step to its CI.')
+      mounted?.unmount()
+      expect(await line(triager)).toBe('Upload a first result: run quorum with -f json, then drop the file on Upload.')
+      mounted?.unmount()
+      expect(await line(viewer)).toBe('Upload a first result: run quorum with -f json, then drop the file on Upload.')
     })
 
     it('comes before the tiles, and offers a viewer no upload', async () => {

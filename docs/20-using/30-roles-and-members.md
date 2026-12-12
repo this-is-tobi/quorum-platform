@@ -25,7 +25,7 @@ Each route names the permission it needs, and the permission is one of three kin
 | `findings.read` | A project's findings and each finding | yes | yes | yes |
 | `runs.upload` | Uploading a result to a project | no | yes | yes |
 | `decisions.write` | Recording a decision on a finding | no | yes | yes |
-| `projects.write` | Adding a project, changing it, archiving it and restoring it | no | no | yes |
+| `projects.write` | Adding a project, changing it, archiving it and restoring it, and reading and setting what its CI may submit | no | no | yes |
 | `settings.read` | What the platform chose, which [the platform page](./40-configuration.md#where-each-setting-is-shown), `/settings/platform`, shows | no | no | yes |
 | `members.read` | The list of members and their roles | no | no | yes |
 | `members.write` | Giving a member a role, changing it or taking it away | no | no | yes |
@@ -47,7 +47,7 @@ They need an admin to give them one, and the admin needs to know who they are: t
 | Read projects, dashboards, findings, runs and graphs | yes | yes | yes | `projects.read`, `findings.read`, `runs.read` |
 | Upload a result | | yes | yes | `runs.upload` |
 | Triage a finding or a batch | | yes | yes | `decisions.write` |
-| Add a project, edit it, archive it, restore it | | | yes | `projects.write` |
+| Add a project, edit it, archive it, restore it, and set what its CI may submit | | | yes | `projects.write` |
 | Members and the platform's choices | | | yes | `members.read`, `members.write`, `settings.read` |
 
 The app does not keep this table. It reads each role and the permissions the platform holds for it from `GET /v1/config`, which answers `roles` as a list, the lowest role first, each `{ "name", "permissions" }`; a page that cannot do what a person's role cannot says which roles can, from that list: `Your role, viewer, cannot upload: a triager or an admin can.` The sidebar's `Administration` group, `Members` and `Platform`, is an admin's.

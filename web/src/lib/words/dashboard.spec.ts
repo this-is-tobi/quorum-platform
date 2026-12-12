@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addCiStep,
   aroundTime,
   defaultBranch,
   emptyDescription,
@@ -95,7 +96,9 @@ describe('the dashboard\'s words', () => {
 
   it('says what a project with no run shows', () => {
     expect(emptyTitle).toBe('Awaiting first run')
-    expect(emptyDescription('acme-payments')).toBe('No result has reached acme-payments yet. Run quorum with -f json and upload the file.')
+    expect(emptyDescription('acme-payments', true)).toBe('No result has reached acme-payments yet. Run quorum with -f json and upload the file, or add one step to its CI.')
+    expect(emptyDescription('acme-payments', false)).toBe('No result has reached acme-payments yet. Run quorum with -f json and upload the file.')
+    expect(addCiStep).toBe('Add one step to its CI')
   })
 
   it('says that a project in the address is none the list holds, as the text the address is', () => {

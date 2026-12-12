@@ -161,6 +161,17 @@ export async function archiveProject(request: APIRequestContext, slug: string): 
   await sent(await request.post(`/v1/projects/${slug}/archive`, { headers: header }), `archiving the project ${slug}`)
 }
 
+/** GitHub Actions' issuer, which a platform trusts when no other is set. */
+const ciIssuer = 'https://token.actions.githubusercontent.com'
+
+/** Adds a trust binding to a project, as the admin of the request context does, that no binding of the name has yet. */
+export async function trustBinding(request: APIRequestContext, project: string, name = 'ci', repository = `example/${project}`): Promise<void> {
+  await sent(await request.put(`/v1/projects/${project}/trust-bindings/${name}`, {
+    data: { issuer: ciIssuer, repository, repositoryId: 74, ownerId: 65, workflow: '.github/workflows/quorum.yml', events: ['push', 'pull_request'] },
+    headers: { ...header, 'If-None-Match': '*' },
+  }), `adding the trust binding ${name} to ${project}`)
+}
+
 /** A result of quorum the platform's own tests keep, by its file name without .json. */
 export function resultFile(name: string): { name: string, mimeType: string, buffer: Buffer } {
   return { name: `${name}.json`, mimeType: 'application/json', buffer: readFileSync(`${root}internal/ingest/testdata/results/${name}.json`) }

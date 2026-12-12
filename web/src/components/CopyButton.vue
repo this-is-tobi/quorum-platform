@@ -3,7 +3,7 @@ import { Check, Copy } from '@lucide/vue'
 import { onBeforeUnmount, ref, useId } from 'vue'
 import { Button } from '~/components/ui/button'
 import { useAnnouncer } from '~/composables/useAnnouncer'
-import { copied, copyLabel, notCopied } from '~/lib/words/settings'
+import { copied, copyLabel, notCopied, theIdentity } from '~/lib/words/settings'
 
 /**
  * Copies a text to the clipboard (the design's 5.9 and 5.10): the button says `Copy`, and its accessible name, which
@@ -11,11 +11,11 @@ import { copied, copyLabel, notCopied } from '~/lib/words/settings'
  * the app's polite region. A success is drawn beside the button for two seconds, the icon a check meanwhile; a glance is
  * all it needs, so the drawn copy is hidden from assistive technology, since the region says it. A clipboard the browser
  * does not give (a page on plain HTTP is no secure context) or refuses is no silent failure: the words say to select the
- * text and copy it, which the page makes possible by drawing the text whole and selectable with one click. That is an
- * instruction to act on, so it stays, readable and named by the button (`aria-describedby`), until the next press or
- * until the page leaves.
+ * text, `what` it is (the identity, unless the page says), and copy it, which the page makes possible by drawing the text
+ * whole and selectable with one click (`select-all`). That is an instruction to act on, so it stays, readable and named by
+ * the button (`aria-describedby`), until the next press or until the page leaves.
  */
-const props = defineProps<{ text: string, name: string }>()
+const props = withDefaults(defineProps<{ text: string, name: string, what?: string }>(), { what: theIdentity })
 
 /** How long the answer stays beside the button. */
 const shownFor = 2000
@@ -38,7 +38,7 @@ async function copy() {
   } catch {
     worked = false
   }
-  const words = worked ? copied : notCopied
+  const words = worked ? copied : notCopied(props.what)
   answer.value = { words, worked }
   announcer.say(words)
   if (worked) {

@@ -8,13 +8,14 @@ import { firstRunWords, stepsLabel } from '~/lib/words/first-run'
  * the first step and a project's dashboard draws while its organization's only project has no run read. A step done
  * says `Done`; the first step not done is the current one, which the markers say to the eye and `aria-current` to the rest.
  * The default slot is the first step's body, which stays drawn, hidden, once a project is added: what it holds may still be at work.
- * The `send` slot is what follows the second step's line (the dashboard's `Upload a result`).
+ * The `send` slot is what follows the second step's line (the dashboard's `Upload a result`). The line names the step to
+ * CI only where `mayAddCi` says the person may add it, as the dashboard's empty state does.
  */
-const props = defineProps<{ added: boolean, sent?: boolean }>()
+const props = defineProps<{ added: boolean, sent?: boolean, mayAddCi: boolean }>()
 
 const steps = computed(() => [
   { title: firstRunWords.add, line: undefined, done: props.added },
-  { title: firstRunWords.send, line: firstRunWords.sendLine, done: props.sent === true },
+  { title: firstRunWords.send, line: firstRunWords.sendLine(props.mayAddCi), done: props.sent === true },
   { title: firstRunWords.read, line: firstRunWords.readLine, done: false },
 ])
 const current = computed(() => !props.added ? 0 : props.sent ? 2 : 1)

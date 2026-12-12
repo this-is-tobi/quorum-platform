@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { fakePlatform, problem } from '~/test/platform'
+import { fakePlatform, platformConfig, problem } from '~/test/platform'
 import ProjectSettingsPage from './ProjectSettingsPage.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -26,6 +26,7 @@ const legacy: Project = { ...payments, slug: 'acme-legacy', name: 'Acme legacy',
 const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, noAdmin: false })
 const admin = person(['projects.read', 'projects.write'])
 const viewer = person(['projects.read'])
+const github = 'https://token.actions.githubusercontent.com'
 
 let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined
@@ -65,6 +66,9 @@ beforeEach(() => {
   platform.current = fake.fetch
   useProjects().reset()
   fake.answer('GET /v1/projects', { body: [payments, legacy] })
+  for (const project of [payments, web, legacy]) {
+    fake.answer(`GET /v1/projects/${project.slug}/trust-bindings`, { body: { items: [], issuers: [github], project: project.slug, submitURL: 'https://platform.example.com' } })
+  }
 })
 
 afterEach(() => {
@@ -221,6 +225,58 @@ describe('projectSettingsPage', () => {
     })
   })
 
+  it('holds each card\'s one heading, an h2, and no heading inside another', async () => {
+    const wrapper = await page()
+
+    const headings = wrapper.findAll('h1, h2, h3, h4, h5, h6')
+    expect(headings.filter(heading => heading.element.querySelector('h1, h2, h3, h4, h5, h6') !== null)).toEqual([])
+    expect(headings.filter(heading => heading.element.parentElement?.closest('h1, h2, h3, h4, h5, h6') != null)).toEqual([])
+    for (const name of ['Details', 'Results from CI', 'Archive']) {
+      const own = card(wrapper, name)!.findAll('h1, h2, h3, h4, h5, h6')
+      expect(own.map(heading => [heading.element.tagName, heading.text()])).toEqual([['H2', name]])
+    }
+    expect(card(wrapper, 'Results from CI')!.find('h2').attributes('id')).toBe('results-from-ci')
+  })
+
+  describe('the card Results from CI', () => {
+    it('stands between Details and Archive, headed by the anchor the dashboard links to', async () => {
+      const wrapper = await page()
+
+      expect(wrapper.findAll('[role="region"]').map(region => region.attributes('aria-label'))).toEqual(['Details', 'Results from CI', 'Archive'])
+      expect(wrapper.find('h2#results-from-ci').text()).toBe('Results from CI')
+      expect(fake.made('GET /v1/projects/acme-payments/trust-bindings')).toHaveLength(1)
+    })
+
+    it('tells a role that cannot manage it which role can, and asks the platform nothing', async () => {
+      useSession().config.value = platformConfig()
+      const wrapper = await page({ me: { ...viewer, role: 'viewer' } })
+
+      expect(card(wrapper, 'Results from CI')!.text()).toContain('Your role, viewer, cannot manage CI\'s trust: an admin can.')
+      expect(fake.made('GET /v1/projects/acme-payments/trust-bindings')).toHaveLength(0)
+      expect(card(wrapper, 'Results from CI')!.find('button').exists()).toBe(false)
+    })
+
+    it('reads an archived project\'s bindings with no button to change them', async () => {
+      fake.answer('GET /v1/projects/acme-legacy/trust-bindings', { body: { items: [{ name: 'ci', issuer: github, repository: 'example/project', repositoryId: 74, ownerId: 65, workflow: '.github/workflows/quorum.yml', events: ['push'], createdAt: '2026-12-10T09:00:00Z', updatedAt: '2026-12-10T09:00:00Z' }], issuers: [github], project: 'acme-legacy', submitURL: 'https://platform.example.com' } })
+      const wrapper = await page({ slug: 'acme-legacy' })
+
+      expect(card(wrapper, 'Results from CI')!.text()).toContain('ci: example/project')
+      expect(card(wrapper, 'Results from CI')!.find('button').exists()).toBe(false)
+    })
+
+    it('reads the bindings of the project it switched to, never the one it left', async () => {
+      fake.answer('GET /v1/projects/acme-web/trust-bindings', { body: { items: [{ name: 'ci', issuer: github, repository: 'example/web', repositoryId: 75, ownerId: 65, workflow: '.github/workflows/quorum.yml', events: ['push'], createdAt: '2026-12-10T09:00:00Z', updatedAt: '2026-12-10T09:00:00Z' }], issuers: [github], project: 'acme-web', submitURL: 'https://platform.example.com' } })
+      const wrapper = await page({ list: [payments, web] })
+      expect(card(wrapper, 'Results from CI')!.text()).toContain('No trust binding yet.')
+
+      await router.push('/projects/acme-web/settings')
+      await flushPromises()
+
+      expect(card(wrapper, 'Results from CI')!.text()).toContain('ci: example/web')
+      expect(card(wrapper, 'Results from CI')!.text()).not.toContain('No trust binding yet.')
+    })
+  })
+
   describe('the card Archive', () => {
     it('says what archiving keeps and refuses, for an admin, with Archive this project…', async () => {
       const wrapper = await page()
@@ -275,6 +331,30 @@ describe('projectSettingsPage', () => {
       expect(wrapper.find('h1').text()).toBe('No such project: gone is not one you can read.')
       expect(wrapper.find('form').exists()).toBe(false)
       expect(wrapper.find('a').text()).toBe('Go to the overview')
+    })
+
+    it('draws the settings when the read of the list brings a project created elsewhere, and never says it unknown', async () => {
+      fake.answer('GET /v1/projects', { body: [payments] })
+      const wrapper = await page({ list: [web] })
+
+      expect(wrapper.text()).not.toContain('No such project')
+      expect(wrapper.find('h1').text()).toBe('Settings')
+      expect(input(wrapper, 'Name').value).toBe('Acme payments')
+    })
+
+    it('says what it waits for once the wait has taken 300 ms', async () => {
+      vi.useFakeTimers()
+      try {
+        platform.current = request => new URL(request.url).pathname === '/v1/projects' ? new Promise<Response>(() => undefined) : fake.fetch(request)
+        const wrapper = await page({ list: [web] })
+        expect(wrapper.find('[role="status"]').text()).toBe('')
+
+        await vi.advanceTimersByTimeAsync(300)
+
+        expect(wrapper.find('[role="status"]').text()).toBe('Looking for acme-payments…')
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('draws a skeleton after 300 ms while the list loads', async () => {
