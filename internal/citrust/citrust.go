@@ -139,14 +139,15 @@ type githubClaims struct {
 // Verify judges a token for the platform's audience. The checks run in this order, and the first to fail answers:
 // the token is read (its size, its form, RS256 alone, a payload that is UTF-8, an issuer of at most MaxIssuer
 // bytes with no NUL in it), its unverified issuer must be one the verifier trusts, its ID must be at most MaxJTI
-// bytes with no NUL in it and its header must name a key, the issuer's keys are had and the signature is checked
+// bytes, no claim may hold a NUL and its header must name a key, the issuer's keys are had and the signature is checked
 // with the key of that name, the registered claims are validated, and then the platform's own and GitHub's are
 // required. It answers a Refused for a token it does not accept, ErrUnavailable when the issuer's keys could not
 // be had, and the token's claims otherwise.
 //
-// The issuer and the ID are kept by the database, as text, so what the text type cannot hold is refused here as
-// malformed: a NUL byte, and bytes that are not UTF-8, which JSON text may not hold either (RFC 8259). The decoder
-// would turn such bytes into U+FFFD, so it is the payload that is read, not the strings.
+// The claims are kept by the database, as text or as JSON, so what the text type cannot hold is refused here as
+// malformed, before any key is asked for: a NUL byte in any claim Claims carries as text, and bytes that are not
+// UTF-8, which JSON text may not hold either (RFC 8259). The decoder would turn such bytes into U+FFFD, so it is
+// the payload that is read, not the strings.
 func (v *Verifier) Verify(ctx context.Context, raw, audience string) (Claims, error) {
 	now := v.clock()
 	if len(raw) > MaxToken {
@@ -163,7 +164,8 @@ func (v *Verifier) Verify(ctx context.Context, raw, audience string) (Claims, er
 		Issuer string `json:"iss"`
 		ID     string `json:"jti"`
 	}
-	if token.UnsafeClaimsWithoutVerification(&unverified) != nil || len(unverified.Issuer) > MaxIssuer || hasNUL(unverified.Issuer) {
+	var every map[string]any
+	if token.UnsafeClaimsWithoutVerification(&unverified, &every) != nil || len(unverified.Issuer) > MaxIssuer || hasNUL(unverified.Issuer) {
 		return Claims{}, Refused{ReasonMalformed}
 	}
 	keys, trusted := v.keys[unverified.Issuer]
@@ -171,7 +173,7 @@ func (v *Verifier) Verify(ctx context.Context, raw, audience string) (Claims, er
 		return Claims{}, Refused{ReasonIssuerUnknown}
 	}
 	kid := token.Headers[0].KeyID
-	if len(unverified.ID) > MaxJTI || hasNUL(unverified.ID) || kid == "" {
+	if len(unverified.ID) > MaxJTI || kid == "" || holdsNUL(every) {
 		return Claims{}, Refused{ReasonMalformed}
 	}
 	key, err := keys.key(ctx, kid)
@@ -203,6 +205,23 @@ func payloadIsUTF8(raw string) bool {
 }
 
 func hasNUL(text string) bool { return strings.IndexByte(text, 0) >= 0 }
+
+// textClaims are the claims Claims carries as text, which the database stores as text or as JSON: neither holds a NUL
+// byte, so a token that carried one would be a failure at the insert and not a refusal.
+var textClaims = []string{
+	"iss", "sub", "jti", "repository", "repository_owner", "ref", "ref_type", "sha", "event_name", "workflow_ref",
+	"job_workflow_ref", "actor", "runner_environment",
+}
+
+// holdsNUL says whether any of the text claims of an unverified payload holds a NUL byte.
+func holdsNUL(payload map[string]any) bool {
+	for _, name := range textClaims {
+		if text, isText := payload[name].(string); isText && hasNUL(text) {
+			return true
+		}
+	}
+	return false
+}
 
 // check is the claims of a token whose signature holds, or the reason they are refused.
 func check(registered jwt.Claims, github githubClaims, issuer, audience string, now time.Time) (Claims, error) {

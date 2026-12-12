@@ -98,6 +98,36 @@ func mustOpenAPI(t *testing.T) []byte {
 	return document
 }
 
+// A generated client reads what an operation can answer from its document, so each says that any other answer is a
+// problem: the refusals every route may give, the wrong host, the missing header and the failure the platform will not
+// describe, are in no operation's own list.
+func TestEveryOperationOfTheDocumentSaysThatAnyOtherAnswerIsAProblem(t *testing.T) {
+	var document struct {
+		Paths map[string]map[string]struct {
+			OperationID string `json:"operationId"`
+			Responses   map[string]struct {
+				Content map[string]json.RawMessage `json:"content"`
+			} `json:"responses"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(mustOpenAPI(t), &document); err != nil {
+		t.Fatal(err)
+	}
+
+	operations := 0
+	for path, methods := range document.Paths {
+		for method, operation := range methods {
+			operations++
+			if _, found := operation.Responses["default"].Content["application/problem+json"]; !found {
+				t.Errorf("%s %s (%s) has no default response of application/problem+json", strings.ToUpper(method), path, operation.OperationID)
+			}
+		}
+	}
+	if operations == 0 {
+		t.Fatal("the document holds no operation, which cannot be right")
+	}
+}
+
 func TestAProblemCarriesItsDottedCode(t *testing.T) {
 	a, reg := newAPI()
 	api.Register(a, reg, huma.Operation{OperationID: "refuse", Method: http.MethodGet, Path: "/refuse"}, routes.Public,
@@ -123,6 +153,28 @@ func TestAProblemCarriesItsDottedCode(t *testing.T) {
 		if body[key] != value {
 			t.Errorf("body[%q] = %v, want %v", key, body[key], value)
 		}
+	}
+}
+
+// The token service answers with the members RFC 6749 section 5.2 writes, and with the headers a client reads: both
+// go out through Huma's error path as they do through the registry's.
+func TestAProblemCarriesItsOAuthMembersAndItsHeadersOutOfAnOperation(t *testing.T) {
+	a, reg := newAPI()
+	api.Register(a, reg, huma.Operation{OperationID: "unavailable", Method: http.MethodGet, Path: "/unavailable"}, routes.Public,
+		func(context.Context, *struct{}) (*okOutput, error) {
+			p := problem.New(http.StatusServiceUnavailable, "token.issuer-unavailable", "Try again.").WithHeader("Retry-After", "30")
+			p.OAuthError, p.ErrorDescription = "temporarily_unavailable", p.Title
+			return nil, p
+		})
+
+	rec := httptest.NewRecorder()
+	reg.Mux(nil).ServeHTTP(rec, httptest.NewRequest("GET", "/unavailable", nil))
+
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "30" {
+		t.Errorf("answered %d with Retry-After %q, want 503 and 30", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	if body := decode(t, rec.Body.Bytes()); body["error"] != "temporarily_unavailable" || body["error_description"] != "Try again." {
+		t.Errorf("body %v, want error and error_description", body)
 	}
 }
 

@@ -66,6 +66,41 @@
         ],
         "type": "object"
       },
+      "Answer": {
+        "additionalProperties": false,
+        "properties": {
+          "access_token": {
+            "description": "The submit token: qps_ and 43 characters, kept by the platform as its hash. It uploads a result to the project the request named, as a bearer.",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "Seconds the token lives, 600. There is no refresh token: the CI asks for a new CI token and exchanges it again.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "issued_token_type": {
+            "description": "Always urn:ietf:params:oauth:token-type:access_token.",
+            "enum": [
+              "urn:ietf:params:oauth:token-type:access_token"
+            ],
+            "type": "string"
+          },
+          "token_type": {
+            "description": "Always Bearer: the token is sent as Authorization: Bearer \u003caccess_token\u003e.",
+            "enum": [
+              "Bearer"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "issued_token_type",
+          "token_type",
+          "expires_in"
+        ],
+        "type": "object"
+      },
       "Attention": {
         "additionalProperties": false,
         "properties": {
@@ -542,6 +577,14 @@
           },
           "detail": {
             "description": "What is specific to this occurrence, when a title cannot say it.",
+            "type": "string"
+          },
+          "error": {
+            "description": "The error code RFC 6749 section 5.2 names, such as invalid_request, on the answers of the token service: the code says which problem it is.",
+            "type": "string"
+          },
+          "error_description": {
+            "description": "RFC 6749's human-readable text, the title's again, on the same answers.",
             "type": "string"
           },
           "status": {
@@ -2002,6 +2045,14 @@
           },
           "detail": {
             "description": "What is specific to this occurrence, when a title cannot say it.",
+            "type": "string"
+          },
+          "error": {
+            "description": "The error code RFC 6749 section 5.2 names, such as invalid_request, on the answers of the token service: the code says which problem it is.",
+            "type": "string"
+          },
+          "error_description": {
+            "description": "RFC 6749's human-readable text, the title's again, on the same answers.",
             "type": "string"
           },
           "status": {
@@ -5216,6 +5267,145 @@
           "stats"
         ],
         "x-permission": "findings.read"
+      }
+    },
+    "/v1/token": {
+      "post": {
+        "description": "RFC 8693's token exchange, for a CI job that holds the OpenID Connect token its forge gave it: the token is verified against the keys of the issuer, held to a trust binding of the project that `resource` names, and, once, exchanged for a submit token that uploads a result to that project for ten minutes, with no refresh token. The request carries X-Quorum-Platform: 1, as every request that changes something does. Every refusal is a problem with RFC 6749's `error` and `error_description`, 400 for a request or a token the platform does not accept, 429 for a source over its limit and 503 when the token's issuer did not answer: a project that does not exist and a binding that refuses are answered alike, so that the service tells nobody which projects exist.",
+        "operationId": "exchange-token",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "audience": {
+                    "description": "The platform's public URL exactly, with no trailing slash: the audience the token was asked for.",
+                    "type": "string"
+                  },
+                  "grant_type": {
+                    "description": "Always the token exchange: any other grant is 400 token.unsupported-grant.",
+                    "enum": [
+                      "urn:ietf:params:oauth:grant-type:token-exchange"
+                    ],
+                    "type": "string"
+                  },
+                  "resource": {
+                    "description": "The project to submit to, \u003cpublic URL\u003e/v1/projects/\u003cslug\u003e.",
+                    "type": "string"
+                  },
+                  "subject_token": {
+                    "description": "The OpenID Connect token the CI's forge gave the job, at most 8 KiB.",
+                    "maxLength": 8192,
+                    "type": "string"
+                  },
+                  "subject_token_type": {
+                    "description": "Always an ID token.",
+                    "enum": [
+                      "urn:ietf:params:oauth:token-type:id_token"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "grant_type",
+                  "subject_token",
+                  "subject_token_type",
+                  "audience",
+                  "resource"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "The token exchange of RFC 8693, as a form: each parameter once, at most 16 KiB in all."
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "description": "no-store, as RFC 6749 section 5.1 asks of an answer that holds a token.",
+                  "type": "string"
+                }
+              },
+              "Pragma": {
+                "schema": {
+                  "description": "no-cache, as RFC 6749 section 5.1 asks.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or the CI's token is not accepted: token.invalid-request, token.unsupported-grant, token.audience, token.untrusted-issuer, token.invalid, token.stale, token.replayed, token.event-refused or token.no-binding."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The source has sent more requests than it may: request.throttled.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the source may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The CI token's issuer did not answer, so the token cannot be verified: token.issuer-unavailable.",
+            "headers": {
+              "Retry-After": {
+                "description": "30: the seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any other problem: request.cross-site, request.wrong-host, request.timeout, request.abandoned or internal."
+          }
+        },
+        "summary": "Exchange a CI's token for a submit token",
+        "tags": [
+          "tokens"
+        ],
+        "x-permission": "public"
       }
     }
   }

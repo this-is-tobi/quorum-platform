@@ -579,6 +579,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange a CI's token for a submit token
+         * @description RFC 8693's token exchange, for a CI job that holds the OpenID Connect token its forge gave it: the token is verified against the keys of the issuer, held to a trust binding of the project that `resource` names, and, once, exchanged for a submit token that uploads a result to that project for ten minutes, with no refresh token. The request carries X-Quorum-Platform: 1, as every request that changes something does. Every refusal is a problem with RFC 6749's `error` and `error_description`, 400 for a request or a token the platform does not accept, 429 for a source over its limit and 503 when the token's issuer did not answer: a project that does not exist and a binding that refuses are answered alike, so that the service tells nobody which projects exist.
+         */
+        post: operations["exchange-token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -615,6 +635,25 @@ export interface components {
              * @enum {string}
              */
             dueDates: "none";
+        };
+        Answer: {
+            /** @description The submit token: qps_ and 43 characters, kept by the platform as its hash. It uploads a result to the project the request named, as a bearer. */
+            access_token: string;
+            /**
+             * Format: int64
+             * @description Seconds the token lives, 600. There is no refresh token: the CI asks for a new CI token and exchanges it again.
+             */
+            expires_in: number;
+            /**
+             * @description Always urn:ietf:params:oauth:token-type:access_token.
+             * @enum {string}
+             */
+            issued_token_type: "urn:ietf:params:oauth:token-type:access_token";
+            /**
+             * @description Always Bearer: the token is sent as Authorization: Bearer <access_token>.
+             * @enum {string}
+             */
+            token_type: "Bearer";
         };
         Attention: {
             /**
@@ -836,6 +875,10 @@ export interface components {
             current: components["schemas"]["Decision"];
             /** @description What is specific to this occurrence, when a title cannot say it. */
             detail?: string;
+            /** @description The error code RFC 6749 section 5.2 names, such as invalid_request, on the answers of the token service: the code says which problem it is. */
+            error?: string;
+            /** @description RFC 6749's human-readable text, the title's again, on the same answers. */
+            error_description?: string;
             /**
              * Format: int64
              * @description The HTTP status code.
@@ -1557,6 +1600,10 @@ export interface components {
             code: string;
             /** @description What is specific to this occurrence, when a title cannot say it. */
             detail?: string;
+            /** @description The error code RFC 6749 section 5.2 names, such as invalid_request, on the answers of the token service: the code says which problem it is. */
+            error?: string;
+            /** @description RFC 6749's human-readable text, the title's again, on the same answers. */
+            error_description?: string;
             /**
              * Format: int64
              * @description The HTTP status code.
@@ -3505,6 +3552,90 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "exchange-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The token exchange of RFC 8693, as a form: each parameter once, at most 16 KiB in all. */
+        requestBody?: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @description The platform's public URL exactly, with no trailing slash: the audience the token was asked for. */
+                    audience: string;
+                    /**
+                     * @description Always the token exchange: any other grant is 400 token.unsupported-grant.
+                     * @enum {string}
+                     */
+                    grant_type: "urn:ietf:params:oauth:grant-type:token-exchange";
+                    /** @description The project to submit to, <public URL>/v1/projects/<slug>. */
+                    resource: string;
+                    /** @description The OpenID Connect token the CI's forge gave the job, at most 8 KiB. */
+                    subject_token: string;
+                    /**
+                     * @description Always an ID token.
+                     * @enum {string}
+                     */
+                    subject_token_type: "urn:ietf:params:oauth:token-type:id_token";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    Pragma?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Answer"];
+                };
+            };
+            /** @description The request or the CI's token is not accepted: token.invalid-request, token.unsupported-grant, token.audience, token.untrusted-issuer, token.invalid, token.stale, token.replayed, token.event-refused or token.no-binding. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The source has sent more requests than it may: request.throttled. */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the source may try again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The CI token's issuer did not answer, so the token cannot be verified: token.issuer-unavailable. */
+            503: {
+                headers: {
+                    /** @description 30: the seconds to wait before trying again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem: request.cross-site, request.wrong-host, request.timeout, request.abandoned or internal. */
             default: {
                 headers: {
                     [name: string]: unknown;

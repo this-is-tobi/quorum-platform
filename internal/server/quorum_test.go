@@ -113,6 +113,56 @@ func TestWhatWasStoredUnreadIsReadAgainAtEachHousekeepingTick(t *testing.T) {
 	})
 }
 
+// A submit token that ended more than an hour ago is deleted at a housekeeping tick, and one that ended a minute ago or
+// lives is kept: the sweep is called by the server itself, so that a table nobody calls it on does not grow without end.
+func TestTheSubmitTokensThatEndedAnHourAgoAreDeletedAtEachHousekeepingTick(t *testing.T) {
+	d := dbtest.New(t)
+	st := d.Store(t)
+	p := &platformtest.Platform{T: t, DB: d, Store: st}
+	p.AddProject("alpha")
+	p.AsOwner(func(o platformtest.Owner) {
+		o.Exec("insert into principals (org_id, issuer, subject) values (app_org(), 'https://idp.example.com', 'ada')")
+		for name, ended := range map[string]string{"ended": "2 hours", "recent": "1 minute"} {
+			o.Exec(`insert into submit_tokens (org_id, project_id, token_hash, person_id, expires_at)
+				select app_org(), projects.id, sha256($1::bytea), principals.id, now() - $2::interval from projects, principals`, name, ended)
+		}
+	})
+	// One connection answers every poll: each AsOwner opens its own, which a test closes at its end.
+	owner := d.Connect(t, d.OwnerConfig)
+	held := func() (n int) {
+		ctx := context.Background()
+		tx, err := owner.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, "select set_config('app.org', $1, true)", st.Org().String()); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.QueryRow(ctx, "select count(*) from submit_tokens").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := held(); n != 2 {
+		t.Fatalf("the test holds %d submit tokens before the server starts, want 2", n)
+	}
+
+	platformtest.Start(t, platformtest.LocalConfig(), server.Deps{
+		Logger: platformtest.NewLogger(&platformtest.LockedBuffer{}), Store: st, Console: &platformtest.LockedBuffer{},
+		HousekeepEvery: 20 * time.Millisecond,
+	})
+
+	platformtest.WaitFor(t, func() bool { return held() == 1 })
+	var survivor string
+	p.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&survivor}, "select case when token_hash = sha256('recent'::bytea) then 'recent' else 'other' end from submit_tokens")
+	})
+	if survivor != "recent" {
+		t.Errorf("the token that survived the sweep is %q, want the one that ended a minute ago", survivor)
+	}
+}
+
 // newerResult is a result of the release 9.0.0, whose schemas a test platform stands in for.
 func newerResult(t *testing.T) []byte {
 	t.Helper()

@@ -56,6 +56,16 @@ const (
 // tells "none" from a failure without importing the driver: only this package does.
 var ErrNoRows = pgx.ErrNoRows
 
+// uniqueViolation is the code PostgreSQL gives a row that repeats the key of a unique constraint.
+const uniqueViolation = "23505"
+
+// IsUniqueViolation says whether err is the database refusing a row for repeating the key of the unique constraint
+// named, so that a caller tells a repeat from a failure without importing the driver: only this package does.
+func IsUniqueViolation(err error, constraint string) bool {
+	var refused *pgconn.PgError
+	return errors.As(err, &refused) && refused.Code == uniqueViolation && refused.ConstraintName == constraint
+}
+
 // Precision is how finely PostgreSQL keeps a time: to the microsecond.
 const Precision = time.Microsecond
 

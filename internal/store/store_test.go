@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
@@ -625,4 +627,25 @@ func (p *proxy) Stop() {
 		_ = conn.Close()
 	}
 	p.conns = nil
+}
+
+func TestAUniqueViolationIsKnownByItsConstraint(t *testing.T) {
+	const constraint = "submit_tokens_replay_key"
+	repeat := &pgconn.PgError{Code: "23505", ConstraintName: constraint}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"the constraint's own violation", repeat, true},
+		{"the same, wrapped as a caller wraps it", fmt.Errorf("inserting: %w", repeat), true},
+		{"another constraint's violation", &pgconn.PgError{Code: "23505", ConstraintName: "submit_tokens_token_hash_key"}, false},
+		{"another error of the same constraint", &pgconn.PgError{Code: "23514", ConstraintName: constraint}, false},
+		{"an error of no database", errors.New("unique"), false},
+		{"no error", nil, false},
+	} {
+		if got := store.IsUniqueViolation(tc.err, constraint); got != tc.want {
+			t.Errorf("%s: IsUniqueViolation is %v, want %v", tc.name, got, tc.want)
+		}
+	}
 }

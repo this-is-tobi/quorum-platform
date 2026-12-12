@@ -46,7 +46,8 @@ type putOutput struct {
 	Body   Binding
 }
 
-func bindingOf(row db.TrustBinding) Binding {
+// BindingOf is a binding as its row says it, which Match holds a token to.
+func BindingOf(row db.TrustBinding) Binding {
 	return Binding{
 		Name: row.Name, Issuer: row.Issuer, Repository: row.Repository, RepositoryID: row.RepositoryID, OwnerID: row.OwnerID,
 		Workflow: row.Workflow, Events: row.Events, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
@@ -115,7 +116,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, issuers []string
 			}
 			out = Bindings{Items: make([]Binding, len(rows)), Issuers: slices.Clone(trusted), SubmitURL: publicURL, Project: in.Project}
 			for i, row := range rows {
-				out.Items[i] = bindingOf(row)
+				out.Items[i] = BindingOf(row)
 			}
 			switch last, err := q.LastCIRun(ctx, id); {
 			case errors.Is(err, store.ErrNoRows):
@@ -154,7 +155,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, issuers []string
 		if err != nil {
 			return nil, err
 		}
-		return &bindingOutput{Body: bindingOf(row)}, nil
+		return &bindingOutput{Body: BindingOf(row)}, nil
 	})
 
 	api.Register(a, reg, huma.Operation{
@@ -226,7 +227,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, issuers []string
 		if created {
 			status = http.StatusCreated
 		}
-		return &putOutput{Status: status, Body: bindingOf(written)}, nil
+		return &putOutput{Status: status, Body: BindingOf(written)}, nil
 	})
 
 	api.Register(a, reg, huma.Operation{
