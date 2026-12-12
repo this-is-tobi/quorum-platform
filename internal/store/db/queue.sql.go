@@ -16,8 +16,10 @@ const findingOccurrence = `-- name: FindingOccurrence :one
 select
     o.id, o.list, o.verdict_id, o.line, o.cited_line, o.category, o.rule, o.summary, o.evidence, o.evidence_row,
     o.quote_matched, o.found_by, o.test_coverage, o.kept_votes, o.total_votes, o.confidence, o.related_code, o.function,
-    r.number as run, r.digest, r.view,
+    r.number as run, r.digest, r.view, r.provenance, r.claims,
     coalesce(r.source ->> 'head', '')::text as head,
+    coalesce(r.source ->> 'kind', '')::text as source_kind,
+    coalesce(r.source ->> 'commit', '')::text as source_commit,
     coalesce(r.meta #>> array['profiles', f.profile, 'failOn'], '')::text as fail_on,
     (r.meta -> 'relatedCode')::jsonb as run_related_code
 from findings f
@@ -53,15 +55,20 @@ type FindingOccurrenceRow struct {
 	Run            int32
 	Digest         []byte
 	View           *string
+	Provenance     string
+	Claims         []byte
 	Head           string
+	SourceKind     string
+	SourceCommit   string
 	FailOn         string
 	RunRelatedCode []byte
 }
 
 // The occurrence of a finding in the run the caller names, or in the last run that found it when none is
 // named, as it was stored; no row when the named run holds none. With what the page needs of the run: its
-// number and digest, its view, the commit its diff ended at, the profile's failOn and the run's
-// related-code summary.
+// number and digest, its view, the commit its diff ended at, the profile's failOn, the run's related-code
+// summary, and what a link to the file on the forge is built from: the run's provenance and claims, and the
+// kind of its source and the commit of one that lists paths.
 func (q *Queries) FindingOccurrence(ctx context.Context, arg FindingOccurrenceParams) (FindingOccurrenceRow, error) {
 	row := q.db.QueryRow(ctx, findingOccurrence, arg.Run, arg.Finding)
 	var i FindingOccurrenceRow
@@ -87,7 +94,11 @@ func (q *Queries) FindingOccurrence(ctx context.Context, arg FindingOccurrencePa
 		&i.Run,
 		&i.Digest,
 		&i.View,
+		&i.Provenance,
+		&i.Claims,
 		&i.Head,
+		&i.SourceKind,
+		&i.SourceCommit,
 		&i.FailOn,
 		&i.RunRelatedCode,
 	)

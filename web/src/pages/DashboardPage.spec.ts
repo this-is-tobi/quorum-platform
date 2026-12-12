@@ -116,6 +116,8 @@ describe('dashboardPage', () => {
     const head = wrapper.find('header p')
     expect(head.find('a').attributes('href')).toBe('https://code.example.com/acme/payments')
     expect(head.find('a').text()).toBe('code.example.com/acme/payments')
+    expect(head.find('a').attributes('rel')).toBe('noopener noreferrer')
+    expect(head.find('a').attributes('referrerpolicy')).toBe('no-referrer')
     expect(head.find('a').classes()).toContain('underline')
     expect(head.text()).toBe('code.example.com/acme/payments · default branch main · last run #16 of 7b2e4d0 (2h ago, a full result)')
     expect(head.find('time').text()).toBe('2h ago')

@@ -2,10 +2,10 @@ import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, decide, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, test, trustBinding, upload } from './fixtures'
+import { archiveProject, decide, expect, freshSlug, githubJob, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, test, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
-import { startStack } from './stack'
+import { markRunAsCI, startStack } from './stack'
 import { mainViews, membersAlone, overviewNoRun, signInLocal, viewNamed, welcome, welcomeViewer } from './views'
 
 // WCAG 2.2 AA, checked by axe on every view of `views.ts` (every route, each page's empty and error states, every
@@ -199,12 +199,13 @@ async function axeProblems(page: Page, name: string) {
 }
 
 // Playwright's Firefox crashes its content process inside axe's `analyze()` on the views that draw a finding,
-// at every theme and contrast, and on the two that draw a run's cards (`run` and `run-public`): scanned alone 30
-// times, `run` crashed 14 times and `run-public` 7, while `run-stored`, `run-refused` and `runs` never did. Chromium
-// scans them in every combination and WebKit once. Lift this once a Playwright release passes 50 repeats in a row
-// of each. The rule is the view's name, so a view of the finding page that a later task adds is covered; the list
-// of findings is no such view, and the page that finds no finding draws none.
-const crashesFirefox = (view: View) => (/^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found') || view.name === 'run' || view.name === 'run-public'
+// at every theme and contrast, and on the three that draw a run's cards (`run`, `run-public` and `run-ci`): scanned
+// alone 30 times, `run` crashed 14 times and `run-public` 7, `run-ci` crashed on the first run of CI's matrix, while
+// `run-stored`, `run-refused` and `runs` never did. Chromium scans them in every combination and WebKit once. Lift
+// this once a Playwright release passes 50 repeats in a row of each. The rule is the view's name, so a view of the
+// finding page that a later task adds is covered; the list of findings is no such view, and the page that finds no
+// finding draws none.
+const crashesFirefox = (view: View) => (/^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found') || view.name === 'run' || view.name === 'run-public' || view.name === 'run-ci'
 
 /**
  * Eight tests a view, one for each combination of theme, contrast and width, each titled with the view and the
@@ -251,6 +252,8 @@ test.describe('the views of the shared server', () => {
     let empty = ''
     let archived = ''
     let ci = ''
+    let ciRun = ''
+    let ciRunFinding = 0
     let finding = 0
     let decided = 0
     let publicProject = ''
@@ -294,6 +297,13 @@ test.describe('the views of the shared server', () => {
         ci = freshSlug('a11y-ci')
         await newProject(person, ci)
         await trustBinding(person, ci)
+        // A project whose first run a CI job of GitHub submitted: the run's line with its links, and the finding's link to its file.
+        ciRun = freshSlug('a11y-ci-run')
+        await newProject(person, ciRun)
+        const submitted = await upload(person, ciRun, resultFile('all-profiles'))
+        expect(submitted.status(), await submitted.text()).toBe(201)
+        markRunAsCI(ciRun, 1, githubJob)
+        ciRunFinding = (await queueOf(person, ciRun))[0]!.number
         // The long queue of the focus check: more rows than a screen holds, ten of which it selects.
         longQueue = freshSlug('a11y-long')
         await newProject(person, longQueue)
@@ -311,26 +321,26 @@ test.describe('the views of the shared server', () => {
       }
       await person.dispose()
     }
-    shared = { appURL: main.appURL, cookies, project, finding, decided, publicProject, publicFinding, empty, archived, ci }
+    shared = { appURL: main.appURL, cookies, project, finding, decided, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding }
   })
 
   matrix(mainViews, () => shared)
 
-  test('every control is at least 24 by 24 pixels', async ({ page }) => {
-    // It reads every view, in both its views and at both widths: on a slower runner that is more than the default time.
-    test.slow()
-    const small: Record<string, string[]> = {}
-    for (const width of widths) {
+  for (const width of widths) {
+    test(`every control is at least 24 by 24 pixels, at ${width} px`, async ({ page }) => {
+      // It reads every view, in both its views, at one width: on a slower runner that is more than the default time.
+      test.slow()
+      const small: Record<string, string[]> = {}
       await eachView(page.context(), mainViews, shared, async (own, view) => {
         const found = await undersizedInBothViews(own)
         if (found.length > 0) {
           small[`${view.name}, ${width} px`] = found
         }
       }, width)
-    }
 
-    expect(small).toEqual({})
-  })
+      expect(small).toEqual({})
+    })
+  }
 
   test('no focused element is hidden under the header or the bulk bar', async ({ page }) => {
     // Each page is walked with Tab forwards and with Shift+Tab back, which takes a press and a look for each stop.

@@ -124,7 +124,7 @@ func check(name string, in BindingInput, issuers []string) *problem.Problem {
 		return nameInvalid()
 	case !slices.Contains(issuers, in.Issuer):
 		return issuerUnknown()
-	case !repositoryShape.MatchString(in.Repository) || hasDotSegment(in.Repository):
+	case !ValidRepository(in.Repository):
 		return repositoryInvalid()
 	case in.RepositoryID <= 0 || in.OwnerID <= 0:
 		return idsInvalid()
@@ -134,6 +134,13 @@ func check(name string, in BindingInput, issuers []string) *problem.Problem {
 		return eventsInvalid()
 	}
 	return nil
+}
+
+// ValidRepository says whether a repository is written as a forge names one: `owner/name`, each of letters, digits,
+// dots, hyphens and underscores, and neither a dot nor two. A binding's repository is held to it, and so is the
+// repository of the address a finding's page links to, so that the two rules are one.
+func ValidRepository(repository string) bool {
+	return repositoryShape.MatchString(repository) && !hasDotSegment(repository)
 }
 
 // hasDotSegment says whether a repository names its owner or itself by a dot or two, which no forge allows and a

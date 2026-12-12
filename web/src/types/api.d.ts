@@ -1478,6 +1478,8 @@ export interface components {
              * @description The line, as the run wrote it.
              */
             line?: number;
+            /** @description Where its file is on the forge of the CI job that submitted the run, for a run whose provenance is ci and whose source names a commit. Absent for any other run, and for claims an address could not be built from. */
+            link?: components["schemas"]["SourceLink"];
             /**
              * @description The list the run holds it in.
              * @enum {string}
@@ -2220,6 +2222,14 @@ export interface components {
         SignOut: {
             /** @description Where the app sends the browser next: the identity provider's end-session endpoint, which signs the person out there too and sends them back to the platform's root. */
             endSessionUrl: string;
+        };
+        SourceLink: {
+            /** @description The commit the run's review ended at: 40 or 64 lowercase hexadecimal characters. */
+            commit: string;
+            /** @description The forge's host, as the CI job's claims name it, which is how an operator's issuer names it: a host name or an address, dots and letters, digits and hyphens, with no port. */
+            host: string;
+            /** @description The repository, owner/name. */
+            repository: string;
         };
         Stale: {
             /**

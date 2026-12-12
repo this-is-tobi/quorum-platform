@@ -11,7 +11,7 @@ type Decision = components['schemas']['Decision']
 const unmeasured = new Set(['best-practices', 'performance'])
 
 /** The file a finding is in: the page names it in its history, every item of which is of the finding's file. */
-function fileOf(page: FindingPage): string {
+export function fileOf(page: FindingPage): string {
   return page.history[0]?.file ?? ''
 }
 

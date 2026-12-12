@@ -1,5 +1,6 @@
 import type { components } from '~/types/api'
-import { sourceWords } from './source'
+import { provenanceShort } from './ci'
+import { provenanceOf, sourceWords } from './source'
 import { compactCount, count, duration } from './values'
 
 type Row = components['schemas']['RunRow']
@@ -8,7 +9,7 @@ type Row = components['schemas']['RunRow']
 export const runsTitle = 'Runs'
 
 /** The headers of the runs' table: the last one only a screen reader reads. */
-export const runsColumns = { run: 'Run', source: 'Source', quorum: 'quorum', received: 'Received', kept: 'Kept', gaps: 'Gaps', took: 'Took', tokens: 'Tokens', status: 'Status' } as const
+export const runsColumns = { run: 'Run', source: 'Source', quorum: 'quorum', provenance: 'Provenance', received: 'Received', kept: 'Kept', gaps: 'Gaps', took: 'Took', tokens: 'Tokens', status: 'Status' } as const
 
 /** The name of the runs' table, and its caption, which only a screen reader reads. */
 export const runsTable = (project: string) => ({ label: `Runs of ${project}`, caption: `Runs of ${project}, newest first` })
@@ -41,6 +42,8 @@ export function statusBadge(status: Row['status']): { label: string, icon: 'cloc
 /** The cells of a run's row, in words; a run nothing was read of has a dash where it has no figure. */
 export interface RunCells {
   source: string
+  /** Who sent the run: `uploaded by <name>`, or `CI · <what started the job>` for a run whose CI claims the row holds. */
+  provenance: string
   kept: string
   gaps: { text: string, count: number }
   took: string
@@ -56,6 +59,7 @@ export function runCells(row: Row): RunCells {
   const tokens = !read ? runsNone.dash : stated ? `${compactCount(row.tokensIn!)} in · ${compactCount(row.tokensOut!)} out` : row.view === 'public' ? runsNone.withheld : runsNone.dash
   return {
     source: row.source === undefined ? '' : sourceWords(row.source),
+    provenance: row.provenance === 'ci' && row.claims !== undefined ? provenanceShort(row.claims) : provenanceOf(row),
     kept: read ? `${count(row.kept)} · ${count(row.new)} new` : runsNone.dash,
     gaps: { text: !read ? runsNone.dash : gaps === 0 ? runsNone.none : count(gaps), count: read ? gaps : 0 },
     took: read && row.durationMs !== undefined ? duration(row.durationMs) : runsNone.dash,

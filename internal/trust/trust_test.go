@@ -2,6 +2,7 @@ package trust_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/quorum-platform/internal/citrust"
@@ -107,5 +108,36 @@ func TestTheEventsAreTheFourAndNeverPullRequestTarget(t *testing.T) {
 
 	if !slices.Equal(trust.Events, want) || trust.MaxBindings != 8 {
 		t.Errorf("the events are %v and the most is %d, want %v and 8", trust.Events, trust.MaxBindings, want)
+	}
+}
+
+// A binding's repository and the repository of the address a finding's page links to are held to one rule, which is this.
+func TestValidRepositoryIsOwnerAndNameAndNeitherIsADotSegment(t *testing.T) {
+	long := strings.Repeat("p", 100)
+	for _, c := range []struct {
+		name       string
+		repository string
+		want       bool
+	}{
+		{"owner and name", "example/project", true},
+		{"dots, hyphens and underscores inside a name", "my-org/some.repo_v2", true},
+		{"a name of a dot and a letter", "example/.a", true},
+		{"a hundred characters each", long + "/" + long, true},
+		{"over a hundred characters", "example/" + long + "p", false},
+		{"no owner", "project", false},
+		{"three parts", "example/project/more", false},
+		{"an owner of one dot", "./project", false},
+		{"an owner of two dots", "../project", false},
+		{"a name of one dot", "example/.", false},
+		{"a name of two dots", "example/..", false},
+		{"a space", "exam ple/project", false},
+		{"an address", "https://github.com/example/project", false},
+		{"a query", "example/project?x=1", false},
+		{"a newline at the end", "example/project\n", false},
+		{"empty", "", false},
+	} {
+		if got := trust.ValidRepository(c.repository); got != c.want {
+			t.Errorf("%s: ValidRepository(%q) = %v, want %v", c.name, c.repository, got, c.want)
+		}
 	}
 }

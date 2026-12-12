@@ -1,10 +1,12 @@
 import type { ChildProcess } from 'node:child_process'
 import type { Server } from 'node:net'
-import type { Ports } from './server'
-import { execFileSync, spawn } from 'node:child_process'
+import type { ForgeClaims, Ports } from './server'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
-import { appURL, binaries, databasePasswordFile, databaseURL, environment, origins, providerArguments, providerURL, root, sharedDatabase } from './server'
+import { promisify } from 'node:util'
+import { appURL, binaries, databasePasswordFile, databaseURL, environment, forgeArguments, forgeIssuer, origins, providerArguments, providerURL, root, sharedDatabase } from './server'
 
 /**
  * A platform a spec starts for itself, over a database no one has used yet: the first-run
@@ -14,18 +16,32 @@ import { appURL, binaries, databasePasswordFile, databaseURL, environment, origi
  */
 export interface Stack {
   appURL: string
-  /** The ports the operating system gave this platform, its internal one and its provider's. */
-  ports: Ports
+  /** The ports the operating system gave this platform, its internal one, its provider's and its CI forge's. */
+  ports: Ports & { forge: number }
   /** The one-time code the platform printed on its console, in the local mode. */
   code: () => Promise<string>
+  /** The CI forge the platform trusts, when the spec asked for one. */
+  forge?: Forge
   stop: () => Promise<void>
+}
+
+/** A CI forge beside the platform, and what a job of it does. */
+interface Forge {
+  /** The forge's issuer, which a trust binding names. */
+  issuer: string
+  /** Runs `quorum-runner submit` of the result file to the project, as a job of the forge does: with the two variables the forge gives. */
+  submit: (project: string, file: string) => Promise<{ code: number, stdout: string, stderr: string }>
 }
 
 /** What a spec asks of the platform it starts. */
 export interface StackOptions {
   mode: 'oidc' | 'local'
   bootstrapAdmin?: string
+  /** The claims of the tokens of a CI forge, which the platform then trusts as its one CI issuer, in place of GitHub Actions'. */
+  ci?: { claims: ForgeClaims }
 }
+
+const execute = promisify(execFile)
 
 const compose = (database: string, role: string) => ['compose', '-f', `${root}compose.test.yaml`, 'exec', '-T', 'postgres', 'psql', '-U', role, '-d', database, '-v', 'ON_ERROR_STOP=1', '-c']
 
@@ -34,6 +50,9 @@ function sql(statement: string, database = 'postgres', role = 'quorum_platform')
   execFileSync('docker', [...compose(database, role), statement], { cwd: root, stdio: 'pipe' })
 }
 
+// A text as a SQL literal: its quotes doubled.
+const quoted = (text: string) => `'${text.replaceAll('\'', '\'\'')}'`
+
 /**
  * Marks a run of the shared server's database as refused when it was read, with the problem's code and title.
  * No upload makes one: a run is refused when the platform reads, after an update, a result it had stored unread,
@@ -41,8 +60,18 @@ function sql(statement: string, database = 'postgres', role = 'quorum_platform')
  * security binds the owner to an organization a statement cannot name.
  */
 export function refuseRun(project: string, run: number, refusal: { code: string, title: string }) {
-  const quoted = (text: string) => `'${text.replaceAll('\'', '\'\'')}'`
   sql(`update runs set status = 'refused', refusal = ${quoted(JSON.stringify(refusal))}::jsonb where number = ${Number(run)} and project_id = (select id from projects where slug = ${quoted(project)})`, sharedDatabase, 'postgres')
+}
+
+/**
+ * Makes a run of the shared server's database a CI job's, with the claims its forge's token made of the job: the provenance
+ * `ci`, no uploader, and the claims as the platform keeps them, as a submission with a submit token writes them. A forge the
+ * platform trusts makes such a run through the exchange, and `ci.spec.ts` does; this one is for the views and the checks that
+ * need the claims of GitHub's own host, which no forge of the suite has (its address carries a port, and a run's links are built
+ * for a host that names a machine alone). The image's superuser makes it, as `refuseRun` does.
+ */
+export function markRunAsCI(project: string, run: number, claims: Record<string, unknown>) {
+  sql(`update runs set provenance = 'ci', uploaded_by = null, claims = ${quoted(JSON.stringify(claims))}::jsonb where number = ${Number(run)} and project_id = (select id from projects where slug = ${quoted(project)})`, sharedDatabase, 'postgres')
 }
 
 /**
@@ -134,28 +163,68 @@ function portOf(server: Server): number {
 }
 
 /**
- * Three ports the operating system has free, for the app, its internal listener and the provider: each is asked for
- * with port 0 and held until all three are known, so that they differ. A platform that took a fixed port could find
+ * Four ports the operating system has free, for the app, its internal listener, the provider and a CI forge: each is asked
+ * for with port 0 and held until all four are known, so that they differ. A platform that took a fixed port could find
  * the last one's process still holding it, killed or not.
  */
-async function freePorts(): Promise<Ports> {
+async function freePorts(): Promise<Ports & { forge: number }> {
   const listening = () => new Promise<Server>((resolve, reject) => {
     const server = createServer()
     server.once('error', reject)
     server.listen(0, '127.0.0.1', () => resolve(server))
   })
-  const held = await Promise.all([listening(), listening(), listening()])
-  const ports = { app: portOf(held[0]), internal: portOf(held[1]), provider: portOf(held[2]) }
+  const held = await Promise.all([listening(), listening(), listening(), listening()])
+  const ports = { app: portOf(held[0]), internal: portOf(held[1]), provider: portOf(held[2]), forge: portOf(held[3]) }
   await Promise.all(held.map(server => new Promise(resolve => server.close(resolve))))
   return ports
 }
 
+/**
+ * Starts a CI forge: the test provider with a request token and the claims of its tokens, which it answers a job with. The
+ * token is made here, for this forge alone, and is held by the closure that runs the runner with it: it is written to a file
+ * only for the forge to read, in a directory the caller removes when the stack stops.
+ */
+async function startForge(claims: ForgeClaims, ports: Ports & { forge: number }, children: ChildProcess[], keep: (dir: string) => void): Promise<Forge> {
+  const dir = mkdtempSync(`${root}.tools/e2e-forge-`)
+  keep(dir)
+  const requestToken = randomBytes(24).toString('base64url')
+  const files = { requestToken: `${dir}/request-token`, claims: `${dir}/claims.json` }
+  writeFileSync(files.requestToken, requestToken, { mode: 0o600 })
+  writeFileSync(files.claims, JSON.stringify(claims), { mode: 0o600 })
+  const forge = spawn(binaries.provider, forgeArguments(ports, files), { stdio: ['ignore', 'ignore', 'pipe'] })
+  children.push(forge)
+  let said = ''
+  forge.stderr.on('data', (chunk: Buffer) => (said += chunk.toString()))
+  await waitForPort(ports.forge, forge, 'the CI forge', () => said)
+  const issuer = forgeIssuer(ports.forge)
+  return {
+    issuer,
+    async submit(project, file) {
+      // What a GitHub Actions job is given when its permissions hold id-token: write, and nothing else of this machine's environment.
+      const env = { PATH: process.env.PATH ?? '', ACTIONS_ID_TOKEN_REQUEST_URL: `${issuer}/actions/token`, ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken }
+      const args = ['submit', '--url', appURL({ ports, mode: 'local' }), '--project', project, file]
+      try {
+        const { stdout, stderr } = await execute(binaries.runner, args, { env, timeout: 60_000 })
+        return { code: 0, stdout, stderr }
+      } catch (error) {
+        const failed = error as { code?: number, stdout?: string, stderr?: string }
+        return { code: typeof failed.code === 'number' ? failed.code : 1, stdout: failed.stdout ?? '', stderr: failed.stderr ?? '' }
+      }
+    },
+  }
+}
+
 /** Starts a platform of its own, in the mode and with the first admin the options say. */
 export async function startStack(options: StackOptions): Promise<Stack> {
+  // A runner trusts the platform's certificate as any client does, and the suite's authority is no root of this machine: a job
+  // submits to a platform that serves http at the loopback, which is the local mode's.
+  if (options.ci !== undefined && options.mode !== 'local') {
+    throw new Error('a CI forge submits to a platform of the local mode, which serves http: the runner trusts no throwaway authority')
+  }
   const ports = await freePorts()
   const database = `quorum_platform_e2e_${randomBytes(4).toString('hex')}`
   sql(`create database "${database}"`)
-  const settings = { ports, mode: options.mode, database, bootstrapAdmin: options.bootstrapAdmin }
+  const settings = { ports, mode: options.mode, database, bootstrapAdmin: options.bootstrapAdmin, ciIssuers: options.ci === undefined ? undefined : [forgeIssuer(ports.forge)] }
   // The pages of the spec may ask its platform, and reach its provider by the sign-in's redirects, while it runs.
   const own = { app: new URL(appURL(settings)).origin, provider: new URL(providerURL(ports.provider)).origin }
   origins.apps.add(own.app)
@@ -163,6 +232,8 @@ export async function startStack(options: StackOptions): Promise<Stack> {
     origins.providers.add(own.provider)
   }
   const children: ChildProcess[] = []
+  // What a forge reads at its start: its request token and its claims, in a directory of its own, for their owner alone.
+  let forgeFiles: string | undefined
   // Killed, not drained: its database is dropped straight after, and the Go tests hold the graceful stop.
   const stop = async () => {
     origins.apps.delete(own.app)
@@ -173,6 +244,9 @@ export async function startStack(options: StackOptions): Promise<Stack> {
     try {
       await Promise.all(children.map(child => exited(child)))
     } finally {
+      if (forgeFiles !== undefined) {
+        rmSync(forgeFiles, { recursive: true, force: true })
+      }
       await dropDatabase(database)
     }
   }
@@ -196,6 +270,13 @@ export async function startStack(options: StackOptions): Promise<Stack> {
       await waitForPort(ports.provider, provider, 'the test provider', () => said)
     }
 
+    let forge: Forge | undefined
+    if (options.ci !== undefined) {
+      forge = await startForge(options.ci.claims, ports, children, (dir) => {
+        forgeFiles = dir
+      })
+    }
+
     const platform = spawn(binaries.platform, ['serve'], { env: { PATH: process.env.PATH ?? '', ...environment(settings) }, stdio: ['ignore', 'ignore', 'pipe'] })
     children.push(platform)
     let printed = ''
@@ -205,6 +286,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
     return {
       appURL: appURL(settings),
       ports,
+      forge,
       async code() {
         const deadline = Date.now() + 10_000
         while (Date.now() < deadline) {

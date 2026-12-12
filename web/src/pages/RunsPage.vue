@@ -25,7 +25,8 @@ import { numbered } from '~/lib/words/values'
 
 /**
  * A project's runs (the design's 5.6): the time and tokens of each run beside its coverage, then the runs, the newest
- * first, a page at a time. A row is a run with where its diff came from, its release, when it arrived, what it kept, its
+ * first, a page at a time. A row is a run with where its diff came from, its release, who sent it (the person who uploaded it, or
+ * what started the CI job that submitted it), when it arrived, what it kept, its
  * gaps, its time and its tokens, and opens the run by the link in its first cell; a run stored and not read, or refused
  * when it was read, says so in a badge. The platform bounds a page, and the button reads the next one. The page is
  * another project's the moment the address says so: what it drew, and every answer on its way, is dropped.
@@ -184,6 +185,9 @@ const quiet = 'text-muted-foreground'
               {{ runsColumns.quorum }}
             </TableHead>
             <TableHead scope="col" :class="heading">
+              {{ runsColumns.provenance }}
+            </TableHead>
+            <TableHead scope="col" :class="heading">
               {{ runsColumns.received }}
             </TableHead>
             <TableHead scope="col" :class="heading">
@@ -215,6 +219,9 @@ const quiet = 'text-muted-foreground'
             </TableCell>
             <TableCell :data-label="runsColumns.quorum" class="font-mono">
               <ShownText :text="row.quorumVersion" />
+            </TableCell>
+            <TableCell :data-label="runsColumns.provenance" class="whitespace-normal wrap-anywhere">
+              <ShownText :text="cells.provenance" />
             </TableCell>
             <TableCell :data-label="runsColumns.received" class="whitespace-nowrap">
               <RelativeTime :at="row.receivedAt" :now="now" />

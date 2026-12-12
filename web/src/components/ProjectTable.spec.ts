@@ -204,6 +204,7 @@ describe('projectTable, as the projects page\'s list', () => {
 
     expect(linked!.find('a').attributes('href')).toBe('https://code.example.com/acme/acme-web')
     expect(linked!.find('a').attributes('rel')).toBe('noopener noreferrer')
+    expect(linked!.find('a').attributes('referrerpolicy')).toBe('no-referrer')
     expect(linked!.find('a').text()).toBe('code.example.com/acme/acme-web')
     expect(odd!.find('a').exists()).toBe(false)
     expect(odd!.text()).toBe('http://code.example.com/acme/odd')

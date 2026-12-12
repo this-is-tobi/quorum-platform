@@ -123,6 +123,7 @@ type RunInfo struct {
 // Occurrence is a finding's last occurrence as it was stored.
 type Occurrence struct {
 	Run          RunInfo        `json:"run" doc:"The run it is of."`
+	Link         *SourceLink    `json:"link,omitempty" doc:"Where its file is on the forge of the CI job that submitted the run, for a run whose provenance is ci and whose source names a commit. Absent for any other run, and for claims an address could not be built from."`
 	ID           string         `json:"id,omitempty" doc:"The verdict's id in its result."`
 	List         string         `json:"list" enum:"kept,discarded,unreviewed" doc:"The list the run holds it in."`
 	Line         *int           `json:"line,omitempty" doc:"The line, as the run wrote it."`
@@ -397,6 +398,9 @@ func occurrenceOf(o db.FindingOccurrenceRow, votes []db.OccurrenceVotesRow) (Occ
 		Function: deref(o.Function), Votes: make([]Vote, len(votes)),
 	}
 	var err error
+	if out.Link, err = linkOf(o); err != nil {
+		return Occurrence{}, err
+	}
 	if out.Run.RelatedCode, err = objectOf(o.RunRelatedCode); err != nil {
 		return Occurrence{}, err
 	}

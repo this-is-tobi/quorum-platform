@@ -168,6 +168,33 @@ describe('findingPage', () => {
     expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Evidence', 'Votes · kept by 2 of 3', 'Context', 'Triage', 'Decisions', 'History · 3 runs'])
   })
 
+  it('links the place to its file on the forge of a CI run, beside it, and to nothing for any other', async () => {
+    const link = { host: 'github.com', repository: 'example/project', commit: 'd'.repeat(40) }
+    fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, link } } })
+    const { wrapper } = await page()
+
+    const forge = wrapper.findAll('a').filter(anchor => anchor.text() === 'View on github.com')
+    expect(forge).toHaveLength(1)
+    expect(forge[0]!.attributes('href')).toBe(`https://github.com/example/project/blob/${'d'.repeat(40)}/src/db/query.ts#L88`)
+    expect(forge[0]!.attributes('rel')).toBe('noopener noreferrer')
+    expect(forge[0]!.attributes('referrerpolicy')).toBe('no-referrer')
+    expect(forge[0]!.attributes('target')).toBeUndefined()
+    // It stands beside the place, in the paragraph that says where the finding is.
+    expect(forge[0]!.element.closest('p')?.textContent).toContain('src/db/query.ts:88 · in runQuery (cited at line 86, moved to its quote)')
+  })
+
+  it('draws no link for an upload, and none for a link the platform made of a host that is neither a host name nor an address', async () => {
+    const { wrapper } = await page()
+    expect(wrapper.text()).not.toContain('View on')
+    wrapper.unmount()
+
+    const link = { host: 'localhost:18080', repository: 'example/project', commit: 'd'.repeat(40) }
+    fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, link } } })
+    const { wrapper: other } = await page()
+    expect(other.text()).not.toContain('View on')
+    expect(other.findAll('a[rel~="noopener"]')).toHaveLength(0)
+  })
+
   it('draws Previous and Next in the outline button\'s colour, and stacks the context\'s rows in one column at 375 px', async () => {
     const { wrapper } = await page()
 

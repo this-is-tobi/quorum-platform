@@ -164,12 +164,34 @@ export async function archiveProject(request: APIRequestContext, slug: string): 
 /** GitHub Actions' issuer, which a platform trusts when no other is set. */
 const ciIssuer = 'https://token.actions.githubusercontent.com'
 
-/** Adds a trust binding to a project, as the admin of the request context does, that no binding of the name has yet. */
-export async function trustBinding(request: APIRequestContext, project: string, name = 'ci', repository = `example/${project}`): Promise<void> {
+/**
+ * Adds a trust binding to a project, as the admin of the request context does, that no binding of the name has yet. The
+ * issuer is GitHub Actions' unless it is a forge's, whose claims carry the ids 74 and 65 as the form's own examples do.
+ */
+export async function trustBinding(request: APIRequestContext, project: string, name = 'ci', repository = `example/${project}`, issuer = ciIssuer): Promise<void> {
   await sent(await request.put(`/v1/projects/${project}/trust-bindings/${name}`, {
-    data: { issuer: ciIssuer, repository, repositoryId: 74, ownerId: 65, workflow: '.github/workflows/quorum.yml', events: ['push', 'pull_request'] },
+    data: { issuer, repository, repositoryId: 74, ownerId: 65, workflow: '.github/workflows/quorum.yml', events: ['push', 'pull_request'] },
     headers: { ...header, 'If-None-Match': '*' },
   }), `adding the trust binding ${name} to ${project}`)
+}
+
+/**
+ * The claims a run keeps of a CI job of GitHub Actions, as the platform writes them (`markRunAsCI` puts them on a run): the
+ * forge's own host, which a run's links are built for, and the commit the job ran on.
+ */
+export const githubJob = {
+  forge: 'github',
+  host: 'github.com',
+  repository: 'example/project',
+  repositoryId: 74,
+  workflow: '.github/workflows/quorum.yml',
+  ref: 'refs/heads/main',
+  event: 'push',
+  commit: '1f3a9c2b7e4d0a5c6b8f9e1d2c3b4a5968778695',
+  runId: 1234,
+  runAttempt: 1,
+  actor: 'octocat',
+  runnerEnvironment: 'self-hosted',
 }
 
 /** A result of quorum the platform's own tests keep, by its file name without .json. */

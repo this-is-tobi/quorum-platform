@@ -177,7 +177,7 @@ const tiles = computed<Tile[]>(() => {
         </h1>
         <p class="mt-1 text-sm text-muted-foreground">
           <template v-if="project">
-            <a v-if="repository" :href="repository.href" rel="noopener noreferrer" class="inline-flex min-h-6 items-center underline underline-offset-3"><ShownText :text="repositoryAt(repository.host, repository.path)" /></a>
+            <a v-if="repository" :href="repository.href" rel="noopener noreferrer" referrerpolicy="no-referrer" class="inline-flex min-h-6 items-center underline underline-offset-3"><ShownText :text="repositoryAt(repository.host, repository.path)" /></a>
             <ShownText v-else :text="project.repository" />
             <span>{{ headJoin }}</span>
             <ShownText :text="defaultBranch(project.defaultBranch)" />

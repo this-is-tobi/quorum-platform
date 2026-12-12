@@ -1,11 +1,15 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, freshSlug, giveRole, newProject, signedIn, signIn, test, trustBinding } from './fixtures'
-import { main, people } from './server'
+import type { ForgeClaims } from './server'
+import type { Stack } from './stack'
+import { expect, freshSlug, giveRole, newProject, queueOf, signedIn, signIn, test, trustBinding } from './fixtures'
+import { main, people, root } from './server'
+import { startStack } from './stack'
 
 // Results from CI, in Chromium (Decision 23): the card on a project's settings, which an admin adds a trust binding in,
 // edits and removes one from, and copies the job from; and the line the others read in its place. Each test takes a
 // project of its own, so that none reads another's bindings. The waits are on a text, an id or an attribute, never on a
-// name (the Firefox finding of Decision 25).
+// name (the Firefox finding of Decision 25). The last test is a CI job's: a platform of its own trusts a forge of the suite's,
+// and the job's result arrives through the exchange, by the command a CI runs.
 
 let admin: APIRequestContext
 
@@ -173,4 +177,75 @@ test('the dashboard of a project no result has reached leads to the card, which 
   await expect(page.locator('#results-from-ci')).toBeFocused()
   // The router scrolls a new page to its top unless it is told where the link goes: the focus alone is no proof the card is in view.
   await expect(page.locator('#results-from-ci')).toBeInViewport()
+})
+
+// A CI forge of the suite: the test provider with a request token and the claims of a job of a repository, which the platform of
+// the test trusts as its one CI issuer. Its address carries a port, so the platform, which builds a link of a host that names a
+// machine alone, draws what the job claimed and links none of it.
+function job(repository: string): ForgeClaims {
+  return {
+    Repository: repository,
+    Owner: 'example',
+    Workflow: '.github/workflows/quorum.yml',
+    Ref: 'refs/heads/main',
+    SHA: '1f3a9c2b7e4d0a5c6b8f9e1d2c3b4a5968778695',
+    Event: 'push',
+    Actor: 'octocat',
+    RunnerEnvironment: 'self-hosted',
+    RepositoryID: 74,
+    OwnerID: 65,
+    RunID: 1234,
+    RunAttempt: 1,
+  }
+}
+
+test.describe('against a platform of its own that trusts a CI forge', () => {
+  const project = freshSlug('ci-exchange')
+  let stack: Stack
+  let local: APIRequestContext
+
+  test.beforeAll(async ({ playwright }) => {
+    stack = await startStack({ mode: 'local', ci: { claims: job(`example/${project}`) } })
+    local = await playwright.request.newContext({ baseURL: stack.appURL })
+    const signedInLocally = await local.post('/auth/local', { data: { code: await stack.code() }, headers: { 'X-Quorum-Platform': '1' } })
+    expect(signedInLocally.status(), await signedInLocally.text()).toBe(204)
+    await newProject(local, project)
+    await trustBinding(local, project, 'ci', `example/${project}`, stack.forge!.issuer)
+  })
+
+  test.afterAll(async () => {
+    await local?.dispose()
+    // A stack whose start failed is unset, and its start cleaned up after itself.
+    await stack?.stop()
+  })
+
+  test('a CI job\'s result arrives through the exchange and shows its claims', async ({ page }) => {
+    const result = await stack.forge!.submit(project, `${root}internal/ingest/testdata/results/minimal.json`)
+    expect(result, 'quorum-runner submit').toMatchObject({ code: 0, stderr: '' })
+    expect(result.stdout).toContain(`submitted run #1 of ${project}`)
+
+    await page.context().addCookies((await local.storageState()).cookies)
+    await page.goto(`${stack.appURL}/projects/${project}/runs/1`)
+
+    // The run's line says where the job ran and what started it, and the note says what the platform checked.
+    const provenance = page.locator('[data-slot="run-provenance"]')
+    const host = `127.0.0.1:${stack.ports.forge}`
+    await expect(provenance).toContainText('What CI says it ran: the platform checked which job submitted, not what it ran.')
+    await expect(provenance.locator('p').first()).toHaveText(`from CI on ${host}: example/${project} · quorum.yml · push to main · commit 1f3a9c2 · run 1234 attempt 1`)
+    // A host with a port names no forge's pages: what the job claimed is drawn, and none of it is a link.
+    await expect(provenance.locator('a')).toHaveCount(0)
+    await expect(page.getByText('uploaded by')).toHaveCount(0)
+
+    // The runs' list says it in a few words, and the finding's page has no link to a file on a forge it cannot name.
+    await page.goto(`${stack.appURL}/projects/${project}/runs`)
+    await expect(page.locator('td[data-label="Provenance"]')).toHaveText('CI · push to main')
+    const [first] = await queueOf(local, project)
+    await page.goto(`${stack.appURL}/projects/${project}/findings/${first!.number}`)
+    await expect(page.getByText('the quote matched line')).toBeVisible()
+    await expect(page.getByText('View on', { exact: false })).toHaveCount(0)
+
+    // The settings card of the project's CI says that a job submitted, with the run it made.
+    await page.goto(`${stack.appURL}/projects/${project}/settings`)
+    await expect(page.getByText('Last submission: run #1', { exact: false })).toBeVisible()
+  })
 })

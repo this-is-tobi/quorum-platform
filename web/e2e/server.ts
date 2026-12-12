@@ -39,10 +39,11 @@ export const tls = {
   sessionKey: `${tools}e2e-tls/session-key`,
 }
 
-/** The platform the build wrote, and the two helpers the suite builds for itself. */
+/** The platform and the CI runner the build wrote (`make build`), and the two helpers the suite builds for itself. */
 export const binaries = {
   dir: `${tools}e2e/`,
   platform: `${root}bin/quorum-platform`,
+  runner: `${root}bin/quorum-runner`,
   testCA: `${tools}e2e/test-ca`,
   provider: `${tools}e2e/oidc-test-provider`,
 }
@@ -90,6 +91,8 @@ export interface Settings {
   mode: 'oidc' | 'local'
   database: string
   bootstrapAdmin?: string
+  /** The CI issuers the platform trusts, as `QUORUM_PLATFORM_CI_ISSUERS` writes them: GitHub Actions' alone when none. */
+  ciIssuers?: string[]
 }
 
 /** A word the shell reads whole, whatever it holds: a path with a space in it is one word. */
@@ -114,6 +117,9 @@ export function environment(settings: Settings): Record<string, string> {
     QUORUM_PLATFORM_LOG_LEVEL: 'warn',
     QUORUM_PLATFORM_DATABASE_URL: databaseURL('quorum_platform_app', settings.database),
     QUORUM_PLATFORM_DATABASE_PASSWORD_FILE: databasePasswordFile,
+  }
+  if (settings.ciIssuers !== undefined) {
+    env.QUORUM_PLATFORM_CI_ISSUERS = settings.ciIssuers.join(',')
   }
   if (settings.mode === 'oidc') {
     Object.assign(env, {
@@ -148,6 +154,54 @@ export function providerArguments(ports: Pick<Ports, 'app' | 'provider'>): strin
     tls.key,
     ...Object.values(people).flatMap(person => ['--user', `${person.subject}:${person.name}:${person.email}`]),
   ]
+}
+
+/**
+ * The claims a CI forge's tokens carry, as the field names of `oidctest.CIClaims` write them: the job of the repository,
+ * its workflow, the ref and the commit it ran on, and the ids a trust binding is matched on.
+ */
+export interface ForgeClaims {
+  Repository: string
+  Owner: string
+  Workflow: string
+  Ref: string
+  SHA: string
+  Event: string
+  Actor: string
+  RunnerEnvironment: string
+  RepositoryID: number
+  OwnerID: number
+  RunID: number
+  RunAttempt: number
+}
+
+/**
+ * The command line of a CI forge: the test provider again, with its two CI flags. It listens on http at the loopback address
+ * alone, which is what a runner may ask for a token at and a platform may trust as an issuer in the tests, and holds the
+ * one client and the one person the provider's flags require, which nothing signs in with.
+ */
+export function forgeArguments(ports: Pick<Ports, 'app'> & { forge: number }, files: { requestToken: string, claims: string }): string[] {
+  return [
+    '--listen',
+    `127.0.0.1:${ports.forge}`,
+    '--issuer',
+    forgeIssuer(ports.forge),
+    '--client-secret-file',
+    tls.clientSecret,
+    '--redirect-uri',
+    `http://localhost:${ports.app}/auth/callback`,
+    '--user',
+    'forge:Forge:forge@example.com',
+    '--ci-request-token-file',
+    files.requestToken,
+    '--ci-claims-file',
+    files.claims,
+  ]
+}
+
+/** The issuer of a forge that listens on the port: its address, which is how the platform tells its tokens. */
+export function forgeIssuer(port: number) {
+  return `http://127.0.0.1:${port}`
 }
 
 function server(settings: Settings) {

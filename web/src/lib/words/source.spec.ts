@@ -1,6 +1,6 @@
 import type { Source } from './source'
 import { describe, expect, it } from 'vitest'
-import { sourceWords } from './source'
+import { provenanceOf, sourceWords } from './source'
 
 const full = (letter: string) => letter.repeat(40)
 const objectFormat = 'sha1'
@@ -25,5 +25,20 @@ describe('sourceWords', () => {
 
   it('words the empty source of a run nothing was read of as a source it cannot describe', () => {
     expect(sourceWords({})).toBe('a source this platform cannot describe')
+  })
+})
+
+describe('provenanceOf', () => {
+  it.each<[string, Parameters<typeof provenanceOf>[0], string]>([
+    ['an upload by a person', { provenance: 'upload', uploadedBy: 'Ada' }, 'uploaded by Ada'],
+    ['an upload that names no one', { provenance: 'upload', uploadedBy: '' }, 'uploaded'],
+    ['a CI job\'s submission, which names no person', { provenance: 'ci', uploadedBy: '' }, 'sent by CI'],
+    ['a runner\'s run', { provenance: 'runner', uploadedBy: '' }, 'run by a runner'],
+  ])('words %s', (_name, run, words) => {
+    expect(provenanceOf(run)).toBe(words)
+  })
+
+  it('words a provenance a later platform adds as it is written, never as a key of the table\'s prototype', () => {
+    expect(provenanceOf({ provenance: 'constructor' as 'upload', uploadedBy: '' })).toBe('constructor')
   })
 })
