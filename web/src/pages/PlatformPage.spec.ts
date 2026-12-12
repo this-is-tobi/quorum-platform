@@ -26,7 +26,7 @@ const lines = [
   'runner: none: this version validates nothing itself; results arrive by upload or from CI',
   'key custody: none: the platform holds no provider key in this version',
   'audit: no audit store in this version; the log has a line for each request, with no person and no content',
-  'quorum: reads results of quorum 0.18.0 to 0.19.0 (2 releases held); a newer one is stored, not read, until the platform is updated',
+  'quorum: reads results of quorum 0.18.0 to 0.20.0 (3 releases held); a newer one is stored, not read, until the platform is updated',
   'policy: content security policy enforced, 0 reports since start',
   'uploads: results up to 16.0 MiB, 4 read at once',
   'ci: CI tokens from token.actions.githubusercontent.com, checked against the keys it publishes, which the platform fetches; a submit token lives 10 minutes',
@@ -54,7 +54,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   useSession().reset()
-  useSession().config.value = { version: '0.2.0', mode: 'oidc', quorum: { first: '0.18.0', last: '0.19.0' }, cspReportOnly: false, roles }
+  useSession().config.value = { version: '0.2.0', mode: 'oidc', quorum: { first: '0.18.0', last: '0.20.0' }, cspReportOnly: false, roles }
   useSession().me.value = person('admin', ['settings.read'])
   fake.answer('GET /v1/admin/choices', choices())
 })

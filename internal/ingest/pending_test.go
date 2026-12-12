@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	wordsNewer   = "Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated."
-	wordsUnknown = "Stored, not read: quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0 to 0.20.0. It is read once the platform is updated."
+	wordsNewer   = "Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.20.0. It is read once the platform is updated."
+	wordsUnknown = "Stored, not read: quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0 to 0.21.0. It is read once the platform is updated."
 )
 
 func TestUploadOfANewerReleaseIsStoredUnreadThenReadAfterAnUpdate(t *testing.T) {
@@ -93,7 +93,7 @@ func TestAnUnreadRunIsReadOnlyOnceItsVersionIsListed(t *testing.T) {
 }
 
 func TestAnUnknownVersionBetweenTwoHeldIsStoredUnread(t *testing.T) {
-	held := holding(t, "0.20.0")
+	held := holding(t, "0.21.0")
 	e := newEnv(t, platformtest.Options{Contracts: held})
 
 	rec := e.upload("alpha", withVersion(t, "minimal.json", "0.19.5"))
@@ -106,7 +106,7 @@ func TestAnUnknownVersionBetweenTwoHeldIsStoredUnread(t *testing.T) {
 	}
 
 	t.Run("a pre-release and a build are never a release held", func(t *testing.T) {
-		for i, version := range []string{"0.19.5-rc.1", "0.18.0+build.1", "0.21.0-beta.2", "0.17.0-rc.1", "0.20.0-rc.1+b.2"} {
+		for i, version := range []string{"0.19.5-rc.1", "0.18.0+build.1", "0.22.0-beta.2", "0.17.0-rc.1", "0.21.0-rc.1+b.2"} {
 			rec := e.upload("alpha", variant(t, "minimal.json", func(d map[string]any) {
 				put(d, version, "meta", "version")
 				put(d, float64(i+1), "meta", "durationMs")
@@ -120,9 +120,9 @@ func TestAnUnknownVersionBetweenTwoHeldIsStoredUnread(t *testing.T) {
 	})
 
 	t.Run("a release the platform holds is read", func(t *testing.T) {
-		rec := e.upload("alpha", withVersion(t, "minimal.json", "0.20.0"))
+		rec := e.upload("alpha", withVersion(t, "minimal.json", "0.21.0"))
 		if rec.Code != http.StatusCreated {
-			t.Errorf("0.20.0 answered %d %q, want 201", rec.Code, rec.Body)
+			t.Errorf("0.21.0 answered %d %q, want 201", rec.Code, rec.Body)
 		}
 	})
 

@@ -5,7 +5,7 @@ import { coverageLine, coverageWords, profileColumns, runPage, runTitle, runWord
 type Run = components['schemas']['RunView']
 
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
-const context = { quorum: { first: '0.18.0', last: '0.19.0' } }
+const context = { quorum: { first: '0.18.0', last: '0.20.0' } }
 
 const stages = { research: 1200, dedup: 5, panel: 2900 }
 const profileMeta = (research: object | undefined, extra: object = {}) => ({ ...research === undefined ? {} : { research }, stages, ...extra })
@@ -119,6 +119,22 @@ describe('runWords', () => {
     expect(runWords(full(), context).details.some(line => line.label === 'tokens')).toBe(false)
   })
 
+  it('words the causes of quorum 0.19.0 and 0.20.0 as its page does, and the trained context a window was held to', () => {
+    const words = runWords(full({
+      adaptations: [
+        { provider: 'local', setting: 'window', from: '32768', to: '8192', cause: 'loaded-window', trained: true },
+        { provider: 'research', setting: 'window', from: '32768', to: '16384', cause: 'loaded-window' },
+        { provider: 'local', setting: 'tokenCount', from: 'bytes', to: 'server', cause: 'byte-bound-refused' },
+      ],
+    }), context)
+
+    expect(words.details.find(line => line.label === 'adapted')?.items).toEqual([
+      'local: window from 32768 to 8192, the model\'s trained context (the server loaded a window lower than the provider states)',
+      'research: window from 32768 to 16384 (the server loaded a window lower than the provider states)',
+      'local: tokenCount from bytes to server (the byte bound refused a request the server\'s own count could hold)',
+    ])
+  })
+
   it('words what adapted, the lanes, the calls, the gaps, what was left out, the flags and the related code, each in quorum\'s words', () => {
     const words = runWords(full({
       adaptations: [{ provider: 'local', setting: 'thinking', from: 'high', to: 'low', cause: 'cut-off-thinking' }, { provider: 'research', setting: 'window', from: '8192', to: '4096', cause: 'later-cause' }],
@@ -197,7 +213,7 @@ describe('runWords', () => {
   it('words a run stored and not read, newer than the platform, with its download', () => {
     const stored = runWords({ number: 2, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '9.0.0', status: 'stored-unread', unread: { version: '9.0.0', newer: true }, profiles: [], receivedAt: '2026-11-30T10:12:00Z' }, context)
 
-    expect(stored.head).toBe('Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.')
+    expect(stored.head).toBe('Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.20.0. It is read once the platform is updated.')
     expect(stored.download).toBe(true)
     expect(stored.profiles).toEqual([])
     expect(stored.details).toEqual([])
@@ -205,14 +221,13 @@ describe('runWords', () => {
 
   it('words why a stored run waits as the platform says it, and compares no version itself', () => {
     const base = { number: 2, provenance: 'upload' as const, uploadedBy: 'Ada', status: 'stored-unread' as const, profiles: [], receivedAt: '2026-11-30T10:12:00Z' }
-    const wide = { quorum: { first: '0.18.0', last: '0.20.0' } }
     const unread = (version: string, newer: boolean) => ({ ...base, quorumVersion: version, unread: { version, newer } })
 
-    expect(runWords(unread('0.19.0-rc.1', false), wide).head).toBe('Run #2 · stored, not read: quorum 0.19.0-rc.1 is a release this platform does not hold, which reads 0.18.0 to 0.20.0. It is read once the platform is updated.')
-    expect(runWords(unread('0.21.0', true), wide).head).toContain('quorum 0.21.0 is newer than this platform')
+    expect(runWords(unread('0.19.0-rc.1', false), context).head).toBe('Run #2 · stored, not read: quorum 0.19.0-rc.1 is a release this platform does not hold, which reads 0.18.0 to 0.20.0. It is read once the platform is updated.')
+    expect(runWords(unread('0.21.0', true), context).head).toContain('quorum 0.21.0 is newer than this platform')
     // The words follow the field alone: a release that looks newer to a comparison, said not to be, is not one.
-    expect(runWords(unread('0.21.0', false), wide).head).toContain('quorum 0.21.0 is a release this platform does not hold')
-    expect(runWords({ ...base, quorumVersion: '0.21.0' }, wide).head).toContain('is a release this platform does not hold')
+    expect(runWords(unread('0.21.0', false), context).head).toContain('quorum 0.21.0 is a release this platform does not hold')
+    expect(runWords({ ...base, quorumVersion: '0.21.0' }, context).head).toContain('is a release this platform does not hold')
   })
 
   it('words a run refused when it was read with the title of the problem, as it was sent', () => {

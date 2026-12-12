@@ -464,3 +464,89 @@ func TestWhatQuorumWritesIsNotRefusedByACrossCheck(t *testing.T) {
 		})
 	}
 }
+
+// budgetOf is what a review records of a profile's reply budgets, from quorum 0.19.0: its research's
+// and its lenses'.
+func budgetOf(lenses map[string]any) map[string]any {
+	return map[string]any{
+		"research": map[string]any{"provider": "local", "findings": 8.0, "findingsWithoutThinking": 12.0, "maxFindings": 50.0},
+		"lenses":   lenses,
+	}
+}
+
+// withBudgets is a result of quorum 0.20.0 whose meta.budgets are the ones given, the release whose
+// reader bounds them.
+func withBudgets(budgets map[string]any) func(doc map[string]any) {
+	return func(doc map[string]any) {
+		put(doc, "0.20.0", "meta", "version")
+		put(doc, budgets, "meta", "budgets")
+	}
+}
+
+func TestMetaBudgetsPastTheBoundsOfQuorumsReaderAreRefusedInTheWordsOfTheSettingsRecords(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	lens := func(int) any { return map[string]any{"provider": "local"} }
+	const lenses = "meta.budgets.code-review.lenses"
+
+	cases := []struct {
+		name    string
+		budgets map[string]any
+		path    string
+		words   string
+	}{
+		{"257 profiles", entries(257, func(int) any { return budgetOf(map[string]any{}) }), "meta.budgets", wordsEntries},
+		{"257 lenses of a profile", map[string]any{"code-review": budgetOf(entries(257, lens))}, lenses, wordsEntries},
+		{"257 lenses in two profiles, the first by key named", map[string]any{
+			"security": budgetOf(entries(257, lens)), "code-review": budgetOf(entries(257, lens)),
+		}, lenses, wordsEntries},
+		{"257 profiles that hold 257 lenses each, the profiles named", func() map[string]any {
+			return entries(257, func(int) any { return budgetOf(entries(257, lens)) })
+		}(), "meta.budgets", wordsEntries},
+		{"a profile of 4097 characters", map[string]any{strings.Repeat("p", 4097): budgetOf(map[string]any{})}, "meta.budgets", ""},
+		{"a lens of 4097 characters", map[string]any{"code-review": budgetOf(map[string]any{strings.Repeat("l", 4097): lens(0)})}, lenses, ""},
+		{"a profile of 2049 astral characters", map[string]any{astral(2049): budgetOf(map[string]any{})}, "meta.budgets", wordsKeyLength(4096)},
+		{"a lens of 2049 astral characters", map[string]any{"code-review": budgetOf(map[string]any{astral(2049): lens(0)})}, lenses, wordsKeyLength(4096)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := e.upload("alpha", variant(t, "minimal.json", withBudgets(tc.budgets)))
+
+			requireProblem(t, rec, 422, "upload.not-valid", notValid("0.20.0", tc.path, tc.words))
+		})
+	}
+	if n := e.count("select count(*) from runs"); n != 0 {
+		t.Errorf("the refused results left %d runs, want none", n)
+	}
+}
+
+func TestMetaBudgetsWithinTheBoundsOfQuorumsReaderAreRead(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	lens := func(int) any { return map[string]any{"provider": "local"} }
+
+	cases := []struct {
+		name    string
+		budgets map[string]any
+	}{
+		{"256 profiles", entries(256, func(int) any { return budgetOf(map[string]any{}) })},
+		{"256 lenses of a profile", map[string]any{"code-review": budgetOf(entries(256, lens))}},
+		{"a profile and a lens of 4096 characters", map[string]any{
+			strings.Repeat("p", 4096): budgetOf(map[string]any{strings.Repeat("l", 4096): lens(0)}),
+		}},
+		{"a profile and a lens of 2048 astral characters, 4096 UTF-16 units", map[string]any{
+			astral(2048): budgetOf(map[string]any{astral(2048): lens(0)}),
+		}},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Another result each time, so that none is the duplicate of another.
+			rec := e.upload("alpha", variant(t, "minimal.json", func(d map[string]any) {
+				withBudgets(tc.budgets)(d)
+				put(d, float64(i+1), "meta", "durationMs")
+			}))
+
+			if rec.Code != http.StatusCreated {
+				t.Errorf("answered %d %q, want 201: quorum writes this", rec.Code, rec.Body)
+			}
+		})
+	}
+}

@@ -1,6 +1,6 @@
 # Results from CI
 
-A CI job can send quorum's result to the platform without a person's password or a secret stored in the CI: the job shows the token its CI gives it, the platform trades that token for one that uploads to one project, and `quorum-runner` does both and prints what the platform made of the result. This page is what a submission is, what a project trusts of a CI so that a job may submit and where an admin sets it, what the run it makes says of the job, where to get the command, how to run it, and each line and exit it ends with.
+A CI job can send quorum's result to the platform without a person's password or a secret stored in the CI: the job presents the token its CI gives it to the platform, the platform trades that token for one that uploads to one project, and `quorum-runner` does both and prints what the platform made of the result. This page is what a submission is, what a project trusts of a CI so that a job may submit and where an admin sets it, what the run it makes says of the job, where to get the command, how to run it, and each line and exit it ends with.
 
 ## What a submission is
 
@@ -35,9 +35,11 @@ An admin writes one with `PUT /v1/projects/{project}/trust-bindings/{binding}`, 
 
 A binding is read and written by `projects.write`, which only an admin holds, since who may submit decides what a project holds.
 
+In a private repository whose settings send write tokens to workflows from fork pull requests, a fork's pull request gets a token naming this repository, so a binding on `pull_request` accepts the fork's result: there, bind `push` alone.
+
 ### Setting it in the app
 
-An admin sets a project's trust on its settings page, in the card `Results from CI`, between `Details` and `Archive`. The dashboard of an active project no result has reached leads an admin to it with `Add one step to its CI`, in its empty card and in the second of the first steps; the empty card's sentence names that step to an admin alone. The card says what a CI job does here, then lists the project's bindings, one line each with `Edit` and `Remove`, and ends with `Add a trust binding`:
+An admin sets a project's trust on its settings page, in the card `Results from CI`, between `Details` and `Archive`. The dashboard of an active project no result has reached leads an admin to it with `Add one step to its CI`, in its empty card and in the second of the first steps; the sentence of each names that step to an admin alone. The card says what a CI job does here, then lists the project's bindings, one line each with `Edit` and `Remove`, and ends with `Add a trust binding`:
 
 ```text
 Results from CI
@@ -50,7 +52,7 @@ Waiting for a first submission
 
 | Field | What to write |
 | --- | --- |
-| `Name` | Letters, digits and hyphens. It starts on the first of `ci`, `ci-2`, `ci-3` the project does not hold |
+| `Name` | Lowercase letters, digits and hyphens. It starts on the first of `ci`, `ci-2`, `ci-3` the project does not hold |
 | `Forge` | The CI's issuer, written `GitHub Actions, token.actions.githubusercontent.com`. It is text while the platform trusts one issuer, and a choice when it trusts several |
 | `Repository` | `owner/name`, as on github.com, which people read. It starts on the project's own repository |
 | `Repository id` and `Owner id` | The two numbers a token is matched on, which no rename or transfer of the repository changes: a name can pass to someone else, and a token of theirs would then match a binding that was written for you. The form shows the command that prints them, `gh api repos/<owner>/<name> --jq '.id, .owner.id'`, with `Copy the command`; it writes the repository in only when what you typed reads as `owner/name`, since a command is pasted into a shell |
@@ -72,7 +74,7 @@ The form asks nothing of the browser: the platform judges every field, and says 
       actions: read
       id-token: write
     steps:
-    - uses: actions/download-artifact@v8
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       if: ${{ needs.review.outputs.result-id != '' }}
       with:
         artifact-ids: ${{ needs.review.outputs.result-id }}
@@ -82,13 +84,15 @@ The form asks nothing of the browser: the platform judges every field, and says 
 
 It goes in the workflow that runs quorum, after a job named `review` that saves the result file `quorum-result.json` as an artifact and says the artifact's id as its output `result-id`: rename them in the copy when yours differ. The job runs when `review` failed too, and downloads only when an artifact was saved. It runs on a runner that has `quorum-runner` on its path, which [Get it](#get-it) says where to find, and its `id-token: write` is the permission [Run it](#run-it) needs. The project's slug is in the last line, which is why it never changes: a workflow that names it keeps working.
 
-Under it, the card says `Waiting for a first submission` while CI has submitted nothing to the project, and `Last submission: run #17, 2h ago` once it has, the run linked and its time a time: the newest run CI submitted, which stays when its binding is removed, since the run does.
+The action is pinned by its commit, with its version in the comment, and not by its tag: the job holds `id-token: write`, so any step in it can ask for a token that the binding accepts, and a tag that moved would run someone else's code with that permission. Keep the pin, and bump it with the repository's dependency bot.
+
+Under it, the card says `Waiting for a first submission` while CI has submitted nothing to the project, and `Last submission: run #17, 2h ago` once it has, the run linked and its time a time: the newest run CI submitted, which stays when its binding is removed, since the run does. While it waits, the card reads its list again whenever the tab comes back, so that a person who went to see the CI's run finds the line changed.
 
 What the card says in the other states:
 
 - **A role that does not manage CI's trust** reads `Your role, <role>, cannot manage CI's trust: an admin can.` in place of the list, and the app asks the platform nothing for it.
 - **A platform that trusts no CI issuer** says `This platform trusts no CI issuer, so results arrive by upload alone. An operator sets QUORUM_PLATFORM_CI_ISSUERS.`, offers no binding to add and draws no job. A binding it already holds reads `Inactive: this platform trusts no CI issuer.` and keeps `Remove`.
-- **A binding whose issuer is no longer trusted** reads `Inactive: its issuer is not trusted here any more.` It keeps `Edit`, which starts on a trusted issuer, and `Remove`. It matches no token, so it counts for neither the job nor the waiting line: while every binding is inactive, neither is drawn.
+- **A binding whose issuer is no longer trusted** reads `Inactive: its issuer is not trusted here any more.` It keeps `Edit`, which starts on a trusted issuer and says under `Forge` that the binding's issuer is not trusted any more and that saving moves it there, whose ids differ, and `Remove`. It matches no token, so it counts for neither the job nor the waiting line: while every binding is inactive, neither is drawn.
 - **An archived project** reads its bindings as they were, with no button and no job, under the archived banner, since it takes no new result.
 - **A card that did not load** says `Results from CI did not load: <the platform's title> Reload to try again.` with a `Reload` that asks again, and `Loading Results from CI…` once the read has taken 300 ms.
 
@@ -197,7 +201,7 @@ The first line names the run's source as the web app does, and its view, `a full
 **A result stored unread**, from a release of quorum the platform does not hold yet, says so, with the platform's note when it has one, and the address:
 
 ```text
-stored run #17 of acme/payments, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.19.0. It is read once the platform is updated.
+stored run #17 of acme/payments, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.20.0. It is read once the platform is updated.
   https://platform.example.com/projects/acme-payments/runs/17
 ```
 

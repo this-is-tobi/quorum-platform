@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -107,16 +108,16 @@ func TestLoadHoldsEveryReleaseItVendoredAndRefusesNothing(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	first, last := c.Range()
-	if first != "0.18.0" || last != "0.19.0" {
-		t.Errorf("Range = %q to %q, want 0.18.0 to 0.19.0", first, last)
+	if first != "0.18.0" || last != "0.20.0" {
+		t.Errorf("Range = %q to %q, want 0.18.0 to 0.20.0", first, last)
 	}
-	for _, version := range []string{"0.18.0", "0.19.0"} {
+	for _, version := range []string{"0.18.0", "0.19.0", "0.20.0"} {
 		if got := c.Classify(version); got.Kind != Held || got.Family != "v1" {
 			t.Errorf("Classify(%s) = %+v, want held, family v1", version, got)
 		}
 	}
-	if got := c.Classify("0.19.1"); got.Kind != Newer {
-		t.Errorf("Classify(0.19.1) = %+v, want newer than the last held", got)
+	if got := c.Classify("0.20.1"); got.Kind != Newer {
+		t.Errorf("Classify(0.20.1) = %+v, want newer than the last held", got)
 	}
 	if again, _ := Load(); again != c {
 		t.Error("Load compiled the schemas a second time: they are compiled once")
@@ -298,8 +299,8 @@ func TestEveryFixtureIsValidAgainstItsVendoredSchema(t *testing.T) {
 			if meta, _ := doc["meta"].(map[string]any); meta["view"] == "public" {
 				view = "public"
 			}
-			// The fixtures are written as 0.18.0 writes them, which 0.19.0 only adds optional fields to.
-			for _, version := range []string{"0.18.0", "0.19.0"} {
+			// The fixtures are written as 0.18.0 writes them, which 0.19.0 and 0.20.0 only add optional fields to.
+			for _, version := range []string{"0.18.0", "0.19.0", "0.20.0"} {
 				if err := c.Validate(version, view, doc); err != nil {
 					t.Errorf("the %s schema of %s refuses %s: %v", view, version, name, err)
 				}
@@ -333,6 +334,19 @@ func TestAFieldIsReadUnderTheReleaseThatAddsItAndRefusedUnderTheOneBefore(t *tes
 		"research": map[string]any{"provider": "local", "findings": 8.0, "findingsWithoutThinking": 12.0, "maxFindings": 50.0},
 		"lenses":   map[string]any{},
 	}}
+	budgetsKeyed := func(profile, lens string) map[string]any {
+		return map[string]any{profile: map[string]any{
+			"research": map[string]any{"provider": "local", "findings": 8.0, "findingsWithoutThinking": 12.0, "maxFindings": 50.0},
+			"lenses":   map[string]any{lens: map[string]any{"provider": "local"}},
+		}}
+	}
+	window := func(trained any) []any {
+		entry := map[string]any{"provider": "local", "setting": "window", "from": "32768", "to": "8192", "cause": "loaded-window"}
+		if trained != nil {
+			entry["trained"] = trained
+		}
+		return []any{entry}
+	}
 
 	for _, tc := range []struct {
 		name    string
@@ -346,6 +360,14 @@ func TestAFieldIsReadUnderTheReleaseThatAddsItAndRefusedUnderTheOneBefore(t *tes
 		{"budgets in a 0.19.0 public view, which leaves them out", "0.19.0", "public", withMeta(t, "public-view.json", "budgets", budgets), false},
 		{"budgets in a 0.19.0 result", "0.19.0", "full", withMeta(t, "minimal.json", "budgets", budgets), true},
 		{"budgets in a 0.18.0 result, whose meta is closed", "0.18.0", "full", withMeta(t, "minimal.json", "budgets", budgets), false},
+		{"a window that is a trained context in a 0.20.0 result", "0.20.0", "full", withMeta(t, "minimal.json", "adaptations", window(true)), true},
+		{"a window that is a trained context in a 0.20.0 public view", "0.20.0", "public", withMeta(t, "public-view.json", "adaptations", window(true)), true},
+		{"a window that is no trained context in a 0.20.0 result, which is never false", "0.20.0", "full", withMeta(t, "minimal.json", "adaptations", window(false)), false},
+		{"a window that is a trained context in a 0.19.0 result, whose entry is closed", "0.19.0", "full", withMeta(t, "minimal.json", "adaptations", window(true)), false},
+		{"a window that is a trained context in a 0.19.0 public view, whose entry is closed", "0.19.0", "public", withMeta(t, "public-view.json", "adaptations", window(true)), false},
+		{"a profile and a lens of 4096 characters each in a 0.20.0 result", "0.20.0", "full", withMeta(t, "minimal.json", "budgets", budgetsKeyed(strings.Repeat("p", 4096), strings.Repeat("l", 4096))), true},
+		{"a profile of 4097 characters in a 0.20.0 result", "0.20.0", "full", withMeta(t, "minimal.json", "budgets", budgetsKeyed(strings.Repeat("p", 4097), "real")), false},
+		{"a lens of 4097 characters in a 0.20.0 result", "0.20.0", "full", withMeta(t, "minimal.json", "budgets", budgetsKeyed("code-review", strings.Repeat("l", 4097))), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := c.Validate(tc.version, tc.view, tc.doc)
@@ -356,6 +378,60 @@ func TestAFieldIsReadUnderTheReleaseThatAddsItAndRefusedUnderTheOneBefore(t *tes
 				t.Errorf("the %s schema of %s reads it, want a refusal", tc.view, tc.version)
 			}
 		})
+	}
+}
+
+// A review runs at most 256 profiles of at most 256 lenses each, the bound of the settings record's
+// maps, which quorum's reader holds meta.budgets to and no schema can state: so the bound is one
+// of every release the platform reads, and no result an older one wrote is over it.
+func TestMetaBudgetsHoldAtMost256ProfilesAndEachProfileAtMost256LensesInEveryRelease(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := func(lenses int) map[string]any {
+		held := make(map[string]any, lenses)
+		for i := range lenses {
+			held[fmt.Sprintf("l%d", i)] = map[string]any{"provider": "local"}
+		}
+		return map[string]any{
+			"research": map[string]any{"provider": "local", "findings": 8.0, "findingsWithoutThinking": 12.0, "maxFindings": 50.0},
+			"lenses":   held,
+		}
+	}
+	profiles := func(n, lenses int) map[string]any {
+		held := make(map[string]any, n)
+		for i := range n {
+			held[fmt.Sprintf("p%d", i)] = profile(lenses)
+		}
+		return held
+	}
+
+	for _, tc := range []struct {
+		name    string
+		budgets map[string]any
+		path    string
+	}{
+		{"257 profiles", profiles(257, 0), "meta.budgets"},
+		{"256 profiles", profiles(256, 0), ""},
+		{"257 lenses of a profile", map[string]any{"code-review": profile(257)}, "meta.budgets.code-review.lenses"},
+		{"256 lenses of a profile", map[string]any{"code-review": profile(256)}, ""},
+		{"257 lenses of two profiles, the first by key named", map[string]any{"b": profile(257), "a": profile(257)}, "meta.budgets.a.lenses"},
+		{"257 profiles of 257 lenses, the profiles named before their lenses", profiles(257, 257), "meta.budgets"},
+	} {
+		for _, version := range c.Versions() {
+			t.Run(tc.name+" in a result of "+version, func(t *testing.T) {
+				err := c.Check(version, "full", withMeta(t, "minimal.json", "budgets", tc.budgets))
+
+				var refusal *ValidationError
+				switch {
+				case tc.path == "" && err != nil:
+					t.Errorf("Check refuses what quorum writes: %v", err)
+				case tc.path != "" && (!errors.As(err, &refusal) || refusal.Path != tc.path || refusal.Words != wordsEntries):
+					t.Errorf("Check = %v, want a refusal at %s: %s", err, tc.path, wordsEntries)
+				}
+			})
+		}
 	}
 }
 

@@ -133,7 +133,10 @@ func sortedKeys(o obj) []string {
 
 // checkEntries: a record of the settings holds at most 256 entries: the providers, the profiles,
 // a provider's record, its headers, its query, its extraBody and each object and list inside it, and
-// a profile's lenses and its reply budgets for votes.
+// a profile's lenses and its reply budgets for votes. So do meta.budgets and each profile's
+// meta.budgets.<id>.lenses, which quorum's reader holds to the bound of the settings record's maps
+// and no JSON Schema states: a review never wrote more, since it runs at most 256 profiles of at
+// most 256 lenses each, so the bound is one of every release the platform reads.
 func checkEntries(doc obj) []place {
 	settings := at("meta", "settings")
 	var found []place
@@ -165,6 +168,12 @@ func checkEntries(doc obj) []place {
 		base := with(settings, "profiles", id)
 		over(with(base, "lenses"), get(profiles[id], "lenses"))
 		over(with(base, "replyTokens", "votes"), get(profiles[id], "replyTokens", "votes"))
+	}
+	budgets := at("meta", "budgets")
+	byProfile, _ := asObject(get(doc, "meta", "budgets"))
+	over(budgets, byProfile)
+	for _, id := range sortedKeys(byProfile) {
+		over(with(budgets, id, "lenses"), get(byProfile[id], "lenses"))
 	}
 	return found
 }

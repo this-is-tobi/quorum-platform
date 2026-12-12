@@ -52,12 +52,14 @@ describe('causeWords', () => {
     ['stream-refused', 'the server refused a stream\'s options, or streaming itself'],
     ['stream-answered-whole', 'the server answered a streamed call whole'],
     ['cut-on-the-way', 'the provider\'s calls are cut at a length, so its derived reply budget is held to what the cut lets through'],
+    ['loaded-window', 'the server loaded a window lower than the provider states'],
+    ['byte-bound-refused', 'the byte bound refused a request the server\'s own count could hold'],
   ])('words %s as quorum\'s page does', (cause, words) => {
     expect(causeWords(cause)).toBe(words)
   })
 
   it('words a cause a later release writes by its code word, never as an error', () => {
-    expect(causeWords('byte-bound-refused')).toBe('byte-bound-refused')
+    expect(causeWords('later-cause')).toBe('later-cause')
   })
 
   it('looks a word up as its own key, never through the prototype', () => {
