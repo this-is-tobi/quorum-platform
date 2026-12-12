@@ -182,34 +182,37 @@ func TestTheImagesTheKindTestDeploysAreTheOnesTheBuildsTagged(t *testing.T) {
 		Name       string `yaml:"name"`
 		PullPolicy string `yaml:"imagePullPolicy"`
 	}
-	decoder := yaml.NewDecoder(strings.NewReader(readFile(t, root, kindDir+"/oidc-test-provider.yaml")))
-	containers := 0
-	for {
-		var manifest struct {
-			Spec struct {
-				Template struct {
-					Spec struct {
-						InitContainers []container `yaml:"initContainers"`
-						Containers     []container `yaml:"containers"`
-					} `yaml:"spec"`
-				} `yaml:"template"`
-			} `yaml:"spec"`
-		}
-		if err := decoder.Decode(&manifest); err != nil {
-			if err == io.EOF {
-				break
+	// The two Deployments run the image the build jobs tagged, the sign-in provider's and the CI forge's.
+	for _, file := range []string{"oidc-test-provider.yaml", "ci-test-forge.yaml"} {
+		decoder := yaml.NewDecoder(strings.NewReader(readFile(t, root, kindDir+"/"+file)))
+		containers := 0
+		for {
+			var manifest struct {
+				Spec struct {
+					Template struct {
+						Spec struct {
+							InitContainers []container `yaml:"initContainers"`
+							Containers     []container `yaml:"containers"`
+						} `yaml:"spec"`
+					} `yaml:"template"`
+				} `yaml:"spec"`
 			}
-			t.Fatal(err)
-		}
-		for _, c := range slices.Concat(manifest.Spec.Template.Spec.InitContainers, manifest.Spec.Template.Spec.Containers) {
-			containers++
-			if c.PullPolicy != "Never" {
-				t.Errorf("%s/oidc-test-provider.yaml: the container %q has imagePullPolicy %q, want Never", kindDir, c.Name, c.PullPolicy)
+			if err := decoder.Decode(&manifest); err != nil {
+				if err == io.EOF {
+					break
+				}
+				t.Fatal(err)
+			}
+			for _, c := range slices.Concat(manifest.Spec.Template.Spec.InitContainers, manifest.Spec.Template.Spec.Containers) {
+				containers++
+				if c.PullPolicy != "Never" {
+					t.Errorf("%s/%s: the container %q has imagePullPolicy %q, want Never", kindDir, file, c.Name, c.PullPolicy)
+				}
 			}
 		}
-	}
-	if containers == 0 {
-		t.Errorf("%s/oidc-test-provider.yaml holds no container", kindDir)
+		if containers == 0 {
+			t.Errorf("%s/%s holds no container", kindDir, file)
+		}
 	}
 }
 

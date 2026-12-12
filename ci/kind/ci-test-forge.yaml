@@ -1,0 +1,137 @@
+# The CI forge the kind test trusts as a CI issuer: the platform's own test provider (internal/oidctest) started with a
+# request token and the claims of a job, which makes it answer a job's request for a token as GitHub Actions does, with
+# a token signed by the key set it publishes. A process of the provider serves one issuer, so this is a Deployment of its
+# own, with its own labels, Service and certificate, and not the sign-in provider under a second path: the chart's
+# egress.oidc rule admits the sign-in provider's pods, and a forge that were one of them would be reached without
+# egress.ci, so that no test of egress.ci would fail when it was wrong. Only the rule of egress.ci
+# (ci/kind/values.yaml) selects these pods.
+#
+# Its Service and its container listen on the same port, 8443, for the reason oidc-test-provider.yaml gives: the
+# issuer's URL names the Service's port, and a NetworkPolicy matches the pod's.
+#
+# The provider's command still asks for the sign-in's client secret, redirect URI and a user, which a forge never uses:
+# they are given throwaway values, the secret a file of the Secret deploy.sh makes of this forge's own, so that it holds
+# nothing of the platform's. @PROVIDER_IMAGE@ is the sign-in provider's image, which this forge runs too.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ci-test-forge
+  labels:
+    app.kubernetes.io/name: ci-test-forge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ci-test-forge
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ci-test-forge
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: forge
+        image: "@PROVIDER_IMAGE@"
+        imagePullPolicy: Never
+        args:
+        - --listen=0.0.0.0:8443
+        - --issuer=https://ci-test-forge.quorum-platform-e2e.svc:8443
+        - --client-id=quorum-platform
+        - --client-secret-file=/run/secrets/forge/client-secret
+        - --redirect-uri=https://platform.e2e.example.com/auth/callback
+        - --tls-cert-file=/run/secrets/tls/tls.crt
+        - --tls-key-file=/run/secrets/tls/tls.key
+        - --user=e2e-ci:CI Forge:ci@example.com
+        - --ci-request-token-file=/run/secrets/forge/request-token
+        - --ci-claims-file=/run/claims/claims.json
+        ports:
+        - name: https
+          containerPort: 8443
+        readinessProbe:
+          httpGet:
+            scheme: HTTPS
+            path: /.well-known/openid-configuration
+            port: https
+          periodSeconds: 5
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 200m
+            memory: 64Mi
+        volumeMounts:
+        - name: forge
+          mountPath: /run/secrets/forge
+          readOnly: true
+        - name: tls
+          mountPath: /run/secrets/tls
+          readOnly: true
+        - name: claims
+          mountPath: /run/claims
+          readOnly: true
+      volumes:
+      - name: forge
+        secret:
+          secretName: ci-test-forge
+          defaultMode: 0440
+      - name: tls
+        secret:
+          secretName: ci-test-forge-tls
+          defaultMode: 0440
+      - name: claims
+        configMap:
+          name: ci-test-forge-claims
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ci-test-forge
+  labels:
+    app.kubernetes.io/name: ci-test-forge
+spec:
+  selector:
+    app.kubernetes.io/name: ci-test-forge
+  ports:
+  - name: https
+    port: 8443
+    targetPort: https
+---
+# What every token of the forge claims: the job of one repository, which the test's trust binding names. The ids are
+# the ones such a binding is matched on, the workflow is the repository's own and the commit is 40 hexadecimal
+# characters. The names are the fields of oidctest.CIClaims, which the provider's --ci-claims-file reads.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ci-test-forge-claims
+  labels:
+    app.kubernetes.io/name: ci-test-forge
+data:
+  claims.json: |
+    {
+      "Repository": "example/project",
+      "Owner": "example",
+      "Workflow": ".github/workflows/quorum.yml",
+      "Ref": "refs/heads/main",
+      "SHA": "0123456789abcdef0123456789abcdef01234567",
+      "Event": "push",
+      "Actor": "e2e-ci",
+      "RunnerEnvironment": "self-hosted",
+      "RepositoryID": 4242,
+      "OwnerID": 4141,
+      "RunID": 9001,
+      "RunAttempt": 1
+    }

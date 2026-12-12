@@ -1,13 +1,14 @@
 #!/bin/sh
 # Installs the platform's chart on a kind cluster, with what it needs there: the Gateway API's CRDs, the
-# CloudNativePG operator, the test OIDC provider and the throwaway secrets and certificates that tie them together.
+# CloudNativePG operator, the test OIDC provider, the CI forge whose tokens the platform trusts and the throwaway
+# secrets and certificates that tie them together.
 # `make e2e-kind` runs it on the cluster it creates, and CI's test-kind job on the one the catalogue's workflow does;
 # test/e2e then tests what it made.
 #
 # It changes nothing unless the current kubectl context is one of those two clusters', and it reads its settings from
 # the environment (all optional):
 #   E2E_PLATFORM_TAG      the tag of ghcr.io/this-is-tobi/quorum-platform the node holds (default e2e)
-#   E2E_PROVIDER_IMAGE    the test provider's image, as the node holds it
+#   E2E_PROVIDER_IMAGE    the test provider's image, as the node holds it, which the CI forge runs too
 #                         (default ghcr.io/this-is-tobi/quorum-platform-oidc-test-provider:e2e)
 #
 # It can be run again on a cluster it ran on: it deletes its namespace first, and with it the database and every
@@ -28,6 +29,7 @@ root=$(cd "$here/../.." && pwd)
 namespace=quorum-platform-e2e
 release=quorum-platform
 provider=oidc-test-provider
+forge=ci-test-forge
 
 # The clusters this script deploys into: the one `make e2e-kind` creates, and the one the catalogue's workflow does.
 # A name that merely starts with kind- would also be a cluster of somebody else's, such as another project's.
@@ -109,8 +111,9 @@ random() {
   openssl rand "-$2" "$3" | tr -d '\n' >"$work/$1"
 }
 
-# The throwaway authority, which issues the certificate of the test provider and the platform's pod, and is trusted by
-# the platform (oidc.caBundle) and by the Gateway's policy (tls.caConfigMap) alike. Its key stays in $work.
+# The throwaway authority, which issues the certificate of the test provider, of the CI forge and of the platform's pod,
+# and is trusted by the platform (oidc.caBundle, which its fetches of the CI issuers' keys read too) and by the
+# Gateway's policy (tls.caConfigMap) alike. Its key stays in $work.
 say "making the throwaway authority and the certificates"
 openssl ecparam -name prime256v1 -genkey -noout -out "$work/ca.key"
 printf '%s\n' \
@@ -123,16 +126,23 @@ openssl req -x509 -new -key "$work/ca.key" -config "$work/ca.cnf" -days 3 -out "
 # The platform's certificate is for the Service's name, first, which the Gateway's policy checks, and its shorter ones.
 issue platform "$release.$namespace.svc" "$release" "$release.$namespace" "$release.$namespace.svc.cluster.local"
 issue provider "$provider.$namespace.svc" "$provider" "$provider.$namespace" "$provider.$namespace.svc.cluster.local"
+issue forge "$forge.$namespace.svc" "$forge" "$forge.$namespace" "$forge.$namespace.svc.cluster.local"
 
 # The secrets: the OIDC client's, which the platform and the provider both read; the key that seals the sessions, 32
-# random bytes in base64; and the app role's password.
+# random bytes in base64; the app role's password; and the forge's own: a client secret, which its command asks for, and
+# the request token a job asks it for a token with, which the test reads, as a job of a CI is given its own.
 random client-secret hex 24
 random session-key base64 32
 random app-password hex 24
+random forge-client-secret hex 24
+random forge-request-token hex 24
 
 say "making the secrets of the namespace"
 kubectl --namespace "$namespace" create secret tls "$release-tls" --cert="$work/platform.crt" --key="$work/platform.key" >/dev/null
 kubectl --namespace "$namespace" create secret tls "$provider-tls" --cert="$work/provider.crt" --key="$work/provider.key" >/dev/null
+kubectl --namespace "$namespace" create secret tls "$forge-tls" --cert="$work/forge.crt" --key="$work/forge.key" >/dev/null
+kubectl --namespace "$namespace" create secret generic "$forge" \
+  --from-file=client-secret="$work/forge-client-secret" --from-file=request-token="$work/forge-request-token" >/dev/null
 kubectl --namespace "$namespace" create secret generic "$release-oidc" --from-file=client-secret="$work/client-secret" >/dev/null
 kubectl --namespace "$namespace" create secret generic "$release-session" --from-file=session-key="$work/session-key" >/dev/null
 kubectl --namespace "$namespace" create secret generic "$release-database-app" --type=kubernetes.io/basic-auth \
@@ -157,6 +167,16 @@ kubectl --namespace "$namespace" rollout status "deployment/$provider" --timeout
     die "the test provider is not ready"
   }
 
+# The CI forge, a Deployment of its own whose tokens the platform trusts as a CI issuer. The chart's network policy
+# opens the platform to its pods through egress.ci alone (values.yaml), so it is up before the chart is.
+say "starting the test CI forge"
+sed "s|@PROVIDER_IMAGE@|$provider_image|" "$here/$forge.yaml" | kubectl --namespace "$namespace" apply --filename - >/dev/null
+kubectl --namespace "$namespace" rollout status "deployment/$forge" --timeout=3m ||
+  {
+    report
+    die "the test CI forge is not ready"
+  }
+
 # The chart's dependency, fetched when its archive is missing, as make chart-deps does.
 set -- "$root"/charts/quorum-platform/charts/cluster-*.tgz
 if [ ! -e "$1" ]; then
@@ -173,4 +193,4 @@ helm upgrade --install --namespace "$namespace" --values "$here/values.yaml" --s
     die "the chart's pods are not ready"
   }
 
-say "deployed: the namespace $namespace holds the release $release, its database and the test provider"
+say "deployed: the namespace $namespace holds the release $release, its database, the test provider and the test CI forge"

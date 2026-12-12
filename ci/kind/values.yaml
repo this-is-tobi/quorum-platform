@@ -1,10 +1,17 @@
 # The chart's values on the kind cluster, over the chart's own defaults: CloudNativePG's mode, the one the chart
 # starts in, with one instance of 256Mi; the network policy on; a route to a Gateway named e2e, which no controller
-# serves in kind (the test reads the route and the policy back from the API server and speaks to the pod itself).
+# serves in kind (the test reads the route and the policy back from the API server and speaks to the pod itself); and
+# the CI issuer a forge in the cluster is, which the platform reaches through egress.ci alone.
 # Everything here that names a Secret or a ConfigMap names what ci/kind/deploy.sh makes at run time, and no
 # secret is written in this file. The image's tag is set by deploy.sh, from the image the run built or loaded.
 config:
   publicUrl: https://platform.e2e.example.com
+  # The CI forge's Service, whose name its certificate is issued for, in place of GitHub Actions' issuer, which a
+  # kind cluster does not reach. Its port is the one the forge listens on, as the sign-in provider's is: the chart
+  # takes the network policy's egress port for it from egress.ci.port, which names the same number below. The platform
+  # trusts the throwaway authority's certificate for it as it does for the sign-in provider (oidc.caBundle).
+  ciIssuers:
+  - https://ci-test-forge.quorum-platform-e2e.svc:8443
 
 # The platform's image is loaded into the node by kind and never pulled.
 image:
@@ -72,3 +79,12 @@ networkPolicy:
     - podSelector:
         matchLabels:
           app.kubernetes.io/name: oidc-test-provider
+    # The CI forge's pods alone, on the port they listen on: the rule that lets the platform fetch a CI issuer's keys,
+    # and the only one that selects them, so that the exchange cannot answer without it. ci-test-forge.yaml says why
+    # they are not the sign-in provider's pods.
+    ci:
+      peers:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: ci-test-forge
+      port: 8443

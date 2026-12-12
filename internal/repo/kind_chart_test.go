@@ -51,18 +51,43 @@ func at(document any, path ...string) any {
 	return document
 }
 
-// providerManifest reads ci/kind/oidc-test-provider.yaml's objects by kind.
-func providerManifest(t *testing.T) map[string]map[string]any {
+// kindManifest reads one of ci/kind's manifests, by the kind of each object it holds.
+func kindManifest(t *testing.T, file string) map[string]map[string]any {
 	t.Helper()
 	objects := map[string]map[string]any{}
-	for _, document := range strings.Split(readFile(t, repoRoot(t), kindDir+"/oidc-test-provider.yaml"), "\n---\n") {
+	for _, document := range strings.Split(readFile(t, repoRoot(t), kindDir+"/"+file), "\n---\n") {
 		var object map[string]any
 		if err := yaml.Unmarshal([]byte(document), &object); err != nil {
-			t.Fatalf("%s/oidc-test-provider.yaml is no YAML: %v", kindDir, err)
+			t.Fatalf("%s/%s is no YAML: %v", kindDir, file, err)
+		}
+		if _, again := objects[fmt.Sprint(object["kind"])]; again {
+			t.Fatalf("%s/%s holds two objects of the kind %v: this test reads one of each", kindDir, file, object["kind"])
 		}
 		objects[fmt.Sprint(object["kind"])] = object
 	}
 	return objects
+}
+
+// kindValues reads ci/kind/values.yaml as the document the chart is given, so that a test names the keys the chart reads.
+func kindValues(t *testing.T) map[string]any {
+	t.Helper()
+	var values map[string]any
+	if err := yaml.Unmarshal([]byte(readFile(t, repoRoot(t), kindDir+"/values.yaml")), &values); err != nil {
+		t.Fatalf("%s/values.yaml is no YAML: %v", kindDir, err)
+	}
+	return values
+}
+
+// providerManifest reads ci/kind/oidc-test-provider.yaml's objects by kind.
+func providerManifest(t *testing.T) map[string]map[string]any {
+	t.Helper()
+	return kindManifest(t, "oidc-test-provider.yaml")
+}
+
+// forgeManifest reads ci/kind/ci-test-forge.yaml's objects by kind.
+func forgeManifest(t *testing.T) map[string]map[string]any {
+	t.Helper()
+	return kindManifest(t, "ci-test-forge.yaml")
 }
 
 func TestTheKindValuesRenderTheRouteThePolicyAndTheCAOneConfigMapServes(t *testing.T) {
@@ -141,5 +166,90 @@ func TestTheKindValuesNameTheIssuerOfTheNamespaceTheScriptMakes(t *testing.T) {
 	}
 	if !strings.Contains(readFile(t, repoRoot(t), kindDir+"/oidc-test-provider.yaml"), "--issuer="+want) {
 		t.Errorf("the provider is not told its issuer is %s: it would name another to the platform", want)
+	}
+}
+
+// The CI forge is a Deployment of its own and not the sign-in provider under a second path: one process of the
+// test provider serves one issuer, and a forge that were the provider's own pod would be admitted by
+// egress.oidc's rule already, so that a test of egress.ci would pass with egress.ci empty.
+const forgeName = "ci-test-forge"
+
+// selects says whether a NetworkPolicy peer, as the chart renders it, selects the pods of an app by the one label
+// the kind manifests give them.
+func selects(peer any, app string) bool {
+	return fmt.Sprint(at(peer, "podSelector", "matchLabels", "app.kubernetes.io/name")) == app
+}
+
+func TestTheKindValuesTrustTheForgeInTheClusterAndNameItsIssuerWhereItListens(t *testing.T) {
+	forge := forgeManifest(t)
+	port := fmt.Sprint(at(forge["Service"], "spec", "ports", "0", "port"))
+	if container := fmt.Sprint(at(forge["Deployment"], "spec", "template", "spec", "containers", "0", "ports", "0", "containerPort")); container != port {
+		t.Fatalf("the forge's Service listens on %s and its container on %s: a NetworkPolicy matches the container's port, and the issuer's URL names the Service's", port, container)
+	}
+
+	script := readFile(t, repoRoot(t), deployScript)
+	made := regexp.MustCompile(`(?m)^namespace=(\S+)$`).FindStringSubmatch(script)
+	if made == nil {
+		t.Fatalf("%s no longer names its namespace in a line `namespace=<name>`; if it moved, move this test with it", deployScript)
+	}
+	want := "https://" + forgeName + "." + made[1] + ".svc:" + port
+
+	var env string
+	for _, e := range asDeployment(t, kindRender(t)).Spec.Template.Spec.container(t, "serve").Env {
+		if e.Name == "QUORUM_PLATFORM_CI_ISSUERS" {
+			env = e.Value
+		}
+	}
+	if env != want {
+		t.Errorf("the platform trusts the CI issuers %q, want %q alone: the forge's Service in the namespace %s the script makes, at its port; with GitHub's issuer among them the platform would fetch the keys of an address the policy does not open", env, want, made[1])
+	}
+	if !strings.Contains(readFile(t, repoRoot(t), kindDir+"/ci-test-forge.yaml"), "--issuer="+want) {
+		t.Errorf("the forge is not told its issuer is %s: it would name another in its tokens, and the platform would refuse them", want)
+	}
+}
+
+func TestOnlyTheEgressCIRuleOpensTheForgesPods(t *testing.T) {
+	forge := forgeManifest(t)
+	containerPort := fmt.Sprint(at(forge["Deployment"], "spec", "template", "spec", "containers", "0", "ports", "0", "containerPort"))
+	for name, labels := range map[string]any{
+		"the forge's pods":     at(forge["Deployment"], "spec", "template", "metadata", "labels", "app.kubernetes.io/name"),
+		"the forge's selector": at(forge["Deployment"], "spec", "selector", "matchLabels", "app.kubernetes.io/name"),
+		"its Service's":        at(forge["Service"], "spec", "selector", "app.kubernetes.io/name"),
+	} {
+		if labels != forgeName {
+			t.Errorf("%s are labelled %v, want app.kubernetes.io/name: %s, which only egress.ci selects", name, labels, forgeName)
+		}
+	}
+
+	// The key the chart renders egress.ci's rule from, read from the values themselves: the forge's pods alone, on the
+	// port they listen on.
+	values := kindValues(t)
+	ci, _ := at(values, "networkPolicy", "egress", "ci", "peers").([]any)
+	if len(ci) != 1 || !selects(ci[0], forgeName) {
+		t.Fatalf("networkPolicy.egress.ci.peers in %s/values.yaml is %v, want the forge's pods alone: egress.ci is the rule that opens them, and a rule shared with another peer opens that one for the CI issuers' port too", kindDir, ci)
+	}
+	if got := fmt.Sprint(at(values, "networkPolicy", "egress", "ci", "port")); got != containerPort {
+		t.Errorf("networkPolicy.egress.ci.port in %s/values.yaml is %s, want %s, the one the forge's pods listen on and the issuer's URL names", kindDir, got, containerPort)
+	}
+
+	policy := only(t, kindRender(t), "NetworkPolicy")
+	var opening []any
+	for _, rule := range policy.Spec["egress"].([]any) {
+		peers, _ := at(rule, "to").([]any)
+		for _, peer := range peers {
+			if selects(peer, forgeName) {
+				opening = append(opening, rule)
+			}
+		}
+	}
+	if len(opening) != 1 {
+		t.Fatalf("%d egress rules select the forge's pods, want exactly one: the one egress.ci renders, so that a test that reaches the forge proves that rule and none other, with the forge named under no other key (egress.oidc, egress.otel)", len(opening))
+	}
+	rule := opening[0]
+	if got, want := fmt.Sprint(at(rule, "to")), fmt.Sprint(ci); got != want {
+		t.Errorf("the rule that opens the forge's pods has the peers %s, want networkPolicy.egress.ci.peers, %s: it is not the rule egress.ci renders", got, want)
+	}
+	if got := fmt.Sprint(at(rule, "ports", "0", "port")); got != containerPort {
+		t.Errorf("the rule opens the forge's pods on port %s, want %s, the one they listen on and the issuer's URL names", got, containerPort)
 	}
 }
