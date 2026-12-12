@@ -579,6 +579,44 @@ func TestExpiringTheTokensOfABindingEndsThemAndKeepsTheirRecords(t *testing.T) {
 	}
 }
 
+// A transaction that began before a binding's replace, and reads a token after the replace committed, must not find the
+// token: the replace ended it at its own start, which is later than this transaction's, and a read at this transaction's
+// start would still call it live. The read is of the statement's time.
+func TestAHeldTokenEndedByAReplaceThatBeganLaterIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	f := newCIFixture(t)
+	issuer, subject := "https://token.actions.example.com", "jti-1"
+	var tokenID, bindingID uuid.UUID
+	err := f.s.WithOrg(ctx, func(q *db.Queries) error {
+		bindingID = f.upsert(t, q, f.validBinding(), f.person).ID
+		var err error
+		tokenID, err = q.InsertSubmitToken(ctx, db.InsertSubmitTokenParams{
+			ProjectID: f.project, TokenHash: hashOf(1), BindingID: &bindingID, Issuer: &issuer, SubjectID: &subject,
+			ExpiresAt: time.Now().Add(10 * time.Minute),
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = f.s.WithOrg(ctx, func(q *db.Queries) error {
+		// The replace begins after this transaction did, so that its time is the later of the two. Nothing is held before it:
+		// the share lock a hold takes would make the replace wait for this transaction, which waits for it.
+		time.Sleep(5 * time.Millisecond)
+		if err := f.s.WithOrg(ctx, func(replace *db.Queries) error { return replace.ExpireSubmitTokensOfBinding(ctx, bindingID) }); err != nil {
+			t.Fatalf("ExpireSubmitTokensOfBinding: %v", err)
+		}
+		if _, err := q.HoldLiveSubmitToken(ctx, tokenID); !errors.Is(err, store.ErrNoRows) {
+			t.Errorf("the token a replace ended before this statement is held: %v, want no row", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The app's role may move a token's expiry and nothing else of it: a token's hash, binding and subject are what it
 // is, and an update that rewrote them would make it another's.
 func TestTheAppRoleUpdatesOnlyTheExpiryOfASubmitToken(t *testing.T) {

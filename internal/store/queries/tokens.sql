@@ -10,6 +10,15 @@ returning id;
 -- that no caller has to remember to look.
 select * from submit_tokens where token_hash = $1 and expires_at > now();
 
+-- name: HoldLiveSubmitToken :one
+-- A submit token by its id, held for the transaction while it lasts: a token whose time has passed, which a binding that
+-- was replaced or taken away ended, is not found. The row is held so that nothing that ends it commits between this read
+-- and the write that relies on it. It is read after the project's row is held, the order a binding's writes take them in.
+-- Its time is the statement's, not the transaction's: a replace that held the project's row after this transaction began
+-- ended the token at its own start, which is later than this transaction's, and a read at the transaction's start would
+-- still find the token it ended.
+select id from submit_tokens where id = $1 and expires_at > statement_timestamp() for share;
+
 -- name: ExpireSubmitTokensOfBinding :exec
 -- Every live token a binding issued, ended now and kept: a binding that is changed takes its tokens'
 -- life, and the subject id each recorded stays until housekeeping, so that no token of the issuer

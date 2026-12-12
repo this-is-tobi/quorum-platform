@@ -13,7 +13,7 @@ import (
 )
 
 const getRun = `-- name: GetRun :one
-select r.number, r.provenance, r.quorum_version, r.view, r.source, r.status, r.refusal, r.meta, r.counts, r.profiles,
+select r.number, r.provenance, r.claims, r.quorum_version, r.view, r.source, r.status, r.refusal, r.meta, r.counts, r.profiles,
        r.started_at, r.duration_ms, r.received_at, r.ingest_ms, coalesce(p.name, '')::text as uploaded_by
 from runs r left join principals p on p.id = r.uploaded_by
 where r.project_id = $1 and r.number = $2
@@ -27,6 +27,7 @@ type GetRunParams struct {
 type GetRunRow struct {
 	Number        int32
 	Provenance    string
+	Claims        []byte
 	QuorumVersion string
 	View          *string
 	Source        []byte
@@ -42,13 +43,15 @@ type GetRunRow struct {
 	UploadedBy    string
 }
 
-// A run of a project by its number, with the name of the person who uploaded it.
+// A run of a project by its number, with the name of the person who uploaded it and the claims of the CI job that
+// submitted it.
 func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, error) {
 	row := q.db.QueryRow(ctx, getRun, arg.ProjectID, arg.Number)
 	var i GetRunRow
 	err := row.Scan(
 		&i.Number,
 		&i.Provenance,
+		&i.Claims,
 		&i.QuorumVersion,
 		&i.View,
 		&i.Source,
@@ -181,11 +184,11 @@ func (q *Queries) InsertRunFiles(ctx context.Context, arg InsertRunFilesParams) 
 }
 
 const listRuns = `-- name: ListRuns :many
-select number, source, quorum_version, view, status, received_at, counts, run_gaps(meta) as gaps, duration_ms,
-       (meta -> 'usage')::jsonb as usage
-from runs
-where project_id = $1::uuid and ($2::int is null or number < $2::int)
-order by number desc
+select r.number, r.source, r.quorum_version, r.view, r.status, r.received_at, r.counts, run_gaps(r.meta) as gaps, r.duration_ms,
+       (r.meta -> 'usage')::jsonb as usage, r.provenance, r.claims, coalesce(p.name, '')::text as uploaded_by
+from runs r left join principals p on p.id = r.uploaded_by
+where r.project_id = $1::uuid and ($2::int is null or r.number < $2::int)
+order by r.number desc
 limit $3::int
 `
 
@@ -206,11 +209,15 @@ type ListRunsRow struct {
 	Gaps          int32
 	DurationMs    *int64
 	Usage         []byte
+	Provenance    string
+	Claims        []byte
+	UploadedBy    string
 }
 
 // A page of the runs of a project, the newest first: those numbered below the cursor's when there is one, and at
 // most the limit's. With, for a run that was read, the gaps it lists, how long it took and its usage as the result
-// states it.
+// states it, and for every run how it reached the platform: its provenance, the name of the person who uploaded
+// it and the claims of the CI job that submitted it.
 func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsRow, error) {
 	rows, err := q.db.Query(ctx, listRuns, arg.ProjectID, arg.After, arg.RowLimit)
 	if err != nil {
@@ -231,6 +238,9 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.Gaps,
 			&i.DurationMs,
 			&i.Usage,
+			&i.Provenance,
+			&i.Claims,
+			&i.UploadedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -353,7 +363,7 @@ func (q *Queries) RefuseRun(ctx context.Context, arg RefuseRunParams) error {
 }
 
 const runByDigest = `-- name: RunByDigest :one
-select number, quorum_version, view, source, status, counts
+select number, quorum_version, view, source, status, counts, run_gaps(meta) as gaps
 from runs where project_id = $1 and digest = $2
 `
 
@@ -369,10 +379,11 @@ type RunByDigestRow struct {
 	Source        []byte
 	Status        string
 	Counts        []byte
+	Gaps          int32
 }
 
 // The run of a project that holds exactly these bytes, if there is one: the same bytes twice are
-// one run.
+// one run. With the gaps it lists, which the outcome of an upload names.
 func (q *Queries) RunByDigest(ctx context.Context, arg RunByDigestParams) (RunByDigestRow, error) {
 	row := q.db.QueryRow(ctx, runByDigest, arg.ProjectID, arg.Digest)
 	var i RunByDigestRow
@@ -383,6 +394,7 @@ func (q *Queries) RunByDigest(ctx context.Context, arg RunByDigestParams) (RunBy
 		&i.Source,
 		&i.Status,
 		&i.Counts,
+		&i.Gaps,
 	)
 	return i, err
 }

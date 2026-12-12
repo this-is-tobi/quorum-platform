@@ -3,8 +3,10 @@ package ingest_test
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,8 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
+	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 )
 
@@ -1023,6 +1029,72 @@ func TestARunViewListsEachProfileWithItsCountsAndTheVotesCastOnIt(t *testing.T) 
 		stored := decodeBody(t, e.get("/v1/projects/alpha/runs/2"))
 		if profiles, _ := stored["profiles"].([]any); stored["status"] != "stored-unread" || len(profiles) != 0 {
 			t.Errorf("a stored run shows %v profiles, status %v, want none", stored["profiles"], stored["status"])
+		}
+	})
+}
+
+// The route's check holds a submit token to the project of its address, and Upload holds it again, to the project it reads
+// and to the token's life where the run is written: a caller that skipped the check, or a token that ended while the body
+// was read, writes no run.
+func TestAUploadIsHeldToItsSubmitTokenWhereTheRunIsWritten(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	var alpha, beta, token uuid.UUID
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&alpha}, "select id from projects where slug = 'alpha'")
+		o.Scan([]any{&beta}, "select id from projects where slug = 'beta'")
+		// The row a token has, which is all the recheck reads of it: a person's, since no binding is needed to make it.
+		hash := sha256.Sum256([]byte("a submit token"))
+		o.Scan([]any{&token}, "insert into submit_tokens (org_id, project_id, token_hash, person_id, expires_at) "+
+			"values ($1, $2, $3, $4, now() + interval '10 minutes') returning id", e.Store.Org(), alpha, hash[:], e.person.ID)
+	})
+	claims := json.RawMessage(`{"repository":"example/project"}`)
+	job := func(project, token uuid.UUID) authn.Principal {
+		return authn.Principal{
+			Name:  "CI of example/project",
+			Scope: &authn.Scope{Project: project, Permission: authn.SubmitTokenPermission, TokenID: token, Claims: claims},
+		}
+	}
+	body := fixtureBytes(t, "minimal.json")
+	refusedWith := func(t *testing.T, err error, status int, code string) {
+		t.Helper()
+		var refused *problem.Problem
+		if !errors.As(err, &refused) || refused.Status != status || refused.Code != code {
+			t.Errorf("Upload failed with %v, want %d %s", err, status, code)
+		}
+		if n := e.count("select count(*) from runs"); n != 0 {
+			t.Errorf("a refused upload left %d runs", n)
+		}
+	}
+
+	t.Run("a token of another project", func(t *testing.T) {
+		_, err := ingest.Upload(background, e.Store, e.Contracts, job(beta, token), "alpha", body, 1<<20)
+
+		refusedWith(t, err, http.StatusForbidden, "auth.token-scope")
+	})
+	t.Run("a token that is no row", func(t *testing.T) {
+		_, err := ingest.Upload(background, e.Store, e.Contracts, job(alpha, uuid.New()), "alpha", body, 1<<20)
+
+		refusedWith(t, err, http.StatusUnauthorized, "auth.token-invalid")
+	})
+	t.Run("a token that ended", func(t *testing.T) {
+		e.AsOwner(func(o platformtest.Owner) { o.Exec("update submit_tokens set expires_at = now() where id = $1", token) })
+
+		_, err := ingest.Upload(background, e.Store, e.Contracts, job(alpha, token), "alpha", body, 1<<20)
+
+		refusedWith(t, err, http.StatusUnauthorized, "auth.token-invalid")
+	})
+	t.Run("a token that lasts, of its own project", func(t *testing.T) {
+		e.AsOwner(func(o platformtest.Owner) {
+			o.Exec("update submit_tokens set expires_at = now() + interval '10 minutes' where id = $1", token)
+		})
+
+		outcome, err := ingest.Upload(background, e.Store, e.Contracts, job(alpha, token), "alpha", body, 1<<20)
+
+		if err != nil || outcome.Status != ingest.StatusRead || outcome.Project.Slug != "alpha" {
+			t.Fatalf("Upload = %+v, %v, want a run read in alpha", outcome, err)
+		}
+		if n := e.count("select count(*) from runs where provenance = 'ci' and uploaded_by is null"); n != 1 {
+			t.Errorf("%d runs of a CI job, want 1", n)
 		}
 	})
 }

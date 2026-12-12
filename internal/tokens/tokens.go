@@ -31,9 +31,6 @@ const (
 	// keeps their records, so that the CI tokens they were exchanged for cannot be exchanged again while they could
 	// still verify, which is ten minutes after they were issued at most: the hour is that and a wide margin.
 	keepEnded = time.Hour
-
-	// secretBytes is the randomness of a submit token, 256 bits.
-	secretBytes = 32
 )
 
 // Answer is what a CI is given for its token, as RFC 8693 section 2.2.1 writes it.
@@ -66,7 +63,7 @@ type StoredClaims struct {
 // Mint makes a submit token and the hash the database keeps of it: authn's prefix and 256 random bits in unpadded
 // base64url, 43 characters. The raw token is shown to the CI once and kept nowhere.
 func Mint() (raw string, hash []byte, err error) {
-	secret := make([]byte, secretBytes)
+	secret := make([]byte, authn.SubmitTokenSecretBytes)
 	if _, err := rand.Read(secret); err != nil {
 		return "", nil, fmt.Errorf("making a submit token: %w", err)
 	}

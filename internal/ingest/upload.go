@@ -26,6 +26,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
@@ -62,11 +63,41 @@ type ProfileCounts struct {
 	Discarded  int    `json:"discarded" doc:"The findings the panel discarded. In a public view, the count the result states, which includes the finder's, withheld from the view."`
 }
 
+// ProjectRef names a project beside what is said of it: its slug, which routes and filters name it by, and the name
+// people read. It is declared here so that the packages that name a project beside what they count of it, an upload's
+// outcome and the aggregates across projects, share one type, and this package imports none of them.
+type ProjectRef struct {
+	Slug string `json:"slug" doc:"The project's slug."`
+	Name string `json:"name" doc:"The name people read, as the admin who added the project wrote it."`
+}
+
+// CIClaims is what the CI job that submitted a run was, as the forge's token said it and the platform verified it: the
+// claims a trust binding is matched on, and the job's own. The token service keeps them in this shape with the submit
+// token, and a run keeps them as they were kept. Nothing here is the person's: the actor is the account the forge
+// named, and no person of the platform.
+type CIClaims struct {
+	Forge             string `json:"forge" doc:"The forge: github."`
+	Host              string `json:"host" doc:"The host of the forge's repositories: github.com for GitHub's own issuer, and the issuer's own host for any other."`
+	Repository        string `json:"repository" doc:"The repository, owner/name, as the forge named it when the job ran."`
+	RepositoryID      int64  `json:"repositoryId" doc:"The repository's numeric id, which a rename does not change."`
+	Workflow          string `json:"workflow" doc:"The workflow's file, from the repository's root: .github/workflows/quorum.yml."`
+	Ref               string `json:"ref" doc:"The ref the job ran on: refs/heads/main, or refs/pull/<n>/merge."`
+	Event             string `json:"event" doc:"The event that started the job: push, pull_request, workflow_dispatch or schedule."`
+	PullRequest       int    `json:"pullRequest,omitempty" doc:"The pull request's number, read from refs/pull/<n>/merge or refs/pull/<n>/head. Absent for any other ref."`
+	Commit            string `json:"commit" doc:"The commit the job ran on, 40 hexadecimal characters."`
+	RunID             int64  `json:"runId" doc:"The forge's id of the workflow run."`
+	RunAttempt        int64  `json:"runAttempt" doc:"Which attempt of the workflow run the job was."`
+	Actor             string `json:"actor,omitempty" doc:"The account that started the run, as the forge named it."`
+	RunnerEnvironment string `json:"runnerEnvironment,omitempty" doc:"github-hosted or self-hosted."`
+}
+
 // Outcome is what an upload came to.
 type Outcome struct {
 	Run       RunRef          `json:"run"`
+	Project   ProjectRef      `json:"project" doc:"The project the result was uploaded to: the slug of the address and the name people read, so that a job's log can say where its result went."`
 	Status    string          `json:"status" enum:"read,stored-unread,duplicate" doc:"read: a new run, read. stored-unread: a new run kept unread, for a release the platform does not hold yet. duplicate: these bytes are a run of the project already."`
 	Duplicate bool            `json:"duplicate" doc:"True when these exact bytes are a run of the project already: nothing changed."`
+	Gaps      int             `json:"gaps" doc:"The gaps the result lists (meta.incomplete): what the review could not cover. Zero for a result stored unread."`
 	Profiles  []ProfileCounts `json:"profiles" nullable:"false" doc:"What the run holds of each profile, empty while nothing was read of it."`
 	Note      string          `json:"note,omitempty" doc:"The platform's words for a result that was kept unread."`
 }
@@ -216,17 +247,22 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 	// 2. The digest.
 	digest := sha256.Sum256(body)
 	var projectID uuid.UUID
+	var named ProjectRef
 	var existing *db.RunByDigestRow
 	err := s.WithOrgRead(ctx, func(q *db.Queries) error {
-		var err error
-		if projectID, err = q.ProjectIDBySlug(ctx, project); err != nil {
+		found, err := q.ProjectToUpload(ctx, project)
+		if err != nil {
 			return err
+		}
+		projectID, named = found.ID, ProjectRef{Slug: project, Name: found.Name}
+		// The route's check holds a submit token to the project of its address, and this holds it again where the
+		// project is read, so that the boundary stands though a caller skipped the check.
+		if heldToAnother(p, projectID) {
+			return authz.TokenScope()
 		}
 		// An early refusal, before the result is parsed: the check that decides is the one made once the
 		// project's row is held, which sees an archive that committed in between.
-		if archived, err := q.ProjectArchived(ctx, projectID); err != nil {
-			return err
-		} else if archived {
+		if found.Archived {
 			return archive.Problem(project)
 		}
 		row, err := q.RunByDigest(ctx, db.RunByDigestParams{ProjectID: projectID, Digest: digest[:]})
@@ -244,7 +280,7 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 	case err != nil:
 		return Outcome{}, err
 	case existing != nil:
-		return duplicate(*existing)
+		return duplicate(*existing, named)
 	}
 
 	// 3. JSON, which is read in two passes: the first counts what the document holds and holds none of it, so
@@ -296,15 +332,17 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 		summed = summarize(doc.(map[string]any), view)
 	}
 
-	// A person uploads; an upload of no one's, which a later provenance may make, names no uploader.
-	var uploader *uuid.UUID
-	if p.ID != uuid.Nil {
-		uploader = &p.ID
-	}
-	outcome := Outcome{Profiles: []ProfileCounts{}}
+	provenance, uploader, claims := provenanceOf(p)
+	outcome := Outcome{Project: named, Profiles: []ProfileCounts{}}
 	err = s.WithOrg(ctx, func(q *db.Queries) error {
 		taken, err := q.TakeRunNumber(ctx, projectID)
 		if err != nil {
+			return err
+		}
+		// A request holds the authority it was admitted with while its body is read, which may take minutes. A submit
+		// token that ended since, or whose binding was replaced or taken away, writes no run: it is asked for again
+		// here, with its row held, as the project's archive is below.
+		if err := holdToken(ctx, q, p); err != nil {
 			return err
 		}
 		// The row is held exclusively now, so that an archive that committed before is seen here and one that
@@ -322,8 +360,8 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 			return err
 		}
 		inserted, err := q.InsertRun(ctx, db.InsertRunParams{
-			ProjectID: projectID, Number: number, Provenance: "upload", UploadedBy: uploader, QuorumVersion: version,
-			Digest: digest[:], BytesGz: gz, SizeBytes: sizeBytes,
+			ProjectID: projectID, Number: number, Provenance: provenance, UploadedBy: uploader, Claims: claims,
+			QuorumVersion: version, Digest: digest[:], BytesGz: gz, SizeBytes: sizeBytes,
 		})
 		if err != nil {
 			return err
@@ -339,11 +377,11 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 			return err
 		}
 		outcome.Run.Status, outcome.Run.View, outcome.Run.Source, outcome.Status = StatusRead, summed.view, summed.source, StatusRead
-		outcome.Profiles = summed.counts
+		outcome.Profiles, outcome.Gaps = summed.counts, gapsOf(summed.meta)
 		return nil
 	})
 	if errors.Is(err, errDuplicate) {
-		return duplicate(*existing)
+		return duplicate(*existing, named)
 	}
 	if err != nil {
 		return Outcome{}, err
@@ -351,8 +389,47 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 	return outcome, nil
 }
 
+// heldToAnother says whether p is a CI job's submit token, held to a project, that is not the one asked for.
+func heldToAnother(p authn.Principal, project uuid.UUID) bool {
+	return p.Scope != nil && p.ID == uuid.Nil && project != p.Scope.Project
+}
+
+// holdToken makes a submit token live, and holds its row, for the transaction that writes its run. A session holds no
+// scope and has no token: it is read at each request as it is.
+func holdToken(ctx context.Context, q *db.Queries, p authn.Principal) error {
+	if p.Scope == nil {
+		return nil
+	}
+	if _, err := q.HoldLiveSubmitToken(ctx, p.Scope.TokenID); errors.Is(err, store.ErrNoRows) {
+		return authn.TokenInvalid()
+	} else if err != nil {
+		return err
+	}
+	return nil
+}
+
+// provenanceOf is how a result reached the platform, from who sent it. A CI job's submit token makes a run of the
+// provenance ci that keeps the claims the token carries, as they are, and names no uploader, since no person of the
+// platform sent it. A person's session makes an upload, and names them.
+func provenanceOf(p authn.Principal) (provenance string, uploader *uuid.UUID, claims []byte) {
+	if p.Scope != nil && p.ID == uuid.Nil {
+		return "ci", nil, p.Scope.Claims
+	}
+	if p.ID != uuid.Nil {
+		uploader = &p.ID
+	}
+	return "upload", uploader, nil
+}
+
+// gapsOf is how many gaps a result lists, as the database counts them in run_gaps: the length of meta.incomplete, none
+// for a meta that holds no list.
+func gapsOf(meta map[string]any) int {
+	list, _ := meta["incomplete"].([]any)
+	return len(list)
+}
+
 // duplicate is the answer for bytes that are a run of the project already: that run, and nothing changed.
-func duplicate(row db.RunByDigestRow) (Outcome, error) {
+func duplicate(row db.RunByDigestRow, project ProjectRef) (Outcome, error) {
 	ref := RunRef{Number: int(row.Number), QuorumVersion: row.QuorumVersion, Status: row.Status}
 	if row.View != nil {
 		ref.View = *row.View
@@ -366,7 +443,7 @@ func duplicate(row db.RunByDigestRow) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, fmt.Errorf("the counts of run #%d: %w", row.Number, err)
 	}
-	return Outcome{Run: ref, Status: StatusDuplicate, Duplicate: true, Profiles: profiles}, nil
+	return Outcome{Run: ref, Project: project, Status: StatusDuplicate, Duplicate: true, Gaps: int(row.Gaps), Profiles: profiles}, nil
 }
 
 // gzipped compresses the bytes of a result, which are kept exact.

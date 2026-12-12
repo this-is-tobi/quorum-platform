@@ -24,6 +24,8 @@ const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), 
 function row(number: number, extra: Partial<Row> = {}): Row {
   return {
     number,
+    provenance: 'upload',
+    uploadedBy: 'Ada',
     source: range,
     quorumVersion: '0.18.0',
     view: 'full',

@@ -48,6 +48,23 @@ func (q *Queries) ExpireSubmitTokensOfBinding(ctx context.Context, bindingID uui
 	return err
 }
 
+const holdLiveSubmitToken = `-- name: HoldLiveSubmitToken :one
+select id from submit_tokens where id = $1 and expires_at > statement_timestamp() for share
+`
+
+// A submit token by its id, held for the transaction while it lasts: a token whose time has passed, which a binding that
+// was replaced or taken away ended, is not found. The row is held so that nothing that ends it commits between this read
+// and the write that relies on it. It is read after the project's row is held, the order a binding's writes take them in.
+// Its time is the statement's, not the transaction's: a replace that held the project's row after this transaction began
+// ended the token at its own start, which is later than this transaction's, and a read at the transaction's start would
+// still find the token it ended.
+func (q *Queries) HoldLiveSubmitToken(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, holdLiveSubmitToken, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const insertSubmitToken = `-- name: InsertSubmitToken :one
 insert into submit_tokens (org_id, project_id, token_hash, binding_id, person_id, issuer, subject_id, claims, expires_at)
 values (app_org(), $1, $2, $4, $5, $6, $7, $8, $3)

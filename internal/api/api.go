@@ -26,6 +26,18 @@ import (
 // the committed document stale.
 const Version = "v1"
 
+// The two ways into the platform the document names, which an operation that takes a submit token lists as the
+// alternatives it has: a person's session, whose cookie the sign-in sets, and a bearer, the submit token a CI job was
+// given.
+const (
+	CookieAuth = "cookieAuth"
+	BearerAuth = "bearerAuth"
+)
+
+// SessionCookie is the session's cookie in the OIDC mode, which the document names and authn sets. It is named here
+// because authn imports this package and this one cannot import authn.
+const SessionCookie = "__Host-Http-qp-session"
+
 // UploadOperation, set to true in an operation's Metadata, marks the route whose
 // body is a quorum result, where a body over the cap is upload.too-large and not
 // request.too-large.
@@ -55,6 +67,17 @@ func New(_ *routes.Registry, version string) huma.API {
 	config.OpenAPIPath, config.DocsPath, config.SchemasPath = "", "", ""
 	config.CreateHooks = nil
 	config.Transformers = nil
+	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		CookieAuth: {
+			Type: "apiKey", In: "cookie", Name: SessionCookie,
+			Description: "A person's session, which the sign-in sets. The platform in its local mode names the cookie qp-session.",
+		},
+		BearerAuth: {
+			Type: "http", Scheme: "bearer", BearerFormat: "qps_ and 43 characters",
+			Description: "A submit token, which a CI job exchanges its forge's token for at POST /v1/token. It is good for ten minutes, for one " +
+				"project and for submitting a result alone.",
+		},
+	}
 	return humago.New(http.NewServeMux(), config)
 }
 
@@ -62,6 +85,19 @@ func New(_ *routes.Registry, version string) huma.API {
 // permission that decides who may call it. The permission is also in the
 // document, as the operation's x-permission.
 func Register[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, perm routes.Permission, handler func(context.Context, *I) (*O, error)) {
+	register(a, reg, op, perm, false, handler)
+}
+
+// RegisterBearer is Register for an operation that takes a submit token beside a session: the route is marked as one
+// that does, and the document says so, with the two ways in (`cookieAuth` and `bearerAuth`) as the alternatives the
+// operation has. The permission is an atom of the roles' table, which the token holds one of; the registry refuses a
+// public route or a session's.
+func RegisterBearer[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, perm routes.Permission, handler func(context.Context, *I) (*O, error)) {
+	op.Security = []map[string][]string{{CookieAuth: {}}, {BearerAuth: {}}}
+	register(a, reg, op, perm, true, handler)
+}
+
+func register[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, perm routes.Permission, bearer bool, handler func(context.Context, *I) (*O, error)) {
 	op.Extensions = maps.Clone(op.Extensions)
 	if op.Extensions == nil {
 		op.Extensions = map[string]any{}
@@ -72,6 +108,7 @@ func Register[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, per
 		Method:     op.Method,
 		Pattern:    op.Path,
 		Permission: perm,
+		Bearer:     bearer,
 		Handler:    http.HandlerFunc(a.Adapter().ServeHTTP),
 	})
 }

@@ -25,7 +25,7 @@ const (
 	// CookieName is the session's cookie in the OIDC mode. __Host- holds it to this
 	// origin, https, the root path and no Domain; the Http of the newer prefix holds it
 	// to HttpOnly, and a browser that does not know it applies __Host-'s rules.
-	CookieName = "__Host-Http-qp-session"
+	CookieName = api.SessionCookie
 
 	// LocalCookieName is the session's cookie in the local mode: with no __Host- prefix
 	// and no Secure, since it is set on a loopback origin alone, where a browser may
@@ -62,10 +62,14 @@ func unavailable() *problem.Problem {
 	return problem.New(http.StatusServiceUnavailable, "auth.unavailable", "The identity provider did not answer: try again in a few seconds.")
 }
 
-// Principal is a person who signed in: their row's id, and who the issuer says they are.
+// Principal is who a request is made by. A person who signed in has their row's id and who the issuer says they are. A
+// CI job that submits with a submit token has no row and the id uuid.Nil, the issuer of its forge, its repository as its
+// subject, and a Scope that holds it to one permission over one project.
 type Principal struct {
 	ID                           uuid.UUID
 	Issuer, Subject, Name, Email string
+	// Scope is nil for a session, which holds what its person's role does.
+	Scope *Scope
 }
 
 // Sessions keeps people signed in: a session per sign-in, in the database, keyed by

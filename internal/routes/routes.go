@@ -51,10 +51,13 @@ func KnownPermission(p Permission) bool {
 }
 
 // Route is one method and pattern of the app's port, the permission it needs
-// and what answers it.
+// and what answers it. A route takes a submit token as its bearer when it says
+// so, and a request that carries an Authorization header to a route that does
+// not is refused: a route opts in, and a token never reaches one that did not.
 type Route struct {
 	Method, Pattern string
 	Permission      Permission
+	Bearer          bool
 	Handler         http.Handler
 }
 
@@ -66,9 +69,14 @@ type Registry struct {
 // Add registers a route. A route that names no permission, or one nothing
 // defines, panics: it is a mistake in the code, found when the server starts
 // and never by a request, and a route nobody decided the access of must not be served.
+// A route that takes a bearer names an atom: a token holds one permission of the roles'
+// table, and a public route or a session's is answered with no look at what the token holds.
 func (r *Registry) Add(route Route) {
 	if !KnownPermission(route.Permission) {
 		panic("route " + route.Method + " " + route.Pattern + " names no permission")
+	}
+	if route.Bearer && (route.Permission == Public || route.Permission == Session) {
+		panic("route " + route.Method + " " + route.Pattern + " takes a bearer and names no atom of the roles' table")
 	}
 	r.routes = append(r.routes, route)
 }

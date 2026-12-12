@@ -190,19 +190,6 @@ func (q *Queries) LockProjectForChange(ctx context.Context, slug string) (LockPr
 	return i, err
 }
 
-const projectArchived = `-- name: ProjectArchived :one
-select (archived_at is not null)::boolean as archived from projects where id = $1
-`
-
-// Whether a project is archived, read as the statement runs and held by nothing: an early refusal for the
-// upload, whose own check is the one made once the project's row is held.
-func (q *Queries) ProjectArchived(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, projectArchived, id)
-	var archived bool
-	err := row.Scan(&archived)
-	return archived, err
-}
-
 const projectArchivedForShare = `-- name: ProjectArchivedForShare :one
 select (archived_at is not null)::boolean as archived from projects where id = $1 for share
 `
@@ -227,6 +214,26 @@ func (q *Queries) ProjectIDBySlug(ctx context.Context, slug string) (uuid.UUID, 
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const projectToUpload = `-- name: ProjectToUpload :one
+select id, name, (archived_at is not null)::boolean as archived from projects where slug = $1
+`
+
+type ProjectToUploadRow struct {
+	ID       uuid.UUID
+	Name     string
+	Archived bool
+}
+
+// The project an upload names: its id, the name its outcome calls it by, and whether it is archived, read as the
+// statement runs and held by nothing: an early refusal for the upload, whose own check is the one made once the
+// project's row is held.
+func (q *Queries) ProjectToUpload(ctx context.Context, slug string) (ProjectToUploadRow, error) {
+	row := q.db.QueryRow(ctx, projectToUpload, slug)
+	var i ProjectToUploadRow
+	err := row.Scan(&i.ID, &i.Name, &i.Archived)
+	return i, err
 }
 
 const restoreProject = `-- name: RestoreProject :execrows

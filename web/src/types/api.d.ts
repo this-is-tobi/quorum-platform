@@ -389,7 +389,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a quorum result
-         * @description The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. A project that is archived takes no new result: 409 project.archived.
+         * @description The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. A project that is archived takes no new result: 409 project.archived. The route takes a person's session, or a submit token as `Authorization: Bearer`, which a CI job is given at POST /v1/token and which submits to its own project alone: the run is then of the provenance `ci` and keeps the claims of the job. A request with an Authorization header is read by it alone, and a cookie beside it is not read: 401 auth.token-invalid for a token that is unknown, has ended or is none, and 403 auth.token-scope for a token of another project.
          */
         post: operations["upload-run"];
         delete?: never;
@@ -810,6 +810,46 @@ export interface components {
              * @description How many admins the organization has among the people who can sign in: once there is one, the variable does nothing.
              */
             admins: number;
+        };
+        CIClaims: {
+            /** @description The account that started the run, as the forge named it. */
+            actor?: string;
+            /** @description The commit the job ran on, 40 hexadecimal characters. */
+            commit: string;
+            /** @description The event that started the job: push, pull_request, workflow_dispatch or schedule. */
+            event: string;
+            /** @description The forge: github. */
+            forge: string;
+            /** @description The host of the forge's repositories: github.com for GitHub's own issuer, and the issuer's own host for any other. */
+            host: string;
+            /**
+             * Format: int64
+             * @description The pull request's number, read from refs/pull/<n>/merge or refs/pull/<n>/head. Absent for any other ref.
+             */
+            pullRequest?: number;
+            /** @description The ref the job ran on: refs/heads/main, or refs/pull/<n>/merge. */
+            ref: string;
+            /** @description The repository, owner/name, as the forge named it when the job ran. */
+            repository: string;
+            /**
+             * Format: int64
+             * @description The repository's numeric id, which a rename does not change.
+             */
+            repositoryId: number;
+            /**
+             * Format: int64
+             * @description Which attempt of the workflow run the job was.
+             */
+            runAttempt: number;
+            /**
+             * Format: int64
+             * @description The forge's id of the workflow run.
+             */
+            runId: number;
+            /** @description github-hosted or self-hosted. */
+            runnerEnvironment?: string;
+            /** @description The workflow's file, from the repository's root: .github/workflows/quorum.yml. */
+            workflow: string;
         };
         CITrust: {
             /** @description The host of each CI issuer whose tokens the platform checks, with its port when the issuer's URL names one. Empty when none is trusted: results then arrive by upload alone. */
@@ -1571,10 +1611,17 @@ export interface components {
         Outcome: {
             /** @description True when these exact bytes are a run of the project already: nothing changed. */
             duplicate: boolean;
+            /**
+             * Format: int64
+             * @description The gaps the result lists (meta.incomplete): what the review could not cover. Zero for a result stored unread.
+             */
+            gaps: number;
             /** @description The platform's words for a result that was kept unread. */
             note?: string;
             /** @description What the run holds of each profile, empty while nothing was read of it. */
             profiles: components["schemas"]["ProfileCounts"][];
+            /** @description The project the result was uploaded to: the slug of the address and the name people read, so that a job's log can say where its result went. */
+            project: components["schemas"]["ProjectRef"];
             run: components["schemas"]["RunRef"];
             /**
              * @description read: a new run, read. stored-unread: a new run kept unread, for a release the platform does not hold yet. duplicate: these bytes are a run of the project already.
@@ -1917,6 +1964,8 @@ export interface components {
             view?: "full" | "public";
         };
         RunRow: {
+            /** @description What the CI job that submitted it was, for a run whose provenance is ci. */
+            claims?: components["schemas"]["CIClaims"];
             /**
              * Format: int64
              * @description How long the review took, as the result states it.
@@ -1942,6 +1991,11 @@ export interface components {
              * @description The run's number in its project.
              */
             number: number;
+            /**
+             * @description How the result reached the platform.
+             * @enum {string}
+             */
+            provenance: "upload" | "ci" | "runner";
             /** @description The quorum release that wrote the result. */
             quorumVersion: string;
             /**
@@ -1968,6 +2022,8 @@ export interface components {
              * @description meta.usage.outputTokens. Absent in a public view and when the result holds none.
              */
             tokensOut?: number;
+            /** @description The name of the person who uploaded it, empty when it was not a person. */
+            uploadedBy: string;
             /**
              * @description A full result or a public view. Empty while nothing was read of it.
              * @enum {string}
@@ -2055,6 +2111,8 @@ export interface components {
             runs: components["schemas"]["RunStat"][];
         };
         RunView: {
+            /** @description What the CI job that submitted it was, for a run whose provenance is ci: the claims its forge's token made, as the platform verified them. */
+            claims?: components["schemas"]["CIClaims"];
             /**
              * Format: int64
              * @description How long the review took.
