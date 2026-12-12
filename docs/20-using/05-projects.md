@@ -44,6 +44,8 @@ The name and the slug are filled from the repository as you type it, until you w
 
 `Settings`, in the sidebar under the project's name and in a row's menu, leads to `/projects/<project>/settings`. The card `Details` holds `Name`, `Repository` and `Default branch`, which an admin edits, and `Slug`, which is read-only: it names the project in every address and in printed links, and a team that wants another slug adds a project. `Save changes` saves what changed and `Saved.` says it did; a field the platform refuses is said under it. Anyone else reads the same values, as text, and sees no field to change.
 
+The card `Results from CI`, between the two, holds the project's trust bindings and the job a CI runs to submit a result, which an admin adds, edits, removes and copies, and which anyone else is told is an admin's: [Results from CI](./25-results-from-ci.md#setting-it-in-the-app) says each field. The slug is in the job's last line, which is one more reason it never changes. The dashboard of an active project no result has reached links an admin to the card, `Add one step to its CI`, and `#results-from-ci` in the address puts the focus on its heading.
+
 The card `Archive`, for an admin, says what archiving does and holds `Archive this project…`.
 
 ## Archiving and restoring
@@ -73,12 +75,12 @@ An archived project reads as it was: its dashboard, findings, runs, decisions an
 | Read the projects, the settings page, dashboards, findings, runs and graphs | yes | yes | yes |
 | Upload a result | | yes | yes |
 | Decide a finding | | yes | yes |
-| Add a project, edit it, archive it and restore it | | | yes |
+| Add a project, edit it, archive it and restore it, and set what its CI may submit | | | yes |
 | The members and what the platform chose | | | yes |
 
 The permissions behind each row are in [roles and members](./30-roles-and-members.md#the-permissions). The page draws no control that a role cannot use: the platform checks every request again, and refuses one a role does not hold with 403 `authz.denied`.
 
-From a terminal, the same operations are `POST /v1/projects`, `PATCH /v1/projects/{project}`, `POST /v1/projects/{project}/archive` and `POST /v1/projects/{project}/restore`, which [the API page](../95-reference/10-api.md) lists with their permissions.
+From a terminal, the same operations are `POST /v1/projects`, `PATCH /v1/projects/{project}`, `POST /v1/projects/{project}/archive` and `POST /v1/projects/{project}/restore`, and CI's trust with `/v1/projects/{project}/trust-bindings`, which [the API page](../95-reference/10-api.md) lists with their permissions.
 
 ## Next
 

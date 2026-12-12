@@ -48,8 +48,13 @@ export const copyYourIdentity = 'Copy your identity'
 /** What a copy that worked says, once to a screen reader and for two seconds beside the button. */
 export const copied = 'Copied.'
 
-/** What a copy that did not work says: the identity is selectable whole, so a person copies it themselves. */
-export const notCopied = 'Not copied: select the identity and copy it.'
+/** What the members' and the no-role pages copy, as the words of a copy that did not work name it. */
+export const theIdentity = 'the identity'
+
+/** What a copy that did not work says, naming what was to be copied (with its article): it is selectable whole, so a person copies it themselves. */
+export function notCopied(what: string): string {
+  return `Not copied: select ${what} and copy it.`
+}
 
 /** The roles a person can hold, as the page says them: the API's `none` is `no role`. */
 export const roleOptions: readonly { word: string, role: Role }[] = [

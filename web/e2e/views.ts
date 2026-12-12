@@ -15,6 +15,8 @@ export interface Where {
   empty?: string
   /** An archived project, for the views of one. */
   archived?: string
+  /** A project that holds a trust binding, for the views of CI's trust. */
+  ci?: string
 }
 
 /** A view of the app, as the specs that open every view say it. */
@@ -196,6 +198,42 @@ async function refuseChoices(page: Page) {
   }))
 }
 
+/** Answers the read of a project's trust bindings as a platform would that trusts no CI issuer, so that the card says it. */
+async function trustNoIssuer(page: Page) {
+  await page.route('**/v1/projects/*/trust-bindings', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ items: [], issuers: [], project: 'no-issuer', submitURL: 'https://platform.example.com' }),
+  }))
+}
+
+/** Waits until the card of CI's trust of a project that holds no binding has read it, which the page's own parts do not wait for. */
+async function cardOfCiRead(page: Page) {
+  await expect(page.getByText('No trust binding yet.', { exact: true })).toBeVisible()
+}
+
+// The card of CI's trust is done once it has what it draws: with a binding, the job to copy; the dialogs by their first field.
+const jobToCopy = (page: Page) => page.getByText('The job to copy', { exact: true })
+const bindingForm = (page: Page) => page.locator('[role="dialog"] #ci-name')
+
+/** Opens the form that adds a trust binding. */
+async function askToAddBinding(page: Page) {
+  await expect(jobToCopy(page)).toBeVisible()
+  await page.locator('#ci-add').click()
+}
+
+/** Sends the form of a trust binding with its two ids empty, which the platform refuses under them. */
+async function sendNoIds(page: Page) {
+  await askToAddBinding(page)
+  await expect(bindingForm(page)).toBeVisible()
+  await page.locator('[role="dialog"] button[type="submit"]').click()
+}
+
+/** Opens the question that asks before a trust binding is removed. */
+async function askToRemoveBinding(page: Page) {
+  await expect(jobToCopy(page)).toBeVisible()
+  await page.locator('#ci-remove-ci').click()
+}
+
 /** The views of the shared server, which a project of a result and a finding of it open. */
 export const mainViews: View[] = [
   { name: 'sign-in', path: () => '/sign-in', as: null, ready: heading('Sign in to quorum-platform') },
@@ -244,9 +282,16 @@ export const mainViews: View[] = [
   { name: 'projects-add', path: () => '/projects#add-project', as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Add a project', exact: true }) },
   { name: 'projects-archive-dialog', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('alertdialog', { name: /^Archive .+\?$/ }), steps: askToArchive },
   { name: 'projects-viewer', path: () => '/projects', as: people.viewer.subject, ready: projectsTable },
-  { name: 'project-settings', path: ({ project }) => `/projects/${project}/settings`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Save changes', exact: true }) },
+  { name: 'project-settings', path: ({ project }) => `/projects/${project}/settings`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Save changes', exact: true }), steps: cardOfCiRead },
+  { name: 'settings-ci', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: jobToCopy },
+  { name: 'settings-ci-off', path: ({ project }) => `/projects/${project}/settings`, as: people.admin.subject, ready: page => page.getByText('This platform trusts no CI issuer, so results arrive by upload alone. An operator sets QUORUM_PLATFORM_CI_ISSUERS.', { exact: true }), before: trustNoIssuer },
+  { name: 'settings-ci-viewer', path: ({ ci }) => `/projects/${ci}/settings`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot manage CI\'s trust: an admin can.', { exact: true }) },
+  { name: 'settings-ci-add', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: bindingForm, steps: askToAddBinding },
+  { name: 'settings-ci-add-refused', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: page => page.locator('#ci-ids-error'), steps: sendNoIds },
+  { name: 'settings-ci-remove', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: page => page.locator('[role="alertdialog"]'), steps: askToRemoveBinding },
   { name: 'project-settings-viewer', path: ({ project }) => `/projects/${project}/settings`, as: people.viewer.subject, ready: page => page.getByRole('region', { name: 'Details', exact: true }) },
-  { name: 'project-settings-archived', path: ({ archived }) => `/projects/${archived}/settings`, as: people.admin.subject, ready: page => page.getByText('This project is archived', { exact: false }) },
+  // The last view that opens a project is this one, archived: `/upload` leads a person to the project they opened last unless it is archived, and the `upload` view of a later pass needs the chooser.
+  { name: 'project-settings-archived', path: ({ archived }) => `/projects/${archived}/settings`, as: people.admin.subject, ready: page => page.getByText('This project is archived', { exact: false }), steps: cardOfCiRead },
   { name: 'members', path: () => '/settings/members', as: people.admin.subject, ready: membersTable },
   { name: 'members-no-match', path: () => '/settings/members', as: people.admin.subject, ready: page => page.getByText('No person matches this search.', { exact: true }), steps: searchNobody },
   { name: 'members-role-refused', path: () => '/settings/members', as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'The organization keeps at least one admin.' }), steps: lowerTheOneAdmin },

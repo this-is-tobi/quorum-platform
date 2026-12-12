@@ -2,7 +2,7 @@ import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, decide, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, test, upload } from './fixtures'
+import { archiveProject, decide, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, test, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { startStack } from './stack'
@@ -250,6 +250,7 @@ test.describe('the views of the shared server', () => {
     let project = ''
     let empty = ''
     let archived = ''
+    let ci = ''
     let finding = 0
     let decided = 0
     let publicProject = ''
@@ -289,6 +290,10 @@ test.describe('the views of the shared server', () => {
         archived = freshSlug('a11y-archived')
         await newProject(person, archived)
         await archiveProject(person, archived)
+        // A project that trusts a CI job: the settings card with a binding, the job to copy and the dialogs.
+        ci = freshSlug('a11y-ci')
+        await newProject(person, ci)
+        await trustBinding(person, ci)
         // The long queue of the focus check: more rows than a screen holds, ten of which it selects.
         longQueue = freshSlug('a11y-long')
         await newProject(person, longQueue)
@@ -306,7 +311,7 @@ test.describe('the views of the shared server', () => {
       }
       await person.dispose()
     }
-    shared = { appURL: main.appURL, cookies, project, finding, decided, publicProject, publicFinding, empty, archived }
+    shared = { appURL: main.appURL, cookies, project, finding, decided, publicProject, publicFinding, empty, archived, ci }
   })
 
   matrix(mainViews, () => shared)

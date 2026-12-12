@@ -1,4 +1,4 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the variants `judgement` and `status`, and a `tone` prop (`badgeTones`) that colours the icon while the words keep the text colour.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the variants `judgement` and `status`, and a `tone` prop (`badgeTones`) that colours the icon while the words keep the text colour; a destructive badge that is a link darkens under the pointer in the dark themes, as the button's does, where the kit's `hover:bg-destructive/90` lightens it under the contrast.
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
 
@@ -14,7 +14,7 @@ export const badgeVariants = cva(
         secondary:
           'border-transparent bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90',
         destructive:
-         'border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60',
+         'border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60 dark:[a&]:hover:bg-destructive/50',
         outline:
           'text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
         judgement:

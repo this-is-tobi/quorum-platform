@@ -113,6 +113,17 @@ describe('copyButton', () => {
     expect(wrapper.find('svg.lucide-check').exists()).toBe(false)
   })
 
+  it('names what it was to copy where it says it did not, as the page that draws it says it is called', async () => {
+    clipboard(undefined)
+    const wrapper = mount(CopyButton, { props: { text: 'gh api repos/example/project', name: 'Copy the command', what: 'the command' } })
+
+    await wrapper.get('button').trigger('click')
+    await settle()
+
+    expect(useAnnouncer().message.value).toBe('Not copied: select the command and copy it.')
+    expect(wrapper.text()).toContain('Not copied: select the command and copy it.')
+  })
+
   it('keeps the failure beside the button, named by it, long after the two seconds a success has', async () => {
     clipboard(undefined)
     const wrapper = mounted()

@@ -1,4 +1,4 @@
-import type { RouteLocationNamedRaw, RouteLocationNormalized, RouteLocationRaw, RouteMeta, Router, RouteRecordRaw, RouterHistory } from 'vue-router'
+import type { RouteLocationNamedRaw, RouteLocationNormalized, RouteLocationRaw, RouteMeta, Router, RouteRecordRaw, RouterHistory, RouterScrollBehavior } from 'vue-router'
 import type { ApiProblem } from '~/lib/api'
 import type { components } from '~/types/api'
 import { nextTick } from 'vue'
@@ -148,6 +148,28 @@ export function placeFocusAfterNavigation(router: Router): void {
 }
 
 /**
+ * Where the window goes after a navigation. Back and Forward return to where the person was. A change of the query or the
+ * hash alone (the queue's filters) keeps the scroll. A new page opens at the part its link names, when the page holds an
+ * element of that id, and below the sticky header, as the focus and the CSS do (`scroll-padding-top`); else at its top.
+ *
+ * The part a link names has to be asked for: the page's own focus scrolls it into view as it is drawn, and the router
+ * scrolls to the top after that, which on a screen shorter than the page's head leaves the focus out of sight.
+ */
+const scrollAfterNavigation: RouterScrollBehavior = (to, from, saved) => {
+  if (saved) {
+    return saved
+  }
+  if (to.path === from.path) {
+    return false
+  }
+  if (to.hash.length > 1 && document.getElementById(to.hash.slice(1))) {
+    const below = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)
+    return { el: to.hash, top: Number.isFinite(below) ? below : 0 }
+  }
+  return { top: 0 }
+}
+
+/**
  * A router over the app's routes, whose guard sends a person where their session says they
  * belong: the sign-in page of the platform's mode when no one is signed in, the no-role page
  * when they hold no role, and away from both once they do. When the platform did not load, the
@@ -155,9 +177,7 @@ export function placeFocusAfterNavigation(router: Router): void {
  * and then said so in the frame.
  */
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {
-  // Back and Forward return to where the person was, a new page opens at its top, and a change of the query or the
-  // hash alone (the queue's filters) keeps the scroll.
-  const router = createRouter({ history, routes, scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: 0 }) })
+  const router = createRouter({ history, routes, scrollBehavior: scrollAfterNavigation })
   placeFocusAfterNavigation(router)
   watchPageLoads(router)
   router.beforeEach(async (to): Promise<boolean | RouteLocationRaw> => {

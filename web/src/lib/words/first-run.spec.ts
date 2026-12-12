@@ -8,12 +8,17 @@ describe('firstRunWords', () => {
       line: 'Your organization\'s findings, kept across runs and triaged.',
       add: 'Add a repository',
       send: 'Send a first result',
-      sendLine: { before: 'Run quorum with ', code: '-f json', after: ', then drop the file on Upload.' },
+      sendLine: expect.any(Function),
       read: 'Read and triage',
       readLine: 'The project\'s dashboard shows what the panel kept, and what nobody has judged.',
       done: 'Done',
       anyone: 'Welcome. No project yet: an admin adds the first repository.',
     })
+  })
+
+  it('says the second step\'s line with the step to CI only for a person who may add it', () => {
+    expect(firstRunWords.sendLine(true)).toEqual({ before: 'Upload a first result: run quorum with ', code: '-f json', after: ', then drop the file on Upload, or add one step to its CI.' })
+    expect(firstRunWords.sendLine(false)).toEqual({ before: 'Upload a first result: run quorum with ', code: '-f json', after: ', then drop the file on Upload.' })
   })
 
   it('names the card of the steps', () => {

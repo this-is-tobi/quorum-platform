@@ -4,8 +4,8 @@ import FirstSteps from './FirstSteps.vue'
 
 const form = '<p data-testid="form">the form</p>'
 
-function steps(props: { added: boolean, sent?: boolean }) {
-  return mount(FirstSteps, { props, slots: { default: form } })
+function steps(props: { added: boolean, sent?: boolean, mayAddCi?: boolean }) {
+  return mount(FirstSteps, { props: { mayAddCi: true, ...props }, slots: { default: form } })
 }
 
 describe('firstSteps', () => {
@@ -17,7 +17,7 @@ describe('firstSteps', () => {
     expect(card.attributes('aria-labelledby')).toBeUndefined()
     expect(wrapper.findAll('li h2').map(heading => heading.text())).toEqual(['Add a repository', 'Send a first result', 'Read and triage'])
     expect(wrapper.findAll('li p').map(line => line.text()).filter(text => text !== 'the form')).toEqual([
-      'Run quorum with -f json, then drop the file on Upload.',
+      'Upload a first result: run quorum with -f json, then drop the file on Upload, or add one step to its CI.',
       'The project\'s dashboard shows what the panel kept, and what nobody has judged.',
     ])
     expect(wrapper.find('ol').element.tagName).toBe('OL')
@@ -27,7 +27,14 @@ describe('firstSteps', () => {
     const line = steps({ added: false }).findAll('li')[1]!.find('p')
 
     expect(line.find('code').text()).toBe('-f json')
-    expect(line.text()).toBe('Run quorum with -f json, then drop the file on Upload.')
+    expect(line.text()).toBe('Upload a first result: run quorum with -f json, then drop the file on Upload, or add one step to its CI.')
+  })
+
+  it('names the step to its CI only where the person may add it', () => {
+    const line = steps({ added: true, mayAddCi: false }).findAll('li')[1]!.find('p')
+
+    expect(line.find('code').text()).toBe('-f json')
+    expect(line.text()).toBe('Upload a first result: run quorum with -f json, then drop the file on Upload.')
   })
 
   it('draws the first step\'s form while no project is added, and marks that step as the current one', () => {

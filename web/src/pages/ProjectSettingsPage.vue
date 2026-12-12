@@ -3,6 +3,8 @@ import type { components } from '~/types/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import ArchiveDialog from '~/components/ArchiveDialog.vue'
+import CiTrustCard from '~/components/CiTrustCard.vue'
+import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
@@ -10,11 +12,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/com
 import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
 import { Skeleton } from '~/components/ui/skeleton'
+import { useAddressProject } from '~/composables/useAddressProject'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { useSlowAfter } from '~/composables/useSlowAfter'
 import { ApiProblem } from '~/lib/api'
-import { unknownProject } from '~/lib/words/dashboard'
+import { lookingForProject, projectUnchecked, unknownProject } from '~/lib/words/dashboard'
 import { failureWords, problemTitle } from '~/lib/words/problems'
 import { settingsWords } from '~/lib/words/projects'
 import { goToOverview } from '~/lib/words/shell'
@@ -22,10 +24,11 @@ import { goToOverview } from '~/lib/words/shell'
 /**
  * A project's settings (the design's 5.2): its details, which an admin edits and saves (the name, the repository and
  * the default branch; the slug is the project's address and in CI's trust, and never changes), the same values
- * read-only for anyone else and for an archived project, which the platform refuses to change, and, for an admin of
- * an active project, the card that archives it after the alert dialog's question. A refusal of the platform is shown
- * as its title: under the repository for a repository it does not accept, else under the fields. A project the list
- * does not hold is said, never another in its place.
+ * read-only for anyone else and for an archived project, which the platform refuses to change, then the card of the
+ * project's CI trust (`CiTrustCard`), drawn for every role, since it tells the ones that may not manage it which role
+ * can, and, for an admin of an active project, the card that archives it after the alert dialog's question. A refusal
+ * of the platform is shown as its title: under the repository for a repository it does not accept, else under the
+ * fields. A project the list does not hold is said, never another in its place.
  */
 type Project = components['schemas']['Project']
 
@@ -34,10 +37,10 @@ const projects = useProjects()
 const { can } = useSession()
 
 const slug = computed(() => String(route.params.project))
-const project = computed(() => projects.list.value?.find(listed => listed.slug === slug.value))
+// A project the list does not hold yet is waited for before it is said unknown, as the dashboard does.
+const address = useAddressProject(slug)
+const project = address.project
 const failed = computed(() => projects.failure.value !== null)
-const loading = computed(() => !failed.value && projects.list.value === null)
-const slow = useSlowAfter(() => loading.value)
 
 const editable = computed(() => can('projects.write') && project.value !== undefined && project.value.archivedAt === undefined && !failed.value)
 
@@ -140,9 +143,7 @@ const readOnlyRows = computed(() => project.value === undefined
   <section class="flex flex-col gap-6">
     <ProjectsFailed v-if="failed" :title="projects.failure.value ?? ''" />
 
-    <Skeleton v-else-if="loading && slow" class="h-40 w-full max-w-3xl" />
-
-    <section v-else-if="project === undefined && !loading" class="flex flex-col items-start gap-3">
+    <section v-else-if="address.state.value === 'unknown'" class="flex flex-col items-start gap-3">
       <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
         <ShownText :text="unknownProject(slug)" />
       </h1>
@@ -152,6 +153,26 @@ const readOnlyRows = computed(() => project.value === undefined
         </RouterLink>
       </Button>
     </section>
+
+    <section v-else-if="address.state.value === 'unread'" class="flex flex-col gap-3">
+      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+        <ShownText :text="slug" />
+      </h1>
+      <ProblemNotice :message="projectUnchecked(slug)" @reload="address.check()" />
+    </section>
+
+    <section v-else-if="address.state.value === 'looking'" class="flex flex-col gap-3">
+      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+        <ShownText :text="slug" />
+      </h1>
+      <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
+      <p role="status" class="min-h-5 text-sm text-muted-foreground">
+        <ShownText v-if="address.slow.value" :text="lookingForProject(slug)" />
+      </p>
+      <Skeleton v-if="address.slow.value" class="h-24 w-full max-w-3xl" />
+    </section>
+
+    <Skeleton v-else-if="address.state.value === 'loading' && address.slow.value" class="h-40 w-full max-w-3xl" />
 
     <template v-else-if="project !== undefined">
       <h1 class="text-xl font-semibold tracking-tight">
@@ -239,6 +260,9 @@ const readOnlyRows = computed(() => project.value === undefined
           </form>
         </CardContent>
       </Card>
+
+      <!-- Keyed by the project, so that one project's bindings are never drawn under another's. -->
+      <CiTrustCard :key="project.slug" :project="project" />
 
       <Card v-if="editable" role="region" :aria-label="settingsWords.archive" class="max-w-3xl">
         <CardHeader>

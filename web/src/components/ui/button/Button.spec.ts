@@ -4,6 +4,14 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import { Button } from '.'
 
 describe('button', () => {
+  // White text on the kit's `hover:bg-destructive/90` is 3.35:1 in the dark theme (2.4:1 at more contrast): the dark themes darken it.
+  it('darkens a destructive button under the pointer in the dark themes, where the kit\'s lightening fails contrast', () => {
+    const classes = mount(Button, { props: { variant: 'destructive' } }).classes()
+
+    expect(classes).toContain('dark:hover:bg-destructive/50')
+    expect(classes).toContain('hover:bg-destructive/90')
+  })
+
   it('is a button that submits nothing unless it says so', () => {
     expect(mount(Button, { slots: { default: 'Cancel' } }).attributes('type')).toBe('button')
   })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Upload } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ClaimsHeld from '~/components/charts/graphs/ClaimsHeld.vue'
 import JudgementTime from '~/components/charts/graphs/JudgementTime.vue'
@@ -16,15 +16,17 @@ import StatTile from '~/components/StatTile.vue'
 import { Button } from '~/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '~/components/ui/empty'
 import { Skeleton } from '~/components/ui/skeleton'
+import { useAddressProject } from '~/composables/useAddressProject'
 import { loadWords } from '~/composables/useLoad'
 import { useNow } from '~/composables/useNow'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
-import { useSlowAfter } from '~/composables/useSlowAfter'
 import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
 import { repositoryLink } from '~/lib/repository'
+import { ciAnchor } from '~/lib/words/ci'
 import {
+  addCiStep,
   aroundTime,
   defaultBranch,
   emptyDescription,
@@ -71,50 +73,15 @@ const slug = computed(() => String(route.params.project))
 const stats = useStats('/v1/projects/{project}', () => ({ project: slug.value }))
 const now = useNow()
 
-// The list loaded and does not hold the address's project: nothing of another project is drawn in its place. The
-// list shown may be older than the address, so the page says the project is unknown only once a read of the list that
-// was asked for after the address was reached lacks it. Until then it waits, asking for such a read itself (one
-// that was under way when the address was reached may have been asked for before it); a read that failed is no
-// answer, and the page says so, with a `Reload`, and never that the project is unknown.
-const missing = computed(() => projects.list.value !== null && !projects.list.value.some(listed => listed.slug === slug.value))
-const reached = ref(Date.now())
-const unread = ref(false)
-const fresh = computed(() => projects.readFrom.value !== undefined && projects.readFrom.value >= reached.value)
-let checking = false
+// The list may be older than the address: the helper waits for a read of it before it says the project is unknown, and says
+// a read that failed is no answer (`unread`).
+const address = useAddressProject(slug)
+const waiting = computed(() => address.state.value === 'looking')
+const unreadList = computed(() => address.state.value === 'unread')
+const unknown = computed(() => address.state.value === 'unknown')
+const slow = address.slow
 
-async function check() {
-  if (checking) {
-    return
-  }
-  checking = true
-  unread.value = false
-  try {
-    await projects.refresh()
-    if (!fresh.value) {
-      await projects.refresh()
-    }
-  } finally {
-    checking = false
-  }
-  unread.value = missing.value && !fresh.value
-}
-
-watch(slug, () => {
-  reached.value = Date.now()
-  unread.value = false
-})
-watch([slug, missing], () => {
-  if (missing.value && !fresh.value && !checking && !unread.value) {
-    void check()
-  }
-}, { immediate: true })
-
-const waiting = computed(() => missing.value && !fresh.value && !unread.value)
-const unreadList = computed(() => missing.value && !fresh.value && unread.value)
-const unknown = computed(() => missing.value && fresh.value)
-const slow = useSlowAfter(() => waiting.value)
-
-const project = computed(() => projects.list.value?.find(listed => listed.slug === slug.value) ?? stats.data.value ?? undefined)
+const project = computed(() => address.project.value ?? stats.data.value ?? undefined)
 const name = computed(() => project.value?.name ?? slug.value)
 const repository = computed(() => project.value === undefined ? undefined : repositoryLink(project.value.repository))
 const summary = computed(() => stats.data.value?.summary)
@@ -128,12 +95,16 @@ const failure = computed(() => problem.value === undefined ? '' : loadWords(summ
 
 // An archived project takes no result: it has no first steps to show, and no upload to offer.
 const archived = computed(() => project.value?.archivedAt !== undefined)
-const firstSteps = computed(() => projects.list.value?.length === 1 && !missing.value && summary.value !== undefined && lastRun.value === undefined && !archived.value)
+const firstSteps = computed(() => projects.list.value?.length === 1 && address.project.value !== undefined && summary.value !== undefined && lastRun.value === undefined && !archived.value)
 
 // The summary says no run was read: the page then has one next step to show, and no card of what needs attention.
 const noRun = computed(() => summary.value !== undefined && lastRun.value === undefined)
 const mayUpload = computed(() => session.can('runs.upload') && !archived.value)
 const hasSettings = computed(() => router.hasRoute('project-settings'))
+// The card of the settings where a CI job's trust is set: drawn for the role that manages it, and not for an archived project,
+// which takes no result, from CI either.
+const ciTarget = computed(() => ({ name: 'project-settings', params: { project: slug.value }, hash: `#${ciAnchor}` }))
+const mayAddCi = computed(() => hasSettings.value && session.can('projects.write') && !archived.value)
 
 const runTime = computed(() => lastRun.value === undefined ? '' : relativeTime(lastRun.value.receivedAt, now.value))
 const runLine = computed(() => lastRun.value === undefined ? '' : aroundTime(lastRunLine(lastRun.value.number, lastRun.value.head, runTime.value, lastRun.value.view), runTime.value))
@@ -186,7 +157,7 @@ const tiles = computed<Tile[]>(() => {
     <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
       <ShownText :text="slug" />
     </h1>
-    <ProblemNotice :message="projectUnchecked(slug)" @reload="check()" />
+    <ProblemNotice :message="projectUnchecked(slug)" @reload="address.check()" />
   </section>
   <section v-else-if="waiting" class="flex flex-col gap-3">
     <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
@@ -232,13 +203,20 @@ const tiles = computed<Tile[]>(() => {
       </div>
     </header>
 
-    <FirstSteps v-if="firstSteps" added>
-      <template v-if="mayUpload" #send>
-        <Button as-child variant="outline" size="sm">
-          <RouterLink :to="{ name: 'upload', params: { project: slug } }">
-            {{ uploadResult }}
-          </RouterLink>
-        </Button>
+    <FirstSteps v-if="firstSteps" added :may-add-ci="mayAddCi">
+      <template v-if="mayUpload || mayAddCi" #send>
+        <div class="flex flex-wrap gap-2">
+          <Button v-if="mayUpload" as-child variant="outline" size="sm">
+            <RouterLink :to="{ name: 'upload', params: { project: slug } }">
+              {{ uploadResult }}
+            </RouterLink>
+          </Button>
+          <Button v-if="mayAddCi" as-child variant="link" size="sm">
+            <RouterLink :to="ciTarget">
+              {{ addCiStep }}
+            </RouterLink>
+          </Button>
+        </div>
       </template>
     </FirstSteps>
 
@@ -249,14 +227,21 @@ const tiles = computed<Tile[]>(() => {
           <Upload />
         </EmptyMedia>
         <EmptyTitle>{{ emptyTitle }}</EmptyTitle>
-        <EmptyDescription><ShownText :text="emptyDescription(name)" /></EmptyDescription>
+        <EmptyDescription><ShownText :text="emptyDescription(name, mayAddCi)" /></EmptyDescription>
       </EmptyHeader>
-      <EmptyContent v-if="mayUpload">
-        <Button as-child variant="outline" size="sm">
-          <RouterLink :to="{ name: 'upload', params: { project: slug } }">
-            {{ uploadResult }}
-          </RouterLink>
-        </Button>
+      <EmptyContent v-if="mayUpload || mayAddCi">
+        <div class="flex flex-wrap justify-center gap-2">
+          <Button v-if="mayUpload" as-child variant="outline" size="sm">
+            <RouterLink :to="{ name: 'upload', params: { project: slug } }">
+              {{ uploadResult }}
+            </RouterLink>
+          </Button>
+          <Button v-if="mayAddCi" as-child variant="link" size="sm">
+            <RouterLink :to="ciTarget">
+              {{ addCiStep }}
+            </RouterLink>
+          </Button>
+        </div>
       </EmptyContent>
     </Empty>
 

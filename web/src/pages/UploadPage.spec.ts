@@ -164,6 +164,41 @@ describe('uploadPage', () => {
     })
   })
 
+  it('draws the form when the read of the list brings a project created elsewhere, and never says it unknown', async () => {
+    let reads = 0
+    fake.answer('GET /v1/projects', () => ({ body: ++reads === 1 ? [project] : [project, other] }))
+    const { wrapper } = await page('/projects/other-project/upload')
+
+    expect(wrapper.text()).not.toContain('No such project')
+    expect(wrapper.find('input[type="file"]').exists()).toBe(true)
+    expect(wrapper.find('dl').text()).toContain('Other')
+    expect(reads).toBe(2)
+  })
+
+  it('says no project is unknown, and draws no form, while the read of the list that the address waits for is under way', async () => {
+    fake.answer('GET /v1/projects', { body: [project] })
+    // The shell's read answers; the read the page asks for after it is held back, as a slow one is.
+    let reads = 0
+    platform.current = request => new URL(request.url).pathname === '/v1/projects' && ++reads > 1 ? new Promise<Response>(() => undefined) : fake.fetch(request)
+    const { wrapper } = await page('/projects/other-project/upload')
+
+    expect(wrapper.text()).not.toContain('No such project')
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    expect(wrapper.find('select').exists()).toBe(false)
+  })
+
+  it('says the project is not known, and offers a Reload, when the read of the list that would tell failed', async () => {
+    let reads = 0
+    fake.answer('GET /v1/projects', () => ++reads === 1 ? { body: [project] } : problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    const { wrapper } = await page('/projects/other-project/upload')
+
+    expect(wrapper.text()).not.toContain('No such project')
+    expect(wrapper.find('[role="alert"]').text()).toContain('Whether other-project is a project you can read is not known: the list of projects did not load. Reload to try again.')
+    expect(wrapper.find('[role="alert"] button').text()).toBe('Reload')
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+  })
+
   it('draws no form for a project of the address the list does not hold: it says so, and leads to the chooser', async () => {
     fake.answer('GET /v1/projects', { body: [project] })
     const { wrapper, router } = await page(`/projects/gh${encodeURIComponent(String.fromCharCode(0x202E))}ost/upload`)

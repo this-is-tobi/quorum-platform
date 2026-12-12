@@ -1,4 +1,4 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: a button that is no link and names no type is type="button", so that inside a form it submits only when it says type="submit"; a `busy` prop and an `aria-disabled` button look disabled and ignore a press while keeping the focus, which `disabled` drops to `body` in every engine.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: a button that is no link and names no type is type="button", so that inside a form it submits only when it says type="submit"; a `busy` prop and an `aria-disabled` button look disabled and ignore a press while keeping the focus, which `disabled` drops to `body` in every engine; a destructive button darkens under the pointer in the dark themes, where the kit's `hover:bg-destructive/90` lightens it to 3.35:1 against its white text.
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
 
@@ -12,7 +12,7 @@ export const buttonVariants = cva(
         default:
           'bg-primary text-primary-foreground hover:bg-primary/90',
         destructive:
-          'bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60',
+          'bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60 dark:hover:bg-destructive/50',
         outline:
           'border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50',
         secondary:

@@ -1,6 +1,6 @@
 # Results from CI
 
-A CI job can send quorum's result to the platform without a person's password or a secret stored in the CI: the job shows the token its CI gives it, the platform trades that token for one that uploads to one project, and `quorum-runner` does both and prints what the platform made of the result. This page is what a submission is, what a project trusts of a CI so that a job may submit, where to get the command, how to run it, and each line and exit it ends with.
+A CI job can send quorum's result to the platform without a person's password or a secret stored in the CI: the job shows the token its CI gives it, the platform trades that token for one that uploads to one project, and `quorum-runner` does both and prints what the platform made of the result. This page is what a submission is, what a project trusts of a CI so that a job may submit and where an admin sets it, where to get the command, how to run it, and each line and exit it ends with.
 
 ## What a submission is
 
@@ -33,7 +33,64 @@ An admin writes one with `PUT /v1/projects/{project}/trust-bindings/{binding}`, 
 }
 ```
 
-A binding is read by `projects.write`, which only an admin holds, since who may submit decides what a project holds.
+A binding is read and written by `projects.write`, which only an admin holds, since who may submit decides what a project holds.
+
+### Setting it in the app
+
+An admin sets a project's trust on its settings page, in the card `Results from CI`, between `Details` and `Archive`. The dashboard of an active project no result has reached leads an admin to it with `Add one step to its CI`, in its empty card and in the second of the first steps; the empty card's sentence names that step to an admin alone. The card says what a CI job does here, then lists the project's bindings, one line each with `Edit` and `Remove`, and ends with `Add a trust binding`:
+
+```text
+Results from CI
+ci: acme/payments (repository id 74, owner id 65) · .github/workflows/review.yml · push, pull_request   [Edit] [Remove]
+                                                                                       [Add a trust binding]
+Waiting for a first submission
+```
+
+`Add a trust binding` and `Edit` open one form. A name the project already holds is refused and never replaced, so an add cannot overwrite a binding by accident, and an edit keeps the name, which is the binding's address. Each field is the member of the binding it is named for:
+
+| Field | What to write |
+| --- | --- |
+| `Name` | Letters, digits and hyphens. It starts on the first of `ci`, `ci-2`, `ci-3` the project does not hold |
+| `Forge` | The CI's issuer, written `GitHub Actions, token.actions.githubusercontent.com`. It is text while the platform trusts one issuer, and a choice when it trusts several |
+| `Repository` | `owner/name`, as on github.com, which people read. It starts on the project's own repository |
+| `Repository id` and `Owner id` | The two numbers a token is matched on, which no rename or transfer of the repository changes: a name can pass to someone else, and a token of theirs would then match a binding that was written for you. The form shows the command that prints them, `gh api repos/<owner>/<name> --jq '.id, .owner.id'`, with `Copy the command`; it writes the repository in only when what you typed reads as `owner/name`, since a command is pasted into a shell |
+| `Workflow file` | The workflow that submits, `.github/workflows/quorum.yml` to start. A workflow of another repository does not match |
+| `Events` | `push` and `pull_request` to start; `workflow_dispatch` and `schedule` are the others. `pull_request_target` is not offered |
+
+The form asks nothing of the browser: the platform judges every field, and says what is wrong in its own words under the field, which is marked invalid and takes the focus (the first of the two ids for the ids, the first event for the events). The name alone is held first, since it is the last part of the route the form sends to: an empty name, or one with a slash, a space or anything but letters, digits and hyphens, is said under `Name` in the platform's words for it, `The name is 1 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit.`, and no request is made. A refusal that belongs to no field, such as a ninth binding, is said above the buttons. `Save the trust binding` saves, closes the form, says `Saved the trust binding <name>.` to a screen reader, with `The job to copy is below.` when the save is what brings the job, and puts the focus on the saved row's `Edit`; `Cancel` and Escape close it and give the focus back to the button that opened it.
+
+`Remove` asks first, `Remove the trust binding <name>?`, and says what ends with it: the jobs it accepted can no longer submit, and the submit tokens it gave stop working now. `Remove` in the dialog removes it, says `Removed the trust binding <name>.` and puts the focus on `Add a trust binding`; `Cancel` and Escape remove nothing and give the focus back to the `Remove` that asked. A refusal stays in the dialog.
+
+**The job to copy** is under the list once the project holds a binding that can match a token, one whose issuer the platform trusts, with the sentence that says where the runner must reach, the platform's public address. It is the YAML of one job, with the platform's address and the project's slug in its last line, in a block a keyboard reaches with Tab, and `Copy the job` copies it whole:
+
+```yaml
+  submit:
+    needs: review
+    if: ${{ !cancelled() && needs.review.result != 'skipped' }}
+    runs-on: self-hosted
+    permissions:
+      actions: read
+      id-token: write
+    steps:
+    - uses: actions/download-artifact@v8
+      if: ${{ needs.review.outputs.result-id != '' }}
+      with:
+        artifact-ids: ${{ needs.review.outputs.result-id }}
+        path: ${{ runner.temp }}
+    - run: quorum-runner submit --url https://platform.example.com --project acme-payments "$RUNNER_TEMP/quorum-result.json"
+```
+
+It goes in the workflow that runs quorum, after a job named `review` that saves the result file `quorum-result.json` as an artifact and says the artifact's id as its output `result-id`: rename them in the copy when yours differ. The job runs when `review` failed too, and downloads only when an artifact was saved. It runs on a runner that has `quorum-runner` on its path, which [Get it](#get-it) says where to find, and its `id-token: write` is the permission [Run it](#run-it) needs. The project's slug is in the last line, which is why it never changes: a workflow that names it keeps working.
+
+Under it, the card says `Waiting for a first submission` while CI has submitted nothing to the project, and `Last submission: run #17, 2h ago` once it has, the run linked and its time a time: the newest run CI submitted, which stays when its binding is removed, since the run does.
+
+What the card says in the other states:
+
+- **A role that does not manage CI's trust** reads `Your role, <role>, cannot manage CI's trust: an admin can.` in place of the list, and the app asks the platform nothing for it.
+- **A platform that trusts no CI issuer** says `This platform trusts no CI issuer, so results arrive by upload alone. An operator sets QUORUM_PLATFORM_CI_ISSUERS.`, offers no binding to add and draws no job. A binding it already holds reads `Inactive: this platform trusts no CI issuer.` and keeps `Remove`.
+- **A binding whose issuer is no longer trusted** reads `Inactive: its issuer is not trusted here any more.` It keeps `Edit`, which starts on a trusted issuer, and `Remove`. It matches no token, so it counts for neither the job nor the waiting line: while every binding is inactive, neither is drawn.
+- **An archived project** reads its bindings as they were, with no button and no job, under the archived banner, since it takes no new result.
+- **A card that did not load** says `Results from CI did not load: <the platform's title> Reload to try again.` with a `Reload` that asks again, and `Loading Results from CI…` once the read has taken 300 ms.
 
 ### The exchange
 

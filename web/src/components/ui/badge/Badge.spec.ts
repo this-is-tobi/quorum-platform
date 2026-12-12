@@ -17,6 +17,14 @@ describe('badge', () => {
     expect(classes).toContain('text-foreground')
   })
 
+  // The same white text on the same background as the destructive button's: the dark themes darken it under the pointer.
+  it('darkens a destructive badge that is a link under the pointer in the dark themes, where the kit\'s lightening fails contrast', () => {
+    const classes = mount(Badge, { props: { variant: 'destructive' } }).classes()
+
+    expect(classes).toContain('dark:[a&]:hover:bg-destructive/50')
+    expect(classes).toContain('[a&]:hover:bg-destructive/90')
+  })
+
   it('leaves the upstream outline variant as it was', () => {
     expect(mount(Badge, { props: { variant: 'outline' } }).classes()).toContain('text-foreground')
   })

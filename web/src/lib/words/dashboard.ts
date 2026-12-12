@@ -92,10 +92,12 @@ export function tileName(label: string, value: string, line: string | undefined,
 /** The title of what replaces the charts of a project no result has reached. */
 export const emptyTitle = 'Awaiting first run'
 
-/** The sentence under it. */
-export function emptyDescription(project: string): string {
-  return `No result has reached ${project} yet. Run quorum with -f json and upload the file.`
+/** The sentence under it; it names CI's step to a role that can add it, with the link that leads to the settings card where CI's trust is set. */
+export function emptyDescription(project: string, withCi: boolean): string {
+  return `No result has reached ${project} yet. Run quorum with -f json and upload the file${withCi ? ', or add one step to its CI' : ''}.`
 }
+
+export const addCiStep = 'Add one step to its CI'
 
 /** What a project's page says of a project in its address that the list does not hold: the slug is the address's, so shown text. */
 export function unknownProject(slug: string): string {
