@@ -229,6 +229,9 @@ func TestAResultIsStoredAsARunOfTheProject(t *testing.T) {
 	if coverage != 1 || byFile != 1 {
 		t.Errorf("the run holds %d coverage rows (%d for the file), want the one", byFile, coverage)
 	}
+	if n := e.count("select count(*) from runs where claims is not null"); n != 0 {
+		t.Errorf("%d runs hold claims, want none: an upload is no CI's submission, so its claims are null", n)
+	}
 }
 
 func TestAStartedAtIsKeptAtTheDatabasesPrecision(t *testing.T) {

@@ -18,9 +18,10 @@ update projects set next_run = next_run + 1 where id = $1 returning (next_run - 
 -- A result received: its bytes gzipped with their digest and size, and the release it names. It
 -- is stored unread, and read in the same transaction when its release is one the platform holds.
 -- The time it was received is taken here, once the project's row is held, so that the numbers and the
--- times of a project's runs run in the same order.
-insert into runs (org_id, project_id, number, provenance, uploaded_by, quorum_version, digest, bytes_gz, size_bytes, status, received_at)
-values (app_org(), $1, $2, 'upload', sqlc.narg(uploaded_by), $3, $4, $5, $6, 'stored-unread', clock_timestamp())
+-- times of a project's runs run in the same order. Its provenance says who submitted it, and a run
+-- that CI submitted keeps the claims the issuer's token made of the job.
+insert into runs (org_id, project_id, number, provenance, uploaded_by, quorum_version, digest, bytes_gz, size_bytes, status, claims, received_at)
+values (app_org(), $1, $2, sqlc.arg(provenance), sqlc.narg(uploaded_by), $3, $4, $5, $6, 'stored-unread', sqlc.narg(claims), clock_timestamp())
 returning id, received_at;
 
 -- name: MarkRunRead :exec

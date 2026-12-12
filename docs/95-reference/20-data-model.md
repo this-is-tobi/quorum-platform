@@ -1,6 +1,6 @@
 # The data model
 
-The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by ten migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
+The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by eleven migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
 
 **Every table forces row-level security, and the role the server connects as owns none of them.** A query that forgets to name its organization reads nothing and writes nothing, whatever the code around it does.
 
@@ -20,6 +20,7 @@ Every table but `organizations` holds an `org_id`. Identifiers are `uuid`s from 
 | `00008_finding_state` | The view `finding_state`, `effective_judgement`, `age_days`, `run_gaps` | What a finding is now, defined once for the queue and the dashboards' counts, and two indexes the dashboards' queries were measured to need: [what a finding is now](#what-a-finding-is-now) |
 | `00009_project_archive` | `projects` | When a project was archived and by whom, two columns that are both set or both null, kept by a check: an archived project takes no new result, and the organization's totals leave it out. No table and no grant: the app's role already updates the row, and [the boundary](../30-security/10-the-boundary.md) says what is refused |
 | `00010_decision_batch` | `decisions` | `batch`, the id of the batch a decision was recorded in with others by one request, and none for a decision made on its own: a batch's size is the count of the rows that hold its id, read with each decision, and the dashboards' median time to decide reads the decisions of no batch, since nobody was shown a batch's decisions one at a time. A partial index serves the count. The table keeps its grants, `select` and `insert`, and its forced row-level security |
+| `00011_ci_trust` | `trust_bindings`, `submit_tokens`, `runs` | What a project trusts of a CI system, and the tokens that trust is traded for. A trust binding names one workflow of one repository and the events it may run on, one to four of `push`, `pull_request`, `workflow_dispatch` and `schedule`: `pull_request_target`, which runs with the base repository's secrets on a pull request from a fork, is refused by a check. The repository is held by its numeric ids as well as its name, since a name can be taken by someone else. A submit token is kept as its SHA-256, names a binding or a person and never both, and ends at `expires_at`; the subject id of an issuer's token is unique per issuer, so a token exchanged once cannot be exchanged again, and a binding's token must carry both its issuer and its subject id, since a null would sit outside that key. An issuer is at most 512 bytes and a subject id 256, so that no value overflows an entry of the key. A token names its binding by the binding's id and its own project together, so a token of one project cannot name the binding of another, and a binding that still has tokens is not deleted until they are: nothing cascades. `runs.claims` keeps what the issuer's token said of the job that submitted a run, and is null for any other run. Both tables force row-level security, with the `tenant` policy |
 
 Each migration has its `-- +goose Down`, which drops what it made. A down migration is run by hand and never by the platform.
 
@@ -64,8 +65,8 @@ What the app's role may do is what each table's migration grants it, and no more
 | Grant | Tables |
 | --- | --- |
 | select, insert, update | `principals`, `projects`, `runs`, `findings` |
-| select, insert, update, delete | `memberships`, `sessions`, `local_codes` |
-| select, insert, delete | `logins` |
+| select, insert, update, delete | `memberships`, `sessions`, `local_codes`, `trust_bindings` |
+| select, insert, delete | `logins`, `submit_tokens` |
 | select, insert | `run_files`, `occurrences`, `votes`, `decisions` |
 | select | `organizations`, `deployment`, `validations`, and goose's version table |
 
@@ -95,10 +96,10 @@ quorum-platform migrate down-to <version>  # by hand: back to a version, 0 for n
 ```
 
 ```text
-migrated the database from 0 to 10; organization default
+migrated the database from 0 to 11; organization default
 ```
 
-`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 10; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
+`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 11; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
 
 A database that does not answer is waited for, every second, for five minutes. After that `migrate` exits with code 1:
 
@@ -120,8 +121,8 @@ The server looks at the database every five seconds, and `/readyz` answers 503 w
 | Reason | When |
 | --- | --- |
 | `the database did not answer` | The database cannot be reached, or does not answer within three seconds. It is ready again as soon as it answers |
-| `the database's schema 0009 is older than this binary's 0010: run quorum-platform migrate` | The migration was not run |
-| `the database's schema 0011 is newer than this binary's 0010: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
+| `the database's schema 0010 is older than this binary's 0011: run quorum-platform migrate` | The migration was not run |
+| `the database's schema 0012 is newer than this binary's 0011: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
 
 The words keep to the kind of failure. What the database said, a timeout, a refused connection or a grant that was taken away, is in the log, on the record that says the database is not ready, under `cause`.
 
@@ -136,7 +137,7 @@ not ready: the database did not answer; the OIDC issuer did not answer
 One line, in the order of the other choices, says how the platform is connected, after `database: `, as the platform page draws it ([the boundary](../30-security/10-the-boundary.md#database)):
 
 ```text
-PostgreSQL 18.7, row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified
+PostgreSQL 18.7, row-level security forced on 17 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified
 ```
 
 The last word is `verified` when the connection is encrypted and the server's certificate is checked (`sslmode=verify-full` or `verify-ca`), `used, not verified` when it is encrypted and not checked, and `not used` when it is neither. A record beside it names the organization the server serves.
@@ -145,4 +146,4 @@ The last word is `verified` when the connection is encrypted and the server's ce
 
 **`validations` is empty, and nothing reads it.** Nothing in this release runs a proof of a finding in a sandbox, so nothing writes a validation, and the finding page says "not validated". The table is keyed by the result's digest and the finding's fingerprint, so a validation would land without a migration of what people already use, and the app's role may only read the table.
 
-This release has no table for teams, trust bindings for CI, run events, match proposals, the audit chain or the keys of the runners, and nothing in it needs a column of theirs.
+This release has no table for teams, run events, match proposals, the audit chain or the keys of the runners, and nothing in it needs a column of theirs.

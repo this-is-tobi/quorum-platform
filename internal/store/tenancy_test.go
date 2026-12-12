@@ -23,7 +23,7 @@ const versionTable = "goose_db_version"
 var knownTables = []string{
 	"decisions", "deployment", "findings", "local_codes", "logins", "memberships",
 	"occurrences", "organizations", "principals", "projects", "run_files", "runs",
-	"sessions", "validations", "votes",
+	"sessions", "submit_tokens", "trust_bindings", "validations", "votes",
 }
 
 // every view the migrations make, for the same reason: the walk finds a view without the hold,
@@ -148,7 +148,7 @@ func seed(t *testing.T, d *dbtest.DB, org uuid.UUID) {
 	ctx := context.Background()
 	owner := d.Connect(t, d.OwnerConfig)
 	id := func() string { return uuid.NewString() }
-	principal, project, run, finding, occurrence := id(), id(), id(), id(), id()
+	principal, project, run, finding, occurrence, binding := id(), id(), id(), id(), id(), id()
 	digest := strings.ReplaceAll(id(), "-", "")
 	statements := []string{
 		fmt.Sprintf(`insert into principals (id, org_id, issuer, subject) values ('%s', '%s', 'https://issuer.example.com', 'subject-%s')`, principal, org, principal),
@@ -170,6 +170,12 @@ func seed(t *testing.T, d *dbtest.DB, org uuid.UUID) {
 			values (decode('%s', 'hex'), '%s', 'nonce', 'verifier', now() + interval '5 minutes')`, digest, org),
 		fmt.Sprintf(`insert into local_codes (code_hash, org_id, expires_at)
 			values (decode('%s', 'hex'), '%s', now() + interval '5 minutes')`, digest, org),
+		fmt.Sprintf(`insert into trust_bindings (id, org_id, project_id, name, issuer, repository, repository_id, owner_id, workflow, events, created_by)
+			values ('%s', '%s', '%s', 'example', 'https://token.actions.example.com', 'example/project', 74, 65,
+			        '.github/workflows/quorum.yml', '{push,pull_request}', '%s')`, binding, org, project, principal),
+		fmt.Sprintf(`insert into submit_tokens (org_id, project_id, token_hash, binding_id, issuer, subject_id, expires_at)
+			values ('%s', '%s', decode('%s', 'hex'), '%s', 'https://token.actions.example.com', 'jti-%s', now() + interval '10 minutes')`,
+			org, project, digest+digest, binding, binding),
 	}
 	err := bound(t, owner, org, func(tx pgx.Tx) error {
 		for _, statement := range statements {
@@ -489,6 +495,9 @@ var appGrants = map[string][]string{
 	"validations":   {"SELECT"},
 	"finding_state": {"SELECT"},
 	versionTable:    {"SELECT"},
+
+	"trust_bindings": {"DELETE", "INSERT", "SELECT", "UPDATE"},
+	"submit_tokens":  {"DELETE", "INSERT", "SELECT"},
 }
 
 // tablePrivilegesOf is every privilege a table can be granted on the server under
