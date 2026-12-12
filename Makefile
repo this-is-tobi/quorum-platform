@@ -145,8 +145,9 @@ tidy: ## Tidy go.mod and go.sum
 
 # The app comes first: the binary embeds what `make web` wrote, and one built
 # before it answers the app's shell with 503.
-build: web ## Build bin/quorum-platform, web app included
+build: web ## Build bin/quorum-platform (web app included) and bin/quorum-runner
 	$(GOBUILD) -o $(BUILDDIR)/quorum-platform ./cmd/quorum-platform
+	$(GOBUILD) -o $(BUILDDIR)/quorum-runner ./cmd/quorum-runner
 
 # With nothing but a database set, serve is the single-machine mode: the
 # loopback, a one-time code for the sign-in. Every setting is an environment

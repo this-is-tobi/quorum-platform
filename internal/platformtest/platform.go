@@ -54,6 +54,9 @@ type Options struct {
 	// CI is what the platform trusts of CI: the issuers a trust binding may name. Default: none, as a platform
 	// whose settings name none.
 	CI config.CI
+	// PublicHost is the host the platform's public URL is written with, as an operator may write it: Platform.Example.com:443
+	// is the same address as platform.example.com. Default: PublicHost, in lower case and with no port.
+	PublicHost string
 }
 
 // Platform is the server in the OIDC mode as it runs behind its port: the database, the
@@ -89,6 +92,9 @@ func New(t testing.TB, opts Options) *Platform {
 	cfg.BootstrapAdmin = opts.BootstrapAdmin
 	cfg.MaxResultBytes = opts.MaxResultBytes
 	cfg.CI = opts.CI
+	if opts.PublicHost != "" {
+		cfg.PublicURL = &url.URL{Scheme: cfg.PublicURL.Scheme, Host: opts.PublicHost}
+	}
 	held := opts.Contracts
 	if held == nil {
 		var err error

@@ -6,6 +6,8 @@ The platform is one Go binary, `quorum-platform`, with its web app inside. This 
 
 `quorum-platform serve` runs the `api` role, the one this release serves. `quorum-platform migrate` brings the database's schema to the build's, as the owner, before `serve` starts. `quorum-platform openapi` prints the API's document, and `quorum-platform version` says what it was built from. Its settings are environment variables, [checked before a port is bound](../20-using/40-configuration.md).
 
+The repository builds a second command, `quorum-runner`, which a CI job runs: `quorum-runner submit` reads the job's CI token, exchanges it at the platform for a token that uploads to one project, uploads the result and prints what the platform made of it. It links the standard library alone and shares no package with the platform but `internal/inert`, which shows a line of text from outside as text. [Results from CI](../20-using/25-results-from-ci.md) says what it prints.
+
 ## Two ports
 
 | Port | Default | What it serves |
@@ -149,6 +151,9 @@ The shell runs under an enforced content security policy with Trusted Types, so 
 | Package | What it is | What it does not know |
 | --- | --- | --- |
 | `cmd/quorum-platform` | The command line | |
+| `cmd/quorum-runner` | The command a CI job runs, `quorum-runner submit`, and its version | The platform: it links no package of it but `internal/runner` and, through it, `internal/inert` |
+| `internal/runner` | The submission from a job: the CI's token, its exchange for a submit token, the upload streamed from the file, the retries, the exits and the lines it prints, from the platform's answers. It links the standard library and `internal/inert` | Anything of the platform's packages: it reads the platform's answers as JSON, and a test holds its copy of their shape to the platform's own |
+| `internal/inert` | A line of text from outside shown as text: each hidden or control character becomes `<U+XXXX>`, and a line that would begin a workflow command of GitHub Actions is broken | Everything: it imports the standard library alone |
 | `internal/config` | The settings, read and checked | The rest of the platform |
 | `internal/server` | The two listeners, the middleware, the shutdown | |
 | `internal/routes` | The registry and its mux | |
