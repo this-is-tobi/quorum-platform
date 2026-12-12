@@ -184,7 +184,7 @@ on conflict (org_id, project_id, name) do update set
     workflow = excluded.workflow,
     events = excluded.events,
     updated_at = now()
-returning id, org_id, project_id, name, issuer, repository, repository_id, owner_id, workflow, events, created_by, created_at, updated_at, (xmax = 0) as created
+returning id, org_id, project_id, name, issuer, repository, repository_id, owner_id, workflow, events, created_by, created_at, updated_at
 `
 
 type UpsertTrustBindingParams struct {
@@ -199,27 +199,10 @@ type UpsertTrustBindingParams struct {
 	CreatedBy    uuid.UUID
 }
 
-type UpsertTrustBindingRow struct {
-	ID           uuid.UUID
-	OrgID        uuid.UUID
-	ProjectID    uuid.UUID
-	Name         string
-	Issuer       string
-	Repository   string
-	RepositoryID int64
-	OwnerID      int64
-	Workflow     string
-	Events       []string
-	CreatedBy    uuid.UUID
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	Created      bool
-}
-
 // A binding written under its name: a new name makes one, and a name the project holds already is
-// replaced, which keeps its id, its author and its creation time. Whether it was made is told by
-// the row's xmax, which an insert leaves at none and an update sets to the updating transaction.
-func (q *Queries) UpsertTrustBinding(ctx context.Context, arg UpsertTrustBindingParams) (UpsertTrustBindingRow, error) {
+// replaced, which keeps its id, its author and its creation time. Whether it was made is the
+// caller's to know: it reads the name under the project's lock before it writes.
+func (q *Queries) UpsertTrustBinding(ctx context.Context, arg UpsertTrustBindingParams) (TrustBinding, error) {
 	row := q.db.QueryRow(ctx, upsertTrustBinding,
 		arg.ProjectID,
 		arg.Name,
@@ -231,7 +214,7 @@ func (q *Queries) UpsertTrustBinding(ctx context.Context, arg UpsertTrustBinding
 		arg.Events,
 		arg.CreatedBy,
 	)
-	var i UpsertTrustBindingRow
+	var i TrustBinding
 	err := row.Scan(
 		&i.ID,
 		&i.OrgID,
@@ -246,7 +229,6 @@ func (q *Queries) UpsertTrustBinding(ctx context.Context, arg UpsertTrustBinding
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Created,
 	)
 	return i, err
 }

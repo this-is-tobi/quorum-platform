@@ -49,6 +49,9 @@ type Options struct {
 	// Checker is what a batch of decisions asks of each project it names: hand it one that refuses a project, which
 	// the roles of an organization never do. Default: the real one.
 	Checker triage.Checker
+	// CI is what the platform trusts of CI: the issuers a trust binding may name. Default: none, as a platform
+	// whose settings name none.
+	CI config.CI
 }
 
 // Platform is the server in the OIDC mode as it runs behind its port: the database, the
@@ -83,6 +86,7 @@ func New(t testing.TB, opts Options) *Platform {
 	cfg := OIDCConfig()
 	cfg.BootstrapAdmin = opts.BootstrapAdmin
 	cfg.MaxResultBytes = opts.MaxResultBytes
+	cfg.CI = opts.CI
 	held := opts.Contracts
 	if held == nil {
 		var err error
@@ -191,8 +195,19 @@ func (p *Platform) SetRole(principal uuid.UUID, role authz.Role) {
 // and the JSON body given, either of which may be empty.
 func (p *Platform) Do(method, target string, cookie *http.Cookie, body string) *httptest.ResponseRecorder {
 	p.T.Helper()
+	return p.DoWith(method, target, cookie, body, nil)
+}
+
+// DoWith is Do with headers the page would send besides, such as a precondition.
+func (p *Platform) DoWith(method, target string, cookie *http.Cookie, body string, header http.Header) *httptest.ResponseRecorder {
+	p.T.Helper()
 	req := httptest.NewRequestWithContext(context.Background(), method, p.Config.PublicURL.String()+target, strings.NewReader(body))
 	req.Header.Set("X-Quorum-Platform", "1")
+	for name, values := range header {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}

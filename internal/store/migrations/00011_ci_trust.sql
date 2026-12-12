@@ -86,6 +86,10 @@ alter table submit_tokens force row level security;
 create policy tenant on submit_tokens for all
     using (org_id = app_org()) with check (org_id = app_org());
 grant select, insert, delete on submit_tokens to quorum_platform_app;
+-- A binding that is changed ends its tokens by moving their expiry to the present, which keeps the
+-- subject id each one recorded: the issuer's token it was exchanged for cannot be exchanged again.
+-- The grant is that column alone, so that no token's hash, binding or subject can be rewritten.
+grant update (expires_at) on submit_tokens to quorum_platform_app;
 
 -- What the issuer's token said of the job that submitted a run, as the API shows it, kept for the run
 -- as it was received. A run that nobody's CI submitted has none. Nullable with no default, so that

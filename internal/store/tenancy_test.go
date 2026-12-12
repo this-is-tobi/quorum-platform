@@ -497,7 +497,9 @@ var appGrants = map[string][]string{
 	versionTable:    {"SELECT"},
 
 	"trust_bindings": {"DELETE", "INSERT", "SELECT", "UPDATE"},
-	"submit_tokens":  {"DELETE", "INSERT", "SELECT"},
+	// A token may be updated on its expiry alone, which is a grant on that column and is no row of this matrix:
+	// see the column-level check of the test that reads it.
+	"submit_tokens": {"DELETE", "INSERT", "SELECT"},
 }
 
 // tablePrivilegesOf is every privilege a table can be granted on the server under
@@ -575,12 +577,25 @@ func TestTheAppRoleHoldsExactlyTheGrantsOfTheMatrix(t *testing.T) {
 		}
 	}
 
-	var columnGrants int
-	err = app.QueryRow(ctx, `
-		select count(*) from pg_attribute a join pg_class c on c.oid = a.attrelid
-		where c.relnamespace = 'public'::regnamespace and a.attacl is not null`).Scan(&columnGrants)
-	if err != nil || columnGrants != 0 {
-		t.Errorf("the app holds %d column-level grants (%v), want none: the matrix is by table", columnGrants, err)
+	// The matrix is by table, with one exception, which is read as one: the expiry of a submit token, the one column a
+	// changed binding's tokens are updated on, so that no other column of a token can be rewritten.
+	columns, err := app.Query(ctx, `
+		select c.relname || '.' || a.attname from pg_attribute a join pg_class c on c.oid = a.attrelid
+		where c.relnamespace = 'public'::regnamespace and a.attacl is not null order by 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var columnGrants []string
+	for columns.Next() {
+		var column string
+		if err := columns.Scan(&column); err != nil {
+			t.Fatal(err)
+		}
+		columnGrants = append(columnGrants, column)
+	}
+	columns.Close()
+	if err := columns.Err(); err != nil || !slices.Equal(columnGrants, []string{"submit_tokens.expires_at"}) {
+		t.Errorf("the app holds the column-level grants %v (%v), want submit_tokens.expires_at alone: the matrix is by table", columnGrants, err)
 	}
 
 	// The deployment's row is the owner's to write, with the organization bound, and the

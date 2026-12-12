@@ -353,7 +353,7 @@ func TestAnotherOrganizationsBindingsAreInvisible(t *testing.T) {
 	}
 }
 
-func (f ciFixture) upsert(t *testing.T, q *db.Queries, b binding, by uuid.UUID) db.UpsertTrustBindingRow {
+func (f ciFixture) upsert(t *testing.T, q *db.Queries, b binding, by uuid.UUID) db.TrustBinding {
 	t.Helper()
 	row, err := q.UpsertTrustBinding(context.Background(), db.UpsertTrustBindingParams{
 		ProjectID: f.project, Name: b.name, Issuer: b.issuer, Repository: b.repository, RepositoryID: b.repositoryID,
@@ -365,7 +365,7 @@ func (f ciFixture) upsert(t *testing.T, q *db.Queries, b binding, by uuid.UUID) 
 	return row
 }
 
-func TestAnUpsertSaysWhetherItMadeTheBinding(t *testing.T) {
+func TestAnUpsertOfAnExistingNameKeepsTheBindingsIdentity(t *testing.T) {
 	ctx := context.Background()
 	f := newCIFixture(t)
 	other := uuid.New()
@@ -380,7 +380,7 @@ func TestAnUpsertSaysWhetherItMadeTheBinding(t *testing.T) {
 	}
 
 	// Two transactions, since a transaction's now() is the one time it started.
-	var first, second db.UpsertTrustBindingRow
+	var first, second db.TrustBinding
 	if err := f.s.WithOrg(ctx, func(q *db.Queries) error {
 		first = f.upsert(t, q, f.validBinding(), f.person)
 		return nil
@@ -396,11 +396,11 @@ func TestAnUpsertSaysWhetherItMadeTheBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !first.Created || first.CreatedBy != f.person || first.Workflow != ".github/workflows/quorum.yml" {
-		t.Errorf("the first upsert is %+v, want a binding it made, by the person who made it", first)
+	if first.CreatedBy != f.person || first.Workflow != ".github/workflows/quorum.yml" {
+		t.Errorf("the first upsert is %+v, want a binding made by the person who made it", first)
 	}
-	if second.Created || second.ID != first.ID {
-		t.Errorf("the second upsert of the same name is %+v, want the first's row, not created", second)
+	if second.ID != first.ID {
+		t.Errorf("the second upsert of the same name is %+v, want the first's row", second)
 	}
 	if second.Workflow != moved.workflow || second.RepositoryID != 75 || !slices.Equal(second.Events, moved.events) {
 		t.Errorf("the second upsert kept %s, %d, %v, want what it gave", second.Workflow, second.RepositoryID, second.Events)
@@ -510,6 +510,108 @@ func TestASubmitTokenIsFoundByItsHashOnlyWhileItLasts(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A binding that is changed ends its tokens and keeps them: the subject id each recorded still holds the
+// issuer's token it was exchanged for, which an exchange of the same token would meet.
+func TestExpiringTheTokensOfABindingEndsThemAndKeepsTheirRecords(t *testing.T) {
+	ctx := context.Background()
+	f := newCIFixture(t)
+	issuer := "https://token.actions.example.com"
+	subjects := map[byte]string{1: "jti-1", 2: "jti-2", 3: "jti-3"}
+	var ours, theirs db.TrustBinding
+	err := f.s.WithOrg(ctx, func(q *db.Queries) error {
+		other := f.validBinding()
+		other.name = "other"
+		ours, theirs = f.upsert(t, q, f.validBinding(), f.person), f.upsert(t, q, other, f.person)
+		insert := func(hash byte, binding uuid.UUID, expires time.Time) {
+			t.Helper()
+			subject := subjects[hash]
+			if _, err := q.InsertSubmitToken(ctx, db.InsertSubmitTokenParams{
+				ProjectID: f.project, TokenHash: hashOf(hash), BindingID: &binding, Issuer: &issuer, SubjectID: &subject, ExpiresAt: expires,
+			}); err != nil {
+				t.Fatalf("inserting the token %d: %v", hash, err)
+			}
+		}
+		insert(1, ours.ID, time.Now().Add(10*time.Minute))
+		insert(2, ours.ID, time.Now().Add(-2*time.Hour))
+		insert(3, theirs.ID, time.Now().Add(10*time.Minute))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = f.s.WithOrg(ctx, func(q *db.Queries) error { return q.ExpireSubmitTokensOfBinding(ctx, ours.ID) })
+	if err != nil {
+		t.Fatalf("ExpireSubmitTokensOfBinding: %v", err)
+	}
+
+	err = f.s.WithOrgRead(ctx, func(q *db.Queries) error {
+		if _, err := q.SubmitTokenByHash(ctx, hashOf(1)); !errors.Is(err, store.ErrNoRows) {
+			t.Errorf("the binding's token is still found after it ended: %v, want no row", err)
+		}
+		if _, err := q.SubmitTokenByHash(ctx, hashOf(3)); err != nil {
+			t.Errorf("another binding's token ended with this one's: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for hash, want := range map[byte]int{1: 1, 2: 1, 3: 1} {
+		if got := countBound(t, f.app, f.org, "select count(*) from submit_tokens where token_hash = $1", hashOf(hash)); got != want {
+			t.Errorf("%d rows of the token %d are kept, want %d: ending a token deletes nothing", got, hash, want)
+		}
+	}
+	if n := countBound(t, f.app, f.org, "select count(*) from submit_tokens where token_hash = $1 and expires_at <= now() and expires_at > now() - interval '1 minute'", hashOf(1)); n != 1 {
+		t.Errorf("the ended token's expiry is not the time it ended at")
+	}
+	if n := countBound(t, f.app, f.org, "select count(*) from submit_tokens where token_hash = $1 and expires_at < now() - interval '1 hour'", hashOf(2)); n != 1 {
+		t.Errorf("a token that had ended already was moved: it is left as it was")
+	}
+	err = bound(t, f.app, f.org, func(tx pgx.Tx) error {
+		return f.insertToken(tx, token{hash: hashOf(9), bindingID: &ours.ID, issuer: &issuer, subjectID: new(subjects[1])})
+	})
+	if code, constraint := violationOf(err); code != uniqueViolation || constraint != "submit_tokens_replay_key" {
+		t.Errorf("a second token for the subject id of the ended one ended with %v (%s, %s), want the replay key's refusal", err, code, constraint)
+	}
+}
+
+// The app's role may move a token's expiry and nothing else of it: a token's hash, binding and subject are what it
+// is, and an update that rewrote them would make it another's.
+func TestTheAppRoleUpdatesOnlyTheExpiryOfASubmitToken(t *testing.T) {
+	f := newCIFixture(t)
+	var updatable []string
+	err := bound(t, f.app, f.org, func(tx pgx.Tx) error {
+		rows, err := tx.Query(context.Background(), `
+			select attname from pg_attribute
+			where attrelid = 'public.submit_tokens'::regclass and attnum > 0 and not attisdropped
+				and has_column_privilege(attrelid, attnum, 'UPDATE') order by attname`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				return err
+			}
+			updatable = append(updatable, name)
+		}
+		return rows.Err()
+	})
+	if err != nil || !slices.Equal(updatable, []string{"expires_at"}) {
+		t.Errorf("the app's role may update %v (%v) of a submit token, want expires_at alone", updatable, err)
+	}
+
+	err = bound(t, f.app, f.org, func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), "update submit_tokens set token_hash = token_hash where false")
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "permission denied for table submit_tokens") {
+		t.Errorf("an update of a token's hash ended with %v, want permission denied", err)
 	}
 }
 
@@ -717,7 +819,7 @@ func TestABindingThatStillHasTokensIsNotDeleted(t *testing.T) {
 	ctx := context.Background()
 	f := newCIFixture(t)
 	issuer, subject := "https://token.actions.example.com", "jti-1"
-	var binding db.UpsertTrustBindingRow
+	var binding db.TrustBinding
 	if err := f.s.WithOrg(ctx, func(q *db.Queries) error {
 		binding = f.upsert(t, q, f.validBinding(), f.person)
 		_, err := q.InsertSubmitToken(ctx, db.InsertSubmitTokenParams{

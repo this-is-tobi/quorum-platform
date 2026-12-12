@@ -8,8 +8,8 @@ select * from trust_bindings where project_id = $1 and name = $2;
 
 -- name: UpsertTrustBinding :one
 -- A binding written under its name: a new name makes one, and a name the project holds already is
--- replaced, which keeps its id, its author and its creation time. Whether it was made is told by
--- the row's xmax, which an insert leaves at none and an update sets to the updating transaction.
+-- replaced, which keeps its id, its author and its creation time. Whether it was made is the
+-- caller's to know: it reads the name under the project's lock before it writes.
 insert into trust_bindings (org_id, project_id, name, issuer, repository, repository_id, owner_id, workflow, events, created_by)
 values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8, $9)
 on conflict (org_id, project_id, name) do update set
@@ -20,7 +20,7 @@ on conflict (org_id, project_id, name) do update set
     workflow = excluded.workflow,
     events = excluded.events,
     updated_at = now()
-returning *, (xmax = 0) as created;
+returning *;
 
 -- name: DeleteTrustBinding :one
 -- A binding taken away, by its name: its id when there was one and none when there was not, so that
