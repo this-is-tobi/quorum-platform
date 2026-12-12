@@ -71,6 +71,45 @@ USER 65532:65532
 
 ENTRYPOINT ["/usr/local/bin/oidc-test-provider"]
 
+# quorum-runner, which a CI job runs to submit a result: `docker build --target quorum-runner` makes it,
+# and a release publishes it beside the platform's image, as ghcr.io/this-is-tobi/quorum-platform-runner.
+# The platform's stage stays last, so a build with no --target is still the platform.
+#
+# It builds in a stage of its own, as the test provider does, and never takes the web build: the binary
+# links the standard library and the two packages named below, and nothing of the app. A change to any
+# other package leaves these layers alone. A package the runner starts to import must be copied here,
+# which the build of this stage in CI finds on the pull request that adds the import.
+FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS quorum-runner-build
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd/quorum-runner/ ./cmd/quorum-runner/
+COPY internal/inert/ ./internal/inert/
+COPY internal/runner/ ./internal/runner/
+
+# The version and the commit are what `quorum-runner version` prints, as the platform's are.
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+ARG COMMIT=
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
+    -trimpath \
+    -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
+    -o /out/quorum-runner \
+    ./cmd/quorum-runner
+
+# The platform's base, for the platform's reasons (the comment on the last stage): the binary alone, with
+# a CA bundle for the TLS it speaks to the CI's token service and to the platform, and a numeric user.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS quorum-runner
+
+COPY --from=quorum-runner-build /out/quorum-runner /usr/local/bin/quorum-runner
+
+USER 65532:65532
+
+ENTRYPOINT ["/usr/local/bin/quorum-runner"]
+
 # gcr.io/distroless/static: a CA bundle and the /etc/passwd entry for its
 # nonroot user, nothing else: no shell, no package manager, no libc for
 # anything to reach. Plain `scratch` would build and then fail every TLS

@@ -309,6 +309,43 @@ jobs:
       FAIL_ON_ERROR: true
       PR_NUMBER: ${{ github.event.pull_request.number }}
 
+  # quorum-runner's image, from the Dockerfile's quorum-runner target, the image
+  # a release publishes beside the platform's, as cd.yml's docker-runner. It is
+  # built for both architectures on their native runners, as build-image is, for
+  # the same reason: the arm64 leg would otherwise run for the first time on
+  # release day. PUSH: false exports each as a tarball artifact and publishes
+  # nothing from a pull request, and no job runs the image: it is built so that
+  # the stage and both architectures are known to build before a release needs
+  # them. It builds when the code changes and not for the chart alone, which
+  # does not install it. `packages: write` is required by the called workflow,
+  # as build-image's comment says, and nothing is pushed.
+  #
+  # Its name starts with the platform's, as the test provider's does, so the
+  # kind test's pattern (build-image's artifact prefix, then `*-amd64`) also
+  # matches its tarball when the job has finished before the kind test downloads.
+  # The node then loads an image no pod asks for, which changes nothing the test
+  # reads.
+  build-runner:
+    name: Build runner image
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/build-docker.yml@v0
+    permissions:
+      packages: write
+      contents: read
+    with:
+      IMAGE_NAME: ghcr.io/this-is-tobi/quorum-platform-runner
+      IMAGE_TAG: pr-${{ github.event.pull_request.number }}
+      IMAGE_CONTEXT: ./
+      IMAGE_DOCKERFILE: ./Dockerfile
+      IMAGE_TARGET: quorum-runner
+      PUSH: false
+      BUILD_AMD64: true
+      BUILD_ARM64: true
+      BUILD_ARGS: |
+        VERSION=pr-${{ github.event.pull_request.number }}
+        COMMIT=${{ github.sha }}
+
   # The chart deploys the platform, so a chart that renders wrong is a platform
   # that does not start. `ct lint` renders and lints it against the values in
   # charts/quorum-platform/ci/, and the docs half of the same workflow runs
@@ -556,6 +593,7 @@ jobs:
     - build-image
     - build-test-provider
     - scan-image
+    - build-runner
     - lint-chart
     - lint-chart-schema
     - chart-test

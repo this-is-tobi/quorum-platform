@@ -1,6 +1,6 @@
 # Results from CI
 
-A CI job can send quorum's result to the platform without a person's password or a secret stored in the CI: the job shows the token its CI gives it, the platform trades that token for one that uploads to one project, and `quorum-runner` does both and prints what the platform made of the result. This page is what a submission is, what a project trusts of a CI so that a job may submit, the command, and each line and exit it ends with.
+A CI job can send quorum's result to the platform without a person's password or a secret stored in the CI: the job shows the token its CI gives it, the platform trades that token for one that uploads to one project, and `quorum-runner` does both and prints what the platform made of the result. This page is what a submission is, what a project trusts of a CI so that a job may submit, where to get the command, how to run it, and each line and exit it ends with.
 
 ## What a submission is
 
@@ -47,9 +47,27 @@ A submit token lasts 10 minutes and uploads a result to that project, and to no 
 
 **What a binding takes back, it takes back at once.** Replacing a binding, which narrows what it trusts, ends every submit token it issued at that moment, and keeps their `jti`s, so that a CI token that was exchanged cannot be exchanged again. Deleting a binding forgets them: its tokens are deleted with it, and with them the identifiers of the CI tokens they came from. So a CI token that was exchanged under a deleted binding can be exchanged again only if an admin creates a binding that accepts it while the token still has minutes left of its 10, and nothing but that re-creation reopens it.
 
+## Get it
+
+`quorum-runner` is one static binary that links the Go standard library and nothing else, and a release of the platform attaches it, for `linux` and `darwin` on `amd64` and `arm64`, as `quorum-runner_<version>_<os>_<arch>.tar.gz`, with `checksums.txt`, which names the SHA-256 of each archive. An archive holds the binary, `LICENSE` and `NOTICE`. The build is static and its files carry the commit's time and not the build's, so two builds of a release are the same bytes.
+
+A person the repository admits downloads from the release with the GitHub CLI, signed in as someone who can read it, which is the way to get the command while the repository is private:
+
+```bash
+gh release download v<version> --repo this-is-tobi/quorum-platform --pattern 'quorum-runner_*_linux_amd64.tar.gz' --pattern checksums.txt
+sha256sum -c checksums.txt --ignore-missing
+tar -xzf quorum-runner_*_linux_amd64.tar.gz quorum-runner
+```
+
+`<version>` is the release's number, `0.3.0` for the release `v0.3.0`. The sums come from the same release as the archives, so they catch a damaged download and not a swapped one; on macOS, `shasum -a 256 -c checksums.txt --ignore-missing` reads them too.
+
+**The image and the attestations are published with a public repository.** From the first release after it is public, a release also publishes the image `ghcr.io/this-is-tobi/quorum-platform-runner`, for `linux/amd64` and `linux/arm64`, tagged with the version, its minor and major, and `latest`. Its entrypoint is the command and it holds the binary alone over the platform's own base, with no shell: `docker run --rm ghcr.io/this-is-tobi/quorum-platform-runner:<version> version` prints the version. The release's attestations are published with it: the build provenance and a signature of `checksums.txt`, which cover each archive, and the image's provenance, signature and SBOM. A private repository has none of them, since a signature writes the repository's name to a public log and GitHub's artifact attestations of a private repository are an Enterprise Cloud feature. A release made while it is private carries the archives and the checksums alone, and the next one made once it is public carries the rest.
+
+`make build` writes the command as `bin/quorum-runner` too, beside the platform's own binary, for a person who builds from the source.
+
 ## Run it
 
-`quorum-runner` is one static binary that links the Go standard library and nothing else. `make build` writes it as `bin/quorum-runner`, beside the platform's own binary, and it needs the platform's address, the project's slug and the result file:
+The command needs the platform's address, the project's slug and the result file:
 
 ```bash
 quorum-runner submit --url https://platform.example.com --project acme-payments result.json
@@ -118,7 +136,7 @@ The lines of exit `1`:
 
 | Line | When |
 | --- | --- |
-| `could not submit: the platform did not answer at <url>` | Three attempts met no answer: no connection, or no reply in 30 seconds |
+| `could not submit: the platform did not answer at <url>` | Three attempts met no answer: no connection, or no reply in time, which is 2 minutes for the upload and 30 seconds for every other request |
 | `could not submit: the platform answered <status>` | Three attempts met a 408, a 429 or a 5xx, or one met a 4xx that is no problem the runner reads |
 | `could not submit: the platform's answer could not be read` | The platform answered with success and a body the runner cannot read |
 | `could not submit: the CI did not give a token: it answered <status>` | The CI's token request failed. When it did not answer, or its answer holds no token, the line says that in its place |

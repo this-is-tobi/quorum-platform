@@ -1,9 +1,16 @@
 package repo
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/goccy/go-yaml"
 )
 
 // Go's version is stated in three files, and one pull request has to move all
@@ -68,4 +75,135 @@ func sameRelease(t *testing.T, tool string, pins []pin, cost string) {
 		t.Fatalf("%s's version differs between the files that state it: %s. One pull request moves "+
 			"all of them, and %s", tool, strings.Join(stated, ", "), cost)
 	}
+}
+
+// goreleaserConfig is the part of .goreleaser.yaml this test reads.
+type goreleaserConfig struct {
+	Version int `yaml:"version"`
+	Builds  []struct {
+		Main         string   `yaml:"main"`
+		Binary       string   `yaml:"binary"`
+		Env          []string `yaml:"env"`
+		Goos         []string `yaml:"goos"`
+		Goarch       []string `yaml:"goarch"`
+		Flags        []string `yaml:"flags"`
+		Ldflags      []string `yaml:"ldflags"`
+		ModTimestamp string   `yaml:"mod_timestamp"`
+	} `yaml:"builds"`
+	Archives []struct {
+		Formats      []string `yaml:"formats"`
+		NameTemplate string   `yaml:"name_template"`
+		Files        []struct {
+			Src  string `yaml:"src"`
+			Info struct {
+				Mtime string `yaml:"mtime"`
+			} `yaml:"info"`
+		} `yaml:"files"`
+	} `yaml:"archives"`
+	Checksum struct {
+		NameTemplate string `yaml:"name_template"`
+		Algorithm    string `yaml:"algorithm"`
+	} `yaml:"checksum"`
+	Release struct {
+		Mode string `yaml:"mode"`
+	} `yaml:"release"`
+}
+
+// What a release attaches is a binary a person copies to a machine of their own or a CI runner, so it is
+// the one binary of ./cmd/quorum-runner, static and the same bytes from the same commit: CGO off, the
+// build machine's paths trimmed, the symbol table dropped, and the files' times the commit's and not the
+// build's. It stamps a version and a commit that the binary can say, and `-X` on a variable the package
+// does not declare is dropped in silence, so the two names are read from the source. The archives are
+// named as the page tells a person to pattern-match them, the checksums file is the one attest-go reads,
+// and a release release-please already made keeps its notes: GoReleaser only attaches to it.
+func TestTheGoReleaserConfigIsStaticAndReproducible(t *testing.T) {
+	root := repoRoot(t)
+	var config goreleaserConfig
+	if err := yaml.Unmarshal([]byte(readFile(t, root, ".goreleaser.yaml")), &config); err != nil {
+		t.Fatalf(".goreleaser.yaml is not a configuration this test can read: %v", err)
+	}
+
+	if config.Version != 2 {
+		t.Errorf(".goreleaser.yaml is version %d, want 2, which release-go.yml installs by default (~> v2)", config.Version)
+	}
+	if len(config.Builds) != 1 {
+		t.Fatalf(".goreleaser.yaml has %d builds, want the one of quorum-runner", len(config.Builds))
+	}
+	build := config.Builds[0]
+	if build.Main != "./cmd/quorum-runner" || build.Binary != "quorum-runner" {
+		t.Errorf("the build is %q as %q, want ./cmd/quorum-runner as quorum-runner", build.Main, build.Binary)
+	}
+	if !slices.Equal(build.Env, []string{"CGO_ENABLED=0"}) {
+		t.Errorf("the build's environment is %q, want CGO_ENABLED=0 alone: a static binary runs on any libc and in the distroless base", build.Env)
+	}
+	if !slices.Equal(build.Flags, []string{"-trimpath"}) {
+		t.Errorf("the build's flags are %q, want -trimpath alone", build.Flags)
+	}
+	const wantLdflags = "-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}"
+	if got := strings.Join(build.Ldflags, " "); got != wantLdflags {
+		t.Errorf("the build's ldflags are %q, want %q", got, wantLdflags)
+	}
+	if build.ModTimestamp != "{{ .CommitTimestamp }}" {
+		t.Errorf("the build's mod_timestamp is %q, want the commit's, {{ .CommitTimestamp }}: two builds of a tag must be the same bytes", build.ModTimestamp)
+	}
+	goos, goarch := slices.Sorted(slices.Values(build.Goos)), slices.Sorted(slices.Values(build.Goarch))
+	if !slices.Equal(goos, []string{"darwin", "linux"}) || !slices.Equal(goarch, []string{"amd64", "arm64"}) {
+		t.Errorf("the build is for %v on %v, want darwin and linux on amd64 and arm64", goos, goarch)
+	}
+
+	declared := mainVariables(t, filepath.Join(root, "cmd", "quorum-runner", "main.go"))
+	for _, name := range []string{"version", "commit"} {
+		if !declared[name] {
+			t.Errorf("cmd/quorum-runner declares no variable %s, which the ldflags' -X main.%s would set in silence", name, name)
+		}
+	}
+
+	if len(config.Archives) != 1 {
+		t.Fatalf(".goreleaser.yaml has %d archives, want one", len(config.Archives))
+	}
+	archive := config.Archives[0]
+	if !slices.Equal(archive.Formats, []string{"tar.gz"}) {
+		t.Errorf("the archives are %q, want tar.gz alone", archive.Formats)
+	}
+	if want := "quorum-runner_{{ .Version }}_{{ .Os }}_{{ .Arch }}"; archive.NameTemplate != want {
+		t.Errorf("the archives are named %q, want %q, which the page's gh release download pattern reads", archive.NameTemplate, want)
+	}
+	var files []string
+	for _, file := range archive.Files {
+		files = append(files, file.Src)
+		if file.Info.Mtime != "{{ .CommitDate }}" {
+			t.Errorf("the archives carry %s with the time %q, want the commit's, {{ .CommitDate }}: a checkout's own file times would make two archives of one tag differ", file.Src, file.Info.Mtime)
+		}
+	}
+	if !slices.Equal(files, []string{"LICENSE", "NOTICE"}) {
+		t.Errorf("the archives carry %q beside the binary, want LICENSE and NOTICE: an Apache-2.0 work travels with them", files)
+	}
+	if config.Checksum.NameTemplate != "checksums.txt" || config.Checksum.Algorithm != "sha256" {
+		t.Errorf("the checksums are %q by %q, want checksums.txt by sha256, the file attest-go.yml reads by default", config.Checksum.NameTemplate, config.Checksum.Algorithm)
+	}
+	if config.Release.Mode != "keep-existing" {
+		t.Errorf("the release's mode is %q, want keep-existing: release-please made the release and wrote its notes, and GoReleaser only attaches to it", config.Release.Mode)
+	}
+}
+
+// mainVariables is the package-level variables a Go file declares.
+func mainVariables(t *testing.T, file string) map[string]bool {
+	t.Helper()
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := map[string]bool{}
+	for _, decl := range parsed.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			for _, name := range spec.(*ast.ValueSpec).Names {
+				declared[name.Name] = true
+			}
+		}
+	}
+	return declared
 }

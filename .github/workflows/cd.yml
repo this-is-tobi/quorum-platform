@@ -1,20 +1,26 @@
 # What a merge to main does. release-please computes the next version from the
 # conventional commits, keeps the release pull request open and, when the owner
 # merges it, writes the changelog and publishes the release. That release then
-# ships three things: the image, signed and attested; the chart, whose version
-# is bumped and committed first; and the chart's own attestation.
+# ships: quorum-runner's binaries, attached to the release and attested; the
+# platform's image and the runner's, each signed and attested; the chart, whose
+# version is bumped and committed first; and the chart's own attestation.
 #
 # While the repository is private, a release is the tag, the changelog and the
-# GitHub release alone: the image and the chart wait for the repository to be
-# public, as the comment on docker says.
+# GitHub release with the runner's binaries and their checksums: a person the
+# repository admits downloads them with `gh release download`. The images, the
+# chart and every attestation wait for the repository to be public, as the
+# comment on docker says.
 #
 # What waits for what, in this order:
 # - release-guard, then release, then release-check: a release is built from the
 #   commit it tags, or not at all (the comments on concurrency and on the
 #   guard say why).
-# - docker waits for release-check, and attest-docker for docker.
+# - binaries, docker and docker-runner wait for release-check; attest-binaries
+#   waits for binaries, attest-docker for docker and attest-docker-runner for
+#   docker-runner.
 # - bump-chart waits for attest-docker, so that no chart is bumped, published or
-#   attested while the image it names is unpushed or unsigned.
+#   attested while the image it names is unpushed or unsigned. The runner's
+#   image is no part of the chart, so nothing of the chart waits for it.
 # - chart waits for bump-chart, and attest-chart for chart.
 #
 # Published immediately, not as a draft: merging the release pull request into
@@ -156,6 +162,77 @@ jobs:
 
         echo "The release is tagged on this run's commit, $GITHUB_SHA"
 
+  # quorum-runner's binaries, for linux and darwin on amd64 and arm64, built by
+  # GoReleaser (.goreleaser.yaml) and attached with their checksums to the
+  # release release-please just made: GoReleaser never makes the release or
+  # touches its notes, as release.mode there says.
+  #
+  # On a private repository too: a release's assets are no more public than
+  # the release, and a person the repository admits gets a runner from them
+  # until the images are published. So no visibility gate here, unlike the
+  # jobs below.
+  #
+  # Granted and unused, `packages: write`, because there is no narrower option:
+  # release-go's job declares it for the configurations whose GoReleaser
+  # pushes images, a permissions block cannot be conditional, and GitHub
+  # refuses to *start* a workflow whose nested job asks for more than its
+  # caller grants. With only `contents: write` here, this whole workflow
+  # fails at validation, before a single job runs, release-please's included.
+  # .goreleaser.yaml has no `dockers:` block, so nothing in the job ever
+  # exercises the scope.
+  #
+  # A run that fails after some assets were uploaded is repaired with "Re-run
+  # failed jobs" once those assets are deleted from the release
+  # (`gh release delete-asset`): GoReleaser refuses to replace an asset that is
+  # already there, since release.replace_existing_artifacts is off.
+  binaries:
+    name: Release binaries
+    needs: [release, release-check]
+    if: ${{ needs.release.outputs.release-created == 'true' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/release-go.yml@v0
+    permissions:
+      contents: write
+      packages: write
+    with:
+      CONFIG: .goreleaser.yaml
+    # As on release: unset, the job's own token uploads the assets, which is
+    # enough. What the App buys is that the release's `release:` triggers fire.
+    secrets:
+      APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+
+  # The attestation of the exact assets binaries attached: checksums.txt names
+  # every archive, and a verifier reads it back from the release rather than a
+  # same-run copy (attest-go.yml's own notes say why that is the point).
+  # Provenance and a cosign signature of the checksums file, bound to the file
+  # and never to a tag.
+  #
+  # Only on a public repository, for the reasons given on docker below: the
+  # signature writes the repository's name to Sigstore's public transparency
+  # log, and GitHub's artifact attestations need GitHub Enterprise Cloud on a
+  # private one.
+  #
+  # No SBOM, unlike the image's. attest-go.yml makes one from the Go module
+  # at WORKING_DIRECTORY, which is the whole repository's: the platform's
+  # modules and the web app's packages, none of which the runner links. It
+  # links the standard library alone, so an inventory of the module would
+  # name dependencies of a binary that has none, and a scanner would report
+  # their advisories against it. The image's SBOM is read from the image
+  # itself, and is exact.
+  attest-binaries:
+    name: Attest binaries
+    needs: [release, binaries]
+    if: ${{ needs.release.outputs.release-created == 'true' && github.event.repository.visibility == 'public' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/attest-go.yml@v0
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      TAG: ${{ needs.release.outputs.tag-name }}
+      PROVENANCE: true
+      SIGN: true
+
   # The image is built from this repository's Dockerfile for both architectures
   # it ships, each on its native runner, and pushed under the release's version,
   # its minor (0.1) and major (0), latest, and the short commit (TAG_SHORT_SHA
@@ -205,6 +282,57 @@ jobs:
     with:
       IMAGE_NAME: ${{ needs.docker.outputs.image }}
       DIGEST: ${{ needs.docker.outputs.digest }}
+      PROVENANCE: true
+      SBOM: true
+      SIGN: true
+
+  # quorum-runner's image, from the Dockerfile's quorum-runner target: the
+  # binary alone over the platform's base, for both architectures, tagged as the
+  # platform's is. It is named under the repository's owner as the test
+  # provider's is, ghcr.io/this-is-tobi/quorum-platform-runner, and not under
+  # the platform's own name, so that a registry's page for one image never holds
+  # the other's tags. VERSION and COMMIT are what `quorum-runner version`
+  # prints.
+  #
+  # Only on a public repository, as docker above. Nothing waits for this image:
+  # the chart deploys the platform and never runs a CI job, so a failed runner
+  # image blocks neither the chart nor its attestation, and is repaired with
+  # "Re-run failed jobs" on this run.
+  docker-runner:
+    name: Release runner image
+    needs: [release, release-check]
+    if: ${{ needs.release.outputs.release-created == 'true' && github.event.repository.visibility == 'public' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/build-docker.yml@v0
+    permissions:
+      packages: write
+      contents: read
+    with:
+      IMAGE_NAME: ghcr.io/this-is-tobi/quorum-platform-runner
+      IMAGE_TAG: ${{ needs.release.outputs.version }}
+      IMAGE_CONTEXT: ./
+      IMAGE_DOCKERFILE: ./Dockerfile
+      IMAGE_TARGET: quorum-runner
+      LATEST_TAG: true
+      TAG_MAJOR_AND_MINOR: true
+      BUILD_ARGS: |
+        VERSION=${{ needs.release.outputs.version }}
+        COMMIT=${{ github.sha }}
+
+  # The runner's image gets what the platform's does, bound to the digest the
+  # push returned. The gate is stated again here and not left to docker-runner
+  # being skipped: this job is the one that signs, and what it signs is public.
+  attest-docker-runner:
+    name: Attest runner image
+    needs: [docker-runner]
+    if: ${{ github.event.repository.visibility == 'public' }}
+    uses: this-is-tobi/github-workflows/.github/workflows/attest-docker.yml@v0
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      IMAGE_NAME: ${{ needs.docker-runner.outputs.image }}
+      DIGEST: ${{ needs.docker-runner.outputs.digest }}
       PROVENANCE: true
       SBOM: true
       SIGN: true

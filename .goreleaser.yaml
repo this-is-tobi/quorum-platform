@@ -1,0 +1,111 @@
+# What a release attaches to its GitHub release: quorum-runner's binaries, the
+# command a CI job runs to submit a result to the platform. The platform's own
+# binary is not here, since it ships as the image and the chart, and nothing
+# but a person running the repository from source runs it any other way.
+#
+# A release is made by release-please, which writes its notes, and cd.yml's
+# `binaries` job runs GoReleaser against the tag that release made. GoReleaser
+# builds and attaches; it never makes the release or touches its notes.
+#
+# **The attestation is not made here, and the binaries have no SBOM.**
+# cd.yml's attest-binaries gives the checksums file below a provenance
+# attestation and a signature, once the repository is public, as the image's
+# attestations wait for it. It makes no SBOM, because attest-go.yml would
+# inventory the Go module at the repository's root: the platform's modules and
+# the web app's packages, none of which quorum-runner links, since it links
+# the standard library alone. Such a list would name dependencies of a binary
+# that has none, and a scanner would report their advisories against it.
+version: 2
+
+project_name: quorum-runner
+
+# Deliberately no `before: hooks: [go mod tidy]`, which is GoReleaser's own
+# scaffolded default. A release must build what is committed rather than tidy
+# it first: the hook rewrites go.mod and go.sum in the working tree, and
+# `goreleaser release` requires a clean tree.
+
+builds:
+  - id: quorum-runner
+    main: ./cmd/quorum-runner
+    binary: quorum-runner
+    env:
+      # Static, and deliberately. The binary is copied onto a CI runner of
+      # whatever image a team uses, and into the distroless static image
+      # beside the platform's, neither of which is the moment to find a
+      # dynamic link. It links the standard library alone, so nothing here
+      # asks for cgo, and the pure-Go resolver is the one that behaves the
+      # same on every runner.
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags:
+      # Keeps the build machine's directory layout out of the artifact.
+      - -trimpath
+    ldflags:
+      # -s -w drop the symbol table and DWARF, which nobody running a CI step
+      # reads: a panic still prints a full stack with names and line numbers,
+      # because that comes from pclntab and pclntab stays.
+      #
+      # Only symbols that exist. `-X` on a variable a package does not declare
+      # is discarded in silence, with no warning and exit 0, so a test reads
+      # cmd/quorum-runner for both names.
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.Commit}}
+    # Stamped from the commit rather than from now(), so two builds of the same
+    # tag produce the same bytes. A reproducible artifact is what makes a
+    # published digest worth anything.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: quorum-runner
+    formats: [tar.gz]
+    # Written out and not as {{ .ProjectName }}, because the page tells a
+    # person to fetch `quorum-runner_*_linux_amd64.tar.gz`: a rename of the
+    # project must not rename an asset people download by pattern.
+    name_template: "quorum-runner_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # The licence and its notice, which an Apache-2.0 work asks to travel with
+    # a copy of it. Not the README, which is the platform's: GoReleaser's
+    # default would ship it beside a binary it does not describe.
+    #
+    # Each file carries the commit's date, as the binary does through
+    # mod_timestamp: a checkout's own file times would make two archives of one
+    # tag differ.
+    files:
+      - src: LICENSE
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: NOTICE
+        info:
+          mtime: "{{ .CommitDate }}"
+
+checksum:
+  # The name attest-go.yml reads by default, and what the page's verification
+  # line (`sha256sum -c checksums.txt`) says.
+  name_template: "checksums.txt"
+  algorithm: sha256
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+# release-please writes the changelog, so GoReleaser writes none.
+changelog:
+  disable: true
+
+release:
+  # Drafted rather than published: a backstop for the one path this governs,
+  # GoReleaser making a release itself, which only happens outside cd.yml's
+  # pipeline (a manual `goreleaser release` with no release-please ahead of it).
+  # A release built that way skipped the review a merged release pull request
+  # is, so it stays a person's decision to publish.
+  #
+  # Inert in cd.yml: release-please made the release first, and GoReleaser
+  # keeps the draft state of the release it finds. What `true` still does
+  # there is skip GoReleaser's own last step, publishing: it would rename the
+  # release to its tag and mark it the latest, which release-please decided
+  # already.
+  draft: true
+  prerelease: auto
+  # Never overwrite release-please's notes with a changelog of GoReleaser's:
+  # `replace`, the other mode, would discard them silently on every release.
+  mode: keep-existing

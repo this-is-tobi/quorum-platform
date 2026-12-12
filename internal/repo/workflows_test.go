@@ -1,6 +1,8 @@
 package repo
 
 import (
+	"maps"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -21,11 +23,13 @@ type workflow struct {
 }
 
 type job struct {
-	Uses  string         `yaml:"uses"`
-	If    string         `yaml:"if"`
-	Needs any            `yaml:"needs"`
-	With  map[string]any `yaml:"with"`
-	Steps []struct {
+	Uses        string         `yaml:"uses"`
+	If          string         `yaml:"if"`
+	Needs       any            `yaml:"needs"`
+	Permissions any            `yaml:"permissions"`
+	With        map[string]any `yaml:"with"`
+	Secrets     map[string]any `yaml:"secrets"`
+	Steps       []struct {
 		Uses string `yaml:"uses"`
 	} `yaml:"steps"`
 }
@@ -309,5 +313,201 @@ func TestTestFailsOnGeneratedQueriesThatDrifted(t *testing.T) {
 	if generate := regexp.MustCompile(`(?m)^generate-check:([^#\n]*)`).FindStringSubmatch(makefile); generate == nil ||
 		!strings.Contains(" "+generate[1]+" ", " sqlc-check ") {
 		t.Errorf("the Makefile's generate-check does not depend on sqlc-check, so the local check and CI's would say different things")
+	}
+}
+
+// cdJob is a job of cd.yml.
+func cdJob(t *testing.T, id string) job {
+	t.Helper()
+	j, ok := workflows(t, repoRoot(t))[filepath.Join(".github", "workflows", "cd.yml")].Jobs[id]
+	if !ok {
+		t.Fatalf("cd.yml has no job %s", id)
+	}
+	return j
+}
+
+const (
+	releaseGo     = "this-is-tobi/github-workflows/.github/workflows/release-go.yml@v0"
+	publicGate    = "github.event.repository.visibility == 'public'"
+	releasedGate  = "needs.release.outputs.release-created == 'true'"
+	buildDocker   = "this-is-tobi/github-workflows/.github/workflows/build-docker.yml@v0"
+	attestDocker  = "this-is-tobi/github-workflows/.github/workflows/attest-docker.yml@v0"
+	attestGo      = "this-is-tobi/github-workflows/.github/workflows/attest-go.yml@v0"
+	runnerImage   = "ghcr.io/this-is-tobi/quorum-platform-runner"
+	goreleaserCfg = ".goreleaser.yaml"
+)
+
+// permissionsOf reads a job's `permissions:` as scope and level, and fails the test on any other shape.
+func permissionsOf(t *testing.T, id string, j job) map[string]string {
+	t.Helper()
+	granted, ok := j.Permissions.(map[string]any)
+	if !ok {
+		t.Fatalf("%s has permissions %v, want a block of scopes", id, j.Permissions)
+	}
+	read := map[string]string{}
+	for scope, level := range granted {
+		read[scope], _ = level.(string)
+	}
+	return read
+}
+
+// The release attaches quorum-runner's archives and checksums to the GitHub release release-please made,
+// private or public: nothing a binary asks for is a public repository's. The job calls the catalogue's
+// release-go, whose own job declares `packages: write` for the configurations that push images, and
+// GitHub refuses to start a workflow whose called job asks for more than its caller grants: a caller of
+// `contents: write` alone stops cd.yml before any job runs, release-please's among them. It waits for the
+// release check like every job that builds, since the tag it builds from is only this run's when the
+// check says so.
+func TestTheReleaseAttachesTheRunnersBinaries(t *testing.T) {
+	binaries := cdJob(t, "binaries")
+
+	if binaries.Uses != releaseGo {
+		t.Errorf("binaries uses %q, want %s", binaries.Uses, releaseGo)
+	}
+	if got := binaries.With["CONFIG"]; got != goreleaserCfg {
+		t.Errorf("binaries passes CONFIG %v, want %s", got, goreleaserCfg)
+	}
+	if _, err := os.Stat(filepath.Join(repoRoot(t), goreleaserCfg)); err != nil {
+		t.Errorf("binaries names %s: %v", goreleaserCfg, err)
+	}
+
+	needs := binaries.needs()
+	slices.Sort(needs)
+	if !slices.Equal(needs, []string{"release", "release-check"}) {
+		t.Errorf("binaries needs %v, want release and release-check: it builds the release's tag, and only when the check says the tag is this run's", needs)
+	}
+	if want := "${{ " + releasedGate + " }}"; binaries.If != want {
+		t.Errorf("binaries runs `if: %s`, want `if: %s`", binaries.If, want)
+	}
+	if strings.Contains(binaries.If, "visibility") {
+		t.Errorf("binaries runs `if: %s`, want no visibility gate: a private release carries its binaries, the way a person admitted to the repository gets one", binaries.If)
+	}
+
+	if got := permissionsOf(t, "binaries", binaries); !maps.Equal(got, map[string]string{"contents": "write", "packages": "write"}) {
+		t.Errorf("binaries has permissions %v, want contents: write and packages: write: release-go's job declares packages: write, "+
+			"and GitHub refuses to start a workflow whose called job asks for more than its caller grants", got)
+	}
+	for _, name := range []string{"APP_CLIENT_ID", "APP_PRIVATE_KEY"} {
+		if got, want := binaries.Secrets[name], "${{ secrets."+name+" }}"; got != want {
+			t.Errorf("binaries passes secret %s as %v, want %s, as release does", name, got, want)
+		}
+	}
+}
+
+// The image and the attestations are what a private repository cannot publish: the signature writes the
+// repository's name and commits to Sigstore's public transparency log, GitHub's artifact attestations
+// need GitHub Enterprise Cloud there, and the public registry takes no image of a private release. So
+// each carries the gate, the way docker does, and does not lean on the job it needs being skipped.
+func TestTheRunnersImageAndAttestationsWaitForAPublicRepository(t *testing.T) {
+	for _, id := range []string{"docker", "docker-runner", "attest-docker-runner", "attest-binaries"} {
+		if got := cdJob(t, id).If; !strings.Contains(got, publicGate) {
+			t.Errorf("%s runs `if: %s`, want it to carry %s", id, got, publicGate)
+		}
+	}
+
+	image := cdJob(t, "docker-runner")
+	if image.Uses != buildDocker {
+		t.Errorf("docker-runner uses %q, want %s", image.Uses, buildDocker)
+	}
+	if !strings.Contains(image.If, releasedGate) {
+		t.Errorf("docker-runner runs `if: %s`, want it to carry %s", image.If, releasedGate)
+	}
+	needs := image.needs()
+	slices.Sort(needs)
+	if !slices.Equal(needs, []string{"release", "release-check"}) {
+		t.Errorf("docker-runner needs %v, want release and release-check, as docker does", needs)
+	}
+	for input, want := range map[string]any{
+		"IMAGE_NAME":          runnerImage,
+		"IMAGE_TARGET":        "quorum-runner",
+		"IMAGE_DOCKERFILE":    "./Dockerfile",
+		"IMAGE_CONTEXT":       "./",
+		"IMAGE_TAG":           "${{ needs.release.outputs.version }}",
+		"LATEST_TAG":          true,
+		"TAG_MAJOR_AND_MINOR": true,
+	} {
+		if got := image.With[input]; got != want {
+			t.Errorf("docker-runner passes %s %v, want %v", input, got, want)
+		}
+	}
+	if args, _ := image.With["BUILD_ARGS"].(string); !strings.Contains(args, "VERSION=${{ needs.release.outputs.version }}") || !strings.Contains(args, "COMMIT=${{ github.sha }}") {
+		t.Errorf("docker-runner passes BUILD_ARGS %q, want VERSION and COMMIT, which `quorum-runner version` prints", args)
+	}
+	if got := image.With["PUSH"]; got != nil && got != true {
+		t.Errorf("docker-runner passes PUSH %v, want it left on: a release publishes the image", got)
+	}
+
+	imageAttestation := cdJob(t, "attest-docker-runner")
+	if imageAttestation.Uses != attestDocker {
+		t.Errorf("attest-docker-runner uses %q, want %s", imageAttestation.Uses, attestDocker)
+	}
+	if !slices.Equal(imageAttestation.needs(), []string{"docker-runner"}) {
+		t.Errorf("attest-docker-runner needs %v, want docker-runner alone: the digest it signs is that job's", imageAttestation.needs())
+	}
+	for input, want := range map[string]any{
+		"IMAGE_NAME": "${{ needs.docker-runner.outputs.image }}",
+		"DIGEST":     "${{ needs.docker-runner.outputs.digest }}",
+		"PROVENANCE": true,
+		"SBOM":       true,
+		"SIGN":       true,
+	} {
+		if got := imageAttestation.With[input]; got != want {
+			t.Errorf("attest-docker-runner passes %s %v, want %v", input, got, want)
+		}
+	}
+	wantImagePermissions := map[string]string{"packages": "write", "id-token": "write", "attestations": "write"}
+	if got := permissionsOf(t, "attest-docker-runner", imageAttestation); !maps.Equal(got, wantImagePermissions) {
+		t.Errorf("attest-docker-runner has permissions %v, want %v", got, wantImagePermissions)
+	}
+
+	binariesAttestation := cdJob(t, "attest-binaries")
+	if binariesAttestation.Uses != attestGo {
+		t.Errorf("attest-binaries uses %q, want %s", binariesAttestation.Uses, attestGo)
+	}
+	needs = binariesAttestation.needs()
+	slices.Sort(needs)
+	if !slices.Equal(needs, []string{"binaries", "release"}) {
+		t.Errorf("attest-binaries needs %v, want release and binaries: it attests the assets that job attached", needs)
+	}
+	if got := binariesAttestation.With["TAG"]; got != "${{ needs.release.outputs.tag-name }}" {
+		t.Errorf("attest-binaries passes TAG %v, want the tag release-please made", got)
+	}
+	if binariesAttestation.With["PROVENANCE"] != true || binariesAttestation.With["SIGN"] != true {
+		t.Errorf("attest-binaries passes PROVENANCE %v and SIGN %v, want both on", binariesAttestation.With["PROVENANCE"], binariesAttestation.With["SIGN"])
+	}
+	wantBinariesPermissions := map[string]string{"contents": "write", "id-token": "write", "attestations": "write"}
+	if got := permissionsOf(t, "attest-binaries", binariesAttestation); !maps.Equal(got, wantBinariesPermissions) {
+		t.Errorf("attest-binaries has permissions %v, want %v", got, wantBinariesPermissions)
+	}
+}
+
+// A pull request builds the image a release would publish, for both architectures it ships and each on
+// its native runner, and publishes nothing: the arm64 leg would otherwise run for the first time on
+// release day.
+func TestCIBuildsTheRunnersImageUnpushed(t *testing.T) {
+	build := ciJob(t, "build-runner")
+
+	if build.Uses != buildDocker {
+		t.Errorf("build-runner uses %q, want %s", build.Uses, buildDocker)
+	}
+	for input, want := range map[string]any{
+		"IMAGE_NAME":       runnerImage,
+		"IMAGE_TARGET":     "quorum-runner",
+		"IMAGE_DOCKERFILE": "./Dockerfile",
+		"IMAGE_CONTEXT":    "./",
+		"PUSH":             false,
+		"BUILD_AMD64":      true,
+		"BUILD_ARM64":      true,
+	} {
+		if got := build.With[input]; got != want {
+			t.Errorf("build-runner passes %s %v, want %v", input, got, want)
+		}
+	}
+	if !slices.Equal(build.needs(), []string{"changes"}) || build.If != "${{ needs.changes.outputs.code == 'true' }}" {
+		t.Errorf("build-runner needs %v and runs `if: %s`, want the changes job and the code alone: the chart does not install it", build.needs(), build.If)
+	}
+	wantPermissions := map[string]string{"packages": "write", "contents": "read"}
+	if got := permissionsOf(t, "build-runner", build); !maps.Equal(got, wantPermissions) {
+		t.Errorf("build-runner has permissions %v, want %v: build-docker's job declares packages: write, and nothing is pushed", got, wantPermissions)
 	}
 }
