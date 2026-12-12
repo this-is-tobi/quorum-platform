@@ -132,7 +132,7 @@ The platform cannot see whether the volume under its database is encrypted, so i
 ### Runner, key custody and audit
 
 ```text
-runner: none: this version reads uploaded results only
+runner: none: this version validates nothing itself; results arrive by upload or from CI
 key custody: none: the platform holds no provider key in this version
 audit: no audit store in this version; the log has a line for each request, with no person and no content
 ```

@@ -65,6 +65,7 @@ Do not run `helm test` on a release of this chart: its one test is the CloudNati
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| config.ciIssuers | list | `["https://token.actions.githubusercontent.com"]` | The CI issuers whose tokens the platform trusts, at most 4, each `https://` with no user, query or fragment (`http://` is for a forge on the loopback, in tests). A CI job exchanges its issuer's token for a submit token, and the platform checks the token against the keys the issuer publishes, which it fetches over HTTPS, through `HTTPS_PROXY` when `extraEnv` sets it: the one address it reaches outside your network, and only where `networkPolicy.egress.ci` allows it. The default is GitHub Actions'. An empty list trusts none and turns the exchange off: results arrive by upload alone. |
 | config.cspReportOnly | bool | `false` | Whether the web app's content security policy is sent as report-only, where a browser reports what it would refuse and refuses nothing. The platform's own default is `false` too: the policy is enforced. `true` is for debugging a page it breaks. |
 | config.logFormat | string | `"json"` | The log's format: `json` or `text`. |
 | config.logLevel | string | `"info"` | The log's level: `debug`, `info`, `warn` or `error`. |
@@ -153,6 +154,7 @@ Do not run `helm test` on a release of this chart: its one test is the CloudNati
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| networkPolicy.egress.ci | object | `{"peers":[],"port":443}` | The peers the pods reach the CI issuers' discovery documents and keys at, and the port they are reached on: the proxy's, when `HTTPS_PROXY` is set. It is `{peers, port}` where `egress.oidc` is a list of peers, since several issuers, or a proxy they all go through, share no one URL's port, which `egress.oidc` reads from the issuer's URL. With no peers, or with `config.ciIssuers` empty, no rule is rendered, and no CI token can be checked. |
 | networkPolicy.egress.dns | bool | `true` | Whether the pods reach the cluster's DNS, port 53. |
 | networkPolicy.egress.oidc | list | `[]` | The peers the pods reach the issuer at, on the port of the issuer's URL. With none, nobody can sign in. A NetworkPolicy matches the port the peer's pod listens on, so an issuer in the cluster behind a Service or a Gateway whose port differs from its pod's needs a policy of your own beside this one: policies add up. |
 | networkPolicy.egress.otel | list | `[]` | The peers the pods reach the OTLP endpoint at, on the port of the endpoint's URL, which a NetworkPolicy matches as for `egress.oidc`. Read with `otel.endpoint`. |

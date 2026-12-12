@@ -42,6 +42,15 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/web"
 )
 
+// The default limit per source: each address 60 requests a minute with a burst of 20, the server 600 a minute, and at most
+// 10 000 addresses held.
+const (
+	sourcePerMinute = 60
+	sourceBurst     = 20
+	serverPerMinute = 600
+	maxSources      = 10_000
+)
+
 // Deps is what the server is given rather than makes. Every field has a default
 // that is right for a server, so a caller names only what it replaces.
 type Deps struct {
@@ -96,9 +105,13 @@ type Deps struct {
 	// Checker is what a batch of decisions asks, of each project it names, whether the person may read it and decide in it.
 	// Default: the checker of the roles the store holds, which is what a test replaces to refuse one project.
 	Checker triage.Checker
-	// Clock is the time the TLS pair's recheck and the policy reports' allowance
+	// Clock is the time the TLS pair's recheck, the policy reports' allowance and the limit per source
 	// are measured by, and the time decisions are dated and expire by. Default: time.Now.
 	Clock func() time.Time
+	// Limiter is the limit per source address that the routes anyone may call and that spend the platform's
+	// time share: 60 requests a minute and a burst of 20 for each address, under 600 a minute for the server,
+	// at most 10 000 addresses held. Default: that, measured by Clock.
+	Limiter *api.SourceLimiter
 	// AppListener and InternalListener are sockets already bound, as a service
 	// manager or a test hands them over. Default: bind the configured addresses.
 	AppListener, InternalListener net.Listener
@@ -121,6 +134,9 @@ func (d Deps) withDefaults() Deps {
 	}
 	if d.Clock == nil {
 		d.Clock = time.Now
+	}
+	if d.Limiter == nil {
+		d.Limiter = api.NewSourceLimiter(sourcePerMinute, sourceBurst, serverPerMinute, maxSources, d.Clock)
 	}
 	if d.Console == nil {
 		d.Console = os.Stderr

@@ -106,6 +106,7 @@ export const choiceCards: Readonly<Record<string, string>> = {
   quorum: 'quorum releases',
   policy: 'Content security policy',
   uploads: 'Uploads',
+  ci: 'CI\'s trust',
   'first admin': 'First admin',
 }
 

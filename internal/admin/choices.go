@@ -1,8 +1,8 @@
 // Package admin says what the platform chose: how people sign in, how the hop to the pod is served, what the
 // database is, whether the storage is encrypted, which releases of quorum are read, what the policy does, how
-// much an upload may hold and how the first admin is named. Decision 31's lines are written here, once, in
-// ChoiceLines: the start log prints them, and GET /v1/admin/choices answers them, which the platform page draws as
-// they come.
+// much an upload may hold, which CI issuers it trusts and how the first admin is named. Decision 31's lines are
+// written here, once, in ChoiceLines: the start log prints them, and GET /v1/admin/choices answers them, which the
+// platform page draws as they come.
 package admin
 
 import (
@@ -10,6 +10,8 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -83,6 +85,13 @@ type Uploads struct {
 	AtOnce int   `json:"atOnce" doc:"How many results are read at once."`
 }
 
+// CITrust is what the platform trusts of CI: the issuers whose tokens it checks, and how long the submit token it gives for
+// one lives.
+type CITrust struct {
+	Issuers      []string `json:"issuers" nullable:"false" doc:"The host of each CI issuer whose tokens the platform checks, with its port when the issuer's URL names one. Empty when none is trusted: results then arrive by upload alone."`
+	TokenSeconds int      `json:"tokenSeconds" doc:"How long a submit token lives, in seconds."`
+}
+
 // Bootstrap is the first admin's variable, when it is set.
 type Bootstrap struct {
 	Admins int `json:"admins" doc:"How many admins the organization has among the people who can sign in: once there is one, the variable does nothing."`
@@ -97,6 +106,7 @@ type Choices struct {
 	Quorum           Quorum     `json:"quorum" doc:"The releases of quorum it reads."`
 	Policy           Policy     `json:"policy" doc:"What the content security policy does."`
 	Uploads          Uploads    `json:"uploads" doc:"What an upload may hold."`
+	CI               CITrust    `json:"ci" doc:"What the platform trusts of CI."`
 	Bootstrap        *Bootstrap `json:"bootstrap,omitempty" doc:"The first admin's variable, when it is set."`
 	Lines            []string   `json:"lines" nullable:"false" doc:"What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws as they come."`
 }
@@ -170,6 +180,30 @@ func (p Policy) line() string {
 	return "report-only, " + since
 }
 
+// words says a list as people do: a, b and c.
+func words(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+func (t CITrust) line() string {
+	if len(t.Issuers) == 0 {
+		return "no CI issuer is trusted: results arrive by upload alone"
+	}
+	publish := "it publishes"
+	if len(t.Issuers) > 1 {
+		publish = "each publishes"
+	}
+	lives := plural(t.TokenSeconds, "second")
+	if t.TokenSeconds%60 == 0 {
+		lives = plural(t.TokenSeconds/60, "minute")
+	}
+	return fmt.Sprintf("CI tokens from %s, checked against the keys %s, which the platform fetches; a submit token lives %s",
+		words(t.Issuers), publish, lives)
+}
+
 func (b Bootstrap) line() string {
 	named := "named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; "
 	if b.Admins == 0 {
@@ -193,12 +227,13 @@ func ChoiceLines(c Choices) []string {
 	}
 	lines = append(lines,
 		"storage: "+c.storageLine(),
-		"runner: none: this version reads uploaded results only",
+		"runner: none: this version validates nothing itself; results arrive by upload or from CI",
 		"key custody: none: the platform holds no provider key in this version",
 		"audit: no audit store in this version; the log has a line for each request, with no person and no content",
 		"quorum: "+c.Quorum.line(),
 		"policy: "+c.Policy.line(),
 		"uploads: results up to "+api.Size(c.Uploads.Cap)+fmt.Sprintf(", %d read at once", c.Uploads.AtOnce),
+		"ci: "+c.CI.line(),
 	)
 	if c.Bootstrap != nil {
 		lines = append(lines, "first admin: "+c.Bootstrap.line())
@@ -222,6 +257,9 @@ type Source struct {
 	// UploadsAtOnce is how many uploads are read at once, which the ingest package holds and this one does
 	// not import: the server hands it over.
 	UploadsAtOnce int
+	// SubmitTokenLifetime is how long a submit token lives, which the package that mints them holds and this one does
+	// not import: the server hands it over.
+	SubmitTokenLifetime time.Duration
 }
 
 func (s Source) transport() Transport {
@@ -243,6 +281,17 @@ func (s Source) transport() Transport {
 	}
 }
 
+// ciTrust is the hosts of the issuers the platform trusts, always a list: none is [] and not null.
+func (s Source) ciTrust() CITrust {
+	hosts := make([]string, 0, len(s.Config.CI.Issuers))
+	for _, issuer := range s.Config.CI.Issuers {
+		if parsed, err := url.Parse(issuer); err == nil {
+			hosts = append(hosts, parsed.Host)
+		}
+	}
+	return CITrust{Issuers: hosts, TokenSeconds: int(s.SubmitTokenLifetime / time.Second)}
+}
+
 func (s Source) signIn() SignIn {
 	if s.Config.OIDC == nil {
 		return SignIn{Mode: SignInLocal}
@@ -260,6 +309,7 @@ func (s Source) Choices(ctx context.Context) (Choices, error) {
 		SignIn: s.signIn(), Transport: s.transport(), StorageEncrypted: cfg.StorageEncrypted,
 		Policy:  Policy{Enforced: !cfg.CSPReportOnly},
 		Uploads: Uploads{Cap: cfg.MaxResultBytes, AtOnce: s.UploadsAtOnce},
+		CI:      s.ciTrust(),
 	}
 	if choices.Uploads.Cap <= 0 {
 		choices.Uploads.Cap = config.DefaultMaxResultBytes

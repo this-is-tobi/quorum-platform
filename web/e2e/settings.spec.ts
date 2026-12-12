@@ -36,7 +36,7 @@ test('lists what the platform chose, a card for each choice', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'What the platform chose', level: 1 })).toBeVisible()
 
   // Each card holds the lines the API sends for it, as they come and without their name, and the start log prints the same.
-  const titles: Record<string, string> = { 'sign-in': 'Sign-in', transport: 'Transport', database: 'Database', storage: 'Storage', runner: 'Runner', 'key custody': 'Keys', audit: 'Audit', quorum: 'quorum releases', policy: 'Content security policy', uploads: 'Uploads', 'first admin': 'First admin' }
+  const titles: Record<string, string> = { 'sign-in': 'Sign-in', transport: 'Transport', database: 'Database', storage: 'Storage', runner: 'Runner', 'key custody': 'Keys', audit: 'Audit', quorum: 'quorum releases', policy: 'Content security policy', uploads: 'Uploads', ci: 'CI\'s trust', 'first admin': 'First admin' }
   for (const line of lines) {
     const name = line.split(': ')[0]!
     const card = page.getByRole('region', { name: titles[name], exact: true })

@@ -2,6 +2,7 @@ package server
 
 import (
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
@@ -25,5 +26,8 @@ func TestTheSignInIssuerIsComputedOnce(t *testing.T) {
 	}
 	if source.UploadsAtOnce != ingest.Concurrent {
 		t.Errorf("the choices read %d uploads at once, want ingest's %d", source.UploadsAtOnce, ingest.Concurrent)
+	}
+	if source.SubmitTokenLifetime != 10*time.Minute {
+		t.Errorf("the choices read a submit token's lifetime of %s, want 10 minutes", source.SubmitTokenLifetime)
 	}
 }

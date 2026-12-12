@@ -647,6 +647,91 @@ func TestTheNetworkPolicyNeverOmitsItsSelector(t *testing.T) {
 	})
 }
 
+func TestTheChartRendersTheCIIssuersAndTheirEgress(t *testing.T) {
+	const variable = "QUORUM_PLATFORM_CI_ISSUERS"
+	issuers := func(values string) string {
+		t.Helper()
+		got, _ := asDeployment(t, render(t, values)).Spec.Template.Spec.container(t, "serve").env(variable)
+		return got
+	}
+	// ciRules are the egress rules that reach the peer a test names: its address, and the port they open.
+	ciRules := func(values, cidr string) (ports []string) {
+		t.Helper()
+		for _, rule := range only(t, render(t, values), "NetworkPolicy").Spec["egress"].([]any) {
+			if fmt.Sprint(at(rule, "to", "0", "ipBlock", "cidr")) == cidr {
+				ports = append(ports, fmt.Sprint(at(rule, "ports", "0", "port")))
+			}
+		}
+		return ports
+	}
+	const peers = "networkPolicy:\n  enabled: true\n  egress:\n    ci:\n      peers:\n      - ipBlock:\n          cidr: 198.51.100.0/24\n"
+
+	t.Run("an unset list is GitHub's issuer, as the platform's default", func(t *testing.T) {
+		if got := issuers(""); got != "https://token.actions.githubusercontent.com" {
+			t.Errorf("%s is %q, want GitHub's issuer", variable, got)
+		}
+	})
+	t.Run("the issuers are joined in the order written", func(t *testing.T) {
+		if got := issuers("config:\n  ciIssuers:\n  - https://ci.example.com\n  - http://127.0.0.1:5556\n"); got != "https://ci.example.com,http://127.0.0.1:5556" {
+			t.Errorf("%s is %q, want the two joined by a comma", variable, got)
+		}
+	})
+	t.Run("an empty list renders none, which turns the exchange off", func(t *testing.T) {
+		if got := issuers("config:\n  ciIssuers: []\n"); got != "none" {
+			t.Errorf("%s is %q, want none", variable, got)
+		}
+	})
+	t.Run("a list of peers renders an egress rule on port 443", func(t *testing.T) {
+		if got := ciRules(peers, "198.51.100.0/24"); !slices.Equal(got, []string{"443"}) {
+			t.Errorf("the rules to the CI peers open the ports %v, want 443 once", got)
+		}
+	})
+	t.Run("the port is a value, for a proxy that listens on another", func(t *testing.T) {
+		values := "networkPolicy:\n  enabled: true\n  egress:\n    ci:\n      port: 3128\n      peers:\n      - ipBlock:\n          cidr: 198.51.100.0/24\n"
+		if got := ciRules(values, "198.51.100.0/24"); !slices.Equal(got, []string{"3128"}) {
+			t.Errorf("the rules to the CI peers open the ports %v, want 3128 once", got)
+		}
+	})
+	t.Run("with no peer no rule is rendered, whatever the issuers", func(t *testing.T) {
+		policy := string(mustMarshal(t, only(t, render(t, "networkPolicy:\n  enabled: true\n"), "NetworkPolicy").Spec["egress"]))
+		if strings.Contains(policy, "ipBlock") || strings.Contains(policy, "443") {
+			t.Errorf("the egress is %s, want no rule for CI: a rule that names a port and no peer admits every destination", policy)
+		}
+	})
+	t.Run("with no issuer trusted no rule is rendered, whatever the peers", func(t *testing.T) {
+		if got := ciRules("config:\n  ciIssuers: []\n"+peers, "198.51.100.0/24"); got != nil {
+			t.Errorf("the rules to the CI peers open the ports %v with the exchange off, want none", got)
+		}
+	})
+	t.Run("the CI rule sits beside the issuer's, each opening its own peers on its own port", func(t *testing.T) {
+		values := peers + "    oidc:\n    - ipBlock:\n        cidr: 203.0.113.0/24\n"
+		if got := ciRules(values, "203.0.113.0/24"); !slices.Equal(got, []string{"443"}) {
+			t.Errorf("the rules to the issuer's peers open the ports %v, want 443 once", got)
+		}
+		if got := ciRules(values, "198.51.100.0/24"); !slices.Equal(got, []string{"443"}) {
+			t.Errorf("the rules to the CI peers open the ports %v, want 443 once", got)
+		}
+	})
+	t.Run("the schema refuses a key it does not know under each", func(t *testing.T) {
+		for _, values := range []string{"config:\n  ciIssuer: []\n", "networkPolicy:\n  egress:\n    ci:\n      peer: []\n"} {
+			_, stderr, err := helm(t, templateArgs(t, overlay(t, values))...)
+			requireDependency(t, stderr)
+			if err == nil {
+				t.Errorf("helm template accepted %q, want a misspelt key refused", values)
+			}
+		}
+	})
+	t.Run("the schema refuses an issuer that is no URL, which none is: the empty list turns the exchange off", func(t *testing.T) {
+		for _, values := range []string{"config:\n  ciIssuers:\n  - none\n", "config:\n  ciIssuers:\n  - ci.example.com\n"} {
+			_, stderr, err := helm(t, templateArgs(t, overlay(t, values))...)
+			requireDependency(t, stderr)
+			if err == nil {
+				t.Errorf("helm template accepted %q, want an issuer that is no http or https address refused", values)
+			}
+		}
+	})
+}
+
 func mustMarshal(t *testing.T, v any) []byte {
 	t.Helper()
 	raw, err := yaml.Marshal(v)
