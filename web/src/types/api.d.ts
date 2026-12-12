@@ -432,6 +432,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/trust-bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a project trusts of CI
+         * @description The project's bindings by name, with the issuers the platform trusts, the platform's address and the project's slug, which a workflow that submits a result names, and the newest run CI submitted. An archived project's are read as they were.
+         */
+        get: operations["list-trust-bindings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/trust-bindings/{binding}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One trust binding of a project */
+        get: operations["get-trust-binding"];
+        /**
+         * Add a trust binding to a project, or replace the one of that name
+         * @description A token of the issuer is trusted when its repository id and its owner id are the binding's, its event is one the binding lists and its workflow is the repository's own at the binding's path. 201 for a name the project did not hold, and 200 for one it did, which is replaced and ends every submit token it issued at once, keeping their records, so that a binding that is narrowed narrows at once and a CI token that was exchanged cannot be exchanged again. With If-None-Match: * a name the project holds is 412 trust-binding.name-taken and nothing changes: the form that adds a binding sends it, so that it never replaces another by accident. A project holds at most 8 bindings, else 409 trust-binding.too-many, and one that is archived changes none: 409 project.archived.
+         */
+        put: operations["put-trust-binding"];
+        post?: never;
+        /**
+         * Take a trust binding away
+         * @description The binding ends every submit token it issued, live or expired, in the same transaction, so a job that holds one can submit no more. A name the project does not hold is 404 trust-binding.not-found, and a project that is archived changes none: 409 project.archived.
+         */
+        delete: operations["delete-trust-binding"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/stats/age": {
         parameters: {
             query?: never;
@@ -655,6 +700,70 @@ export interface components {
              * @description How many decisions the batch recorded.
              */
             size: number;
+        };
+        Binding: {
+            /**
+             * Format: date-time
+             * @description When the binding was first written.
+             */
+            createdAt: string;
+            /** @description The workflow events whose runs may submit: one to four of push, pull_request, workflow_dispatch and schedule. */
+            events: string[];
+            /** @description The issuer of the CI's tokens, one the platform trusts. */
+            issuer: string;
+            /** @description The binding's name in the project: 1 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit. */
+            name: string;
+            /**
+             * Format: int64
+             * @description The repository owner's numeric id: a token is matched on it too.
+             */
+            ownerId: number;
+            /** @description The repository as <owner>/<name>, as the admin wrote it: it is shown and never matched, since a repository can be renamed. */
+            repository: string;
+            /**
+             * Format: int64
+             * @description The repository's numeric id, which no rename or transfer changes: a token is matched on it.
+             */
+            repositoryId: number;
+            /**
+             * Format: date-time
+             * @description When it was last written.
+             */
+            updatedAt: string;
+            /** @description The workflow's path in the repository, .github/workflows/<file>.yml or .yaml: a token is matched on the repository's own workflow at that path. */
+            workflow: string;
+        };
+        BindingInput: {
+            /** @description One to four of push, pull_request, workflow_dispatch and schedule, each once, else 422 trust-binding.events-invalid: pull_request_target never submits. */
+            events: string[];
+            /** @description The issuer of the CI's tokens: one of the issuers the list of bindings names, else 422 trust-binding.issuer-unknown. */
+            issuer: string;
+            /**
+             * Format: int64
+             * @description The repository owner's numeric id, a positive whole number.
+             */
+            ownerId: number;
+            /** @description The repository as <owner>/<name>, which people read, else 422 trust-binding.repository-invalid. A token is matched on the ids and not on this. */
+            repository: string;
+            /**
+             * Format: int64
+             * @description The repository's numeric id, a positive whole number, else 422 trust-binding.ids-invalid. On GitHub, gh api repos/<owner>/<name> --jq '.id, .owner.id' prints it and the owner's.
+             */
+            repositoryId: number;
+            /** @description The workflow's path, .github/workflows/<file>.yml or .yaml, else 422 trust-binding.workflow-invalid. A reusable workflow of another repository never matches. */
+            workflow: string;
+        };
+        Bindings: {
+            /** @description The issuers whose tokens the platform trusts, which a binding names one of. */
+            issuers: string[];
+            /** @description The project's bindings by name, at most 8. */
+            items: components["schemas"]["Binding"][];
+            /** @description The newest run CI submitted, absent while none did. */
+            lastSubmission?: components["schemas"]["SubmissionRef"];
+            /** @description The project's slug, which a workflow that submits a result names. */
+            project: string;
+            /** @description The platform's address, which a workflow that submits a result is given. */
+            submitURL: string;
         };
         Bootstrap: {
             /**
@@ -2023,6 +2132,18 @@ export interface components {
             /** @description The queue that lists the findings the count is of. */
             ofFilter?: components["schemas"]["QueueFilter"];
         };
+        SubmissionRef: {
+            /**
+             * Format: date-time
+             * @description When the platform received it.
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description The run's number in the project.
+             */
+            run: number;
+        };
         Summary: {
             /**
              * Format: int64
@@ -3037,6 +3158,154 @@ export interface operations {
                 content: {
                     "application/json": string;
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-trust-bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bindings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-trust-binding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The binding's name: 1 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit. */
+                binding: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Binding"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "put-trust-binding": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description * adds a binding and never replaces one: a name the project holds is 412 trust-binding.name-taken, and nothing is written. No other value is read, since the platform serves no entity tag. Without the header, a name the project holds is replaced. */
+                "If-None-Match"?: string;
+            };
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The binding's name: 1 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit, else 422 trust-binding.name-invalid. */
+                binding: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindingInput"];
+            };
+        };
+        responses: {
+            /** @description The project held a binding of this name: it is replaced, and every submit token it issued ends at once. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Binding"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Binding"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "delete-trust-binding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The binding's name: 1 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit. */
+                binding: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

@@ -29,9 +29,22 @@ const deleteSubmitTokensOfBinding = `-- name: DeleteSubmitTokensOfBinding :exec
 delete from submit_tokens where binding_id = $1::uuid
 `
 
-// Every token a binding issued, which a binding that is taken away or changed takes with it.
+// Every token a binding issued, live or ended, which a binding that is taken away takes with it: the
+// table has no cascade, so the binding's delete is refused while a row of it remains.
 func (q *Queries) DeleteSubmitTokensOfBinding(ctx context.Context, bindingID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteSubmitTokensOfBinding, bindingID)
+	return err
+}
+
+const expireSubmitTokensOfBinding = `-- name: ExpireSubmitTokensOfBinding :exec
+update submit_tokens set expires_at = now() where binding_id = $1::uuid and expires_at > now()
+`
+
+// Every live token a binding issued, ended now and kept: a binding that is changed takes its tokens'
+// life, and the subject id each recorded stays until housekeeping, so that no token of the issuer
+// that was exchanged can be exchanged again. A token that ended already is left as it was.
+func (q *Queries) ExpireSubmitTokensOfBinding(ctx context.Context, bindingID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, expireSubmitTokensOfBinding, bindingID)
 	return err
 }
 

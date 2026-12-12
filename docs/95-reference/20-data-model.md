@@ -70,6 +70,8 @@ What the app's role may do is what each table's migration grants it, and no more
 | select, insert | `run_files`, `occurrences`, `votes`, `decisions` |
 | select | `organizations`, `deployment`, `validations`, and goose's version table |
 
+One grant is by column: the app's role may also update `submit_tokens.expires_at`, and no other column of a token. It is how a trust binding that is changed ends its tokens and keeps what each recorded, so that the issuer's token a submit token was exchanged for cannot be exchanged again.
+
 **Decisions are append-only by grant.** The app's role can insert and read a decision and can neither update nor delete one, and a decision that changes is a new row that names the one it replaces. A decision is replaced by one decision at most, and an axis of a finding has one first decision, so two people who decide the same finding at once cannot both follow the same one: the second insert writes nothing, and the API answers it with the decision that won. What replaces a decision is read from the decision that names it, and no column holds it. [The queue and triage](../20-using/10-the-queue-and-triage.md#two-people-deciding-at-once) says what the person sees.
 
 Goose's version table is readable so that `/readyz` can tell which schema it serves, and is not writable: the app cannot move the version it reads.

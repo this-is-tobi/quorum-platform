@@ -39,6 +39,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 	"github.com/this-is-tobi/quorum-platform/internal/triage"
+	"github.com/this-is-tobi/quorum-platform/internal/trust"
 	"github.com/this-is-tobi/quorum-platform/internal/web"
 )
 
@@ -181,6 +182,7 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	authn.Register(a, reg, deps.Sessions)
 	members.Register(a, reg, deps.Store, issuer)
 	projects.Register(a, reg, deps.Store, deps.Clock)
+	trust.Register(a, reg, deps.Store, cfg.CI.Issuers, publicOrigin(cfg))
 	ingest.Register(a, reg, deps.Store, deps.Contracts, deps.Metrics, cfg.MaxResultBytes)
 	var checker triage.Checker = authz.New(deps.Store)
 	if deps.Checker != nil {
@@ -192,6 +194,19 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	admin.Register(a, reg, choicesSource(cfg, deps, issuer))
 	addWeb(reg, deps.Web)
 	return reg, a
+}
+
+// publicOrigin is the address people open the platform at, which a workflow that submits a result from CI is given:
+// empty where no public URL is set, as in the build that only describes the API.
+//
+// It is the origin in the form the Host check reads it and quorum-runner writes it: the host in lower case, and no :443 on
+// https or :80 on http. The public URL itself keeps the operator's spelling, which the sign-in sends as the redirect URI
+// they registered, so only what is compared with the runner's --url is canonical.
+func publicOrigin(cfg config.Config) string {
+	if cfg.PublicURL == nil {
+		return ""
+	}
+	return cfg.PublicURL.Scheme + "://" + canonicalHost(cfg.PublicURL.Host, cfg.PublicURL.Scheme)
 }
 
 // addWeb registers the web app's routes, all public: the shell at the root and at

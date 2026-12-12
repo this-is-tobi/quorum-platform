@@ -10,8 +10,15 @@ returning id;
 -- that no caller has to remember to look.
 select * from submit_tokens where token_hash = $1 and expires_at > now();
 
+-- name: ExpireSubmitTokensOfBinding :exec
+-- Every live token a binding issued, ended now and kept: a binding that is changed takes its tokens'
+-- life, and the subject id each recorded stays until housekeeping, so that no token of the issuer
+-- that was exchanged can be exchanged again. A token that ended already is left as it was.
+update submit_tokens set expires_at = now() where binding_id = sqlc.arg(binding_id)::uuid and expires_at > now();
+
 -- name: DeleteSubmitTokensOfBinding :exec
--- Every token a binding issued, which a binding that is taken away or changed takes with it.
+-- Every token a binding issued, live or ended, which a binding that is taken away takes with it: the
+-- table has no cascade, so the binding's delete is refused while a row of it remains.
 delete from submit_tokens where binding_id = sqlc.arg(binding_id)::uuid;
 
 -- name: DeleteExpiredSubmitTokens :execrows

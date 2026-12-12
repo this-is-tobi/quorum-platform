@@ -99,10 +99,10 @@ const (
 	minResultBytes        = 1 << 20
 	maxResultBytes        = 256 << 20
 
-	// defaultCIIssuer is GitHub Actions' issuer, which the platform trusts when QUORUM_PLATFORM_CI_ISSUERS says
+	// GitHubIssuer is GitHub Actions' issuer, which the platform trusts when QUORUM_PLATFORM_CI_ISSUERS says
 	// nothing, so that CI on GitHub works with no setting.
-	defaultCIIssuer = "https://token.actions.githubusercontent.com"
-	maxCIIssuers    = 4
+	GitHubIssuer = "https://token.actions.githubusercontent.com"
+	maxCIIssuers = 4
 	// maxCIIssuerBytes is the longest issuer the platform trusts: the bound the database holds the issuer of a
 	// trust binding and of a submit token to, so that a configured issuer can never fail it.
 	maxCIIssuerBytes = 512
@@ -694,7 +694,7 @@ func (l *loader) ci() CI {
 	const name = "CI_ISSUERS"
 	switch raw := l.get(name); raw {
 	case "":
-		return CI{Issuers: []string{defaultCIIssuer}}
+		return CI{Issuers: []string{GitHubIssuer}}
 	case "none":
 		return CI{}
 	default:
