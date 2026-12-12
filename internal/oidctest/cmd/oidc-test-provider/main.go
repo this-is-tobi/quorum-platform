@@ -5,8 +5,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -27,7 +29,7 @@ import (
 
 const usage = "usage: oidc-test-provider --client-secret-file <file> --redirect-uri <uri> " +
 	"--user <subject>:<name>:<email> [--user ...] [--listen <address>] [--issuer <url>] [--client-id <id>] " +
-	"[--tls-cert-file <file> --tls-key-file <file>]\n"
+	"[--tls-cert-file <file> --tls-key-file <file>] [--ci-request-token-file <file> --ci-claims-file <file>]\n"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
@@ -50,6 +52,8 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	redirectURI := flags.String("redirect-uri", "", "the client's redirect URI, which the provider matches exactly")
 	certFile := flags.String("tls-cert-file", "", "serve TLS with this certificate, and --tls-key-file's key")
 	keyFile := flags.String("tls-key-file", "", "the key of --tls-cert-file")
+	ciTokenFile := flags.String("ci-request-token-file", "", "make the provider a CI forge: the file that holds the request token a job asks for its ID token with")
+	ciClaimsFile := flags.String("ci-claims-file", "", "the JSON file of the claims a CI forge's tokens carry, as the field names of oidctest.CIClaims write them")
 	var userWords []string
 	flags.Func("user", "a person to sign in, as <subject>:<name>:<email>; repeatable, the first is the default", func(word string) error {
 		userWords = append(userWords, word)
@@ -67,8 +71,10 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 
 	var problems []string
-	secret, problem := readSecret(*secretFile)
+	secret, problem := readSecret("--client-secret-file", "secret", *secretFile)
 	problems = appendProblem(problems, problem)
+	ciToken, ciClaims, ciProblems := loadCI(*ciTokenFile, *ciClaimsFile)
+	problems = append(problems, ciProblems...)
 	problems = appendProblem(problems, checkAddress("--redirect-uri", *redirectURI, true))
 	if *issuerFlag != "" {
 		problems = appendProblem(problems, checkAddress("--issuer", *issuerFlag, false))
@@ -102,6 +108,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	provider, err := oidctest.NewProvider(issuer, oidctest.Options{
 		ClientID: *clientID, ClientSecret: secret, RedirectURI: *redirectURI, Users: people,
+		CIRequestToken: ciToken, CIDefaults: ciClaims,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "oidc-test-provider: %v\n", err)
@@ -116,7 +123,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	logger.Info("serving the test OIDC provider",
 		"issuer", provider.URL(), "listen", listener.Addr().String(), "tls", pair != nil,
-		"client_id", *clientID, "redirect_uri", *redirectURI)
+		"client_id", *clientID, "redirect_uri", *redirectURI, "ci_forge", ciToken != "")
 
 	unused := &unusedConns{conns: map[net.Conn]struct{}{}}
 	server := &http.Server{Handler: provider.Handler(), ReadHeaderTimeout: 10 * time.Second, ConnState: unused.track}
@@ -192,21 +199,50 @@ func appendProblem(problems []string, problem string) []string {
 	return append(problems, problem)
 }
 
-// readSecret is the client's secret, the file's content without the whitespace
-// around it, or the problem with the file. A secret is a file, never a value on a
-// command line.
-func readSecret(path string) (secret, problem string) {
+// readSecret is a secret, the file's content without the whitespace around it, or
+// the problem with the file; noun is what the file should hold. A secret is a file,
+// never a value on a command line.
+func readSecret(flagName, noun, path string) (secret, problem string) {
 	if path == "" {
-		return "", "--client-secret-file: is required: a file that holds the client's secret"
+		return "", flagName + ": is required: a file that holds the client's " + noun
 	}
 	content, err := os.ReadFile(path)
 	if err != nil {
-		return "", "--client-secret-file: " + err.Error()
+		return "", flagName + ": " + err.Error()
 	}
 	if secret = strings.TrimSpace(string(content)); secret == "" {
-		return "", "--client-secret-file: holds no secret: " + path + " is empty"
+		return "", flagName + ": holds no " + noun + ": " + path + " is empty"
 	}
 	return secret, ""
+}
+
+// loadCI is what makes the provider a CI forge: the request token and the claims of its tokens, or neither, or
+// the problems with the flags. Both files are given or none, since a forge with a request token and no claims
+// would answer a job with a token that holds nothing.
+func loadCI(tokenFile, claimsFile string) (token string, claims oidctest.CIClaims, problems []string) {
+	switch {
+	case tokenFile == "" && claimsFile == "":
+		return "", oidctest.CIClaims{}, nil
+	case claimsFile == "":
+		return "", oidctest.CIClaims{}, []string{"--ci-claims-file: is required with --ci-request-token-file"}
+	case tokenFile == "":
+		return "", oidctest.CIClaims{}, []string{"--ci-request-token-file: is required with --ci-claims-file"}
+	}
+	token, problem := readSecret("--ci-request-token-file", "token", tokenFile)
+	problems = appendProblem(problems, problem)
+	content, err := os.ReadFile(claimsFile)
+	if err != nil {
+		return "", claims, appendProblem(problems, "--ci-claims-file: "+err.Error())
+	}
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&claims); err != nil {
+		problems = appendProblem(problems, "--ci-claims-file: "+claimsFile+" is no JSON object of CI claims: "+err.Error())
+	}
+	if err := claims.Validate(); err != nil {
+		problems = appendProblem(problems, "--ci-claims-file: "+err.Error())
+	}
+	return token, claims, problems
 }
 
 // checkAddress is the problem with a flag that must hold an absolute http or

@@ -9,6 +9,10 @@
 // answer as a mixed-up, a downgraded or a forged provider would, or as one that
 // issues no refresh token (Hostile).
 //
+// With a request token it is also the forge of a CI system, one that issues a job
+// the ID token GitHub Actions would (CIToken), signed by the same key set, and that
+// answers a bad token as the platform's verifier of CI tokens must refuse it.
+//
 // It is built to be read, not to be a provider: codes and refresh tokens never
 // expire, an access token is an opaque word nothing validates, and the one
 // client it knows authenticates with client_secret_basic alone. Every token and
@@ -21,14 +25,18 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1" //nolint:gosec // x5t is a SHA-1 thumbprint by the standard, and nothing here is signed or trusted with it
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -106,6 +114,12 @@ type Options struct {
 	// minutes.
 	AccessTTL time.Duration
 	Hostile   Hostile
+	// CIRequestToken, when set, makes the provider a CI forge as well: GET /actions/token?audience=<a>, with
+	// the header Authorization: bearer <CIRequestToken>, answers {"value": <a token of CIDefaults for the
+	// audience a>}, as the runner service of GitHub Actions answers a job; any other bearer is refused with 401.
+	// A forge is a process of its own, since one process serves one issuer.
+	CIRequestToken string
+	CIDefaults     CIClaims
 }
 
 // Provider is an OpenID Connect provider.
@@ -116,10 +130,14 @@ type Provider struct {
 	users    map[string]User
 	key      *rsa.PrivateKey
 	keyID    string
-	signer   jose.Signer
+	// certificate is the key's self-signed certificate, which the key set carries as GitHub's keys carry theirs.
+	certificate *x509.Certificate
+	signer      jose.Signer
 	// foreign signs the ID tokens in place of signer under ForeignSigningKey.
 	foreign jose.Signer
-	handler http.Handler
+	// ciForeign is the signer a CI token takes under ForeignKey, made when it is first asked for.
+	ciForeign func() (jose.Signer, error)
+	handler   http.Handler
 
 	mu            sync.Mutex
 	codes         map[string]*code
@@ -184,6 +202,9 @@ func NewProvider(issuer string, options Options) (*Provider, error) {
 	if len(options.Users) == 0 {
 		return nil, errors.New("the provider needs a user to sign in")
 	}
+	if err := options.CIDefaults.Validate(); err != nil {
+		return nil, fmt.Errorf("the CI claims: %w", err)
+	}
 	if options.AccessTTL <= 0 {
 		options.AccessTTL = defaultAccessTTL
 	}
@@ -207,10 +228,14 @@ func NewProvider(issuer string, options Options) (*Provider, error) {
 	if err != nil {
 		return nil, err
 	}
+	certificate, err := selfSigned(key)
+	if err != nil {
+		return nil, err
+	}
 
 	p := &Provider{
 		options: options, issuer: issuer, redirect: redirect, users: users,
-		key: key, keyID: keyID, signer: signer,
+		key: key, keyID: keyID, certificate: certificate, signer: signer, ciForeign: foreignCISigner(keyID),
 		codes: map[string]*code{}, refreshTokens: map[string]*refreshToken{},
 		families: map[string]*family{}, disabled: map[string]bool{},
 	}
@@ -232,8 +257,35 @@ func NewProvider(issuer string, options Options) (*Provider, error) {
 	mux.HandleFunc("GET "+prefix+"/authorize", p.authorize)
 	mux.HandleFunc("POST "+prefix+"/token", p.token)
 	mux.HandleFunc("GET "+prefix+"/logout", p.endSession)
+	if options.CIRequestToken != "" {
+		mux.HandleFunc("GET "+prefix+"/actions/token", p.ciToken)
+	}
 	p.handler = mux
 	return p, nil
+}
+
+// selfSigned is a certificate of the key's public half that the key signed itself, which is the shape of the certificates
+// in GitHub's key set: its x5c holds one, and its x5t is the SHA-1 of it.
+func selfSigned(key *rsa.PrivateKey) (*x509.Certificate, error) {
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	if err != nil {
+		return nil, fmt.Errorf("number the signing key's certificate: %w", err)
+	}
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber: serial, Subject: pkix.Name{CommonName: "oidctest"},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(10 * 365 * 24 * time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		return nil, fmt.Errorf("sign the signing key's certificate: %w", err)
+	}
+	certificate, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, fmt.Errorf("read the signing key's certificate: %w", err)
+	}
+	return certificate, nil
 }
 
 // newSigner signs JWTs with RS256 under the key, its header naming keyID.
@@ -361,7 +413,11 @@ func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (p *Provider) keySet(w http.ResponseWriter, _ *http.Request) {
-	public := jose.JSONWebKey{Key: &p.key.PublicKey, KeyID: p.keyID, Algorithm: string(jose.RS256), Use: "sig"}
+	sum := sha1.Sum(p.certificate.Raw) //nolint:gosec // see the import: the thumbprint names the certificate and signs nothing
+	public := jose.JSONWebKey{
+		Key: &p.key.PublicKey, KeyID: p.keyID, Algorithm: string(jose.RS256), Use: "sig",
+		Certificates: []*x509.Certificate{p.certificate}, CertificateThumbprintSHA1: sum[:],
+	}
 	writeJSON(w, http.StatusOK, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{public}})
 }
 

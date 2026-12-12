@@ -909,6 +909,12 @@ func TestCIIssuersAreReadInTheLocalModeToo(t *testing.T) {
 	}
 }
 
+// longIssuer is an https issuer of exactly size bytes.
+func longIssuer(size int) string {
+	const prefix = "https://ci.example.com/"
+	return prefix + strings.Repeat("p", size-len(prefix))
+}
+
 func TestCIIssuersRefuseWhatIsNotHTTPSOffTheLoopback(t *testing.T) {
 	const (
 		fix  = "name each issuer's https address, or none"
@@ -931,6 +937,8 @@ func TestCIIssuersRefuseWhatIsNotHTTPSOffTheLoopback(t *testing.T) {
 			[]string{name + ": holds an entry with a query or a fragment: " + fix}},
 		{"a fragment", "https://ci.example.com#x",
 			[]string{name + ": holds an entry with a query or a fragment: " + fix}},
+		{"an entry of 513 bytes", longIssuer(513),
+			[]string{name + ": holds an entry of more than 512 bytes: " + fix}},
 		{"no host", "https:///oidc", []string{name + ": holds an entry that is no URL: " + fix}},
 		// A port is no host name: the URL's Host is :443, and the issuer would fail every exchange as unavailable.
 		{"a port and no host name", "https://:443", []string{name + ": holds an entry that is no URL: " + fix}},
@@ -962,14 +970,14 @@ func TestCIIssuersRefuseWhatIsNotHTTPSOffTheLoopback(t *testing.T) {
 			if len(cfg.CI.Issuers) != 0 {
 				t.Errorf("CI issuers %v kept beside a problem: a setting that is wrong trusts nothing", cfg.CI.Issuers)
 			}
-			if strings.Contains(strings.Join(got, "\n"), "pw-123") {
-				t.Errorf("a refusal repeats the credentials: %v", got)
+			if strings.Contains(strings.Join(got, "\n"), "pw-123") || strings.Contains(strings.Join(got, "\n"), "ppppp") {
+				t.Errorf("a refusal repeats what the entry holds: %v", got)
 			}
 		})
 	}
 
 	for _, accepted := range []string{
-		"http://127.0.0.1:5556", "http://localhost:5556", "http://[::1]:5556", "https://ci.example.com/oidc",
+		"http://127.0.0.1:5556", "http://localhost:5556", "http://[::1]:5556", "https://ci.example.com/oidc", longIssuer(512),
 		"https://a.example.com,https://b.example.com,https://c.example.com,https://d.example.com",
 	} {
 		cfg, problems := Load(env(map[string]string{name: accepted}), anyFile, noRead)
