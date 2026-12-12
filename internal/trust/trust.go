@@ -28,7 +28,9 @@ const MaxBindings = 8
 // project trusts, and Match refuses it whatever a row says.
 var Events = []string{"push", "pull_request", "workflow_dispatch", "schedule"}
 
-const eventPullRequestTarget = "pull_request_target"
+// EventPullRequestTarget is the event no binding lists and no token of it is trusted for, which the token service
+// refuses with a code of its own before it reads a binding.
+const EventPullRequestTarget = "pull_request_target"
 
 // forgeGitHub is the one forge this version reads tokens of, and the one the test forge stands in for.
 const forgeGitHub = "github"
@@ -83,7 +85,7 @@ type Bindings struct {
 func Match(b Binding, c citrust.Claims) bool {
 	return b.RepositoryID > 0 && b.OwnerID > 0 &&
 		c.Issuer == b.Issuer && c.RepositoryID == b.RepositoryID && c.OwnerID == b.OwnerID &&
-		c.Event != eventPullRequestTarget && slices.Contains(b.Events, c.Event) &&
+		c.Event != EventPullRequestTarget && slices.Contains(b.Events, c.Event) &&
 		c.JobWorkflowRef == c.Repository+"/"+b.Workflow+"@"+c.Ref
 }
 

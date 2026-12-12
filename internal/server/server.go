@@ -27,6 +27,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
+	"github.com/this-is-tobi/quorum-platform/internal/citrust"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
 	"github.com/this-is-tobi/quorum-platform/internal/findings"
@@ -38,6 +39,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/stats"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
+	"github.com/this-is-tobi/quorum-platform/internal/tokens"
 	"github.com/this-is-tobi/quorum-platform/internal/triage"
 	"github.com/this-is-tobi/quorum-platform/internal/trust"
 	"github.com/this-is-tobi/quorum-platform/internal/web"
@@ -183,6 +185,10 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	members.Register(a, reg, deps.Store, issuer)
 	projects.Register(a, reg, deps.Store, deps.Clock)
 	trust.Register(a, reg, deps.Store, cfg.CI.Issuers, publicOrigin(cfg))
+	tokens.Register(a, reg, tokens.Deps{
+		Store: deps.Store, Verifier: ciVerifier(cfg, deps.Clock), PublicURL: publicOrigin(cfg), Limiter: deps.Limiter,
+		Clock: deps.Clock, Log: deps.Logger,
+	})
 	ingest.Register(a, reg, deps.Store, deps.Contracts, deps.Metrics, cfg.MaxResultBytes)
 	var checker triage.Checker = authz.New(deps.Store)
 	if deps.Checker != nil {
@@ -194,6 +200,24 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	admin.Register(a, reg, choicesSource(cfg, deps, issuer))
 	addWeb(reg, deps.Web)
 	return reg, a
+}
+
+// ciVerifier verifies the tokens of the issuers the platform trusts of CI. It fetches their documents with the client the
+// sign-in uses, which trusts the system's roots and, in the OIDC mode, the CA file beside them; the local mode has no
+// CA file to read.
+//
+// A CA file that does not load is the settings' problem, which Run reports before it builds anything: the sign-in reads
+// the same file first. It is a fault of the caller, and not of a request, when it comes here, so it is not served around.
+func ciVerifier(cfg config.Config, clock func() time.Time) *citrust.Verifier {
+	caFile := ""
+	if cfg.OIDC != nil {
+		caFile = cfg.OIDC.CAFile
+	}
+	client, err := authn.HTTPClient(caFile)
+	if err != nil {
+		panic(fmt.Sprintf("the client of the CI issuers does not build, which the sign-in's would not either: %v", err))
+	}
+	return citrust.New(cfg.CI.Issuers, client, clock)
 }
 
 // publicOrigin is the address people open the platform at, which a workflow that submits a result from CI is given:
@@ -385,6 +409,7 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 	}()
 	if deps.Store != nil {
 		background.Go(func() { watchDatabase(backgroundCtx, deps, database) })
+		background.Go(func() { keepTokenHouse(backgroundCtx, deps) })
 		// What was stored unread for a release the platform now holds is read in the background, so that
 		// the probes and the sign-in never wait for a long list, and again at each housekeeping tick: a
 		// failure leaves the runs unread for the next pass.
@@ -522,6 +547,25 @@ func bind(given net.Listener, address string) (net.Listener, error) {
 		return nil, fmt.Errorf("listen on %s: %w", address, err)
 	}
 	return listener, nil
+}
+
+// keepTokenHouse deletes the submit tokens that ended more than an hour ago, at each housekeeping tick until ctx ends, and
+// says so in the log when a pass fails: a token that ended is never found, so a pass that fails only leaves the rows for the
+// next.
+func keepTokenHouse(ctx context.Context, deps Deps) {
+	ticker := time.NewTicker(deps.HousekeepEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		err := deps.Store.WithOrg(ctx, func(q *db.Queries) error { return tokens.Sweep(ctx, q, deps.Clock()) })
+		if err != nil && ctx.Err() == nil {
+			deps.Logger.Warn("deleting the submit tokens that ended failed", "error", err.Error())
+		}
+	}
 }
 
 // readPending reads what was stored unread for a release the platform now holds, under the cap the

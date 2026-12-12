@@ -807,6 +807,30 @@ func TestAnIssuerOrJTIThatCannotBeStoredIsRefusedAsMalformed(t *testing.T) {
 	}
 }
 
+// A NUL byte in any claim the verifier hands on is refused before a key is asked for, as in the issuer and the ID:
+// PostgreSQL's text and jsonb refuse it, so a token that carried one would be a 500 at the insert, and no claim of
+// a token whose signature is not yet checked is worth a request to its issuer.
+func TestAClaimWithANULByteIsRefusedAsMalformedBeforeAnyRequest(t *testing.T) {
+	key := rsaKey(t, 2048)
+	for _, claim := range []string{
+		"repository", "repository_owner", "actor", "ref", "ref_type", "workflow_ref", "job_workflow_ref", "sha", "event_name",
+		"runner_environment", "sub",
+	} {
+		t.Run(claim, func(t *testing.T) {
+			e := newEnv(t)
+			claims := validClaims(e.forge.URL(), e.clock.Now())
+			claims[claim] = "before\x00after"
+
+			_, err := e.verifier.Verify(t.Context(), signed(t, key, "k", claims), audience)
+
+			wantRefused(t, err, citrust.ReasonMalformed)
+			if n := e.rec.total(); n != 0 {
+				t.Errorf("the verifier made %d requests, want none", n)
+			}
+		})
+	}
+}
+
 func TestAnUnknownKeyIDRefreshesTheKeySetAtMostOncePerMinute(t *testing.T) {
 	// A key the issuer never published, as a stream of made-up kid headers would name.
 	stranger := rsaKey(t, 2048)

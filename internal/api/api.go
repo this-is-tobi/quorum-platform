@@ -121,6 +121,12 @@ func requestTimeout(op *huma.Operation) *problem.Problem {
 	if op != nil && op.BodyReadTimeout > 0 {
 		timeout = op.BodyReadTimeout
 	}
+	return RequestTimeout(timeout)
+}
+
+// RequestTimeout is the problem a body that did not arrive within timeout is answered with, for a route that reads its
+// own body and so is not the one Huma answers for.
+func RequestTimeout(timeout time.Duration) *problem.Problem {
 	return problem.New(http.StatusRequestTimeout, "request.timeout",
 		"The request did not arrive within "+timeout.String()+": try again.")
 }

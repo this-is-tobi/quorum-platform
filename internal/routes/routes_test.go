@@ -222,6 +222,26 @@ func TestMuxRunsTheCheckBeforeEveryHandler(t *testing.T) {
 	}
 }
 
+// A refusal of the check may carry a header a client reads, such as the WWW-Authenticate of RFC 6750 section 3: the
+// registry sends the problem's headers, since it writes the problem itself.
+func TestMuxSendsTheHeadersOfAProblemTheCheckRefusesWith(t *testing.T) {
+	var reg routes.Registry
+	reg.Add(routes.Route{Method: "GET", Pattern: "/x", Permission: routes.Session, Handler: ok})
+	check := func(*http.Request, routes.Route) error {
+		return problem.New(http.StatusUnauthorized, "auth.token-invalid", "The submit token is unknown.").WithHeader("WWW-Authenticate", `Bearer error="invalid_token"`)
+	}
+
+	rec := httptest.NewRecorder()
+	reg.Mux(check).ServeHTTP(rec, httptest.NewRequest("GET", "/x", nil))
+
+	if got := rec.Header().Get("WWW-Authenticate"); got != `Bearer error="invalid_token"` {
+		t.Errorf("WWW-Authenticate is %q, want the header the problem carries", got)
+	}
+	if rec.Code != http.StatusUnauthorized || rec.Header().Get("Content-Type") != "application/problem+json" {
+		t.Errorf("answered %d as %q, want a 401 problem", rec.Code, rec.Header().Get("Content-Type"))
+	}
+}
+
 func TestMuxAnswersACheckThatFailedForNoReasonWeSayWithAnInternalProblem(t *testing.T) {
 	var reg routes.Registry
 	reg.Add(routes.Route{Method: "GET", Pattern: "/x", Permission: routes.Public, Handler: ok})
