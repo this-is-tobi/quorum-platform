@@ -138,7 +138,7 @@ union all
            coalesce(r.meta #>> '{incomplete,0,reason}', '')::text, run_gaps(r.meta)
     from projects p
     join lateral (
-        select id, org_id, project_id, number, provenance, uploaded_by, quorum_version, view, source, profiles, digest, bytes_gz, size_bytes, status, refusal, family, meta, counts, started_at, duration_ms, received_at, read_at, ingest_ms, profile_facts from runs where project_id = p.id and status = 'read' order by number desc limit 1
+        select id, org_id, project_id, number, provenance, uploaded_by, quorum_version, view, source, profiles, digest, bytes_gz, size_bytes, status, refusal, family, meta, counts, started_at, duration_ms, received_at, read_at, ingest_ms, profile_facts, claims from runs where project_id = p.id and status = 'read' order by number desc limit 1
     ) r on true
     where run_gaps(r.meta) > 0
       and (($1::uuid is null and p.archived_at is null) or p.id = $1::uuid)
@@ -1015,7 +1015,7 @@ select
     r.duration_ms,
     (r.meta -> 'usage')::jsonb as usage
 from (
-    select id, org_id, project_id, number, provenance, uploaded_by, quorum_version, view, source, profiles, digest, bytes_gz, size_bytes, status, refusal, family, meta, counts, started_at, duration_ms, received_at, read_at, ingest_ms, profile_facts from runs
+    select id, org_id, project_id, number, provenance, uploaded_by, quorum_version, view, source, profiles, digest, bytes_gz, size_bytes, status, refusal, family, meta, counts, started_at, duration_ms, received_at, read_at, ingest_ms, profile_facts, claims from runs
     where project_id = $1::uuid and status = 'read'
     order by number desc
     limit $2::int

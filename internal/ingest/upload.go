@@ -322,7 +322,7 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 			return err
 		}
 		inserted, err := q.InsertRun(ctx, db.InsertRunParams{
-			ProjectID: projectID, Number: number, UploadedBy: uploader, QuorumVersion: version,
+			ProjectID: projectID, Number: number, Provenance: "upload", UploadedBy: uploader, QuorumVersion: version,
 			Digest: digest[:], BytesGz: gz, SizeBytes: sizeBytes,
 		})
 		if err != nil {

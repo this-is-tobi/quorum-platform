@@ -90,8 +90,8 @@ func (q *Queries) GetRunBytes(ctx context.Context, arg GetRunBytesParams) (GetRu
 }
 
 const insertRun = `-- name: InsertRun :one
-insert into runs (org_id, project_id, number, provenance, uploaded_by, quorum_version, digest, bytes_gz, size_bytes, status, received_at)
-values (app_org(), $1, $2, 'upload', $7, $3, $4, $5, $6, 'stored-unread', clock_timestamp())
+insert into runs (org_id, project_id, number, provenance, uploaded_by, quorum_version, digest, bytes_gz, size_bytes, status, claims, received_at)
+values (app_org(), $1, $2, $7, $8, $3, $4, $5, $6, 'stored-unread', $9, clock_timestamp())
 returning id, received_at
 `
 
@@ -102,7 +102,9 @@ type InsertRunParams struct {
 	Digest        []byte
 	BytesGz       []byte
 	SizeBytes     int32
+	Provenance    string
 	UploadedBy    *uuid.UUID
+	Claims        []byte
 }
 
 type InsertRunRow struct {
@@ -113,7 +115,8 @@ type InsertRunRow struct {
 // A result received: its bytes gzipped with their digest and size, and the release it names. It
 // is stored unread, and read in the same transaction when its release is one the platform holds.
 // The time it was received is taken here, once the project's row is held, so that the numbers and the
-// times of a project's runs run in the same order.
+// times of a project's runs run in the same order. Its provenance says who submitted it, and a run
+// that CI submitted keeps the claims the issuer's token made of the job.
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (InsertRunRow, error) {
 	row := q.db.QueryRow(ctx, insertRun,
 		arg.ProjectID,
@@ -122,7 +125,9 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (InsertRun
 		arg.Digest,
 		arg.BytesGz,
 		arg.SizeBytes,
+		arg.Provenance,
 		arg.UploadedBy,
+		arg.Claims,
 	)
 	var i InsertRunRow
 	err := row.Scan(&i.ID, &i.ReceivedAt)

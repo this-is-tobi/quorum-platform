@@ -200,6 +200,7 @@ type Run struct {
 	ReadAt        *time.Time
 	IngestMs      *int32
 	ProfileFacts  []byte
+	Claims        []byte
 }
 
 type RunFile struct {
@@ -227,6 +228,36 @@ type Session struct {
 	AccessExpiresAt *time.Time
 	Acr             *string
 	Amr             []string
+}
+
+type SubmitToken struct {
+	ID        uuid.UUID
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	TokenHash []byte
+	BindingID *uuid.UUID
+	PersonID  *uuid.UUID
+	Issuer    *string
+	SubjectID *string
+	Claims    []byte
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+type TrustBinding struct {
+	ID           uuid.UUID
+	OrgID        uuid.UUID
+	ProjectID    uuid.UUID
+	Name         string
+	Issuer       string
+	Repository   string
+	RepositoryID int64
+	OwnerID      int64
+	Workflow     string
+	Events       []string
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type Validation struct {

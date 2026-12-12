@@ -92,8 +92,8 @@ func TestAnUnmigratedDatabaseHoldsNoSchemaAndANewOneHoldsAll(t *testing.T) {
 	if n := tables(dbtest.Unmigrated(t)); n != 0 {
 		t.Errorf("an unmigrated database holds %d tables, want none", n)
 	}
-	if n := tables(dbtest.New(t)); n != 16 {
-		t.Errorf("a migrated database holds %d tables, want the 15 of the schema and goose's", n)
+	if n := tables(dbtest.New(t)); n != 18 {
+		t.Errorf("a migrated database holds %d tables, want the 17 of the schema and goose's", n)
 	}
 }
 
