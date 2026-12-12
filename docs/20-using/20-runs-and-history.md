@@ -141,4 +141,4 @@ Reading a result is one transaction, and the run says how long it took: `ingestM
 
 ## Next
 
-[Deploy on Kubernetes](../10-getting-started/20-deploy-on-kubernetes.md)
+[Results from CI](./25-results-from-ci.md)

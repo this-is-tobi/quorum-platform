@@ -80,6 +80,15 @@ var layers = []layer{
 		seenIn: "internal/oidctest/cmd/oidc-test-provider",
 	},
 	{
+		// A CI job downloads and runs the runner with a token in its environment, so what it links is read in
+		// full: the standard library, itself and the one package that shows a line as text.
+		rule: "the runner links the standard library alone: cmd/quorum-runner, internal/runner and internal/inert depend on no package " +
+			"but the standard library's and each other",
+		binds:  []string{"cmd/quorum-runner", "internal/runner", "internal/inert"},
+		breaks: dependsOnOutside(module+"/internal/runner", module+"/internal/inert"),
+		seenIn: "internal/server",
+	},
+	{
 		rule:   "only internal/authn seals what a session keeps: no other package imports crypto/cipher",
 		owners: []string{"internal/authn"},
 		breaks: imports("crypto/cipher"),
@@ -229,6 +238,21 @@ func imports(patterns ...string) func(*testing.T, string, goPackage) []string {
 
 func dependsOn(patterns ...string) func(*testing.T, string, goPackage) []string {
 	return func(_ *testing.T, _ string, p goPackage) []string { return importsAny(p.Deps, patterns, "depends on") }
+}
+
+// dependsOnOutside finds a dependency that is neither the standard library's, whose paths have no dot in their first
+// element, nor one of the packages the rule allows.
+func dependsOnOutside(allowed ...string) func(*testing.T, string, goPackage) []string {
+	return func(_ *testing.T, _ string, p goPackage) []string {
+		var found []string
+		for _, path := range p.Deps {
+			first, _, _ := strings.Cut(path, "/")
+			if strings.Contains(first, ".") && !slices.Contains(allowed, path) {
+				found = append(found, "depends on "+path)
+			}
+		}
+		return found
+	}
 }
 
 // embeds finds a file the package embeds under a directory of the repository.

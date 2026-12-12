@@ -28,6 +28,10 @@ The project's dashboard then shows what the panel kept and what nobody has judge
 
 A cluster needs three things: the Helm chart, a PostgreSQL (CloudNativePG, which the chart renders, or one of your own) and an OpenID Connect provider such as Keycloak, since people sign in through it and never on their own. [Deploy on Kubernetes](./docs/10-getting-started/20-deploy-on-kubernetes.md) starts on the provider's side with the client the platform signs in through, then gives the two secrets, the database and the chart, and what each start does.
 
+## Send results from CI
+
+A CI job submits a result with `quorum-runner`, the second binary this repository builds, which links the Go standard library and nothing else: `make build` writes it as `bin/quorum-runner` beside the platform's own. The job shows the token its CI gives it, the platform trades that token for one that uploads to a single project, and a trust binding of the project says which repository, which workflow and which events may. [Results from CI](./docs/20-using/25-results-from-ci.md) says what a project trusts, and what each line and exit of the command means.
+
 ## What it reads
 
 Results of quorum 0.18.0 and later. Each release's JSON Schemas are vendored by their digest and embedded in the binary: nothing is fetched while the platform runs, and a result of a release it does not hold is stored, unread, until the platform holds it. [The quorum releases it reads](./docs/95-reference/30-quorum-releases.md) lists the releases held and the checks a result passes.
@@ -55,6 +59,7 @@ Each of these is held by a control that a test runs against: one organization's 
 - [The queue and triage](./docs/20-using/10-the-queue-and-triage.md) *- The queue and its filter line, the finding's page, the two axes a person decides on and what each code means, when a judgement expires, two people deciding at once, and the evidence a decision keeps*
 - [Dashboards and graphs](./docs/20-using/15-dashboards-and-graphs.md) *- The five tiles and the five graphs of a project's dashboard, what each counts and leaves out, and how every count opens the list it counts*
 - [Runs and history](./docs/20-using/20-runs-and-history.md) *- How a verdict becomes a finding of the project, what makes two verdicts one finding, the history of a finding run by run, and why a run that does not see a finding resolves nothing*
+- [Results from CI](./docs/20-using/25-results-from-ci.md) *- What a submission from CI is, what a project trusts of a CI so that a job may submit, `quorum-runner submit`, the lines it prints and what each exit means*
 - [Roles and members](./docs/20-using/30-roles-and-members.md) *- The three roles and what each holds, the first admin, the last admin, and how a role is given*
 - [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
 - [Themes and accessibility](./docs/20-using/45-themes-and-accessibility.md) *- The theme, the contrast and the density a person chooses, where they are kept, what the system chooses, and the sidebar on wide and narrow screens*
