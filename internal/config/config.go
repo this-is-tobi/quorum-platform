@@ -103,6 +103,9 @@ const (
 	// nothing, so that CI on GitHub works with no setting.
 	defaultCIIssuer = "https://token.actions.githubusercontent.com"
 	maxCIIssuers    = 4
+	// maxCIIssuerBytes is the longest issuer the platform trusts: the bound the database holds the issuer of a
+	// trust binding and of a submit token to, so that a configured issuer can never fail it.
+	maxCIIssuerBytes = 512
 )
 
 // laterRoles are the roles of the binary that this version does not serve. The
@@ -682,8 +685,9 @@ func (l *loader) resultBytes() int64 {
 	return parsed
 }
 
-// ci reads the issuers whose tokens the platform trusts: a comma-separated list of at most four issuer URLs, each
-// https, or http on a loopback host (the tests' forge), with no credentials, query or fragment, none twice. The
+// ci reads the issuers whose tokens the platform trusts: a comma-separated list of at most four issuer URLs of at
+// most 512 bytes, each https, or http on a loopback host (the tests' forge), with no credentials, query or
+// fragment, none twice. The
 // word none is an empty list, and unset is GitHub's. A list with any problem trusts nothing, since what is
 // trusted is never what a setting that is wrong half-said.
 func (l *loader) ci() CI {
@@ -734,6 +738,8 @@ func ciIssuerProblem(entry string) string {
 		return "holds an entry that carries credentials"
 	case strings.ContainsAny(entry, "?#"):
 		return "holds an entry with a query or a fragment"
+	case len(entry) > maxCIIssuerBytes:
+		return fmt.Sprintf("holds an entry of more than %d bytes", maxCIIssuerBytes)
 	case parsed.Scheme != "https" && (parsed.Scheme != "http" || !loopbackHost(parsed.Hostname())):
 		return fmt.Sprintf("is %s, which is not https and not on a loopback address", entry)
 	}

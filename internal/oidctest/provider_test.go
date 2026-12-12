@@ -3,6 +3,7 @@ package oidctest_test
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha1" //nolint:gosec // GitHub's x5t is a SHA-1 thumbprint, which the test reads and does not trust
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -216,6 +217,40 @@ func claimsOf(t *testing.T, p *oidctest.Provider, idToken any) map[string]any {
 		t.Fatalf("the ID token's signature: %v", err)
 	}
 	return claims
+}
+
+// GitHub's keys carry the certificate of the key (x5c) and its SHA-1 thumbprint (x5t), which go-jose holds to the key when
+// it reads a key set. The provider's carry them as well, so that every test that verifies a token meets that shape.
+func TestTheKeySetCarriesTheKeysSelfSignedCertificateAndItsThumbprint(t *testing.T) {
+	p := start(t, nil)
+	document, err := json.Marshal(getJSON(t, discovery(t, p)["jwks_uri"].(string)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Keys []struct {
+			Certificates []string `json:"x5c"`
+			Thumbprint   string   `json:"x5t"`
+		} `json:"keys"`
+	}
+	if err := json.Unmarshal(document, &wire); err != nil || len(wire.Keys) != 1 {
+		t.Fatalf("the key set is %s: %v, want one key", document, err)
+	}
+
+	if chain := wire.Keys[0].Certificates; len(chain) != 1 {
+		t.Fatalf("the key has %d certificates, want 1", len(chain))
+	} else if der, err := base64.StdEncoding.DecodeString(chain[0]); err != nil {
+		t.Errorf("x5c is not standard base64 of a DER certificate: %v", err)
+	} else if sum := sha1.Sum(der); wire.Keys[0].Thumbprint != base64.RawURLEncoding.EncodeToString(sum[:]) {
+		t.Errorf("x5t is %q, want the SHA-1 of the certificate, %q", wire.Keys[0].Thumbprint, base64.RawURLEncoding.EncodeToString(sum[:]))
+	}
+	var keys jose.JSONWebKeySet
+	if err := json.Unmarshal(document, &keys); err != nil {
+		t.Fatalf("go-jose does not accept the key set, which holds the certificate and the thumbprint to the key: %v", err)
+	}
+	if len(keys.Keys) != 1 || len(keys.Keys[0].Certificates) != 1 || len(keys.Keys[0].CertificateThumbprintSHA1) != sha1.Size {
+		t.Errorf("go-jose read %+v, want the key with its certificate and thumbprint", keys.Keys)
+	}
 }
 
 func TestDiscoveryNamesItsEndpointsAndS256(t *testing.T) {

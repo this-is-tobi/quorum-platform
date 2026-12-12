@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/quorum-platform/internal/citrust"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 )
 
@@ -34,6 +35,12 @@ const (
 	clientID     = "quorum-platform"
 	clientSecret = "command-test-client-secret"
 	redirectURI  = "https://platform.example.com/auth/callback"
+
+	ciRequestToken = "command-test-ci-request-token"
+	ciAudience     = "https://platform.example.com"
+	ciClaims       = `{"Repository":"example/project","Owner":"example","Workflow":".github/workflows/quorum.yml",` +
+		`"Ref":"refs/heads/main","SHA":"0123456789abcdef0123456789abcdef01234567","Event":"push","Actor":"octocat",` +
+		`"RunnerEnvironment":"github-hosted","RepositoryID":74,"OwnerID":65,"RunID":9001,"RunAttempt":1}`
 )
 
 func writeFile(t *testing.T, name, content string) string {
@@ -307,6 +314,88 @@ func TestTheCommandServesOnAWildcardAddressWhenItIsToldItsIssuer(t *testing.T) {
 	}
 }
 
+// ciArgs is a command line for a CI forge: the files that make the provider answer a job's request for its token.
+func ciArgs(t *testing.T, claims string) []string {
+	t.Helper()
+	return append(validArgs(t),
+		"--ci-request-token-file", writeFile(t, "ci-request-token", ciRequestToken+"\n"),
+		"--ci-claims-file", writeFile(t, "ci-claims.json", claims))
+}
+
+// The forge of a CI system is a process of its own, as the platform's kind test runs it: a job asks it for a token
+// with its request token, and the platform's verifier accepts the token against the keys the same process serves.
+func TestTheCommandServesACIForgeWhenGivenItsFiles(t *testing.T) {
+	issuer, log, _ := serve(t, ciArgs(t, ciClaims))
+	client := &http.Client{Timeout: 10 * time.Second}
+	request, err := http.NewRequest(http.MethodGet, issuer+"/actions/token?audience="+url.QueryEscape(ciAudience), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "bearer "+ciRequestToken)
+
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var answer struct{ Value string }
+	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("the forge answered %d (%v), want 200 and a token", response.StatusCode, err)
+	}
+
+	claims, err := citrust.New([]string{issuer}, client, time.Now).Verify(context.Background(), answer.Value, ciAudience)
+	if err != nil {
+		t.Fatalf("the platform's verifier refused the forge's token: %v", err)
+	}
+	if claims.Repository != "example/project" || claims.RepositoryID != 74 || claims.OwnerID != 65 ||
+		claims.Event != "push" || claims.JobWorkflowRef != "example/project/.github/workflows/quorum.yml@refs/heads/main" {
+		t.Errorf("the token's claims are %+v, want the ones of the claims file", claims)
+	}
+	if strings.Contains(log.String(), ciRequestToken) || strings.Contains(log.String(), answer.Value) {
+		t.Errorf("the log holds the request token or a token it issued:\n%s", log)
+	}
+}
+
+func TestTheCommandServesNoCIEndpointWithoutItsFiles(t *testing.T) {
+	issuer, _, _ := serve(t, validArgs(t))
+
+	response, err := http.Get(issuer + "/actions/token?audience=" + url.QueryEscape(ciAudience))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusNotFound {
+		t.Errorf("the endpoint answered %d, want 404: the provider is no forge", response.StatusCode)
+	}
+}
+
+// A claims file may ask for a token the platform must refuse, which is what the kind test does with it.
+func TestACIClaimsFileMayMakeTheForgeIssueATokenToBeRefused(t *testing.T) {
+	issuer, _, _ := serve(t, ciArgs(t, strings.Replace(ciClaims, `"Event":"push"`, `"Event":"push","Omit":["jti"]`, 1)))
+	request, err := http.NewRequest(http.MethodGet, issuer+"/actions/token?audience="+url.QueryEscape(ciAudience), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "bearer "+ciRequestToken)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var answer struct{ Value string }
+	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = citrust.New([]string{issuer}, http.DefaultClient, time.Now).Verify(context.Background(), answer.Value, ciAudience)
+
+	var refused citrust.Refused
+	if !errors.As(err, &refused) || refused.Reason != citrust.ReasonClaimsMissing {
+		t.Errorf("the verifier answered %v, want a token refused as %s", err, citrust.ReasonClaimsMissing)
+	}
+}
+
 func TestTheCommandRefusesWhatItCannotServeAndSaysEachFix(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -383,6 +472,61 @@ func TestTheCommandRefusesWhatItCannotServeAndSaysEachFix(t *testing.T) {
 			want: []string{"--tls-cert-file and --tls-key-file:"},
 		},
 		{
+			name: "a request token file with no claims file",
+			change: func(args []string) []string {
+				return append(args, "--ci-request-token-file", writeFile(t, "token", ciRequestToken))
+			},
+			want: []string{"--ci-claims-file: is required with --ci-request-token-file"},
+		},
+		{
+			name: "a claims file with no request token file",
+			change: func(args []string) []string {
+				return append(args, "--ci-claims-file", writeFile(t, "claims.json", ciClaims))
+			},
+			want: []string{"--ci-request-token-file: is required with --ci-claims-file"},
+		},
+		{
+			name: "a request token file that is missing",
+			change: func(args []string) []string {
+				return with(ciArgs(t, ciClaims), "--ci-request-token-file", filepath.Join(t.TempDir(), "absent"))
+			},
+			want: []string{"--ci-request-token-file:"},
+		},
+		{
+			name: "a request token file that is empty",
+			change: func(args []string) []string {
+				return with(ciArgs(t, ciClaims), "--ci-request-token-file", writeFile(t, "empty", " \n"))
+			},
+			want: []string{"--ci-request-token-file: holds no token"},
+		},
+		{
+			name: "a claims file that is missing",
+			change: func(args []string) []string {
+				return with(ciArgs(t, ciClaims), "--ci-claims-file", filepath.Join(t.TempDir(), "absent.json"))
+			},
+			want: []string{"--ci-claims-file:"},
+		},
+		{
+			name:   "a claims file that is no JSON",
+			change: func(args []string) []string { return ciArgs(t, "repository: example/project") },
+			want:   []string{"--ci-claims-file:", "JSON"},
+		},
+		{
+			name:   "a claims file with a field the forge does not know",
+			change: func(args []string) []string { return ciArgs(t, `{"Repo":"example/project"}`) },
+			want:   []string{"--ci-claims-file:", "Repo"},
+		},
+		{
+			name:   "a claims file the forge cannot sign",
+			change: func(args []string) []string { return ciArgs(t, `{"Algorithm":"ES256"}`) },
+			want:   []string{"--ci-claims-file:", "ES256"},
+		},
+		{
+			name:   "a claims file that omits a claim no token carries",
+			change: func(args []string) []string { return ciArgs(t, `{"Omit":["no_such_claim"]}`) },
+			want:   []string{"--ci-claims-file:", "no_such_claim"},
+		},
+		{
 			name:   "a stray word",
 			change: func(args []string) []string { return append(args, "stray") },
 			want:   []string{"usage: oidc-test-provider"},
@@ -412,8 +556,10 @@ func TestTheCommandRefusesWhatItCannotServeAndSaysEachFix(t *testing.T) {
 					t.Errorf("stderr lacks %q:\n%s", word, &stderr)
 				}
 			}
-			if strings.Contains(stderr.String(), clientSecret) {
-				t.Errorf("stderr holds the client secret:\n%s", &stderr)
+			for _, secret := range []string{clientSecret, ciRequestToken} {
+				if strings.Contains(stderr.String(), secret) {
+					t.Errorf("stderr holds %q:\n%s", secret, &stderr)
+				}
 			}
 		})
 	}
