@@ -17,6 +17,15 @@
         "public-view.schema.json": "c005e54603d4e3b3160424b5f1f1b6c7c98aca094d17ea3b679459c99a00c2c0",
         "result.schema.json": "cca3611d67a581417b8dacf28cb280b45c4a75cbb0f5ad331458dacbcddfd0cd"
       }
+    },
+    {
+      "version": "0.20.0",
+      "family": "v1",
+      "files": {
+        "inert-text.vectors.json": "f9fcc8e10369f92210c8d1c636f7687f7b89ef91d347a852780834e9031c0792",
+        "public-view.schema.json": "36c07f1f3d90001f64ba4d34cf55f992edf44049d911c849cae1447dd719745d",
+        "result.schema.json": "10a8ed33382db7ec60d7e6441e42510258a0a0d47b04bc56934a04bd1709df80"
+      }
     }
   ]
 }

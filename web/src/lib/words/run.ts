@@ -133,7 +133,8 @@ const listOrNone = (items: string[]) => items.length > 0 ? items : ['none']
 
 function adaptedLine(meta: Record<string, unknown> | undefined): DetailLine | undefined {
   const adaptations = records(own(meta, 'adaptations'))
-  return adaptations && { label: 'adapted', items: listOrNone(adaptations.map(a => `${text(a.provider)}: ${text(a.setting)} from ${text(a.from)} to ${text(a.to)} (${causeWords(text(a.cause) ?? '')})`)) }
+  // `trained`, on a window entry alone, says the window it moved to is the model's trained context and none the server holds.
+  return adaptations && { label: 'adapted', items: listOrNone(adaptations.map(a => `${text(a.provider)}: ${text(a.setting)} from ${text(a.from)} to ${text(a.to)}${a.trained === true ? ', the model\'s trained context' : ''} (${causeWords(text(a.cause) ?? '')})`)) }
 }
 
 function lanesLine(meta: Record<string, unknown> | undefined): DetailLine | undefined {

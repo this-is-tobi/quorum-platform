@@ -8,13 +8,14 @@ The platform reads a result with the contracts of the release of quorum that wro
 | --- | --- | --- |
 | 0.18.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
 | 0.19.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
+| 0.20.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
 
-0.18.0 is the first release the platform reads, the one that ships the contracts. 0.19.0 adds two optional fields, `meta.budgets` in the full result alone and the `slots` of a lane in `meta.concurrency` in both views, and leaves the inert-text vectors as they were: `v1` reads it, and reads the results of 0.18.0 as it did. `internal/contracts/quorum/manifest.json` lists every release held, each with the digest of each of its files and its family. A family is a set of releases whose results one adapter reads: the cross-checks below are the adapter of `v1`, and a release that changes the shape of a result in a way `v1` cannot read gets a family and an adapter of its own.
+0.18.0 is the first release the platform reads, the one that ships the contracts. 0.19.0 adds two optional fields, `meta.budgets` in the full result alone and the `slots` of a lane in `meta.concurrency` in both views, and leaves the inert-text vectors as they were: `v1` reads it, and reads the results of 0.18.0 as it did. 0.20.0 adds one optional field, `trained`, which an entry of `meta.adaptations` holds in both views, `true` when the window it records is the model's trained context and never `false`, and it bounds the keys of `meta.budgets`, and of each profile's `lenses` inside it, at 4096 characters, counted in UTF-16 units as every bound string is. It leaves the inert-text vectors as 0.19.0 had them: `v1` reads it, and reads the results of 0.18.0 and 0.19.0 as it did. `internal/contracts/quorum/manifest.json` lists every release held, each with the digest of each of its files and its family. A family is a set of releases whose results one adapter reads: the cross-checks below are the adapter of `v1`, and a release that changes the shape of a result in a way `v1` cannot read gets a family and an adapter of its own.
 
 When it starts, the platform says which releases it holds, on the `quorum` line of what it chose:
 
 ```text
-reads results of quorum 0.18.0 to 0.19.0 (2 releases held); a newer one is stored, not read, until the platform is updated
+reads results of quorum 0.18.0 to 0.20.0 (3 releases held); a newer one is stored, not read, until the platform is updated
 ```
 
 `GET /v1/config` answers the same range, `quorum.first` and `quorum.last`, which the web app shows.
@@ -68,7 +69,7 @@ These are the rules of [quorum's contracts page](https://github.com/this-is-tobi
 | At least one profile | `holds an entry for each profile the review ran, so it is never empty` |
 | A provider's record holds only the fields a review records of a provider: no base URL, origin, command, argument or key, and a header's or a query's value is the word `[redacted]` | `is no field a provider's record holds`, or `is not the shape a provider's record writes it in` |
 | An `extraBody`'s bounds | `holds strings and keys of at most 64 code points`, `nests at most 4 levels of objects and arrays`, or `holds at most 64 values in each entry, each object and array counted as one` |
-| At most 256 entries in a record: the providers, the profiles, a provider's record, its headers, its query, its `extraBody` and each object and list inside it, and a profile's lenses and reply budgets for votes | `holds at most 256 entries` |
+| At most 256 entries in a record: the providers, the profiles, a provider's record, its headers, its query, its `extraBody` and each object and list inside it, and a profile's lenses and reply budgets for votes. `meta.budgets` holds at most 256 profiles and each profile's `lenses` in it at most 256 lenses, the bound quorum's reader holds them to, which no schema states and which the platform checks in the results of every release it reads: a review never wrote more | `holds at most 256 entries` |
 | Lengths in UTF-16 units, where a schema counts code points | `holds at most <n> characters, counted in UTF-16 units`, or `holds keys of at most <n> characters, counted in UTF-16 units` |
 | A fingerprint's rank is at most 9007199254740991, 2^53-1, which quorum writes it as: a finding is keyed by its fingerprint, and the schema leaves the rank unbounded | `must end in a rank of at most 9007199254740991, the safe integer quorum writes` |
 

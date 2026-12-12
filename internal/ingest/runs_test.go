@@ -153,7 +153,7 @@ func TestListRunsCountsTheFindingsEachRunFoundFirstWhateverTheOrderTheyWereRead(
 }
 
 func TestRunViewSaysWhetherAnUnreadReleaseIsNewer(t *testing.T) {
-	e := newEnv(t, platformtest.Options{Contracts: holding(t, "0.20.0")})
+	e := newEnv(t, platformtest.Options{Contracts: holding(t, "0.21.0")})
 	if rec := e.upload("alpha", fixtureBytes(t, "newer.json")); rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Body)
 	}
