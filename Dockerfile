@@ -17,7 +17,7 @@ RUN bun install --frozen-lockfile
 COPY web/ ./
 RUN bun run build
 
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 WORKDIR /src
 
 # go.mod and go.sum are copied first so this layer only invalidates on a
@@ -47,7 +47,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
 # one stays last, so a build with no --target is still the platform. Nothing in
 # it comes from the stages above. It takes only the provider's own package, so a
 # change anywhere else in the tree leaves its layers alone.
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS oidc-test-provider-build
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS oidc-test-provider-build
 WORKDIR /src
 
 COPY go.mod go.sum ./
@@ -79,7 +79,7 @@ ENTRYPOINT ["/usr/local/bin/oidc-test-provider"]
 # links the standard library and the two packages named below, and nothing of the app. A change to any
 # other package leaves these layers alone. A package the runner starts to import must be copied here,
 # which the build of this stage in CI finds on the pull request that adds the import.
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS quorum-runner-build
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS quorum-runner-build
 WORKDIR /src
 
 COPY go.mod go.sum ./
