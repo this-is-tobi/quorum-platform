@@ -161,6 +161,19 @@ describe('triagePanel', () => {
     expect(names(wrapper)).toEqual(['Mark true', 'Mark false…', 'Set back to undecided', 'Suppress', 'Reopen'])
   })
 
+  it('says a not exploitable judgement that has no date never expires, which only an admin\'s decision is', async () => {
+    const never: Finding = { ...judged, decisions: [decision({ id: 'ne', value: 'not-exploitable', reason: 'mitigated' }), decision({ id: 'resolved', axis: 'lifecycle', value: 'resolved' })] }
+    const wrapper = await panel({ finding: never })
+
+    expect(wrapper.get('dd').text()).toBe('not exploitable: mitigated never expires')
+  })
+
+  it('says nothing of an expiry for a judgement that is not not exploitable, which has no date either', async () => {
+    const wrapper = await panel({ finding: { ...finding, judgement: { value: 'true' }, decisions: [decision({ id: 't', value: 'true' })] } })
+
+    expect(wrapper.get('dd').text()).toBe('true')
+  })
+
   it('sets the button of the current judgement aside for Set back to undecided', async () => {
     const wrapper = await panel({ finding: { ...finding, judgement: { value: 'true' } } })
 

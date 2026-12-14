@@ -47,7 +47,12 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	p := platformtest.New(t, platformtest.Options{})
+	return newEnvOf(t, platformtest.Options{})
+}
+
+func newEnvOf(t *testing.T, opts platformtest.Options) *env {
+	t.Helper()
+	p := platformtest.New(t, opts)
 	p.AddProject("alpha")
 	e := &env{Platform: p}
 	e.triager, e.person = p.SignIn("tia", authz.Triager)

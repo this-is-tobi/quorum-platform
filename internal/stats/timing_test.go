@@ -70,6 +70,21 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 	if runs != 130 || findings != 1150 {
 		t.Fatalf("the seed holds %d runs and %d findings, want 130 and 1150", runs, findings)
 	}
+
+	// The queue, the dashboards and the graphs read the aliases of a finding and the suppressions that hold: the timing is of those paths
+	// only if the seed holds aliases that most of the runs found, which is an alias with an occurrence in 60 runs or more and not an
+	// alias alone, and suppressions of both re-checks.
+	var aliases, fewest, byRow, byFile int
+	p.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&aliases, &fewest}, `select count(*), coalesce(min(n), 0) from (
+			select count(o.id) as n from findings a left join occurrences o on o.finding_id = a.id where a.merged_into is not null group by a.id) x`)
+		o.Scan([]any{&byRow, &byFile}, `select count(*) filter (where trigger ->> 'recheck' = 'row'), count(*) filter (where trigger ->> 'recheck' = 'file')
+			from decisions where axis = 'suppression'`)
+	})
+	t.Logf("the seed holds %d aliases, the fewest with an occurrence in %d runs, and suppressions of %d rows and %d files", aliases, fewest, byRow, byFile)
+	if aliases < 20 || fewest < 60 || byRow != 50 || byFile != 50 {
+		t.Fatalf("the seed holds %d aliases, the fewest with %d occurrences, and %d suppressions of a row and %d of a file, want 20 or more aliases of 60 occurrences or more, and 50 of each", aliases, fewest, byRow, byFile)
+	}
 	admin, _ := p.SignIn("ada", authz.Admin)
 
 	// The dashboard of acme-payments draws the change line of a pull request's run, which costs the findings the run made and the
@@ -135,6 +150,11 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		"/v1/projects/acme-payments/findings/500?q=status%3Aall+judgement%3Aall&sort=last-seen",
 		"/v1/projects/acme-payments/findings/500?q=status%3Aopen+judgement%3Aundecided&sort=file",
 		"/v1/projects/acme-payments/findings/500/proposals",
+		// The queue with the suppressed findings in it, and the page of a canonical finding, whose last occurrence is its alias's.
+		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall+suppression%3Aall&sort=level&limit=200",
+		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall+suppression%3Asuppressed&sort=level&limit=200",
+		"/v1/projects/acme-payments/findings/907?q=status%3Aall+judgement%3Aall&sort=last-seen",
+		"/v1/projects/acme-payments/findings/810?q=status%3Aall+judgement%3Aall+suppression%3Aall&sort=last-seen",
 		"/v1/findings?q=status%3Aall+judgement%3Aall&sort=level&limit=200",
 		"/v1/findings?q=status%3Aall+judgement%3Aall&sort=file&limit=200",
 	}

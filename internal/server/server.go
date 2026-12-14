@@ -189,6 +189,7 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	members.Register(a, reg, deps.Store, issuer)
 	projects.Register(a, reg, deps.Store, deps.Clock)
 	trust.Register(a, reg, deps.Store, cfg.CI.Issuers, publicOrigin(cfg))
+	rules.Register(a, reg, deps.Store)
 	tokens.Register(a, reg, tokens.Deps{
 		Store: deps.Store, Verifier: ciVerifier(cfg, deps.Clock), PublicURL: publicOrigin(cfg), Limiter: deps.Limiter,
 		Clock: deps.Clock, Log: deps.Logger,
@@ -216,7 +217,7 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 func ingestDeps(cfg config.Config, deps Deps) ingest.Deps {
 	return ingest.Deps{
 		Store: deps.Store, Contracts: deps.Contracts, Metrics: deps.Metrics, Limit: cfg.MaxResultBytes,
-		AfterRead: []ingest.AfterRead{identity.Propose, rules.Recheck},
+		AfterRead: []ingest.AfterRead{identity.Propose, rules.Recheck, rules.Resolve},
 	}
 }
 

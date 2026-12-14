@@ -497,6 +497,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The rule of a project that resolves a finding
+         * @description The number of complete runs on the project's default branch that resolve a finding they do not see, or null for a project with no rule, and the default branch the runs are counted on. An archived project's rule is read as it was.
+         */
+        get: operations["get-project-rules"];
+        /**
+         * Set the rule of a project that resolves a finding, or turn it off
+         * @description resolveAfterRuns, 2 to 20 (else 422 rules.runs-invalid), makes the rule or changes its count; null removes it. A rule resolves an open finding once that many complete runs, which are runs of CI on the project's default branch that reviewed the finding's file whole, no longer see it; a decision of a person on the finding's lifecycle always wins. It needs the project's default branch, else 422 rules.needs-default-branch. A rule that is removed leaves what it resolved resolved. A project that is archived changes none: 409 project.archived.
+         */
+        put: operations["put-project-rules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project}/runs": {
         parameters: {
             query?: never;
@@ -1163,6 +1187,13 @@ export interface components {
             name: string;
         };
         Decision: {
+            /** @description For the resolving a rule made, the last complete runs that did not see the finding, the oldest first. */
+            absences?: components["schemas"]["RuleAbsence"][];
+            /**
+             * Format: int64
+             * @description For the resolving a rule made, how many complete runs it waited for.
+             */
+            after?: number;
             /**
              * @description The axis the decision is on.
              * @enum {string}
@@ -1170,6 +1201,8 @@ export interface components {
             axis: "judgement" | "lifecycle" | "suppression";
             /** @description The batch it was recorded in, when it was one of many findings decided together. */
             batch?: components["schemas"]["BatchRef"];
+            /** @description For the resolving a rule made, the default branch the complete runs were on when it resolved. */
+            branch?: string;
             /**
              * Format: date-time
              * @description When it was made.
@@ -1178,7 +1211,7 @@ export interface components {
             /** @description Who made it: the person's name, and none for a rule, which no person made. */
             decider: components["schemas"]["Decider"];
             /**
-             * @description Whether a person or a rule made it. A rule's is the lifting of a suppression whose re-check fired.
+             * @description Whether a person or a rule made it. A rule's is the lifting of a suppression whose re-check fired, the resolving of a finding that complete runs no longer see, or its reopening when a run found it again.
              * @enum {string}
              */
             deciderType: "person" | "rule";
@@ -1187,6 +1220,11 @@ export interface components {
              * @description When it stops holding: a not exploitable judgement's or a suppression's, the days the organization had set when it was made after it. Absent for a decision that does not expire, and for one an admin decided never expires.
              */
             expiresAt?: string;
+            /**
+             * Format: int64
+             * @description For the reopening a rule made, the number of the run that found the finding again.
+             */
+            foundIn?: number;
             /**
              * Format: uuid
              * @description The decision's id, which the next decision of its axis names in follows.
@@ -1399,7 +1437,7 @@ export interface components {
              */
             lastRun: number;
             /**
-             * @description open until a person resolves it.
+             * @description open until a person or the project's rule resolves it.
              * @enum {string}
              */
             lifecycle: "open" | "resolved";
@@ -1475,7 +1513,7 @@ export interface components {
              */
             level?: "high" | "medium" | "low";
             /**
-             * @description open until a person resolves it.
+             * @description open until a person or the project's rule resolves it.
              * @enum {string}
              */
             lifecycle: "open" | "resolved";
@@ -2250,6 +2288,31 @@ export interface components {
             name: string;
             /** @description What the role may do, each as the server checks it. */
             permissions: string[];
+        };
+        Rule: {
+            /** @description The project's default branch. The rule counts the runs of CI on it, by a push, a schedule or a manual start. */
+            defaultBranch: string;
+            /**
+             * Format: int64
+             * @description How many complete runs on the default branch that do not see an open finding resolve it, 2 to 20, or null when the project has no rule, which is how every project begins.
+             */
+            resolveAfterRuns: number | null;
+        };
+        RuleAbsence: {
+            /** @description The finding's file, which the run reviewed whole. */
+            file: string;
+            /**
+             * Format: int64
+             * @description The run's number in the project.
+             */
+            run: number;
+        };
+        RuleInput: {
+            /**
+             * Format: int64
+             * @description How many complete runs on the default branch that do not see an open finding resolve it, 2 to 20 (else 422 rules.runs-invalid), or null to turn the rule off, which removes it. A project with no default branch takes none (422 rules.needs-default-branch).
+             */
+            resolveAfterRuns: number | null;
         };
         RunCounts: {
             /**
@@ -3802,6 +3865,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-project-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "put-project-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule"];
                 };
             };
             /** @description Error */

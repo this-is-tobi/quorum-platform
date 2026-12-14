@@ -41,7 +41,7 @@ where p.slug = $1;
 -- the row, waits for the change and a change waits for an archive: the change that reads the project
 -- active is made on a project that is active. A lock for no key update, not for share, since the
 -- transaction updates the row next: two that took a share lock each would wait for the other's.
-select id, (archived_at is not null)::boolean as archived from projects where slug = $1 for no key update;
+select id, (archived_at is not null)::boolean as archived, default_branch from projects where slug = $1 for no key update;
 
 -- name: UpdateProject :one
 -- What a change gives: a field it leaves out is kept. The slug is never changed.

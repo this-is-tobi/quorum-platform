@@ -128,7 +128,10 @@ const buttons = computed<TriageAction[]>(() => [
 ])
 const expires = computed(() => {
   const decision = held.value.judgementDecision
-  return held.value.judgement.value === 'not-exploitable' && decision?.expiresAt !== undefined ? triageCard.expires(expiresOn(decision.expiresAt)) : ''
+  if (held.value.judgement.value !== 'not-exploitable' || decision === undefined) {
+    return ''
+  }
+  return decision.expiresAt === undefined ? triageCard.neverExpires : triageCard.expires(expiresOn(decision.expiresAt))
 })
 const denied = computed(() => deniedWords({ role: props.role, action: triageCard.action, can: rolesWith('decisions.write') }))
 

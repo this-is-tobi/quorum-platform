@@ -1,6 +1,7 @@
 import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSession } from '~/composables/useSession'
 import { whyFalse, whyNotExploitable } from '~/lib/words/judgement'
 import { fakePlatform, problem } from '~/test/platform'
 import ReasonDialog from './ReasonDialog.vue'
@@ -13,6 +14,9 @@ vi.mock('~/lib/api', async (original) => {
 })
 
 const settingsPath = 'GET /v1/settings/triage'
+const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, noAdmin: false })
+const triager = person('triager', ['findings.read', 'decisions.write'])
+const admin = person('admin', ['findings.read', 'decisions.write', 'settings.read', 'settings.write'])
 let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined
 
@@ -20,6 +24,8 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   fake.answer(settingsPath, { body: { notExploitableDays: 180, suppressionDays: 180 } })
+  useSession().reset()
+  useSession().me.value = triager
 })
 
 async function dialog(props: Record<string, unknown> = {}) {
@@ -280,6 +286,7 @@ describe('reasonDialog', () => {
       expect(description()).not.toContain('Loading')
       await vi.advanceTimersByTimeAsync(1)
       expect(description()).toContain('Loading the expiries…')
+      expect(document.body.querySelector('[role="dialog"] [role="status"]')!.textContent).toBe('Loading the expiries…')
       expect(recordButton('Record not exploitable').disabled).toBe(false)
 
       answer(new Response(JSON.stringify({ notExploitableDays: 60, suppressionDays: 180 }), { status: 200, headers: { 'content-type': 'application/json' } }))
@@ -287,6 +294,7 @@ describe('reasonDialog', () => {
       await flushPromises()
 
       expect(description()).not.toContain('Loading')
+      expect(document.body.querySelector('[role="dialog"] [role="status"]')).toBeNull()
       expect(description()).toContain('It expires after 60 days, then reads undecided again.')
     })
 
@@ -309,6 +317,98 @@ describe('reasonDialog', () => {
 
       expect(description()).toContain('It expires after 90 days, then reads undecided again.')
       expect(description()).not.toContain('did not load')
+    })
+  })
+
+  describe('the checkbox of an admin', () => {
+    const checkbox = () => document.body.querySelector<HTMLElement>('[role="dialog"] [role="checkbox"]')
+    const description = () => document.body.querySelector('[role="dialog"]')!.textContent ?? ''
+
+    it('is not there for a triager, who never expires nothing', async () => {
+      await dialog({ value: 'not-exploitable', words: whyNotExploitable })
+
+      expect(checkbox()).toBeNull()
+      expect(description()).not.toContain('Never expire')
+      expect(description()).toContain('It expires after 180 days, then reads undecided again.')
+    })
+
+    it('is Never expire, which says the judgement never expires in place of the days and is sent as never', async () => {
+      useSession().me.value = admin
+      const wrapper = await dialog({ value: 'not-exploitable', words: whyNotExploitable })
+
+      expect(document.querySelector(`label[for="${checkbox()!.id}"]`)!.textContent?.trim()).toBe('Never expire')
+      expect(checkbox()!.getAttribute('aria-checked')).toBe('false')
+      expect(description()).toContain('It expires after 180 days, then reads undecided again.')
+      checkbox()!.click()
+      await flushPromises()
+
+      expect(checkbox()!.getAttribute('aria-checked')).toBe('true')
+      expect(description()).toContain('It never expires.')
+      expect(description()).not.toContain('It expires after')
+      radio(0).click()
+      await flushPromises()
+      recordButton('Record not exploitable').click()
+      await flushPromises()
+
+      expect(wrapper.emitted('record')).toEqual([[{ axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path', never: true, note: '' }]])
+    })
+
+    it('says the days again when it is unchecked, and sends no never', async () => {
+      useSession().me.value = admin
+      const wrapper = await dialog({ value: 'not-exploitable', words: whyNotExploitable })
+
+      checkbox()!.click()
+      await flushPromises()
+      checkbox()!.click()
+      await flushPromises()
+      expect(description()).toContain('It expires after 180 days, then reads undecided again.')
+      radio(1).click()
+      await flushPromises()
+      recordButton('Record not exploitable').click()
+      await flushPromises()
+
+      expect(wrapper.emitted('record')![0]![0]).not.toHaveProperty('never')
+    })
+
+    it('says it never expires whatever the read of the days did, and leaves the failure when it is unchecked', async () => {
+      useSession().me.value = admin
+      fake.answer(settingsPath, problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+      await dialog({ value: 'not-exploitable', words: whyNotExploitable })
+      expect(description()).toContain('The expiries did not load')
+
+      checkbox()!.click()
+      await flushPromises()
+      expect(description()).toContain('It never expires.')
+      expect(description()).not.toContain('did not load')
+
+      checkbox()!.click()
+      await flushPromises()
+      expect(description()).toContain('The expiries did not load')
+    })
+
+    it('is unchecked again when the dialog opens again', async () => {
+      useSession().me.value = admin
+      await dialog({ value: 'not-exploitable', words: whyNotExploitable })
+      checkbox()!.click()
+      await flushPromises()
+      await mounted!.setProps({ open: false })
+      await flushPromises()
+      await mounted!.setProps({ open: true })
+      await flushPromises()
+
+      expect(checkbox()!.getAttribute('aria-checked')).toBe('false')
+      expect(description()).toContain('It expires after 180 days')
+    })
+
+    it('is not there for the batch, whose request takes no never, nor for a false judgement', async () => {
+      useSession().me.value = admin
+      await dialog({ value: 'not-exploitable', words: whyNotExploitable, count: 3 })
+      expect(checkbox()).toBeNull()
+      mounted!.unmount()
+      document.body.replaceChildren()
+
+      await dialog({ value: 'false', words: whyFalse })
+      expect(checkbox()).toBeNull()
     })
   })
 })

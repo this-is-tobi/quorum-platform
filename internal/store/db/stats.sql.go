@@ -963,7 +963,8 @@ type RunAbsencesRow struct {
 // the finding but what the run reviewed of its file, which RunCoverage gives, so that what a run says of its
 // silence is read in one place, ingest.HistoryItemOf. The coverage is read apart because the planner, which
 // cannot tell how many findings a run lacks, joins it row by row. Each row names its finding, for a reader that
-// counts only some: OpenFindings says which are open.
+// counts only some: OpenFindings says which are open. The rule of a project's lifecycle reads RuleAbsences, which is this query for
+// the findings it names: a test holds the two to the same answer.
 //
 // A finding is one that is merged into none, and a run that holds an occurrence of one of its aliases found it: no
 // occurrence moves when a finding is merged into another, so the run that found the edited code is the one that found the

@@ -46,6 +46,8 @@ The name and the slug are filled from the repository as you type it, until you w
 
 The card `Results from CI`, between the two, holds the project's trust bindings and the job a CI runs to submit a result, which an admin adds, edits, removes and copies, and which anyone else is told is an admin's: [Results from CI](./25-results-from-ci.md#setting-it-in-the-app) says each field. The slug is in the job's last line, which is one more reason it never changes. The dashboard of an active project no result has reached links an admin to the card, `Add one step to its CI`, and `#results-from-ci` in the address puts the focus on its heading.
 
+The card `Rules`, before `Archive`, holds the project's rule that resolves a finding: the box `Resolve a finding after`, a number from 2 to 20 and `complete runs on <branch> that do not see it`, and `Save`, which says `Saved.` when it did. A box that is cleared and saved takes the rule away. A number outside the bounds is said under its field, which takes the focus back, `A rule resolves after 2 to 20 complete runs.`, and a project with no default branch says to set it first, since the rule counts the runs of that branch. [A rule that resolves](./10-the-queue-and-triage.md#a-rule-that-resolves) says which runs count and what the rule logs, and [results from CI](./25-results-from-ci.md#a-rule-needs-a-review-of-the-default-branch) what the project's CI must run for it to have any. A triager or a viewer reads what the rule is, `Findings resolve after 3 complete runs on main that do not see them.` or `No rule: findings resolve when a person resolves them.`, and is told it is an admin's to set. An archived project's card says what its rule was, and has no field.
+
 The card `Archive`, for an admin, says what archiving does and holds `Archive this project…`.
 
 ## Archiving and restoring
@@ -76,11 +78,12 @@ An archived project reads as it was: its dashboard, findings, runs, decisions an
 | Upload a result | | yes | yes |
 | Decide a finding | | yes | yes |
 | Add a project, edit it, archive it and restore it, and set what its CI may submit | | | yes |
+| Set the rule that resolves a finding | | | yes |
 | The members and what the platform chose | | | yes |
 
 The permissions behind each row are in [roles and members](./30-roles-and-members.md#the-permissions). The page draws no control that a role cannot use: the platform checks every request again, and refuses one a role does not hold with 403 `authz.denied`.
 
-From a terminal, the same operations are `POST /v1/projects`, `PATCH /v1/projects/{project}`, `POST /v1/projects/{project}/archive` and `POST /v1/projects/{project}/restore`, and CI's trust with `/v1/projects/{project}/trust-bindings`, which [the API page](../95-reference/10-api.md) lists with their permissions.
+From a terminal, the same operations are `POST /v1/projects`, `PATCH /v1/projects/{project}`, `POST /v1/projects/{project}/archive` and `POST /v1/projects/{project}/restore`, CI's trust with `/v1/projects/{project}/trust-bindings`, and the rule with `/v1/projects/{project}/rules`, which [the API page](../95-reference/10-api.md) lists with their permissions.
 
 ## Next
 

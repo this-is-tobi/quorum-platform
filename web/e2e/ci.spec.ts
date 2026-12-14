@@ -1,7 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import type { ForgeClaims } from './server'
 import type { Stack } from './stack'
-import { expect, freshSlug, giveRole, newProject, queueOf, signedIn, signIn, test, trustBinding } from './fixtures'
+import { expect, forgeJob, freshSlug, giveRole, newProject, queueOf, signedIn, signIn, test, trustBinding } from './fixtures'
 import { main, people, root } from './server'
 import { startStack } from './stack'
 
@@ -179,33 +178,13 @@ test('the dashboard of a project no result has reached leads to the card, which 
   await expect(page.locator('#results-from-ci')).toBeInViewport()
 })
 
-// A CI forge of the suite: the test provider with a request token and the claims of a job of a repository, which the platform of
-// the test trusts as its one CI issuer. Its address carries a port, so the platform, which builds a link of a host that names a
-// machine alone, draws what the job claimed and links none of it.
-function job(repository: string): ForgeClaims {
-  return {
-    Repository: repository,
-    Owner: 'example',
-    Workflow: '.github/workflows/quorum.yml',
-    Ref: 'refs/heads/main',
-    SHA: '1f3a9c2b7e4d0a5c6b8f9e1d2c3b4a5968778695',
-    Event: 'push',
-    Actor: 'octocat',
-    RunnerEnvironment: 'self-hosted',
-    RepositoryID: 74,
-    OwnerID: 65,
-    RunID: 1234,
-    RunAttempt: 1,
-  }
-}
-
 test.describe('against a platform of its own that trusts a CI forge', () => {
   const project = freshSlug('ci-exchange')
   let stack: Stack
   let local: APIRequestContext
 
   test.beforeAll(async ({ playwright }) => {
-    stack = await startStack({ mode: 'local', ci: { claims: job(`example/${project}`) } })
+    stack = await startStack({ mode: 'local', ci: { claims: forgeJob(`example/${project}`) } })
     local = await playwright.request.newContext({ baseURL: stack.appURL })
     const signedInLocally = await local.post('/auth/local', { data: { code: await stack.code() }, headers: { 'X-Quorum-Platform': '1' } })
     expect(signedInLocally.status(), await signedInLocally.text()).toBe(204)

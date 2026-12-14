@@ -59,7 +59,7 @@ type FindingRow struct {
 	List      string                `json:"list" enum:"kept,discarded,unreviewed" doc:"The list the last run that found it holds it in."`
 	Votes     Votes                 `json:"votes" doc:"The panel's votes on it."`
 	Judgement triage.JudgementState `json:"judgement" doc:"What holds its judgement now."`
-	Lifecycle string                `json:"lifecycle" enum:"open,resolved" doc:"open until a person resolves it."`
+	Lifecycle string                `json:"lifecycle" enum:"open,resolved" doc:"open until a person or the project's rule resolves it."`
 	// JudgementDecision, LifecycleDecision and Run are what a decision made from the row sends: as follows, for
 	// the axis it decides, and as run.
 	JudgementDecision *uuid.UUID  `json:"judgementDecision,omitempty" format:"uuid" doc:"The id of the decision that holds its judgement, which the next decision of that axis names in follows. Absent while none was made. An expired not exploitable judgement still has it."`
@@ -183,7 +183,7 @@ type FindingPage struct {
 	Runs        int                     `json:"runs" doc:"How many runs found it."`
 	Occurrence  Occurrence              `json:"occurrence" doc:"Its last occurrence."`
 	Judgement   triage.JudgementState   `json:"judgement" doc:"What holds its judgement now."`
-	Lifecycle   string                  `json:"lifecycle" enum:"open,resolved" doc:"open until a person resolves it."`
+	Lifecycle   string                  `json:"lifecycle" enum:"open,resolved" doc:"open until a person or the project's rule resolves it."`
 	Suppression triage.SuppressionState `json:"suppression" doc:"What holds its suppression now."`
 	Decisions   []triage.Decision       `json:"decisions" nullable:"false" doc:"Every decision of it, the newest first."`
 	History     []ingest.HistoryItem    `json:"history" nullable:"false" doc:"What each run that ran its profile says of it, in the order of the runs."`

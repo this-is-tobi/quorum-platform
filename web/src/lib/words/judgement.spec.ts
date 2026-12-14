@@ -96,6 +96,8 @@ describe('the dialogs\' words', () => {
         { value: 'mitigated', words: 'Mitigated' },
       ],
       note: 'Note (optional)',
+      never: 'Never expire',
+      neverExpires: 'It never expires.',
       cancel: 'Cancel',
       record: 'Record not exploitable',
     })

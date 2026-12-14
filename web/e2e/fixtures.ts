@@ -1,4 +1,5 @@
 import type { APIRequestContext, APIResponse, Page, PlaywrightWorkerArgs, Request } from '@playwright/test'
+import type { ForgeClaims } from './server'
 import { readFileSync } from 'node:fs'
 import { test as base, expect } from '@playwright/test'
 import { breaking, main, origins, root } from './server'
@@ -176,6 +177,27 @@ export async function trustBinding(request: APIRequestContext, project: string, 
 }
 
 /**
+ * The claims of a job of a CI forge of the suite: the test provider with a request token, which the platform of a spec trusts as its
+ * one CI issuer. A job of the repository, on a push to main, whose ids are the two a trust binding of the suite holds.
+ */
+export function forgeJob(repository: string): ForgeClaims {
+  return {
+    Repository: repository,
+    Owner: 'example',
+    Workflow: '.github/workflows/quorum.yml',
+    Ref: 'refs/heads/main',
+    SHA: '1f3a9c2b7e4d0a5c6b8f9e1d2c3b4a5968778695',
+    Event: 'push',
+    Actor: 'octocat',
+    RunnerEnvironment: 'self-hosted',
+    RepositoryID: 74,
+    OwnerID: 65,
+    RunID: 1234,
+    RunAttempt: 1,
+  }
+}
+
+/**
  * The claims a run keeps of a CI job of GitHub Actions, as the platform writes them (`markRunAsCI` puts them on a run): the
  * forge's own host, which a run's links are built for, and the commit the job ran on.
  */
@@ -298,6 +320,11 @@ export interface DecisionRead {
   note?: string
   recheck?: string
   run?: number
+  /** What a rule that resolved a finding kept, and the run that found it again for the one that reopened it. */
+  after?: number
+  branch?: string
+  absences?: Array<{ run: number, file: string }>
+  foundIn?: number
   deciderType?: string
   expiresAt?: string
   decider: { name: string }

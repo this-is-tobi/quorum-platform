@@ -1,0 +1,193 @@
+<script setup lang="ts">
+import type { components } from '~/types/api'
+import { computed, nextTick, ref, watch } from 'vue'
+import ProblemNotice from '~/components/ProblemNotice.vue'
+import ShownText from '~/components/ShownText.vue'
+import { Button } from '~/components/ui/button'
+import { Checkbox } from '~/components/ui/checkbox'
+import { Field, FieldError, FieldLabel } from '~/components/ui/field'
+import { Input } from '~/components/ui/input'
+import { useLoad } from '~/composables/useLoad'
+import { useSession } from '~/composables/useSession'
+import { useToast } from '~/composables/useToast'
+import { api, ApiProblem } from '~/lib/api'
+import { rolesWith } from '~/lib/roles'
+import { deniedWords, failureWords, problemTitle } from '~/lib/words/problems'
+import { rulesCard, rulesRuns } from '~/lib/words/rules'
+
+/**
+ * A project's `Rules` card on its settings page (the design's 5.2): the rule that resolves a finding once complete runs on the
+ * default branch no longer see it, which every role that reads the project reads and an admin sets. The rule is a checkbox and a
+ * count, a text input with the numeric keypad read as the sentence it ends (`Resolve a finding after [3] complete runs on main that
+ * do not see it`), with the bounds said under it; a role that cannot set it is told the rule in a sentence instead, with no field
+ * and no button, and which role can. An archived project takes no change to its rule, so it is told the same sentence, and a
+ * project with no default branch has no run to count and is told to set the branch first. The card says what a review must do for
+ * a push to count, with the link to quorum's section on it.
+ *
+ * The form asks nothing of the browser's own validation, so that every problem is the platform's, in its words: a text that is no
+ * whole number is sent as 0, which the platform refuses. A refusal of the count is drawn under the field, which is marked invalid
+ * and takes the focus; one that is no field's is drawn above the button. A save says `Saved.` in a toast and draws the rule the
+ * platform kept.
+ */
+type Project = components['schemas']['Project']
+
+const props = defineProps<{ project: Project }>()
+
+const { can, me } = useSession()
+const { say } = useToast()
+
+const archived = computed(() => props.project.archivedAt !== undefined)
+const branch = computed(() => props.project.defaultBranch)
+const mayWrite = computed(() => can('settings.write') && !archived.value)
+// The role is read when a refusal is worded, not when the card is drawn: the session can change under it.
+const denied = {
+  get role() {
+    return me.value?.role ?? ''
+  },
+  action: rulesCard.action,
+  can: rolesWith('settings.write'),
+}
+
+async function read() {
+  const { data } = await api.GET('/v1/projects/{project}/rules', { params: { path: { project: props.project.slug } } })
+  if (data === undefined) {
+    throw new Error('the platform answered the rule with nothing')
+  }
+  return data
+}
+
+const load = useLoad(rulesCard.what, read, denied)
+
+// The role that cannot set the rule is told which can, once the rule is told (or none to tell): an archived project takes no
+// change from any role, so none is blamed.
+const showsRole = computed(() => !can('settings.write') && !archived.value && (branch.value === '' || load.data.value !== undefined))
+
+// The checkbox and the count the person edits: a rule turned off keeps the count it had, so that turning it on offers it again.
+const on = ref(false)
+const draft = ref(String(rulesRuns.default))
+watch(load.data, (held) => {
+  if (held !== undefined) {
+    on.value = held.resolveAfterRuns !== null
+    draft.value = String(held.resolveAfterRuns ?? draft.value)
+  }
+}, { immediate: true })
+
+const busy = ref(false)
+// Whether the refusal is about the count, and the platform's words for it.
+const refusal = ref<{ atRuns: boolean, title: string }>()
+const runsRefused = computed(() => refusal.value?.atRuns === true)
+const formRefusal = computed(() => refusal.value?.atRuns === false ? refusal.value.title : '')
+const describedBy = computed(() => ['rules-unit', 'rules-range', runsRefused.value ? 'rules-runs-error' : ''].filter(part => part !== '').join(' '))
+
+// A whole number of at most 5 digits; any other text is 0, which the platform refuses.
+function asRuns(text: string): number {
+  const trimmed = text.trim()
+  return /^\d{1,5}$/.test(trimmed) ? Number(trimmed) : 0
+}
+
+async function save() {
+  if (busy.value) {
+    return
+  }
+  busy.value = true
+  refusal.value = undefined
+  try {
+    const { data } = await api.PUT('/v1/projects/{project}/rules', {
+      params: { path: { project: props.project.slug } },
+      body: { resolveAfterRuns: on.value ? asRuns(draft.value) : null },
+    })
+    if (data !== undefined) {
+      load.data.value = data
+    }
+    say(rulesCard.saved)
+  } catch (error) {
+    refusal.value = {
+      atRuns: error instanceof ApiProblem && error.code === 'rules.runs-invalid',
+      title: error instanceof ApiProblem ? problemTitle(error, denied) : failureWords('The platform did not answer', error),
+    }
+    if (refusal.value.atRuns) {
+      await nextTick()
+      document.getElementById('rules-runs')?.focus()
+    }
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <section aria-labelledby="rules-title" class="bg-card text-card-foreground rounded-xl border p-5 shadow-xs">
+    <h2 id="rules-title" class="mb-4 text-sm/5 font-semibold">
+      {{ rulesCard.title }}
+    </h2>
+
+    <div class="grid gap-4 text-sm">
+      <p class="text-muted-foreground">
+        {{ rulesCard.lead }}<template v-if="branch !== ''">
+          {{ ' ' }}<ShownText :text="rulesCard.complete(branch)" />
+        </template>
+      </p>
+
+      <p v-if="branch === ''">
+        {{ rulesCard.noBranch }}
+      </p>
+
+      <ProblemNotice v-else-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
+      <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
+      <p v-else-if="load.data.value === undefined" role="status" class="text-muted-foreground min-h-5">
+        <ShownText v-if="load.words.value" :text="load.words.value" />
+      </p>
+      <p v-else-if="!mayWrite">
+        <ShownText :text="rulesCard.holds(load.data.value.resolveAfterRuns, branch)" />
+      </p>
+
+      <form v-else class="grid gap-4" novalidate @submit.prevent="save">
+        <Field>
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Checkbox id="rules-on" v-model="on" class="size-6 rounded-md" />
+            <FieldLabel id="rules-after" for="rules-on" class="w-auto">
+              {{ rulesCard.resolveAfter }}
+            </FieldLabel>
+            <Input
+              id="rules-runs"
+              v-model="draft"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              autocomplete="off"
+              spellcheck="false"
+              class="w-20 font-mono"
+              aria-labelledby="rules-after rules-unit"
+              :disabled="!on"
+              :aria-invalid="runsRefused ? true : undefined"
+              :aria-describedby="describedBy"
+            />
+            <span id="rules-unit"><ShownText :text="rulesCard.runsOn(branch)" /></span>
+          </div>
+          <FieldError v-if="runsRefused" id="rules-runs-error">
+            <ShownText :text="refusal?.title ?? ''" />
+          </FieldError>
+        </Field>
+        <p id="rules-range" class="text-muted-foreground text-xs/4">
+          {{ rulesCard.range }}
+        </p>
+        <p v-if="formRefusal" role="alert" class="text-destructive">
+          <ShownText :text="formRefusal" />
+        </p>
+        <div>
+          <Button type="submit" :busy="busy">
+            {{ rulesCard.save }}
+          </Button>
+        </div>
+      </form>
+
+      <p v-if="showsRole" class="text-muted-foreground">
+        {{ deniedWords(denied) }}
+      </p>
+
+      <p class="text-muted-foreground text-xs/4">
+        {{ rulesCard.needs }}
+        <a :href="rulesCard.guide.href" rel="noopener noreferrer" referrerpolicy="no-referrer" class="inline-flex min-h-6 items-center text-foreground underline underline-offset-3">{{ rulesCard.guide.text }}</a>
+      </p>
+    </div>
+  </section>
+</template>

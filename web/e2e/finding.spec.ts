@@ -214,6 +214,41 @@ test('opens a finding from the queue, and judges it from the buttons: each dialo
   expect((await decisionsOf(admin, slug, number)).slice(0, 2).map(decision => `${decision.axis}:${decision.value}`)).toEqual(['lifecycle:open', 'lifecycle:resolved'])
 })
 
+test('lets an admin decide that a not exploitable judgement never expires, which the card and the decisions say, and gives a triager no such choice', async ({ page }) => {
+  const slug = await projectWith('never-expires')
+  const number = await openFinding(page, slug, heads[1][1])
+
+  // A triager has the days and no checkbox: their `never` would be refused.
+  await press(page, 'Mark not exploitable…').click()
+  const not = page.getByRole('dialog', { name: 'Why not exploitable?', exact: true })
+  await expect(not).toContainText('It expires after 180 days, then reads undecided again.')
+  await expect(not.getByRole('checkbox')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(not).toBeHidden()
+
+  // An admin has it: checked, the line says the judgement never expires, in place of the days.
+  await openFinding(page, slug, heads[1][1], people.admin.subject)
+  await press(page, 'Mark not exploitable…').click()
+  await expect(not).toContainText('It expires after 180 days, then reads undecided again.')
+  const never = not.getByRole('checkbox', { name: 'Never expire', exact: true })
+  await never.click()
+  await expect(not).toContainText('It never expires.')
+  await expect(not).not.toContainText('It expires after')
+  await never.click()
+  await expect(not).toContainText('It expires after 180 days, then reads undecided again.')
+  await never.click()
+  await not.getByRole('radio', { name: /^Mitigated/ }).click()
+  await not.getByRole('button', { name: 'Record not exploitable' }).click()
+
+  await expect(said(page, 'Recorded: not exploitable: mitigated.')).toBeVisible()
+  await expect(line(page, 'Judgement')).toHaveText(/^\s*not exploitable: mitigated never expires$/)
+  await expect(card(page, 'Decisions')).toContainText(`not exploitable: mitigated · ${people.admin.name} ·`)
+  await expect(card(page, 'Decisions')).toContainText(' · never expires')
+  const recorded = (await decisionsOf(admin, slug, number))[0]!
+  expect(recorded).toMatchObject({ value: 'not-exploitable', reason: 'mitigated' })
+  expect(recorded.expiresAt).toBeUndefined()
+})
+
 test('tells a viewer which roles can triage, and draws no button', async ({ page }) => {
   const slug = await projectWith('viewer')
   await openFinding(page, slug, heads[0][1], people.viewer.subject)

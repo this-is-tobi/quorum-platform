@@ -128,3 +128,18 @@ func HistoryItemOf(row db.FindingHistoryRow) HistoryItem {
 	}
 	return item
 }
+
+// AbsenceOf classifies a run's silence for a finding, from the row RunAbsences gives for the run and the finding and what the run's
+// coverage lists of the finding's file in the finding's profile, none when it lists nothing of it. It is HistoryItemOf's rule over
+// the columns the history of a finding reads, so that a graph, a rule and a finding's own page read a run's silence in one place.
+func AbsenceOf(row db.RunAbsencesRow, coverage *db.RunCoverageRow) HistoryItem {
+	history := db.FindingHistoryRow{
+		Run: row.Run, File: row.File, Withheld: row.Withheld, AsksNothing: row.AsksNothing,
+		ProfileGap: row.ProfileGap, NoReport: row.NoReport, Scanner: row.Scanner,
+	}
+	if coverage != nil {
+		history.FileStatus, history.FileReason = &coverage.Status, coverage.Reason
+		history.HasLeft, history.HasGap, history.GapReason = coverage.HasLeft, coverage.HasGap, coverage.GapReason
+	}
+	return HistoryItemOf(history)
+}

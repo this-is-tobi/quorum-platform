@@ -4,7 +4,11 @@
 -- occurrence in every run from the one that found it to the last that saw it, three votes on every occurrence,
 -- the files each profile reviewed in every run, and the judgements and resolutions of the last 12 weeks. Three
 -- more projects of 50 findings and 10 runs make the organization's queries cross projects. Every tenth
--- judgement is one of a batch: it keeps no time, and the findings of each hundred share one batch.
+-- judgement is one of a batch: it keeps no time, and the findings of each hundred share one batch. Findings 801 to 900
+-- are suppressed, half until a change of the row they cite and half until a change of their file, as a re-check of a
+-- suppression lifts it; and the findings of 901 to 1000 that most of the runs found are the aliases of the short-lived
+-- ones of the same range: a person confirmed they are the same, so that each canonical finding is the last occurrence of
+-- the alias that the 100 runs found.
 create temp table seed_projects on commit drop as
 select p.id, p.slug, x.runs, x.findings
 from (values ('acme-payments', 100, 1000), ('ledger-core', 10, 50), ('mobile-app', 10, 50), ('docs-site', 10, 50)) as x(slug, runs, findings)
@@ -109,6 +113,51 @@ select app_org(), d.finding_id, 'judgement', 'false', 'wrong-claim', 'person', d
 from decisions d
 join findings f on f.id = d.finding_id
 where d.axis = 'judgement' and d.supersedes is null and f.number <= 50 and f.number % 20 < 8;
+
+-- 100 suppressions, of findings no other decision was made of: 50 until the row the finding cites changes, whose
+-- decision keeps the digest of the row the person was shown, and 50 until its file does. Each holds for 90 days more, and
+-- was made of what a run between the 50th and the 89th showed.
+insert into decisions (org_id, finding_id, axis, value, decider_type, created_at, expires_at, evidence, trigger, decision_ms)
+select app_org(), f.id, 'suppression', 'suppressed', 'person',
+       current_setting('seed.now')::timestamptz - make_interval(hours => 1 + f.number % 200),
+       current_setting('seed.now')::timestamptz + interval '90 days',
+       jsonb_build_object('run', 50 + f.number % 40),
+       case when f.number % 2 = 0
+            then jsonb_build_object('recheck', 'row', 'row', encode(sha256(convert_to('row:' || f.number::text, 'UTF8')), 'hex'))
+            else jsonb_build_object('recheck', 'file') end,
+       5000
+from findings f
+join seed_projects sp on sp.id = f.project_id and sp.slug = 'acme-payments'
+where f.number between 801 and 900;
+
+-- The confirmed aliases: each finding of 901 to 1000 that the last run found and that was found in the first 40, which
+-- is an occurrence in 60 runs or more, is merged into one of the findings of the range that no run after the first
+-- 40 found. The canonical finding takes the alias's last run, as a confirm leaves it, and its own occurrences stay in the
+-- runs where it was found: the queue reads the alias's occurrence of the last run through it.
+create temp table seed_aliases on commit drop as
+select a.id as alias, c.id as canonical, a.first_run, a.last_run, a.first_seen_at, a.last_seen_at, a.occurrences
+from (
+    select f.id, f.first_run, f.last_run, f.first_seen_at, f.last_seen_at, f.occurrences, row_number() over (order by f.number) as k
+    from findings f
+    join seed_projects sp on sp.id = f.project_id and sp.slug = 'acme-payments'
+    where f.number between 901 and 1000 and f.last_run = sp.runs and f.first_run <= 40
+) a
+join (
+    select f.id, row_number() over (order by f.number) as k
+    from findings f
+    join seed_projects sp on sp.id = f.project_id and sp.slug = 'acme-payments'
+    where f.number between 901 and 1000 and f.last_run < sp.runs
+) c on c.k = a.k;
+
+update findings c set
+    first_run = least(c.first_run, a.first_run), last_run = a.last_run,
+    first_seen_at = least(c.first_seen_at, a.first_seen_at), last_seen_at = a.last_seen_at,
+    occurrences = c.occurrences + a.occurrences
+from seed_aliases a where c.id = a.canonical;
+
+update findings f set
+    merged_into = a.canonical, merged_at = current_setting('seed.now')::timestamptz - interval '1 hour'
+from seed_aliases a where f.id = a.alias;
 
 analyze runs;
 analyze findings;

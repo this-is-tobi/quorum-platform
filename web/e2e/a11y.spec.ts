@@ -5,7 +5,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { archiveProject, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, test, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
-import { markRunAsCI, startStack } from './stack'
+import { markResolvedByRule, markRunAsCI, startStack } from './stack'
 import { mainViews, membersAlone, overviewNoRun, signInLocal, viewNamed, welcome, welcomeViewer } from './views'
 
 // WCAG 2.2 AA, checked by axe on every view of `views.ts` (every route, each page's empty and error states, every
@@ -261,6 +261,8 @@ test.describe('the views of the shared server', () => {
     let finding = 0
     let decided = 0
     let suppressed = 0
+    let resolvedByRule = 0
+    let ruled = ''
     let publicProject = ''
     let publicFinding = 0
     const admin = await signedIn(playwright, people.admin.subject)
@@ -290,6 +292,9 @@ test.describe('the views of the shared server', () => {
         // The second finding of the queue, suppressed with a re-check on its row: the page that says so, which leaves the list, and the lines that count it.
         suppressed = rows[1]!.number
         await decide(person, project, suppressed, { axis: 'suppression', value: 'suppressed', recheck: 'row', elapsedMs: 4000 })
+        // The second to last finding of the queue, resolved by the rule after three complete runs on main: the decisions' line that says so.
+        resolvedByRule = rows.at(-2)!.number
+        markResolvedByRule(project, resolvedByRule, { after: 3, branch: 'main', absences: [{ run: 4, file: 'src/handler.ts' }, { run: 5, file: 'src/handler.ts' }, { run: 6, file: 'src/handler.ts' }] })
         // A project of its own for the public view, whose finding says once that the reasoning was withheld.
         publicProject = freshSlug('a11y-public')
         await newProject(person, publicProject)
@@ -305,6 +310,11 @@ test.describe('the views of the shared server', () => {
         ci = freshSlug('a11y-ci')
         await newProject(person, ci)
         await trustBinding(person, ci)
+        // A project whose rule is on: the Rules card with its count in the field.
+        ruled = freshSlug('a11y-ruled')
+        await newProject(person, ruled)
+        const turnedOn = await person.put(`/v1/projects/${ruled}/rules`, { data: { resolveAfterRuns: 3 }, headers: { 'X-Quorum-Platform': '1' } })
+        expect(turnedOn.status(), await turnedOn.text()).toBe(200)
         // A project whose first run a CI job of GitHub submitted: the run's line with its links, and the finding's link to its file.
         ciRun = freshSlug('a11y-ci-run')
         await newProject(person, ciRun)
@@ -342,7 +352,7 @@ test.describe('the views of the shared server', () => {
       }
       await person.dispose()
     }
-    shared = { appURL: main.appURL, cookies, project, finding, decided, suppressed, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding }
+    shared = { appURL: main.appURL, cookies, project, finding, decided, suppressed, resolvedByRule, ruled, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding }
   })
 
   matrix(mainViews, () => shared)
