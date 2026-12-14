@@ -62,11 +62,29 @@ type tap struct {
 
 	mu          sync.Mutex
 	submitted   []string
+	deviceCodes []string
+	asked       []string
 	exchanges   int
 	beforeToken func(w http.ResponseWriter, n int) bool
 }
 
 func (t *tap) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	t.mu.Lock()
+	t.asked = append(t.asked, r.Method+" "+r.URL.Path)
+	t.mu.Unlock()
+	if r.Method == http.MethodPost && r.URL.Path == "/auth/device" {
+		kept := &capture{ResponseWriter: w}
+		t.next.ServeHTTP(kept, r)
+		var answer struct {
+			DeviceCode string `json:"device_code"`
+		}
+		if kept.status == http.StatusOK && json.Unmarshal(kept.body.Bytes(), &answer) == nil && answer.DeviceCode != "" {
+			t.mu.Lock()
+			t.deviceCodes = append(t.deviceCodes, answer.DeviceCode)
+			t.mu.Unlock()
+		}
+		return
+	}
 	if r.Method == http.MethodPost && r.URL.Path == "/v1/token" {
 		t.mu.Lock()
 		t.exchanges++
@@ -88,6 +106,26 @@ func (t *tap) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t.next.ServeHTTP(w, r)
+}
+
+// requested is how many requests the platform met for a method and a path.
+func (t *tap) requested(method, path string) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := 0
+	for _, asked := range t.asked {
+		if asked == method+" "+path {
+			n++
+		}
+	}
+	return n
+}
+
+// secrets are the tokens and device codes the platform gave, none of which a command prints.
+func (t *tap) secrets() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return append(append([]string(nil), t.submitted...), t.deviceCodes...)
 }
 
 // submitTokens are the tokens the platform gave.

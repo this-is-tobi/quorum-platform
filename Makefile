@@ -228,7 +228,11 @@ compose-down: ## Stop and remove the containers; the database's volume and compo
 	docker compose down --remove-orphans
 
 # Under a project name of its own, so that it never touches the stack compose-up starts; CI's test-compose runs it.
-compose-check: ## Build and start the Compose stack under its own name, sign the local admin in, and stop it
+# The check submits a result from a terminal, as a person on one machine does, so it needs bin/quorum-runner. The job runs
+# this target with nothing set up, so the runner alone is built here (`build` also builds the web app, which the image builds
+# for itself), and GOTOOLCHAIN=auto fetches the Go that go.mod names, as the other jobs' commands do.
+compose-check: ## Build and start the Compose stack under its own name, sign the local admin in, submit a result from a terminal, and stop it
+	GOTOOLCHAIN=auto $(GOBUILD) -o $(BUILDDIR)/quorum-runner ./cmd/quorum-runner
 	sh ci/compose/check.sh
 
 ##@ Generate

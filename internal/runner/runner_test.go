@@ -170,7 +170,7 @@ func TestNoCITokenIsRefused(t *testing.T) {
 		{"both set to nothing", map[string]string{"ACTIONS_ID_TOKEN_REQUEST_URL": "", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := submit(t, tc.env, runner.Deps{}, s.args(file)...)
+			got := submit(t, tc.env, runner.Deps{Terminal: func() bool { return false }}, s.args(file)...)
 
 			if got.code != runner.ExitRefused || got.stdout != "" || got.stderr != noCITokenLine {
 				t.Errorf("exit %d, stdout %q, stderr %q, want 2, nothing and %q", got.code, got.stdout, got.stderr, noCITokenLine)

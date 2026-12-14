@@ -58,9 +58,9 @@ type service struct {
 	wrong *wrongCodes
 }
 
-// Started is what the start of a sign-in answers, as RFC 8628 section 3.2 writes it, with no verification_uri_complete: the
-// person types the code, so that a link that carries it cannot be phished.
-type Started struct {
+// DeviceSignInStarted is what the start of a sign-in answers, as RFC 8628 section 3.2 writes it, with no
+// verification_uri_complete: the person types the code, so that a link that carries it cannot be phished.
+type DeviceSignInStarted struct {
 	DeviceCode      string `json:"device_code" doc:"What the terminal polls the token service with: 32 random bytes in 43 characters of base64url, secret to the terminal."`
 	UserCode        string `json:"user_code" doc:"What the person types on the project's page: eight letters of BCDFGHJKLMNPQRSTVWXZ, in two groups of four."`
 	VerificationURI string `json:"verification_uri" doc:"The page of the project where the person types the code: the platform's address, then /projects/<slug>/device."`
@@ -68,17 +68,30 @@ type Started struct {
 	Interval        int    `json:"interval" doc:"Seconds the terminal waits between two polls: 5."`
 }
 
-// DeviceDecision is a person's choice for a code they typed on the project's page. The API's document holds a Decision
-// already, a finding's, and names no two schemas alike.
-type DeviceDecision struct {
+// DeviceSignInCheck is the code a person typed on the project's page, which the first step of the page asks after and the
+// second decides: one field, so that the two read it alike.
+type DeviceSignInCheck struct {
 	UserCode string `json:"userCode" minLength:"1" maxLength:"64" doc:"The code as the person typed it: upper or lower case, with or without the dash or a space between the groups."`
-	Decision string `json:"decision" enum:"allow,deny" doc:"allow gives the terminal that began the sign-in a submit token of the person's, for ten minutes and for this project; deny refuses it."`
 }
 
-// Decided is what a decision answers: what the sign-in is now, and until when the terminal that waits may take what was allowed.
-type Decided struct {
+// DeviceSignInDecision is a person's choice for a code they typed on the project's page. The API's document holds a Decision
+// already, a finding's, and names no two schemas alike.
+type DeviceSignInDecision struct {
+	DeviceSignInCheck
+	Decision string `json:"decision" enum:"allow,deny" doc:"allow gives the terminal that began the sign-in a submit token of the person's, for this project and for ten minutes from the allow, whenever the terminal takes it; deny refuses it."`
+}
+
+// DeviceSignInChecked is what a check of a code answers, and nothing besides: when the terminal began the sign-in, which
+// the page tells the person before they allow it. No code, no person and no decision is in it.
+type DeviceSignInChecked struct {
+	StartedAt time.Time `json:"startedAt" doc:"When the terminal began the sign-in, which the code's ten minutes are counted from."`
+}
+
+// DeviceSignInDecided is what a decision answers: what the sign-in is now, and when the token that an allowed one gives
+// ends.
+type DeviceSignInDecided struct {
 	Decision  string    `json:"decision" enum:"allowed,denied" doc:"What the sign-in is now."`
-	ExpiresAt time.Time `json:"expiresAt" doc:"When the sign-in ends, ten minutes after the terminal began it: a token that was allowed and is not taken by then is never given."`
+	ExpiresAt time.Time `json:"expiresAt" doc:"When the token the terminal is given ends, whenever it takes it: ten minutes after this decision. A denial gives no token, and the time is the same."`
 }
 
 type startInput struct {
@@ -88,18 +101,25 @@ type startInput struct {
 type startOutput struct {
 	CacheControl string `header:"Cache-Control" doc:"no-store: the answer holds the device code."`
 	Pragma       string `header:"Pragma" doc:"no-cache."`
-	Body         Started
+	Body         DeviceSignInStarted
 }
 
 type decideInput struct {
 	Project string `path:"project" doc:"The project's slug."`
-	Body    DeviceDecision
+	Body    DeviceSignInDecision
 }
 
-type decideOutput struct{ Body Decided }
+type decideOutput struct{ Body DeviceSignInDecided }
 
-// Register adds the two routes of the device sign-in: the terminal's start, which is public, and the person's decision,
-// which needs runs.upload on the project, the permission of the token the decision gives.
+type checkInput struct {
+	Project string `path:"project" doc:"The project's slug."`
+	Body    DeviceSignInCheck
+}
+
+type checkOutput struct{ Body DeviceSignInChecked }
+
+// Register adds the routes of the device sign-in: the terminal's start, which is public, and the person's check of a code and
+// decision for it, which need runs.upload on the project, the permission of the token the decision gives.
 func Register(a huma.API, reg *routes.Registry, d Deps) {
 	if d.Limiter == nil {
 		panic("device.Register: the device sign-in needs the limit per source that the token service shares")
@@ -136,7 +156,7 @@ func Register(a huma.API, reg *routes.Registry, d Deps) {
 			"interval, for the submit token of the person who allowed it. There is no verification_uri_complete: the person types the code, " +
 			"so that a link that carries it cannot be phished. The request carries X-Quorum-Platform: 1, as every request that changes " +
 			"something does, and shares the limit per source of the token service. A client other than quorum-runner, and a resource that " +
-			"is no project of this platform, are 400 token.invalid-request.",
+			"is no project of this platform, are 400 token.invalid-request, and one that is archived 409 project.archived.",
 		Tags:            []string{"tokens"},
 		DefaultStatus:   http.StatusOK,
 		MaxBodyBytes:    maxStartForm + 1,
@@ -147,6 +167,7 @@ func Register(a huma.API, reg *routes.Registry, d Deps) {
 		RequestBody:      requestBody,
 		Responses: map[string]*huma.Response{
 			"400":     failure("The request is not accepted: token.invalid-request.", ""),
+			"409":     failure("The project is archived, so that no sign-in could allow a code for it: project.archived.", ""),
 			"429":     failure("The source has sent more requests than it may: request.throttled.", "Whole seconds until the source may try again."),
 			"default": failure("Any other problem: request.cross-site, request.wrong-host, request.timeout, request.abandoned or internal.", ""),
 		},
@@ -161,16 +182,34 @@ func Register(a huma.API, reg *routes.Registry, d Deps) {
 		Summary:     "Allow or deny the sign-in of a terminal, by the code it shows",
 		Description: "A person who may upload to the project (`runs.upload`) types the code a terminal shows and chooses allow or deny. " +
 			"Allowed, the terminal that began the sign-in is given, once, a submit token for this project that is the person's: it uploads " +
-			"as them for ten minutes while their role holds runs.upload, and it takes no other permission. A code that no sign-in of this " +
+			"as them for ten minutes from this allow while their role holds runs.upload, and it takes no other permission. A code that no sign-in of this " +
 			"project waits under, because it is wrong, was decided already or ended, is 404 device.unknown-code. A person's fifth wrong code in " +
 			"ten minutes is the last the platform reads: the next, whatever it is, is 429 request.throttled until the oldest is ten minutes " +
-			"old. The count is of the person, not their session, and of the server that read it. An archived project allows none: " +
-			"409 project.archived.",
+			"old. The count is of the person, not their session, and of the server that read it, and the check of a code counts in it " +
+			"as well. An archived project allows none: 409 project.archived.",
 		Tags: []string{"projects"},
 		Responses: map[string]*huma.Response{
 			"default": failure("Any problem: authz.denied, project.not-found, device.unknown-code, project.archived, request.throttled or request.invalid.", ""),
 		},
 	}, authz.RunsUpload, s.decide)
+
+	api.Register(a, reg, huma.Operation{
+		OperationID: "check-device-sign-in",
+		Method:      http.MethodPost,
+		Path:        "/v1/projects/{project}/device-sign-ins/check",
+		Summary:     "Ask when the terminal that shows a code began its sign-in",
+		Description: "The first step of the project's page: a person who may upload to the project (`runs.upload`) types the code a terminal " +
+			"shows, and the page tells them when that terminal began, before it asks them to allow or deny. It answers when and nothing " +
+			"else, and changes nothing: the sign-in waits for a decision still. The code is in the body and in no address, so that no " +
+			"gateway's access log holds it. A code that no sign-in of this project waits under, because it is wrong, was decided already " +
+			"or ended, is 404 device.unknown-code, and counts as a wrong code as it does for the decision: the person's fifth in ten " +
+			"minutes over both routes is the last the platform reads, and the next is 429 request.throttled. An archived project is " +
+			"409 project.archived.",
+		Tags: []string{"projects"},
+		Responses: map[string]*huma.Response{
+			"default": failure("Any problem: authz.denied, project.not-found, device.unknown-code, project.archived, request.throttled or request.invalid.", ""),
+		},
+	}, authz.RunsUpload, s.check)
 }
 
 // startSchema describes the start's form by hand: Huma reads the body as bytes and the service parses it.
@@ -228,15 +267,17 @@ func (s *service) start(ctx context.Context, in *startInput) (*startOutput, erro
 		}
 		var stored bool
 		err = s.Store.WithOrg(ctx, func(q *db.Queries) error {
-			project, err := q.ProjectIDBySlug(ctx, slug)
-			if errors.Is(err, store.ErrNoRows) {
+			project, err := q.ProjectToUpload(ctx, slug)
+			switch {
+			case errors.Is(err, store.ErrNoRows):
 				return invalidStart()
-			}
-			if err != nil {
+			case err != nil:
 				return err
+			case project.Archived:
+				return archive.Problem(slug)
 			}
 			_, err = q.InsertDeviceLogin(ctx, db.InsertDeviceLoginParams{
-				ProjectID: project, DeviceHash: deviceHash, UserHash: hashOf(normalized), CreatedAt: now, ExpiresAt: now.Add(CodeLifetime),
+				ProjectID: project.ID, DeviceHash: deviceHash, UserHash: hashOf(normalized), CreatedAt: now, ExpiresAt: now.Add(CodeLifetime),
 			})
 			stored = err == nil
 			if errors.Is(err, store.ErrNoRows) {
@@ -257,7 +298,7 @@ func (s *service) start(ctx context.Context, in *startInput) (*startOutput, erro
 		s.Log.InfoContext(ctx, "device sign-in started", "project", slug, "id", obs.RequestID(ctx))
 		return &startOutput{
 			CacheControl: "no-store", Pragma: "no-cache",
-			Body: Started{
+			Body: DeviceSignInStarted{
 				DeviceCode: deviceCode, UserCode: display, VerificationURI: uri, ExpiresIn: int(CodeLifetime / time.Second), Interval: Interval,
 			},
 		}, nil
@@ -283,19 +324,19 @@ func (s *service) slugOf(body []byte) (string, error) {
 	return slug, nil
 }
 
-// decide is a person's choice for a code: the code is looked for among the sign-ins of the project that wait, and the first
-// choice is the only one. A try is counted against the person before the code is read, and given back unless the code was
-// wrong, so that a burst of tries reads no more than five and a right code, or a request that names no code, costs nothing.
-func (s *service) decide(ctx context.Context, in *decideInput) (*decideOutput, error) {
+// counted runs what reads a code a person typed. The try is counted against the person before the code is read, and given
+// back unless the code was wrong, so that a burst of tries reads no more than five and a right code, or a request that names no
+// code, costs nothing. The check and the decision both read through it, so that the count is one and the person's.
+func (s *service) counted(ctx context.Context, project string, read func(person authn.Principal, now time.Time) error) error {
 	person, err := authn.Require(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	now := store.Timestamp(s.Clock())
 	ok, wait := s.wrong.try(person.ID, now)
 	if !ok {
-		s.Log.WarnContext(ctx, "wrong codes were typed too often: the platform reads no more of them for ten minutes", "project", in.Project, "id", obs.RequestID(ctx))
-		return nil, tooManyWrongCodes(wait)
+		s.Log.WarnContext(ctx, "wrong codes were typed too often: the platform reads no more of them for ten minutes", "project", project, "id", obs.RequestID(ctx))
+		return tooManyWrongCodes(wait)
 	}
 	wrong := false
 	defer func() {
@@ -304,40 +345,85 @@ func (s *service) decide(ctx context.Context, in *decideInput) (*decideOutput, e
 		}
 	}()
 
-	state := map[string]string{"allow": "allowed", "deny": "denied"}[in.Body.Decision]
-	typed, shaped := Normalize(in.Body.UserCode)
-	var decided Decided
-	err = s.Store.WithOrg(ctx, func(q *db.Queries) error {
-		// The project's row is held, as for any change to a project, so that an archive that commits first is seen and one that
-		// comes after waits.
-		held, err := q.LockProjectForChange(ctx, in.Project)
-		switch {
-		case errors.Is(err, store.ErrNoRows):
-			return projectNotFound()
-		case err != nil:
-			return err
-		case held.Archived:
-			return archive.Problem(in.Project)
-		case !shaped:
-			return unknownCodeProblem()
-		}
-		expires, err := q.DecideDeviceLogin(ctx, db.DecideDeviceLoginParams{
-			State: state, PersonID: person.ID, Now: now, ProjectID: held.ID, UserHash: hashOf(typed),
-		})
-		if errors.Is(err, store.ErrNoRows) {
-			return unknownCodeProblem()
-		}
-		if err != nil {
-			return err
-		}
-		decided = Decided{Decision: state, ExpiresAt: expires}
-		return nil
-	})
+	err = read(person, now)
 	var refused *problem.Problem
 	wrong = errors.As(err, &refused) && refused.Code == unknownCode
+	return err
+}
+
+// decide is a person's choice for a code: the code is looked for among the sign-ins of the project that wait, and the first
+// choice is the only one.
+func (s *service) decide(ctx context.Context, in *decideInput) (*decideOutput, error) {
+	state := map[string]string{"allow": "allowed", "deny": "denied"}[in.Body.Decision]
+	typed, shaped := Normalize(in.Body.UserCode)
+	var decided DeviceSignInDecided
+	err := s.counted(ctx, in.Project, func(person authn.Principal, now time.Time) error {
+		return s.Store.WithOrg(ctx, func(q *db.Queries) error {
+			// The project's row is held, as for any change to a project, so that an archive that commits first is seen and one that
+			// comes after waits.
+			held, err := q.LockProjectForChange(ctx, in.Project)
+			switch {
+			case errors.Is(err, store.ErrNoRows):
+				return projectNotFound()
+			case err != nil:
+				return err
+			case held.Archived:
+				return archive.Problem(in.Project)
+			case !shaped:
+				return unknownCodeProblem()
+			}
+			decidedAt, err := q.DecideDeviceLogin(ctx, db.DecideDeviceLoginParams{
+				State: state, PersonID: person.ID, Now: now, ProjectID: held.ID, UserHash: hashOf(typed),
+			})
+			if errors.Is(err, store.ErrNoRows) {
+				return unknownCodeProblem()
+			}
+			if err != nil {
+				return err
+			}
+			decided = DeviceSignInDecided{Decision: state, ExpiresAt: decidedAt.Add(tokens.Lifetime)}
+			return nil
+		})
+	})
 	if err != nil {
 		return nil, err
 	}
 	s.Log.InfoContext(ctx, "device sign-in decided", "decision", state, "project", in.Project, "id", obs.RequestID(ctx))
 	return &decideOutput{Body: decided}, nil
+}
+
+// check is what the first step of the page asks: when the terminal began the sign-in that waits under a code. It reads in a
+// transaction that writes nothing, and finds what decide would decide, so that a code the second step would refuse is refused
+// at the first, in the same words.
+func (s *service) check(ctx context.Context, in *checkInput) (*checkOutput, error) {
+	typed, shaped := Normalize(in.Body.UserCode)
+	var checked DeviceSignInChecked
+	err := s.counted(ctx, in.Project, func(_ authn.Principal, now time.Time) error {
+		return s.Store.WithOrgRead(ctx, func(q *db.Queries) error {
+			held, err := q.ProjectToUpload(ctx, in.Project)
+			switch {
+			case errors.Is(err, store.ErrNoRows):
+				return projectNotFound()
+			case err != nil:
+				return err
+			case held.Archived:
+				return archive.Problem(in.Project)
+			case !shaped:
+				return unknownCodeProblem()
+			}
+			began, err := q.DeviceLoginStartedAt(ctx, db.DeviceLoginStartedAtParams{ProjectID: held.ID, UserHash: hashOf(typed), Now: now})
+			if errors.Is(err, store.ErrNoRows) {
+				return unknownCodeProblem()
+			}
+			if err != nil {
+				return err
+			}
+			checked = DeviceSignInChecked{StartedAt: began}
+			return nil
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &checkOutput{Body: checked}, nil
 }

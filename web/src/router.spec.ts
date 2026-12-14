@@ -126,6 +126,10 @@ describe('router', () => {
     const settings = await go('/projects/example/settings')
     expect(settings.currentRoute.value.name).toBe('project-settings')
     expect(settings.currentRoute.value.params).toEqual({ project: 'example' })
+
+    const device = await go('/projects/example/device')
+    expect(device.currentRoute.value.name).toBe('device')
+    expect(device.currentRoute.value.params).toEqual({ project: 'example' })
   })
 
   it('keeps the hash that opens the add dialog on the projects page', async () => {
@@ -494,6 +498,7 @@ describe('route meta', () => {
     ['/projects/acme/runs/3', ['Overview', 'acme', 'Runs', '#3']],
     ['/projects/acme/upload', ['Overview', 'acme', 'Upload']],
     ['/projects/acme/settings', ['Overview', 'acme', 'Settings']],
+    ['/projects/acme/device', ['Overview', 'acme', 'Allow a submission']],
     ['/projects', ['Overview', 'Projects']],
     ['/findings', ['Overview', 'Findings']],
     ['/upload', ['Overview', 'Upload']],
@@ -553,6 +558,7 @@ describe('routes', () => {
   it('names the routes of Decision 17 that have a page, each once', () => {
     expect(routes.map(route => route.name).filter(Boolean).sort()).toEqual([
       'dashboard',
+      'device',
       'finding',
       'findings',
       'members',

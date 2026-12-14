@@ -773,29 +773,6 @@
         ],
         "type": "object"
       },
-      "Decided": {
-        "additionalProperties": false,
-        "properties": {
-          "decision": {
-            "description": "What the sign-in is now.",
-            "enum": [
-              "allowed",
-              "denied"
-            ],
-            "type": "string"
-          },
-          "expiresAt": {
-            "description": "When the sign-in ends, ten minutes after the terminal began it: a token that was allowed and is not taken by then is never given.",
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "decision",
-          "expiresAt"
-        ],
-        "type": "object"
-      },
       "Decider": {
         "additionalProperties": false,
         "properties": {
@@ -1026,11 +1003,63 @@
         ],
         "type": "object"
       },
-      "DeviceDecision": {
+      "DeviceSignInCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "userCode": {
+            "description": "The code as the person typed it: upper or lower case, with or without the dash or a space between the groups.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "userCode"
+        ],
+        "type": "object"
+      },
+      "DeviceSignInChecked": {
+        "additionalProperties": false,
+        "properties": {
+          "startedAt": {
+            "description": "When the terminal began the sign-in, which the code's ten minutes are counted from.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "startedAt"
+        ],
+        "type": "object"
+      },
+      "DeviceSignInDecided": {
         "additionalProperties": false,
         "properties": {
           "decision": {
-            "description": "allow gives the terminal that began the sign-in a submit token of the person's, for ten minutes and for this project; deny refuses it.",
+            "description": "What the sign-in is now.",
+            "enum": [
+              "allowed",
+              "denied"
+            ],
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the token the terminal is given ends, whenever it takes it: ten minutes after this decision. A denial gives no token, and the time is the same.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "DeviceSignInDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "description": "allow gives the terminal that began the sign-in a submit token of the person's, for this project and for ten minutes from the allow, whenever the terminal takes it; deny refuses it.",
             "enum": [
               "allow",
               "deny"
@@ -1045,8 +1074,43 @@
           }
         },
         "required": [
-          "userCode",
-          "decision"
+          "decision",
+          "userCode"
+        ],
+        "type": "object"
+      },
+      "DeviceSignInStarted": {
+        "additionalProperties": false,
+        "properties": {
+          "device_code": {
+            "description": "What the terminal polls the token service with: 32 random bytes in 43 characters of base64url, secret to the terminal.",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "Seconds the sign-in waits for a person: 600.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "interval": {
+            "description": "Seconds the terminal waits between two polls: 5.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "user_code": {
+            "description": "What the person types on the project's page: eight letters of BCDFGHJKLMNPQRSTVWXZ, in two groups of four.",
+            "type": "string"
+          },
+          "verification_uri": {
+            "description": "The page of the project where the person types the code: the platform's address, then /projects/\u003cslug\u003e/device.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_uri",
+          "expires_in",
+          "interval"
         ],
         "type": "object"
       },
@@ -3253,41 +3317,6 @@
         ],
         "type": "object"
       },
-      "Started": {
-        "additionalProperties": false,
-        "properties": {
-          "device_code": {
-            "description": "What the terminal polls the token service with: 32 random bytes in 43 characters of base64url, secret to the terminal.",
-            "type": "string"
-          },
-          "expires_in": {
-            "description": "Seconds the sign-in waits for a person: 600.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "interval": {
-            "description": "Seconds the terminal waits between two polls: 5.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "user_code": {
-            "description": "What the person types on the project's page: eight letters of BCDFGHJKLMNPQRSTVWXZ, in two groups of four.",
-            "type": "string"
-          },
-          "verification_uri": {
-            "description": "The page of the project where the person types the code: the platform's address, then /projects/\u003cslug\u003e/device.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "device_code",
-          "user_code",
-          "verification_uri",
-          "expires_in",
-          "interval"
-        ],
-        "type": "object"
-      },
       "SubmissionRef": {
         "additionalProperties": false,
         "properties": {
@@ -3634,7 +3663,7 @@
   "paths": {
     "/auth/device": {
       "post": {
-        "description": "RFC 8628's device authorization request, for quorum-runner (`client_id=quorum-runner`) on a machine with no browser: `resource` names the project, \u003cpublic URL\u003e/v1/projects/\u003cslug\u003e. The answer is a device code, which the terminal keeps, and a user code of eight letters, which it shows with the address of the project's page: a person signed in at the platform types the code there and allows it, within ten minutes. The terminal polls POST /v1/token with the device code, no faster than the interval, for the submit token of the person who allowed it. There is no verification_uri_complete: the person types the code, so that a link that carries it cannot be phished. The request carries X-Quorum-Platform: 1, as every request that changes something does, and shares the limit per source of the token service. A client other than quorum-runner, and a resource that is no project of this platform, are 400 token.invalid-request.",
+        "description": "RFC 8628's device authorization request, for quorum-runner (`client_id=quorum-runner`) on a machine with no browser: `resource` names the project, \u003cpublic URL\u003e/v1/projects/\u003cslug\u003e. The answer is a device code, which the terminal keeps, and a user code of eight letters, which it shows with the address of the project's page: a person signed in at the platform types the code there and allows it, within ten minutes. The terminal polls POST /v1/token with the device code, no faster than the interval, for the submit token of the person who allowed it. There is no verification_uri_complete: the person types the code, so that a link that carries it cannot be phished. The request carries X-Quorum-Platform: 1, as every request that changes something does, and shares the limit per source of the token service. A client other than quorum-runner, and a resource that is no project of this platform, are 400 token.invalid-request, and one that is archived 409 project.archived.",
         "operationId": "start-device-sign-in",
         "requestBody": {
           "content": {
@@ -3668,7 +3697,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Started"
+                  "$ref": "#/components/schemas/DeviceSignInStarted"
                 }
               }
             },
@@ -3697,6 +3726,16 @@
               }
             },
             "description": "The request is not accepted: token.invalid-request."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The project is archived, so that no sign-in could allow a code for it: project.archived."
           },
           "429": {
             "content": {
@@ -4477,7 +4516,7 @@
     },
     "/v1/projects/{project}/device-sign-ins": {
       "post": {
-        "description": "A person who may upload to the project (`runs.upload`) types the code a terminal shows and chooses allow or deny. Allowed, the terminal that began the sign-in is given, once, a submit token for this project that is the person's: it uploads as them for ten minutes while their role holds runs.upload, and it takes no other permission. A code that no sign-in of this project waits under, because it is wrong, was decided already or ended, is 404 device.unknown-code. A person's fifth wrong code in ten minutes is the last the platform reads: the next, whatever it is, is 429 request.throttled until the oldest is ten minutes old. The count is of the person, not their session, and of the server that read it. An archived project allows none: 409 project.archived.",
+        "description": "A person who may upload to the project (`runs.upload`) types the code a terminal shows and chooses allow or deny. Allowed, the terminal that began the sign-in is given, once, a submit token for this project that is the person's: it uploads as them for ten minutes from this allow while their role holds runs.upload, and it takes no other permission. A code that no sign-in of this project waits under, because it is wrong, was decided already or ended, is 404 device.unknown-code. A person's fifth wrong code in ten minutes is the last the platform reads: the next, whatever it is, is 429 request.throttled until the oldest is ten minutes old. The count is of the person, not their session, and of the server that read it, and the check of a code counts in it as well. An archived project allows none: 409 project.archived.",
         "operationId": "decide-device-sign-in",
         "parameters": [
           {
@@ -4495,7 +4534,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DeviceDecision"
+                "$ref": "#/components/schemas/DeviceSignInDecision"
               }
             }
           },
@@ -4506,7 +4545,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Decided"
+                  "$ref": "#/components/schemas/DeviceSignInDecided"
                 }
               }
             },
@@ -4524,6 +4563,61 @@
           }
         },
         "summary": "Allow or deny the sign-in of a terminal, by the code it shows",
+        "tags": [
+          "projects"
+        ],
+        "x-permission": "runs.upload"
+      }
+    },
+    "/v1/projects/{project}/device-sign-ins/check": {
+      "post": {
+        "description": "The first step of the project's page: a person who may upload to the project (`runs.upload`) types the code a terminal shows, and the page tells them when that terminal began, before it asks them to allow or deny. It answers when and nothing else, and changes nothing: the sign-in waits for a decision still. The code is in the body and in no address, so that no gateway's access log holds it. A code that no sign-in of this project waits under, because it is wrong, was decided already or ended, is 404 device.unknown-code, and counts as a wrong code as it does for the decision: the person's fifth in ten minutes over both routes is the last the platform reads, and the next is 429 request.throttled. An archived project is 409 project.archived.",
+        "operationId": "check-device-sign-in",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceSignInCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSignInChecked"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any problem: authz.denied, project.not-found, device.unknown-code, project.archived, request.throttled or request.invalid."
+          }
+        },
+        "summary": "Ask when the terminal that shows a code began its sign-in",
         "tags": [
           "projects"
         ],

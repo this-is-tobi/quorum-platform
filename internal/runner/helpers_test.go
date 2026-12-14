@@ -27,6 +27,8 @@ const (
 	// appended where a test asks for it: words no output of the runner holds by chance.
 	theCIToken     = "ci.token.of.the.job"
 	theSubmitToken = "qps_the-submit-token-of-the-exchange-0123456789"
+	// theDeviceCode is the secret a scripted platform gives a terminal that begins a device sign-in.
+	theDeviceCode = "device-code-of-the-terminal-0123456789abcdefghijk"
 
 	formType = "application/x-www-form-urlencoded"
 	grant    = "urn:ietf:params:oauth:grant-type:token-exchange"
@@ -35,7 +37,8 @@ const (
 
 // The words of the exits, as Decision 12 writes them.
 const (
-	noCITokenLine = "refused: no CI token here: run it in a GitHub Actions job whose permissions hold id-token: write\n"
+	noCITokenLine = "refused: no CI token here: run it in a GitHub Actions job whose permissions hold id-token: write, " +
+		"or on a terminal to sign in as yourself\n"
 )
 
 // outcome is what a command printed and returned.
@@ -85,7 +88,7 @@ func mainOf(t *testing.T, env map[string]string, deps runner.Deps, args ...strin
 	got := outcome{code: code, stdout: stdout.String(), stderr: stderr.String()}
 	// Whatever a test asked of the command, it printed no token: the request token of the job, the CI's token and the
 	// submit token of the scripted CI and platform. The real platform's tokens are searched for by their own test.
-	for _, secret := range []string{requestToken, theCIToken, theSubmitToken} {
+	for _, secret := range []string{requestToken, theCIToken, theSubmitToken, theDeviceCode} {
 		if strings.Contains(got.stdout, secret) || strings.Contains(got.stderr, secret) {
 			t.Errorf("the command printed a token (%q): stdout %q, stderr %q", secret, got.stdout, got.stderr)
 		}
@@ -137,6 +140,7 @@ type script struct {
 	count    map[string]int
 
 	ciAnswer       func(w http.ResponseWriter, r *http.Request, n int)
+	startAnswer    func(w http.ResponseWriter, r *http.Request, n int)
 	exchangeAnswer func(w http.ResponseWriter, r *http.Request, n int)
 	uploadAnswer   func(w http.ResponseWriter, r *http.Request, n int)
 }
@@ -155,12 +159,15 @@ func newScript(t *testing.T) *script {
 			"token_type": "Bearer", "expires_in": 600,
 		})
 	}
+	s.startAnswer = func(w http.ResponseWriter, _ *http.Request, _ int) { writeJSON(w, http.StatusOK, s.started()) }
 	s.uploadAnswer = func(w http.ResponseWriter, _ *http.Request, _ int) { writeJSON(w, http.StatusCreated, readOutcome()) }
 	s.ci = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.serve(w, r, "ci", s.ciAnswer)
 	}))
 	s.plat = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/auth/device":
+			s.serve(w, r, "start", s.startAnswer)
 		case "/v1/token":
 			s.serve(w, r, "exchange", s.exchangeAnswer)
 		case "/v1/projects/" + project + "/runs":
@@ -192,7 +199,17 @@ func (s *script) serve(w http.ResponseWriter, r *http.Request, which string, ans
 	answer(w, r, n)
 }
 
-// requests are what the scripted servers saw of a kind: ci, exchange or upload.
+// started is what a scripted platform answers a terminal that begins a device sign-in: RFC 8628's five members, with the
+// address of the project's page on this platform.
+func (s *script) started() map[string]any {
+	return map[string]any{
+		"device_code": theDeviceCode, "user_code": "WDJB-MJHT", "verification_uri": s.plat.URL + "/projects/" + project + "/device",
+		"expires_in": 600, "interval": 5,
+	}
+}
+
+// requests are what the scripted servers saw of a kind: ci, start (of a device sign-in), exchange (which the polls of the
+// device grant are as well, at the one token endpoint) or upload.
 func (s *script) requests(which string) []request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -200,6 +217,8 @@ func (s *script) requests(which string) []request {
 	for _, r := range s.seen {
 		kind := "upload"
 		switch {
+		case r.path == "/auth/device":
+			kind = "start"
 		case r.path == "/v1/token":
 			kind = "exchange"
 		case strings.HasPrefix(r.path, "/ci"):

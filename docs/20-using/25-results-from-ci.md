@@ -1,6 +1,6 @@
 # Results from CI
 
-A CI job can send quorum's result to the platform without a person's password or a secret stored in the CI: the job presents the token its CI gives it to the platform, the platform trades that token for one that uploads to one project, and `quorum-runner` does both and prints what the platform made of the result. This page is what a submission is, what a project trusts of a CI so that a job may submit and where an admin sets it, what the run it makes says of the job, where to get the command, how to run it, and each line and exit it ends with.
+A CI job can send quorum's result to the platform without a person's password or a secret stored in the CI: the job presents the token its CI gives it to the platform, the platform trades that token for one that uploads to one project, and `quorum-runner` does both and prints what the platform made of the result. A person at a terminal can send it too, with no CI at all: the runner shows a code, and the person allows it on the project's page. This page is what a submission is, what a project trusts of a CI so that a job may submit and where an admin sets it, what the run it makes says of the job, where to get the command, how to run it, how a person submits from a terminal, and each line and exit it ends with.
 
 ## What a submission is
 
@@ -169,20 +169,42 @@ permissions:
   id-token: write
 ```
 
-Run it after the step that writes `result.json`. A job with no such permission has no token to give, and the runner says so and stops. The job's request token is sent to the address `ACTIONS_ID_TOKEN_REQUEST_URL` names, and the runner takes the same two addresses as it does for `--url`: `https`, or `http` on this machine's loopback, and it sends nothing to any other.
+Run it after the step that writes `result.json`. A job with no such permission has no token to give, and the runner says so and stops: it never waits for a person where the variable `CI` is set, which GitHub Actions and most CIs set, and the job has no one to ask. At a terminal, with no CI token, it signs a person in instead, as [From a terminal](#from-a-terminal) says. The job's request token is sent to the address `ACTIONS_ID_TOKEN_REQUEST_URL` names, and the runner takes the same two addresses as it does for `--url`: `https`, or `http` on this machine's loopback, and it sends nothing to any other.
 
 | Flag | What it is |
 | --- | --- |
 | `--url` | The platform's address: a scheme and a host, and no path, query, fragment or credentials. It is `https`, or `http` on this machine's loopback. The runner turns it into its origin, so `https://Platform.example.com/` and `https://platform.example.com:443` read as `https://platform.example.com`, which is the audience the platform compares, as text, with its own `QUORUM_PLATFORM_PUBLIC_URL` read in that form too, so that the address its settings card gives is the one to use |
 | `--project` | The project's slug, as the projects page shows it |
-| `--timeout` | How long the whole command may take, retries included: `5m` by default |
+| `--timeout` | How long the whole command may take, retries included, except the wait for a person at a terminal, which the code's 10 minutes bound ([From a terminal](#from-a-terminal)): `5m` by default |
 | the file | The one result file, a regular file. It is sent as it is, read from the disk as it goes, and never held whole in memory |
 
-A self-hosted runner that runs in a cluster submits to the public address too, and [Deploy on Kubernetes](../10-getting-started/20-deploy-on-kubernetes.md#the-chart) says what its network must reach. `quorum-runner version` prints the build's version, and `quorum-runner help` the usage. The runner follows no redirect, since a redirect could carry a token to another host. It gives the CI's token request and the exchange 30 seconds each, and the upload 2 minutes, which is the time the platform itself allows a result's body to arrive in, so that a request the platform would take is not cut short by the runner on a slow link. `--timeout` bounds the whole.
+A self-hosted runner that runs in a cluster submits to the public address too, and [Deploy on Kubernetes](../10-getting-started/20-deploy-on-kubernetes.md#the-chart) says what its network must reach. `quorum-runner version` prints the build's version, and `quorum-runner help` the usage. The runner follows no redirect, since a redirect could carry a token to another host. It gives the CI's token request and the exchange 30 seconds each, and the upload 2 minutes, which is the time the platform itself allows a result's body to arrive in, so that a request the platform would take is not cut short by the runner on a slow link. `--timeout` bounds the whole, except the wait for a person at a terminal, which the code's 10 minutes bound ([From a terminal](#from-a-terminal)).
 
 ### The step summary
 
 When the job names a file in `GITHUB_STEP_SUMMARY`, the runner adds a line to it once the result is a run of the project: `submitted to the platform as run #17: https://platform.example.com/projects/acme-payments/runs/17`. A summary that cannot be written is a warning on the error output and changes neither the exit nor the run.
+
+## From a terminal
+
+A person submits from their own prompt, with no CI token, and the platform takes the submission as theirs: the run is an `upload` by that person, and the page shows it as it shows any upload. The runner asks for it when its error output is a terminal and the variable `CI` is not set (a character device that is not the null device), and at no other time. A command whose error output is piped or redirected, or run where `CI` is set, ends `refused: no CI token here: ...` before it makes any request, since no one is there to read a code.
+
+```text
+to submit as yourself, open https://platform.example.com/projects/acme-payments/device and enter WDJB-MJHT
+waiting for you to allow it there (the code expires in 10 minutes)
+```
+
+The two lines go to the error output. The person opens that address in a browser where they are signed in, as they usually are, types the code and presses `Continue`. The page asks the platform for when that terminal began, which changes nothing, and shows the request before it asks: `quorum-runner asks to submit results to acme/payments as <your name> for 10 minutes. It was started 2m ago.`, then `Allow it only if you started it yourself, on your own machine.` and the two buttons, `Allow` and `Deny`. Neither is the default and Enter in the field of the code is `Continue`, so a person who types a code they were handed and presses Enter has allowed nothing. After it, the page says `Allowed. Go back to your terminal: it submits as <your name> until <time>.` or `Denied. The terminal's request ends.`, and the focus moves to those words.
+
+| The page says | When |
+| --- | --- |
+| The problem's title under `Code`, `No sign-in waits for this code at this project: check the code on your terminal, or start again.` | The code is wrong, was decided already, or ended |
+| `Too many codes tried: wait a few minutes.` | The person's fifth wrong code in 10 minutes was the last that the platform reads |
+| `Your role, viewer, cannot submit results: a triager or an admin can.`, and no form | The role holds no `runs.upload` |
+| The archived banner, and no form | The project is archived |
+
+The runner asks for the token every 5 seconds, and 5 seconds longer each time the platform tells it to slow down. When the person has allowed the code, the next ask answers a submit token that is theirs, for this project and for 10 minutes, and the runner uploads the file with it, as it does after an exchange: the rest of the page, the lines and the exits, holds. When the person denied it the runner ends `refused: the sign-in was denied at the platform`, exit `2`. When the code's 10 minutes end first it ends `could not submit: the code expired before it was allowed`, exit `1`. What bounds the wait is the code's life, which the second line says, and not `--timeout`: that bounds the start, and counts again from the moment the token arrives, for the upload. An interrupt while it waits ends `could not submit: interrupted`.
+
+**The sign-in is the person's, and so is what it asks of them.** The runner never sees the person's session, and the code it shows is of no use without it. A person who allows a code they did not start hands whoever started it their uploads to that project for 10 minutes, which no check of the platform can replace. [The device sign-in](../30-security/30-sign-in.md#the-device-sign-in) says what the platform keeps, counts and refuses.
 
 ## What it prints
 
@@ -218,7 +240,7 @@ already submitted: run #17 of acme/payments holds these exact bytes
 | --- | --- | --- |
 | `0` | The result is a run of the project: read, stored unread, or there already | The lines above, on the output |
 | `1` | The command could not finish: nothing was refused, and trying again may work | `could not submit: ...`, on the error output |
-| `2` | Someone refused: the platform, its token service, or the command line | `refused: ...`, on the error output |
+| `2` | Someone refused: the platform, its token service, a person who denied the sign-in, or the command line | `refused: ...`, on the error output |
 
 The lines of exit `1`:
 
@@ -230,9 +252,10 @@ The lines of exit `1`:
 | `could not submit: the CI did not give a token: it answered <status>` | The CI's token request failed. When it did not answer, or its answer holds no token, the line says that in its place |
 | `could not submit: <path> cannot be read` | The file is missing or is no regular file. The runner finds it before it asks the CI for a token, since a token is exchanged once |
 | `could not submit: the command took longer than <timeout>` | `--timeout` ended the command. The time is written as quorum writes one: `42s`, `5m00s`, `0.3s` |
-| `could not submit: interrupted` | The job cancelled the command, with an interrupt or a termination signal |
+| `could not submit: interrupted` | The job cancelled the command, with an interrupt or a termination signal, or a person at a terminal did while it waited for them |
+| `could not submit: the code expired before it was allowed` | At a terminal, the code's 10 minutes ended before a person allowed or denied it |
 
-A refusal's line is the title of the platform's problem, so it names what to change: `refused: No trust binding of the project named accepts the CI token's claims.` means no binding of the project matches the job's repository, workflow and event, `refused: The audience is not this platform's address.` that `--url` names another address than the platform's public one, and `refused: acme-payments is archived: it takes no new result.` that the project is archived. A job with no token to give ends with `refused: no CI token here: run it in a GitHub Actions job whose permissions hold id-token: write`, and one whose `ACTIONS_ID_TOKEN_REQUEST_URL` is neither `https` nor `http` on this machine's loopback with `refused: ACTIONS_ID_TOKEN_REQUEST_URL must be https, or http on this machine's loopback`, before any request is made. The platform's title is shown as it is, up to 300 characters, and ends in `…` when it is longer. The command line's own mistakes, an address that is not an origin, a missing flag or a second file, are refused the same way, with the usage under them.
+A refusal's line is the title of the platform's problem, so it names what to change: `refused: No trust binding of the project named accepts the CI token's claims.` means no binding of the project matches the job's repository, workflow and event, `refused: The audience is not this platform's address.` that `--url` names another address than the platform's public one, and `refused: acme-payments is archived: it takes no new result.` that the project is archived. A job with no token to give, and no person to ask (no terminal, or `CI` set), ends with `refused: no CI token here: run it in a GitHub Actions job whose permissions hold id-token: write, or on a terminal to sign in as yourself`, and one whose `ACTIONS_ID_TOKEN_REQUEST_URL` is neither `https` nor `http` on this machine's loopback with `refused: ACTIONS_ID_TOKEN_REQUEST_URL must be https, or http on this machine's loopback`, before any request is made. The platform's title is shown as it is, up to 300 characters, and ends in `…` when it is longer. The command line's own mistakes, an address that is not an origin, a missing flag or a second file, are refused the same way, with the usage under them.
 
 ### Attempts
 

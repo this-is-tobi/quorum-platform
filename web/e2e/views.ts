@@ -237,6 +237,45 @@ async function askToRemoveBinding(page: Page) {
   await page.locator('#ci-remove-ci').click()
 }
 
+// The device page is done once its first field is drawn, which is also where the focus lands.
+const deviceCode = (page: Page) => page.locator('#device-code')
+
+/**
+ * Begins a terminal's sign-in at the project as `quorum-runner` does (a form, no session), and types the code it was given on the
+ * project's page, which asks the platform and shows what the terminal asks. The code is in the body of both requests, never in an address.
+ */
+async function reviewTheRequest(page: Page, { project }: Where) {
+  const origin = new URL(page.url()).origin
+  const begun = await page.request.post(`${origin}/auth/device`, {
+    form: { client_id: 'quorum-runner', resource: `${origin}/v1/projects/${project}` },
+    headers: { 'X-Quorum-Platform': '1' },
+  })
+  expect(begun.status(), await begun.text()).toBe(200)
+  const { user_code: code } = await begun.json() as { user_code: string }
+  await expect(deviceCode(page)).toBeVisible()
+  await deviceCode(page).fill(code)
+  await page.locator('#device-continue').click()
+}
+
+/**
+ * Answers the check of a code with the platform's problem for a code no sign-in waits under. The platform counts the wrong codes of a
+ * person (five in ten minutes, then it refuses them all), which the eight passes of a view that typed one would spend.
+ */
+async function refuseTheCode(page: Page) {
+  await page.route('**/v1/projects/*/device-sign-ins/check', route => route.fulfill({
+    status: 404,
+    contentType: 'application/problem+json',
+    body: JSON.stringify({ status: 404, code: 'device.unknown-code', title: 'No sign-in waits for this code at this project: check the code on your terminal, or start again.' }),
+  }))
+}
+
+/** Types a code, as a person does who has read it off the terminal. */
+async function typeACode(page: Page) {
+  await expect(deviceCode(page)).toBeVisible()
+  await deviceCode(page).fill('BCDF-GHJK')
+  await page.locator('#device-continue').click()
+}
+
 /** The views of the shared server, which a project of a result and a finding of it open. */
 export const mainViews: View[] = [
   { name: 'sign-in', path: () => '/sign-in', as: null, ready: heading('Sign in to quorum-platform') },
@@ -278,6 +317,11 @@ export const mainViews: View[] = [
   { name: 'project-upload', path: ({ project }) => `/projects/${project}/upload`, as: people.admin.subject, ready: page => page.getByTestId('drop-zone') },
   { name: 'project-upload-viewer', path: ({ project }) => `/projects/${project}/upload`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot upload: a triager or an admin can.', { exact: true }) },
   { name: 'project-upload-archived', path: ({ archived }) => `/projects/${archived}/upload`, as: people.admin.subject, ready: page => page.getByText(/ is archived: it takes no new result\.$/) },
+  { name: 'device', path: ({ project }) => `/projects/${project}/device`, as: people.admin.subject, ready: deviceCode },
+  { name: 'device-wrong-code', path: ({ project }) => `/projects/${project}/device`, as: people.admin.subject, ready: page => page.locator('#device-code-error'), before: refuseTheCode, steps: typeACode },
+  { name: 'device-review', path: ({ project }) => `/projects/${project}/device`, as: people.admin.subject, ready: page => page.locator('[data-step="review"] #device-allow'), steps: reviewTheRequest },
+  { name: 'device-viewer', path: ({ project }) => `/projects/${project}/device`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot submit results: a triager or an admin can.', { exact: true }) },
+  { name: 'device-archived', path: ({ archived }) => `/projects/${archived}/device`, as: people.admin.subject, ready: page => page.getByText('This project is archived', { exact: false }) },
   { name: 'dashboard', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: lastGraph },
   { name: 'dashboard-empty', path: ({ empty }) => `/projects/${empty}`, as: people.admin.subject, ready: page => page.getByText('Awaiting first run', { exact: true }) },
   { name: 'dashboard-failed', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: page => page.getByText('The age of undecided findings did not load', { exact: false }), before: refuseAge },

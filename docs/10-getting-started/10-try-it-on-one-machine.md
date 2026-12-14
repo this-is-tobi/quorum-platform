@@ -54,7 +54,7 @@ docker compose logs platform
 
 [Your first upload](./30-your-first-upload.md) adds a repository and uploads a result of quorum.
 
-CI runs this same path on a Linux runner for every change to the code: `make compose-check`.
+CI runs this same path on a Linux runner for every change to the code: `make compose-check`, which signs the local admin in, adds a project and submits a result from a terminal.
 
 ### Stop it
 
@@ -184,6 +184,23 @@ The first answers 204 and sets the session's cookie. A code that signs no one in
 ```json
 {"name":"Local admin","issuerHost":"","subject":"admin","mode":"local","role":"admin","permissions":["projects.read","runs.read","findings.read","runs.upload","decisions.write","projects.write","members.read","members.write","settings.read"],"noAdmin":false}
 ```
+
+## Submit from a terminal
+
+On one machine no CI sends the result: you do, from your own prompt, and the platform needs no identity provider for it. `quorum-runner` run at a terminal, with no CI token, signs you in to a project and uploads as you. `make build` writes it as `bin/quorum-runner` beside the platform's binary (`make compose-up` builds the image alone), and [Get it](../20-using/25-results-from-ci.md#get-it) says where a release holds it:
+
+```bash
+bin/quorum-runner submit --url http://localhost:8080 --project acme-payments result.json
+```
+
+```text
+to submit as yourself, open http://localhost:8080/projects/acme-payments/device and enter WDJB-MJHT
+waiting for you to allow it there (the code expires in 10 minutes)
+```
+
+Open that address in the browser you signed in with, [with the console's code](#the-code), type the code and press `Continue`. The page says what the terminal asks, to submit results to the project as you for 10 minutes, and how long ago it began, and it asks again with `Allow` and `Deny`, neither of them the default, so that pressing Enter allows nothing. Allow it only if you started it yourself, on your own machine. The terminal asks every 5 seconds, and longer if the platform asks it to slow down, so it ends a few seconds after `Allow` with the run's lines and exit `0`. The run is an upload by the local admin, as one dropped on `Upload` is. [Results from CI](../20-using/25-results-from-ci.md#from-a-terminal) says each line and exit, and [the device sign-in](../30-security/30-sign-in.md#the-device-sign-in) what the platform checks.
+
+The code the terminal shows is not the console's: it is for that one sign-in and lives 10 minutes. Your fifth wrong code in 10 minutes is the last the platform reads, until the oldest of the five is 10 minutes old. Where the variable `CI` is set the runner never waits for a code, since a job has no one to type it: it ends `refused: no CI token here: ...` at once.
 
 ## What is different here
 

@@ -512,3 +512,71 @@ func TestComposeInitScriptMakesTheRolesAndAUTF8DatabaseWithoutAPasswordOnAComman
 		t.Errorf("db reads the superuser's password from %q, want /run/secrets/superuser_password", got)
 	}
 }
+
+// scriptLines are the lines of a script that do something: the comments are what it says, not what it does.
+func scriptLines(script string) []string {
+	var lines []string
+	for _, line := range strings.Split(script, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// The Compose check is the one-machine path tried on a Linux runner, and that path ends with a person at a terminal: the
+// runner is started at a pseudo-terminal with no CI in its environment (GitHub's runners set it, and the runner never waits
+// for a person there), the code it shows is allowed with the local admin's session, and the check waits for its exit 0 and the
+// run. The code reaches the platform in a body and is printed nowhere, and the target builds the runner first, since the job
+// builds nothing else.
+func TestComposeCheckSubmitsFromATerminalAsAPersonDoes(t *testing.T) {
+	root := repoRoot(t)
+	script := strings.Join(scriptLines(readFile(t, root, "ci/compose/check.sh")), "\n")
+	for _, want := range []string{
+		"bin/quorum-runner submit --url \"$base\" --project \"$slug\" internal/ingest/testdata/results/minimal.json",
+		// The code the person types is the user code, which the terminal shows; the device code is the terminal's secret, which the script never sees.
+		"user_code=$(terminals_code)",
+		// One pseudo-terminal for each syntax of `script`, BSD's and util-linux's, and a person's environment.
+		"script -q /dev/null \"$@\"",
+		"script -qefc",
+		"env -u CI -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u GITHUB_STEP_SUMMARY",
+		"</dev/null",
+		// The code is allowed as the page allows it: in a body, with the session's cookie and the header every write asks for.
+		"\"$base/v1/projects/$slug/device-sign-ins\"",
+		"--data-binary @-",
+		"-b \"$work/jar\"",
+		"X-Quorum-Platform: 1",
+		// The exit and the run are what it waits for.
+		"wait \"$terminal_pid\"",
+		"submitted run #1 of $slug",
+		"\"provenance\":\"upload\"",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("check.sh does not hold %q", want)
+		}
+	}
+	for number, line := range strings.Split(script, "\n") {
+		// The code is in a body and in no address, no argument and no output: it is never echoed, and a shown screen has it masked.
+		if strings.Contains(line, "user_code") && (strings.Contains(line, "echo") || strings.Contains(line, ">&2") || strings.Contains(line, "?code=")) {
+			t.Errorf("check.sh prints or addresses the code on its line %d: %s", number+1, line)
+		}
+		if strings.Contains(line, "set -x") || strings.Contains(line, "set -o xtrace") {
+			t.Errorf("check.sh traces its commands on its line %d, which would print the code", number+1)
+		}
+	}
+	if !strings.Contains(script, "XXXX-XXXX") {
+		t.Error("check.sh prints what the terminal showed without masking its code")
+	}
+
+	make := readFile(t, root, "Makefile")
+	_, target, found := strings.Cut(make, "\ncompose-check:")
+	if !found {
+		t.Fatal("the Makefile has no compose-check")
+	}
+	recipe, _, _ := strings.Cut(target, "\n\n")
+	build := "GOTOOLCHAIN=auto $(GOBUILD) -o $(BUILDDIR)/quorum-runner ./cmd/quorum-runner"
+	before, after, found := strings.Cut(recipe, "sh ci/compose/check.sh")
+	if !found || !strings.Contains(before, build) || strings.Contains(after, build) {
+		t.Errorf("compose-check must build bin/quorum-runner (%s) before it runs check.sh:\n%s", build, recipe)
+	}
+}

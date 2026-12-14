@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
-import { expect, reportsCounted, signIn, test } from './fixtures'
+import { expect, freshSlug, newProject, reportsCounted, signedIn, signIn, test } from './fixtures'
+import { reachable } from './reachable'
 import { breaking, main, people, reportBound } from './server'
 
 // What the sign-in page draws, in its own layout (the test servers run in local mode): where a page with no one signed in lands.
@@ -159,4 +160,42 @@ test('refuses a string written through innerHTML, since Trusted Types are enforc
   }
   await expect.poll(() => reportsCounted(request, breaking), { timeout: reportBound, intervals: [50] }).toBeGreaterThan(before)
   test.info().annotations.push({ type: 'report', description: `${browserName} delivered its report in ${Date.now() - written} ms` })
+})
+
+// The page of a terminal's sign-in, under the enforced policy: the code a person types goes to the platform in the body of a request
+// and is in no address, a person's history, a referrer or a log would otherwise keep it, and the page draws nothing that fetches or
+// links off the origin. The two steps are opened (the fixture fails the test on a violation, and on a request off the origin).
+test('sends the code of a terminal in a request body and in no address, on the device page', async ({ page, playwright }) => {
+  const admin = await signedIn(playwright, people.admin.subject)
+  const project = freshSlug('policy-device')
+  await newProject(admin, project)
+  const begun = await admin.post('/auth/device', {
+    form: { client_id: 'quorum-runner', resource: `${main.appURL}/v1/projects/${project}` },
+    headers: { 'X-Quorum-Platform': '1' },
+  })
+  expect(begun.status(), await begun.text()).toBe(200)
+  const { user_code: code } = await begun.json() as { user_code: string }
+  await admin.dispose()
+
+  await signIn(page, people.admin.subject)
+  const asked: Array<{ method: string, url: string, body: string | null }> = []
+  page.on('request', request => asked.push({ method: request.method(), url: request.url(), body: request.postData() }))
+  await page.goto(`/projects/${project}/device`)
+  await expect(page.locator('#device-code')).toBeFocused()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
+
+  await page.locator('#device-code').fill(code)
+  await page.locator('#device-continue').click()
+  await expect(page.locator('[data-step="review"] #device-allow')).toBeVisible()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
+
+  const checks = asked.filter(request => request.url.endsWith(`/v1/projects/${project}/device-sign-ins/check`))
+  expect(checks.map(request => request.method)).toEqual(['POST'])
+  expect(JSON.parse(checks[0]!.body ?? '{}')).toEqual({ userCode: code })
+  const plain = code.replace('-', '')
+  for (const { url } of asked) {
+    expect(url, 'an address the page asked for').not.toContain(code)
+    expect(url, 'an address the page asked for').not.toContain(plain)
+  }
+  expect(page.url()).not.toContain(plain)
 })

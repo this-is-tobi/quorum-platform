@@ -97,7 +97,8 @@ async function chooseUpload(to: RouteLocationNormalized): Promise<true | RouteLo
 /**
  * The app's routes, each page loaded alone when it is first opened. The shell answers every path that is not the
  * API's, the sign-in's or an asset, so the router decides what a path shows (Decision 17): the overview, the
- * projects, the findings across projects, a project's dashboard, queue, findings, runs, upload and settings, the upload that has no project yet, the members and the
+ * projects, the findings across projects, a project's dashboard, queue, findings, runs, upload, settings and the page where a person
+ * allows a terminal's code, the upload that has no project yet, the members and the
  * platform of the settings, and for a path it does not know the not-found page. 0.1.0's `/projects/:project/summary`
  * and `/admin` redirect to their new addresses, with the query and the hash kept, and `/upload` to the upload of the
  * project last visited.
@@ -117,6 +118,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: () => import('~/pages/RunPage.vue'), meta: { layout: 'app', crumbs: numberedPage('runs', pageNames.runs, 'run') } },
   { path: '/projects/:project/upload', name: 'upload', component: () => import('~/pages/UploadPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.upload) } },
   { path: '/projects/:project/settings', name: 'project-settings', component: () => import('~/pages/ProjectSettingsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.settings) } },
+  { path: '/projects/:project/device', name: 'device', component: () => import('~/pages/DeviceSignInPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.device) } },
   { path: '/upload', name: 'upload-chooser', component: () => import('~/pages/UploadPage.vue'), beforeEnter: chooseUpload, meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.upload }] } },
   { path: '/settings/members', name: 'members', component: () => import('~/pages/MembersPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.members }] } },
   { path: '/settings/platform', name: 'platform', component: () => import('~/pages/PlatformPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.platform }] } },

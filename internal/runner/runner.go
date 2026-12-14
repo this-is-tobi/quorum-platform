@@ -1,6 +1,8 @@
 // Package runner is quorum-runner: the command a CI job runs to submit the result of a review to the platform. It
 // reads the token the job's CI gives it, exchanges that token at the platform for one that uploads to one project,
-// uploads the result file and prints what the platform made of it, in lines a person reads in the job's log.
+// uploads the result file and prints what the platform made of it, in lines a person reads in the job's log. A person at
+// a terminal, with no CI token, signs in as themselves instead: the platform gives a code, which the person types on the
+// project's page and allows, and the token that results is theirs.
 //
 // It links the standard library alone, and the runner of a job is where the platform's words, a project's name, a
 // refusal's title, a result's note, arrive as text from outside: each line it prints is passed whole through
@@ -37,7 +39,10 @@ const (
 	usage = "usage: quorum-runner submit --url <platform> --project <slug> [--timeout <duration>] <result.json>\n" +
 		"       quorum-runner version\n"
 
-	noCIToken = "refused: no CI token here: run it in a GitHub Actions job whose permissions hold id-token: write"
+	// noCIToken is the refusal of a command that has no CI token and no person to sign in: not at a terminal, or in a CI job, which
+	// never waits for a person.
+	noCIToken = "refused: no CI token here: run it in a GitHub Actions job whose permissions hold id-token: write, " +
+		"or on a terminal to sign in as yourself"
 
 	// unsafeCIAddress is the refusal of an address the job's CI token is asked for at that would carry the request token
 	// in the clear or to nowhere: it names neither the address nor the token.
@@ -57,8 +62,9 @@ type Deps struct {
 	// Client sends every request, as the command's own limits shape it: a copy of it, with a limit of 30 seconds a
 	// request and no redirect followed, whatever it was given. Default: the standard library's.
 	Client *http.Client
-	// Terminal says whether the command runs at a person's terminal. A job's CI token is read whatever it says, and
-	// nothing else here reads it.
+	// Terminal says whether stderr is a person's terminal, where the device sign-in shows its code. A job's CI token is
+	// read whatever it says, and a command with neither the token nor a terminal refuses. Default: whether stderr is a
+	// character device other than the null device.
 	Terminal func() bool
 	// Clock tells the time that a Retry-After given as a date is waited until. Default: the system's.
 	Clock func() time.Time
@@ -134,6 +140,9 @@ type stop struct {
 	line string
 }
 
+// Error is the line, so that a stop is what a function that fails with an error returns.
+func (s *stop) Error() string { return s.line }
+
 func refused(why string) *stop { return &stop{ExitRefused, "refused: " + why} }
 
 func couldNot(why string) *stop { return &stop{ExitCouldNot, "could not submit: " + why} }
@@ -163,11 +172,20 @@ func submit(ctx context.Context, args []string, env Env, stdout, stderr io.Write
 		return ExitRefused
 	}
 
-	requestAddress, requestToken, found := ciRequestOf(env)
-	if !found {
+	s := &session{deps: deps, origin: opts.origin, project: opts.project, timeout: opts.timeout}
+	if requestAddress, requestToken, found := ciRequestOf(env); found {
+		return s.submitFromCI(ctx, requestAddress, requestToken, opts, env, stdout, stderr)
+	}
+	if !deps.atATerminal(env) {
 		say(stderr, noCIToken)
 		return ExitRefused
 	}
+	return s.submitAsAPerson(ctx, opts, env, stdout, stderr)
+}
+
+// submitFromCI is the submission of a job that holds a CI token: it is exchanged for a submit token, and the result is uploaded
+// with it, the whole within the command's timeout.
+func (s *session) submitFromCI(ctx context.Context, requestAddress, requestToken string, opts options, env Env, stdout, stderr io.Writer) int {
 	requestURL, ok := ciAddressOf(requestAddress)
 	if !ok {
 		say(stderr, refused(unsafeCIAddress).line)
@@ -181,7 +199,6 @@ func submit(ctx context.Context, args []string, env Env, stdout, stderr io.Write
 
 	ctx, cancel := context.WithTimeout(ctx, opts.timeout)
 	defer cancel()
-	s := &session{deps: deps, origin: opts.origin, project: opts.project, timeout: opts.timeout}
 
 	// Each attempt at the exchange asks the CI for a token of its own: the platform takes a CI token once.
 	submitToken, ended := retrying(ctx, s, func() (string, *failure) {
@@ -195,6 +212,35 @@ func submit(ctx context.Context, args []string, env Env, stdout, stderr io.Write
 		say(stderr, ended.line)
 		return ended.exit
 	}
+	return s.uploadAndReport(ctx, submitToken, opts, env, stdout, stderr)
+}
+
+// submitAsAPerson is the submission of a person at a terminal, with no CI token: the person is signed in at the platform by a
+// code they allow on the project's page, and the token is theirs. A code is shown only for a file that can be sent, so that
+// no one allows a code for nothing.
+func (s *session) submitAsAPerson(ctx context.Context, opts options, env Env, stdout, stderr io.Writer) int {
+	if err := readable(opts.file); err != nil {
+		say(stderr, cannotRead(opts.file).line)
+		return ExitCouldNot
+	}
+	submitToken, err := s.deviceToken(ctx, stderr)
+	if err != nil {
+		var ended *stop
+		if !errors.As(err, &ended) {
+			ended = couldNot(err.Error())
+		}
+		say(stderr, ended.line)
+		return ended.exit
+	}
+	// The wait for the person was the code's own, and the timeout counts from the token: what is left is the submission.
+	ctx, cancel := context.WithTimeout(ctx, opts.timeout)
+	defer cancel()
+	return s.uploadAndReport(ctx, submitToken, opts, env, stdout, stderr)
+}
+
+// uploadAndReport sends the result with the submit token and prints what the platform made of it, as a CI job's log and a person's
+// terminal read it alike.
+func (s *session) uploadAndReport(ctx context.Context, submitToken string, opts options, env Env, stdout, stderr io.Writer) int {
 	// The submit token lasts ten minutes and an upload of the same bytes is the run it made: an upload is attempted again
 	// with the token it has.
 	sent, ended := retrying(ctx, s, func() (report, *failure) { return s.upload(ctx, submitToken, opts.file) })
@@ -225,7 +271,7 @@ func parseSubmit(args []string) (options, error) {
 	flags.SetOutput(io.Discard)
 	address := flags.String("url", "", "the platform's public URL")
 	project := flags.String("project", "", "the project's slug")
-	timeout := flags.Duration("timeout", defaultTimeout, "how long the whole command may take")
+	timeout := flags.Duration("timeout", defaultTimeout, "how long the whole command may take, except the wait for a person at a terminal, which the code's life bounds")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}
