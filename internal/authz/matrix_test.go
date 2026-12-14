@@ -44,6 +44,8 @@ var table = []matrixRoute{
 	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/confirm", "decisions.write", true},
 	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/split", "decisions.write", true},
 	{"GET", "/v1/admin/choices", "settings.read", false},
+	{"GET", "/v1/settings/triage", "findings.read", false},
+	{"PUT", "/v1/settings/triage", "settings.write", false},
 	{"GET", "/v1/admin/members", "members.read", false},
 	{"PUT", "/v1/admin/members/{principal}", "members.write", false},
 }
@@ -54,7 +56,7 @@ var holds = map[authz.Role][]routes.Permission{
 	authz.Triager: {"projects.read", "runs.read", "findings.read", "runs.upload", "decisions.write"},
 	authz.Admin: {
 		"projects.read", "runs.read", "findings.read", "runs.upload", "decisions.write",
-		"projects.write", "members.read", "members.write", "settings.read",
+		"projects.write", "members.read", "members.write", "settings.read", "settings.write",
 	},
 	"": {},
 }
@@ -154,8 +156,8 @@ func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 			}
 		}
 	}
-	// 4 roles, 19 routes, 14 of which name a project twice.
-	if want := 4 * (19 + 14); rows != want {
+	// 4 roles, 21 routes, 14 of which name a project twice.
+	if want := 4 * (21 + 14); rows != want {
 		t.Errorf("ran %d rows, want %d: one for each role and route, two for each route of a project", rows, want)
 	}
 }

@@ -1,10 +1,26 @@
 import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { whyFalse, whyNotExploitable } from '~/lib/words/judgement'
+import { fakePlatform, problem } from '~/test/platform'
 import ReasonDialog from './ReasonDialog.vue'
 
+const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
+
+vi.mock('~/lib/api', async (original) => {
+  const module = await original<typeof import('~/lib/api')>()
+  return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
+
+const settingsPath = 'GET /v1/settings/triage'
+let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined
+
+beforeEach(() => {
+  fake = fakePlatform()
+  platform.current = fake.fetch
+  fake.answer(settingsPath, { body: { notExploitableDays: 180, suppressionDays: 180 } })
+})
 
 async function dialog(props: Record<string, unknown> = {}) {
   mounted = mount(ReasonDialog, { attachTo: document.body, props: { open: true, value: 'false', words: whyFalse, ...props } })
@@ -208,6 +224,91 @@ describe('reasonDialog', () => {
 
       expect(refusals().map(alert => alert.textContent?.trim())).toEqual(['At most 16 locations.', 'locations: each is path:start-end'])
       expect(describedBy(locations())).toEqual(expect.arrayContaining(refusals().map(alert => alert.id)))
+    })
+  })
+
+  describe('how long a not exploitable judgement holds', () => {
+    const description = () => document.body.querySelector('[role="dialog"]')!.textContent ?? ''
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('is the days the organization set, read from the platform when the dialog opens', async () => {
+      fake.answer(settingsPath, { body: { notExploitableDays: 45, suppressionDays: 90 } })
+
+      await dialog({ value: 'not-exploitable', words: whyNotExploitable, open: false })
+      expect(fake.made(settingsPath)).toHaveLength(0)
+      await mounted!.setProps({ open: true })
+      await flushPromises()
+
+      expect(fake.made(settingsPath)).toHaveLength(1)
+      expect(description()).toContain('It expires after 45 days, then reads undecided again.')
+      expect(description()).not.toContain('180')
+    })
+
+    it('is read again each time it opens, so that a change an admin made is what is said', async () => {
+      await dialog({ value: 'not-exploitable', words: whyNotExploitable })
+      expect(description()).toContain('It expires after 180 days')
+
+      fake.answer(settingsPath, { body: { notExploitableDays: 7, suppressionDays: 180 } })
+      await mounted!.setProps({ open: false })
+      await flushPromises()
+      await mounted!.setProps({ open: true })
+      await flushPromises()
+
+      expect(fake.made(settingsPath)).toHaveLength(2)
+      expect(description()).toContain('It expires after 7 days, then reads undecided again.')
+    })
+
+    it('is no part of a false judgement, which reads nothing and says nothing of days', async () => {
+      await dialog()
+
+      expect(fake.requests).toHaveLength(0)
+      expect(description()).not.toContain('expires')
+    })
+
+    it('says it is loading once the read has taken 300 ms, and leaves Record to press meanwhile', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      let answer: (response: Response) => void = () => {}
+      platform.current = () => new Promise<Response>((resolve) => {
+        answer = resolve
+      })
+
+      await dialog({ value: 'not-exploitable', words: whyNotExploitable })
+      await vi.advanceTimersByTimeAsync(299)
+      expect(description()).not.toContain('Loading')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(description()).toContain('Loading the expiries…')
+      expect(recordButton('Record not exploitable').disabled).toBe(false)
+
+      answer(new Response(JSON.stringify({ notExploitableDays: 60, suppressionDays: 180 }), { status: 200, headers: { 'content-type': 'application/json' } }))
+      await vi.advanceTimersByTimeAsync(0)
+      await flushPromises()
+
+      expect(description()).not.toContain('Loading')
+      expect(description()).toContain('It expires after 60 days, then reads undecided again.')
+    })
+
+    it('says the days did not load in the platform\'s words, with a Reload that asks again, and still lets the person record', async () => {
+      fake.answer(settingsPath, problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+      const wrapper = await dialog({ value: 'not-exploitable', words: whyNotExploitable })
+
+      expect(description()).toContain('The expiries did not load: Something went wrong on the platform\'s side. Reload to try again.')
+      expect(description()).not.toContain('It expires after')
+      expect(recordButton('Record not exploitable').disabled).toBe(false)
+      radio(0).click()
+      await flushPromises()
+      recordButton('Record not exploitable').click()
+      await flushPromises()
+      expect(wrapper.emitted('record')![0]![0]).toMatchObject({ axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path' })
+
+      fake.answer(settingsPath, { body: { notExploitableDays: 90, suppressionDays: 180 } })
+      recordButton('Reload').click()
+      await flushPromises()
+
+      expect(description()).toContain('It expires after 90 days, then reads undecided again.')
+      expect(description()).not.toContain('did not load')
     })
   })
 })

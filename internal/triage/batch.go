@@ -260,6 +260,8 @@ func RecordBatch(ctx context.Context, s *store.Store, checker Checker, person au
 
 type batchInput struct {
 	Body DecisionBatch
+	// RawBody is the body as it came, which is read once more to refuse a field the document does not list, an item's too.
+	RawBody []byte
 }
 
 type batchOutput struct{ Body DecisionBatchResult }
@@ -276,7 +278,7 @@ func registerBatch(a huma.API, reg *routes.Registry, s *store.Store, checker Che
 			"is checked: a project they cannot read, or that does not exist, makes its items not-found, and a project they may read and not decide in " +
 			"answers the whole request 403 and records nothing. Each item is then recorded on its own, following the decision it names in follows, " +
 			"and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived, merged (the finding was merged into another, which takes the decision instead) or not-found. " +
-			"Every decision recorded carries the batch's id.",
+			"Every decision recorded carries the batch's id. A field the document does not list, in the body or in an item, is refused: 422 decision.invalid.",
 		Tags: []string{"findings"},
 		// The rules are the platform's and answer in their own words, as decision.invalid and decision.too-many: Huma's check of the
 		// body would answer the same refusals in its own, so the body's schema documents them and the code holds them.
@@ -286,6 +288,9 @@ func registerBatch(a huma.API, reg *routes.Registry, s *store.Store, checker Che
 		person, err := authn.Require(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if refused := onlyTheDocumentsFields(in.RawBody, &DecisionBatch{}); refused != nil {
+			return nil, refused
 		}
 		result, err := RecordBatch(ctx, s, checker, person, in.Body, clock())
 		if err != nil {

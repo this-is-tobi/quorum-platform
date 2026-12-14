@@ -49,7 +49,7 @@ export function fakePlatform() {
 const platformRoles: components['schemas']['Role'][] = [
   { name: 'viewer', permissions: ['projects.read', 'runs.read', 'findings.read'] },
   { name: 'triager', permissions: ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write'] },
-  { name: 'admin', permissions: ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write', 'projects.write', 'members.read', 'members.write', 'settings.read'] },
+  { name: 'admin', permissions: ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write', 'projects.write', 'members.read', 'members.write', 'settings.read', 'settings.write'] },
 ]
 
 /** The config of an OIDC platform that reads quorum 0.18.0 to 0.21.0, as a test of a page that reads it holds it. */

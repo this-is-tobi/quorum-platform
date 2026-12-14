@@ -2,6 +2,7 @@
 import type { Draft } from '~/lib/decision'
 import type { whyFalse, whyNotExploitable } from '~/lib/words/judgement'
 import { computed, ref, useId, watch } from 'vue'
+import ExpiryNote from '~/components/ExpiryNote.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
@@ -24,6 +25,9 @@ import { batchTitle } from '~/lib/words/queue'
  * refusal stays here, under its field: the places' when the dialog asks for them, else the reasons' (the field is marked
  * invalid and names the refusal). For a batch, `count` puts the findings it decides in the title. Where the focus goes when
  * it closes is the page's to say (`closeAutoFocus`) when what opened it is gone.
+ *
+ * A judgement that expires says after how many days, which the organization sets (`ExpiryNote`, which reads them each time
+ * the dialog opens). None of this stops the person from deciding.
  */
 const props = defineProps<{
   value: 'false' | 'not-exploitable'
@@ -137,9 +141,7 @@ function record() {
             {{ words.note }}
           </FieldLabel>
           <Textarea :id="`${id}-note`" v-model="note" rows="3" :maxlength="maxNote" class="field-sizing-fixed" />
-          <FieldDescription v-if="'expires' in words" class="text-xs/4">
-            {{ words.expires }}
-          </FieldDescription>
+          <ExpiryNote v-if="'expires' in words" :words="words.expires" />
         </Field>
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">

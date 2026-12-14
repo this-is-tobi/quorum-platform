@@ -897,6 +897,229 @@ func TestANotExploitableJudgementExpiresAfter180Days(t *testing.T) {
 	}
 }
 
+func TestANotExploitableJudgementTakesTheSettingsDays(t *testing.T) {
+	const day = 24 * time.Hour
+	clock := platformtest.NewClockWithNanoseconds()
+	e := newEnv(t, platformtest.Options{Clock: clock.Now})
+	e.upload(findingsOf(t, 3))
+	notExploitable := map[string]any{"axis": "judgement", "value": "not-exploitable", "reason": "mitigated"}
+	setDays := func(days int) {
+		t.Helper()
+		if rec := e.setSettings(e.admin, fmt.Sprintf(`{"notExploitableDays": %d, "suppressionDays": 7}`, days)); rec.Code != http.StatusOK {
+			t.Fatalf("setting %d days answered %d %q", days, rec.Code, rec.Body)
+		}
+	}
+
+	setDays(90)
+	ninety := e.recorded(1, notExploitable)
+	if want := store.Timestamp(clock.Now()).Add(90 * day); ninety.ExpiresAt == nil || !ninety.ExpiresAt.Equal(want) {
+		t.Fatalf("with 90 days set, the judgement expires at %v, want 90 days after it was made, %s", ninety.ExpiresAt, want)
+	}
+
+	t.Run("the days are those of the time it is recorded", func(t *testing.T) {
+		setDays(30)
+		clock.Advance(day)
+		thirty := e.recorded(2, notExploitable)
+		if want := store.Timestamp(clock.Now()).Add(30 * day); thirty.ExpiresAt == nil || !thirty.ExpiresAt.Equal(want) {
+			t.Errorf("with 30 days set, the judgement expires at %v, want 30 days after it was made, %s", thirty.ExpiresAt, want)
+		}
+		var kept time.Time
+		e.AsOwner(func(o platformtest.Owner) {
+			o.Scan([]any{&kept}, "select expires_at from decisions where id = $1", ninety.ID)
+		})
+		if !kept.Equal(*ninety.ExpiresAt) {
+			t.Errorf("the earlier judgement expires at %v now, want %v as it was recorded", kept, ninety.ExpiresAt)
+		}
+	})
+
+	t.Run("a batch takes them too", func(t *testing.T) {
+		setDays(365)
+		result := e.batched([]map[string]any{item("alpha", 3)}, map[string]any{"value": "not-exploitable", "reason": "mitigated"})
+
+		got := result.Outcomes[0].Decision
+		if want := store.Timestamp(clock.Now()).Add(365 * day); got == nil || got.ExpiresAt == nil || !got.ExpiresAt.Equal(want) {
+			t.Errorf("with 365 days set, the batch's judgement is %+v, want one that expires 365 days after, %s", got, want)
+		}
+	})
+
+	t.Run("no other decision expires", func(t *testing.T) {
+		e.upload(findingsOf(t, 4))
+		for _, body := range []map[string]any{
+			{"axis": "judgement", "value": "true"},
+			{"axis": "lifecycle", "value": "resolved"},
+		} {
+			if got := e.recorded(4, body); got.ExpiresAt != nil {
+				t.Errorf("%v expires at %v, want never: only a not exploitable judgement takes the days", body, got.ExpiresAt)
+			}
+		}
+	})
+}
+
+func TestAnAdminsNeverHasNoExpiry(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	e.upload(findingsOf(t, 1))
+
+	rec := e.decide(e.admin, 1, map[string]any{"axis": "judgement", "value": "not-exploitable", "reason": "mitigated", "never": true})
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("the admin's decision answered %d %q, want 201", rec.Code, rec.Body)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := raw["expiresAt"]; present {
+		t.Errorf("the decision shows expiresAt %v, want none for a decision that never expires", raw["expiresAt"])
+	}
+	var expires *time.Time
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&expires}, "select expires_at from decisions where id = $1", decoded[decision](t, rec).ID)
+	})
+	if expires != nil {
+		t.Errorf("the row keeps expires_at %v, want null", expires)
+	}
+
+	t.Run("it holds past the days the settings give", func(t *testing.T) {
+		clock := platformtest.NewClockWithNanoseconds()
+		later := newEnv(t, platformtest.Options{Clock: clock.Now})
+		later.upload(findingsOf(t, 1))
+		if got := later.decide(later.admin, 1, map[string]any{"axis": "judgement", "value": "not-exploitable", "reason": "mitigated", "never": true}); got.Code != http.StatusCreated {
+			t.Fatalf("answered %d %q", got.Code, got.Body)
+		}
+
+		clock.Advance(300 * 24 * time.Hour)
+
+		type state struct {
+			Judgement struct {
+				Value   string
+				Expired *struct{}
+			}
+		}
+		if got := decoded[state](t, later.Do(http.MethodGet, "/v1/projects/alpha/findings/1", later.viewer, "")); got.Judgement.Value != "not-exploitable" || got.Judgement.Expired != nil {
+			t.Errorf("300 days after, the judgement is %+v, want not exploitable", got.Judgement)
+		}
+	})
+
+	t.Run("never false is the settings' days", func(t *testing.T) {
+		e.upload(findingsOf(t, 2))
+		rec := e.decide(e.admin, 2, map[string]any{"axis": "judgement", "value": "not-exploitable", "reason": "mitigated", "never": false})
+
+		if got := decoded[decision](t, rec); rec.Code != http.StatusCreated || got.ExpiresAt == nil {
+			t.Errorf("answered %d with expiresAt %v, want 201 with the days' expiry", rec.Code, got.ExpiresAt)
+		}
+	})
+}
+
+func TestATriagersNeverIsRefused(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	e.upload(findingsOf(t, 2))
+	forever := map[string]any{"axis": "judgement", "value": "not-exploitable", "reason": "mitigated", "never": true}
+
+	rec := e.decide(e.triager, 1, forever)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("the triager's decision answered %d %q, want 403", rec.Code, rec.Body)
+	}
+	if body := platformtest.ProblemOf(t, rec); body["code"] != "decision.never-needs-admin" || body["title"] != "Only an admin decides that a decision never expires." {
+		t.Errorf("problem %v, want decision.never-needs-admin with its words", body)
+	}
+	var held int
+	e.AsOwner(func(o platformtest.Owner) { o.Scan([]any{&held}, "select count(*) from decisions") })
+	if held != 0 {
+		t.Errorf("the refused decision left %d rows, want none", held)
+	}
+
+	t.Run("the same decision without never is recorded", func(t *testing.T) {
+		if got := e.recorded(1, map[string]any{"axis": "judgement", "value": "not-exploitable", "reason": "mitigated"}); got.ExpiresAt == nil {
+			t.Error("the decision has no expiry, want the settings' days")
+		}
+	})
+
+	t.Run("a viewer is refused as one who may not decide at all", func(t *testing.T) {
+		if rec := e.decide(e.viewer, 2, forever); rec.Code != http.StatusForbidden || platformtest.ProblemOf(t, rec)["code"] != "authz.denied" {
+			t.Errorf("the viewer's decision answered %d %q, want 403 authz.denied", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("a decision on an alias is refused as merged before never is read", func(t *testing.T) {
+		e.merged(2, 1)
+		rec := e.decide(e.triager, 2, forever)
+
+		if rec.Code != http.StatusConflict || platformtest.ProblemOf(t, rec)["code"] != "finding.merged" {
+			t.Errorf("a triager's never on an alias answered %d %q, want 409 finding.merged", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("never is for a decision that expires", func(t *testing.T) {
+		for _, body := range []map[string]any{
+			{"axis": "judgement", "value": "true", "never": true},
+			{"axis": "judgement", "value": "false", "reason": "wrong-claim", "never": true},
+			{"axis": "lifecycle", "value": "resolved", "never": true},
+		} {
+			for name, cookie := range map[string]*http.Cookie{"an admin": e.admin, "a triager": e.triager} {
+				rec := e.decide(cookie, 2, body)
+
+				if rec.Code != http.StatusUnprocessableEntity || platformtest.ProblemOf(t, rec)["code"] != "decision.invalid" {
+					t.Errorf("%s's %v answered %d %q, want 422 decision.invalid", name, body, rec.Code, rec.Body)
+				}
+			}
+		}
+	})
+}
+
+func TestUnknownFieldsAreRefusedOnTheDecisionsBodies(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	e.upload(findingsOf(t, 2))
+
+	t.Run("a single decision", func(t *testing.T) {
+		rec := e.Do(http.MethodPost, "/v1/projects/alpha/findings/1/decisions", e.triager, `{"axis": "judgement", "value": "true", "extra": 1}`)
+
+		if rec.Code != http.StatusUnprocessableEntity || platformtest.ProblemOf(t, rec)["code"] != "decision.invalid" {
+			t.Errorf("answered %d %q, want 422 decision.invalid", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("a batch", func(t *testing.T) {
+		rec := e.batch(e.triager, []map[string]any{item("alpha", 1)}, map[string]any{"extra": 1})
+
+		if rec.Code != http.StatusUnprocessableEntity || platformtest.ProblemOf(t, rec)["code"] != "decision.invalid" {
+			t.Errorf("answered %d %q, want 422 decision.invalid", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("an item of a batch", func(t *testing.T) {
+		rec := e.batch(e.triager, []map[string]any{item("alpha", 1, "extra", true)}, nil)
+
+		if rec.Code != http.StatusUnprocessableEntity || platformtest.ProblemOf(t, rec)["code"] != "decision.invalid" {
+			t.Errorf("answered %d %q, want 422 decision.invalid", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("the words hold nothing the person sent", func(t *testing.T) {
+		rec := e.Do(http.MethodPost, "/v1/projects/alpha/findings/1/decisions", e.triager, `{"axis": "judgement", "value": "true", "needle-field": 1}`)
+
+		if strings.Contains(rec.Body.String(), "needle-field") {
+			t.Errorf("the refusal %q repeats the field the person sent", rec.Body)
+		}
+	})
+
+	t.Run("nothing is recorded by a refused body, and each field the API names is taken", func(t *testing.T) {
+		var held int
+		e.AsOwner(func(o platformtest.Owner) { o.Scan([]any{&held}, "select count(*) from decisions") })
+		if held != 0 {
+			t.Errorf("the refused bodies left %d decisions, want none", held)
+		}
+		full := map[string]any{"axis": "judgement", "value": "true", "note": "n", "run": 1, "elapsedMs": 1200}
+		if rec := e.decide(e.triager, 1, full); rec.Code != http.StatusCreated {
+			t.Errorf("a body of the fields the document names answered %d %q, want 201", rec.Code, rec.Body)
+		}
+		whole := map[string]any{"items": []map[string]any{item("alpha", 2, "run", 1)}, "axis": "judgement", "value": "true", "note": "n"}
+		if rec := e.Do(http.MethodPost, "/v1/decisions", e.triager, string(encode(t, whole))); rec.Code != http.StatusOK {
+			t.Errorf("a batch of the fields the document names answered %d %q, want 200", rec.Code, rec.Body)
+		}
+	})
+}
+
 func TestDecisionsAreAppendOnlyAndSupersededByIsRead(t *testing.T) {
 	clock := platformtest.NewClock(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
 	e := newEnv(t, platformtest.Options{Clock: clock.Now})

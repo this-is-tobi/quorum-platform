@@ -471,6 +471,17 @@ test.describe('the views of the shared server', () => {
     await expect(trigger).toBeFocused()
   })
 
+  test('puts the focus on the field of the Triage card that a refusal is about, which names the refusal as its description', async ({ page }) => {
+    await open(page, viewNamed('platform-triage'), shared)
+    const field = page.locator('#triage-suppression')
+
+    await expect(field).toBeFocused()
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    await expect(field).toHaveAttribute('aria-describedby', /(^| )triage-suppression-error( |$)/)
+    await expect(page.locator('#triage-suppression-error')).toHaveText('Each expiry is 1 to 3,650 days.')
+    await expect(page.locator('#triage-not-exploitable')).not.toHaveAttribute('aria-invalid', /.*/)
+  })
+
   test('names the brand link and the project switcher while the sidebar is collapsed, which axe finds sound with every target 24 pixels', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('qp-sidebar', 'collapsed'))
     await open(page, viewNamed('queue'), shared)

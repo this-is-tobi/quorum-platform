@@ -21,8 +21,8 @@ const versionTable = "goose_db_version"
 // so a table added without a policy fails them; this list is what keeps a table that
 // disappeared from going unnoticed.
 var knownTables = []string{
-	"decisions", "deployment", "device_logins", "findings", "local_codes", "logins", "match_proposals", "memberships",
-	"occurrences", "organizations", "principals", "projects", "run_files", "runs",
+	"decisions", "deployment", "device_logins", "findings", "lifecycle_rules", "local_codes", "logins", "match_proposals", "memberships",
+	"occurrences", "org_settings", "organizations", "principals", "projects", "run_files", "runs",
 	"sessions", "submit_tokens", "trust_bindings", "validations", "votes",
 }
 
@@ -183,6 +183,10 @@ func seed(t *testing.T, d *dbtest.DB, org uuid.UUID) {
 		fmt.Sprintf(`insert into device_logins (org_id, project_id, device_hash, user_hash, expires_at)
 			values ('%s', '%s', decode('%s', 'hex'), decode('%s', 'hex'), now() + interval '10 minutes')`,
 			org, project, digest+digest, digest+digest),
+		fmt.Sprintf(`insert into org_settings (org_id, not_exploitable_days, suppression_days, updated_by, updated_at)
+			values ('%s', 90, 30, '%s', now())`, org, principal),
+		fmt.Sprintf(`insert into lifecycle_rules (org_id, project_id, resolve_after_runs, updated_by) values ('%s', '%s', 3, '%s')`,
+			org, project, principal),
 	}
 	err := bound(t, owner, org, func(tx pgx.Tx) error {
 		for _, statement := range statements {
@@ -513,6 +517,11 @@ var appGrants = map[string][]string{
 
 	// A finding a run made that may be the same as one an edit moved: proposed when the run is read, decided by a person.
 	"match_proposals": {"INSERT", "SELECT", "UPDATE"},
+
+	// The organization's expiries, one row written by the first save and changed by the next; and a project's rule to resolve
+	// a finding that runs no longer find, which a person sets, changes and removes.
+	"org_settings":    {"INSERT", "SELECT", "UPDATE"},
+	"lifecycle_rules": {"DELETE", "INSERT", "SELECT", "UPDATE"},
 }
 
 // tablePrivilegesOf is every privilege a table can be granted on the server under

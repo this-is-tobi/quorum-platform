@@ -207,6 +207,7 @@ beforeEach(() => {
   fake.answer(projectsList, { body: [payments, web] })
   fake.answer('GET /v1/stats/open', { body: { asOf: '2026-12-09T10:00:00Z', by: 'profile', groups: [{ key: 'security' }, { key: 'code-review' }] } })
   fake.answer(payment, { body: queue([row(1), row(2, { level: 'low', rule: 'io-errors' }), row(3, { list: 'unreviewed', level: undefined })]) })
+  fake.answer('GET /v1/settings/triage', { body: { notExploitableDays: 180, suppressionDays: 180 } })
 })
 
 afterEach(() => {
@@ -732,6 +733,20 @@ describe('queuePage', () => {
       await flushPromises()
 
       expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why not exploitable?')
+      expect(dialog()!.textContent).toContain('It expires after 180 days, then reads undecided again.')
+    })
+
+    it('reads the days a not exploitable judgement holds only when its dialog is opened, and says them', async () => {
+      fake.answer('GET /v1/settings/triage', { body: { notExploitableDays: 90, suppressionDays: 180 } })
+      const { wrapper } = await page()
+      expect(fake.made('GET /v1/settings/triage')).toHaveLength(0)
+
+      await openMenu(wrapper, 1)
+      menuItem('Mark not exploitable…').click()
+      await flushPromises()
+
+      expect(fake.made('GET /v1/settings/triage')).toHaveLength(1)
+      expect(dialog()!.textContent).toContain('It expires after 90 days, then reads undecided again.')
     })
 
     it('shows a refusal of the dialog\'s decision in the dialog, which stays open', async () => {

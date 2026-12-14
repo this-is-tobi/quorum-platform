@@ -5,10 +5,12 @@
 //
 // A decision keeps the occurrence of the finding in the run its person names, the one they were shown, or
 // the finding's last occurrence when they name none, with that run; and who decided it and how long it
-// took. A not exploitable judgement expires: after 180 days it reads as undecided.
+// took. A not exploitable judgement expires: after the days the organization set (180 until an admin sets others), counted from
+// the time it is recorded, it reads as undecided. An admin may decide that one never expires.
 package triage
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -73,8 +75,8 @@ const (
 	maxNoteCodePoints = 2000
 	// maxElapsedMs is the longest time to a decision that is kept: a day.
 	maxElapsedMs = 86_400_000
-	// expiry is how long a not exploitable judgement holds before it reads as undecided.
-	expiry = 180 * 24 * time.Hour
+	// day is what the organization's expiries count in.
+	day = 24 * time.Hour
 )
 
 // location is a place a checked elsewhere judgement names: a path, a colon, and the lines from the first to the last.
@@ -90,6 +92,7 @@ type DecisionInput struct {
 	Follows   *string  `json:"follows,omitempty" format:"uuid" nullable:"true" doc:"The id of the decision of this axis the person was shown, or none when they were shown none. When it is not the decision that holds the axis, the answer is 409 decision.conflict."`
 	Run       *int64   `json:"run,omitempty" minimum:"1" doc:"The number of the run whose occurrence of the finding the person was shown: the decision keeps that occurrence as its evidence. When it is left out, the decision keeps the finding's last occurrence at the time it is recorded, which is not what the person saw if a run was read since their page loaded. A run that holds no occurrence of the finding is 422 decision.invalid."`
 	ElapsedMs *int64   `json:"elapsedMs,omitempty" doc:"How long the person took, from the finding's page loading to the decision, in milliseconds. Kept from 0 to 86,400,000."`
+	Never     bool     `json:"never,omitempty" doc:"True when the decision never expires, which only an admin decides (403 decision.never-needs-admin for another role) and only of a not exploitable judgement (any other decision is 422 decision.invalid). The decision then has no expiresAt."`
 }
 
 // Decider is who made a decision.
@@ -107,7 +110,7 @@ type Decision struct {
 	Note         string     `json:"note,omitempty" doc:"What the person wrote with it, a person's text."`
 	Decider      Decider    `json:"decider" doc:"Who made it."`
 	CreatedAt    time.Time  `json:"createdAt" doc:"When it was made."`
-	ExpiresAt    *time.Time `json:"expiresAt,omitempty" doc:"When it stops holding: a not exploitable judgement's, 180 days after it was made."`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty" doc:"When it stops holding: a not exploitable judgement's, the days the organization had set when it was made after it. Absent for a decision that does not expire, and for one an admin decided never expires."`
 	Supersedes   *uuid.UUID `json:"supersedes,omitempty" format:"uuid" doc:"The decision of the axis it followed, when it followed one."`
 	SupersededBy *uuid.UUID `json:"supersededBy,omitempty" format:"uuid" doc:"The decision that follows it, which only a finding's page shows. Read from the decision that names this one: nothing writes it."`
 	Batch        *BatchRef  `json:"batch,omitempty" doc:"The batch it was recorded in, when it was one of many findings decided together."`
@@ -190,6 +193,25 @@ func invalid(field, rule string) *problem.Problem {
 	return problem.New(http.StatusUnprocessableEntity, "decision.invalid", field+": "+rule)
 }
 
+// NeverNeedsAdmin is the answer to a decision that never expires, made by a role that may not decide so: 403
+// decision.never-needs-admin.
+func NeverNeedsAdmin() *problem.Problem {
+	return problem.New(http.StatusForbidden, "decision.never-needs-admin", "Only an admin decides that a decision never expires.")
+}
+
+// onlyTheDocumentsFields refuses a body that holds a field the document does not list, 422 decision.invalid. Huma reads the
+// body into the Go type and drops what the type does not name, so a misspelt field would be a decision recorded without what the
+// person meant by it. raw is the body Huma has parsed into into already, so that only an unknown field can fail the strict read
+// here, and the words hold none of what the person sent.
+func onlyTheDocumentsFields(raw []byte, into any) *problem.Problem {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		return invalid("body", "only the fields the API document lists")
+	}
+	return nil
+}
+
 // choice is a decision that passed the rules of Decision 19, in the types the table keeps.
 type choice struct {
 	axis, value string
@@ -199,12 +221,17 @@ type choice struct {
 	follows     *uuid.UUID
 	run         *int32
 	elapsedMs   *int32
+	never       bool
 }
+
+// expires says whether a decision of the choice has a time it stops holding: a not exploitable judgement does. A decision that
+// expires takes the organization's days, or none when an admin decided it never does.
+func (c choice) expires() bool { return c.axis == AxisJudgement && c.value == NotExploitable }
 
 // check holds an input to Decision 19: a judgement is undecided or true, or false for a wrong claim or for code
 // checked elsewhere, which it must name, or not exploitable for one of three reasons; a lifecycle decision
-// resolves or reopens; no other decision takes a reason or places. The words are `<field>: <rule>`, and
-// hold nothing the person sent.
+// resolves or reopens; no other decision takes a reason or places, and none but a decision that expires takes never.
+// The words are `<field>: <rule>`, and hold nothing the person sent.
 func check(in DecisionInput) (choice, *problem.Problem) {
 	c := choice{axis: in.Axis, value: in.Value}
 	switch in.Axis {
@@ -232,6 +259,12 @@ func check(in DecisionInput) (choice, *problem.Problem) {
 		}
 	default:
 		return c, invalid("axis", "judgement or lifecycle")
+	}
+	if in.Never {
+		if !c.expires() {
+			return c, invalid("never", "only a not-exploitable judgement takes it")
+		}
+		c.never = true
 	}
 	if in.Reason != "" {
 		c.reason = &in.Reason
@@ -449,7 +482,8 @@ func (e *errConflict) Error() string {
 // with the decision that holds the axis.
 //
 // The decision is dated at now, never before the one it follows, so that a chain reads in the order of its
-// times whatever the clocks of the servers say. A not exploitable judgement expires 180 days after.
+// times whatever the clocks of the servers say. A not exploitable judgement expires after the days the organization
+// had set when it was recorded, unless an admin decided that it never does.
 func Record(ctx context.Context, s *store.Store, person authn.Principal, project string, number int32, in DecisionInput, now time.Time) (Decision, error) {
 	c, refused := check(in)
 	if refused != nil {
@@ -486,6 +520,20 @@ func recordChecked(ctx context.Context, s *store.Store, person authn.Principal, 
 	return out, err
 }
 
+// expiryOf is the time a decision made at the time at stops holding: the days the organization has set, in the transaction q
+// belongs to, after at, for a decision that expires, and none for one that does not or that an admin decided never does.
+func expiryOf(ctx context.Context, q *db.Queries, c choice, at time.Time) (*time.Time, error) {
+	if !c.expires() || c.never {
+		return nil, nil
+	}
+	held, err := SettingsOf(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	end := at.Add(time.Duration(held.NotExploitableDays) * day)
+	return &end, nil
+}
+
 // recordOne records one decision in the transaction q belongs to, of the finding the project numbers number, as the
 // choice, which the rules held, says: the finding's decision on the axis it follows, the occurrence of the run it
 // names. batch is the id of the batch the decision is one of, none for a decision made on its own.
@@ -498,6 +546,10 @@ func recordChecked(ctx context.Context, s *store.Store, person authn.Principal, 
 // lock for update waits for: a finding that was merged into another, its alias, takes no decision (409 finding.merged),
 // and a decision that comes while a confirm has the row waits for it and reads the merge it made, while one that has
 // the row first holds the confirm back until it is recorded, so that a decision never lands after the merge.
+//
+// A decision that never expires is read next, after the merge's refusal and before anything is written: only a role that holds
+// settings.write decides one (403 decision.never-needs-admin), which is read in this transaction, so that the role is one
+// snapshot with the rest.
 //
 // A decision that follows another than the one that holds its axis, or that another decision beat to the same one, is
 // an *errConflict with the decision that holds it.
@@ -521,6 +573,14 @@ func recordOne(ctx context.Context, q *db.Queries, person authn.Principal, proje
 		return Decision{}, Merged(into)
 	}
 	finding := found.ID
+
+	if c.never {
+		if mayDecideNever, err := authz.HoldsIn(ctx, q, person, authz.SettingsWrite); err != nil {
+			return Decision{}, err
+		} else if !mayDecideNever {
+			return Decision{}, NeverNeedsAdmin()
+		}
+	}
 
 	head, err := q.CurrentDecision(ctx, db.CurrentDecisionParams{FindingID: finding, Axis: c.axis})
 	holds := err == nil
@@ -546,10 +606,9 @@ func recordOne(ctx context.Context, q *db.Queries, person authn.Principal, proje
 			at = head.CreatedAt.Add(store.Precision)
 		}
 	}
-	var expires *time.Time
-	if c.axis == AxisJudgement && c.value == NotExploitable {
-		end := at.Add(expiry)
-		expires = &end
+	expires, err := expiryOf(ctx, q, c, at)
+	if err != nil {
+		return Decision{}, err
 	}
 	var places []byte
 	if c.locations != nil {
@@ -603,6 +662,8 @@ type recordInput struct {
 	Project string `path:"project" doc:"The project's slug."`
 	Finding int32  `path:"finding" minimum:"1" doc:"The finding's number in the project."`
 	Body    DecisionInput
+	// RawBody is the body as it came, which is read once more to refuse a field the document does not list.
+	RawBody []byte
 }
 
 type recordOutput struct{ Body Decision }
@@ -634,7 +695,9 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, checker Checker,
 		Summary:     "Record a decision on a finding",
 		Description: "A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. " +
 			"A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, " +
-			"which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a " +
+			"which expires after the days the organization set, 180 until an admin sets others, and which an admin may decide never expires " +
+			"(never: true, of a not exploitable judgement alone; a triager's is 403 decision.never-needs-admin); a lifecycle decision resolves or " +
+			"reopens. A field the document does not list is refused. The rules answer 422 decision.invalid in their words, and a " +
 			"decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. " +
 			"A project that is archived takes no decision: 409 project.archived. A finding that was merged into another, " +
 			"its alias, takes none either: 409 finding.merged, which names the finding that answers for it.",
@@ -649,6 +712,9 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, checker Checker,
 		if err != nil {
 			return nil, err
 		}
+		if refused := onlyTheDocumentsFields(in.RawBody, &DecisionInput{}); refused != nil {
+			return nil, refused
+		}
 		decision, err := Record(ctx, s, person, in.Project, in.Finding, in.Body, clock())
 		if err != nil {
 			return nil, err
@@ -657,4 +723,5 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, checker Checker,
 	})
 
 	registerBatch(a, reg, s, checker, failure, clock)
+	registerSettings(a, reg, s, failure)
 }

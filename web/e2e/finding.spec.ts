@@ -191,6 +191,8 @@ test('opens a finding from the queue, and judges it from the buttons: each dialo
   await press(page, 'Mark not exploitable…').click()
   const not = page.getByRole('dialog', { name: 'Why not exploitable?', exact: true })
   await expect(not).toBeVisible()
+  // It says after how many days the judgement expires: the organization's, 180 until an admin sets others.
+  await expect(not).toContainText('It expires after 180 days, then reads undecided again.')
   await page.keyboard.press('Escape')
   await expect(not).toBeHidden()
   await expect(press(page, 'Mark not exploitable…')).toBeFocused()

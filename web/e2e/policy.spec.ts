@@ -223,3 +223,17 @@ test('draws a proposal, its question and an alias with nothing that fetches or l
   await expect(page.locator('[data-slot="merged-banner"]')).toBeVisible()
   expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
 })
+
+// The platform page's Triage card, under the enforced policy: its fields, and the refusal drawn under one, hold nothing that fetches or
+// links off the origin. The fixture fails the test on a violation, and on a request off the origin. Nothing is saved.
+test('draws the Triage card and a refusal under its field with nothing that fetches or links off the origin, on the platform page', async ({ page }) => {
+  await signIn(page, people.admin.subject)
+  await page.goto('/settings/platform')
+  await expect(page.locator('#triage-not-exploitable')).toBeVisible()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
+
+  await page.locator('#triage-suppression').fill('0')
+  await page.locator('#triage-suppression').press('Enter')
+  await expect(page.locator('#triage-suppression-error')).toBeVisible()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
+})

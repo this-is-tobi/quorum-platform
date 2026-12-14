@@ -13,7 +13,7 @@ vi.mock('~/lib/api', async (original) => {
 
 const roles = [
   { name: 'viewer', permissions: ['projects.read'] },
-  { name: 'admin', permissions: ['projects.read', 'members.read', 'members.write', 'settings.read'] },
+  { name: 'admin', permissions: ['projects.read', 'members.read', 'members.write', 'settings.read', 'settings.write'] },
 ]
 const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, noAdmin: false })
 
@@ -32,6 +32,8 @@ const lines = [
   'ci: CI tokens from token.actions.githubusercontent.com, checked against the keys it publishes, which the platform fetches; a submit token lives 10 minutes',
   'first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; 1 admin now, so it does nothing',
 ]
+const triage = { title: 'Triage', lines: [] as string[] }
+const triagePath = 'GET /v1/settings/triage'
 const choices = (given: string[] = lines) => ({ body: { lines: given, signIn: {}, transport: {}, quorum: {}, policy: {}, uploads: {} } })
 
 let fake: ReturnType<typeof fakePlatform>
@@ -55,8 +57,9 @@ beforeEach(() => {
   platform.current = fake.fetch
   useSession().reset()
   useSession().config.value = { version: '0.2.0', mode: 'oidc', quorum: { first: '0.18.0', last: '0.20.0' }, cspReportOnly: false, roles }
-  useSession().me.value = person('admin', ['settings.read'])
+  useSession().me.value = person('admin', ['settings.read', 'settings.write'])
   fake.answer('GET /v1/admin/choices', choices())
+  fake.answer(triagePath, { body: { notExploitableDays: 180, suppressionDays: 180 } })
 })
 
 afterEach(() => {
@@ -86,6 +89,7 @@ describe('platformPage', () => {
       { title: 'quorum releases', lines: [lines[7]!.slice('quorum: '.length)] },
       { title: 'Content security policy', lines: [lines[8]!.slice('policy: '.length)] },
       { title: 'Uploads', lines: ['results up to 16.0 MiB, 4 read at once'] },
+      triage,
       { title: 'CI\'s trust', lines: [lines[10]!.slice('ci: '.length)] },
       { title: 'First admin', lines: [lines[11]!.slice('first admin: '.length)] },
     ])
@@ -96,7 +100,7 @@ describe('platformPage', () => {
 
     const wrapper = await page()
 
-    expect(cards(wrapper).map(card => card.title)).toEqual(['Sign-in', 'Transport', 'Storage', 'Runner', 'Keys', 'Audit', 'quorum releases', 'Content security policy', 'Uploads', 'CI\'s trust'])
+    expect(cards(wrapper).map(card => card.title)).toEqual(['Sign-in', 'Transport', 'Storage', 'Runner', 'Keys', 'Audit', 'quorum releases', 'Content security policy', 'Uploads', 'Triage', 'CI\'s trust'])
   })
 
   it('draws the line of CI\'s trust in a card titled CI\'s trust, whichever issuers or none it says', async () => {
@@ -104,7 +108,7 @@ describe('platformPage', () => {
 
     const wrapper = await page()
 
-    expect(cards(wrapper)).toEqual([{ title: 'CI\'s trust', lines: ['no CI issuer is trusted: results arrive by upload, or from a terminal with a person\'s sign-in'] }])
+    expect(cards(wrapper)).toEqual([{ title: 'CI\'s trust', lines: ['no CI issuer is trusted: results arrive by upload, or from a terminal with a person\'s sign-in'] }, triage])
   })
 
   it('names each card for its heading, so that a screen reader reads them as regions', async () => {
@@ -123,6 +127,7 @@ describe('platformPage', () => {
       { title: 'Sign-in', lines: [lines[0]!.slice('sign-in: '.length)] },
       { title: 'Runner', lines: ['a sandbox on this cluster', 'none: this version validates nothing itself; results arrive by upload or from CI'] },
       { title: 'tracing', lines: ['spans go to otel.example.com'] },
+      triage,
     ])
   })
 
@@ -131,7 +136,7 @@ describe('platformPage', () => {
 
     const wrapper = await page()
 
-    expect(cards(wrapper)).toEqual([{ title: 'Other', lines: ['a line with no name'] }])
+    expect(cards(wrapper)).toEqual([{ title: 'Other', lines: ['a line with no name'] }, triage])
   })
 
   it('draws the characters a person could not see as their labels', async () => {
@@ -142,13 +147,65 @@ describe('platformPage', () => {
     expect(cards(wrapper)).toEqual([
       { title: 'Sign-in', lines: ['the provider<U+202E> at sso.example.com'] },
       { title: 't<U+200B>x', lines: ['one'] },
+      triage,
     ])
   })
 
-  it('reads the choices alone: the members are another page\'s call', async () => {
+  it('reads the choices and the expiries, and not the members, which are another page\'s call', async () => {
     await page()
 
-    expect(fake.requests.map(request => `${request.method} ${new URL(request.url).pathname}`)).toEqual(['GET /v1/admin/choices'])
+    expect(fake.requests.map(request => `${request.method} ${new URL(request.url).pathname}`).sort()).toEqual(['GET /v1/admin/choices', 'GET /v1/settings/triage'])
+  })
+
+  it('draws the Triage card right after Uploads, where the platform says it', async () => {
+    const wrapper = await page()
+
+    const titles = cards(wrapper).map(card => card.title)
+    expect(titles.indexOf('Triage')).toBe(titles.indexOf('Uploads') + 1)
+  })
+
+  it('draws the Triage card last when the platform sends no Uploads line', async () => {
+    fake.answer('GET /v1/admin/choices', choices(lines.filter(line => !line.startsWith('uploads:'))))
+
+    const wrapper = await page()
+
+    expect(cards(wrapper).map(card => card.title).at(-1)).toBe('Triage')
+    expect(cards(wrapper).filter(card => card.title === 'Triage')).toHaveLength(1)
+  })
+
+  it('fills the Triage card with the days the platform holds, in the page\'s own card', async () => {
+    fake.answer(triagePath, { body: { notExploitableDays: 45, suppressionDays: 90 } })
+
+    const wrapper = await page()
+
+    const card = wrapper.findAll('section[aria-labelledby]').find(section => section.get('h2').text() === 'Triage')!
+    expect(card.get<HTMLInputElement>('#triage-not-exploitable').element.value).toBe('45')
+    expect(card.get<HTMLInputElement>('#triage-suppression').element.value).toBe('90')
+  })
+
+  it('says the expiries did not load in the Triage card alone, and keeps the platform\'s cards', async () => {
+    fake.answer(triagePath, problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+
+    const wrapper = await page()
+
+    expect(wrapper.text()).toContain('The expiries did not load: Something went wrong on the platform\'s side. Reload to try again.')
+    expect(cards(wrapper).map(card => card.title)).toContain('Sign-in')
+    expect(wrapper.text()).not.toContain('The platform\'s choices did not load')
+  })
+
+  it('keeps the Triage card, filled with the days the platform holds, where the choices did not load: it reads a call of its own', async () => {
+    fake.answer('GET /v1/admin/choices', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    fake.answer(triagePath, { body: { notExploitableDays: 45, suppressionDays: 90 } })
+
+    const wrapper = await page()
+
+    expect(wrapper.text()).toContain('The platform\'s choices did not load')
+    const [card, ...others] = wrapper.findAll('section[aria-labelledby]')
+    expect(others).toHaveLength(0)
+    expect(card!.get('h2').text()).toBe('Triage')
+    expect(card!.get<HTMLInputElement>('#triage-not-exploitable').element.value).toBe('45')
+    expect(card!.get<HTMLInputElement>('#triage-suppression').element.value).toBe('90')
+    expect(fake.made(triagePath)).toHaveLength(1)
   })
 
   it('says the choices did not load as the platform said it, in the frame\'s error with a Reload that asks again', async () => {
@@ -156,12 +213,12 @@ describe('platformPage', () => {
     const wrapper = await page()
 
     expect(wrapper.text()).toContain('The platform\'s choices did not load: Something went wrong on the platform\'s side; its log holds request abc. Reload to try again.')
-    expect(wrapper.findAll('section[aria-labelledby]')).toHaveLength(0)
+    expect(cards(wrapper).map(card => card.title)).toEqual(['Triage'])
     fake.answer('GET /v1/admin/choices', choices(lines.slice(0, 1)))
     await wrapper.findAll('button').find(button => button.text() === 'Reload')!.trigger('click')
     await flushPromises()
 
-    expect(cards(wrapper).map(card => card.title)).toEqual(['Sign-in'])
+    expect(cards(wrapper).map(card => card.title)).toEqual(['Sign-in', 'Triage'])
   })
 
   it('says which role can open the page to a role that cannot', async () => {
@@ -171,5 +228,7 @@ describe('platformPage', () => {
     const wrapper = await page()
 
     expect(wrapper.text()).toContain('The platform\'s choices did not load: Your role, viewer, cannot open the platform page: an admin can. Reload to try again.')
+    expect(wrapper.findAll('section[aria-labelledby]')).toHaveLength(0)
+    expect(fake.made(triagePath)).toHaveLength(0)
   })
 })

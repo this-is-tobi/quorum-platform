@@ -49,6 +49,71 @@ test('lists what the platform chose, a card for each choice', async ({ page }) =
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Platform')
 })
 
+test('keeps the Triage card where the platform\'s choices did not load, which it does not need: it reads a call of its own', async ({ page }) => {
+  await page.route('**/v1/admin/choices', route => route.fulfill({
+    status: 500,
+    contentType: 'application/problem+json',
+    body: JSON.stringify({ status: 500, code: 'internal', title: 'Something went wrong on the platform\'s side.' }),
+  }))
+  await signIn(page, people.admin.subject)
+  await page.goto('/settings/platform')
+
+  await expect(page.getByText(/^The platform's choices did not load/)).toBeVisible()
+  const card = page.getByRole('region', { name: 'Triage', exact: true })
+  await expect(card.getByLabel('Not exploitable holds for', { exact: true })).toHaveValue('180')
+  await expect(card.getByLabel('A suppression holds for', { exact: true })).toHaveValue('180')
+  await expect(card.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+})
+
+// The days a decision holds are the organization's, and every spec after this one reads them: the test puts the 180 it found back.
+test('sets how long a not exploitable judgement and a suppression hold, and refuses days out of bounds under their field', async ({ page }) => {
+  await signIn(page, people.admin.subject)
+  await page.goto('/settings/platform')
+  const card = page.getByRole('region', { name: 'Triage', exact: true })
+  const notExploitable = card.getByLabel('Not exploitable holds for', { exact: true })
+  const suppression = card.getByLabel('A suppression holds for', { exact: true })
+  await expect(notExploitable).toHaveValue('180')
+  await expect(suppression).toHaveValue('180')
+  await expect(card).toContainText('A decision takes the days set when it is recorded. An admin may decide that one never expires.')
+  const held = async () => (await admin.get('/v1/settings/triage')).json()
+
+  try {
+    await notExploitable.fill('30')
+    await suppression.fill('90')
+    await card.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByRole('region', { name: /Notifications/ }).getByText('Saved.', { exact: true })).toBeVisible()
+    expect(await held()).toEqual({ notExploitableDays: 30, suppressionDays: 90 })
+    await page.reload()
+    await expect(notExploitable).toHaveValue('30')
+    await expect(suppression).toHaveValue('90')
+
+    // Days out of bounds are refused by the platform under the field they are in, which takes the focus, and nothing is kept.
+    await suppression.fill('3651')
+    await card.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(card.getByText('Each expiry is 1 to 3,650 days.', { exact: true })).toBeVisible()
+    await expect(suppression).toBeFocused()
+    await expect(suppression).toHaveAttribute('aria-invalid', 'true')
+    await expect(notExploitable).not.toHaveAttribute('aria-invalid', /.*/)
+    expect(await held()).toEqual({ notExploitableDays: 30, suppressionDays: 90 })
+  } finally {
+    await admin.put('/v1/settings/triage', { data: { notExploitableDays: 180, suppressionDays: 180 }, headers: { 'X-Quorum-Platform': '1' } })
+  }
+})
+
+test('tells a triager the days, which they read, and does not offer to set them', async ({ playwright }) => {
+  const triager = await signedIn(playwright, people.triager.subject)
+  try {
+    const read = await triager.get('/v1/settings/triage')
+    expect(read.status()).toBe(200)
+    expect(await read.json()).toEqual({ notExploitableDays: 180, suppressionDays: 180 })
+    const write = await triager.put('/v1/settings/triage', { data: { notExploitableDays: 1, suppressionDays: 1 }, headers: { 'X-Quorum-Platform': '1' } })
+    expect(write.status()).toBe(403)
+    expect(await (await admin.get('/v1/settings/triage')).json()).toEqual({ notExploitableDays: 180, suppressionDays: 180 })
+  } finally {
+    await triager.dispose()
+  }
+})
+
 test('lists the members, counts them and finds a person by the search', async ({ page }) => {
   await openMembers(page)
 

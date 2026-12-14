@@ -83,7 +83,7 @@ export const whyNotExploitable = {
     { value: 'mitigated', words: 'Mitigated' },
   ],
   note: 'Note (optional)',
-  expires: 'It expires after 180 days, then reads undecided again.',
+  expires: (days: number) => `It expires after ${days} ${days === 1 ? 'day' : 'days'}, then reads undecided again.`,
   cancel: 'Cancel',
   record: 'Record not exploitable',
 } as const

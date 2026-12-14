@@ -317,8 +317,8 @@ func TestTheAdminReadsWhatThePlatformChoseAndNoOneElseDoes(t *testing.T) {
 	if want := admin.ChoiceLines(choices); !slices.Equal(choices.Lines, want) {
 		t.Errorf("the response's lines are\n%q\nwant what ChoiceLines writes of its fields\n%q", choices.Lines, want)
 	}
-	if choices.Database == nil || choices.Database.Tables != 19 || !choices.Database.OwnsNone || choices.Database.Role != "quorum_platform_app" {
-		t.Errorf("the database is %+v, want the app's role under 19 forced tables", choices.Database)
+	if choices.Database == nil || choices.Database.Tables != 21 || !choices.Database.OwnsNone || choices.Database.Role != "quorum_platform_app" {
+		t.Errorf("the database is %+v, want the app's role under 21 forced tables", choices.Database)
 	}
 	if choices.Bootstrap == nil || choices.Bootstrap.Admins != 1 {
 		t.Errorf("the bootstrap is %+v, want the variable set and the one admin of the issuer counted", choices.Bootstrap)

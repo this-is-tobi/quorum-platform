@@ -194,7 +194,7 @@ The judgement says whether the finding is a real problem. It is `undecided` unti
 | `not-exploitable` | `not-controllable` | No input that an attacker controls reaches it |
 | `not-exploitable` | `mitigated` | Something else in the system stops it |
 
-A decision that is none of these is answered 422 `decision.invalid`, whose title is `<field>: <rule>`: `reason: false needs wrong-claim or checked-elsewhere`, `locations: checked-elsewhere needs 1 to 16, each path:start-end`, `reason: not-exploitable needs not-in-execute-path, not-controllable or mitigated`. No other judgement takes a reason, and only `checked-elsewhere` takes places. A decision for a project that is archived is refused, whatever it says: 409 `project.archived`, whose title is `<slug> is archived: it takes no new result.` A third axis, the suppression of a finding, is reserved and is not decided in this version.
+A decision that is none of these is answered 422 `decision.invalid`, whose title is `<field>: <rule>`: `reason: false needs wrong-claim or checked-elsewhere`, `locations: checked-elsewhere needs 1 to 16, each path:start-end`, `reason: not-exploitable needs not-in-execute-path, not-controllable or mitigated`. No other judgement takes a reason, and only `checked-elsewhere` takes places. A decision for a project that is archived is refused, whatever it says: 409 `project.archived`, whose title is `<slug> is archived: it takes no new result.` A body that holds a field the API document does not list is answered 422 `decision.invalid` as well, `body: only the fields the API document lists`, so that a misspelt field is never a decision recorded without it. A third axis, the suppression of a finding, is reserved and is not decided in this version.
 
 ### The lifecycle
 
@@ -221,6 +221,8 @@ Any decision may carry a note, at most 2,000 characters, which is a person's tex
 }
 ```
 
+The body holds the fields below and no other. `never` is the one a person leaves out: it is `true` for an admin's not exploitable judgement that never expires, [below](#when-a-judgement-expires).
+
 The answer is 201 with the decision: its `id`, the `axis`, `value`, `reason`, `locations` and `note`, who made it, `decider.name`, when, `createdAt`, when it expires, `expiresAt`, and the decision it follows, `supersedes`. A decision is made by the person who is signed in, and is dated by the platform. Nothing a decision names can change it afterwards: the platform's role can read a decision and add one, and can neither update nor delete one.
 
 **`follows` is the decision of the axis the person was shown**, or none when they were shown none. A decision follows the one it replaces, so an axis is one chain, and a finding's page says for each decision which decision follows it: `supersededBy`. That is read from the decision that names this one, and nothing writes it.
@@ -231,7 +233,11 @@ The answer is 201 with the decision: its `id`, the `axis`, `value`, `reason`, `l
 
 ## When a judgement expires
 
-**A not exploitable judgement holds for 180 days.** The decision says when, `expiresAt`, 180 days after it was made. From then the judgement reads as `undecided`, with `expired: { on }`, and the queue's `judgement:undecided` keeps the finding again, so that a mitigation nobody checked since is looked at again. The expired decision is still the last of its chain, and the next decision follows it. No other judgement expires. The 180 days are the same for everyone: the platform has no setting for them, and no role can choose never.
+**A not exploitable judgement holds for the days the organization set, 180 until an admin sets others.** The decision says when, `expiresAt`, that many days after it was made. From then the judgement reads as `undecided`, with `expired: { on }`, and the queue's `judgement:undecided` keeps the finding again, so that a mitigation nobody checked since is looked at again. The expired decision is still the last of its chain, and the next decision follows it. No other judgement expires.
+
+**The days are the organization's, set by an admin.** The platform page's `Triage` card has two fields, `Not exploitable holds for` and `A suppression holds for`, each 1 to 3,650 days, and `Save`. `GET /v1/settings/triage` answers `{ "notExploitableDays", "suppressionDays" }` to every role that reads findings, since the dialogs that record a judgement say how long it holds; `PUT /v1/settings/triage` needs `settings.write`, which only an admin holds, and answers 422 `settings.days-invalid`, `Each expiry is 1 to 3,650 days.`, for a day count outside the bounds. A decision takes the days at the time it is recorded and keeps the time it expires at, so that a change of the days reaches no decision made before it. The `Why not exploitable?` dialog says `It expires after <n> days, then reads undecided again.` with the organization's days.
+
+**An admin may decide that a not exploitable judgement never expires.** The decision then carries `"never": true`, and the answer has no `expiresAt`: the judgement holds until a person decides again. Any other role that sends it is answered 403 `decision.never-needs-admin`, `Only an admin decides that a decision never expires.`, and so is a decision on an alias, 409 `finding.merged`, before it is read. Only a not exploitable judgement takes `never`: sent with any other decision it is 422 `decision.invalid`, `never: only a not-exploitable judgement takes it`.
 
 ## Two people deciding at once
 
