@@ -170,7 +170,8 @@ group by r.number;
 -- of, for each of the runs named that was read: the columns FindingHistory gives for a run that does not hold
 -- the finding but what the run reviewed of its file, which RunCoverage gives, so that what a run says of its
 -- silence is read in one place, ingest.HistoryItemOf. The coverage is read apart because the planner, which
--- cannot tell how many findings a run lacks, joins it row by row.
+-- cannot tell how many findings a run lacks, joins it row by row. Each row names its finding, for a reader that
+-- counts only some: OpenFindings says which are open.
 with shown as materialized (
     select
         f.id, f.file, f.profile, f.first_run, s.names
@@ -184,6 +185,7 @@ with shown as materialized (
 )
 select
     r.number as run,
+    f.id as finding,
     f.file,
     f.profile,
     coalesce((r.profile_facts -> f.profile ->> 'withheld')::boolean, false)::boolean as withheld,
@@ -195,6 +197,14 @@ from shown f
 join runs r on r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and f.profile = any(r.profiles) and r.number >= f.first_run
 where r.number = any(sqlc.arg(runs)::int[])
   and not exists (select 1 from occurrences o where o.run_id = r.id and o.finding_id = f.id);
+
+-- name: OpenFindings :many
+-- The findings of a project that are open: the lifecycle is open and the last occurrence was kept or unreviewed, as
+-- finding_state says, as the summary counts them. It is a query of its own and no filter of RunAbsences: a
+-- parameter that filtered its `shown` made the plan the connection settles on after a few calls much slower for the
+-- graphs, which filter nothing, and the timing test of the graphs is what shows it.
+select fs.id from finding_state fs
+where fs.project_id = sqlc.arg(project_id)::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed');
 
 -- name: RunCoverage :many
 -- What the runs named reviewed of each file some finding of the project is in: one row for each profile and path

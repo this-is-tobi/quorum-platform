@@ -22,6 +22,20 @@ The whole tile is one link, named by its label, its value and its line, so that 
 
 The head of the page names the project, links its repository when it is an `https` address (any other address is shown as text, never as a link), and says the default branch and the last run: its number, its commit, when it came and whether it was a full result or a public view.
 
+## The change of a pull request
+
+Under the tiles, a project whose CI submits a result for a pull request shows one more line, `Change`, which says what the newest of those runs did to the findings: `pull request 231: 2 new, 1 not seen (its file reviewed whole), no gap`. The line is one link, to the run's page.
+
+**Which run it reads.** The newest run, among the project's last 20 that were read, that a CI job submitted for a pull request: its claims name one, as the ref `refs/pull/231/merge` does. A run of a push, a run a person uploaded and a run stored and not read are never it, however new they are, so a push after the pull request's run does not move the line. A project with no such run among its last 20 shows no `Change`.
+
+**What it counts.**
+
+- **New.** The findings the run found first: kept in this run, and found by no run before it. At none it says `no new finding`; otherwise `1 new`, `2 new`. It is the `New` of the run's own row in the table of kept findings per run.
+- **Not seen.** The project's open findings, of the profiles the run ran, that the run holds no verdict of while it reviewed their file whole: the same reading as a finding's history gives for that run (`not seen (src/handler.ts reviewed whole)`, on [the history line](./20-runs-and-history.md#the-history-line)). It says `1 not seen (its file reviewed whole)` or, of several, `3 not seen (their files reviewed whole)`, and leaves the part out at none. A run that left a file out, reviewed it in part, or had a gap of its profile says nothing of the findings in it, so they are not counted, and neither are the findings of a profile the run did not run, nor those that are resolved.
+- **Gaps.** The gaps the run's result lists, as the `Last run` tile counts them: `no gap`, `1 gap`, `2 gaps`.
+
+Not seen is not fixed: the line counts the open findings a pull request's run did not find again, and no finding is resolved or judged because of it. A person decides, as for any other.
+
 ## The graphs
 
 Each graph has a `Chart` and a `Table` view. The table holds the same numbers as the plot, with a link on each count that opens a list, and is the way in for a keyboard and a screen reader. A caption under each graph says what it leaves out.

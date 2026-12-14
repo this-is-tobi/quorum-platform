@@ -17,6 +17,8 @@ import (
 const (
 	// trendRuns is how many of the last runs the trend shows the kept findings of.
 	trendRuns = 8
+	// changeRuns is how many of the last runs that were read the change line looks through for a pull request's.
+	changeRuns = 20
 	// week is how far back the summary's week, and the median's window, reach.
 	week = 7 * 24 * time.Hour
 	day  = 24 * time.Hour
@@ -30,6 +32,15 @@ type SummaryRun struct {
 	View       string    `json:"view" enum:"full,public" doc:"A full result or a public view."`
 	Kept       int       `json:"kept" doc:"The findings the run kept."`
 	Gaps       int       `json:"gaps" doc:"The gaps its result lists."`
+}
+
+// ChangeLine is what the newest pull request run says of its change.
+type ChangeLine struct {
+	Run         int `json:"run" doc:"The run's number in its project."`
+	PullRequest int `json:"pullRequest" doc:"The pull request's number, as the run's claims name it."`
+	New         int `json:"new" doc:"The findings the run made: its kept findings that no earlier run had found."`
+	NotSeen     int `json:"notSeen" doc:"The open findings of the profiles the run ran that it holds no occurrence of while it reviewed their file whole."`
+	Gaps        int `json:"gaps" doc:"The gaps its result lists."`
 }
 
 // ProfileCount is how many open findings a profile holds.
@@ -77,6 +88,7 @@ type Summary struct {
 	Triage     TriageCounts `json:"triage" doc:"What the judgements of the open findings say."`
 	OldestOpen *OldestOpen  `json:"oldestOpen,omitempty" doc:"The open finding that was first seen longest ago. Absent while none is open."`
 	Trend      Trend        `json:"trend" doc:"How the findings moved."`
+	Change     *ChangeLine  `json:"change,omitempty" doc:"What the newest pull request run says of its change. Absent while no run that was read is a CI job's on a pull request."`
 
 	Undecided             stats.Counted          `json:"undecided" doc:"The open findings no judgement was made of, or whose not exploitable one expired, with the queue that lists them."`
 	Unreviewed            stats.Counted          `json:"unreviewed" doc:"The open findings the panel could not review, with the queue that lists them."`
@@ -141,6 +153,10 @@ func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, slug strin
 		return Summary{}, err
 	}
 
+	if summary.Change, err = changeOf(ctx, q, project); err != nil {
+		return Summary{}, err
+	}
+
 	kept, err := q.SummaryKeptPerRun(ctx, db.SummaryKeptPerRunParams{ProjectID: project, Limit: trendRuns})
 	if err != nil {
 		return Summary{}, err
@@ -157,4 +173,31 @@ func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, slug strin
 	summary.Undecided, summary.Unreviewed = tiles.Undecided, tiles.Unreviewed
 	summary.JudgedLast7Days, summary.NoDecisionAfter14Days, summary.OldestUndecided = tiles.JudgedLast7Days, tiles.NoDecisionAfter14Days, tiles.OldestUndecided
 	return summary, nil
+}
+
+// changeOf reads what the newest pull request run says of its change, none while there is no such run: the findings
+// it made, as the runs' list counts them, and the open ones of the profiles it ran that it did not see, as every
+// reader of a run's silence reads it (stats.OpenNotSeen).
+func changeOf(ctx context.Context, q *db.Queries, project uuid.UUID) (*ChangeLine, error) {
+	run, err := q.SummaryChangeRun(ctx, db.SummaryChangeRunParams{ProjectID: project, Last: changeRuns})
+	if errors.Is(err, store.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	numbers := []int32{run.Number}
+	made, err := q.RunFoundFirst(ctx, db.RunFoundFirstParams{ProjectID: project, Runs: numbers})
+	if err != nil {
+		return nil, err
+	}
+	notSeen, err := stats.OpenNotSeen(ctx, q, project, run.Number)
+	if err != nil {
+		return nil, err
+	}
+	line := &ChangeLine{Run: int(run.Number), PullRequest: int(run.PullRequest), NotSeen: notSeen, Gaps: int(run.Gaps)}
+	for _, found := range made {
+		line.New += int(found.FoundFirst)
+	}
+	return line, nil
 }

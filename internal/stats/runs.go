@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
@@ -54,15 +55,19 @@ type coverageKey struct {
 	profile, path string
 }
 
-// absences counts, for each run, the findings found before it of a profile it ran that it holds no verdict of,
-// by what the history says of its silence: the same rule as each finding's history reads, in one place.
-func absences(rows []db.RunAbsencesRow, coverage []db.RunCoverageRow) (reviewedWhole, noEvidence map[int32]int) {
+// absences counts, for each run, the findings found before it of a profile it ran that it holds no verdict of, by what
+// the history says of its silence: the same rule as each finding's history reads, in one place. When keep is given, only
+// the findings it says yes to are counted.
+func absences(rows []db.RunAbsencesRow, coverage []db.RunCoverageRow, keep func(finding uuid.UUID) bool) (reviewedWhole, noEvidence map[int32]int) {
 	reviewedWhole, noEvidence = map[int32]int{}, map[int32]int{}
 	byFile := make(map[coverageKey]db.RunCoverageRow, len(coverage))
 	for _, c := range coverage {
 		byFile[coverageKey{c.Run, c.Profile, c.Path}] = c
 	}
 	for _, row := range rows {
+		if keep != nil && !keep(row.Finding) {
+			continue
+		}
 		history := db.FindingHistoryRow{
 			Run: row.Run, File: row.File, Withheld: row.Withheld, AsksNothing: row.AsksNothing,
 			ProfileGap: row.ProfileGap, NoReport: row.NoReport, Scanner: row.Scanner,
@@ -78,6 +83,40 @@ func absences(rows []db.RunAbsencesRow, coverage []db.RunCoverageRow) (reviewedW
 		}
 	}
 	return reviewedWhole, noEvidence
+}
+
+// silences reads what each of the runs named says of the findings it holds no verdict of: those it reviewed whole, and
+// those where its silence is no evidence. Every reader of a run's silence reads it here.
+func silences(ctx context.Context, q *db.Queries, project uuid.UUID, runs []int32, keep func(finding uuid.UUID) bool) (reviewedWhole, noEvidence map[int32]int, err error) {
+	rows, err := q.RunAbsences(ctx, db.RunAbsencesParams{ProjectID: project, Runs: runs})
+	if err != nil {
+		return nil, nil, err
+	}
+	coverage, err := q.RunCoverage(ctx, db.RunCoverageParams{ProjectID: project, Runs: runs})
+	if err != nil {
+		return nil, nil, err
+	}
+	reviewedWhole, noEvidence = absences(rows, coverage, keep)
+	return reviewedWhole, noEvidence, nil
+}
+
+// OpenNotSeen counts the open findings of a project that a run, which was read, did not see: of a profile it ran, found
+// before it, with no verdict of it in the run, whose file it reviewed whole. It is what the graphs of the runs count
+// of every finding, read as they read it.
+func OpenNotSeen(ctx context.Context, q *db.Queries, project uuid.UUID, run int32) (int, error) {
+	ids, err := q.OpenFindings(ctx, project)
+	if err != nil {
+		return 0, err
+	}
+	open := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		open[id] = struct{}{}
+	}
+	notSeen, _, err := silences(ctx, q, project, []int32{run}, func(finding uuid.UUID) bool {
+		_, isOpen := open[finding]
+		return isOpen
+	})
+	return notSeen[run], err
 }
 
 func registerRuns(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
@@ -109,19 +148,14 @@ func registerRuns(a huma.API, reg *routes.Registry, s *store.Store, clock func()
 				if err != nil {
 					return err
 				}
-				silent, err := q.RunAbsences(ctx, db.RunAbsencesParams{ProjectID: id, Runs: numbers})
-				if err != nil {
-					return err
-				}
-				coverage, err := q.RunCoverage(ctx, db.RunCoverageParams{ProjectID: id, Runs: numbers})
-				if err != nil {
-					return err
-				}
 				files := make(map[int32]RunFiles, len(covered))
 				for _, c := range covered {
 					files[c.Run] = ingest.RunFilesOf(c)
 				}
-				whole, noEvidence := absences(silent, coverage)
+				whole, noEvidence, err := silences(ctx, q, id, numbers, nil)
+				if err != nil {
+					return err
+				}
 				for _, r := range rows {
 					run := RunStat{
 						Number: int(r.Number), ReceivedAt: r.ReceivedAt, View: r.View, Kept: int(r.Kept), New: int(foundFirst[r.Number]),

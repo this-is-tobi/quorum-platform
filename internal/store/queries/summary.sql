@@ -66,6 +66,23 @@ select r.number, r.view, coalesce(r.source ->> 'head', '')::text as head, r.rece
        run_gaps(r.meta) as gaps
 from runs r where r.project_id = $1 and r.status = 'read' order by r.number desc limit 1;
 
+-- name: SummaryChangeRun :one
+-- The newest run that was read, of the project's last runs that were, that a CI job submitted and whose claims name a
+-- pull request: its number, the pull request's, and the gaps its result lists. The claims are those the token service
+-- kept (ingest.CIClaims), whose pullRequest is a number, as far as an int goes, and is absent for any ref that is no pull
+-- request's: it is read as a bigint, since a number past an int32 would fail the project's whole summary. An
+-- upload holds no claims, and a run stored unread was not read: neither is it.
+select r.number, (r.claims ->> 'pullRequest')::bigint as pull_request, run_gaps(r.meta) as gaps
+from (
+    select * from runs
+    where project_id = sqlc.arg(project_id)::uuid and status = 'read'
+    order by number desc
+    limit sqlc.arg(last)::int
+) r
+where r.provenance = 'ci' and jsonb_typeof(r.claims -> 'pullRequest') = 'number'
+order by r.number desc
+limit 1;
+
 -- name: SummaryKeptPerRun :many
 -- The findings the panel kept in each of the project's last runs that were read, over every profile, the newest first.
 select (select coalesce(sum((p.value ->> 'kept')::int), 0) from jsonb_each(coalesce(r.counts, '{}'::jsonb)) as p)::int as kept

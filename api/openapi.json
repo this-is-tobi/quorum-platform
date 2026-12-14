@@ -536,6 +536,44 @@
         ],
         "type": "object"
       },
+      "ChangeLine": {
+        "additionalProperties": false,
+        "properties": {
+          "gaps": {
+            "description": "The gaps its result lists.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "new": {
+            "description": "The findings the run made: its kept findings that no earlier run had found.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "notSeen": {
+            "description": "The open findings of the profiles the run ran that it holds no occurrence of while it reviewed their file whole.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pullRequest": {
+            "description": "The pull request's number, as the run's claims name it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "run": {
+            "description": "The run's number in its project.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run",
+          "pullRequest",
+          "new",
+          "notSeen",
+          "gaps"
+        ],
+        "type": "object"
+      },
       "Choices": {
         "additionalProperties": false,
         "properties": {
@@ -3340,6 +3378,10 @@
       "Summary": {
         "additionalProperties": false,
         "properties": {
+          "change": {
+            "$ref": "#/components/schemas/ChangeLine",
+            "description": "What the newest pull request run says of its change. Absent while no run that was read is a CI job's on a pull request."
+          },
           "judgedLast7Days": {
             "description": "The findings a person judged in the last 7 days, batches included.",
             "format": "int64",

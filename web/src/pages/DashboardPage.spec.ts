@@ -210,6 +210,49 @@ describe('dashboardPage', () => {
     expect((await page()).findAll('[data-tile]')[1]!.text()).toContain('2h ago · 4 kept · 2 gaps')
   })
 
+  describe('the change of a pull request', () => {
+    const change = { run: 18, pullRequest: 231, new: 2, notSeen: 1, gaps: 0 }
+    const row = (wrapper: VueWrapper) => wrapper.find('[data-change]')
+    const withChange = (made: typeof change) => fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, change: made } } })
+
+    it('draws no row for a project whose summary names no pull request run', async () => {
+      const wrapper = await page()
+
+      expect(row(wrapper).exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Change')
+    })
+
+    it('says the change under the tiles, as one link to the run', async () => {
+      withChange(change)
+      const wrapper = await page()
+      const link = row(wrapper).find('a')
+
+      expect(row(wrapper).text()).toBe('Change pull request 231: 2 new, 1 not seen (its file reviewed whole), no gap')
+      expect(link.text()).toBe('pull request 231: 2 new, 1 not seen (its file reviewed whole), no gap')
+      expect(link.attributes('href')).toBe('/projects/acme-payments/runs/18')
+      expect(link.classes()).toContain('underline')
+      const tiles = wrapper.findAll('[data-tile]')
+      expect(tiles.at(-1)!.element.compareDocumentPosition(row(wrapper).element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+      expect(row(wrapper).element.compareDocumentPosition(wrapper.find('h2').element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    })
+
+    it.each([
+      [{ ...change, new: 0, notSeen: 0 }, 'pull request 231: no new finding, no gap'],
+      [{ ...change, new: 1, notSeen: 3, gaps: 1 }, 'pull request 231: 1 new, 3 not seen (their files reviewed whole), 1 gap'],
+      [{ ...change, new: 0, notSeen: 1, gaps: 2 }, 'pull request 231: no new finding, 1 not seen (its file reviewed whole), 2 gaps'],
+    ])('says each form of the line: %j', async (made, words) => {
+      withChange(made)
+
+      expect(row(await page()).find('a').text()).toBe(words)
+    })
+
+    it('draws no row while the summary did not load', async () => {
+      fake.answer('GET /v1/projects/acme-payments', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+
+      expect(row(await page()).exists()).toBe(false)
+    })
+  })
+
   it('draws each graph and what needs attention, each in its own card', async () => {
     const wrapper = await page()
 

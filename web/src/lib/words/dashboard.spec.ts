@@ -5,6 +5,7 @@ import {
   defaultBranch,
   emptyDescription,
   emptyTitle,
+  gapWords,
   headJoin,
   lastRunAfterTime,
   lastRunLine,
@@ -108,6 +109,12 @@ describe('the dashboard\'s words', () => {
     expect(projectUnchecked(`gh${String.fromCharCode(0x202E)}ost`)).toContain('Whether gh<U+202E>ost is')
     expect(lookingForProject('ghost')).toBe('Looking for ghost…')
     expect(lookingForProject(`gh${String.fromCharCode(0x202E)}ost`)).toBe('Looking for gh<U+202E>ost…')
+  })
+
+  it('says the gaps of a run: no gap, 1 gap, 2 gaps', () => {
+    expect(gapWords(0)).toBe('no gap')
+    expect(gapWords(1)).toBe('1 gap')
+    expect(gapWords(2)).toBe('2 gaps')
   })
 
   it('names what the page loads, for the words of its failure', () => {

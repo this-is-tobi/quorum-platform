@@ -48,6 +48,11 @@ const lastGraph = (page: Page) => page.getByRole('figure', { name: /^How often t
 // The overview is done once its last graph is: the time to a first judgement, or its empty card.
 const lastOverviewGraph = (page: Page) => page.locator('[role="figure"][aria-label="Time to a first judgement, by week"]').or(page.getByText('No finding has been judged by a person yet.', { exact: true }))
 
+/** Waits until the dashboard has drawn the change line of a pull request's run, which the graphs below it do not wait for. */
+async function changeLineDrawn(page: Page) {
+  await expect(page.locator('[data-change]')).toBeVisible()
+}
+
 /** Answers the read of the age of undecided findings with the platform's problem, so that one graph fails alone. */
 async function refuseAge(page: Page) {
   await page.route('**/v1/stats/age*', route => route.fulfill({
@@ -323,6 +328,7 @@ export const mainViews: View[] = [
   { name: 'device-viewer', path: ({ project }) => `/projects/${project}/device`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot submit results: a triager or an admin can.', { exact: true }) },
   { name: 'device-archived', path: ({ archived }) => `/projects/${archived}/device`, as: people.admin.subject, ready: page => page.getByText('This project is archived', { exact: false }) },
   { name: 'dashboard', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: lastGraph },
+  { name: 'dashboard-change', path: ({ ciRun }) => `/projects/${ciRun}`, as: people.admin.subject, ready: lastGraph, steps: changeLineDrawn },
   { name: 'dashboard-empty', path: ({ empty }) => `/projects/${empty}`, as: people.admin.subject, ready: page => page.getByText('Awaiting first run', { exact: true }) },
   { name: 'dashboard-failed', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: page => page.getByText('The age of undecided findings did not load', { exact: false }), before: refuseAge },
   { name: 'overview', path: () => '/', as: people.admin.subject, ready: lastOverviewGraph },

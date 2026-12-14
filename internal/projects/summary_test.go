@@ -1,8 +1,10 @@
 package projects_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -350,5 +352,178 @@ func TestTheSummaryNeedsTheProjectsPermission(t *testing.T) {
 	e := newSummaryEnv(t)
 	if rec := e.Do(http.MethodGet, "/v1/projects/alpha", nil, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("a request with no session read the summary: %d", rec.Code)
+	}
+}
+
+// ciClaims are the claims of a CI job of GitHub as the exchange keeps them with a run: a push's, or a pull request's when
+// it names one, as its ref does.
+func ciClaims(pullRequest int) map[string]any {
+	claims := map[string]any{
+		"forge": "github", "host": "github.com", "repository": "example/project", "repositoryId": 74,
+		"workflow": ".github/workflows/quorum.yml", "ref": "refs/heads/main", "event": "push",
+		"commit": "3333333333333333333333333333333333333333", "runId": 1234, "runAttempt": 1,
+	}
+	if pullRequest > 0 {
+		claims["ref"], claims["event"], claims["pullRequest"] = fmt.Sprintf("refs/pull/%d/merge", pullRequest), "pull_request", pullRequest
+	}
+	return claims
+}
+
+// markAsCI makes a run a CI job's as a submission would: its provenance, no uploader, and the claims as they are kept.
+func (e *summaryEnv) markAsCI(run int, claims map[string]any) {
+	e.T.Helper()
+	data, err := json.Marshal(claims)
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Exec("update runs set provenance = 'ci', uploaded_by = null, claims = $1::jsonb where number = $2", string(data), run)
+	})
+}
+
+// changed is a result of the fixtures, as run n of them, that edit has changed.
+func changed(t *testing.T, name string, n int, edit func(doc map[string]any)) []byte {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(resultBytes(t, name), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["meta"].(map[string]any)["durationMs"] = float64(n)
+	edit(doc)
+	out, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// reviewing makes a result of minimal.json a review of the code-review profile that keeps a finding in each file of keeps
+// and reviews each of reviews whole, which a file of keeps is as well.
+func reviewing(keeps []string, reviews ...string) func(doc map[string]any) {
+	return func(doc map[string]any) {
+		kept := doc["kept"].([]any)
+		template := kept[0].(map[string]any)
+		doc["kept"] = []any{}
+		for _, file := range keeps {
+			sum := sha256.Sum256([]byte(file))
+			finding := maps.Clone(template)
+			finding["file"], finding["id"], finding["fingerprint"] = file, fmt.Sprintf("%x", sum[8:14]), fmt.Sprintf("%x:1", sum[:8])
+			doc["kept"] = append(doc["kept"].([]any), finding)
+		}
+		coverage := []any{}
+		for _, file := range append(slices.Clone(keeps), reviews...) {
+			coverage = append(coverage, map[string]any{"file": file, "status": "reviewed"})
+		}
+		doc["meta"].(map[string]any)["profiles"].(map[string]any)["code-review"].(map[string]any)["coverage"] = coverage
+	}
+}
+
+// A project's dashboard names the newest pull request run that was read, among its last 20: the CI run whose claims name a
+// pull request. A push's run, a person's upload and a run stored unread, whenever they came, are not it, and a project
+// with no such run says none.
+func TestTheChangeLineReadsTheNewestPullRequestRun(t *testing.T) {
+	e := newSummaryEnv(t)
+	if got := e.summary(); got.Change != nil {
+		t.Fatalf("a project with no run says %+v of its change, want none", got.Change)
+	}
+
+	e.upload(resultBytes(t, "minimal.json"), http.StatusCreated)
+	if got := e.summary(); got.Change != nil {
+		t.Fatalf("an upload says %+v of its change, want none: it has no claims", got.Change)
+	}
+
+	e.upload(distinct(t, "minimal.json", 2), http.StatusCreated)
+	e.markAsCI(2, ciClaims(7))
+	e.upload(changed(t, "minimal.json", 3, func(doc map[string]any) {
+		doc["meta"].(map[string]any)["incomplete"] = []any{map[string]any{"profile": "code-review", "reason": "vote-failed", "file": "src/handler.ts", "detail": "a vote on src/handler.ts failed"}}
+	}), http.StatusCreated)
+	e.markAsCI(3, ciClaims(231))
+	e.upload(distinct(t, "minimal.json", 4), http.StatusCreated)
+	e.markAsCI(4, ciClaims(0))
+	e.upload(distinct(t, "minimal.json", 5), http.StatusCreated)
+	e.upload(resultBytes(t, "newer.json"), http.StatusAccepted)
+	e.markAsCI(6, ciClaims(300))
+
+	got := e.summary()
+
+	if got.Change == nil || got.Change.Run != 3 || got.Change.PullRequest != 231 || got.Change.Gaps != 1 {
+		t.Fatalf("the change is %+v, want run 3 of pull request 231, with its 1 gap: the newer of the two pull requests that were read, after which come a push, an upload and a run stored unread", got.Change)
+	}
+
+	t.Run("a run older than the last twenty is not read", func(t *testing.T) {
+		for n := 7; n <= 26; n++ {
+			e.upload(distinct(t, "minimal.json", n), http.StatusCreated)
+		}
+		if after := e.summary(); after.Change != nil {
+			t.Errorf("the change is %+v, want none: run 3 is older than the last 20 runs", after.Change)
+		}
+	})
+}
+
+// A pull request's number is whatever a trusted issuer's ref says it is, which the exchange reads as far as an int goes: a number
+// past an int32, which no forge has made yet, is no reason to fail the whole dashboard of the project.
+func TestAPullRequestNumberPastInt32DoesNotFailTheSummary(t *testing.T) {
+	e := newSummaryEnv(t)
+	const huge = 3_000_000_000
+	e.upload(resultBytes(t, "minimal.json"), http.StatusCreated)
+	e.markAsCI(1, ciClaims(huge))
+
+	got := e.summary()
+
+	if got.Change == nil || got.Change.Run != 1 || got.Change.PullRequest != huge {
+		t.Errorf("the change is %+v, want run 1 of pull request %d", got.Change, huge)
+	}
+}
+
+// discarding makes the finding of file one the panel threw out: the template's, with no vote that kept it, in the list of
+// the discarded and not in the kept's.
+func discarding(file string) func(doc map[string]any) {
+	return func(doc map[string]any) {
+		template := doc["kept"].([]any)[0].(map[string]any)
+		sum := sha256.Sum256([]byte(file))
+		finding := maps.Clone(template)
+		finding["file"], finding["id"], finding["fingerprint"] = file, fmt.Sprintf("%x", sum[8:14]), fmt.Sprintf("%x:1", sum[:8])
+		finding["keptVotes"] = 0
+		delete(finding, "confidence")
+		votes := []any{}
+		for _, held := range finding["votes"].([]any) {
+			vote := maps.Clone(held.(map[string]any))
+			vote["vote"] = map[string]any{"keep": false, "reasoning": "The value is a placeholder used by the tests."}
+			votes = append(votes, vote)
+		}
+		finding["votes"] = votes
+		doc["discarded"] = append(doc["discarded"].([]any), finding)
+		coverage := doc["meta"].(map[string]any)["profiles"].(map[string]any)["code-review"].(map[string]any)["coverage"].([]any)
+		doc["meta"].(map[string]any)["profiles"].(map[string]any)["code-review"].(map[string]any)["coverage"] = append(coverage, map[string]any{"file": file, "status": "reviewed"})
+	}
+}
+
+// A run made findings when it was the first to find them, and did not see an open finding of a profile it ran when it holds
+// no occurrence of it and reviewed its file whole: a resolved finding is no open one, a finding the panel discarded is none
+// either, and a file it left out says nothing.
+func TestTheChangeLineCountsWhatTheRunMadeAndDidNotSee(t *testing.T) {
+	e := newSummaryEnv(t)
+	e.upload(changed(t, "minimal.json", 1, func(doc map[string]any) {
+		reviewing([]string{"src/handler.ts", "src/resolved.ts", "src/left-out.ts"})(doc)
+		discarding("src/discarded.ts")(doc)
+	}), http.StatusCreated)
+	e.decide(e.numbers()["code-review|kept|src/resolved.ts"], map[string]any{"axis": "lifecycle", "value": "resolved"})
+	e.upload(changed(t, "minimal.json", 2, reviewing([]string{"src/new-a.ts", "src/new-b.ts"}, "src/handler.ts", "src/resolved.ts", "src/discarded.ts")), http.StatusCreated)
+	e.markAsCI(2, ciClaims(231))
+
+	got := e.summary()
+
+	if want := (projects.ChangeLine{Run: 2, PullRequest: 231, New: 2, NotSeen: 1, Gaps: 0}); got.Change == nil || *got.Change != want {
+		t.Errorf("the change is %+v, want %+v: 2 findings made, and the handler's open finding not seen where it reviewed the file whole, and neither the resolved finding nor the discarded one, which the run reviewed whole as well", got.Change, want)
+	}
+
+	// The graphs of the runs read the same silence of every finding: of the three findings the run reviewed whole, the resolved one and the discarded one are theirs alone.
+	rec := e.Do(http.MethodGet, "/v1/stats/runs?project=alpha", e.viewer, "")
+	var graphs stats.RunStats
+	if err := json.Unmarshal(rec.Body.Bytes(), &graphs); err != nil || rec.Code != http.StatusOK || len(graphs.Runs) != 2 {
+		t.Fatalf("the runs' graphs answered %d %q (%v), want two runs", rec.Code, rec.Body, err)
+	}
+	if run := graphs.Runs[1]; run.New != 2 || run.NotSeenReviewedWhole != 3 || run.NotSeenNoEvidence != 1 {
+		t.Errorf("run 2 of the graphs is %+v, want 2 new, 3 not seen reviewed whole (the handler's, the resolved one and the discarded one) and 1 no evidence", run)
 	}
 }

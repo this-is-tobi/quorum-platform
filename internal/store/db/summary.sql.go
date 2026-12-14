@@ -12,6 +12,42 @@ import (
 	"github.com/google/uuid"
 )
 
+const summaryChangeRun = `-- name: SummaryChangeRun :one
+select r.number, (r.claims ->> 'pullRequest')::bigint as pull_request, run_gaps(r.meta) as gaps
+from (
+    select id, org_id, project_id, number, provenance, uploaded_by, quorum_version, view, source, profiles, digest, bytes_gz, size_bytes, status, refusal, family, meta, counts, started_at, duration_ms, received_at, read_at, ingest_ms, profile_facts, claims from runs
+    where project_id = $1::uuid and status = 'read'
+    order by number desc
+    limit $2::int
+) r
+where r.provenance = 'ci' and jsonb_typeof(r.claims -> 'pullRequest') = 'number'
+order by r.number desc
+limit 1
+`
+
+type SummaryChangeRunParams struct {
+	ProjectID uuid.UUID
+	Last      int32
+}
+
+type SummaryChangeRunRow struct {
+	Number      int32
+	PullRequest int64
+	Gaps        int32
+}
+
+// The newest run that was read, of the project's last runs that were, that a CI job submitted and whose claims name a
+// pull request: its number, the pull request's, and the gaps its result lists. The claims are those the token service
+// kept (ingest.CIClaims), whose pullRequest is a number, as far as an int goes, and is absent for any ref that is no pull
+// request's: it is read as a bigint, since a number past an int32 would fail the project's whole summary. An
+// upload holds no claims, and a run stored unread was not read: neither is it.
+func (q *Queries) SummaryChangeRun(ctx context.Context, arg SummaryChangeRunParams) (SummaryChangeRunRow, error) {
+	row := q.db.QueryRow(ctx, summaryChangeRun, arg.ProjectID, arg.Last)
+	var i SummaryChangeRunRow
+	err := row.Scan(&i.Number, &i.PullRequest, &i.Gaps)
+	return i, err
+}
+
 const summaryFindings = `-- name: SummaryFindings :many
 with live as (
     select

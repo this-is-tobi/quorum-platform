@@ -512,6 +512,35 @@ func (q *Queries) NotCountedHeld(ctx context.Context, arg NotCountedHeldParams) 
 	return i, err
 }
 
+const openFindings = `-- name: OpenFindings :many
+select fs.id from finding_state fs
+where fs.project_id = $1::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+`
+
+// The findings of a project that are open: the lifecycle is open and the last occurrence was kept or unreviewed, as
+// finding_state says, as the summary counts them. It is a query of its own and no filter of RunAbsences: a
+// parameter that filtered its `shown` made the plan the connection settles on after a few calls much slower for the
+// graphs, which filter nothing, and the timing test of the graphs is what shows it.
+func (q *Queries) OpenFindings(ctx context.Context, projectID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, openFindings, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const orgOpenByProject = `-- name: OrgOpenByProject :many
 
 with open_findings as (
@@ -828,6 +857,7 @@ with shown as materialized (
 )
 select
     r.number as run,
+    f.id as finding,
     f.file,
     f.profile,
     coalesce((r.profile_facts -> f.profile ->> 'withheld')::boolean, false)::boolean as withheld,
@@ -848,6 +878,7 @@ type RunAbsencesParams struct {
 
 type RunAbsencesRow struct {
 	Run         int32
+	Finding     uuid.UUID
 	File        string
 	Profile     string
 	Withheld    bool
@@ -861,7 +892,8 @@ type RunAbsencesRow struct {
 // of, for each of the runs named that was read: the columns FindingHistory gives for a run that does not hold
 // the finding but what the run reviewed of its file, which RunCoverage gives, so that what a run says of its
 // silence is read in one place, ingest.HistoryItemOf. The coverage is read apart because the planner, which
-// cannot tell how many findings a run lacks, joins it row by row.
+// cannot tell how many findings a run lacks, joins it row by row. Each row names its finding, for a reader that
+// counts only some: OpenFindings says which are open.
 func (q *Queries) RunAbsences(ctx context.Context, arg RunAbsencesParams) ([]RunAbsencesRow, error) {
 	rows, err := q.db.Query(ctx, runAbsences, arg.ProjectID, arg.Runs)
 	if err != nil {
@@ -873,6 +905,7 @@ func (q *Queries) RunAbsences(ctx context.Context, arg RunAbsencesParams) ([]Run
 		var i RunAbsencesRow
 		if err := rows.Scan(
 			&i.Run,
+			&i.Finding,
 			&i.File,
 			&i.Profile,
 			&i.Withheld,
