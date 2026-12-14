@@ -139,7 +139,7 @@ describe('the queue\'s words', () => {
     expect(footer(0, { number: 16, view: 'public' })).toBe('unreviewed findings are always shown · 0 discarded hidden · run #16 is a public view')
     expect(footer(2, undefined)).toBe('unreviewed findings are always shown · 2 discarded hidden')
     expect(showMore).toBe('Show more findings')
-    expect(loadingWhat).toEqual({ queue: 'the queue', more: 'more findings' })
+    expect(loadingWhat).toEqual({ queue: 'the queue', more: 'more findings', dialog: 'the dialog' })
   })
 
   it('names the grid by the project it lists, or by the organization\'s projects', () => {
