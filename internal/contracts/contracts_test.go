@@ -108,16 +108,16 @@ func TestLoadHoldsEveryReleaseItVendoredAndRefusesNothing(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	first, last := c.Range()
-	if first != "0.18.0" || last != "0.20.0" {
-		t.Errorf("Range = %q to %q, want 0.18.0 to 0.20.0", first, last)
+	if first != "0.18.0" || last != "0.21.0" {
+		t.Errorf("Range = %q to %q, want 0.18.0 to 0.21.0", first, last)
 	}
-	for _, version := range []string{"0.18.0", "0.19.0", "0.20.0"} {
+	for _, version := range []string{"0.18.0", "0.19.0", "0.20.0", "0.21.0"} {
 		if got := c.Classify(version); got.Kind != Held || got.Family != "v1" {
 			t.Errorf("Classify(%s) = %+v, want held, family v1", version, got)
 		}
 	}
-	if got := c.Classify("0.20.1"); got.Kind != Newer {
-		t.Errorf("Classify(0.20.1) = %+v, want newer than the last held", got)
+	if got := c.Classify("0.21.1"); got.Kind != Newer {
+		t.Errorf("Classify(0.21.1) = %+v, want newer than the last held", got)
 	}
 	if again, _ := Load(); again != c {
 		t.Error("Load compiled the schemas a second time: they are compiled once")
@@ -299,8 +299,9 @@ func TestEveryFixtureIsValidAgainstItsVendoredSchema(t *testing.T) {
 			if meta, _ := doc["meta"].(map[string]any); meta["view"] == "public" {
 				view = "public"
 			}
-			// The fixtures are written as 0.18.0 writes them, which 0.19.0 and 0.20.0 only add optional fields to.
-			for _, version := range []string{"0.18.0", "0.19.0", "0.20.0"} {
+			// The fixtures are written as 0.18.0 writes them, which 0.19.0 and 0.20.0 only add optional fields to,
+			// and 0.21.0 leaves as 0.20.0 has them.
+			for _, version := range []string{"0.18.0", "0.19.0", "0.20.0", "0.21.0"} {
 				if err := c.Validate(version, view, doc); err != nil {
 					t.Errorf("the %s schema of %s refuses %s: %v", view, version, name, err)
 				}

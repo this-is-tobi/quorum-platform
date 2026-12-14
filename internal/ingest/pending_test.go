@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	wordsNewer   = "Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.20.0. It is read once the platform is updated."
+	wordsNewer   = "Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.0. It is read once the platform is updated."
 	wordsUnknown = "Stored, not read: quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0 to 0.21.0. It is read once the platform is updated."
 )
 

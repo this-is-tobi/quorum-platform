@@ -173,7 +173,7 @@ test.describe('against a platform of its own, in the OIDC mode', { tag: '@browse
 
     await expect(page).toHaveURL(`${stack.appURL}/`)
     await expect(page.getByRole('heading', { name: 'Welcome to quorum-platform' })).toBeVisible()
-    await expect(page.locator('p[data-first-run-foot]')).toHaveText(`Reads results of quorum 0.18.0 to 0.20.0 · your sign-in: localhost:${stack.ports.provider}`)
+    await expect(page.locator('p[data-first-run-foot]')).toHaveText(`Reads results of quorum 0.18.0 to 0.21.0 · your sign-in: localhost:${stack.ports.provider}`)
     await page.getByRole('button', { name: people.admin.name }).click()
     await expect(page.getByRole('menu')).toContainText(`localhost:${stack.ports.provider} · admin`)
     await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
