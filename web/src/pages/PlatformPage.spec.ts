@@ -100,11 +100,11 @@ describe('platformPage', () => {
   })
 
   it('draws the line of CI\'s trust in a card titled CI\'s trust, whichever issuers or none it says', async () => {
-    fake.answer('GET /v1/admin/choices', choices(['ci: no CI issuer is trusted: results arrive by upload alone']))
+    fake.answer('GET /v1/admin/choices', choices(['ci: no CI issuer is trusted: results arrive by upload, or from a terminal with a person\'s sign-in']))
 
     const wrapper = await page()
 
-    expect(cards(wrapper)).toEqual([{ title: 'CI\'s trust', lines: ['no CI issuer is trusted: results arrive by upload alone'] }])
+    expect(cards(wrapper)).toEqual([{ title: 'CI\'s trust', lines: ['no CI issuer is trusted: results arrive by upload, or from a terminal with a person\'s sign-in'] }])
   })
 
   it('names each card for its heading, so that a screen reader reads them as regions', async () => {

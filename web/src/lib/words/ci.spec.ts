@@ -62,8 +62,8 @@ describe('the card\'s words', () => {
     expect(ciLead).toBe('A CI job sends each result here with quorum-runner, with no upload. The platform checks the job\'s token against a trust binding: the repository, the workflow and the events it accepts.')
   })
 
-  it('says that no issuer is trusted, who sets one, and that results arrive by upload alone', () => {
-    expect(ciOff).toBe('This platform trusts no CI issuer, so results arrive by upload alone. An operator sets QUORUM_PLATFORM_CI_ISSUERS.')
+  it('says that no issuer is trusted, who sets one, and that results arrive by upload, or from a terminal with a person\'s sign-in', () => {
+    expect(ciOff).toBe('This platform trusts no CI issuer, so results arrive by upload, or from a terminal with a person\'s sign-in. An operator sets QUORUM_PLATFORM_CI_ISSUERS.')
   })
 
   it('says a project holds no binding, and the button that adds one', () => {

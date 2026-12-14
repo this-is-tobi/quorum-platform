@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
@@ -48,7 +48,7 @@ const (
 // own, so that a title edited in the code is seen here.
 const (
 	titleInvalidRequest   = "The token request is malformed: it needs grant_type, subject_token, subject_token_type, audience and resource, each once, as RFC 8693 writes them."
-	titleUnsupportedGrant = "The token service takes a token exchange, and no other grant."
+	titleUnsupportedGrant = "The token service takes a token exchange or a device code, and no other grant."
 	titleAudience         = "The audience is not this platform's address."
 	titleUntrustedIssuer  = "The CI token's issuer is not one this platform trusts."
 	titleInvalid          = "The CI token did not verify: its signature, its audience or its times are wrong."
@@ -105,9 +105,15 @@ func newEnv(t *testing.T, besides ...string) *env {
 
 func newEnvOf(t *testing.T, forge *oidctest.Provider, besides ...string) *env {
 	t.Helper()
+	return newEnvLimited(t, forge, nil, besides...)
+}
+
+// newEnvLimited is newEnvOf with the limit per source given, or the platform's own when it is nil.
+func newEnvLimited(t *testing.T, forge *oidctest.Provider, limiter *api.SourceLimiter, besides ...string) *env {
+	t.Helper()
 	clock := platformtest.NewClockWithNanoseconds()
 	p := platformtest.New(t, platformtest.Options{
-		Clock: clock.Now, CI: config.CI{Issuers: append([]string{forge.URL()}, besides...)},
+		Clock: clock.Now, CI: config.CI{Issuers: append([]string{forge.URL()}, besides...)}, Limiter: limiter,
 	})
 	e := &env{Platform: p, forge: forge, clock: clock, project: p.AddProject(slug), audience: p.Config.PublicURL.String()}
 	e.admin, _ = p.SignIn("ada", authz.Admin)
@@ -557,6 +563,8 @@ func TestTheAnswerIsNeverCached(t *testing.T) {
 	}
 }
 
+// The exchange of a CI's token is counted, in the source's bucket and the server's, as is every request but the poll of a
+// device code that a sign-in is stored for, which TestAPollOfAStoredDeviceCodeIsNotCounted holds apart.
 func TestTheTokenServiceIsLimitedPerSource(t *testing.T) {
 	e := newEnv(t)
 	for i := range 20 {
@@ -565,7 +573,7 @@ func TestTheTokenServiceIsLimitedPerSource(t *testing.T) {
 		}
 	}
 
-	rec := e.post(formType, "", func(r *http.Request) { r.Body = unreadable{t} })
+	rec := e.exchange(e.form(e.token()))
 
 	body := platformtest.ProblemOf(t, rec)
 	if rec.Code != http.StatusTooManyRequests || body["code"] != "request.throttled" {
@@ -593,17 +601,6 @@ func TestTheTokenServiceIsLimitedPerSource(t *testing.T) {
 		issued(t, e.exchange(e.form(e.token())))
 	})
 }
-
-// unreadable is a body that fails the test that reads it: a source over its limit is refused before its body is read,
-// so that it costs the platform nothing of it.
-type unreadable struct{ t testing.TB }
-
-func (u unreadable) Read([]byte) (int, error) {
-	u.t.Error("the body of a throttled request was read")
-	return 0, io.EOF
-}
-
-func (unreadable) Close() error { return nil }
 
 func TestTheTokenServiceAsksTheStateChangeHeader(t *testing.T) {
 	e := newEnv(t)

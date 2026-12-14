@@ -21,7 +21,7 @@ const versionTable = "goose_db_version"
 // so a table added without a policy fails them; this list is what keeps a table that
 // disappeared from going unnoticed.
 var knownTables = []string{
-	"decisions", "deployment", "findings", "local_codes", "logins", "memberships",
+	"decisions", "deployment", "device_logins", "findings", "local_codes", "logins", "memberships",
 	"occurrences", "organizations", "principals", "projects", "run_files", "runs",
 	"sessions", "submit_tokens", "trust_bindings", "validations", "votes",
 }
@@ -176,6 +176,9 @@ func seed(t *testing.T, d *dbtest.DB, org uuid.UUID) {
 		fmt.Sprintf(`insert into submit_tokens (org_id, project_id, token_hash, binding_id, issuer, subject_id, expires_at)
 			values ('%s', '%s', decode('%s', 'hex'), '%s', 'https://token.actions.example.com', 'jti-%s', now() + interval '10 minutes')`,
 			org, project, digest+digest, binding, binding),
+		fmt.Sprintf(`insert into device_logins (org_id, project_id, device_hash, user_hash, expires_at)
+			values ('%s', '%s', decode('%s', 'hex'), decode('%s', 'hex'), now() + interval '10 minutes')`,
+			org, project, digest+digest, digest+digest),
 	}
 	err := bound(t, owner, org, func(tx pgx.Tx) error {
 		for _, statement := range statements {
@@ -500,6 +503,9 @@ var appGrants = map[string][]string{
 	// A token may be updated on its expiry alone, which is a grant on that column and is no row of this matrix:
 	// see the column-level check of the test that reads it.
 	"submit_tokens": {"DELETE", "INSERT", "SELECT"},
+
+	// A sign-in a terminal began and a person allows: written when it begins, decided and used by updates, and swept.
+	"device_logins": {"DELETE", "INSERT", "SELECT", "UPDATE"},
 }
 
 // tablePrivilegesOf is every privilege a table can be granted on the server under

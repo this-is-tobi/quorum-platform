@@ -183,8 +183,8 @@ func TestTheChoicesSayTheCIIssuers(t *testing.T) {
 		want string
 	}{
 		{"GitHub's", admin.CITrust{Issuers: []string{"token.actions.githubusercontent.com"}, TokenSeconds: 600}, ciGitHub},
-		{"none", admin.CITrust{Issuers: []string{}, TokenSeconds: 600}, "ci: no CI issuer is trusted: results arrive by upload alone"},
-		{"no list at all", admin.CITrust{TokenSeconds: 600}, "ci: no CI issuer is trusted: results arrive by upload alone"},
+		{"none", admin.CITrust{Issuers: []string{}, TokenSeconds: 600}, "ci: no CI issuer is trusted: results arrive by upload, or from a terminal with a person's sign-in"},
+		{"no list at all", admin.CITrust{TokenSeconds: 600}, "ci: no CI issuer is trusted: results arrive by upload, or from a terminal with a person's sign-in"},
 		{"two issuers, one on a port", admin.CITrust{Issuers: []string{"ci.example.com", "127.0.0.1:5556"}, TokenSeconds: 600},
 			"ci: CI tokens from ci.example.com and 127.0.0.1:5556, checked against the keys each publishes, which the platform fetches; a submit token lives 10 minutes"},
 		{"three issuers", admin.CITrust{Issuers: []string{"a.example.com", "b.example.com", "c.example.com"}, TokenSeconds: 600},
@@ -317,8 +317,8 @@ func TestTheAdminReadsWhatThePlatformChoseAndNoOneElseDoes(t *testing.T) {
 	if want := admin.ChoiceLines(choices); !slices.Equal(choices.Lines, want) {
 		t.Errorf("the response's lines are\n%q\nwant what ChoiceLines writes of its fields\n%q", choices.Lines, want)
 	}
-	if choices.Database == nil || choices.Database.Tables != 17 || !choices.Database.OwnsNone || choices.Database.Role != "quorum_platform_app" {
-		t.Errorf("the database is %+v, want the app's role under 17 forced tables", choices.Database)
+	if choices.Database == nil || choices.Database.Tables != 18 || !choices.Database.OwnsNone || choices.Database.Role != "quorum_platform_app" {
+		t.Errorf("the database is %+v, want the app's role under 18 forced tables", choices.Database)
 	}
 	if choices.Bootstrap == nil || choices.Bootstrap.Admins != 1 {
 		t.Errorf("the bootstrap is %+v, want the variable set and the one admin of the issuer counted", choices.Bootstrap)

@@ -91,7 +91,7 @@ Under it, the card says `Waiting for a first submission` while CI has submitted 
 What the card says in the other states:
 
 - **A role that does not manage CI's trust** reads `Your role, <role>, cannot manage CI's trust: an admin can.` in place of the list, and the app asks the platform nothing for it.
-- **A platform that trusts no CI issuer** says `This platform trusts no CI issuer, so results arrive by upload alone. An operator sets QUORUM_PLATFORM_CI_ISSUERS.`, offers no binding to add and draws no job. A binding it already holds reads `Inactive: this platform trusts no CI issuer.` and keeps `Remove`.
+- **A platform that trusts no CI issuer** says `This platform trusts no CI issuer, so results arrive by upload, or from a terminal with a person's sign-in. An operator sets QUORUM_PLATFORM_CI_ISSUERS.`, offers no binding to add and draws no job. A binding it already holds reads `Inactive: this platform trusts no CI issuer.` and keeps `Remove`.
 - **A binding whose issuer is no longer trusted** reads `Inactive: its issuer is not trusted here any more.` It keeps `Edit`, which starts on a trusted issuer and says under `Forge` that the binding's issuer is not trusted any more and that saving moves it there, whose ids differ, and `Remove`. It matches no token, so it counts for neither the job nor the waiting line: while every binding is inactive, neither is drawn.
 - **An archived project** reads its bindings as they were, with no button and no job, under the archived banner, since it takes no new result.
 - **A card that did not load** says `Results from CI did not load: <the platform's title> Reload to try again.` with a `Reload` that asks again, and `Loading Results from CI…` once the read has taken 300 ms.

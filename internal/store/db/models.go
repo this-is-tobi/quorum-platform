@@ -36,6 +36,21 @@ type Deployment struct {
 	OrgID     uuid.UUID
 }
 
+type DeviceLogin struct {
+	ID         uuid.UUID
+	OrgID      uuid.UUID
+	ProjectID  uuid.UUID
+	DeviceHash []byte
+	UserHash   []byte
+	State      string
+	PersonID   *uuid.UUID
+	IntervalS  int32
+	LastPollAt *time.Time
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	DecidedAt  *time.Time
+}
+
 type Finding struct {
 	ID          uuid.UUID
 	OrgID       uuid.UUID

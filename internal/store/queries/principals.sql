@@ -9,3 +9,7 @@ returning id;
 
 -- name: TouchPrincipal :exec
 update principals set last_seen_at = $2 where id = $1;
+
+-- name: GetPrincipal :one
+-- A person by their id, as the provider last said who they are: the one a token they allowed a terminal to hold speaks for.
+select id, issuer, subject, name, email from principals where id = $1;

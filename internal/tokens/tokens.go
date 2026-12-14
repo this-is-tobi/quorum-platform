@@ -24,7 +24,8 @@ import (
 )
 
 const (
-	// Lifetime is how long a submit token lives, from its exchange. It is never renewed: the CI asks for a new one.
+	// Lifetime is how long a submit token lives, from its exchange, or from the allow of the person whose device sign-in gave it.
+	// It is never renewed: the CI asks for a new one.
 	Lifetime = 10 * time.Minute
 
 	// keepEnded is how long a submit token that ended is kept. A binding that is changed ends its tokens at once and
@@ -38,7 +39,7 @@ type Answer struct {
 	AccessToken     string `json:"access_token" doc:"The submit token: qps_ and 43 characters, kept by the platform as its hash. It uploads a result to the project the request named, as a bearer."`
 	IssuedTokenType string `json:"issued_token_type" enum:"urn:ietf:params:oauth:token-type:access_token" doc:"Always urn:ietf:params:oauth:token-type:access_token."`
 	TokenType       string `json:"token_type" enum:"Bearer" doc:"Always Bearer: the token is sent as Authorization: Bearer <access_token>."`
-	ExpiresIn       int    `json:"expires_in" doc:"Seconds the token lives, 600. There is no refresh token: the CI asks for a new CI token and exchanges it again."`
+	ExpiresIn       int    `json:"expires_in" doc:"Seconds the token lives: 600 for a CI's token, and for a device token the seconds left of the ten that began when the person allowed the code. There is no refresh token: the CI asks for a new CI token and exchanges it again."`
 }
 
 // StoredClaims are what a submit token keeps of the CI token it was exchanged for: the job's identity, in the shape

@@ -19,6 +19,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
+	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
@@ -48,6 +49,10 @@ type Options struct {
 	// Clock's Now to move it. Sessions follow it and last a year of it, so that moving it by days ends none. Default: the
 	// real time, and sessions of the one hour and the twelve a server has by default.
 	Clock func() time.Time
+	// Limiter is the limit per source of the routes anyone may call. Default: the platform's own, which follows Clock, so
+	// that a test that moves the clock refills it: hand one with a clock of its own to count requests the clock does not
+	// give back.
+	Limiter *api.SourceLimiter
 	// Checker is what a batch of decisions asks of each project it names: hand it one that refuses a project, which
 	// the roles of an organization never do. Default: the real one.
 	Checker triage.Checker
@@ -131,7 +136,7 @@ func New(t testing.TB, opts Options) *Platform {
 	deps := server.Deps{
 		Store: st, Sessions: sessions, Registry: opts.Routes, Web: http.NotFoundHandler(),
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)), Contracts: held, Clock: opts.Clock,
-		Checker: opts.Checker,
+		Checker: opts.Checker, Limiter: opts.Limiter,
 	}
 	deps.Metrics = obs.NewMetrics()
 	registry, api := server.Build(cfg, deps)

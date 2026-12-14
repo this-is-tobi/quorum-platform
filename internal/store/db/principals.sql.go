@@ -12,6 +12,32 @@ import (
 	"github.com/google/uuid"
 )
 
+const getPrincipal = `-- name: GetPrincipal :one
+select id, issuer, subject, name, email from principals where id = $1
+`
+
+type GetPrincipalRow struct {
+	ID      uuid.UUID
+	Issuer  string
+	Subject string
+	Name    string
+	Email   string
+}
+
+// A person by their id, as the provider last said who they are: the one a token they allowed a terminal to hold speaks for.
+func (q *Queries) GetPrincipal(ctx context.Context, id uuid.UUID) (GetPrincipalRow, error) {
+	row := q.db.QueryRow(ctx, getPrincipal, id)
+	var i GetPrincipalRow
+	err := row.Scan(
+		&i.ID,
+		&i.Issuer,
+		&i.Subject,
+		&i.Name,
+		&i.Email,
+	)
+	return i, err
+}
+
 const touchPrincipal = `-- name: TouchPrincipal :exec
 update principals set last_seen_at = $2 where id = $1
 `

@@ -88,7 +88,7 @@ type Uploads struct {
 // CITrust is what the platform trusts of CI: the issuers whose tokens it checks, and how long the submit token it gives for
 // one lives.
 type CITrust struct {
-	Issuers      []string `json:"issuers" nullable:"false" doc:"The host of each CI issuer whose tokens the platform checks, with its port when the issuer's URL names one. Empty when none is trusted: results then arrive by upload alone."`
+	Issuers      []string `json:"issuers" nullable:"false" doc:"The host of each CI issuer whose tokens the platform checks, with its port when the issuer's URL names one. Empty when none is trusted: results then arrive by upload, or from a terminal with a person's sign-in."`
 	TokenSeconds int      `json:"tokenSeconds" doc:"How long a submit token lives, in seconds."`
 }
 
@@ -190,7 +190,7 @@ func words(items []string) string {
 
 func (t CITrust) line() string {
 	if len(t.Issuers) == 0 {
-		return "no CI issuer is trusted: results arrive by upload alone"
+		return "no CI issuer is trusted: results arrive by upload, or from a terminal with a person's sign-in"
 	}
 	publish := "it publishes"
 	if len(t.Issuers) > 1 {

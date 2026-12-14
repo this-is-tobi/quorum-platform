@@ -24,7 +24,13 @@ func invalidRequest() *problem.Problem {
 }
 
 func unsupportedGrant() *problem.Problem {
-	return OAuthProblem(http.StatusBadRequest, "token.unsupported-grant", "unsupported_grant_type", "The token service takes a token exchange, and no other grant.")
+	return OAuthProblem(http.StatusBadRequest, "token.unsupported-grant", "unsupported_grant_type", "The token service takes a token exchange or a device code, and no other grant.")
+}
+
+// invalidDeviceRequest is the malformed poll of a device code: the grant is the device grant's and its parameters are not
+// RFC 8628 section 3.4's.
+func invalidDeviceRequest() *problem.Problem {
+	return OAuthProblem(http.StatusBadRequest, "token.invalid-request", "invalid_request", "The device token request is malformed: it needs grant_type, device_code and client_id quorum-runner, each once, as RFC 8628 writes them.")
 }
 
 func wrongAudience() *problem.Problem {
@@ -53,6 +59,30 @@ func eventRefused() *problem.Problem {
 
 func noBinding() *problem.Problem {
 	return OAuthProblem(http.StatusBadRequest, "token.no-binding", "invalid_target", "No trust binding of the project named accepts the CI token's claims.")
+}
+
+// The refusals of the device grant, which RFC 8628 section 3.5 names by their `error`. A terminal that polls reads the
+// error and not the title: the first two are the answers of a sign-in that waits, and no failure.
+
+func authorizationPending() *problem.Problem {
+	return OAuthProblem(http.StatusBadRequest, "token.authorization-pending", "authorization_pending", "The sign-in waits for a person to allow it.")
+}
+
+func slowDown() *problem.Problem {
+	return OAuthProblem(http.StatusBadRequest, "token.slow-down", "slow_down", "The terminal asked too often: wait 5 seconds more between asks.")
+}
+
+func accessDenied() *problem.Problem {
+	return OAuthProblem(http.StatusBadRequest, "token.access-denied", "access_denied", "The sign-in was denied at the platform.")
+}
+
+func expiredCode() *problem.Problem {
+	return OAuthProblem(http.StatusBadRequest, "token.expired", "expired_token", "The code expired before it was allowed: start again.")
+}
+
+// invalidGrant is the answer for a device code that no sign-in holds, whatever the reason: it never existed, or it was spent.
+func invalidGrant() *problem.Problem {
+	return OAuthProblem(http.StatusBadRequest, "token.invalid-grant", "invalid_grant", "The device code is unknown or was used already.")
 }
 
 // issuerUnavailable is the one refusal of the token service that is a failure of something else, not of the request:
