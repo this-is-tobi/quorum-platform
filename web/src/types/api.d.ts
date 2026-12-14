@@ -203,7 +203,7 @@ export interface paths {
         put?: never;
         /**
          * Record one decision on up to 100 findings
-         * @description The same decision of an axis for each of 1 to 100 findings, each once, of one project or of several, as a single decision's rules say (422 decision.invalid; more than 100 is 422 decision.too-many). Before anything is recorded, the person's access to every project the items name is checked: a project they cannot read, or that does not exist, makes its items not-found, and a project they may read and not decide in answers the whole request 403 and records nothing. Each item is then recorded on its own, following the decision it names in follows, and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived, merged (the finding was merged into another, which takes the decision instead) or not-found. Every decision recorded carries the batch's id.
+         * @description The same decision of an axis for each of 1 to 100 findings, each once, of one project or of several, as a single decision's rules say (422 decision.invalid; more than 100 is 422 decision.too-many). Before anything is recorded, the person's access to every project the items name is checked: a project they cannot read, or that does not exist, makes its items not-found, and a project they may read and not decide in answers the whole request 403 and records nothing. Each item is then recorded on its own, following the decision it names in follows, and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived, merged (the finding was merged into another, which takes the decision instead) or not-found. Every decision recorded carries the batch's id. A field the document does not list, in the body or in an item, is refused: 422 decision.invalid.
          */
         post: operations["record-decisions"];
         delete?: never;
@@ -408,7 +408,7 @@ export interface paths {
         put?: never;
         /**
          * Record a decision on a finding
-         * @description A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. A project that is archived takes no decision: 409 project.archived. A finding that was merged into another, its alias, takes none either: 409 finding.merged, which names the finding that answers for it.
+         * @description A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after the days the organization set, 180 until an admin sets others, and which an admin may decide never expires (never: true, of a not exploitable judgement alone; a triager's is 403 decision.never-needs-admin); a lifecycle decision resolves or reopens. A field the document does not list is refused. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. A project that is archived takes no decision: 409 project.archived. A finding that was merged into another, its alias, takes none either: 409 finding.merged, which names the finding that answers for it.
          */
         post: operations["record-decision"];
         delete?: never;
@@ -592,6 +592,30 @@ export interface paths {
          * @description The binding ends every submit token it issued, live or expired, in the same transaction, so a job that holds one can submit no more. A name the project does not hold is 404 trust-binding.not-found, and a project that is archived changes none: 409 project.archived.
          */
         delete: operations["delete-trust-binding"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/settings/triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How long a decision holds
+         * @description The organization's expiries: the days a not exploitable judgement holds and the days a suppression holds, each from the time it is recorded. 180 each until an admin sets them. Every role that reads findings reads them, since the dialogs that record a judgement or a suppression say how long it holds.
+         */
+        get: operations["get-triage-settings"];
+        /**
+         * Set how long a decision holds
+         * @description Both expiries, each 1 to 3,650 days (else 422 settings.days-invalid), which replace the organization's. A decision takes the days at the time it is recorded: one made before keeps the time it expires at.
+         */
+        put: operations["put-triage-settings"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1155,7 +1179,7 @@ export interface components {
             decider: components["schemas"]["Decider"];
             /**
              * Format: date-time
-             * @description When it stops holding: a not exploitable judgement's, 180 days after it was made.
+             * @description When it stops holding: a not exploitable judgement's, the days the organization had set when it was made after it. Absent for a decision that does not expire, and for one an admin decided never expires.
              */
             expiresAt?: string;
             /**
@@ -1231,6 +1255,8 @@ export interface components {
             follows?: string | null;
             /** @description For checked-elsewhere alone, 1 to 16 places of the code that refutes the finding, each path:start-end. */
             locations?: string[] | null;
+            /** @description True when the decision never expires, which only an admin decides (403 decision.never-needs-admin for another role) and only of a not exploitable judgement (any other decision is 422 decision.invalid). The decision then has no expiresAt. */
+            never?: boolean;
             /** @description What the person wants the next to know: at most 2,000 characters, a person's text, to be drawn as text. */
             note?: string;
             /** @description Why, for a false judgement wrong-claim or checked-elsewhere, for a not exploitable one not-in-execute-path, not-controllable or mitigated. No other decision takes one. */
@@ -2540,6 +2566,18 @@ export interface components {
              * @enum {string}
              */
             role: "viewer" | "triager" | "admin" | "none";
+        };
+        Settings: {
+            /**
+             * Format: int64
+             * @description How many days a not exploitable judgement holds before it reads as undecided again, 1 to 3,650. 180 until an admin sets it.
+             */
+            notExploitableDays: number;
+            /**
+             * Format: int64
+             * @description How many days a suppression holds before the finding is listed again, 1 to 3,650. 180 until an admin sets it.
+             */
+            suppressionDays: number;
         };
         SignIn: {
             /**
@@ -4023,6 +4061,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-triage-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "put-triage-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Settings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
             };
             /** @description Error */
             default: {

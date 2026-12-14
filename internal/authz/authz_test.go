@@ -145,7 +145,7 @@ func TestAPersonWithNoRoleReachesTheSessionRoutesAlone(t *testing.T) {
 func TestPermissionsOfEachRoleAreDecision21s(t *testing.T) {
 	viewer := []routes.Permission{"projects.read", "runs.read", "findings.read"}
 	triager := append(slices.Clone(viewer), "runs.upload", "decisions.write")
-	admin := append(slices.Clone(triager), "projects.write", "members.read", "members.write", "settings.read")
+	admin := append(slices.Clone(triager), "projects.write", "members.read", "members.write", "settings.read", "settings.write")
 
 	for _, tc := range []struct {
 		role authz.Role
@@ -193,6 +193,20 @@ func TestPermissionsOfEachRoleAreDecision21s(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestOnlyAnAdminHoldsSettingsWrite(t *testing.T) {
+	if authz.SettingsWrite != "settings.write" {
+		t.Errorf("SettingsWrite is %q, want settings.write", authz.SettingsWrite)
+	}
+	if !routes.KnownPermission(authz.SettingsWrite) {
+		t.Error("settings.write is no atom the routes know, so no route may name it")
+	}
+	for _, role := range []authz.Role{authz.Viewer, authz.Triager, authz.Admin, "", "owner"} {
+		if held, want := slices.Contains(authz.PermissionsOf(role), authz.SettingsWrite), role == authz.Admin; held != want {
+			t.Errorf("role %q holds settings.write: %v, want %v", role, held, want)
+		}
+	}
 }
 
 // A submit token holds the permission the upload names, and authn, which cannot import authz, names it as well.

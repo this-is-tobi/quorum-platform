@@ -39,10 +39,10 @@ func TestMigrateSaysWhatItDid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "migrated the database from 0 to 14; organization default\n"; first != want {
+	if want := "migrated the database from 0 to 15; organization default\n"; first != want {
 		t.Errorf("the first run printed %q, want %q", first, want)
 	}
-	if want := "the database is already at 14; organization default\n"; second != want {
+	if want := "the database is already at 15; organization default\n"; second != want {
 		t.Errorf("the second run printed %q, want %q", second, want)
 	}
 }
@@ -129,7 +129,7 @@ func TestMigrateWritesTheOrganizationOnceAndRenamesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "the database is already at 14; organization Example Inc (renamed from default)\n"; out != want {
+	if want := "the database is already at 15; organization Example Inc (renamed from default)\n"; out != want {
 		t.Errorf("the renaming run printed %q, want %q", out, want)
 	}
 	if renamed, sameID := organization(); renamed != "Example Inc" || sameID != id {
@@ -242,8 +242,8 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 		}
 		return n
 	}
-	if n := tableCount(); n != 19 {
-		t.Fatalf("a migrated database holds %d tables, want 19", n)
+	if n := tableCount(); n != 21 {
+		t.Fatalf("a migrated database holds %d tables, want 21", n)
 	}
 
 	var out bytes.Buffer
@@ -251,7 +251,7 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "migrated the database down from 14 to 2\n"; out.String() != want {
+	if want := "migrated the database down from 15 to 2\n"; out.String() != want {
 		t.Errorf("MigrateDown printed %q, want %q", out.String(), want)
 	}
 	if n := tableCount(); n != 10 {
@@ -267,10 +267,10 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 	if _, err := migrateAs(t, d.OwnerConfig, "default"); err != nil {
 		t.Fatalf("migrating up again after a rollback: %v", err)
 	}
-	if n := tableCount(); n != 19 {
-		t.Errorf("after migrating up again the database holds %d tables, want 19", n)
+	if n := tableCount(); n != 21 {
+		t.Errorf("after migrating up again the database holds %d tables, want 21", n)
 	}
-	if err := store.MigrateDown(ctx, d.OwnerConfig, 15, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is above the database's version 14") {
+	if err := store.MigrateDown(ctx, d.OwnerConfig, 16, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is above the database's version 15") {
 		t.Errorf("MigrateDown to a version above the database's returned %v, want a refusal", err)
 	}
 }

@@ -219,6 +219,25 @@ async function refuseChoices(page: Page) {
   }))
 }
 
+/** Answers the read of the expiries with the platform's problem, so that the Triage card says they did not load. */
+async function refuseExpiries(page: Page) {
+  await page.route('**/v1/settings/triage', route => route.fulfill({
+    status: 500,
+    contentType: 'application/problem+json',
+    body: JSON.stringify({ status: 500, code: 'internal', title: 'Something went wrong on the platform\'s side.' }),
+  }))
+}
+
+// The Triage card is done once it draws its fields, which it does after the platform's choices and its own read.
+const triageField = (page: Page) => page.locator('#triage-not-exploitable')
+
+/** Sends the Triage card's suppression with no days, which the platform refuses under that field. Nothing is saved. */
+async function sendNoDays(page: Page) {
+  await expect(page.locator('#triage-suppression')).toBeVisible()
+  await page.locator('#triage-suppression').fill('0')
+  await page.locator('#triage-suppression').press('Enter')
+}
+
 /** Answers the read of a project's trust bindings as a platform would that trusts no CI issuer, so that the card says it. */
 async function trustNoIssuer(page: Page) {
   await page.route('**/v1/projects/*/trust-bindings', route => route.fulfill({
@@ -231,6 +250,9 @@ async function trustNoIssuer(page: Page) {
 async function cardOfCiRead(page: Page) {
   await expect(page.getByText('No trust binding yet.', { exact: true })).toBeVisible()
 }
+
+// The dialog that asks why a finding is not exploitable is done once it says after how many days the judgement expires, which it reads.
+const expiresAfter = (page: Page) => page.getByText(/^It expires after \d+ days?, then reads undecided again\.$/)
 
 // The card of CI's trust is done once it has what it draws: with a binding, the job to copy; the dialogs by their first field.
 const jobToCopy = (page: Page) => page.getByText('The job to copy', { exact: true })
@@ -307,7 +329,7 @@ export const mainViews: View[] = [
   { name: 'queue-selected', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('region', { name: 'Bulk triage' }), steps: selectRows },
   { name: 'queue-menu', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('menu'), steps: rowMenu() },
   { name: 'queue-why-false', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: rowMenu('Mark false…') },
-  { name: 'queue-why-not-exploitable', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why not exploitable?', exact: true }), steps: rowMenu('Mark not exploitable…') },
+  { name: 'queue-why-not-exploitable', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: expiresAfter, steps: rowMenu('Mark not exploitable…') },
   { name: 'queue-bulk-why-false', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false? (3 findings)', exact: true }), steps: askWhyThreeAreFalse },
   { name: 'queue-empty', path: ({ empty }) => `/projects/${empty}/findings`, as: people.admin.subject, ready: page => page.getByText('No result yet. Upload one: run quorum with -f json, then drop the file on Upload.', { exact: true }) },
   { name: 'queue-no-match', path: ({ project }) => `/projects/${project}/findings?q=file:no-such-path`, as: people.admin.subject, ready: page => page.getByText('No finding matches these filters.', { exact: true }) },
@@ -321,7 +343,7 @@ export const mainViews: View[] = [
   { name: 'finding-public', path: ({ publicProject, publicFinding }) => `/projects/${publicProject}/findings/${publicFinding}`, as: people.admin.subject, ready: page => page.getByText('the public view withheld reasoning and the finder\'s discarded findings') },
   { name: 'finding-decided', path: ({ project, decided }) => `/projects/${project}/findings/${decided}`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Reopen', exact: true }) },
   { name: 'finding-why-false', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: askWhy('Mark false…') },
-  { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why not exploitable?', exact: true }), steps: askWhy('Mark not exploitable…') },
+  { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: expiresAfter, steps: askWhy('Mark not exploitable…') },
   { name: 'finding-viewer', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot triage: a triager or an admin can.', { exact: true }) },
   { name: 'finding-proposal', path: ({ proposed, proposedFinding }) => `/projects/${proposed}/findings/${proposedFinding}`, as: people.admin.subject, ready: page => page.locator('[data-action="confirm"]') },
   { name: 'finding-proposal-confirm', path: ({ proposed, proposedFinding }) => `/projects/${proposed}/findings/${proposedFinding}`, as: people.admin.subject, ready: page => page.locator('[role="alertdialog"]'), steps: askToConfirm },
@@ -369,7 +391,9 @@ export const mainViews: View[] = [
   { name: 'members-copy-refused', path: () => '/settings/members', as: people.admin.subject, ready: copyFailure, before: refuseTheClipboard, steps: pressCopy },
   { name: 'members-triager', path: () => '/settings/members', as: people.triager.subject, ready: page => page.getByText(/^The members did not load: Your role, triager, cannot open the members page/) },
   { name: 'members-failed', path: () => '/settings/members', as: people.admin.subject, ready: page => page.getByText(/^The members did not load/), before: refuseMembers },
-  { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByRole('heading', { name: 'What the platform chose', level: 1 }) },
+  { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: triageField },
+  { name: 'platform-triage', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.locator('#triage-suppression-error'), steps: sendNoDays },
+  { name: 'platform-triage-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The expiries did not load/), before: refuseExpiries },
   { name: 'platform-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The platform's choices did not load/), before: refuseChoices },
   { name: 'person-menu', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('menu'), steps: openPersonMenu },
   { name: 'project-switcher', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('listbox'), steps: openSwitcher },

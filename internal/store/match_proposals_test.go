@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
 )
 
 // proposalFixture is a project with a run and three findings, committed, which a proposal hangs from.
@@ -167,6 +169,20 @@ func TestTheAliasIndexMigrationReplacesAnInvalidIndex(t *testing.T) {
 	replacesAnInvalidIndex(t, aliasIndex, aliasOn)
 }
 
+// replayMigration14 makes the database one that migration 14 has not run on, and migrates it: goose refuses a version that is
+// missing below the one the database is at, so the migrations above 14 are rolled back first, as an operator who rolled back
+// would, and migrate then runs 14 and each after it again. Rolling back 14 itself would drop the index the test is about.
+func replayMigration14(t *testing.T, d *dbtest.DB, owner *pgx.Conn) (string, error) {
+	t.Helper()
+	if err := store.MigrateDown(context.Background(), d.OwnerConfig, 14, io.Discard); err != nil {
+		t.Fatalf("rolling back to 14: %v", err)
+	}
+	if _, err := owner.Exec(context.Background(), "delete from goose_db_version where version_id = 14"); err != nil {
+		t.Fatal(err)
+	}
+	return migrateAs(t, d.OwnerConfig, "default")
+}
+
 // replacesAnInvalidIndex fails the build of the index of a name, as a unique build does over three findings of one key, two of
 // them merged into the third, and then runs migration 14 again.
 func replacesAnInvalidIndex(t *testing.T, name, on string) {
@@ -213,16 +229,13 @@ func replacesAnInvalidIndex(t *testing.T, name, on string) {
 		t.Fatalf("after the failed build the index is there (%v) and valid (%v), want it there and invalid", found, valid)
 	}
 
-	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 14"); err != nil {
-		t.Fatal(err)
-	}
-	out, err := migrateAs(t, d.OwnerConfig, "default")
+	out, err := replayMigration14(t, d, owner)
 	if err != nil {
 		t.Fatalf("migrating again: %v", err)
 	}
 
-	if !strings.HasPrefix(out, "migrated the database from 13 to 14;") {
-		t.Errorf("migrate said %q, want it to run migration 14 alone", out)
+	if !strings.HasPrefix(out, "migrated the database from 13 to 15;") {
+		t.Errorf("migrate said %q, want it to run migration 14 again, and 15 after it", out)
 	}
 	rebuilt, valid, unique, found := theIndex(t, owner, name)
 	if !found || !valid || unique {
@@ -233,10 +246,7 @@ func replacesAnInvalidIndex(t *testing.T, name, on string) {
 	}
 
 	// A migration that finds the index holding keeps it: nothing is built again.
-	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 14"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := migrateAs(t, d.OwnerConfig, "default"); err != nil {
+	if _, err := replayMigration14(t, d, owner); err != nil {
 		t.Fatalf("migrating a third time: %v", err)
 	}
 	if kept, valid, _, found := theIndex(t, owner, name); !found || !valid || kept != rebuilt {

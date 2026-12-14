@@ -73,6 +73,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   fake.answer('GET /v1/projects', { body: [] })
+  fake.answer('GET /v1/settings/triage', { body: { notExploitableDays: 180, suppressionDays: 180 } })
   useSession().reset()
   useSession().config.value = platformConfig()
   useProjects().reset()
@@ -306,6 +307,16 @@ describe('triagePanel', () => {
       expect(document.body.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe('A not exploitable judgement needs its reason.')
       expect(toast).not.toHaveBeenCalled()
       expect(wrapper.get('dd').text()).toBe('undecided')
+    })
+
+    it('says in Why not exploitable? how many days the organization has set it to hold', async () => {
+      fake.answer('GET /v1/settings/triage', { body: { notExploitableDays: 45, suppressionDays: 180 } })
+      const wrapper = await panel()
+
+      await press(wrapper, 'not-exploitable')
+      await flushPromises()
+
+      expect(document.body.querySelector('[role="dialog"]')!.textContent).toContain('It expires after 45 days, then reads undecided again.')
     })
 
     it('forgets a refusal when the dialog is opened again, and closes on Cancel with the focus back on its button', async () => {

@@ -118,6 +118,8 @@ An admin reads what the platform chose on the platform page, `/settings/platform
 | `CI's trust` | The hosts of the CI issuers whose tokens the platform checks, against the keys each publishes, and how long a submit token lives; or that no issuer is trusted, so that results arrive by upload, or from a terminal with a person's sign-in | `QUORUM_PLATFORM_CI_ISSUERS` |
 | `First admin` | How the first admin is named, and whether it still does anything; shown only while the variable is set | `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` |
 
+After `Uploads` the page draws a card of its own, `Triage`, which is no line of the log: the organization's expiries, `Not exploitable holds for` and `A suppression holds for`, in days, 180 each until an admin sets others, with `Save`. An admin (`settings.write`) edits them; a role that reads the page and may not write reads `A not exploitable judgement holds 180 days; a suppression 180 days.`, with the days the organization holds. The days are an organization's choice that the database keeps, [not a setting of the deployment](./10-the-queue-and-triage.md#when-a-judgement-expires).
+
 The page reads nothing else and holds no secret: no database address or password, no client secret and no session key. A card of a choice the platform makes no line for, such as the database's with no database, is not drawn. The page is an admin's (`settings.read`); another role that opens it is told which role can. The sidebar shows it, as `Platform` under `Administration`, to an admin alone.
 
 ## What the platform prints at start

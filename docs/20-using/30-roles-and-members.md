@@ -27,10 +27,11 @@ Each route names the permission it needs, and the permission is one of three kin
 | `decisions.write` | Recording a decision on a finding, and confirming or splitting a proposal | no | yes | yes |
 | `projects.write` | Adding a project, changing it, archiving it and restoring it, and reading and setting what its CI may submit | no | no | yes |
 | `settings.read` | What the platform chose, which [the platform page](./40-configuration.md#where-each-setting-is-shown), `/settings/platform`, shows | no | no | yes |
+| `settings.write` | Setting the organization's expiries, the days a not exploitable judgement and a suppression hold, in [the platform page's `Triage` card](./10-the-queue-and-triage.md#when-a-judgement-expires), and deciding that a not exploitable judgement never expires | no | no | yes |
 | `members.read` | The list of members and their roles | no | no | yes |
 | `members.write` | Giving a member a role, changing it or taking it away | no | no | yes |
 
-[The API](../95-reference/10-api.md#the-routes-so-far) names the permission of each route it holds, and the document's `x-permission` names it on each operation. The routes of the projects, the runs, the findings and the decisions are each under the permission above.
+[The API](../95-reference/10-api.md#the-routes-so-far) names the permission of each route it holds, and the document's `x-permission` names it on each operation. The routes of the projects, the runs, the findings and the decisions are each under the permission above. The organization's expiries are read under `findings.read`, so that every role reads the days the dialogs that record a judgement say, and set under `settings.write`.
 
 **A request is refused, never guessed.** A request with no session is answered 401 `auth.required`. A request whose person's role does not hold the permission is answered 403 `authz.denied`, with the title `Your role cannot do this.`, and the same for every project of the organization, since a project inherits the role. A role that cannot be read, because the database did not answer, is a 500 and never a role.
 
@@ -49,6 +50,7 @@ They need an admin to give them one, and the admin needs to know who they are: t
 | Triage a finding or a batch, confirm or split a proposal | | yes | yes | `decisions.write` |
 | Add a project, edit it, archive it, restore it, and set what its CI may submit | | | yes | `projects.write` |
 | Members and the platform's choices | | | yes | `members.read`, `members.write`, `settings.read` |
+| Set how long a not exploitable judgement and a suppression hold, and decide that a not exploitable judgement never expires | | | yes | `settings.write` |
 
 The app does not keep this table. It reads each role and the permissions the platform holds for it from `GET /v1/config`, which answers `roles` as a list, the lowest role first, each `{ "name", "permissions" }`; a page that cannot do what a person's role cannot says which roles can, from that list: `Your role, viewer, cannot upload: a triager or an admin can.` The sidebar's `Administration` group, `Members` and `Platform`, is an admin's.
 

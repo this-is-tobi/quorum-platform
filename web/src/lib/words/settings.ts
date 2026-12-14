@@ -117,3 +117,28 @@ export const choiceCards: Readonly<Record<string, string>> = {
 
 /** The title of the card of a line that holds no name. */
 export const otherChoice = 'Other'
+
+/** What the read of the organization's expiries is of, which the Triage card and the reason dialog say when it is slow or failed. */
+export const expiriesWhat = 'the expiries'
+
+/** How many days, as a sentence says them: 1 day, 180 days. */
+function dayCount(days: number): string {
+  return `${days} ${days === 1 ? 'day' : 'days'}`
+}
+
+/**
+ * The platform page's Triage card (the design's 5.9): the days a decision holds, which an admin sets. The two labels read as a
+ * sentence with the field and `days` after them; a role that cannot set them is told what they are (`holds`).
+ */
+export const triageCard = {
+  title: 'Triage',
+  help: 'A decision takes the days set when it is recorded. An admin may decide that one never expires.',
+  notExploitable: 'Not exploitable holds for',
+  suppression: 'A suppression holds for',
+  days: 'days',
+  range: 'Each is 1 to 3,650 days.',
+  save: 'Save',
+  saved: 'Saved.',
+  action: 'set how long a decision holds',
+  holds: (notExploitable: number, suppression: number) => `A not exploitable judgement holds ${dayCount(notExploitable)}; a suppression ${dayCount(suppression)}.`,
+} as const

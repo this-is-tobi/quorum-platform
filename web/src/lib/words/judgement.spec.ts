@@ -85,7 +85,8 @@ describe('the dialogs\' words', () => {
   })
 
   it('asks why a finding is not exploitable, in the design\'s words', () => {
-    expect(whyNotExploitable).toEqual({
+    const { expires: _expires, ...rest } = whyNotExploitable
+    expect(rest).toEqual({
       title: 'Why not exploitable?',
       reasons: [
         { value: 'not-in-execute-path', words: 'Not in the execute path' },
@@ -93,9 +94,14 @@ describe('the dialogs\' words', () => {
         { value: 'mitigated', words: 'Mitigated' },
       ],
       note: 'Note (optional)',
-      expires: 'It expires after 180 days, then reads undecided again.',
       cancel: 'Cancel',
       record: 'Record not exploitable',
     })
+  })
+
+  it('says how long a not exploitable judgement holds in the days the organization set, never a fixed number', () => {
+    expect(whyNotExploitable.expires(180)).toBe('It expires after 180 days, then reads undecided again.')
+    expect(whyNotExploitable.expires(30)).toBe('It expires after 30 days, then reads undecided again.')
+    expect(whyNotExploitable.expires(1)).toBe('It expires after 1 day, then reads undecided again.')
   })
 })

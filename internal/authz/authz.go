@@ -44,6 +44,7 @@ const (
 	FindingsRead   routes.Permission = "findings.read"
 	DecisionsWrite routes.Permission = "decisions.write"
 	SettingsRead   routes.Permission = "settings.read"
+	SettingsWrite  routes.Permission = "settings.write"
 	MembersRead    routes.Permission = "members.read"
 	MembersWrite   routes.Permission = "members.write"
 )
@@ -54,7 +55,7 @@ const (
 var permissions = func() map[Role][]routes.Permission {
 	viewer := []routes.Permission{ProjectsRead, RunsRead, FindingsRead}
 	triager := append(slices.Clone(viewer), RunsUpload, DecisionsWrite)
-	admin := append(slices.Clone(triager), ProjectsWrite, MembersRead, MembersWrite, SettingsRead)
+	admin := append(slices.Clone(triager), ProjectsWrite, MembersRead, MembersWrite, SettingsRead, SettingsWrite)
 	return map[Role][]routes.Permission{Viewer: viewer, Triager: triager, Admin: admin}
 }()
 
@@ -140,6 +141,21 @@ func roleIn(ctx context.Context, q *db.Queries, p authn.Principal) (Role, error)
 		return "", nil
 	}
 	return Role(relation), err
+}
+
+// HoldsIn says whether the role p holds in the organization, read in the transaction q belongs to, holds the permission. It
+// is for a handler that decides on what a person may do inside a transaction of its own, which Check could not be asked from
+// without taking a second connection of the pool while it holds the first. A submit token holds one permission over one
+// project and a CI job has no role, so neither holds one here. A read that fails is an error and never a refusal read as a role.
+func HoldsIn(ctx context.Context, q *db.Queries, p authn.Principal, permission routes.Permission) (bool, error) {
+	if p.ID == uuid.Nil || p.Scope != nil {
+		return false, nil
+	}
+	role, err := roleIn(ctx, q, p)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(permissions[role], permission), nil
 }
 
 // Describe is p's role and what it lets them do, as words, which GET /v1/me shows: both

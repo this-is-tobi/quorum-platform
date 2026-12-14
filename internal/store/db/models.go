@@ -71,40 +71,53 @@ type Finding struct {
 }
 
 type FindingState struct {
-	ID                 uuid.UUID
-	OrgID              uuid.UUID
-	ProjectID          uuid.UUID
-	Number             int32
-	Fingerprint        string
-	Profile            string
-	File               string
-	Category           string
-	Function           *string
-	FirstRun           int32
-	LastRun            int32
-	FirstSeenAt        time.Time
-	LastSeenAt         time.Time
-	Occurrences        int32
-	MergedInto         *uuid.UUID
-	OccurrenceID       uuid.UUID
-	List               string
-	Line               *int32
-	Rule               *string
-	Summary            string
-	Confidence         *string
-	KeptVotes          *int32
-	TotalVotes         *int32
-	Rank               int32
-	JudgementID        uuid.UUID
-	Judgement          string
-	JudgementReason    *string
-	JudgementLocations []byte
-	JudgementExpiresAt *time.Time
-	JudgementDecider   string
-	JudgementAt        time.Time
-	LifecycleID        uuid.UUID
-	Lifecycle          string
-	LifecycleAt        time.Time
+	ID                   uuid.UUID
+	OrgID                uuid.UUID
+	ProjectID            uuid.UUID
+	Number               int32
+	Fingerprint          string
+	Profile              string
+	File                 string
+	Category             string
+	Function             *string
+	FirstRun             int32
+	LastRun              int32
+	FirstSeenAt          time.Time
+	LastSeenAt           time.Time
+	Occurrences          int32
+	MergedInto           *uuid.UUID
+	OccurrenceID         uuid.UUID
+	List                 string
+	Line                 *int32
+	Rule                 *string
+	Summary              string
+	Confidence           *string
+	KeptVotes            *int32
+	TotalVotes           *int32
+	Rank                 int32
+	JudgementID          uuid.UUID
+	Judgement            string
+	JudgementReason      *string
+	JudgementLocations   []byte
+	JudgementExpiresAt   *time.Time
+	JudgementDecider     string
+	JudgementAt          time.Time
+	LifecycleID          uuid.UUID
+	Lifecycle            string
+	LifecycleAt          time.Time
+	SuppressionID        uuid.UUID
+	SuppressionValue     string
+	SuppressionExpiresAt *time.Time
+	SuppressionTrigger   []byte
+}
+
+type LifecycleRule struct {
+	ID               uuid.UUID
+	OrgID            uuid.UUID
+	ProjectID        uuid.UUID
+	ResolveAfterRuns int32
+	UpdatedBy        uuid.UUID
+	UpdatedAt        time.Time
 }
 
 type LocalCode struct {
@@ -173,6 +186,14 @@ type Occurrence struct {
 	Confidence   *string
 	RelatedCode  []byte
 	Function     *string
+}
+
+type OrgSetting struct {
+	OrgID              uuid.UUID
+	NotExploitableDays int32
+	SuppressionDays    int32
+	UpdatedBy          *uuid.UUID
+	UpdatedAt          *time.Time
 }
 
 type Organization struct {

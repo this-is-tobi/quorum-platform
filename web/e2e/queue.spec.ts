@@ -194,6 +194,7 @@ test('records a reason from a row\'s menu, in the dialog of its judgement, and g
   await openMenu(page, second!.number)
   await page.getByRole('menuitem', { name: 'Mark not exploitable…', exact: true }).click()
   const not = page.getByRole('dialog', { name: 'Why not exploitable?', exact: true })
+  await expect(not).toContainText('It expires after 180 days, then reads undecided again.')
   await not.getByRole('radio', { name: /^Not in the execute path/ }).click()
   await not.getByRole('button', { name: 'Record not exploitable' }).click()
   await expect(said(page, 'Recorded: not exploitable: not in the execute path.')).toBeVisible()

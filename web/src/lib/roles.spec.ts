@@ -5,7 +5,7 @@ import { rolesWith } from './roles'
 const roles = [
   { name: 'viewer', permissions: ['projects.read', 'runs.read'] },
   { name: 'triager', permissions: ['projects.read', 'runs.read', 'runs.upload', 'decisions.write'] },
-  { name: 'admin', permissions: ['projects.read', 'runs.read', 'runs.upload', 'decisions.write', 'members.write', 'settings.read'] },
+  { name: 'admin', permissions: ['projects.read', 'runs.read', 'runs.upload', 'decisions.write', 'members.write', 'settings.read', 'settings.write'] },
 ]
 
 afterEach(() => {
@@ -19,6 +19,7 @@ describe('rolesWith', () => {
     ['decisions.write', ['triager', 'admin']],
     ['members.write', ['admin']],
     ['settings.read', ['admin']],
+    ['settings.write', ['admin']],
     ['proofs.view', []],
   ])('names the roles the config lists as holding %s', (permission, names) => {
     useSession().config.value = { version: '0.2.0', mode: 'oidc', quorum: { first: '', last: '' }, cspReportOnly: false, roles }
