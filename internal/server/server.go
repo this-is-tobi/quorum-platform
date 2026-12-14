@@ -30,6 +30,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/citrust"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
+	"github.com/this-is-tobi/quorum-platform/internal/device"
 	"github.com/this-is-tobi/quorum-platform/internal/findings"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/members"
@@ -113,7 +114,8 @@ type Deps struct {
 	Clock func() time.Time
 	// Limiter is the limit per source address that the routes anyone may call and that spend the platform's
 	// time share: 60 requests a minute and a burst of 20 for each address, under 600 a minute for the server,
-	// at most 10 000 addresses held. Default: that, measured by Clock.
+	// at most 10 000 addresses held, and 1,200 a minute with 100 at once for the polls of terminals that the limit
+	// leaves alone. Default: that, measured by Clock.
 	Limiter *api.SourceLimiter
 	// AppListener and InternalListener are sockets already bound, as a service
 	// manager or a test hands them over. Default: bind the configured addresses.
@@ -188,6 +190,9 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	tokens.Register(a, reg, tokens.Deps{
 		Store: deps.Store, Verifier: ciVerifier(cfg, deps.Clock), PublicURL: publicOrigin(cfg), Limiter: deps.Limiter,
 		Clock: deps.Clock, Log: deps.Logger,
+	})
+	device.Register(a, reg, device.Deps{
+		Store: deps.Store, PublicURL: publicOrigin(cfg), Limiter: deps.Limiter, Clock: deps.Clock, Log: deps.Logger,
 	})
 	ingest.Register(a, reg, deps.Store, deps.Contracts, deps.Metrics, cfg.MaxResultBytes)
 	var checker triage.Checker = authz.New(deps.Store)
@@ -549,9 +554,9 @@ func bind(given net.Listener, address string) (net.Listener, error) {
 	return listener, nil
 }
 
-// keepTokenHouse deletes the submit tokens that ended more than an hour ago, at each housekeeping tick until ctx ends, and
-// says so in the log when a pass fails: a token that ended is never found, so a pass that fails only leaves the rows for the
-// next.
+// keepTokenHouse deletes the submit tokens and the device sign-ins that ended more than an hour ago, at each housekeeping tick
+// until ctx ends, and says so in the log when a pass fails: a token or a sign-in that ended is never found, so a pass that
+// fails only leaves the rows for the next.
 func keepTokenHouse(ctx context.Context, deps Deps) {
 	ticker := time.NewTicker(deps.HousekeepEvery)
 	defer ticker.Stop()
@@ -561,9 +566,14 @@ func keepTokenHouse(ctx context.Context, deps Deps) {
 			return
 		case <-ticker.C:
 		}
-		err := deps.Store.WithOrg(ctx, func(q *db.Queries) error { return tokens.Sweep(ctx, q, deps.Clock()) })
+		err := deps.Store.WithOrg(ctx, func(q *db.Queries) error {
+			if err := tokens.Sweep(ctx, q, deps.Clock()); err != nil {
+				return err
+			}
+			return device.Sweep(ctx, q, deps.Clock())
+		})
 		if err != nil && ctx.Err() == nil {
-			deps.Logger.Warn("deleting the submit tokens that ended failed", "error", err.Error())
+			deps.Logger.Warn("deleting the submit tokens and device sign-ins that ended failed", "error", err.Error())
 		}
 	}
 }

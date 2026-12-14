@@ -3,7 +3,7 @@ bin/
 .tools/
 
 # What `goreleaser release --snapshot` writes: the runner's archives and checksums
-dist/
+/dist/
 
 # Test artifacts
 coverage.out

@@ -389,9 +389,9 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 	return outcome, nil
 }
 
-// heldToAnother says whether p is a CI job's submit token, held to a project, that is not the one asked for.
+// heldToAnother says whether p is a submit token, a CI job's or a person's, held to a project that is not the one asked for.
 func heldToAnother(p authn.Principal, project uuid.UUID) bool {
-	return p.Scope != nil && p.ID == uuid.Nil && project != p.Scope.Project
+	return p.Scope != nil && project != p.Scope.Project
 }
 
 // holdToken makes a submit token live, and holds its row, for the transaction that writes its run. A session holds no
@@ -410,7 +410,7 @@ func holdToken(ctx context.Context, q *db.Queries, p authn.Principal) error {
 
 // provenanceOf is how a result reached the platform, from who sent it. A CI job's submit token makes a run of the
 // provenance ci that keeps the claims the token carries, as they are, and names no uploader, since no person of the
-// platform sent it. A person's session makes an upload, and names them.
+// platform sent it. A person's session, or the token they allowed a terminal to hold, makes an upload, and names them.
 func provenanceOf(p authn.Principal) (provenance string, uploader *uuid.UUID, claims []byte) {
 	if p.Scope != nil && p.ID == uuid.Nil {
 		return "ci", nil, p.Scope.Claims

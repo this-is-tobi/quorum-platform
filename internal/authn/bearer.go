@@ -76,21 +76,28 @@ func bearerToken(r *http.Request) (string, bool) {
 }
 
 // resolveBearer is the principal a submit token stands for: the token is found by its hash while it lasts, and a token
-// that is unknown, that ended, that no trust binding holds or that carries no claims is refused alike. A token that a
-// binding's replacement or deletion ended is one that ended, which the lookup does not find, so no check of the binding
+// that is unknown, that ended, or that is neither a trust binding's with its claims nor a person's is refused alike. A token
+// that a binding's replacement or deletion ended is one that ended, which the lookup does not find, so no check of the binding
 // is made here.
 //
-// A person's token, which nothing issues yet, is refused: it names no binding, and a principal for it is made where
-// the token is.
+// A person's token, which the device grant gives to the terminal that a person allowed, stands for that person: they are read
+// as they are known now, and the principal holds the token's scope and their id, so that every check of what it may do reads
+// their role at the time of the request, and a person who lost the role loses the token's use with it.
 func (s *Sessions) resolveBearer(ctx context.Context, r *http.Request) (Principal, error) {
 	raw, ok := bearerToken(r)
 	if !ok {
 		return Principal{}, TokenInvalid()
 	}
 	var row db.SubmitToken
+	var person db.GetPrincipalRow
 	err := s.Store.WithOrgRead(ctx, func(q *db.Queries) error {
 		var err error
-		row, err = q.SubmitTokenByHash(ctx, HashSubmitToken(raw))
+		if row, err = q.SubmitTokenByHash(ctx, HashSubmitToken(raw)); err != nil {
+			return err
+		}
+		if row.BindingID == nil && row.PersonID != nil {
+			person, err = q.GetPrincipal(ctx, *row.PersonID)
+		}
 		return err
 	})
 	if errors.Is(err, store.ErrNoRows) {
@@ -101,14 +108,22 @@ func (s *Sessions) resolveBearer(ctx context.Context, r *http.Request) (Principa
 	}
 	// The query holds the database's clock to the token's end, and the platform's own is held to it here, as a session's
 	// ends are: the token lives for the shorter of the two.
-	repository := repositoryOf(row.Claims)
-	if row.BindingID == nil || row.Issuer == nil || repository == "" || !s.now().Before(row.ExpiresAt) {
+	if !s.now().Before(row.ExpiresAt) {
 		return Principal{}, TokenInvalid()
 	}
-	return Principal{
-		Issuer: *row.Issuer, Subject: repository, Name: "CI of " + repository,
-		Scope: &Scope{Project: row.ProjectID, Permission: SubmitTokenPermission, TokenID: row.ID, Claims: row.Claims},
-	}, nil
+	scope := &Scope{Project: row.ProjectID, Permission: SubmitTokenPermission, TokenID: row.ID}
+	if row.BindingID == nil {
+		if row.PersonID == nil {
+			return Principal{}, TokenInvalid()
+		}
+		return Principal{ID: person.ID, Issuer: person.Issuer, Subject: person.Subject, Name: person.Name, Email: person.Email, Scope: scope}, nil
+	}
+	repository := repositoryOf(row.Claims)
+	if row.Issuer == nil || repository == "" {
+		return Principal{}, TokenInvalid()
+	}
+	scope.Claims = row.Claims
+	return Principal{Issuer: *row.Issuer, Subject: repository, Name: "CI of " + repository, Scope: scope}, nil
 }
 
 // repositoryOf is the repository a submit token's claims name, empty for claims that name none.

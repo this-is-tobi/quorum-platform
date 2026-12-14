@@ -12,7 +12,7 @@ export const ciAnchor = 'results-from-ci'
 export const ciLead = 'A CI job sends each result here with quorum-runner, with no upload. The platform checks the job\'s token against a trust binding: the repository, the workflow and the events it accepts.'
 
 /** What the card says while the platform trusts no CI issuer, which an operator sets. */
-export const ciOff = 'This platform trusts no CI issuer, so results arrive by upload alone. An operator sets QUORUM_PLATFORM_CI_ISSUERS.'
+export const ciOff = 'This platform trusts no CI issuer, so results arrive by upload, or from a terminal with a person\'s sign-in. An operator sets QUORUM_PLATFORM_CI_ISSUERS.'
 
 /** What a project with no binding says, and the button that opens the form that adds one. */
 export const noBinding = 'No trust binding yet.'

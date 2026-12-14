@@ -74,7 +74,7 @@
             "type": "string"
           },
           "expires_in": {
-            "description": "Seconds the token lives, 600. There is no refresh token: the CI asks for a new CI token and exchanges it again.",
+            "description": "Seconds the token lives: 600 for a CI's token, and for a device token the seconds left of the ten that began when the person allowed the code. There is no refresh token: the CI asks for a new CI token and exchanges it again.",
             "format": "int64",
             "type": "integer"
           },
@@ -499,7 +499,7 @@
         "additionalProperties": false,
         "properties": {
           "issuers": {
-            "description": "The host of each CI issuer whose tokens the platform checks, with its port when the issuer's URL names one. Empty when none is trusted: results then arrive by upload alone.",
+            "description": "The host of each CI issuer whose tokens the platform checks, with its port when the issuer's URL names one. Empty when none is trusted: results then arrive by upload, or from a terminal with a person's sign-in.",
             "items": {
               "type": "string"
             },
@@ -773,6 +773,29 @@
         ],
         "type": "object"
       },
+      "Decided": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "description": "What the sign-in is now.",
+            "enum": [
+              "allowed",
+              "denied"
+            ],
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the sign-in ends, ten minutes after the terminal began it: a token that was allowed and is not taken by then is never given.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "Decider": {
         "additionalProperties": false,
         "properties": {
@@ -1000,6 +1023,30 @@
         "required": [
           "axis",
           "value"
+        ],
+        "type": "object"
+      },
+      "DeviceDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "description": "allow gives the terminal that began the sign-in a submit token of the person's, for ten minutes and for this project; deny refuses it.",
+            "enum": [
+              "allow",
+              "deny"
+            ],
+            "type": "string"
+          },
+          "userCode": {
+            "description": "The code as the person typed it: upper or lower case, with or without the dash or a space between the groups.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "userCode",
+          "decision"
         ],
         "type": "object"
       },
@@ -3206,6 +3253,41 @@
         ],
         "type": "object"
       },
+      "Started": {
+        "additionalProperties": false,
+        "properties": {
+          "device_code": {
+            "description": "What the terminal polls the token service with: 32 random bytes in 43 characters of base64url, secret to the terminal.",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "Seconds the sign-in waits for a person: 600.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "interval": {
+            "description": "Seconds the terminal waits between two polls: 5.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "user_code": {
+            "description": "What the person types on the project's page: eight letters of BCDFGHJKLMNPQRSTVWXZ, in two groups of four.",
+            "type": "string"
+          },
+          "verification_uri": {
+            "description": "The page of the project where the person types the code: the platform's address, then /projects/\u003cslug\u003e/device.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_uri",
+          "expires_in",
+          "interval"
+        ],
+        "type": "object"
+      },
       "SubmissionRef": {
         "additionalProperties": false,
         "properties": {
@@ -3550,6 +3632,108 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/auth/device": {
+      "post": {
+        "description": "RFC 8628's device authorization request, for quorum-runner (`client_id=quorum-runner`) on a machine with no browser: `resource` names the project, \u003cpublic URL\u003e/v1/projects/\u003cslug\u003e. The answer is a device code, which the terminal keeps, and a user code of eight letters, which it shows with the address of the project's page: a person signed in at the platform types the code there and allows it, within ten minutes. The terminal polls POST /v1/token with the device code, no faster than the interval, for the submit token of the person who allowed it. There is no verification_uri_complete: the person types the code, so that a link that carries it cannot be phished. The request carries X-Quorum-Platform: 1, as every request that changes something does, and shares the limit per source of the token service. A client other than quorum-runner, and a resource that is no project of this platform, are 400 token.invalid-request.",
+        "operationId": "start-device-sign-in",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "client_id": {
+                    "description": "Always the platform's own runner.",
+                    "enum": [
+                      "quorum-runner"
+                    ],
+                    "type": "string"
+                  },
+                  "resource": {
+                    "description": "The project to submit to, \u003cpublic URL\u003e/v1/projects/\u003cslug\u003e.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "client_id",
+                  "resource"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "The start of RFC 8628's device sign-in, as a form: each parameter once, at most 4 KiB in all."
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "description": "no-store: the answer holds the device code.",
+                  "type": "string"
+                }
+              },
+              "Pragma": {
+                "schema": {
+                  "description": "no-cache.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is not accepted: token.invalid-request."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The source has sent more requests than it may: request.throttled.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the source may try again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any other problem: request.cross-site, request.wrong-host, request.timeout, request.abandoned or internal."
+          }
+        },
+        "summary": "Begin a sign-in from a terminal",
+        "tags": [
+          "tokens"
+        ],
+        "x-permission": "public"
+      }
+    },
     "/auth/local": {
       "post": {
         "description": "The single-machine mode alone: with an identity provider, 404. A code is used once, valid for 10 minutes, and five wrong tries end every code still live.",
@@ -4289,6 +4473,61 @@
           "projects"
         ],
         "x-permission": "projects.write"
+      }
+    },
+    "/v1/projects/{project}/device-sign-ins": {
+      "post": {
+        "description": "A person who may upload to the project (`runs.upload`) types the code a terminal shows and chooses allow or deny. Allowed, the terminal that began the sign-in is given, once, a submit token for this project that is the person's: it uploads as them for ten minutes while their role holds runs.upload, and it takes no other permission. A code that no sign-in of this project waits under, because it is wrong, was decided already or ended, is 404 device.unknown-code. A person's fifth wrong code in ten minutes is the last the platform reads: the next, whatever it is, is 429 request.throttled until the oldest is ten minutes old. The count is of the person, not their session, and of the server that read it. An archived project allows none: 409 project.archived.",
+        "operationId": "decide-device-sign-in",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decided"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any problem: authz.denied, project.not-found, device.unknown-code, project.archived, request.throttled or request.invalid."
+          }
+        },
+        "summary": "Allow or deny the sign-in of a terminal, by the code it shows",
+        "tags": [
+          "projects"
+        ],
+        "x-permission": "runs.upload"
       }
     },
     "/v1/projects/{project}/findings": {
@@ -5428,53 +5667,87 @@
     },
     "/v1/token": {
       "post": {
-        "description": "RFC 8693's token exchange, for a CI job that holds the OpenID Connect token its forge gave it: the token is verified against the keys of the issuer, held to a trust binding of the project that `resource` names, and, once, exchanged for a submit token that uploads a result to that project for ten minutes, with no refresh token. The request carries X-Quorum-Platform: 1, as every request that changes something does. Every refusal is a problem with RFC 6749's `error` and `error_description`, 400 for a request or a token the platform does not accept, 429 for a source over its limit and 503 when the token's issuer did not answer: a project that does not exist and a binding that refuses are answered alike, so that the service tells nobody which projects exist.",
+        "description": "RFC 8693's token exchange, for a CI job that holds the OpenID Connect token its forge gave it: the token is verified against the keys of the issuer, held to a trust binding of the project that `resource` names, and, once, exchanged for a submit token that uploads a result to that project for ten minutes, with no refresh token. RFC 8628's device grant, `urn:ietf:params:oauth:grant-type:device_code`, for a terminal that began a sign-in at `POST /auth/device`: it polls with its `device_code` and `client_id=quorum-runner`, no faster than the interval it was given, and is answered 400 `token.authorization-pending` while no person has allowed the code, `token.slow-down` when it asked too soon, `token.access-denied`, `token.expired` or `token.invalid-grant` when the sign-in is over, and, once, a submit token of the person who allowed it, for the project of the sign-in. The request carries X-Quorum-Platform: 1, as every request that changes something does. Every refusal is a problem with RFC 6749's `error` and `error_description`, 400 for a request or a token the platform does not accept, 429 for a source over its limit and 503 when the token's issuer did not answer: a project that does not exist and a binding that refuses are answered alike, so that the service tells nobody which projects exist.",
         "operationId": "exchange-token",
         "requestBody": {
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "properties": {
-                  "audience": {
-                    "description": "The platform's public URL exactly, with no trailing slash: the audience the token was asked for.",
-                    "type": "string"
-                  },
-                  "grant_type": {
-                    "description": "Always the token exchange: any other grant is 400 token.unsupported-grant.",
-                    "enum": [
-                      "urn:ietf:params:oauth:grant-type:token-exchange"
+                "oneOf": [
+                  {
+                    "properties": {
+                      "audience": {
+                        "description": "The platform's public URL exactly, with no trailing slash: the audience the token was asked for.",
+                        "type": "string"
+                      },
+                      "grant_type": {
+                        "description": "The token exchange: a grant that is neither this nor the device grant is 400 token.unsupported-grant.",
+                        "enum": [
+                          "urn:ietf:params:oauth:grant-type:token-exchange"
+                        ],
+                        "type": "string"
+                      },
+                      "resource": {
+                        "description": "The project to submit to, \u003cpublic URL\u003e/v1/projects/\u003cslug\u003e.",
+                        "type": "string"
+                      },
+                      "subject_token": {
+                        "description": "The OpenID Connect token the CI's forge gave the job, at most 8 KiB.",
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "subject_token_type": {
+                        "description": "Always an ID token.",
+                        "enum": [
+                          "urn:ietf:params:oauth:token-type:id_token"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "grant_type",
+                      "subject_token",
+                      "subject_token_type",
+                      "audience",
+                      "resource"
                     ],
-                    "type": "string"
+                    "title": "A token exchange",
+                    "type": "object"
                   },
-                  "resource": {
-                    "description": "The project to submit to, \u003cpublic URL\u003e/v1/projects/\u003cslug\u003e.",
-                    "type": "string"
-                  },
-                  "subject_token": {
-                    "description": "The OpenID Connect token the CI's forge gave the job, at most 8 KiB.",
-                    "maxLength": 8192,
-                    "type": "string"
-                  },
-                  "subject_token_type": {
-                    "description": "Always an ID token.",
-                    "enum": [
-                      "urn:ietf:params:oauth:token-type:id_token"
+                  {
+                    "properties": {
+                      "client_id": {
+                        "description": "Always the platform's own runner.",
+                        "enum": [
+                          "quorum-runner"
+                        ],
+                        "type": "string"
+                      },
+                      "device_code": {
+                        "description": "The device code the start of the sign-in answered.",
+                        "type": "string"
+                      },
+                      "grant_type": {
+                        "description": "The device grant of RFC 8628.",
+                        "enum": [
+                          "urn:ietf:params:oauth:grant-type:device_code"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "grant_type",
+                      "device_code",
+                      "client_id"
                     ],
-                    "type": "string"
+                    "title": "A poll of a device code",
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "grant_type",
-                  "subject_token",
-                  "subject_token_type",
-                  "audience",
-                  "resource"
-                ],
-                "type": "object"
+                ]
               }
             }
           },
-          "description": "The token exchange of RFC 8693, as a form: each parameter once, at most 16 KiB in all."
+          "description": "A token exchange of RFC 8693 or a poll of RFC 8628's device grant, as a form: each parameter once, at most 16 KiB in all."
         },
         "responses": {
           "200": {
@@ -5509,7 +5782,7 @@
                 }
               }
             },
-            "description": "The request or the CI's token is not accepted: token.invalid-request, token.unsupported-grant, token.audience, token.untrusted-issuer, token.invalid, token.stale, token.replayed, token.event-refused or token.no-binding."
+            "description": "The request, the CI's token or the device code is not accepted: token.invalid-request, token.unsupported-grant, token.audience, token.untrusted-issuer, token.invalid, token.stale, token.replayed, token.event-refused, token.no-binding, token.authorization-pending, token.slow-down, token.access-denied, token.expired or token.invalid-grant."
           },
           "429": {
             "content": {
@@ -5558,7 +5831,7 @@
             "description": "Any other problem: request.cross-site, request.wrong-host, request.timeout, request.abandoned or internal."
           }
         },
-        "summary": "Exchange a CI's token for a submit token",
+        "summary": "Exchange a CI's token, or a device code a person allowed, for a submit token",
         "tags": [
           "tokens"
         ],

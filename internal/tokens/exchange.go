@@ -1,26 +1,19 @@
 package tokens
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"net/url"
-	"os"
 	"reflect"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/uuid"
@@ -28,7 +21,6 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
 	"github.com/this-is-tobi/quorum-platform/internal/citrust"
-	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
@@ -83,7 +75,8 @@ type exchangeOutput struct {
 }
 
 // Register adds the token service's one route, POST /v1/token: public, since the CI's token is what proves who is
-// asking, and bounded before anything is read by the limit per source and the size of the form.
+// asking, and bounded by the limit per source, which every request is counted in but the poll of a terminal that keeps its
+// device sign-in's interval, and by the size of the form.
 func Register(a huma.API, reg *routes.Registry, d Deps) {
 	if d.Verifier == nil || d.Limiter == nil {
 		panic("tokens.Register: the token service needs a verifier of the CI's tokens and a limit per source")
@@ -109,110 +102,73 @@ func Register(a huma.API, reg *routes.Registry, d Deps) {
 		}
 		return response
 	}
-	requestBody := &huma.RequestBody{Description: "The token exchange of RFC 8693, as a form: each parameter once, at most 16 KiB in all."}
+	requestBody := &huma.RequestBody{Description: "A token exchange of RFC 8693 or a poll of RFC 8628's device grant, as a form: each parameter once, at most 16 KiB in all."}
 	api.Register(a, reg, huma.Operation{
 		OperationID: "exchange-token",
 		Method:      http.MethodPost,
 		Path:        "/v1/token",
-		Summary:     "Exchange a CI's token for a submit token",
+		Summary:     "Exchange a CI's token, or a device code a person allowed, for a submit token",
 		Description: "RFC 8693's token exchange, for a CI job that holds the OpenID Connect token its forge gave it: the token is verified " +
 			"against the keys of the issuer, held to a trust binding of the project that `resource` names, and, once, exchanged for a " +
-			"submit token that uploads a result to that project for ten minutes, with no refresh token. The request carries X-Quorum-Platform: 1, " +
-			"as every request that changes something does. Every refusal is a problem with RFC 6749's `error` and `error_description`, 400 for a " +
-			"request or a token the platform does not accept, 429 for a source over its limit and 503 when the token's issuer did not answer: " +
-			"a project that does not exist and a binding that refuses are answered alike, so that the service tells nobody which projects exist.",
+			"submit token that uploads a result to that project for ten minutes, with no refresh token. RFC 8628's device grant, " +
+			"`" + grantDevice + "`, for a terminal that began a sign-in at `POST /auth/device`: it polls with its `device_code` and " +
+			"`client_id=quorum-runner`, no faster than the interval it was given, and is answered 400 `token.authorization-pending` while no " +
+			"person has allowed the code, `token.slow-down` when it asked too soon, `token.access-denied`, `token.expired` or " +
+			"`token.invalid-grant` when the sign-in is over, and, once, a submit token of the person who allowed it, for the project of the " +
+			"sign-in. The request carries X-Quorum-Platform: 1, as every request that changes something does. Every refusal is a problem " +
+			"with RFC 6749's `error` and `error_description`, 400 for a request or a token the platform does not accept, 429 for a source over " +
+			"its limit and 503 when the token's issuer did not answer: a project that does not exist and a binding that refuses are answered " +
+			"alike, so that the service tells nobody which projects exist.",
 		Tags:            []string{"tokens"},
 		DefaultStatus:   http.StatusOK,
 		MaxBodyBytes:    maxForm + 1,
 		BodyReadTimeout: d.FormTimeout,
-		Middlewares:     huma.Middlewares{s.gate},
+		Middlewares:     huma.Middlewares{s.gate().Middleware},
 		// The form is read as bytes and parsed by the service, which holds it to RFC 6749's rules in its own words: Huma
 		// would refuse what it does not take in its own.
 		SkipValidateBody: true,
 		RequestBody:      requestBody,
 		Responses: map[string]*huma.Response{
-			"400":     failure("The request or the CI's token is not accepted: token.invalid-request, token.unsupported-grant, token.audience, token.untrusted-issuer, token.invalid, token.stale, token.replayed, token.event-refused or token.no-binding.", ""),
+			"400":     failure("The request, the CI's token or the device code is not accepted: token.invalid-request, token.unsupported-grant, token.audience, token.untrusted-issuer, token.invalid, token.stale, token.replayed, token.event-refused, token.no-binding, token.authorization-pending, token.slow-down, token.access-denied, token.expired or token.invalid-grant.", ""),
 			"429":     failure("The source has sent more requests than it may: request.throttled.", "Whole seconds until the source may try again."),
 			"503":     failure("The CI token's issuer did not answer, so the token cannot be verified: token.issuer-unavailable.", "30: the seconds to wait before trying again."),
 			"default": failure("Any other problem: request.cross-site, request.wrong-host, request.timeout, request.abandoned or internal.", ""),
 		},
 	}, routes.Public, s.exchange)
-	// Huma describes a raw body as bytes. This one is a form of five parameters, and an empty body is the platform's own
-	// refusal, token.invalid-request, and not Huma's.
+	// Huma describes a raw body as bytes. This one is a form of the parameters of a grant, and an empty body is the platform's
+	// own refusal, token.invalid-request, and not Huma's.
 	requestBody.Required = false
 	requestBody.Content[formType] = &huma.MediaType{Schema: formSchema()}
 }
 
-// formSchema describes the form by hand: Huma reads the body as bytes and the service parses it.
+// formSchema describes the form by hand: Huma reads the body as bytes and the service parses it. It is one of two, by the
+// grant it names.
 func formSchema() *huma.Schema {
 	maxToken := citrust.MaxToken
-	return &huma.Schema{
-		Type:     "object",
-		Required: []string{"grant_type", "subject_token", "subject_token_type", "audience", "resource"},
-		Properties: map[string]*huma.Schema{
-			"grant_type":         {Type: "string", Enum: []any{grantExchange}, Description: "Always the token exchange: any other grant is 400 token.unsupported-grant."},
-			"subject_token":      {Type: "string", MaxLength: &maxToken, Description: "The OpenID Connect token the CI's forge gave the job, at most 8 KiB."},
-			"subject_token_type": {Type: "string", Enum: []any{tokenTypeID}, Description: "Always an ID token."},
-			"audience":           {Type: "string", Description: "The platform's public URL exactly, with no trailing slash: the audience the token was asked for."},
-			"resource":           {Type: "string", Description: "The project to submit to, <public URL>/v1/projects/<slug>."},
+	return &huma.Schema{OneOf: []*huma.Schema{
+		{
+			Title:    "A token exchange",
+			Type:     "object",
+			Required: []string{"grant_type", "subject_token", "subject_token_type", "audience", "resource"},
+			Properties: map[string]*huma.Schema{
+				"grant_type":         {Type: "string", Enum: []any{grantExchange}, Description: "The token exchange: a grant that is neither this nor the device grant is 400 token.unsupported-grant."},
+				"subject_token":      {Type: "string", MaxLength: &maxToken, Description: "The OpenID Connect token the CI's forge gave the job, at most 8 KiB."},
+				"subject_token_type": {Type: "string", Enum: []any{tokenTypeID}, Description: "Always an ID token."},
+				"audience":           {Type: "string", Description: "The platform's public URL exactly, with no trailing slash: the audience the token was asked for."},
+				"resource":           {Type: "string", Description: "The project to submit to, <public URL>/v1/projects/<slug>."},
+			},
 		},
-	}
-}
-
-// gate is what runs before the form is read: it says the answer is never cached, lets a source through only within its
-// limit, and reads the form under its cap, so that a source over its limit costs no body and a body over the cap is
-// the service's own 400 and not Huma's 413.
-func (s *service) gate(ctx huma.Context, next func(huma.Context)) {
-	r, w := humago.Unwrap(ctx)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Pragma", "no-cache")
-	if ok, wait := s.Limiter.Allow(r); !ok {
-		problem.Write(w, api.Throttled(wait).WithHeader("Retry-After", strconv.Itoa(int(wait/time.Second))))
-		return
-	}
-	body, refusal := s.readForm(ctx, r, w)
-	if refusal != nil {
-		s.record(r.Context(), &attempt{}, refusal)
-		problem.Write(w, refusal)
-		return
-	}
-	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-	next(ctx)
-}
-
-// readForm is the request's body, once it is known to be a form that is not over the cap. A body that is over it, or
-// that cannot be read, is the service's own 400. One that did not arrive in time is 408 request.timeout and one whose
-// client went away is 499 request.abandoned, as on every route that reads its body. A deadline that cannot be set is a
-// limit that cannot be held, so the request is refused as a failure of the platform's and not read without it.
-func (s *service) readForm(ctx huma.Context, r *http.Request, w http.ResponseWriter) ([]byte, *problem.Problem) {
-	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != formType {
-		return nil, invalidRequest()
-	}
-	if err := ctx.SetReadDeadline(time.Now().Add(s.FormTimeout)); err != nil {
-		return nil, obs.InternalError(r.Context(), fmt.Errorf("the form's read deadline cannot be set: %w", err))
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxForm))
-	switch {
-	case err == nil:
-		return body, nil
-	case errors.Is(err, os.ErrDeadlineExceeded):
-		return nil, api.RequestTimeout(s.FormTimeout)
-	case r.Context().Err() != nil:
-		return nil, obs.Failure(r.Context(), r.Context().Err())
-	}
-	return nil, invalidRequest()
-}
-
-// attempt is what an exchange learned as it went, for the line the log keeps of it.
-type attempt struct {
-	// project is the slug the form's resource named, once it is read.
-	project string
-	// claims are the token's, once they verified.
-	claims *citrust.Claims
-	// reason is which claim failed, in the words of Decision 8, and issuerHost the host of the trusted issuer a refused
-	// token names, and cause what an unavailable issuer left: what the platform met.
-	reason, issuerHost string
-	cause              error
+		{
+			Title:    "A poll of a device code",
+			Type:     "object",
+			Required: []string{"grant_type", "device_code", "client_id"},
+			Properties: map[string]*huma.Schema{
+				"grant_type":  {Type: "string", Enum: []any{grantDevice}, Description: "The device grant of RFC 8628."},
+				"device_code": {Type: "string", Description: "The device code the start of the sign-in answered."},
+				"client_id":   {Type: "string", Enum: []any{DeviceClientID}, Description: "Always the platform's own runner."},
+			},
+		},
+	}}
 }
 
 func (s *service) exchange(ctx context.Context, in *exchangeInput) (*exchangeOutput, error) {
@@ -225,46 +181,74 @@ func (s *service) exchange(ctx context.Context, in *exchangeInput) (*exchangeOut
 	return &exchangeOutput{CacheControl: "no-store", Pragma: "no-cache", Body: answer}, nil
 }
 
-// form is the five parameters of a token exchange.
-type form struct{ grantType, subjectToken, subjectTokenType, audience, resource string }
+// form is the parameters of a token request: the five of a token exchange, and the two a device grant adds, which a request
+// of either grant leaves empty.
+type form struct {
+	grantType, subjectToken, subjectTokenType, audience, resource string
+	deviceCode, clientID                                          string
+}
 
 // parseForm reads the body as the form RFC 6749 section 3.2 describes: each parameter at most once, and any it does
-// not know ignored.
+// not know ignored. A form that repeats a parameter is refused all the same, with the grant it names, so that the answer
+// is the grant's own words.
 func parseForm(body []byte) (form, bool) {
 	values, err := url.ParseQuery(string(body))
 	if err != nil {
 		return form{}, false
 	}
-	for _, held := range values {
-		if len(held) != 1 {
-			return form{}, false
-		}
-	}
-	return form{
+	f := form{
 		grantType: values.Get("grant_type"), subjectToken: values.Get("subject_token"),
 		subjectTokenType: values.Get("subject_token_type"), audience: values.Get("audience"), resource: values.Get("resource"),
-	}, true
+		deviceCode: values.Get("device_code"), clientID: values.Get("client_id"),
+	}
+	for _, held := range values {
+		if len(held) != 1 {
+			return f, false
+		}
+	}
+	return f, true
 }
 
-// projectOf is the slug of the project a resource names, which is <public URL>/v1/projects/<slug> exactly.
-func (s *service) projectOf(resource string) (string, bool) {
-	slug, found := strings.CutPrefix(resource, s.PublicURL+"/v1/projects/")
+// ProjectOf is the slug of the project a resource names, which is <public URL>/v1/projects/<slug> exactly: the token
+// service and the start of a device sign-in name a project alike.
+func ProjectOf(publicURL, resource string) (string, bool) {
+	slug, found := strings.CutPrefix(resource, publicURL+"/v1/projects/")
 	return slug, found && slugShape.MatchString(slug)
 }
+
+// projectOf is the slug of the project a resource names, for this platform's address.
+func (s *service) projectOf(resource string) (string, bool) { return ProjectOf(s.PublicURL, resource) }
 
 // errNoBinding is what the transaction says when no binding of the project accepts the token, whether the project
 // exists or not.
 var errNoBinding = errors.New("no binding accepts the token")
 
-// exchangeToken runs the checks in their order: the form, then the CI's token, then the project's bindings, then the
-// token it gives. The first to fail answers, and nothing is written before the last.
+// exchangeToken answers a token request by its grant: the exchange of a CI's token, or the poll of a device code. Any
+// other grant is one the service does not take, and a form that names none is malformed.
 func (s *service) exchangeToken(ctx context.Context, body []byte, a *attempt) (Answer, error) {
 	f, ok := parseForm(body)
 	switch {
+	case !ok && f.grantType == grantDevice:
+		a.device = true
+		return Answer{}, invalidDeviceRequest()
 	case !ok || f.grantType == "":
 		return Answer{}, invalidRequest()
-	case f.grantType != grantExchange:
+	}
+	switch f.grantType {
+	case grantExchange:
+		return s.exchangeCIToken(ctx, f, a)
+	case grantDevice:
+		a.device = true
+		return s.pollDevice(ctx, f)
+	default:
 		return Answer{}, unsupportedGrant()
+	}
+}
+
+// exchangeCIToken runs the checks in their order: the form, then the CI's token, then the project's bindings, then the
+// token it gives. The first to fail answers, and nothing is written before the last.
+func (s *service) exchangeCIToken(ctx context.Context, f form, a *attempt) (Answer, error) {
+	switch {
 	case f.subjectToken == "" || f.subjectTokenType != tokenTypeID || f.audience == "":
 		return Answer{}, invalidRequest()
 	case f.audience != s.PublicURL:
@@ -405,37 +389,4 @@ func hostOf(issuer string) string {
 		return ""
 	}
 	return parsed.Host
-}
-
-// record writes the one line an exchange leaves in the log: what it came to, and what a person who fixes a workflow
-// needs to know of why, which the answer withholds for a binding that refuses. Never the CI's token, the submit
-// token, a hash of either or the token's subject.
-func (s *service) record(ctx context.Context, a *attempt, err error) {
-	outcome := "issued"
-	var refused *problem.Problem
-	switch {
-	case errors.As(err, &refused):
-		outcome = refused.Code
-	case err != nil:
-		outcome = "internal"
-	}
-	fields := []any{"outcome", outcome, "id", obs.RequestID(ctx)}
-	if a.claims != nil {
-		fields = append(fields,
-			"issuer_host", hostOf(a.claims.Issuer), "repository", a.claims.Repository, "repository_id", a.claims.RepositoryID,
-			"event", a.claims.Event, "ref", a.claims.Ref, "run_id", a.claims.RunID)
-	}
-	if a.issuerHost != "" {
-		fields = append(fields, "issuer_host", a.issuerHost)
-	}
-	if a.project != "" {
-		fields = append(fields, "project", a.project)
-	}
-	if a.reason != "" {
-		fields = append(fields, "reason", a.reason)
-	}
-	if a.cause != nil {
-		fields = append(fields, "cause", a.cause.Error())
-	}
-	s.Log.InfoContext(ctx, "token exchange", fields...)
 }

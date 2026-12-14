@@ -171,11 +171,11 @@ describe('ciTrustCard', () => {
   })
 
   describe('when the platform trusts no CI issuer', () => {
-    it('says so, who sets one and that results arrive by upload alone, and offers neither a binding to add nor a job to copy', async () => {
+    it('says so, who sets one and that results arrive by upload, or from a terminal with a person\'s sign-in, and offers neither a binding to add nor a job to copy', async () => {
       fake.answer(listPath, { body: listed({ items: [], issuers: [] }) })
       const wrapper = await card()
 
-      expect(wrapper.text()).toContain('This platform trusts no CI issuer, so results arrive by upload alone. An operator sets QUORUM_PLATFORM_CI_ISSUERS.')
+      expect(wrapper.text()).toContain('This platform trusts no CI issuer, so results arrive by upload, or from a terminal with a person\'s sign-in. An operator sets QUORUM_PLATFORM_CI_ISSUERS.')
       expect(wrapper.text()).not.toContain('No trust binding yet.')
       expect(wrapper.findAll('button')).toHaveLength(0)
       expect(wrapper.find('section h3').exists()).toBe(false)

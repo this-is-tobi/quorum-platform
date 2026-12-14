@@ -163,6 +163,48 @@ func TestARefusedRequestSpendsNothingOfTheServersAllowance(t *testing.T) {
 	}
 }
 
+// The requests a route leaves out of the count are held to an allowance of their own, for the server as a whole: 1,200 a minute,
+// with 100 at once, and what is past it is no longer left alone. Nothing of it is a source's, and it spends nothing of theirs.
+func TestTheLimiterLeavesAloneAtMostItsAllowance(t *testing.T) {
+	clock := newClock()
+	limiter := api.NewSourceLimiter(perMinute, burst, total, maxSources, clock.Now)
+
+	for i := range 100 {
+		if !limiter.Exempt() {
+			t.Fatalf("request %d of the 100 at once was not left alone", i+1)
+		}
+	}
+	if limiter.Exempt() {
+		t.Error("the 101st request at once was left alone: the allowance has a burst of 100")
+	}
+	clock.Advance(time.Second)
+	for i := range 20 {
+		if !limiter.Exempt() {
+			t.Fatalf("request %d of the 20 a second it refills was not left alone", i+1)
+		}
+	}
+	if limiter.Exempt() {
+		t.Error("the 21st request in a second was left alone: the allowance refills 1,200 a minute")
+	}
+	for range burst {
+		if ok, _ := limiter.Allow(requestFrom("192.0.2.1:40000")); !ok {
+			t.Fatal("a source's own allowance was spent by the requests that were left alone")
+		}
+	}
+}
+
+func TestTheAllowanceOfWhatIsLeftAloneCanBeReplaced(t *testing.T) {
+	limiter := api.NewSourceLimiter(perMinute, burst, total, maxSources, newClock().Now).WithExemptions(1, 3)
+
+	for range 3 {
+		limiter.Exempt()
+	}
+
+	if limiter.Exempt() {
+		t.Error("a limiter given an allowance of 3 left a fourth request alone")
+	}
+}
+
 func TestTheLimiterHoldsAtMostItsSources(t *testing.T) {
 	clock := newClock()
 	limiter := api.NewSourceLimiter(perMinute, burst, total, 3, clock.Now)

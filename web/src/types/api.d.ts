@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/auth/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Begin a sign-in from a terminal
+         * @description RFC 8628's device authorization request, for quorum-runner (`client_id=quorum-runner`) on a machine with no browser: `resource` names the project, <public URL>/v1/projects/<slug>. The answer is a device code, which the terminal keeps, and a user code of eight letters, which it shows with the address of the project's page: a person signed in at the platform types the code there and allows it, within ten minutes. The terminal polls POST /v1/token with the device code, no faster than the interval, for the submit token of the person who allowed it. There is no verification_uri_complete: the person types the code, so that a link that carries it cannot be phished. The request carries X-Quorum-Platform: 1, as every request that changes something does, and shares the limit per source of the token service. A client other than quorum-runner, and a resource that is no project of this platform, are 400 token.invalid-request.
+         */
+        post: operations["start-device-sign-in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/local": {
         parameters: {
             query?: never;
@@ -291,6 +311,26 @@ export interface paths {
          * @description An archived project takes no new result: an upload or a decision for it is refused with 409 project.archived, and the organization's totals leave it out. It is read as it was. Archiving a project that is archived changes nothing: it keeps the time and the person of the first archive.
          */
         post: operations["archive-project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/device-sign-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Allow or deny the sign-in of a terminal, by the code it shows
+         * @description A person who may upload to the project (`runs.upload`) types the code a terminal shows and chooses allow or deny. Allowed, the terminal that began the sign-in is given, once, a submit token for this project that is the person's: it uploads as them for ten minutes while their role holds runs.upload, and it takes no other permission. A code that no sign-in of this project waits under, because it is wrong, was decided already or ended, is 404 device.unknown-code. A person's fifth wrong code in ten minutes is the last the platform reads: the next, whatever it is, is 429 request.throttled until the oldest is ten minutes old. The count is of the person, not their session, and of the server that read it. An archived project allows none: 409 project.archived.
+         */
+        post: operations["decide-device-sign-in"];
         delete?: never;
         options?: never;
         head?: never;
@@ -589,8 +629,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchange a CI's token for a submit token
-         * @description RFC 8693's token exchange, for a CI job that holds the OpenID Connect token its forge gave it: the token is verified against the keys of the issuer, held to a trust binding of the project that `resource` names, and, once, exchanged for a submit token that uploads a result to that project for ten minutes, with no refresh token. The request carries X-Quorum-Platform: 1, as every request that changes something does. Every refusal is a problem with RFC 6749's `error` and `error_description`, 400 for a request or a token the platform does not accept, 429 for a source over its limit and 503 when the token's issuer did not answer: a project that does not exist and a binding that refuses are answered alike, so that the service tells nobody which projects exist.
+         * Exchange a CI's token, or a device code a person allowed, for a submit token
+         * @description RFC 8693's token exchange, for a CI job that holds the OpenID Connect token its forge gave it: the token is verified against the keys of the issuer, held to a trust binding of the project that `resource` names, and, once, exchanged for a submit token that uploads a result to that project for ten minutes, with no refresh token. RFC 8628's device grant, `urn:ietf:params:oauth:grant-type:device_code`, for a terminal that began a sign-in at `POST /auth/device`: it polls with its `device_code` and `client_id=quorum-runner`, no faster than the interval it was given, and is answered 400 `token.authorization-pending` while no person has allowed the code, `token.slow-down` when it asked too soon, `token.access-denied`, `token.expired` or `token.invalid-grant` when the sign-in is over, and, once, a submit token of the person who allowed it, for the project of the sign-in. The request carries X-Quorum-Platform: 1, as every request that changes something does. Every refusal is a problem with RFC 6749's `error` and `error_description`, 400 for a request or a token the platform does not accept, 429 for a source over its limit and 503 when the token's issuer did not answer: a project that does not exist and a binding that refuses are answered alike, so that the service tells nobody which projects exist.
          */
         post: operations["exchange-token"];
         delete?: never;
@@ -641,7 +681,7 @@ export interface components {
             access_token: string;
             /**
              * Format: int64
-             * @description Seconds the token lives, 600. There is no refresh token: the CI asks for a new CI token and exchanges it again.
+             * @description Seconds the token lives: 600 for a CI's token, and for a device token the seconds left of the ten that began when the person allowed the code. There is no refresh token: the CI asks for a new CI token and exchanges it again.
              */
             expires_in: number;
             /**
@@ -852,7 +892,7 @@ export interface components {
             workflow: string;
         };
         CITrust: {
-            /** @description The host of each CI issuer whose tokens the platform checks, with its port when the issuer's URL names one. Empty when none is trusted: results then arrive by upload alone. */
+            /** @description The host of each CI issuer whose tokens the platform checks, with its port when the issuer's URL names one. Empty when none is trusted: results then arrive by upload, or from a terminal with a person's sign-in. */
             issuers: string[];
             /**
              * Format: int64
@@ -963,6 +1003,18 @@ export interface components {
             /** @description The server's version. */
             version: string;
         };
+        Decided: {
+            /**
+             * @description What the sign-in is now.
+             * @enum {string}
+             */
+            decision: "allowed" | "denied";
+            /**
+             * Format: date-time
+             * @description When the sign-in ends, ten minutes after the terminal began it: a token that was allowed and is not taken by then is never given.
+             */
+            expiresAt: string;
+        };
         Decider: {
             /** @description The person's name, or their subject when the identity provider gave no name. */
             name: string;
@@ -1071,6 +1123,15 @@ export interface components {
             run?: number;
             /** @description On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved. */
             value: string;
+        };
+        DeviceDecision: {
+            /**
+             * @description allow gives the terminal that began the sign-in a submit token of the person's, for ten minutes and for this project; deny refuses it.
+             * @enum {string}
+             */
+            decision: "allow" | "deny";
+            /** @description The code as the person typed it: upper or lower case, with or without the dash or a space between the groups. */
+            userCode: string;
         };
         Expired: {
             /**
@@ -2247,6 +2308,24 @@ export interface components {
             /** @description The queue that lists the findings the count is of. */
             ofFilter?: components["schemas"]["QueueFilter"];
         };
+        Started: {
+            /** @description What the terminal polls the token service with: 32 random bytes in 43 characters of base64url, secret to the terminal. */
+            device_code: string;
+            /**
+             * Format: int64
+             * @description Seconds the sign-in waits for a person: 600.
+             */
+            expires_in: number;
+            /**
+             * Format: int64
+             * @description Seconds the terminal waits between two polls: 5.
+             */
+            interval: number;
+            /** @description What the person types on the project's page: eight letters of BCDFGHJKLMNPQRSTVWXZ, in two groups of four. */
+            user_code: string;
+            /** @description The page of the project where the person types the code: the platform's address, then /projects/<slug>/device. */
+            verification_uri: string;
+        };
         SubmissionRef: {
             /**
              * Format: date-time
@@ -2425,6 +2504,70 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "start-device-sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The start of RFC 8628's device sign-in, as a form: each parameter once, at most 4 KiB in all. */
+        requestBody?: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /**
+                     * @description Always the platform's own runner.
+                     * @enum {string}
+                     */
+                    client_id: "quorum-runner";
+                    /** @description The project to submit to, <public URL>/v1/projects/<slug>. */
+                    resource: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    Pragma?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Started"];
+                };
+            };
+            /** @description The request is not accepted: token.invalid-request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The source has sent more requests than it may: request.throttled. */
+            429: {
+                headers: {
+                    /** @description Whole seconds until the source may try again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem: request.cross-site, request.wrong-host, request.timeout, request.abandoned or internal. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "sign-in-local": {
         parameters: {
             query?: never;
@@ -2954,6 +3097,42 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "decide-device-sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Decided"];
+                };
+            };
+            /** @description Any problem: authz.denied, project.not-found, device.unknown-code, project.archived, request.throttled or request.invalid. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3637,14 +3816,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description The token exchange of RFC 8693, as a form: each parameter once, at most 16 KiB in all. */
+        /** @description A token exchange of RFC 8693 or a poll of RFC 8628's device grant, as a form: each parameter once, at most 16 KiB in all. */
         requestBody?: {
             content: {
                 "application/x-www-form-urlencoded": {
                     /** @description The platform's public URL exactly, with no trailing slash: the audience the token was asked for. */
                     audience: string;
                     /**
-                     * @description Always the token exchange: any other grant is 400 token.unsupported-grant.
+                     * @description The token exchange: a grant that is neither this nor the device grant is 400 token.unsupported-grant.
                      * @enum {string}
                      */
                     grant_type: "urn:ietf:params:oauth:grant-type:token-exchange";
@@ -3657,6 +3836,19 @@ export interface operations {
                      * @enum {string}
                      */
                     subject_token_type: "urn:ietf:params:oauth:token-type:id_token";
+                } | {
+                    /**
+                     * @description Always the platform's own runner.
+                     * @enum {string}
+                     */
+                    client_id: "quorum-runner";
+                    /** @description The device code the start of the sign-in answered. */
+                    device_code: string;
+                    /**
+                     * @description The device grant of RFC 8628.
+                     * @enum {string}
+                     */
+                    grant_type: "urn:ietf:params:oauth:grant-type:device_code";
                 };
             };
         };
@@ -3672,7 +3864,7 @@ export interface operations {
                     "application/json": components["schemas"]["Answer"];
                 };
             };
-            /** @description The request or the CI's token is not accepted: token.invalid-request, token.unsupported-grant, token.audience, token.untrusted-issuer, token.invalid, token.stale, token.replayed, token.event-refused or token.no-binding. */
+            /** @description The request, the CI's token or the device code is not accepted: token.invalid-request, token.unsupported-grant, token.audience, token.untrusted-issuer, token.invalid, token.stale, token.replayed, token.event-refused, token.no-binding, token.authorization-pending, token.slow-down, token.access-denied, token.expired or token.invalid-grant. */
             400: {
                 headers: {
                     [name: string]: unknown;

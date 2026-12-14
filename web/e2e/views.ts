@@ -289,7 +289,7 @@ export const mainViews: View[] = [
   { name: 'projects-viewer', path: () => '/projects', as: people.viewer.subject, ready: projectsTable },
   { name: 'project-settings', path: ({ project }) => `/projects/${project}/settings`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Save changes', exact: true }), steps: cardOfCiRead },
   { name: 'settings-ci', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: jobToCopy },
-  { name: 'settings-ci-off', path: ({ project }) => `/projects/${project}/settings`, as: people.admin.subject, ready: page => page.getByText('This platform trusts no CI issuer, so results arrive by upload alone. An operator sets QUORUM_PLATFORM_CI_ISSUERS.', { exact: true }), before: trustNoIssuer },
+  { name: 'settings-ci-off', path: ({ project }) => `/projects/${project}/settings`, as: people.admin.subject, ready: page => page.getByText('This platform trusts no CI issuer, so results arrive by upload, or from a terminal with a person\'s sign-in. An operator sets QUORUM_PLATFORM_CI_ISSUERS.', { exact: true }), before: trustNoIssuer },
   { name: 'settings-ci-viewer', path: ({ ci }) => `/projects/${ci}/settings`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot manage CI\'s trust: an admin can.', { exact: true }) },
   { name: 'settings-ci-add', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: bindingForm, steps: askToAddBinding },
   { name: 'settings-ci-add-refused', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: page => page.locator('#ci-ids-error'), steps: sendNoIds },

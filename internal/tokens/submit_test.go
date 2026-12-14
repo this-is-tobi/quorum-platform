@@ -409,38 +409,19 @@ func TestATokenWhoseBindingWasReplacedOrDeletedIsRefused(t *testing.T) {
 	})
 }
 
-// A token that no binding gave, or that kept no claims, is no token the platform issued to a CI job: the bearer refuses it
-// whatever its row says of its life.
-func TestATokenThatNoBindingGaveOrThatKeptNoClaimsIsRefused(t *testing.T) {
-	t.Run("a person's token", func(t *testing.T) {
-		e := newEnv(t)
-		_, person := e.SignIn("tia", authz.Triager)
-		raw, hash, err := tokens.Mint()
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Whatever else the row says, a token that names a person and no binding is not a CI job's.
-		e.AsOwner(func(o platformtest.Owner) {
-			o.Exec("insert into submit_tokens (org_id, project_id, token_hash, person_id, issuer, claims, expires_at) values ($1, $2, $3, $4, $5, $6, $7)",
-				e.Store.Org(), e.project, hash, person.ID, e.forge.URL(), `{"repository": "example/project"}`, e.clock.Now().Add(5*time.Minute))
-		})
+// A token that kept no claims is no token the platform issued to a CI job: the bearer refuses it whatever its row says of
+// its life. A person's token, which no binding gave, is one the person allowed (see the device grant's tests), and keeps none.
+func TestATokenThatKeptNoClaimsIsRefused(t *testing.T) {
+	e := newEnv(t)
+	token := e.submitToken()
+	e.AsOwner(func(o platformtest.Owner) { o.Exec("update submit_tokens set claims = null") })
 
-		rec := e.submit(raw, slug, result(t, 1))
+	rec := e.submit(token, slug, result(t, 1))
 
-		problemIs(t, rec, http.StatusUnauthorized, "auth.token-invalid", titleTokenGone, invalidToken)
-	})
-	t.Run("a token with no claims", func(t *testing.T) {
-		e := newEnv(t)
-		token := e.submitToken()
-		e.AsOwner(func(o platformtest.Owner) { o.Exec("update submit_tokens set claims = null") })
-
-		rec := e.submit(token, slug, result(t, 1))
-
-		problemIs(t, rec, http.StatusUnauthorized, "auth.token-invalid", titleTokenGone, invalidToken)
-		if n := e.runs(); n != 0 {
-			t.Errorf("a token that kept no claims left %d runs", n)
-		}
-	})
+	problemIs(t, rec, http.StatusUnauthorized, "auth.token-invalid", titleTokenGone, invalidToken)
+	if n := e.runs(); n != 0 {
+		t.Errorf("a token that kept no claims left %d runs", n)
+	}
 }
 
 func TestTheSameResultSubmittedTwiceIsOneRun(t *testing.T) {
