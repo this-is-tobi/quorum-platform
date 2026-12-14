@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -26,10 +27,16 @@ import (
 type Run struct {
 	ID        uuid.UUID
 	ProjectID uuid.UUID
-	Number    int
+	Number    int32
 	Version   string
 	Family    string
 
+	// provenance and claims are how the result reached the platform, as the run keeps them, which the steps that follow
+	// the read are told of.
+	provenance string
+	claims     []byte
+	// after are the steps that follow the read, in order.
+	after []AfterRead
 	// started is when the reading began, which ingest_ms is measured from.
 	started time.Time
 	// summary is what the document says of itself, which the caller has made already for the
@@ -345,13 +352,38 @@ func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error
 	if err != nil {
 		return err
 	}
-	if len(sum.files.paths) == 0 {
+	if len(sum.files.paths) > 0 {
+		err = q.InsertRunFiles(ctx, db.InsertRunFilesParams{
+			RunID: run.ID, Profiles: sum.files.profiles, Paths: sum.files.paths, Statuses: sum.files.statuses,
+			Reasons: sum.files.reasons, HasLeft: sum.files.hasLeft, HasGap: sum.files.hasGap, GapReasons: sum.files.gapReasons,
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return run.afterRead(ctx, q)
+}
+
+// afterRead runs the steps that follow the read of the run, in order, and stops at the first that fails. Each is told of the
+// run as it was read, with its own copy of what is shared with the outcome.
+func (r Run) afterRead(ctx context.Context, q *db.Queries) error {
+	if len(r.after) == 0 {
 		return nil
 	}
-	return q.InsertRunFiles(ctx, db.InsertRunFilesParams{
-		RunID: run.ID, Profiles: sum.files.profiles, Paths: sum.files.paths, Statuses: sum.files.statuses,
-		Reasons: sum.files.reasons, HasLeft: sum.files.hasLeft, HasGap: sum.files.hasGap, GapReasons: sum.files.gapReasons,
-	})
+	claims, err := claimsOf(r.claims)
+	if err != nil {
+		return fmt.Errorf("the claims of run #%d: %w", r.Number, err)
+	}
+	told := ReadRun{
+		ID: r.ID, ProjectID: r.ProjectID, Number: r.Number, Provenance: r.provenance, Claims: claims,
+		Profiles: slices.Clone(r.summary.profiles), Source: maps.Clone(r.summary.source),
+	}
+	for _, step := range r.after {
+		if err := step(ctx, q, told); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ReadPending reads the runs that were stored unread whose release the platform now holds, in the
@@ -360,7 +392,7 @@ func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error
 // each housekeeping tick, so that a run stored by a server that did not hold its release, during a
 // rolling update, is read by one that does.
 //
-// A run is read under limit, the cap the platform has now. One that fails the checks that follow the
+// A run is read under the limit of d, the cap the platform has now. One that fails the checks that follow the
 // release's, a judgment's, the schema and the cross-checks, is set to refused with the problem's code
 // and title, and is never read again; so is one stored under a larger cap and over this one, before it
 // is unpacked, as an upload over the cap is. A run whose read fails for no fault of its result, bytes
@@ -368,17 +400,17 @@ func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error
 // project and its number and left unread for the next pass, which this pass goes on without. A run
 // whose release the platform still does not hold is left as it is. It returns the first failure of the
 // database that is no run's, which leaves the runs it did not reach unread for the next pass.
-func ReadPending(ctx context.Context, s *store.Store, c *contracts.Contracts, limit int64) error {
-	versions := c.Versions()
+func ReadPending(ctx context.Context, d Deps) error {
+	versions := d.Contracts.Versions()
 	if len(versions) == 0 {
 		return nil
 	}
-	if limit <= 0 {
-		limit = config.DefaultMaxResultBytes
+	if d.Limit <= 0 {
+		d.Limit = config.DefaultMaxResultBytes
 	}
 	failed := []uuid.UUID{}
 	for {
-		more, err := readNext(ctx, s, c, versions, limit, &failed)
+		more, err := readNext(ctx, d, versions, &failed)
 		if err != nil {
 			return err
 		}
@@ -398,9 +430,9 @@ func (f *runFailure) Unwrap() error { return f.err }
 
 // readNext takes the next pending run the pass has not failed to read, if there is one, and reads it or
 // refuses it. A run it fails to read is added to failed, and the pass goes on.
-func readNext(ctx context.Context, s *store.Store, c *contracts.Contracts, versions []string, limit int64, failed *[]uuid.UUID) (more bool, err error) {
+func readNext(ctx context.Context, d Deps, versions []string, failed *[]uuid.UUID) (more bool, err error) {
 	var row db.NextPendingRunRow
-	err = s.WithOrg(ctx, func(q *db.Queries) error {
+	err = d.Store.WithOrg(ctx, func(q *db.Queries) error {
 		var err error
 		row, err = q.NextPendingRun(ctx, db.NextPendingRunParams{Versions: versions, Failed: *failed})
 		if errors.Is(err, store.ErrNoRows) {
@@ -415,7 +447,7 @@ func readNext(ctx context.Context, s *store.Store, c *contracts.Contracts, versi
 		if err := q.LockProject(ctx, row.ProjectID); err != nil {
 			return err
 		}
-		if err := readRun(ctx, q, c, row, limit, started); err != nil {
+		if err := readRun(ctx, q, d, row, started); err != nil {
 			return &runFailure{err: err}
 		}
 		return nil
@@ -431,9 +463,9 @@ func readNext(ctx context.Context, s *store.Store, c *contracts.Contracts, versi
 
 // readRun reads a pending run, or refuses it, in the transaction q belongs to, which holds the run's
 // project. It returns an error for a read that failed for no fault of the result.
-func readRun(ctx context.Context, q *db.Queries, c *contracts.Contracts, row db.NextPendingRunRow, limit int64, started time.Time) error {
+func readRun(ctx context.Context, q *db.Queries, d Deps, row db.NextPendingRunRow, started time.Time) error {
 	log := obs.Log(ctx)
-	doc, refused, err := pendingDocument(c, row, limit)
+	doc, refused, err := pendingDocument(d.Contracts, row, d.Limit)
 	if err != nil {
 		return err
 	}
@@ -450,10 +482,10 @@ func readRun(ctx context.Context, q *db.Queries, c *contracts.Contracts, row db.
 	}
 	labelNUL(doc)
 	meta := objectOf(doc["meta"])
-	class := c.Classify(row.QuorumVersion)
+	class := d.Contracts.Classify(row.QuorumVersion)
 	run := Run{
-		ID: row.ID, ProjectID: row.ProjectID, Number: int(row.Number), Version: row.QuorumVersion, Family: class.Family,
-		started: started, summary: summarize(doc, viewOf(meta)),
+		ID: row.ID, ProjectID: row.ProjectID, Number: row.Number, Version: row.QuorumVersion, Family: class.Family,
+		provenance: row.Provenance, claims: row.Claims, after: d.AfterRead, started: started, summary: summarize(doc, viewOf(meta)),
 	}
 	if err := read(ctx, q, run, doc); err != nil {
 		return err

@@ -3,6 +3,7 @@ package ingest_test
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -24,6 +25,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
 
 const (
@@ -357,7 +359,7 @@ func TestADuplicateIsAnsweredBeforeTheBytesAreRead(t *testing.T) {
 	}
 	// The release the platform held when the run was read no longer exists for it to read again: a
 	// duplicate is told by the digest alone, before the JSON is looked at.
-	outcome, err := ingest.Upload(background, e.Store, nil, e.person, "alpha", body, 1<<20)
+	outcome, err := ingest.Upload(background, ingest.Deps{Store: e.Store, Limit: 1 << 20}, e.person, "alpha", body)
 
 	if err != nil || outcome.Status != "duplicate" || outcome.Run.Number != 1 {
 		t.Errorf("Upload = %+v, %v, want the duplicate of run #1 with no contracts to read it with", outcome, err)
@@ -1096,19 +1098,19 @@ func TestAUploadIsHeldToItsSubmitTokenWhereTheRunIsWritten(t *testing.T) {
 	}
 
 	t.Run("a token of another project", func(t *testing.T) {
-		_, err := ingest.Upload(background, e.Store, e.Contracts, job(beta, token), "alpha", body, 1<<20)
+		_, err := ingest.Upload(background, ingest.Deps{Store: e.Store, Contracts: e.Contracts, Limit: 1 << 20}, job(beta, token), "alpha", body)
 
 		refusedWith(t, err, http.StatusForbidden, "auth.token-scope")
 	})
 	t.Run("a token that is no row", func(t *testing.T) {
-		_, err := ingest.Upload(background, e.Store, e.Contracts, job(alpha, uuid.New()), "alpha", body, 1<<20)
+		_, err := ingest.Upload(background, ingest.Deps{Store: e.Store, Contracts: e.Contracts, Limit: 1 << 20}, job(alpha, uuid.New()), "alpha", body)
 
 		refusedWith(t, err, http.StatusUnauthorized, "auth.token-invalid")
 	})
 	t.Run("a token that ended", func(t *testing.T) {
 		e.AsOwner(func(o platformtest.Owner) { o.Exec("update submit_tokens set expires_at = now() where id = $1", token) })
 
-		_, err := ingest.Upload(background, e.Store, e.Contracts, job(alpha, token), "alpha", body, 1<<20)
+		_, err := ingest.Upload(background, ingest.Deps{Store: e.Store, Contracts: e.Contracts, Limit: 1 << 20}, job(alpha, token), "alpha", body)
 
 		refusedWith(t, err, http.StatusUnauthorized, "auth.token-invalid")
 	})
@@ -1117,7 +1119,7 @@ func TestAUploadIsHeldToItsSubmitTokenWhereTheRunIsWritten(t *testing.T) {
 			o.Exec("update submit_tokens set expires_at = now() + interval '10 minutes' where id = $1", token)
 		})
 
-		outcome, err := ingest.Upload(background, e.Store, e.Contracts, job(alpha, token), "alpha", body, 1<<20)
+		outcome, err := ingest.Upload(background, ingest.Deps{Store: e.Store, Contracts: e.Contracts, Limit: 1 << 20}, job(alpha, token), "alpha", body)
 
 		if err != nil || outcome.Status != ingest.StatusRead || outcome.Project.Slug != "alpha" {
 			t.Fatalf("Upload = %+v, %v, want a run read in alpha", outcome, err)
@@ -1126,4 +1128,102 @@ func TestAUploadIsHeldToItsSubmitTokenWhereTheRunIsWritten(t *testing.T) {
 			t.Errorf("%d runs of a CI job, want 1", n)
 		}
 	})
+}
+
+// hookDeps are the dependencies of an upload that runs the hooks given after it reads a run.
+func hookDeps(e *env, hooks ...ingest.AfterRead) ingest.Deps {
+	return ingest.Deps{Store: e.Store, Contracts: e.Contracts, Limit: 1 << 20, AfterRead: hooks}
+}
+
+func TestTheAfterReadHooksRunInOrderOnceTheRunIsRead(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	body := fixtureBytes(t, "minimal.json")
+	digest := sha256.Sum256(body)
+	var order []string
+	var seen []ingest.ReadRun
+	hook := func(name string) ingest.AfterRead {
+		return func(ctx context.Context, q *db.Queries, run ingest.ReadRun) error {
+			// The run is read and not committed: the hook sees it through the transaction it is given.
+			if row, err := q.RunByDigest(ctx, db.RunByDigestParams{ProjectID: run.ProjectID, Digest: digest[:]}); err != nil || row.Status != ingest.StatusRead {
+				t.Errorf("%s: the run is %q (%v) in the read's transaction, want it read", name, row.Status, err)
+			}
+			order, seen = append(order, name), append(seen, run)
+			return nil
+		}
+	}
+
+	outcome, err := ingest.Upload(background, hookDeps(e, hook("first"), hook("second")), e.person, "alpha", body)
+
+	if err != nil || outcome.Status != ingest.StatusRead {
+		t.Fatalf("Upload = %+v, %v, want a run read", outcome, err)
+	}
+	if !slices.Equal(order, []string{"first", "second"}) {
+		t.Fatalf("the hooks ran %v, want each once, in the order they were given", order)
+	}
+	var id, project uuid.UUID
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&id, &project}, "select id, project_id from runs where number = 1")
+	})
+	want := ingest.ReadRun{
+		ID: id, ProjectID: project, Number: 1, Provenance: "upload", Profiles: []string{"code-review"},
+		Source: outcome.Run.Source,
+	}
+	if fmt.Sprint(seen[0]) != fmt.Sprint(want) || fmt.Sprint(seen[1]) != fmt.Sprint(want) {
+		t.Errorf("the hooks were given %+v and %+v, want %+v", seen[0], seen[1], want)
+	}
+	if want.Source == nil {
+		t.Fatal("the fixture names a source, which the hooks are given with the run")
+	}
+}
+
+func TestAnAfterReadHookThatFailsRefusesTheUploadAndKeepsNothing(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	body := fixtureBytes(t, "minimal.json")
+	failure := errors.New("the hook failed")
+	var ran int
+	counting := func(context.Context, *db.Queries, ingest.ReadRun) error { ran++; return nil }
+	failing := func(context.Context, *db.Queries, ingest.ReadRun) error { return failure }
+
+	_, err := ingest.Upload(background, hookDeps(e, counting, failing, counting), e.person, "alpha", body)
+
+	if !errors.Is(err, failure) || ran != 1 {
+		t.Errorf("Upload returned %v after %d hooks that ran, want the hook's error, and none after the one that failed", err, ran)
+	}
+	for _, table := range []string{"runs", "findings", "occurrences", "run_files"} {
+		if n := e.count("select count(*) from " + table); n != 0 {
+			t.Errorf("a refused upload left %d rows in %s, want none: the hooks run in the read's transaction", n, table)
+		}
+	}
+	outcome, err := ingest.Upload(background, hookDeps(e), e.person, "alpha", body)
+	if err != nil || outcome.Run.Number != 1 {
+		t.Errorf("the next upload is %+v, %v, want run #1: the number was given back", outcome, err)
+	}
+}
+
+func TestAnAfterReadHookIsGivenTheClaimsOfAJobsRun(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	var alpha, token uuid.UUID
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&alpha}, "select id from projects where slug = 'alpha'")
+		hash := sha256.Sum256([]byte("a submit token"))
+		o.Scan([]any{&token}, "insert into submit_tokens (org_id, project_id, token_hash, person_id, expires_at) "+
+			"values ($1, $2, $3, $4, now() + interval '10 minutes') returning id", e.Store.Org(), alpha, hash[:], e.person.ID)
+	})
+	job := authn.Principal{
+		Name: "CI of example/project",
+		Scope: &authn.Scope{
+			Project: alpha, Permission: authn.SubmitTokenPermission, TokenID: token,
+			Claims: json.RawMessage(`{"forge":"github","host":"github.com","repository":"example/project","repositoryId":74,"pullRequest":7}`),
+		},
+	}
+	var seen ingest.ReadRun
+	hook := func(_ context.Context, _ *db.Queries, run ingest.ReadRun) error { seen = run; return nil }
+
+	if _, err := ingest.Upload(background, hookDeps(e, hook), job, "alpha", fixtureBytes(t, "minimal.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	if seen.Provenance != "ci" || seen.Claims == nil || seen.Claims.Repository != "example/project" || seen.Claims.RepositoryID != 74 || seen.Claims.PullRequest != 7 {
+		t.Errorf("the hook was given the provenance %q and the claims %+v, want a job's, of example/project", seen.Provenance, seen.Claims)
+	}
 }

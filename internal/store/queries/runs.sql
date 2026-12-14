@@ -65,8 +65,9 @@ select 1 from projects where id = $1 for update;
 -- name: NextPendingRun :one
 -- The first run stored unread whose release is one the platform now holds, and which the pass has
 -- not already failed to read, taken for the transaction and skipped by any other that has it:
--- several servers share the work, and no run is read twice.
-select id, project_id, number, quorum_version, bytes_gz, size_bytes, digest
+-- several servers share the work, and no run is read twice. With how it reached the platform, which the hooks that
+-- follow its read are told.
+select id, project_id, number, provenance, claims, quorum_version, bytes_gz, size_bytes, digest
 from runs
 where status = 'stored-unread' and quorum_version = any(sqlc.arg(versions)::text[])
   and id <> all(sqlc.arg(failed)::uuid[])

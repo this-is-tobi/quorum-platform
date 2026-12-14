@@ -425,7 +425,7 @@ func TestTheMigrationNumberTheDocsQuoteIsTheNumberOfMigrations(t *testing.T) {
 var (
 	migrationFile     = regexp.MustCompile(`^\d+_.+\.sql$`)
 	migrationSentence = regexp.MustCompile(`migrated the database from 0 to (\d+)|the database is already at (\d+)|this binary's (\d{4})|built by (\w+) migrations`)
-	numberWords       = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"}
+	numberWords       = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"}
 )
 
 // wrongMigrationNumbers are the sentences of a text that name another number of migrations than
@@ -478,7 +478,7 @@ func TestTheThreatModelNamesATestThatExistsForEachRow(t *testing.T) {
 
 	root := repoRoot(t)
 	page := readFile(t, root, "docs/30-security/20-threat-model.md")
-	for _, problem := range threatModelProblems(page, indexTests(t, root), []string{"T1", "T2", "T4", "T5", "T6", "T10", "T15", "T19", "T24", "T26", "T29", "T30"}) {
+	for _, problem := range threatModelProblems(page, indexTests(t, root), []string{"T1", "T2", "T4", "T5", "T6", "T10", "T15", "T19", "T24", "T26", "T28", "T29", "T30"}) {
 		t.Error(problem)
 	}
 }

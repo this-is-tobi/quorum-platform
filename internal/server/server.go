@@ -32,6 +32,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
 	"github.com/this-is-tobi/quorum-platform/internal/device"
 	"github.com/this-is-tobi/quorum-platform/internal/findings"
+	"github.com/this-is-tobi/quorum-platform/internal/identity"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/members"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
@@ -194,7 +195,7 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	device.Register(a, reg, device.Deps{
 		Store: deps.Store, PublicURL: publicOrigin(cfg), Limiter: deps.Limiter, Clock: deps.Clock, Log: deps.Logger,
 	})
-	ingest.Register(a, reg, deps.Store, deps.Contracts, deps.Metrics, cfg.MaxResultBytes)
+	ingest.Register(a, reg, ingestDeps(cfg, deps))
 	var checker triage.Checker = authz.New(deps.Store)
 	if deps.Checker != nil {
 		checker = deps.Checker
@@ -205,6 +206,15 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	admin.Register(a, reg, choicesSource(cfg, deps, issuer))
 	addWeb(reg, deps.Web)
 	return reg, a
+}
+
+// ingestDeps is what the upload and the reading of what was stored unread are given, which is the same for both: a run is
+// read by the same steps whichever way it came, the proposals of what an edit moved first.
+func ingestDeps(cfg config.Config, deps Deps) ingest.Deps {
+	return ingest.Deps{
+		Store: deps.Store, Contracts: deps.Contracts, Metrics: deps.Metrics, Limit: cfg.MaxResultBytes,
+		AfterRead: []ingest.AfterRead{identity.Propose},
+	}
 }
 
 // ciVerifier verifies the tokens of the issuers the platform trusts of CI. It fetches their documents with the client the
@@ -587,7 +597,7 @@ func readPending(ctx context.Context, cfg config.Config, deps Deps) {
 	ticker := time.NewTicker(deps.HousekeepEvery)
 	defer ticker.Stop()
 	for {
-		if err := ingest.ReadPending(ctx, deps.Store, deps.Contracts, cfg.MaxResultBytes); err != nil && ctx.Err() == nil {
+		if err := ingest.ReadPending(ctx, ingestDeps(cfg, deps)); err != nil && ctx.Err() == nil {
 			deps.Logger.Warn("reading the results stored unread failed: the runs it did not reach are read at the next pass", "error", err.Error())
 		}
 		select {

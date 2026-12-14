@@ -316,7 +316,7 @@ func TestFirstAndLastSeenFollowRunNumbersWhateverTheReadingOrder(t *testing.T) {
 		o.Scan([]any{&second}, "select received_at from runs where number = 2")
 	})
 
-	if err := ingest.ReadPending(background, e.Store, holding(t, "9.0.0"), 1<<20); err != nil {
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20}); err != nil {
 		t.Fatalf("ReadPending: %v", err)
 	}
 
@@ -471,7 +471,7 @@ func TestTheFunctionAndRelatedCodeAreKeptAsTheResultWritesThem(t *testing.T) {
 		e.requireOccurrence(t, "alpha", run, verdicts[run], "kept", 0)
 	}
 
-	if err := ingest.ReadPending(background, e.Store, holding(t, "9.0.0"), 1<<20); err != nil {
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20}); err != nil {
 		t.Fatalf("ReadPending: %v", err)
 	}
 

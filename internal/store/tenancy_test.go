@@ -21,7 +21,7 @@ const versionTable = "goose_db_version"
 // so a table added without a policy fails them; this list is what keeps a table that
 // disappeared from going unnoticed.
 var knownTables = []string{
-	"decisions", "deployment", "device_logins", "findings", "local_codes", "logins", "memberships",
+	"decisions", "deployment", "device_logins", "findings", "local_codes", "logins", "match_proposals", "memberships",
 	"occurrences", "organizations", "principals", "projects", "run_files", "runs",
 	"sessions", "submit_tokens", "trust_bindings", "validations", "votes",
 }
@@ -148,7 +148,7 @@ func seed(t *testing.T, d *dbtest.DB, org uuid.UUID) {
 	ctx := context.Background()
 	owner := d.Connect(t, d.OwnerConfig)
 	id := func() string { return uuid.NewString() }
-	principal, project, run, finding, occurrence, binding := id(), id(), id(), id(), id(), id()
+	principal, project, run, finding, candidate, occurrence, binding := id(), id(), id(), id(), id(), id(), id()
 	digest := strings.ReplaceAll(id(), "-", "")
 	statements := []string{
 		fmt.Sprintf(`insert into principals (id, org_id, issuer, subject) values ('%s', '%s', 'https://issuer.example.com', 'subject-%s')`, principal, org, principal),
@@ -159,6 +159,10 @@ func seed(t *testing.T, d *dbtest.DB, org uuid.UUID) {
 		fmt.Sprintf(`insert into run_files (org_id, run_id, profile, path, status) values ('%s', '%s', 'security', 'src/main.go', 'reviewed')`, org, run),
 		fmt.Sprintf(`insert into findings (id, org_id, project_id, number, fingerprint, profile, file, category, first_run, last_run, first_seen_at, last_seen_at)
 			values ('%s', '%s', '%s', 1, 'fingerprint-%s', 'security', 'src/main.go', 'injection', 1, 1, now(), now())`, finding, org, project, finding),
+		fmt.Sprintf(`insert into findings (id, org_id, project_id, number, fingerprint, profile, file, category, function, first_run, last_run, first_seen_at, last_seen_at)
+			values ('%s', '%s', '%s', 2, 'fingerprint-%s', 'security', 'src/main.go', 'injection', 'handle', 1, 1, now(), now())`, candidate, org, project, candidate),
+		fmt.Sprintf(`insert into match_proposals (org_id, project_id, finding_id, candidate_id, run_id) values ('%s', '%s', '%s', '%s', '%s')`,
+			org, project, finding, candidate, run),
 		fmt.Sprintf(`insert into occurrences (id, org_id, run_id, finding_id, list, position) values ('%s', '%s', '%s', '%s', 'kept', 0)`, occurrence, org, run, finding),
 		fmt.Sprintf(`insert into votes (org_id, occurrence_id, position, lens, keep) values ('%s', '%s', 0, 'correctness', true)`, org, occurrence),
 		fmt.Sprintf(`insert into decisions (org_id, finding_id, axis, value, decider_type, decider_id)
@@ -506,6 +510,9 @@ var appGrants = map[string][]string{
 
 	// A sign-in a terminal began and a person allows: written when it begins, decided and used by updates, and swept.
 	"device_logins": {"DELETE", "INSERT", "SELECT", "UPDATE"},
+
+	// A finding a run made that may be the same as one an edit moved: proposed when the run is read, decided by a person.
+	"match_proposals": {"INSERT", "SELECT", "UPDATE"},
 }
 
 // tablePrivilegesOf is every privilege a table can be granted on the server under
