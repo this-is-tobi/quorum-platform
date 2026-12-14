@@ -66,6 +66,8 @@ type Finding struct {
 	FirstSeenAt time.Time
 	LastSeenAt  time.Time
 	Occurrences int32
+	MergedInto  *uuid.UUID
+	MergedAt    *time.Time
 }
 
 type FindingState struct {
@@ -121,6 +123,20 @@ type Login struct {
 	ReturnTo  string
 	CreatedAt time.Time
 	ExpiresAt time.Time
+}
+
+type MatchProposal struct {
+	ID          uuid.UUID
+	OrgID       uuid.UUID
+	ProjectID   uuid.UUID
+	FindingID   uuid.UUID
+	CandidateID uuid.UUID
+	RunID       uuid.UUID
+	State       string
+	DecidedBy   *uuid.UUID
+	DecidedAt   *time.Time
+	DecisionMs  *int32
+	CreatedAt   time.Time
 }
 
 type Membership struct {

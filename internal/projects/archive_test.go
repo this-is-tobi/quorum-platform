@@ -503,7 +503,7 @@ func TestAStoredRunOfAnArchivedProjectIsStillReadOnceThePlatformHoldsItsRelease(
 
 	// The platform is started again with the release vendored: the run it stored is read, which is no new result.
 	updated := platformtest.ContractsHolding(t, "9.0.0")
-	if err := ingest.ReadPending(context.Background(), e.Store, updated, 1<<20); err != nil {
+	if err := ingest.ReadPending(context.Background(), ingest.Deps{Store: e.Store, Contracts: updated, Limit: 1 << 20}); err != nil {
 		t.Fatalf("ReadPending: %v", err)
 	}
 

@@ -304,7 +304,7 @@ func (q *Queries) MarkRunRead(ctx context.Context, arg MarkRunReadParams) error 
 }
 
 const nextPendingRun = `-- name: NextPendingRun :one
-select id, project_id, number, quorum_version, bytes_gz, size_bytes, digest
+select id, project_id, number, provenance, claims, quorum_version, bytes_gz, size_bytes, digest
 from runs
 where status = 'stored-unread' and quorum_version = any($1::text[])
   and id <> all($2::uuid[])
@@ -322,6 +322,8 @@ type NextPendingRunRow struct {
 	ID            uuid.UUID
 	ProjectID     uuid.UUID
 	Number        int32
+	Provenance    string
+	Claims        []byte
 	QuorumVersion string
 	BytesGz       []byte
 	SizeBytes     int32
@@ -330,7 +332,8 @@ type NextPendingRunRow struct {
 
 // The first run stored unread whose release is one the platform now holds, and which the pass has
 // not already failed to read, taken for the transaction and skipped by any other that has it:
-// several servers share the work, and no run is read twice.
+// several servers share the work, and no run is read twice. With how it reached the platform, which the hooks that
+// follow its read are told.
 func (q *Queries) NextPendingRun(ctx context.Context, arg NextPendingRunParams) (NextPendingRunRow, error) {
 	row := q.db.QueryRow(ctx, nextPendingRun, arg.Versions, arg.Failed)
 	var i NextPendingRunRow
@@ -338,6 +341,8 @@ func (q *Queries) NextPendingRun(ctx context.Context, arg NextPendingRunParams) 
 		&i.ID,
 		&i.ProjectID,
 		&i.Number,
+		&i.Provenance,
+		&i.Claims,
 		&i.QuorumVersion,
 		&i.BytesGz,
 		&i.SizeBytes,

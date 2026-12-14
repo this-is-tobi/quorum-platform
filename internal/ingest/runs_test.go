@@ -79,7 +79,7 @@ func TestListRunsCountsEveryStatusOverEveryPage(t *testing.T) {
 	if rec := e.upload("alpha", variant(t, "newer.json", func(d map[string]any) { remove(d, "kept", 0, "confidence") })); rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Body)
 	}
-	if err := ingest.ReadPending(background, e.Store, holding(t, "9.0.0"), 1<<20); err != nil {
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20}); err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 56; i++ {
@@ -129,7 +129,7 @@ func TestListRunsCountsTheFindingsEachRunFoundFirstWhateverTheOrderTheyWereRead(
 		t.Fatal(rec.Body)
 	}
 	// The platform is updated: run 3 is read, after run 4, and its verdict touches F, whose first run is now 3.
-	if err := ingest.ReadPending(background, e.Store, holding(t, "9.0.0"), 1<<20); err != nil {
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20}); err != nil {
 		t.Fatal(err)
 	}
 

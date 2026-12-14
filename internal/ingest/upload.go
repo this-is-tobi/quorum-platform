@@ -28,6 +28,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
+	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -90,6 +91,41 @@ type CIClaims struct {
 	Actor             string `json:"actor,omitempty" doc:"The account that started the run, as the forge named it."`
 	RunnerEnvironment string `json:"runnerEnvironment,omitempty" doc:"github-hosted or self-hosted."`
 }
+
+// Deps is what the upload, the routes of the runs and the reading of what was stored unread are given rather than make.
+type Deps struct {
+	// Store is the database.
+	Store *store.Store
+	// Contracts are the quorum releases the platform holds, which a result is checked against and read by.
+	Contracts *contracts.Contracts
+	// Metrics are the counters the routes of the uploads keep. Upload and ReadPending name none.
+	Metrics *obs.Metrics
+	// Limit is the cap on a result, in bytes. Register and ReadPending read a limit of none as the platform's default.
+	Limit int64
+	// AfterRead are the steps that follow the read of a run, in the order they are given: the read of an upload and the read of
+	// a result that was stored unread both run them, so that no path reads a run without them.
+	AfterRead []AfterRead
+}
+
+// ReadRun is a run that has just been read, as the steps that follow its read are told of it.
+type ReadRun struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Number    int32
+	// Provenance is how the result reached the platform: upload, or ci.
+	Provenance string
+	// Claims is what the CI job that submitted the run was, for a run of the provenance ci, and none for any other.
+	Claims *CIClaims
+	// Profiles are the profiles the run ran with, in the order of their ids.
+	Profiles []string
+	// Source is where the review's diff came from, as the result records it, and none when it records none.
+	Source map[string]any
+}
+
+// AfterRead is a step that follows the read of a run. It runs in the transaction that reads the run, once the run is read,
+// through the same q: what it writes is kept with the run and given back with it, and an error it returns ends the transaction,
+// so that the upload is refused, or the stored result is left unread for the next pass, and nothing is half read.
+type AfterRead func(ctx context.Context, q *db.Queries, run ReadRun) error
 
 // Outcome is what an upload came to.
 type Outcome struct {
@@ -230,13 +266,15 @@ func int32Of(n int64) (int32, bool) {
 var errDuplicate = errors.New("the bytes are a run of the project already")
 
 // Upload takes a result: the checks of Decision 16 in their order, then, in one transaction, the run
-// with its exact bytes and, for a release the platform holds, what was read of it. body is the
-// operation's raw body, which Huma read through a limit of one byte more than the cap.
+// with its exact bytes and, for a release the platform holds, what was read of it, and what the steps
+// that follow a read do. body is the operation's raw body, which Huma read through a limit of one byte
+// more than the cap.
 //
 // A refusal is a *problem.Problem and holds nothing of the document. A duplicate, a run of the project
 // that holds these exact bytes, is answered with that run and changes nothing. A result of a
 // release the platform does not hold is stored, with its bytes and nothing more read of it.
-func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn.Principal, project string, body []byte, limit int64) (Outcome, error) {
+func Upload(ctx context.Context, d Deps, p authn.Principal, project string, body []byte) (Outcome, error) {
+	s, c, limit := d.Store, d.Contracts, d.Limit
 	started := time.Now()
 	// 1. The size. A column holds a size of 2 GiB at most, which no cap the platform's settings allow reaches.
 	sizeBytes, fits := int32Of(int64(len(body)))
@@ -372,7 +410,10 @@ func Upload(ctx context.Context, s *store.Store, c *contracts.Contracts, p authn
 			outcome.Note = note(c, version, class)
 			return nil
 		}
-		run := Run{ID: inserted.ID, ProjectID: projectID, Number: int(number), Version: version, Family: class.Family, started: started, summary: summed}
+		run := Run{
+			ID: inserted.ID, ProjectID: projectID, Number: number, Version: version, Family: class.Family,
+			provenance: provenance, claims: claims, after: d.AfterRead, started: started, summary: summed,
+		}
 		if err := read(ctx, q, run, doc.(map[string]any)); err != nil {
 			return err
 		}

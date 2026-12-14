@@ -60,7 +60,7 @@ func TestWhatWasStoredUnreadIsReadWhenTheServerStartsHoldingItsRelease(t *testin
 	p.AddProject("alpha")
 	body := newerResult(t)
 	// A server that does not hold the release stores a result of 9.0.0 unread.
-	outcome, err := ingest.Upload(context.Background(), st, platformtest.ContractsHolding(t), authn.Principal{}, "alpha", body, 1<<20)
+	outcome, err := ingest.Upload(context.Background(), ingest.Deps{Store: st, Contracts: platformtest.ContractsHolding(t), Limit: 1 << 20}, authn.Principal{}, "alpha", body)
 	if err != nil || outcome.Status != ingest.StatusStoredUnread {
 		t.Fatalf("Upload = %+v, %v, want the result stored unread", outcome, err)
 	}
@@ -86,7 +86,7 @@ func TestWhatWasStoredUnreadIsReadAgainAtEachHousekeepingTick(t *testing.T) {
 	st := d.Store(t)
 	p := &platformtest.Platform{T: t, DB: d, Store: st}
 	p.AddProject("alpha")
-	outcome, err := ingest.Upload(context.Background(), st, platformtest.ContractsHolding(t), authn.Principal{}, "alpha", newerResult(t), 1<<20)
+	outcome, err := ingest.Upload(context.Background(), ingest.Deps{Store: st, Contracts: platformtest.ContractsHolding(t), Limit: 1 << 20}, authn.Principal{}, "alpha", newerResult(t))
 	if err != nil || outcome.Status != ingest.StatusStoredUnread {
 		t.Fatalf("Upload = %+v, %v, want the result stored unread", outcome, err)
 	}

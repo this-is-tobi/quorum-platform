@@ -217,13 +217,14 @@ func uploadStatus(o Outcome) int {
 }
 
 // Register adds the routes of the runs: the upload, which needs runs.upload, and the list of a
-// project's runs, a run and its exact bytes, which need runs.read. limit is the cap on a result;
+// project's runs, a run and its exact bytes, which need runs.read. d.Limit is the cap on a result;
 // Huma stops the read at the cap plus one byte, so that a body of exactly the cap is read whole and
 // one byte more is refused.
-func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Contracts, metrics *obs.Metrics, limit int64) {
-	if limit <= 0 {
-		limit = config.DefaultMaxResultBytes
+func Register(a huma.API, reg *routes.Registry, d Deps) {
+	if d.Limit <= 0 {
+		d.Limit = config.DefaultMaxResultBytes
 	}
+	s, c, metrics, limit := d.Store, d.Contracts, d.Metrics, d.Limit
 	schemas := a.OpenAPI().Components.Schemas
 	outcomeSchema := schemas.Schema(reflect.TypeFor[Outcome](), true, "")
 	described := func(description string) *huma.Response {
@@ -273,7 +274,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, c *contracts.Con
 			return nil, err
 		}
 		started := time.Now()
-		outcome, err := Upload(ctx, s, c, principal, in.Project, in.RawBody, limit)
+		outcome, err := Upload(ctx, d, principal, in.Project, in.RawBody)
 		metrics.Uploads.WithLabelValues(outcomeLabel(outcome, err)).Inc()
 		if err != nil {
 			return nil, err

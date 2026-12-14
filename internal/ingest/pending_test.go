@@ -2,7 +2,9 @@ package ingest_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
 
 const (
@@ -52,7 +55,7 @@ func TestUploadOfANewerReleaseIsStoredUnreadThenReadAfterAnUpdate(t *testing.T) 
 
 	// The platform is updated to hold 9.0.0, and reads what it stored.
 	updated := holding(t, "9.0.0")
-	if err := ingest.ReadPending(background, e.Store, updated, 1<<20); err != nil {
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: updated, Limit: 1 << 20}); err != nil {
 		t.Fatalf("ReadPending: %v", err)
 	}
 
@@ -83,7 +86,7 @@ func TestAnUnreadRunIsReadOnlyOnceItsVersionIsListed(t *testing.T) {
 	}
 
 	// A platform that holds 0.18.0 and a release that is not 9.0.0 leaves it as it is.
-	if err := ingest.ReadPending(background, e.Store, holding(t, "9.1.0"), 1<<20); err != nil {
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: holding(t, "9.1.0"), Limit: 1 << 20}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -127,7 +130,7 @@ func TestAnUnknownVersionBetweenTwoHeldIsStoredUnread(t *testing.T) {
 	})
 
 	t.Run("none of them is read when the platform is updated to hold neither", func(t *testing.T) {
-		if err := ingest.ReadPending(background, e.Store, held, 1<<20); err != nil {
+		if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: held, Limit: 1 << 20}); err != nil {
 			t.Fatal(err)
 		}
 		if n := e.count("select count(*) from runs where status = 'stored-unread'"); n != 6 {
@@ -179,7 +182,7 @@ func TestAPendingRunThatFailsWhenReadIsRefusedAndNeverRetried(t *testing.T) {
 	}
 	updated := holding(t, "9.0.0")
 
-	if err := ingest.ReadPending(background, e.Store, updated, 1<<20); err != nil {
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: updated, Limit: 1 << 20}); err != nil {
 		t.Fatalf("ReadPending: %v", err)
 	}
 
@@ -217,7 +220,7 @@ func TestAPendingRunThatFailsWhenReadIsRefusedAndNeverRetried(t *testing.T) {
 		if len(before) != len(cases) {
 			t.Fatalf("%d runs refused, want %d", len(before), len(cases))
 		}
-		if err := ingest.ReadPending(background, e.Store, updated, 1<<20); err != nil {
+		if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: updated, Limit: 1 << 20}); err != nil {
 			t.Fatal(err)
 		}
 		after := e.refused()
@@ -234,7 +237,7 @@ func TestAPendingRunThatFailsWhenReadIsRefusedAndNeverRetried(t *testing.T) {
 
 func TestAReadPendingWithNothingToReadReadsNothing(t *testing.T) {
 	e := newEnv(t, platformtest.Options{})
-	if err := ingest.ReadPending(background, e.Store, e.Contracts, 1<<20); err != nil {
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: e.Contracts, Limit: 1 << 20}); err != nil {
 		t.Errorf("ReadPending = %v, want nil", err)
 	}
 }
@@ -256,7 +259,7 @@ func TestReadPendingSharesTheWorkAcrossServers(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, server := range servers {
 		wg.Go(func() {
-			if err := ingest.ReadPending(ctx, server, updated, 1<<20); err != nil {
+			if err := ingest.ReadPending(ctx, ingest.Deps{Store: server, Contracts: updated, Limit: 1 << 20}); err != nil {
 				t.Errorf("ReadPending: %v", err)
 			}
 		})
@@ -407,7 +410,7 @@ func TestAPendingRunsRefusalNamesNothingOfTheDocumentEither(t *testing.T) {
 	logs := &platformtest.LockedBuffer{}
 	ctx := obs.WithRequest(background, "", slog.New(slog.NewJSONHandler(logs, nil)))
 
-	if err := ingest.ReadPending(ctx, e.Store, holding(t, "9.0.0"), 1<<20); err != nil {
+	if err := ingest.ReadPending(ctx, ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -450,7 +453,7 @@ func TestAPendingRunThatCannotBeReadIsSkippedAndTheNextIsRead(t *testing.T) {
 	logs := &platformtest.LockedBuffer{}
 	ctx := obs.WithRequest(background, "", slog.New(slog.NewJSONHandler(logs, nil)))
 
-	if err := ingest.ReadPending(ctx, e.Store, holding(t, "9.0.0"), 1<<20); err != nil {
+	if err := ingest.ReadPending(ctx, ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20}); err != nil {
 		t.Fatalf("ReadPending = %v, want nil: a run that cannot be read is no failure of the pass", err)
 	}
 
@@ -475,7 +478,7 @@ func TestAPendingRunOverTheCapIsRefusedBeforeItIsUnpacked(t *testing.T) {
 	e.AsOwner(func(o platformtest.Owner) { o.Exec("update runs set bytes_gz = 'no gzip'::bytea where number = 1") })
 
 	// The cap was lowered since the run was stored.
-	if err := ingest.ReadPending(background, e.Store, holding(t, "9.0.0"), 1000); err != nil {
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1000}); err != nil {
 		t.Fatalf("ReadPending: %v", err)
 	}
 
@@ -497,7 +500,7 @@ func TestAPendingRunIsReadUnderTheCurrentCapsBudget(t *testing.T) {
 		t.Fatalf("the body is %d bytes, over the cap the test lowers to", len(body))
 	}
 
-	if err := ingest.ReadPending(background, e.Store, holding(t, "9.0.0"), 16<<10); err != nil {
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 16 << 10}); err != nil {
 		t.Fatalf("ReadPending: %v", err)
 	}
 
@@ -531,4 +534,66 @@ func (e *env) refused() []refusedRun {
 		out[i] = refusedRun{r.Number, r.Status, r.Code, r.Title}
 	}
 	return out
+}
+
+func TestTheAfterReadHooksRunForARunReadLaterWithItsProvenanceAndClaims(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	if rec := e.upload("alpha", fixtureBytes(t, "newer.json")); rec.Code != http.StatusAccepted {
+		t.Fatalf("answered %d %q, want 202", rec.Code, rec.Body)
+	}
+	// The run was submitted by a job of CI, which the run keeps the claims of.
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Exec(`update runs set provenance = 'ci', uploaded_by = null, claims = '{"forge":"github","repository":"example/project","repositoryId":74}'`)
+	})
+	var order []string
+	var seen []ingest.ReadRun
+	hook := func(name string) ingest.AfterRead {
+		return func(ctx context.Context, q *db.Queries, run ingest.ReadRun) error {
+			order, seen = append(order, name), append(seen, run)
+			return nil
+		}
+	}
+	deps := ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20, AfterRead: []ingest.AfterRead{hook("first"), hook("second")}}
+
+	if err := ingest.ReadPending(background, deps); err != nil {
+		t.Fatalf("ReadPending: %v", err)
+	}
+
+	if len(order) != 2 || order[0] != "first" || order[1] != "second" {
+		t.Fatalf("the hooks ran %v, want each once, in order", order)
+	}
+	run := seen[0]
+	if run.Number != 1 || run.Provenance != "ci" || run.Claims == nil || run.Claims.Repository != "example/project" || run.Claims.RepositoryID != 74 {
+		t.Errorf("the hooks were given the run %+v with the claims %+v, want run #1 of provenance ci, of example/project", run, run.Claims)
+	}
+	if len(run.Profiles) != 1 || run.Profiles[0] != "code-review" || run.Source == nil {
+		t.Errorf("the hooks were given the profiles %v and the source %v, want those the result names", run.Profiles, run.Source)
+	}
+}
+
+func TestAnAfterReadHookThatFailsLeavesTheStoredRunUnreadForTheNextPass(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	if rec := e.upload("alpha", fixtureBytes(t, "newer.json")); rec.Code != http.StatusAccepted {
+		t.Fatalf("answered %d %q, want 202", rec.Code, rec.Body)
+	}
+	failing := func(context.Context, *db.Queries, ingest.ReadRun) error { return errors.New("the hook failed") }
+
+	deps := ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20, AfterRead: []ingest.AfterRead{failing}}
+	if err := ingest.ReadPending(background, deps); err != nil {
+		t.Fatalf("ReadPending: %v, want a run that could not be read to be logged and left", err)
+	}
+
+	if status, _, _ := e.run("alpha", 1); status != "stored-unread" {
+		t.Errorf("the run is %q, want it left stored unread", status)
+	}
+	if n := e.count("select count(*) from findings"); n != 0 {
+		t.Errorf("%d findings were kept of a read that failed, want none", n)
+	}
+	deps.AfterRead = nil
+	if err := ingest.ReadPending(background, deps); err != nil {
+		t.Fatalf("ReadPending: %v", err)
+	}
+	if status, _, _ := e.run("alpha", 1); status != "read" {
+		t.Errorf("the run is %q at the next pass, want it read", status)
+	}
 }
