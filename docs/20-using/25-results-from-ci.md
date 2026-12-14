@@ -63,7 +63,7 @@ The form asks nothing of the browser: the platform judges every field, and says 
 
 `Remove` asks first, `Remove the trust binding <name>?`, and says what ends with it: the jobs it accepted can no longer submit, and the submit tokens it gave stop working now. `Remove` in the dialog removes it, says `Removed the trust binding <name>.` and puts the focus on `Add a trust binding`; `Cancel` and Escape remove nothing and give the focus back to the `Remove` that asked. A refusal stays in the dialog.
 
-**The job to copy** is under the list once the project holds a binding that can match a token, one whose issuer the platform trusts, with the sentence that says where the runner must reach, the platform's public address. It is the YAML of one job, with the platform's address and the project's slug in its last line, in a block a keyboard reaches with Tab, and `Copy the job` copies it whole:
+**The job to copy** is under the list once the project holds a binding that can match a token, one whose issuer the platform trusts, with the sentences that say where the runner must reach, the platform's public address, and that a self-hosted runner runs a fork's pull request too. It is the YAML of one job, with the platform's address and the project's slug in its last line, in a block a keyboard reaches with Tab, and `Copy the job` copies it whole:
 
 ```yaml
   submit:
@@ -71,20 +71,23 @@ The form asks nothing of the browser: the platform judges every field, and says 
     if: ${{ !cancelled() && needs.review.result != 'skipped' }}
     runs-on: self-hosted
     permissions:
-      actions: read
       id-token: write
     steps:
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+    - name: Download the result the review job saved, by its artifact id
       if: ${{ needs.review.outputs.result-id != '' }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         artifact-ids: ${{ needs.review.outputs.result-id }}
         path: ${{ runner.temp }}
+        digest-mismatch: error
     - run: quorum-runner submit --url https://platform.example.com --project acme-payments "$RUNNER_TEMP/quorum-result.json"
 ```
 
-It goes in the workflow that runs quorum, after a job named `review` that saves the result file `quorum-result.json` as an artifact and says the artifact's id as its output `result-id`: rename them in the copy when yours differ. The job runs when `review` failed too, and downloads only when an artifact was saved. It runs on a runner that has `quorum-runner` on its path, which [Get it](#get-it) says where to find, and its `id-token: write` is the permission [Run it](#run-it) needs. The project's slug is in the last line, which is why it never changes: a workflow that names it keeps working.
+It goes in the workflow that runs quorum, after a job named `review` that saves the result file `quorum-result.json` as an artifact and says the artifact's id as its output `result-id`: rename them in the copy when yours differ. The job runs when `review` failed too, and downloads only when an artifact was saved. It runs on a runner that has `quorum-runner` on its path, which [Get it](#get-it) says where to find, and its `id-token: write` is the one permission it holds, and the one [Run it](#run-it) needs: the download takes an artifact of this same run by its id, which needs no `actions: read`, and `digest-mismatch: error` fails it when the artifact's digest is not the one GitHub recorded at the upload. The project's slug is in the last line, which is why it never changes: a workflow that names it keeps working.
 
 The action is pinned by its commit, with its version in the comment, and not by its tag: the job holds `id-token: write`, so any step in it can ask for a token that the binding accepts, and a tag that moved would run someone else's code with that permission. Keep the pin, and bump it with the repository's dependency bot.
+
+`runs-on: self-hosted` is the example's: a runner of your own network reaches a platform on it, and can carry `quorum-runner` in its image. A self-hosted runner runs any job that names it, and a fork's pull request runs its own copy of the workflow, so a fork can name it too. The fork's run holds no `id-token: write`, since GitHub makes a fork's write permissions read-only ([What a project trusts](#what-a-project-trusts) has the one exception), but a runner that is not ephemeral keeps what the fork's job left for the jobs after it, this one on the default branch among them, whose token a binding accepts: [Hardening for self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners). In a repository that takes pull requests from forks, run this job on a runner that takes one job and is removed (a just-in-time runner, as Actions Runner Controller makes), require approval of every outside contributor's run (**Require approval for all external contributors**, since the first-time options skip an author who has had a change merged), or use GitHub's runners when the platform's address is public.
 
 Under it, the card says `Waiting for a first submission` while CI has submitted nothing to the project, and `Last submission: run #17, 2h ago` once it has, the run linked and its time a time: the newest run CI submitted, which stays when its binding is removed, since the run does. While it waits, the card reads its list again whenever the tab comes back, so that a person who went to see the CI's run finds the line changed.
 

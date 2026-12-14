@@ -123,14 +123,15 @@ describe('stepYaml', () => {
       '    if: ${{ !cancelled() && needs.review.result != \'skipped\' }}',
       '    runs-on: self-hosted',
       '    permissions:',
-      '      actions: read',
       '      id-token: write',
       '    steps:',
-      '    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
+      '    - name: Download the result the review job saved, by its artifact id',
       '      if: ${{ needs.review.outputs.result-id != \'\' }}',
+      '      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
       '      with:',
       '        artifact-ids: ${{ needs.review.outputs.result-id }}',
       '        path: ${{ runner.temp }}',
+      '        digest-mismatch: error',
       '    - run: quorum-runner submit --url https://platform.example.com --project example-project "$RUNNER_TEMP/quorum-result.json"',
     ].join('\n'))
     /* eslint-enable no-template-curly-in-string */
@@ -138,7 +139,7 @@ describe('stepYaml', () => {
 
   it('names where the job goes, and which address the runner must reach', () => {
     expect(stepTitle).toBe('The job to copy')
-    expect(stepLead('https://platform.example.com')).toBe('Add this job to the workflow, after the job that saves quorum\'s result as an artifact. The runner must reach https://platform.example.com.')
+    expect(stepLead('https://platform.example.com')).toBe('Add this job to the workflow, after the job that saves quorum\'s result as an artifact. The runner must reach https://platform.example.com. A self-hosted runner runs a fork\'s pull request too: use one that takes a single job and is removed, or require approval of outside contributors\' runs.')
   })
 })
 

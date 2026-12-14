@@ -78,11 +78,11 @@ export function lastSubmission(run: number, time: string): string {
   return `${before}${link}${between}${time}`
 }
 
-/** The card's heading of the job to copy, and the sentence before it, which names where the runner must reach. */
+/** The card's heading of the job to copy, and the sentences before it: where the runner must reach, and what a self-hosted runner carries. */
 export const stepTitle = 'The job to copy'
 
 export function stepLead(submitURL: string): string {
-  return `Add this job to the workflow, after the job that saves quorum's result as an artifact. The runner must reach ${submitURL}.`
+  return `Add this job to the workflow, after the job that saves quorum's result as an artifact. The runner must reach ${submitURL}. A self-hosted runner runs a fork's pull request too: use one that takes a single job and is removed, or require approval of outside contributors' runs.`
 }
 
 /** The name of the YAML's block, which a keyboard reaches by Tab, and of the button that copies it. */
@@ -104,14 +104,15 @@ export function stepYaml(submitURL: string, slug: string): string {
     '    if: ${{ !cancelled() && needs.review.result != \'skipped\' }}',
     '    runs-on: self-hosted',
     '    permissions:',
-    '      actions: read',
     '      id-token: write',
     '    steps:',
-    '    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
+    '    - name: Download the result the review job saved, by its artifact id',
     '      if: ${{ needs.review.outputs.result-id != \'\' }}',
+    '      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
     '      with:',
     '        artifact-ids: ${{ needs.review.outputs.result-id }}',
     '        path: ${{ runner.temp }}',
+    '        digest-mismatch: error',
     `    - run: quorum-runner submit --url ${submitURL} --project ${slug} "$RUNNER_TEMP/quorum-result.json"`,
   ].join('\n')
 }
