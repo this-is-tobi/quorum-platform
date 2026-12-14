@@ -461,6 +461,13 @@ func competingUntil(t *testing.T, e *env, finding int, axis, value string, follo
 // has the competitor end its transaction, committing or rolling back, and returns what the triager's request answered.
 func decideWhileBlocked(t *testing.T, e *env, finding int, body map[string]any, end func()) *httptest.ResponseRecorder {
 	t.Helper()
+	return decideWhileBlockedOn(t, e, finding, body, "insert into decisions", end)
+}
+
+// decideWhileBlockedOn is decideWhileBlocked for a decision that stops at the statement its text holds: the insert of
+// the decision, or the read that locks the finding the decision is on.
+func decideWhileBlockedOn(t *testing.T, e *env, finding int, body map[string]any, statement string, end func()) *httptest.ResponseRecorder {
+	t.Helper()
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() { answered <- e.decide(e.triager, finding, body) }()
 
@@ -468,15 +475,15 @@ func decideWhileBlocked(t *testing.T, e *env, finding int, body map[string]any, 
 	for deadline := time.Now().Add(10 * time.Second); ; {
 		var waiting int
 		if err := super.QueryRow(context.Background(),
-			"select count(*) from pg_stat_activity where datname = $1 and wait_event_type = 'Lock' and query like '%insert into decisions%'",
-			e.DB.Name).Scan(&waiting); err != nil {
+			"select count(*) from pg_stat_activity where datname = $1 and wait_event_type = 'Lock' and query like '%' || $2 || '%'",
+			e.DB.Name, statement).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 		if waiting == 1 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the decision never stopped on the competitor's row: it is not the insert that is told it lost")
+			t.Fatalf("the decision never stopped at %q on the competitor's lock", statement)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -488,6 +495,124 @@ func decideWhileBlocked(t *testing.T, e *env, finding int, body map[string]any, 
 		t.Fatal("the decision did not answer once the competitor committed")
 		return nil
 	}
+}
+
+// merged makes finding alias an alias of finding canonical, as a confirmed proposal leaves them.
+func (e *env) merged(alias, canonical int) {
+	e.T.Helper()
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Exec(`update findings set merged_into = (select id from findings where number = $2), merged_at = now() where number = $1`, alias, canonical)
+	})
+}
+
+// merging is a person's confirm, as the database sees it: a transaction of the app's role that holds the alias's row
+// for update, as a confirm does, and has made it an alias of the canonical without committing, so that whatever locks
+// the row waits for it. It returns the functions that commit the merge and that roll it back.
+func merging(t *testing.T, e *env, alias, canonical int) (commit, rollback func()) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := e.DB.Connect(t, e.DB.AppConfig).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	if _, err := tx.Exec(ctx, "select set_config('app.org', $1, true)", e.Store.Org().String()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "select id from findings where number = $1 for update", alias); err != nil {
+		t.Fatalf("the confirm's lock of the alias: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `update findings set merged_into = (select id from findings where number = $2), merged_at = now() where number = $1`, alias, canonical); err != nil {
+		t.Fatalf("the confirm's merge: %v", err)
+	}
+	commit = func() {
+		t.Helper()
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rollback = func() {
+		t.Helper()
+		if err := tx.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return commit, rollback
+}
+
+// lockOfTheFinding is the statement a decision locks its finding with, which a confirm's lock of the same row holds up.
+const lockOfTheFinding = "for key share"
+
+func TestADecisionOnAnAliasIsRefused(t *testing.T) {
+	const title = "This finding was merged into another; record the decision on that one."
+	e := newEnv(t, platformtest.Options{})
+	e.upload(findingsOf(t, 3))
+	before := e.recorded(1, map[string]any{"axis": "judgement", "value": "true"})
+	e.merged(2, 1)
+
+	rec := e.decide(e.triager, 2, map[string]any{"axis": "judgement", "value": "false", "reason": "wrong-claim"})
+
+	problem := platformtest.ProblemOf(t, rec)
+	if rec.Code != http.StatusConflict || problem["code"] != "finding.merged" || problem["title"] != title {
+		t.Fatalf("the decision on the alias answered %d %v, want 409 finding.merged, %q", rec.Code, problem, title)
+	}
+	if detail, _ := problem["detail"].(string); !strings.Contains(detail, "1") {
+		t.Errorf("the problem's detail is %q, want it to name the finding it was merged into, 1", detail)
+	}
+	if got := e.count("select count(*) from decisions d join findings f on f.id = d.finding_id where f.number = 2"); got != 0 {
+		t.Errorf("the alias holds %d decisions, want none: the refusal writes nothing", got)
+	}
+	// Every kind of decision on it is refused, the lifecycle as the judgement, one that follows none as one that follows one.
+	if rec := e.decide(e.triager, 2, map[string]any{"axis": "lifecycle", "value": "resolved"}); rec.Code != http.StatusConflict || platformtest.ProblemOf(t, rec)["code"] != "finding.merged" {
+		t.Errorf("a lifecycle decision on the alias answered %d %q, want 409 finding.merged", rec.Code, rec.Body)
+	}
+
+	// The canonical and a finding that was merged into nothing are decided as they were.
+	if rec := e.decide(e.triager, 1, map[string]any{"axis": "judgement", "value": "false", "reason": "wrong-claim", "follows": before.ID}); rec.Code != http.StatusCreated {
+		t.Errorf("a decision on the canonical answered %d %q, want 201", rec.Code, rec.Body)
+	}
+	if rec := e.decide(e.triager, 3, map[string]any{"axis": "judgement", "value": "true"}); rec.Code != http.StatusCreated {
+		t.Errorf("a decision on a finding that is no alias answered %d %q, want 201", rec.Code, rec.Body)
+	}
+	// An alias is refused whatever the decision would have been, but the finding that is not there is still not found.
+	if rec := e.decide(e.triager, 99, map[string]any{"axis": "judgement", "value": "true"}); rec.Code != http.StatusNotFound {
+		t.Errorf("a decision on a finding that is not there answered %d %q, want 404", rec.Code, rec.Body)
+	}
+	if got := e.count("select count(*) from decisions"); got != 3 {
+		t.Errorf("the database holds %d decisions, want the canonical's 2 and the third finding's 1", got)
+	}
+}
+
+func TestADecisionAndAConfirmAtOnceNeverLandsAfterTheMerge(t *testing.T) {
+	// The refusal is made under the finding's row, which a confirm holds for update: a decision either waits for the confirm
+	// and is refused, or is recorded before the confirm has the row. These reach the first at the database, whatever the
+	// scheduler does: the confirm has the row and has merged it, and has not committed, when the request reads the finding.
+	e := newEnv(t, platformtest.Options{})
+	e.upload(findingsOf(t, 3))
+
+	t.Run("a confirm that commits first refuses the decision that waited for it", func(t *testing.T) {
+		commit, _ := merging(t, e, 2, 1)
+
+		rec := decideWhileBlockedOn(t, e, 2, map[string]any{"axis": "judgement", "value": "true"}, lockOfTheFinding, commit)
+
+		if problem := platformtest.ProblemOf(t, rec); rec.Code != http.StatusConflict || problem["code"] != "finding.merged" {
+			t.Fatalf("the decision answered %d %v, want 409 finding.merged", rec.Code, problem)
+		}
+		if got := e.count("select count(*) from decisions d join findings f on f.id = d.finding_id where f.number = 2"); got != 0 {
+			t.Errorf("the alias holds %d decisions, want none: a decision never lands after the merge", got)
+		}
+	})
+
+	t.Run("a confirm that rolls back leaves the decision that waited for it to land", func(t *testing.T) {
+		_, rollback := merging(t, e, 3, 1)
+
+		rec := decideWhileBlockedOn(t, e, 3, map[string]any{"axis": "judgement", "value": "true"}, lockOfTheFinding, rollback)
+
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("the decision answered %d %q, want 201: nothing was merged", rec.Code, rec.Body)
+		}
+		assertChainOf(t, e, 3, "judgement", 1)
+	})
 }
 
 // chain is a finding's decisions of an axis as the owner reads them, from the first the others follow.

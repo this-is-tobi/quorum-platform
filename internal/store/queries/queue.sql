@@ -21,6 +21,11 @@
 -- all five alike, since each project numbers its own: the project's slug is the sixth key, which breaks that
 -- tie and which a project's own queue holds constant. A number picks one finding, whatever else is asked of it.
 -- The cursor is the keys of the last row of the page before, and the page has at most the limit's rows.
+--
+-- An alias, a finding a confirmed proposal merged into another, is in no queue: the findings are those that are merged
+-- into none, but for the one a number picks, which is how the page of an alias is read. A finding a run holds an
+-- occurrence of is also one whose alias the run holds an occurrence of. The identity, empty or proposed, keeps the
+-- findings with a pending proposal, on either side of it.
 with m as (
     select
         fs.id, fs.number, fs.profile, fs.file, fs.category, fs.last_seen_at, fs.fingerprint, fs.function, fs.first_run, fs.last_run, fs.occurrences,
@@ -42,10 +47,16 @@ with m as (
              else fs.list = 'kept' and fs.confidence = sqlc.arg(level)::text end)
         and (sqlc.narg(run)::int is null or exists (
              select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
-             where o2.finding_id = fs.id and r2.number = sqlc.narg(run)::int))
+             where o2.finding_id = fs.id and r2.number = sqlc.narg(run)::int)
+             or exists (
+             select 1 from findings a2 join occurrences o2 on o2.finding_id = a2.id join runs r2 on r2.id = o2.run_id
+             where a2.merged_into is not null and a2.merged_into = fs.id and r2.number = sqlc.narg(run)::int))
         and (sqlc.narg(new_in)::int is null or fs.first_run = sqlc.narg(new_in)::int)
         and (sqlc.narg(age_from)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) >= sqlc.narg(age_from)::int)
-        and (sqlc.narg(age_to)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) <= sqlc.narg(age_to)::int) as matched,
+        and (sqlc.narg(age_to)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) <= sqlc.narg(age_to)::int)
+        and (sqlc.arg(identity)::text = '' or fs.id in (
+             select mp.finding_id from match_proposals mp where mp.state = 'pending'
+             union select mp.candidate_id from match_proposals mp where mp.state = 'pending')) as matched,
         (case sqlc.arg(list)::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = sqlc.arg(list)::text end) as listed,
         (case sqlc.arg(sort)::text when 'level' then fs.rank else 0 end)::int as k1,
         (case sqlc.arg(sort)::text
@@ -60,6 +71,7 @@ with m as (
     where (sqlc.narg(project_id)::uuid is null or fs.project_id = sqlc.narg(project_id)::uuid)
       and (sqlc.narg(project_slug)::text is null or p.slug = sqlc.narg(project_slug)::text)
       and (sqlc.narg(project_id)::uuid is not null or sqlc.narg(project_slug)::text is not null or p.archived_at is null)
+      and (fs.merged_into is null or fs.number = sqlc.narg(number)::int)
 )
 select
     m.id, m.number, m.profile, m.file, m.category, m.last_seen_at, m.fingerprint, m.function, m.first_run, m.last_run, m.occurrences,
@@ -93,7 +105,8 @@ limit sqlc.arg(row_limit)::int;
 -- the finding before it and the finding after it among those the filter shows, and its place from 1 when the
 -- filter shows it. The finding may be one the filter does not show (one just judged out of the list it was
 -- read in): its neighbours are those around the place it would hold. The number is the project's, so the
--- scope must be one. Each of the three is 0 when there is none, since no finding is numbered 0 and no place is.
+-- scope must be one. Each of the three is 0 when there is none, since no finding is numbered 0 and no place is. An alias is
+-- in no count and in no place, as in no queue: the place of an alias is none.
 with m as (
     select
         fs.number, fs.list,
@@ -108,10 +121,16 @@ with m as (
              else fs.list = 'kept' and fs.confidence = sqlc.arg(level)::text end)
         and (sqlc.narg(run)::int is null or exists (
              select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
-             where o2.finding_id = fs.id and r2.number = sqlc.narg(run)::int))
+             where o2.finding_id = fs.id and r2.number = sqlc.narg(run)::int)
+             or exists (
+             select 1 from findings a2 join occurrences o2 on o2.finding_id = a2.id join runs r2 on r2.id = o2.run_id
+             where a2.merged_into is not null and a2.merged_into = fs.id and r2.number = sqlc.narg(run)::int))
         and (sqlc.narg(new_in)::int is null or fs.first_run = sqlc.narg(new_in)::int)
         and (sqlc.narg(age_from)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) >= sqlc.narg(age_from)::int)
-        and (sqlc.narg(age_to)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) <= sqlc.narg(age_to)::int) as matched,
+        and (sqlc.narg(age_to)::int is null or age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) <= sqlc.narg(age_to)::int)
+        and (sqlc.arg(identity)::text = '' or fs.id in (
+             select mp.finding_id from match_proposals mp where mp.state = 'pending'
+             union select mp.candidate_id from match_proposals mp where mp.state = 'pending')) as matched,
         (case sqlc.arg(list)::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = sqlc.arg(list)::text end) as listed,
         (case sqlc.arg(sort)::text when 'level' then fs.rank else 0 end)::int as k1,
         (case sqlc.arg(sort)::text
@@ -126,6 +145,7 @@ with m as (
     where (sqlc.narg(project_id)::uuid is null or fs.project_id = sqlc.narg(project_id)::uuid)
       and (sqlc.narg(project_slug)::text is null or p.slug = sqlc.narg(project_slug)::text)
       and (sqlc.narg(project_id)::uuid is not null or sqlc.narg(project_slug)::text is not null or p.archived_at is null)
+      and fs.merged_into is null
 ), shown as (
     select * from m where matched and listed
 ), me as (
@@ -168,7 +188,9 @@ from runs where project_id = $1 and status = 'read' order by number desc limit 1
 -- named, as it was stored; no row when the named run holds none. With what the page needs of the run: its
 -- number and digest, its view, the commit its diff ended at, the profile's failOn, the run's related-code
 -- summary, and what a link to the file on the forge is built from: the run's provenance and claims, and the
--- kind of its source and the commit of one that lists paths.
+-- kind of its source and the commit of one that lists paths. A finding's occurrence of a run is its own or, where the run
+-- holds none, the one of its alias the run found (the lowest numbered, when it found several): no occurrence moves when a
+-- finding is merged into another.
 select
     o.id, o.list, o.verdict_id, o.line, o.cited_line, o.category, o.rule, o.summary, o.evidence, o.evidence_row,
     o.quote_matched, o.found_by, o.test_coverage, o.kept_votes, o.total_votes, o.confidence, o.related_code, o.function,
@@ -180,7 +202,12 @@ select
     (r.meta -> 'relatedCode')::jsonb as run_related_code
 from findings f
 join runs r on r.project_id = f.project_id and r.number = coalesce(sqlc.narg(run)::int, f.last_run)
-join occurrences o on o.run_id = r.id and o.finding_id = f.id
+join lateral (
+    select ao.* from occurrences ao join findings a on a.id = ao.finding_id
+    where ao.run_id = r.id and (a.id = f.id or a.merged_into = f.id)
+    order by (a.id = f.id) desc, a.number
+    limit 1
+) o on true
 where f.id = sqlc.arg(finding)::uuid;
 
 -- name: OccurrenceVotes :many

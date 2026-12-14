@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"reflect"
@@ -164,6 +165,14 @@ func FindingNotFound() *problem.Problem {
 	return problem.New(http.StatusNotFound, "finding.not-found", "No such finding.")
 }
 
+// Merged is the answer to a decision on a finding that was confirmed as another's, its alias: 409 finding.merged. The
+// finding that answers for it is named by its number in the detail, since the decision is that one's to record.
+func Merged(into int32) *problem.Problem {
+	p := problem.New(http.StatusConflict, "finding.merged", "This finding was merged into another; record the decision on that one.")
+	p.Detail = fmt.Sprintf("It was merged into finding %d.", into)
+	return p
+}
+
 func conflict(current Decision) *Conflict {
 	return &Conflict{
 		Problem: *problem.New(http.StatusConflict, "decision.conflict", "Someone decided this finding since you opened it."),
@@ -253,11 +262,19 @@ func check(in DecisionInput) (choice, *problem.Problem) {
 	if c.run, refused = runOf(in.Run); refused != nil {
 		return c, refused
 	}
-	if in.ElapsedMs != nil {
-		elapsed := int32(min(max(*in.ElapsedMs, 0), maxElapsedMs))
-		c.elapsedMs = &elapsed
-	}
+	c.elapsedMs = Elapsed(in.ElapsedMs)
 	return c, nil
+}
+
+// Elapsed is how long a person took as it is kept: in milliseconds, from none to a day, and none for a person who did not
+// say. It is what a decision and the answer to a proposal keep, so that the two are measured alike. Only a decision's is read: the
+// dashboards' median is of decisions' decision_ms alone, and a proposal's answer keeps its own for a measure that is not made.
+func Elapsed(ms *int64) *int32 {
+	if ms == nil {
+		return nil
+	}
+	elapsed := int32(min(max(*ms, 0), maxElapsedMs))
+	return &elapsed
 }
 
 // followsOf reads the id of the decision a person was shown, none when they were shown none.
@@ -475,20 +492,35 @@ func recordChecked(ctx context.Context, s *store.Store, person authn.Principal, 
 //
 // The first thing it does is read that the project is not archived, its row held for share until the transaction
 // ends: an archive that committed first refuses the decision and one that comes later waits for it. A decision
-// updates no row of the project, so two decisions share the lock. A decision that follows another than the one
-// that holds its axis, or that another decision beat to the same one, is an *errConflict with the decision that holds it.
+// updates no row of the project, so two decisions share the lock.
+//
+// The second is the finding's row, read for key share, which is held until the transaction ends and which a confirm's
+// lock for update waits for: a finding that was merged into another, its alias, takes no decision (409 finding.merged),
+// and a decision that comes while a confirm has the row waits for it and reads the merge it made, while one that has
+// the row first holds the confirm back until it is recorded, so that a decision never lands after the merge.
+//
+// A decision that follows another than the one that holds its axis, or that another decision beat to the same one, is
+// an *errConflict with the decision that holds it.
 func recordOne(ctx context.Context, q *db.Queries, person authn.Principal, projectID uuid.UUID, project string, number int32, c choice, batch *uuid.UUID, now time.Time) (Decision, error) {
 	if archived, err := archive.IsArchived(ctx, q, projectID); err != nil {
 		return Decision{}, err
 	} else if archived {
 		return Decision{}, archive.Problem(project)
 	}
-	finding, err := q.FindingIDByNumber(ctx, db.FindingIDByNumberParams{ProjectID: projectID, Number: number})
+	found, err := q.LockFindingToDecide(ctx, db.LockFindingToDecideParams{ProjectID: projectID, Number: number})
 	if errors.Is(err, store.ErrNoRows) {
 		return Decision{}, FindingNotFound()
 	} else if err != nil {
 		return Decision{}, err
 	}
+	if found.MergedInto != nil {
+		into, err := q.FindingNumber(ctx, *found.MergedInto)
+		if err != nil {
+			return Decision{}, err
+		}
+		return Decision{}, Merged(into)
+	}
+	finding := found.ID
 
 	head, err := q.CurrentDecision(ctx, db.CurrentDecisionParams{FindingID: finding, Axis: c.axis})
 	holds := err == nil
@@ -579,11 +611,13 @@ type recordOutput struct{ Body Decision }
 // for a batch, of each project it names. clock is the time decisions are dated by.
 func Register(a huma.API, reg *routes.Registry, s *store.Store, checker Checker, clock func() time.Time) {
 	schemas := a.OpenAPI().Components.Schemas
-	// Two refusals share the status: a decision that lost its axis carries the one that won (Conflict), and a
-	// project that is archived is a plain problem. Each body matches exactly one of the two schemas.
+	// Three refusals share the status: a decision that lost its axis carries the one that won (Conflict), and a
+	// project that is archived or a finding that was merged into another is a plain problem. Each body matches
+	// exactly one of the two schemas.
 	conflicted := &huma.Response{
 		Description: "Either someone else decided this axis of the finding since the person's page loaded (decision.conflict: " +
-			"the decision that holds it now is current), or the project is archived and takes no decision (project.archived).",
+			"the decision that holds it now is current), or the project is archived and takes no decision (project.archived), " +
+			"or the finding was merged into another, which takes the decision instead (finding.merged).",
 		Content: map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{OneOf: []*huma.Schema{
 			schemas.Schema(reflect.TypeFor[Conflict](), true, ""),
 			schemas.Schema(reflect.TypeFor[problem.Problem](), true, ""),
@@ -602,7 +636,8 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, checker Checker,
 			"A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, " +
 			"which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a " +
 			"decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. " +
-			"A project that is archived takes no decision: 409 project.archived.",
+			"A project that is archived takes no decision: 409 project.archived. A finding that was merged into another, " +
+			"its alias, takes none either: 409 finding.merged, which names the finding that answers for it.",
 		Tags:          []string{"findings"},
 		DefaultStatus: http.StatusCreated,
 		// The rules are the platform's and answer in their own words, as decision.invalid: Huma's check of the

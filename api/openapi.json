@@ -101,6 +101,17 @@
         ],
         "type": "object"
       },
+      "AnswerInput": {
+        "additionalProperties": false,
+        "properties": {
+          "elapsedMs": {
+            "description": "How long the person took, from the finding's page loading to the answer, in milliseconds. Kept from 0 to 86,400,000.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "Attention": {
         "additionalProperties": false,
         "properties": {
@@ -225,11 +236,12 @@
             "type": "integer"
           },
           "outcome": {
-            "description": "recorded; conflict when another decision holds the axis; archived when the project is archived; not-found when the project, the finding, the run or the decision the item names is not there, or the project is one the person cannot read.",
+            "description": "recorded; conflict when another decision holds the axis; archived when the project is archived; merged when the finding was merged into another, which takes the decision instead; not-found when the project, the finding, the run or the decision the item names is not there, or the project is one the person cannot read.",
             "enum": [
               "recorded",
               "conflict",
               "archived",
+              "merged",
               "not-found"
             ],
             "type": "string"
@@ -1220,6 +1232,14 @@
       "FindingPage": {
         "additionalProperties": false,
         "properties": {
+          "aliases": {
+            "description": "The numbers of the findings that were merged into it, the lowest first. Its history, its runs and its last occurrence are theirs as well.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "category": {
             "description": "Its category, as the verdict that made it wrote it.",
             "type": "string"
@@ -1272,6 +1292,10 @@
             ],
             "type": "string"
           },
+          "mergedInto": {
+            "$ref": "#/components/schemas/MergedRef",
+            "description": "Present when a person confirmed that it is the same finding as another: it is in no queue and no count, and its page says which finding answers for it. What is here is the record it kept."
+          },
           "neighbours": {
             "$ref": "#/components/schemas/Neighbours",
             "description": "Where it stands in the list the q and the sort say, whether or not that list holds it."
@@ -1288,6 +1312,10 @@
           "profile": {
             "description": "The profile that found it.",
             "type": "string"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/ProposalRef",
+            "description": "The proposal that waits for a person's answer, on either side of it: its own when it is a new finding, else the latest naming it as the candidate. Absent when none waits."
           },
           "runs": {
             "description": "How many runs found it.",
@@ -1309,7 +1337,48 @@
           "lifecycle",
           "decisions",
           "history",
-          "neighbours"
+          "neighbours",
+          "aliases"
+        ],
+        "type": "object"
+      },
+      "FindingRef": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "description": "The rows of the diff that its last occurrence quotes, as the result's text.",
+            "type": "string"
+          },
+          "file": {
+            "description": "The file it is in.",
+            "type": "string"
+          },
+          "lastRun": {
+            "description": "The last run that found it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "line": {
+            "description": "The line of its last occurrence, as the run that found it last wrote it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "number": {
+            "description": "The finding's number in its project.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "summary": {
+            "description": "What its last occurrence claims, as the result's text.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "file",
+          "line",
+          "summary",
+          "lastRun"
         ],
         "type": "object"
       },
@@ -1818,6 +1887,31 @@
           "subject",
           "role",
           "lastSeenAt"
+        ],
+        "type": "object"
+      },
+      "MergedRef": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When they did.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/Decider",
+            "description": "The person who confirmed that the two are one."
+          },
+          "number": {
+            "description": "The number of the finding it was merged into, whose page answers for both.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "by",
+          "at"
         ],
         "type": "object"
       },
@@ -2532,6 +2626,116 @@
         "required": [
           "slug",
           "name"
+        ],
+        "type": "object"
+      },
+      "Proposal": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate": {
+            "$ref": "#/components/schemas/FindingRef",
+            "description": "The older finding the new one may be: the one of its profile, file, category and function that was seen most recently, of those the run did not find."
+          },
+          "category": {
+            "description": "The category of both findings.",
+            "type": "string"
+          },
+          "decidedAt": {
+            "description": "When they did.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "decidedBy": {
+            "$ref": "#/components/schemas/Decider",
+            "description": "The person who answered it. Absent while it waits, and for a proposal that was superseded."
+          },
+          "finding": {
+            "$ref": "#/components/schemas/FindingRef",
+            "description": "The new finding: the one a run made, which may be the older one."
+          },
+          "function": {
+            "description": "The function both findings are in.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The proposal's id, which the routes that answer it name.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "profile": {
+            "description": "The profile of both findings.",
+            "type": "string"
+          },
+          "run": {
+            "description": "The number of the run whose read made the new finding.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "description": "pending until a person answers: confirmed, when they said the two are one finding, or split, when they said they are two. superseded when its candidate was merged into another finding and the proposal could not be pointed at that finding instead: its new finding is that finding itself, or a person answered the pair already. A proposal that could be pointed at it stays pending, and names it.",
+            "enum": [
+              "pending",
+              "confirmed",
+              "split",
+              "superseded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "finding",
+          "candidate",
+          "profile",
+          "category",
+          "function",
+          "state",
+          "run"
+        ],
+        "type": "object"
+      },
+      "ProposalRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The proposal's id, which the answer's route names.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "other": {
+            "description": "The number of the finding on the other side of the proposal.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "role": {
+            "description": "What this finding is in it: new, the finding a run made that may be one an edit moved, or candidate, the older finding the new one may be.",
+            "enum": [
+              "new",
+              "candidate"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "other",
+          "role"
+        ],
+        "type": "object"
+      },
+      "Proposals": {
+        "additionalProperties": false,
+        "properties": {
+          "proposals": {
+            "description": "The proposals of the finding, those that wait and those that were answered, the oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Proposal"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "proposals"
         ],
         "type": "object"
       },
@@ -4157,7 +4361,7 @@
     },
     "/v1/decisions": {
       "post": {
-        "description": "The same decision of an axis for each of 1 to 100 findings, each once, of one project or of several, as a single decision's rules say (422 decision.invalid; more than 100 is 422 decision.too-many). Before anything is recorded, the person's access to every project the items name is checked: a project they cannot read, or that does not exist, makes its items not-found, and a project they may read and not decide in answers the whole request 403 and records nothing. Each item is then recorded on its own, following the decision it names in follows, and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived or not-found. Every decision recorded carries the batch's id.",
+        "description": "The same decision of an axis for each of 1 to 100 findings, each once, of one project or of several, as a single decision's rules say (422 decision.invalid; more than 100 is 422 decision.too-many). Before anything is recorded, the person's access to every project the items name is checked: a project they cannot read, or that does not exist, makes its items not-found, and a project they may read and not decide in answers the whole request 403 and records nothing. Each item is then recorded on its own, following the decision it names in follows, and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived, merged (the finding was merged into another, which takes the decision instead) or not-found. Every decision recorded carries the batch's id.",
         "operationId": "record-decisions",
         "requestBody": {
           "content": {
@@ -4682,12 +4886,12 @@
             }
           },
           {
-            "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new and age, with free text. An unknown word is 422 filter.unknown.",
+            "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age and identity, with free text. An unknown word is 422 filter.unknown.",
             "explode": false,
             "in": "query",
             "name": "q",
             "schema": {
-              "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new and age, with free text. An unknown word is 422 filter.unknown.",
+              "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age and identity, with free text. An unknown word is 422 filter.unknown.",
               "maxLength": 500,
               "type": "string"
             }
@@ -4851,7 +5055,7 @@
     },
     "/v1/projects/{project}/findings/{finding}/decisions": {
       "post": {
-        "description": "A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. A project that is archived takes no decision: 409 project.archived.",
+        "description": "A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. A project that is archived takes no decision: 409 project.archived. A finding that was merged into another, its alias, takes none either: 409 finding.merged, which names the finding that answers for it.",
         "operationId": "record-decision",
         "parameters": [
           {
@@ -4913,7 +5117,7 @@
                 }
               }
             },
-            "description": "Either someone else decided this axis of the finding since the person's page loaded (decision.conflict: the decision that holds it now is current), or the project is archived and takes no decision (project.archived)."
+            "description": "Either someone else decided this axis of the finding since the person's page loaded (decision.conflict: the decision that holds it now is current), or the project is archived and takes no decision (project.archived), or the finding was merged into another, which takes the decision instead (finding.merged)."
           },
           "default": {
             "content": {
@@ -4927,6 +5131,219 @@
           }
         },
         "summary": "Record a decision on a finding",
+        "tags": [
+          "findings"
+        ],
+        "x-permission": "decisions.write"
+      }
+    },
+    "/v1/projects/{project}/findings/{finding}/proposals": {
+      "get": {
+        "description": "The proposals in which the finding is on either side, those that wait and those a person answered, the oldest first. A proposal says that a finding a run made may be an older one, which an edit of the code moved: the new finding is its `finding` and the older its `candidate`. Nothing merges until a person confirms it.",
+        "operationId": "list-proposals",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The finding's number in the project, on either side of the proposals.",
+            "in": "path",
+            "name": "finding",
+            "required": true,
+            "schema": {
+              "description": "The finding's number in the project, on either side of the proposals.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposals"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The proposals of a finding: the questions whether it is the same as another",
+        "tags": [
+          "findings"
+        ],
+        "x-permission": "findings.read"
+      }
+    },
+    "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/confirm": {
+      "post": {
+        "description": "The new finding becomes an alias of the older: the older finding answers for both, with the runs and the decisions of the older finding and the runs of the alias, and the alias leaves every list and count. No occurrence and no decision is rewritten. The answer is the proposal, confirmed. A proposal that was answered is 409 proposal.decided, one of whose findings was merged into another since is 409 proposal.merged, and a project that is archived takes no answer: 409 project.archived.",
+        "operationId": "confirm-proposal",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The finding's number in the project, on either side of the proposal.",
+            "in": "path",
+            "name": "finding",
+            "required": true,
+            "schema": {
+              "description": "The finding's number in the project, on either side of the proposal.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The proposal's id, as the finding's page or its proposals name it.",
+            "in": "path",
+            "name": "proposal",
+            "required": true,
+            "schema": {
+              "description": "The proposal's id, as the finding's page or its proposals name it.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposal"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Confirm that a finding is the same as an older one",
+        "tags": [
+          "findings"
+        ],
+        "x-permission": "decisions.write"
+      }
+    },
+    "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/split": {
+      "post": {
+        "description": "The two stay two findings, and the pair is never proposed again. The answer is the proposal, split. A proposal that was answered is 409 proposal.decided, one of whose findings was merged into another since is 409 proposal.merged, and a project that is archived takes no answer: 409 project.archived.",
+        "operationId": "split-proposal",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The finding's number in the project, on either side of the proposal.",
+            "in": "path",
+            "name": "finding",
+            "required": true,
+            "schema": {
+              "description": "The finding's number in the project, on either side of the proposal.",
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The proposal's id, as the finding's page or its proposals name it.",
+            "in": "path",
+            "name": "proposal",
+            "required": true,
+            "schema": {
+              "description": "The proposal's id, as the finding's page or its proposals name it.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposal"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Say that a finding is not the same as an older one",
         "tags": [
           "findings"
         ],

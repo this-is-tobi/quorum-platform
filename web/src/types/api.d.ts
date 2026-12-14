@@ -203,7 +203,7 @@ export interface paths {
         put?: never;
         /**
          * Record one decision on up to 100 findings
-         * @description The same decision of an axis for each of 1 to 100 findings, each once, of one project or of several, as a single decision's rules say (422 decision.invalid; more than 100 is 422 decision.too-many). Before anything is recorded, the person's access to every project the items name is checked: a project they cannot read, or that does not exist, makes its items not-found, and a project they may read and not decide in answers the whole request 403 and records nothing. Each item is then recorded on its own, following the decision it names in follows, and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived or not-found. Every decision recorded carries the batch's id.
+         * @description The same decision of an axis for each of 1 to 100 findings, each once, of one project or of several, as a single decision's rules say (422 decision.invalid; more than 100 is 422 decision.too-many). Before anything is recorded, the person's access to every project the items name is checked: a project they cannot read, or that does not exist, makes its items not-found, and a project they may read and not decide in answers the whole request 403 and records nothing. Each item is then recorded on its own, following the decision it names in follows, and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived, merged (the finding was merged into another, which takes the decision instead) or not-found. Every decision recorded carries the batch's id.
          */
         post: operations["record-decisions"];
         delete?: never;
@@ -408,9 +408,69 @@ export interface paths {
         put?: never;
         /**
          * Record a decision on a finding
-         * @description A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. A project that is archived takes no decision: 409 project.archived.
+         * @description A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after 180 days; a lifecycle decision resolves or reopens. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. A project that is archived takes no decision: 409 project.archived. A finding that was merged into another, its alias, takes none either: 409 finding.merged, which names the finding that answers for it.
          */
         post: operations["record-decision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/findings/{finding}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The proposals of a finding: the questions whether it is the same as another
+         * @description The proposals in which the finding is on either side, those that wait and those a person answered, the oldest first. A proposal says that a finding a run made may be an older one, which an edit of the code moved: the new finding is its `finding` and the older its `candidate`. Nothing merges until a person confirms it.
+         */
+        get: operations["list-proposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm that a finding is the same as an older one
+         * @description The new finding becomes an alias of the older: the older finding answers for both, with the runs and the decisions of the older finding and the runs of the alias, and the alias leaves every list and count. No occurrence and no decision is rewritten. The answer is the proposal, confirmed. A proposal that was answered is 409 proposal.decided, one of whose findings was merged into another since is 409 proposal.merged, and a project that is archived takes no answer: 409 project.archived.
+         */
+        post: operations["confirm-proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that a finding is not the same as an older one
+         * @description The two stay two findings, and the pair is never proposed again. The answer is the proposal, split. A proposal that was answered is 409 proposal.decided, one of whose findings was merged into another since is 409 proposal.merged, and a project that is archived takes no answer: 409 project.archived.
+         */
+        post: operations["split-proposal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -715,6 +775,13 @@ export interface components {
              */
             token_type: "Bearer";
         };
+        AnswerInput: {
+            /**
+             * Format: int64
+             * @description How long the person took, from the finding's page loading to the answer, in milliseconds. Kept from 0 to 86,400,000.
+             */
+            elapsedMs?: number;
+        };
         Attention: {
             /**
              * Format: date-time
@@ -781,10 +848,10 @@ export interface components {
              */
             finding: number;
             /**
-             * @description recorded; conflict when another decision holds the axis; archived when the project is archived; not-found when the project, the finding, the run or the decision the item names is not there, or the project is one the person cannot read.
+             * @description recorded; conflict when another decision holds the axis; archived when the project is archived; merged when the finding was merged into another, which takes the decision instead; not-found when the project, the finding, the run or the decision the item names is not there, or the project is one the person cannot read.
              * @enum {string}
              */
-            outcome: "recorded" | "conflict" | "archived" | "not-found";
+            outcome: "recorded" | "conflict" | "archived" | "merged" | "not-found";
             /** @description The item's project. */
             project: string;
         };
@@ -1242,6 +1309,8 @@ export interface components {
             status?: number;
         };
         FindingPage: {
+            /** @description The numbers of the findings that were merged into it, the lowest first. Its history, its runs and its last occurrence are theirs as well. */
+            aliases: number[];
             /** @description Its category, as the verdict that made it wrote it. */
             category: string;
             /** @description Every decision of it, the newest first. */
@@ -1271,6 +1340,8 @@ export interface components {
              * @enum {string}
              */
             lifecycle: "open" | "resolved";
+            /** @description Present when a person confirmed that it is the same finding as another: it is in no queue and no count, and its page says which finding answers for it. What is here is the record it kept. */
+            mergedInto?: components["schemas"]["MergedRef"];
             /** @description Where it stands in the list the q and the sort say, whether or not that list holds it. */
             neighbours: components["schemas"]["Neighbours"];
             /**
@@ -1282,11 +1353,36 @@ export interface components {
             occurrence: components["schemas"]["Occurrence"];
             /** @description The profile that found it. */
             profile: string;
+            /** @description The proposal that waits for a person's answer, on either side of it: its own when it is a new finding, else the latest naming it as the candidate. Absent when none waits. */
+            proposal?: components["schemas"]["ProposalRef"];
             /**
              * Format: int64
              * @description How many runs found it.
              */
             runs: number;
+        };
+        FindingRef: {
+            /** @description The rows of the diff that its last occurrence quotes, as the result's text. */
+            evidence?: string;
+            /** @description The file it is in. */
+            file: string;
+            /**
+             * Format: int64
+             * @description The last run that found it.
+             */
+            lastRun: number;
+            /**
+             * Format: int64
+             * @description The line of its last occurrence, as the run that found it last wrote it.
+             */
+            line: number;
+            /**
+             * Format: int64
+             * @description The finding's number in its project.
+             */
+            number: number;
+            /** @description What its last occurrence claims, as the result's text. */
+            summary: string;
         };
         FindingRow: {
             /** @description The file it is in. */
@@ -1548,6 +1644,20 @@ export interface components {
             role: "viewer" | "triager" | "admin" | "none";
             /** @description The person's subject at the issuer: with the issuer, what identifies them. */
             subject: string;
+        };
+        MergedRef: {
+            /**
+             * Format: date-time
+             * @description When they did.
+             */
+            at: string;
+            /** @description The person who confirmed that the two are one. */
+            by: components["schemas"]["Decider"];
+            /**
+             * Format: int64
+             * @description The number of the finding it was merged into, whose page answers for both.
+             */
+            number: number;
         };
         Neighbours: {
             /**
@@ -1914,6 +2024,61 @@ export interface components {
             name: string;
             /** @description The project's slug. */
             slug: string;
+        };
+        Proposal: {
+            /** @description The older finding the new one may be: the one of its profile, file, category and function that was seen most recently, of those the run did not find. */
+            candidate: components["schemas"]["FindingRef"];
+            /** @description The category of both findings. */
+            category: string;
+            /**
+             * Format: date-time
+             * @description When they did.
+             */
+            decidedAt?: string;
+            /** @description The person who answered it. Absent while it waits, and for a proposal that was superseded. */
+            decidedBy?: components["schemas"]["Decider"];
+            /** @description The new finding: the one a run made, which may be the older one. */
+            finding: components["schemas"]["FindingRef"];
+            /** @description The function both findings are in. */
+            function: string;
+            /**
+             * Format: uuid
+             * @description The proposal's id, which the routes that answer it name.
+             */
+            id: string;
+            /** @description The profile of both findings. */
+            profile: string;
+            /**
+             * Format: int64
+             * @description The number of the run whose read made the new finding.
+             */
+            run: number;
+            /**
+             * @description pending until a person answers: confirmed, when they said the two are one finding, or split, when they said they are two. superseded when its candidate was merged into another finding and the proposal could not be pointed at that finding instead: its new finding is that finding itself, or a person answered the pair already. A proposal that could be pointed at it stays pending, and names it.
+             * @enum {string}
+             */
+            state: "pending" | "confirmed" | "split" | "superseded";
+        };
+        ProposalRef: {
+            /**
+             * Format: uuid
+             * @description The proposal's id, which the answer's route names.
+             */
+            id: string;
+            /**
+             * Format: int64
+             * @description The number of the finding on the other side of the proposal.
+             */
+            other: number;
+            /**
+             * @description What this finding is in it: new, the finding a run made that may be one an edit moved, or candidate, the older finding the new one may be.
+             * @enum {string}
+             */
+            role: "new" | "candidate";
+        };
+        Proposals: {
+            /** @description The proposals of the finding, those that wait and those that were answered, the oldest first. */
+            proposals: components["schemas"]["Proposal"][];
         };
         Queue: {
             /**
@@ -3251,7 +3416,7 @@ export interface operations {
     "list-findings": {
         parameters: {
             query?: {
-                /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new and age, with free text. An unknown word is 422 filter.unknown. */
+                /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age and identity, with free text. An unknown word is 422 filter.unknown. */
                 q?: string;
                 /** @description The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number. */
                 sort?: "level" | "first-seen" | "last-seen" | "file";
@@ -3355,13 +3520,127 @@ export interface operations {
                     "application/json": components["schemas"]["Decision"];
                 };
             };
-            /** @description Either someone else decided this axis of the finding since the person's page loaded (decision.conflict: the decision that holds it now is current), or the project is archived and takes no decision (project.archived). */
+            /** @description Either someone else decided this axis of the finding since the person's page loaded (decision.conflict: the decision that holds it now is current), or the project is archived and takes no decision (project.archived), or the finding was merged into another, which takes the decision instead (finding.merged). */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Conflict"] | components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The finding's number in the project, on either side of the proposals. */
+                finding: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposals"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "confirm-proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The finding's number in the project, on either side of the proposal. */
+                finding: number;
+                /** @description The proposal's id, as the finding's page or its proposals name it. */
+                proposal: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposal"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "split-proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The finding's number in the project, on either side of the proposal. */
+                finding: number;
+                /** @description The proposal's id, as the finding's page or its proposals name it. */
+                proposal: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposal"];
                 };
             };
             /** @description Error */

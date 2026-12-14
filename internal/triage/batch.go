@@ -34,6 +34,7 @@ const (
 	OutcomeRecorded = "recorded"
 	OutcomeConflict = "conflict"
 	OutcomeArchived = "archived"
+	OutcomeMerged   = "merged"
 	OutcomeNotFound = "not-found"
 )
 
@@ -67,7 +68,7 @@ type DecisionBatch struct {
 type BatchOutcome struct {
 	Project  string    `json:"project" doc:"The item's project."`
 	Finding  int       `json:"finding" doc:"The item's finding."`
-	Outcome  string    `json:"outcome" enum:"recorded,conflict,archived,not-found" doc:"recorded; conflict when another decision holds the axis; archived when the project is archived; not-found when the project, the finding, the run or the decision the item names is not there, or the project is one the person cannot read."`
+	Outcome  string    `json:"outcome" enum:"recorded,conflict,archived,merged,not-found" doc:"recorded; conflict when another decision holds the axis; archived when the project is archived; merged when the finding was merged into another, which takes the decision instead; not-found when the project, the finding, the run or the decision the item names is not there, or the project is one the person cannot read."`
 	Decision *Decision `json:"decision,omitempty" doc:"For a recorded item: the decision."`
 	Current  *Decision `json:"current,omitempty" doc:"For a conflict: the decision that holds the axis."`
 }
@@ -193,6 +194,8 @@ func outcomeOf(item BatchItem, decision Decision, err error) (BatchOutcome, erro
 		out.Outcome, out.Current = OutcomeConflict, &lost.current
 	case errors.As(err, &refusal) && refusal.Code == "project.archived":
 		out.Outcome = OutcomeArchived
+	case errors.As(err, &refusal) && refusal.Code == "finding.merged":
+		out.Outcome = OutcomeMerged
 	case errors.As(err, &refusal) && slices.Contains([]string{"project.not-found", "finding.not-found", "decision.invalid"}, refusal.Code):
 		// The finding, the run it shows or the decision it follows is not there: what the person was shown is not what the platform holds.
 		out.Outcome = OutcomeNotFound
@@ -209,7 +212,8 @@ func outcomeOf(item BatchItem, decision Decision, err error) (BatchOutcome, erro
 // refusal of which is the whole request's, with nothing recorded.
 //
 // A project archived before an item is read, and one that is archived while the batch runs, refuse the items after
-// it as archived, and the items recorded before stay recorded.
+// it as archived, and the items recorded before stay recorded. A finding that was merged into another, which takes the
+// decision instead, is merged: the item is not recorded, and the others are, as an archived project's items are not.
 func RecordBatch(ctx context.Context, s *store.Store, checker Checker, person authn.Principal, in DecisionBatch, now time.Time) (DecisionBatchResult, error) {
 	base, refused := check(DecisionInput{Axis: in.Axis, Value: in.Value, Reason: in.Reason, Locations: in.Locations, Note: in.Note})
 	if refused != nil {
@@ -271,7 +275,7 @@ func registerBatch(a huma.API, reg *routes.Registry, s *store.Store, checker Che
 			"(422 decision.invalid; more than 100 is 422 decision.too-many). Before anything is recorded, the person's access to every project the items name " +
 			"is checked: a project they cannot read, or that does not exist, makes its items not-found, and a project they may read and not decide in " +
 			"answers the whole request 403 and records nothing. Each item is then recorded on its own, following the decision it names in follows, " +
-			"and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived or not-found. " +
+			"and the answer says what became of each in the items' order: recorded, conflict (with the decision that holds the axis), archived, merged (the finding was merged into another, which takes the decision instead) or not-found. " +
 			"Every decision recorded carries the batch's id.",
 		Tags: []string{"findings"},
 		// The rules are the platform's and answer in their own words, as decision.invalid and decision.too-many: Huma's check of the

@@ -4,7 +4,8 @@
 -- has come reads as undecided at the time the caller says it is (effective_judgement), and a finding's age is
 -- the whole days since it was first seen (age_days). A project argument that is none reads every project that
 -- is not archived: an archived project is left out of what the organization counts, and read as it was by the
--- query that names it.
+-- query that names it. An alias, a finding a confirmed proposal merged into another, is counted by none of them, and no
+-- decision of it is: the finding it was merged into is the one they count, and a count says so as `merged_into is null`.
 
 -- name: OrgOpenByProject :many
 -- The projects that hold an open finding, with how many each holds and what its judgement says: undecided
@@ -14,7 +15,7 @@ with open_findings as (
         fs.project_id, fs.list,
         effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement
     from finding_state fs
-    where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+    where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
     p.slug as key, p.name as label,
@@ -36,7 +37,7 @@ with open_findings as (
         fs.profile, fs.list,
         effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement
     from finding_state fs
-    where fs.project_id = sqlc.arg(project_id)::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
     o.profile as key, o.profile as label,
@@ -61,7 +62,7 @@ with shown as (
         age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
     from finding_state fs
     join projects p on p.id = fs.project_id and p.archived_at is null
-    where fs.list in ('kept', 'unreviewed')
+    where fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
     (select count(*) from projects where archived_at is null)::int as projects,
@@ -79,7 +80,7 @@ with shown as (
         effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement,
         age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
     from finding_state fs
-    where fs.project_id = sqlc.arg(project_id)::uuid and fs.list in ('kept', 'unreviewed')
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
     (count(*) filter (where lifecycle = 'open'))::int as open,
@@ -96,7 +97,7 @@ select count(distinct d.finding_id)::int as judged
 from decisions d
 join findings f on f.id = d.finding_id
 join projects p on p.id = f.project_id
-where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided'
+where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and f.merged_into is null
   and d.created_at > sqlc.arg(since)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz
   and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid);
 
@@ -110,7 +111,7 @@ from decisions d
 join findings f on f.id = d.finding_id
 join projects p on p.id = f.project_id
 where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.batch is null and d.decision_ms is not null
-  and d.created_at > sqlc.arg(since)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz
+  and f.merged_into is null and d.created_at > sqlc.arg(since)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz
   and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid);
 
 -- name: RunsSince :one
@@ -172,6 +173,11 @@ group by r.number;
 -- silence is read in one place, ingest.HistoryItemOf. The coverage is read apart because the planner, which
 -- cannot tell how many findings a run lacks, joins it row by row. Each row names its finding, for a reader that
 -- counts only some: OpenFindings says which are open.
+--
+-- A finding is one that is merged into none, and a run that holds an occurrence of one of its aliases found it: no
+-- occurrence moves when a finding is merged into another, so the run that found the edited code is the one that found the
+-- finding, and an alias is no finding to be absent from the runs that found the canonical's own fingerprint. The aliases
+-- are read by a second anti-join and not by an `or` in the first, which keeps the plan the graphs' timing test measures.
 with shown as materialized (
     select
         f.id, f.file, f.profile, f.first_run, s.names
@@ -181,7 +187,7 @@ with shown as materialized (
         from occurrences o
         where o.finding_id = f.id and o.found_by ->> 'kind' = 'scanner'
     ) s on true
-    where f.project_id = sqlc.arg(project_id)::uuid
+    where f.project_id = sqlc.arg(project_id)::uuid and f.merged_into is null
 )
 select
     r.number as run,
@@ -196,7 +202,8 @@ select
 from shown f
 join runs r on r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and f.profile = any(r.profiles) and r.number >= f.first_run
 where r.number = any(sqlc.arg(runs)::int[])
-  and not exists (select 1 from occurrences o where o.run_id = r.id and o.finding_id = f.id);
+  and not exists (select 1 from occurrences o where o.run_id = r.id and o.finding_id = f.id)
+  and not exists (select 1 from findings a join occurrences o on o.finding_id = a.id where a.merged_into is not null and a.merged_into = f.id and o.run_id = r.id);
 
 -- name: OpenFindings :many
 -- The findings of a project that are open: the lifecycle is open and the last occurrence was kept or unreviewed, as
@@ -204,7 +211,7 @@ where r.number = any(sqlc.arg(runs)::int[])
 -- parameter that filtered its `shown` made the plan the connection settles on after a few calls much slower for the
 -- graphs, which filter nothing, and the timing test of the graphs is what shows it.
 select fs.id from finding_state fs
-where fs.project_id = sqlc.arg(project_id)::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed');
+where fs.project_id = sqlc.arg(project_id)::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null;
 
 -- name: RunCoverage :many
 -- What the runs named reviewed of each file some finding of the project is in: one row for each profile and path
@@ -222,7 +229,7 @@ with undecided as (
     select age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
     from finding_state fs
     join projects p on p.id = fs.project_id
-    where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+    where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
       and effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = 'undecided'
       and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
 )
@@ -245,7 +252,7 @@ with first_judgements as (
     from decisions d
     join findings f on f.id = d.finding_id
     join projects p on p.id = f.project_id
-    where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided'
+    where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and f.merged_into is null
       and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
     order by d.finding_id, d.created_at, d.id
 )
@@ -267,7 +274,7 @@ with judged as (
         fs.occurrence_id, fs.kept_votes, fs.total_votes,
         effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement
     from finding_state fs
-    where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept' and fs.judgement_decider = 'person'
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept' and fs.judgement_decider = 'person' and fs.merged_into is null
 ), grouped as (
     select
         j.judgement,
@@ -297,7 +304,7 @@ select
     (count(*) filter (where j.judgement = 'false'))::int as did_not_hold
 from finding_state fs
 cross join lateral (select effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement) j
-where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept' and fs.judgement_decider = 'person'
+where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept' and fs.judgement_decider = 'person' and fs.merged_into is null
   and j.judgement in ('true', 'not-exploitable', 'false')
 group by fs.confidence;
 
@@ -310,7 +317,7 @@ select
     (count(*) filter (where j.judgement = 'false'))::int as did_not_hold
 from finding_state fs
 cross join lateral (select effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement) j
-where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept' and fs.judgement_decider = 'person'
+where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept' and fs.judgement_decider = 'person' and fs.merged_into is null
   and j.judgement in ('true', 'not-exploitable', 'false')
 group by fs.profile;
 
@@ -322,7 +329,7 @@ with kept as (
         fs.judgement_decider,
         effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement
     from finding_state fs
-    where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept'
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.list = 'kept' and fs.merged_into is null
 )
 select
     (count(*) filter (where judgement = 'undecided'))::int as undecided,
@@ -378,7 +385,7 @@ from projects p
 left join lateral (
     select coalesce(max(number), 0)::int as number from runs where project_id = p.id and status = 'read'
 ) lr on true
-left join finding_state fs on fs.project_id = p.id and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+left join finding_state fs on fs.project_id = p.id and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
     and effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = 'undecided'
 where (sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid
 group by p.id, p.slug, p.name, lr.number
@@ -409,7 +416,7 @@ left join (
             effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement,
             age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
         from finding_state fs
-        where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed')
+        where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
     ) s
     group by s.project_id
 ) c on c.project_id = p.id

@@ -202,6 +202,7 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	}
 	triage.Register(a, reg, deps.Store, checker, deps.Clock)
 	findings.Register(a, reg, deps.Store, deps.Clock)
+	identity.Register(a, reg, deps.Store, deps.Clock)
 	stats.Register(a, reg, deps.Store, deps.Clock, deps.Contracts)
 	admin.Register(a, reg, choicesSource(cfg, deps, issuer))
 	addWeb(reg, deps.Web)

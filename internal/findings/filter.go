@@ -23,7 +23,9 @@ const (
 	wordNew       = "new"
 	wordAge       = "age"
 	wordProject   = "project"
+	wordIdentity  = "identity"
 	all           = "all"
+	proposed      = "proposed"
 )
 
 // maxAgeDays is the oldest age a filter may name, in whole days: a hundred years, past anything a project holds.
@@ -56,6 +58,8 @@ type Filter struct {
 	// Project is a project's slug, which only the queue across projects reads: it lists that project, archived or not.
 	// Empty for every active project.
 	Project string
+	// Identity is proposed for the findings with a proposal that waits for a person's answer, on either side of it; empty for any.
+	Identity string
 }
 
 // keyed is a word of the line that names a filter: a key of letters, digits, underscores and hyphens, a colon
@@ -68,6 +72,7 @@ var values = map[string][]string{
 	wordJudgement: {"undecided", "true", "false", "not-exploitable", all},
 	wordList:      {"kept", "discarded", "unreviewed", all},
 	wordLevel:     {"high", "medium", "low", "unreviewed"},
+	wordIdentity:  {proposed},
 }
 
 // number is the digits of a run's number or an age's days, and nothing else: no sign, no space, no exponent.
@@ -79,9 +84,9 @@ var ageShape = regexp.MustCompile(`^([0-9]{1,9})-([0-9]{1,9})?$`)
 // unknown is the refusal of a word the platform has no filter of: it lists the words that exist, which across projects
 // holds one more.
 func unknown(word string, across bool) *problem.Problem {
-	last := " or " + wordAge + "."
+	last := ", " + wordAge + " or " + wordIdentity + "."
 	if across {
-		last = ", " + wordAge + " or " + wordProject + "."
+		last = ", " + wordAge + ", " + wordIdentity + " or " + wordProject + "."
 	}
 	return problem.New(http.StatusUnprocessableEntity, "filter.unknown",
 		"Unknown filter "+word+": use "+wordStatus+", "+wordJudgement+", "+wordProfile+", "+wordList+", "+wordFile+", "+
@@ -103,6 +108,8 @@ func unsuitable(word string) *problem.Problem {
 		takes = "<from>-<to> in days, or <from>- for no end"
 	case wordProject:
 		takes = "a project's slug"
+	case wordIdentity:
+		takes = proposed
 	default:
 		takes = strings.Join(values[word][:len(values[word])-1], ", ") + " or " + all
 	}
@@ -118,7 +125,7 @@ func unreadable() *problem.Problem {
 // ParseFilter reads the filter line of a project's queue as the person typed it, the one parser of it: the web app
 // sends the text and parses nothing. The line is words separated by white space, each a filter, `status:open` or
 // `judgement:undecided`, or free text. A filter said twice is the last one said. A word that names a filter
-// the platform does not have is a *problem.Problem, 422 filter.unknown, whose title names the word and the nine
+// the platform does not have is a *problem.Problem, 422 filter.unknown, whose title names the word and the ten
 // that exist, and a value a filter does not take, or a line that holds U+0000 or bytes that are no text, is 422
 // filter.invalid: each word is handed to the database as text, which holds neither.
 func ParseFilter(text string) (Filter, error) { return parse(text, false) }
@@ -139,7 +146,7 @@ func parse(text string, across bool) (Filter, error) {
 		}
 		key, value := m[1], m[2]
 		switch key {
-		case wordStatus, wordJudgement, wordList, wordLevel:
+		case wordStatus, wordJudgement, wordList, wordLevel, wordIdentity:
 			if !slices.Contains(values[key], value) {
 				return Filter{}, unsuitable(key)
 			}
@@ -189,6 +196,8 @@ func parse(text string, across bool) (Filter, error) {
 			f.AgeFrom, f.AgeTo, _ = ageBounds(value)
 		case wordProject:
 			f.Project = value
+		case wordIdentity:
+			f.Identity = value
 		}
 	}
 	return f, nil

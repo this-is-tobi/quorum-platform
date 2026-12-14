@@ -17,11 +17,16 @@ with scanners as (
                         filter (where o.found_by ->> 'kind' = 'scanner'), '{}')::text[] as names
     from occurrences o
     where o.finding_id = $1::uuid
+), family as (
+    select $1::uuid as id, 0 as rank, 0 as number
+    union all
+    select a.id, 1, a.number from findings a where a.merged_into = $1::uuid
 )
 select
     r.number as run,
     f.file,
-    o.list as found_in,
+    coalesce((select ao.list from occurrences ao join family on family.id = ao.finding_id
+              where ao.run_id = r.id order by family.rank, family.number limit 1), '')::text as found_in,
     rf.status as file_status,
     rf.reason as file_reason,
     coalesce(rf.has_left, false)::boolean as has_left,
@@ -35,7 +40,6 @@ select
 from findings f
 cross join scanners s
 join runs r on r.project_id = f.project_id and r.status = 'read' and f.profile = any(r.profiles) and r.number >= f.first_run
-left join occurrences o on o.run_id = r.id and o.finding_id = f.id
 left join run_files rf on rf.run_id = r.id and text_sha256(rf.profile) = text_sha256(f.profile)
     and text_sha256(rf.path) = text_sha256(f.file) and rf.profile = f.profile and rf.path = f.file
 where f.id = $1::uuid
@@ -45,7 +49,7 @@ order by r.number
 type FindingHistoryRow struct {
 	Run         int32
 	File        string
-	FoundIn     *string
+	FoundIn     string
 	FileStatus  *string
 	FileReason  *string
 	HasLeft     bool
@@ -60,7 +64,7 @@ type FindingHistoryRow struct {
 
 // One row for each run that a finding's history lists, in the order of the runs' numbers: the runs of
 // the project that were read, whose profiles hold the finding's, from the finding's first run on. With
-// the list the run found it in, or none; what the run's coverage says of the finding's file in the
+// the list the run found it in, or empty for none; what the run's coverage says of the finding's file in the
 // finding's profile, and whether a gap of that profile names it, with the first such gap's reason; and
 // what the run says of the profile that makes its silence no evidence whatever it says of the file, as
 // its reading kept it (PF14, PF62, PF66): a public view that withheld a discarded finding, a finder
@@ -70,6 +74,11 @@ type FindingHistoryRow struct {
 // profile, with the first of their names. Decision 18's one query, which reads no run's meta: what each
 // row means is read in Go. A file's coverage is found by the digests its key holds and by the profile
 // and the path themselves, so that two of one digest are never read as each other.
+//
+// A run found a finding when it holds an occurrence of it or of one of its aliases, the finding's own when it
+// holds both and the lowest numbered alias's when it holds several: the finding's history is the runs of the
+// fingerprints that were merged into it. The scanners that found it are those of its own occurrences, as
+// RunAbsences reads them.
 func (q *Queries) FindingHistory(ctx context.Context, finding uuid.UUID) ([]FindingHistoryRow, error) {
 	rows, err := q.db.Query(ctx, findingHistory, finding)
 	if err != nil {
@@ -230,6 +239,29 @@ func (q *Queries) TakeFindingNumber(ctx context.Context, id uuid.UUID) (int32, e
 	return number, err
 }
 
+const touchCanonical = `-- name: TouchCanonical :exec
+update findings f set
+    last_run = greatest(f.last_run, r.number),
+    last_seen_at = greatest(f.last_seen_at, r.received_at),
+    occurrences = f.occurrences + 1
+from runs r
+where r.id = $1::uuid and f.id = $2::uuid
+`
+
+type TouchCanonicalParams struct {
+	RunID     uuid.UUID
+	Canonical uuid.UUID
+}
+
+// The finding an alias was merged into, when a run holds an occurrence of the alias's fingerprint: the run counts
+// for it as it does for the alias, so its last run and last seen are the later of what they were and the run's, and the
+// runs that found it count one more. The occurrence stays the alias's, since the fingerprint is the alias's and no row
+// moves: the canonical finding reads it as its own where its last run holds no other.
+func (q *Queries) TouchCanonical(ctx context.Context, arg TouchCanonicalParams) error {
+	_, err := q.db.Exec(ctx, touchCanonical, arg.RunID, arg.Canonical)
+	return err
+}
+
 const touchFinding = `-- name: TouchFinding :one
 update findings f set
     first_run = least(f.first_run, r.number),
@@ -240,7 +272,7 @@ update findings f set
     occurrences = f.occurrences + 1
 from runs r
 where r.id = $2::uuid and f.project_id = r.project_id and f.fingerprint = $3::text
-returning f.id
+returning f.id, f.merged_into
 `
 
 type TouchFindingParams struct {
@@ -249,15 +281,21 @@ type TouchFindingParams struct {
 	Fingerprint string
 }
 
+type TouchFindingRow struct {
+	ID         uuid.UUID
+	MergedInto *uuid.UUID
+}
+
 // A finding of the project that a run holds a verdict of, found by its fingerprint: the run's number
 // and the time the platform received it widen the finding's first and last run and first and last
 // seen, and the runs that found it count one more. The function is the run's when it names one, and
 // only while the run is the latest to have seen the finding: a run read later never replaces what a
 // later run knows, and a verdict that names none leaves the known one (PF30). Every right-hand side
-// reads the row as it was. No row comes back when no finding of the project has the fingerprint.
-func (q *Queries) TouchFinding(ctx context.Context, arg TouchFindingParams) (uuid.UUID, error) {
+// reads the row as it was. No row comes back when no finding of the project has the fingerprint. With
+// the finding the one it was merged into, if it is an alias, which TouchCanonical counts the run for.
+func (q *Queries) TouchFinding(ctx context.Context, arg TouchFindingParams) (TouchFindingRow, error) {
 	row := q.db.QueryRow(ctx, touchFinding, arg.Function, arg.RunID, arg.Fingerprint)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i TouchFindingRow
+	err := row.Scan(&i.ID, &i.MergedInto)
+	return i, err
 }

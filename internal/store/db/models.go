@@ -85,6 +85,7 @@ type FindingState struct {
 	FirstSeenAt        time.Time
 	LastSeenAt         time.Time
 	Occurrences        int32
+	MergedInto         *uuid.UUID
 	OccurrenceID       uuid.UUID
 	List               string
 	Line               *int32

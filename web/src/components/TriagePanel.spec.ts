@@ -35,6 +35,7 @@ const finding: Finding = {
   decisions: [],
   history: [],
   neighbours: { total: 1 },
+  aliases: [],
   occurrence: { list: 'kept', summary: 'The claim.', line: 88, run: { number: 4, view: 'full' }, votes: [] },
 }
 

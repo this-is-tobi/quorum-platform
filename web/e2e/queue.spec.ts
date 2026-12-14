@@ -488,7 +488,7 @@ test('says why the queue is empty, for no run, no kept finding and no match, and
   await expect(page.getByRole('grid')).toBeVisible()
 
   await page.goto(`/projects/${full}/findings?q=colour:red`)
-  await expect(page.getByRole('alert')).toHaveText('Unknown filter colour: use status, judgement, profile, list, file, level, run, new or age.')
+  await expect(page.getByRole('alert')).toHaveText('Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age or identity.')
   await page.goto(`/projects/${full}/findings?q=status:closed`)
   await expect(page.getByRole('alert')).toHaveText('Filter status takes open, resolved or all.')
 })

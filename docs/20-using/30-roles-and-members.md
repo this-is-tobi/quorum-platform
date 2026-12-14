@@ -24,7 +24,7 @@ Each route names the permission it needs, and the permission is one of three kin
 | `runs.read` | A project's runs, each run and its stored result | yes | yes | yes |
 | `findings.read` | A project's findings and each finding | yes | yes | yes |
 | `runs.upload` | Uploading a result to a project | no | yes | yes |
-| `decisions.write` | Recording a decision on a finding | no | yes | yes |
+| `decisions.write` | Recording a decision on a finding, and confirming or splitting a proposal | no | yes | yes |
 | `projects.write` | Adding a project, changing it, archiving it and restoring it, and reading and setting what its CI may submit | no | no | yes |
 | `settings.read` | What the platform chose, which [the platform page](./40-configuration.md#where-each-setting-is-shown), `/settings/platform`, shows | no | no | yes |
 | `members.read` | The list of members and their roles | no | no | yes |
@@ -46,7 +46,7 @@ They need an admin to give them one, and the admin needs to know who they are: t
 | --- | --- | --- | --- | --- |
 | Read projects, dashboards, findings, runs and graphs | yes | yes | yes | `projects.read`, `findings.read`, `runs.read` |
 | Upload a result | | yes | yes | `runs.upload` |
-| Triage a finding or a batch | | yes | yes | `decisions.write` |
+| Triage a finding or a batch, confirm or split a proposal | | yes | yes | `decisions.write` |
 | Add a project, edit it, archive it, restore it, and set what its CI may submit | | | yes | `projects.write` |
 | Members and the platform's choices | | | yes | `members.read`, `members.write`, `settings.read` |
 

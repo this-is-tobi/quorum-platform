@@ -40,6 +40,9 @@ var table = []matrixRoute{
 	{"GET", "/v1/projects/{project}/findings", "findings.read", true},
 	{"GET", "/v1/projects/{project}/findings/{finding}", "findings.read", true},
 	{"POST", "/v1/projects/{project}/findings/{finding}/decisions", "decisions.write", true},
+	{"GET", "/v1/projects/{project}/findings/{finding}/proposals", "findings.read", true},
+	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/confirm", "decisions.write", true},
+	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/split", "decisions.write", true},
 	{"GET", "/v1/admin/choices", "settings.read", false},
 	{"GET", "/v1/admin/members", "members.read", false},
 	{"PUT", "/v1/admin/members/{principal}", "members.write", false},
@@ -121,7 +124,7 @@ func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 			allowed := slices.Contains(holds[role], row.permission)
 			var statuses []int
 			for _, project := range projects {
-				path := strings.NewReplacer("{project}", project, "{principal}", uuid.NewString(), "{run}", "1", "{finding}", "1").Replace(row.pattern)
+				path := strings.NewReplacer("{project}", project, "{principal}", uuid.NewString(), "{run}", "1", "{finding}", "1", "{proposal}", uuid.NewString()).Replace(row.pattern)
 				name := fmt.Sprintf("%s, %s %s", person.name, row.method, path)
 				rows++
 				t.Run(name, func(t *testing.T) {
@@ -151,8 +154,8 @@ func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 			}
 		}
 	}
-	// 4 roles, 16 routes, 11 of which name a project twice.
-	if want := 4 * (16 + 11); rows != want {
+	// 4 roles, 19 routes, 14 of which name a project twice.
+	if want := 4 * (19 + 14); rows != want {
 		t.Errorf("ran %d rows, want %d: one for each role and route, two for each route of a project", rows, want)
 	}
 }

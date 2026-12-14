@@ -204,6 +204,41 @@ func TestABatchReportsEachItemsOutcome(t *testing.T) {
 	}
 }
 
+func TestABatchDecidesNothingOnAnAliasAndTheRestStillRecords(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	e.upload(findingsOf(t, 5))
+	e.merged(2, 1)
+	e.merged(4, 3)
+
+	// An alias is an item that is not decided, as an archived project's is: the others are recorded, in a transaction each.
+	items := []map[string]any{item("alpha", 1), item("alpha", 2), item("alpha", 3), item("alpha", 4), item("alpha", 5)}
+	result := e.batched(items, nil)
+
+	want := []string{"recorded", "merged", "recorded", "merged", "recorded"}
+	if result.Recorded != 3 || len(result.Outcomes) != len(want) {
+		t.Fatalf("the batch recorded %d of %d outcomes, want 3 of %d", result.Recorded, len(result.Outcomes), len(want))
+	}
+	for i, out := range result.Outcomes {
+		if out.Outcome != want[i] || out.Finding != i+1 {
+			t.Errorf("item %d is %+v, want %s of finding %d, in the items' order", i, out, want[i], i+1)
+		}
+		if (out.Decision != nil) != (want[i] == "recorded") || out.Current != nil {
+			t.Errorf("item %d holds the decision %v and the current %v", i, out.Decision, out.Current)
+		}
+	}
+	if got := e.count("select count(*) from decisions d join findings f on f.id = d.finding_id where f.merged_into is not null"); got != 0 {
+		t.Errorf("the aliases hold %d decisions, want none", got)
+	}
+	if got := e.count("select count(*) from decisions where batch = $1", result.Batch); got != 3 {
+		t.Errorf("%d decisions hold the batch, want 3", got)
+	}
+	for _, i := range []int{0, 2, 4} {
+		if d := result.Outcomes[i].Decision; d.Batch == nil || d.Batch.Size != 3 {
+			t.Errorf("item %d's decision names the batch %+v, want its size to be what was recorded, 3", i, d.Batch)
+		}
+	}
+}
+
 // refusing is a checker that holds every person's access but one project's write, and one project's read when it names it.
 type refusing struct {
 	write, read uuid.UUID

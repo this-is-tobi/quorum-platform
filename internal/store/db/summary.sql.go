@@ -54,7 +54,7 @@ with live as (
         fs.profile, fs.first_seen_at, fs.lifecycle, fs.lifecycle_at,
         effective_judgement(fs.judgement, fs.judgement_expires_at, $2::timestamptz) as judgement
     from finding_state fs
-    where fs.project_id = $3::uuid and fs.list in ('kept', 'unreviewed')
+    where fs.project_id = $3::uuid and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
     profile,
@@ -88,7 +88,8 @@ type SummaryFindingsRow struct {
 }
 
 // What a project's summary counts of its findings, one row for each profile that has any: a finding is read as
-// finding_state says, and counts when its last occurrence was kept or unreviewed. open is those whose
+// finding_state says, and counts when its last occurrence was kept or unreviewed. An alias, a finding that was merged
+// into another, is counted by none of these: the finding it was merged into is. open is those whose
 // lifecycle is open; of them, how many hold each judgement now, a not exploitable one whose time has come read
 // as undecided at the time the caller says it is; and, of those the project holds, how many were first seen
 // after the week began and how many were resolved after it did. Every row is read in one statement, so the
@@ -191,7 +192,7 @@ const summaryMedianDecision = `-- name: SummaryMedianDecision :one
 select count(*)::int as decided, coalesce(percentile_cont(0.5) within group (order by d.decision_ms), 0)::float8 as median_ms
 from decisions d
 join findings f on f.id = d.finding_id
-where f.project_id = $1::uuid
+where f.project_id = $1::uuid and f.merged_into is null
   and d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.batch is null and d.decision_ms is not null
   and d.created_at > $2::timestamptz and d.created_at <= $3::timestamptz
 `
@@ -221,7 +222,7 @@ func (q *Queries) SummaryMedianDecision(ctx context.Context, arg SummaryMedianDe
 const summaryOldestOpen = `-- name: SummaryOldestOpen :one
 select fs.profile, fs.first_seen_at, fs.confidence as level
 from finding_state fs
-where fs.project_id = $1 and fs.list in ('kept', 'unreviewed') and fs.lifecycle = 'open'
+where fs.project_id = $1 and fs.list in ('kept', 'unreviewed') and fs.lifecycle = 'open' and fs.merged_into is null
 order by fs.first_seen_at, fs.number
 limit 1
 `
@@ -245,7 +246,7 @@ func (q *Queries) SummaryOldestOpen(ctx context.Context, projectID uuid.UUID) (S
 const summaryOldestUndecided = `-- name: SummaryOldestUndecided :one
 select fs.profile, fs.first_seen_at, fs.confidence as level
 from finding_state fs
-where fs.project_id = $1::uuid and fs.list in ('kept', 'unreviewed') and fs.lifecycle = 'open'
+where fs.project_id = $1::uuid and fs.list in ('kept', 'unreviewed') and fs.lifecycle = 'open' and fs.merged_into is null
   and effective_judgement(fs.judgement, fs.judgement_expires_at, $2::timestamptz) = 'undecided'
 order by fs.first_seen_at, fs.number
 limit 1

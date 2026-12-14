@@ -2,6 +2,18 @@
 -- The finding of a project that a route's path names by its number.
 select id from findings where project_id = $1 and number = $2;
 
+-- name: LockFindingToDecide :one
+-- The finding of a project that a decision is on, held for key share until the transaction ends, with the finding it
+-- was merged into, none for one that was not. A confirm takes the same row for update, which a key share holds up, so
+-- a decision that comes while a confirm has the row waits for it and reads the merge it made, and one that has the row
+-- first holds the confirm back until it is recorded: a decision never lands after the merge. A key share is the lock
+-- the decision's insert takes of the row anyway, so nothing else that writes the finding waits for it more than for that.
+select id, merged_into from findings where project_id = $1 and number = $2 for key share;
+
+-- name: FindingNumber :one
+-- The number a finding has in its project.
+select number from findings where id = $1;
+
 -- name: CurrentDecision :one
 -- The decision that holds one axis of a finding now: the one no other decision follows. Each axis is
 -- one chain, since a decision is followed by at most one and a chain has one first decision, so

@@ -7,9 +7,350 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const absorbFinding = `-- name: AbsorbFinding :exec
+update findings c set
+    last_run = greatest(c.last_run, a.last_run),
+    last_seen_at = greatest(c.last_seen_at, a.last_seen_at),
+    occurrences = c.occurrences + a.occurrences
+from findings a
+where c.id = $1::uuid and a.id = $2::uuid
+`
+
+type AbsorbFindingParams struct {
+	Canonical uuid.UUID
+	Alias     uuid.UUID
+}
+
+// What an alias had of its own that the canonical finding takes on: the later of the two last runs and of the two last seen,
+// and the runs that found either, which a finding that two runs did not both find counts once for each.
+func (q *Queries) AbsorbFinding(ctx context.Context, arg AbsorbFindingParams) error {
+	_, err := q.db.Exec(ctx, absorbFinding, arg.Canonical, arg.Alias)
+	return err
+}
+
+const decideProposal = `-- name: DecideProposal :one
+update match_proposals set
+    state = $1::text, decided_by = $2::uuid, decided_at = $3::timestamptz,
+    decision_ms = $4::int
+where id = $5::uuid and state = 'pending'
+returning id
+`
+
+type DecideProposalParams struct {
+	State      string
+	DecidedBy  uuid.UUID
+	DecidedAt  time.Time
+	DecisionMs *int32
+	ID         uuid.UUID
+}
+
+// A person's answer to a proposal that waits: its state, who answered, when, and how long they took, as a decision's
+// is kept. No row comes back for a proposal that does not wait, which another answer decided first.
+func (q *Queries) DecideProposal(ctx context.Context, arg DecideProposalParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, decideProposal,
+		arg.State,
+		arg.DecidedBy,
+		arg.DecidedAt,
+		arg.DecisionMs,
+		arg.ID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const findingAliases = `-- name: FindingAliases :many
+select number from findings where merged_into = $1 order by number
+`
+
+// The numbers of the findings that were merged into a finding, the lowest first.
+func (q *Queries) FindingAliases(ctx context.Context, mergedInto *uuid.UUID) ([]int32, error) {
+	rows, err := q.db.Query(ctx, findingAliases, mergedInto)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var number int32
+		if err := rows.Scan(&number); err != nil {
+			return nil, err
+		}
+		items = append(items, number)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findingMerge = `-- name: FindingMerge :one
+select c.number, f.merged_at, coalesce(nullif(p.name, ''), p.subject, '')::text as decider
+from findings f
+join findings c on c.id = f.merged_into
+left join match_proposals mp on mp.finding_id = f.id and mp.state = 'confirmed'
+left join principals p on p.id = mp.decided_by
+where f.id = $1
+`
+
+type FindingMergeRow struct {
+	Number   int32
+	MergedAt *time.Time
+	Decider  string
+}
+
+// What a finding that is an alias says of itself: the number of the finding it was merged into, when, and the name of the
+// person who confirmed it, none that is empty when the proposal is not found. No row for a finding that was not merged.
+func (q *Queries) FindingMerge(ctx context.Context, id uuid.UUID) (FindingMergeRow, error) {
+	row := q.db.QueryRow(ctx, findingMerge, id)
+	var i FindingMergeRow
+	err := row.Scan(&i.Number, &i.MergedAt, &i.Decider)
+	return i, err
+}
+
+const findingProposalRef = `-- name: FindingProposalRef :one
+select mp.id, (case when mp.finding_id = $1 then 'new' else 'candidate' end)::text as role, o.number as other
+from match_proposals mp
+join findings o on o.id = (case when mp.finding_id = $1 then mp.candidate_id else mp.finding_id end)
+where mp.state = 'pending' and (mp.finding_id = $1 or mp.candidate_id = $1)
+order by (mp.finding_id = $1) desc, mp.created_at desc, mp.id
+limit 1
+`
+
+type FindingProposalRefRow struct {
+	ID    uuid.UUID
+	Role  string
+	Other int32
+}
+
+// The proposal of a finding that waits, for its page: its own when it is a new finding, else the latest of those that name
+// it as the candidate, with the number of the finding on the other side and the finding's role, new or candidate. No row
+// when none waits.
+func (q *Queries) FindingProposalRef(ctx context.Context, findingID uuid.UUID) (FindingProposalRefRow, error) {
+	row := q.db.QueryRow(ctx, findingProposalRef, findingID)
+	var i FindingProposalRefRow
+	err := row.Scan(&i.ID, &i.Role, &i.Other)
+	return i, err
+}
+
+const findingProposals = `-- name: FindingProposals :many
+select
+    mp.id, mp.state, mp.finding_id, mp.candidate_id, r.number as run, mp.decided_at,
+    coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
+    nf.number as finding_number, nf.file as finding_file, nf.last_run as finding_last_run, nf.profile, nf.category, nf.function,
+    ne.line as finding_line, ne.summary as finding_summary, ne.evidence as finding_evidence,
+    cf.number as candidate_number, cf.file as candidate_file, cf.last_run as candidate_last_run,
+    ce.line as candidate_line, ce.summary as candidate_summary, ce.evidence as candidate_evidence
+from match_proposals mp
+join runs r on r.id = mp.run_id
+join findings nf on nf.id = mp.finding_id
+join findings cf on cf.id = mp.candidate_id
+cross join lateral (
+    select o.line, o.summary, o.evidence
+    from runs lr
+    cross join lateral (
+        select oo.line, oo.summary, oo.evidence, 0 as nth from occurrences oo
+        where oo.run_id = lr.id and oo.finding_id = nf.id
+        union all
+        select oo.line, oo.summary, oo.evidence, a.number as nth from findings a
+        join occurrences oo on oo.run_id = lr.id and oo.finding_id = a.id
+        where a.merged_into is not null and a.merged_into = nf.id
+    ) o
+    where lr.project_id = nf.project_id and lr.number = nf.last_run
+    order by o.nth
+    limit 1
+) ne
+cross join lateral (
+    select o.line, o.summary, o.evidence
+    from runs lr
+    cross join lateral (
+        select oo.line, oo.summary, oo.evidence, 0 as nth from occurrences oo
+        where oo.run_id = lr.id and oo.finding_id = cf.id
+        union all
+        select oo.line, oo.summary, oo.evidence, a.number as nth from findings a
+        join occurrences oo on oo.run_id = lr.id and oo.finding_id = a.id
+        where a.merged_into is not null and a.merged_into = cf.id
+    ) o
+    where lr.project_id = cf.project_id and lr.number = cf.last_run
+    order by o.nth
+    limit 1
+) ce
+left join principals p on p.id = mp.decided_by
+where mp.project_id = $1::uuid
+  and (mp.finding_id = $2::uuid or mp.candidate_id = $2::uuid)
+  and ($3::uuid is null or mp.id = $3::uuid)
+order by mp.created_at, mp.id
+`
+
+type FindingProposalsParams struct {
+	ProjectID uuid.UUID
+	Finding   uuid.UUID
+	Proposal  *uuid.UUID
+}
+
+type FindingProposalsRow struct {
+	ID                uuid.UUID
+	State             string
+	FindingID         uuid.UUID
+	CandidateID       uuid.UUID
+	Run               int32
+	DecidedAt         *time.Time
+	Decider           string
+	FindingNumber     int32
+	FindingFile       string
+	FindingLastRun    int32
+	Profile           string
+	Category          string
+	Function          *string
+	FindingLine       *int32
+	FindingSummary    string
+	FindingEvidence   *string
+	CandidateNumber   int32
+	CandidateFile     string
+	CandidateLastRun  int32
+	CandidateLine     *int32
+	CandidateSummary  string
+	CandidateEvidence *string
+}
+
+// The proposals of a project in which a finding is either side, the oldest first, or the one the caller names when it
+// names one: each with the finding it is about, which is the new finding, and the candidate, as the person who answers
+// it needs to see them: the number, file, last run, and the line, summary and evidence of the last occurrence. With who
+// answered it and when, none while it waits.
+//
+// The last occurrence of a side is read as finding_state reads it: the finding's own occurrence of its last run, or,
+// where it has none, the one of its lowest numbered alias that the run found. It is probed by that run and that finding
+// in a lateral subquery of its own for each side, which reads the proposals' two findings and no others: the view,
+// joined twice, was planned over every finding of the organization, and the read grew with them, on the card's every
+// page and twice inside each confirm and split, which hold the project against an upload.
+func (q *Queries) FindingProposals(ctx context.Context, arg FindingProposalsParams) ([]FindingProposalsRow, error) {
+	rows, err := q.db.Query(ctx, findingProposals, arg.ProjectID, arg.Finding, arg.Proposal)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindingProposalsRow
+	for rows.Next() {
+		var i FindingProposalsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.State,
+			&i.FindingID,
+			&i.CandidateID,
+			&i.Run,
+			&i.DecidedAt,
+			&i.Decider,
+			&i.FindingNumber,
+			&i.FindingFile,
+			&i.FindingLastRun,
+			&i.Profile,
+			&i.Category,
+			&i.Function,
+			&i.FindingLine,
+			&i.FindingSummary,
+			&i.FindingEvidence,
+			&i.CandidateNumber,
+			&i.CandidateFile,
+			&i.CandidateLastRun,
+			&i.CandidateLine,
+			&i.CandidateSummary,
+			&i.CandidateEvidence,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockFindingPair = `-- name: LockFindingPair :many
+select id, merged_into from findings
+where id in ($1::uuid, $2::uuid)
+order by id
+for update
+`
+
+type LockFindingPairParams struct {
+	First  uuid.UUID
+	Second uuid.UUID
+}
+
+type LockFindingPairRow struct {
+	ID         uuid.UUID
+	MergedInto *uuid.UUID
+}
+
+// Two findings of a confirm, held until the transaction ends, in the order of their ids whichever the caller names
+// first: two confirms that share a finding take its row one after the other, and never each the other's. With the finding
+// each was merged into, none for one that was not, as the rows are now that the lock is held.
+func (q *Queries) LockFindingPair(ctx context.Context, arg LockFindingPairParams) ([]LockFindingPairRow, error) {
+	rows, err := q.db.Query(ctx, lockFindingPair, arg.First, arg.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockFindingPairRow
+	for rows.Next() {
+		var i LockFindingPairRow
+		if err := rows.Scan(&i.ID, &i.MergedInto); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mergeFinding = `-- name: MergeFinding :exec
+update findings f set
+    merged_into = $1::uuid,
+    merged_at = $2::timestamptz,
+    last_run = own.last_run,
+    last_seen_at = own.last_seen_at,
+    occurrences = own.occurrences
+from (
+    select max(r.number)::int as last_run, max(r.received_at) as last_seen_at, count(*)::int as occurrences
+    from occurrences o join runs r on r.id = o.run_id
+    where o.finding_id = $3::uuid
+) own
+where f.id = $3::uuid
+`
+
+type MergeFindingParams struct {
+	Canonical uuid.UUID
+	MergedAt  time.Time
+	Alias     uuid.UUID
+}
+
+// The finding a confirm makes an alias of another, and when. Its last run, last seen and count of runs are its own
+// again, as its occurrences say: an alias that had aliases of its own took on theirs, and no occurrence of theirs is its
+// own, which finding_state reads the last run's occurrence by. No occurrence or decision of it moves.
+func (q *Queries) MergeFinding(ctx context.Context, arg MergeFindingParams) error {
+	_, err := q.db.Exec(ctx, mergeFinding, arg.Canonical, arg.MergedAt, arg.Alias)
+	return err
+}
+
+const proposalState = `-- name: ProposalState :one
+select state from match_proposals where id = $1
+`
+
+// What a proposal is now, for the answer that was too late to decide it.
+func (q *Queries) ProposalState(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, proposalState, id)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
 
 const proposeMatches = `-- name: ProposeMatches :execrows
 insert into match_proposals (org_id, project_id, finding_id, candidate_id, run_id)
@@ -28,6 +369,9 @@ where r.id = $1::uuid
   and made.function is not null and made.function <> ''
   and not exists (select 1 from occurrences seen where seen.run_id = r.id and seen.finding_id = candidate.id)
   and not exists (
+      select 1 from findings alias join occurrences seen on seen.finding_id = alias.id
+      where alias.merged_into is not null and alias.merged_into = candidate.id and seen.run_id = r.id)
+  and not exists (
       select 1 from match_proposals decided
       where decided.state in ('confirmed', 'split')
         and ((decided.finding_id = made.id and decided.candidate_id = candidate.id)
@@ -39,7 +383,8 @@ on conflict do nothing
 // For each finding the run made, which is a finding whose first run is the run's and whose function is neither
 // null nor empty, the proposal that it may be the same as the finding of its coarse key that was seen most
 // recently: one of the project with the new finding's profile, file, category and function, that the run did not
-// find, that is not merged, and that no confirmed or split proposal pairs with the new finding, in either order.
+// find (nor by the fingerprint of an alias merged into it), that is not merged, and that no confirmed or split
+// proposal pairs with the new finding, in either order.
 // A finding whose first run is the run's was found by it, so the new findings are told by the run's occurrences.
 // Each text is compared by its digest, which the index of the key holds, and by itself, so that two texts of one
 // digest are never read as each other. Nothing of the older finding is copied: a proposal is all there is of
@@ -51,4 +396,57 @@ func (q *Queries) ProposeMatches(ctx context.Context, runID uuid.UUID) (int64, e
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const repointAliases = `-- name: RepointAliases :exec
+update findings set merged_into = $1::uuid where merged_into = $2::uuid
+`
+
+type RepointAliasesParams struct {
+	Canonical uuid.UUID
+	Alias     uuid.UUID
+}
+
+// The aliases of a finding that is merged into another, which are the other's from now on: no alias is merged into an
+// alias, so that what reads a finding's aliases reads all of them.
+func (q *Queries) RepointAliases(ctx context.Context, arg RepointAliasesParams) error {
+	_, err := q.db.Exec(ctx, repointAliases, arg.Canonical, arg.Alias)
+	return err
+}
+
+const repointProposals = `-- name: RepointProposals :exec
+update match_proposals mp set candidate_id = $1::uuid
+where mp.candidate_id = $2::uuid and mp.state = 'pending'
+  and mp.finding_id <> $1::uuid
+  and not exists (
+      select 1 from match_proposals answered
+      where answered.state in ('confirmed', 'split')
+        and answered.finding_id = $1::uuid and answered.candidate_id = mp.finding_id)
+`
+
+type RepointProposalsParams struct {
+	Canonical uuid.UUID
+	Alias     uuid.UUID
+}
+
+// The proposals that wait and name a finding that is an alias now as the one the new finding may be, which name the finding it
+// was merged into from now on: what the new finding may be is what the alias was, and the canonical finding answers for it. Not
+// those the canonical finding cannot be proposed to: the one whose new finding is the canonical finding itself, and the one whose
+// pair a person answered already. A finding has one proposal, so a pair that was answered is the canonical finding's own, with the
+// new finding as its candidate. Those are left to SupersedeProposals.
+func (q *Queries) RepointProposals(ctx context.Context, arg RepointProposalsParams) error {
+	_, err := q.db.Exec(ctx, repointProposals, arg.Canonical, arg.Alias)
+	return err
+}
+
+const supersedeProposals = `-- name: SupersedeProposals :exec
+update match_proposals set state = 'superseded' where candidate_id = $1 and state = 'pending'
+`
+
+// The proposals that wait and still name a finding that is an alias now as the one the new finding may be, which RepointProposals
+// could not point at the canonical finding: the alias is no finding to be the same as, and the canonical one is none that this
+// new finding may be.
+func (q *Queries) SupersedeProposals(ctx context.Context, candidateID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, supersedeProposals, candidateID)
+	return err
 }

@@ -164,11 +164,16 @@ func readV1(ctx context.Context, q *db.Queries, run Run, doc resultV1) error {
 }
 
 // findFinding is the finding of the verdict's fingerprint in the run's project, which the run now counts
-// among the runs that found it, and whether the run made it.
+// among the runs that found it, and whether the run made it. A fingerprint of a finding that was merged into
+// another is still that finding's, and its occurrence is written as its own, since no occurrence moves: the
+// finding it was merged into counts the run for it too, as the one that was found.
 func findFinding(ctx context.Context, q *db.Queries, run Run, verdict verdictV1) (finding uuid.UUID, created bool, err error) {
-	id, err := q.TouchFinding(ctx, db.TouchFindingParams{RunID: run.ID, Fingerprint: verdict.Fingerprint, Function: verdict.Function})
+	touched, err := q.TouchFinding(ctx, db.TouchFindingParams{RunID: run.ID, Fingerprint: verdict.Fingerprint, Function: verdict.Function})
 	if err == nil {
-		return id, false, nil
+		if touched.MergedInto != nil {
+			err = q.TouchCanonical(ctx, db.TouchCanonicalParams{RunID: run.ID, Canonical: *touched.MergedInto})
+		}
+		return touched.ID, false, err
 	}
 	if !errors.Is(err, store.ErrNoRows) {
 		return uuid.Nil, false, err
@@ -177,7 +182,7 @@ func findFinding(ctx context.Context, q *db.Queries, run Run, verdict verdictV1)
 	if err != nil {
 		return uuid.Nil, false, err
 	}
-	id, err = q.InsertFinding(ctx, db.InsertFindingParams{
+	id, err := q.InsertFinding(ctx, db.InsertFindingParams{
 		RunID: run.ID, Number: number, Fingerprint: verdict.Fingerprint, Profile: verdict.Profile, File: verdict.File,
 		Category: verdict.Category, Function: verdict.Function,
 	})
