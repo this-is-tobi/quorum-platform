@@ -52,17 +52,19 @@ const summaryFindings = `-- name: SummaryFindings :many
 with live as (
     select
         fs.profile, fs.first_seen_at, fs.lifecycle, fs.lifecycle_at,
-        effective_judgement(fs.judgement, fs.judgement_expires_at, $2::timestamptz) as judgement
+        effective_judgement(fs.judgement, fs.judgement_expires_at, $2::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $2::timestamptz) as suppression
     from finding_state fs
     where fs.project_id = $3::uuid and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
     profile,
     (count(*) filter (where lifecycle = 'open'))::int as open,
-    (count(*) filter (where lifecycle = 'open' and judgement = 'undecided'))::int as undecided,
-    (count(*) filter (where lifecycle = 'open' and judgement = 'true'))::int as is_true,
-    (count(*) filter (where lifecycle = 'open' and judgement = 'false'))::int as is_false,
-    (count(*) filter (where lifecycle = 'open' and judgement = 'not-exploitable'))::int as not_exploitable,
+    (count(*) filter (where lifecycle = 'open' and suppression = 'none' and judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where lifecycle = 'open' and suppression = 'none' and judgement = 'true'))::int as is_true,
+    (count(*) filter (where lifecycle = 'open' and suppression = 'none' and judgement = 'false'))::int as is_false,
+    (count(*) filter (where lifecycle = 'open' and suppression = 'none' and judgement = 'not-exploitable'))::int as not_exploitable,
+    (count(*) filter (where lifecycle = 'open' and suppression = 'suppressed'))::int as suppressed,
     (count(*) filter (where first_seen_at > $1::timestamptz))::int as new_this_week,
     (count(*) filter (where lifecycle = 'resolved' and lifecycle_at > $1::timestamptz))::int as resolved_this_week
 from live
@@ -83,6 +85,7 @@ type SummaryFindingsRow struct {
 	IsTrue           int32
 	IsFalse          int32
 	NotExploitable   int32
+	Suppressed       int32
 	NewThisWeek      int32
 	ResolvedThisWeek int32
 }
@@ -91,7 +94,8 @@ type SummaryFindingsRow struct {
 // finding_state says, and counts when its last occurrence was kept or unreviewed. An alias, a finding that was merged
 // into another, is counted by none of these: the finding it was merged into is. open is those whose
 // lifecycle is open; of them, how many hold each judgement now, a not exploitable one whose time has come read
-// as undecided at the time the caller says it is; and, of those the project holds, how many were first seen
+// as undecided at the time the caller says it is, and how many are suppressed now, which no judgement counts: a
+// suppressed finding is work no one has to do; and, of those the project holds, how many were first seen
 // after the week began and how many were resolved after it did. Every row is read in one statement, so the
 // total a caller adds up is the sum of the rows it holds.
 func (q *Queries) SummaryFindings(ctx context.Context, arg SummaryFindingsParams) ([]SummaryFindingsRow, error) {
@@ -110,6 +114,7 @@ func (q *Queries) SummaryFindings(ctx context.Context, arg SummaryFindingsParams
 			&i.IsTrue,
 			&i.IsFalse,
 			&i.NotExploitable,
+			&i.Suppressed,
 			&i.NewThisWeek,
 			&i.ResolvedThisWeek,
 		); err != nil {
@@ -222,10 +227,16 @@ func (q *Queries) SummaryMedianDecision(ctx context.Context, arg SummaryMedianDe
 const summaryOldestOpen = `-- name: SummaryOldestOpen :one
 select fs.profile, fs.first_seen_at, fs.confidence as level
 from finding_state fs
-where fs.project_id = $1 and fs.list in ('kept', 'unreviewed') and fs.lifecycle = 'open' and fs.merged_into is null
+where fs.project_id = $1::uuid and fs.list in ('kept', 'unreviewed') and fs.lifecycle = 'open' and fs.merged_into is null
+  and effective_suppression(fs.suppression_value, fs.suppression_expires_at, $2::timestamptz) = 'none'
 order by fs.first_seen_at, fs.number
 limit 1
 `
+
+type SummaryOldestOpenParams struct {
+	ProjectID uuid.UUID
+	Now       time.Time
+}
 
 type SummaryOldestOpenRow struct {
 	Profile     string
@@ -234,10 +245,10 @@ type SummaryOldestOpenRow struct {
 }
 
 // The open finding that was first seen longest ago, the lowest number among those seen together: the same
-// findings as the summary counts as open, with the level its last occurrence kept it at, none for an
-// unreviewed one.
-func (q *Queries) SummaryOldestOpen(ctx context.Context, projectID uuid.UUID) (SummaryOldestOpenRow, error) {
-	row := q.db.QueryRow(ctx, summaryOldestOpen, projectID)
+// findings as the summary counts as open, but those whose suppression holds at the time the caller says it is, which
+// wait for no one, with the level its last occurrence kept it at, none for an unreviewed one.
+func (q *Queries) SummaryOldestOpen(ctx context.Context, arg SummaryOldestOpenParams) (SummaryOldestOpenRow, error) {
+	row := q.db.QueryRow(ctx, summaryOldestOpen, arg.ProjectID, arg.Now)
 	var i SummaryOldestOpenRow
 	err := row.Scan(&i.Profile, &i.FirstSeenAt, &i.Level)
 	return i, err
@@ -248,6 +259,7 @@ select fs.profile, fs.first_seen_at, fs.confidence as level
 from finding_state fs
 where fs.project_id = $1::uuid and fs.list in ('kept', 'unreviewed') and fs.lifecycle = 'open' and fs.merged_into is null
   and effective_judgement(fs.judgement, fs.judgement_expires_at, $2::timestamptz) = 'undecided'
+  and effective_suppression(fs.suppression_value, fs.suppression_expires_at, $2::timestamptz) = 'none'
 order by fs.first_seen_at, fs.number
 limit 1
 `
@@ -265,7 +277,7 @@ type SummaryOldestUndecidedRow struct {
 
 // The open finding no judgement holds, or whose not exploitable one has expired at the time the caller
 // says it is, that was first seen longest ago, the lowest number among those seen together: with the
-// level its last occurrence kept it at, none for an unreviewed one.
+// level its last occurrence kept it at, none for an unreviewed one. A finding whose suppression holds is none of them.
 func (q *Queries) SummaryOldestUndecided(ctx context.Context, arg SummaryOldestUndecidedParams) (SummaryOldestUndecidedRow, error) {
 	row := q.db.QueryRow(ctx, summaryOldestUndecided, arg.ProjectID, arg.Now)
 	var i SummaryOldestUndecidedRow

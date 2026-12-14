@@ -134,7 +134,7 @@ const tiles = computed<Tile[]>(() => {
   }
   const oldest = read.oldestUndecided
   return [
-    { key: 'open', label: tileLabels.open, value: count(read.open.total), line: openLine(read.undecided.count, read.unreviewed.count), to: linkWhenAny(read.open.total, read.open.filter) },
+    { key: 'open', label: tileLabels.open, value: count(read.open.total), line: openLine(read.undecided.count, read.unreviewed.count, read.suppressed), to: linkWhenAny(read.open.total, read.open.filter) },
     { key: 'lastRun', label: tileLabels.lastRun, value: numbered(read.lastRun.number), line: tileTimeLine.value, to: { name: 'run', params: { project: slug.value, run: read.lastRun.number } } },
     { key: 'judged', label: tileLabels.judged, value: count(read.judgedLast7Days), line: medianLine(read.triage.medianDecisionMs) },
     oldest === undefined

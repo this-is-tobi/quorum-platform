@@ -22,12 +22,13 @@ type OpenStats struct {
 type OpenGroup struct {
 	Key            string  `json:"key" doc:"The project's slug or the profile's id."`
 	Label          string  `json:"label" doc:"The project's name, or the profile's id."`
-	Open           Counted `json:"open" doc:"Findings whose lifecycle is open and whose last occurrence was kept or unreviewed."`
-	Undecided      Counted `json:"undecided" doc:"Of those, the ones no judgement holds, or whose not exploitable one expired."`
-	True           Counted `json:"true" doc:"Of those, the ones judged true."`
-	NotExploitable Counted `json:"notExploitable" doc:"Of those, the ones judged not exploitable, and not expired."`
-	False          Counted `json:"false" doc:"Of those, the ones judged false."`
-	Unreviewed     Counted `json:"unreviewed" doc:"Of those, the ones the panel could not review."`
+	Open           Counted `json:"open" doc:"Findings whose lifecycle is open and whose last occurrence was kept or unreviewed, the suppressed ones among them."`
+	Undecided      Counted `json:"undecided" doc:"Of those, the ones no judgement holds, or whose not exploitable one expired, that are not suppressed."`
+	True           Counted `json:"true" doc:"Of those, the ones judged true, that are not suppressed."`
+	NotExploitable Counted `json:"notExploitable" doc:"Of those, the ones judged not exploitable, and not expired, that are not suppressed."`
+	False          Counted `json:"false" doc:"Of those, the ones judged false, that are not suppressed."`
+	Unreviewed     Counted `json:"unreviewed" doc:"Of those, the ones the panel could not review, that are not suppressed."`
+	Suppressed     Counted `json:"suppressed" doc:"Of those, the ones whose suppression holds. The judgements and these add up to open."`
 }
 
 type openInput struct {
@@ -39,7 +40,7 @@ type openOutput struct{ Body OpenStats }
 
 // openGroup is a group's counts, each with the queue that lists it: the project's, and the profile's when it
 // is one, since a count of a profile is of the findings that profile found.
-func openGroup(project, key, label string, profile bool, open, undecided, isTrue, notExploitable, isFalse, unreviewed int32) OpenGroup {
+func openGroup(project, key, label string, profile bool, open, undecided, isTrue, notExploitable, isFalse, unreviewed, suppressed int32) OpenGroup {
 	var more []string
 	if profile {
 		more = []string{profileWord + key}
@@ -49,12 +50,13 @@ func openGroup(project, key, label string, profile bool, open, undecided, isTrue
 	}
 	return OpenGroup{
 		Key: key, Label: label,
-		Open:           counted(open, ""),
+		Open:           Counted{Count: int(open), Filter: queueOf(project, openAllWords(more...)...)},
 		Undecided:      counted(undecided, wordUndecided),
 		True:           counted(isTrue, wordTrue),
 		NotExploitable: counted(notExploitable, wordNotExploitable),
 		False:          counted(isFalse, wordFalse),
 		Unreviewed:     counted(unreviewed, "", wordUnreviewed),
+		Suppressed:     counted(suppressed, "", wordSuppressed),
 	}
 }
 
@@ -75,7 +77,7 @@ func registerOpen(a huma.API, reg *routes.Registry, s *store.Store, clock func()
 						return err
 					}
 					for _, r := range rows {
-						out.Groups = append(out.Groups, openGroup(r.Key, r.Key, r.Label, false, r.Open, r.Undecided, r.IsTrue, r.NotExploitable, r.IsFalse, r.Unreviewed))
+						out.Groups = append(out.Groups, openGroup(r.Key, r.Key, r.Label, false, r.Open, r.Undecided, r.IsTrue, r.NotExploitable, r.IsFalse, r.Unreviewed, r.Suppressed))
 					}
 					return nil
 				}
@@ -88,7 +90,7 @@ func registerOpen(a huma.API, reg *routes.Registry, s *store.Store, clock func()
 					return err
 				}
 				for _, r := range rows {
-					out.Groups = append(out.Groups, openGroup(in.Project, r.Key, r.Label, true, r.Open, r.Undecided, r.IsTrue, r.NotExploitable, r.IsFalse, r.Unreviewed))
+					out.Groups = append(out.Groups, openGroup(in.Project, r.Key, r.Label, true, r.Open, r.Undecided, r.IsTrue, r.NotExploitable, r.IsFalse, r.Unreviewed, r.Suppressed))
 				}
 				return nil
 			})

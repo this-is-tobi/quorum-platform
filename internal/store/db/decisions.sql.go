@@ -15,7 +15,8 @@ import (
 const currentDecision = `-- name: CurrentDecision :one
 select d.id, d.axis, d.value, d.reason, d.locations, d.note, d.created_at, d.expires_at, d.supersedes,
        coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
-       d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size
+       d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size,
+       d.decider_type, d.trigger
 from decisions d
 left join principals p on p.id = d.decider_id
 where d.finding_id = $1 and d.axis = $2 and not exists (select 1 from decisions s where s.supersedes = d.id)
@@ -27,18 +28,20 @@ type CurrentDecisionParams struct {
 }
 
 type CurrentDecisionRow struct {
-	ID         uuid.UUID
-	Axis       string
-	Value      string
-	Reason     *string
-	Locations  []byte
-	Note       *string
-	CreatedAt  time.Time
-	ExpiresAt  *time.Time
-	Supersedes *uuid.UUID
-	Decider    string
-	Batch      *uuid.UUID
-	BatchSize  int32
+	ID          uuid.UUID
+	Axis        string
+	Value       string
+	Reason      *string
+	Locations   []byte
+	Note        *string
+	CreatedAt   time.Time
+	ExpiresAt   *time.Time
+	Supersedes  *uuid.UUID
+	Decider     string
+	Batch       *uuid.UUID
+	BatchSize   int32
+	DeciderType string
+	Trigger     []byte
 }
 
 // The decision that holds one axis of a finding now: the one no other decision follows. Each axis is
@@ -61,6 +64,8 @@ func (q *Queries) CurrentDecision(ctx context.Context, arg CurrentDecisionParams
 		&i.Decider,
 		&i.Batch,
 		&i.BatchSize,
+		&i.DeciderType,
+		&i.Trigger,
 	)
 	return i, err
 }
@@ -68,7 +73,8 @@ func (q *Queries) CurrentDecision(ctx context.Context, arg CurrentDecisionParams
 const findingDecisions = `-- name: FindingDecisions :many
 select d.id, d.axis, d.value, d.reason, d.locations, d.note, d.created_at, d.expires_at, d.supersedes,
        coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
-       d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size
+       d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size,
+       d.decider_type, d.trigger
 from decisions d
 left join principals p on p.id = d.decider_id
 where d.finding_id = $1
@@ -76,21 +82,23 @@ order by d.created_at desc, d.id
 `
 
 type FindingDecisionsRow struct {
-	ID         uuid.UUID
-	Axis       string
-	Value      string
-	Reason     *string
-	Locations  []byte
-	Note       *string
-	CreatedAt  time.Time
-	ExpiresAt  *time.Time
-	Supersedes *uuid.UUID
-	Decider    string
-	Batch      *uuid.UUID
-	BatchSize  int32
+	ID          uuid.UUID
+	Axis        string
+	Value       string
+	Reason      *string
+	Locations   []byte
+	Note        *string
+	CreatedAt   time.Time
+	ExpiresAt   *time.Time
+	Supersedes  *uuid.UUID
+	Decider     string
+	Batch       *uuid.UUID
+	BatchSize   int32
+	DeciderType string
+	Trigger     []byte
 }
 
-// Every decision of a finding on both axes, the newest first, with the name of the person who made it, and
+// Every decision of a finding on every axis, the newest first, with the name of the person who made it, and
 // for a decision of a batch the batch's id and how many decisions it holds.
 func (q *Queries) FindingDecisions(ctx context.Context, findingID uuid.UUID) ([]FindingDecisionsRow, error) {
 	rows, err := q.db.Query(ctx, findingDecisions, findingID)
@@ -114,6 +122,8 @@ func (q *Queries) FindingDecisions(ctx context.Context, findingID uuid.UUID) ([]
 			&i.Decider,
 			&i.Batch,
 			&i.BatchSize,
+			&i.DeciderType,
+			&i.Trigger,
 		); err != nil {
 			return nil, err
 		}
@@ -156,9 +166,9 @@ func (q *Queries) FindingNumber(ctx context.Context, id uuid.UUID) (int32, error
 
 const insertDecision = `-- name: InsertDecision :one
 insert into decisions (org_id, finding_id, axis, value, reason, locations, note, decider_type, decider_id,
-                       evidence, created_at, expires_at, supersedes, decision_ms, batch)
+                       evidence, created_at, expires_at, supersedes, decision_ms, batch, trigger)
 values (app_org(), $1, $2, $3, $7, $8, $9, 'person', $4,
-        $5, $6, $10, $11, $12, $13)
+        $5, $6, $10, $11, $12, $13, $14)
 on conflict do nothing
 returning id
 `
@@ -177,11 +187,13 @@ type InsertDecisionParams struct {
 	Supersedes *uuid.UUID
 	DecisionMs *int32
 	Batch      *uuid.UUID
+	Trigger    []byte
 }
 
 // A person's decision, with what they were shown, how long they took, and the batch it was recorded in, when
-// it was one of many. It is the only write a
-// decision ever has: a decision is never updated, and the one it follows is not touched. A decision
+// it was one of many, and, for a suppression, its trigger: the re-check it holds until and, for a re-check of the
+// row, the digest of the row the person was shown. It is the only write a person's decision ever has: a decision is
+// never updated, and the one it follows is not touched. A decision
 // that follows one that another decision follows already, or that is the first of an axis which has
 // one, meets a unique key and writes nothing, so that no row comes back: that is the person who
 // decided second.
@@ -200,7 +212,37 @@ func (q *Queries) InsertDecision(ctx context.Context, arg InsertDecisionParams) 
 		arg.Supersedes,
 		arg.DecisionMs,
 		arg.Batch,
+		arg.Trigger,
 	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertRuleDecision = `-- name: InsertRuleDecision :one
+insert into decisions (org_id, finding_id, axis, value, decider_type, created_at, trigger, supersedes)
+select app_org(), h.finding_id, h.axis, $1::text, 'rule', greatest(now(), h.created_at + interval '1 microsecond'),
+       $2::jsonb, h.id
+from decisions h
+where h.id = $3::uuid
+on conflict do nothing
+returning id
+`
+
+type InsertRuleDecisionParams struct {
+	Value   string
+	Trigger []byte
+	Head    uuid.UUID
+}
+
+// The decision a rule makes after the one that holds an axis now, which the caller read: a decision of the kind rule, that
+// no person made, of the value given, with its trigger, dated at the time of the database, and never before the
+// decision it follows. It is written in the transaction that reads a run, and written as a person's decision is: it follows
+// the decision it read, and a decision that follows one that another decision follows already meets the unique key and writes
+// nothing, so that no row comes back. That is a person's decision made at the same time, which the rule leaves be: the rule
+// skips the finding for this run, since a person's decision is the later reading of what holds.
+func (q *Queries) InsertRuleDecision(ctx context.Context, arg InsertRuleDecisionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertRuleDecision, arg.Value, arg.Trigger, arg.Head)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err

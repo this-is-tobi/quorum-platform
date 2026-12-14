@@ -14,7 +14,7 @@ import (
 )
 
 // agreeEnv is a world with every kind of finding the counts tell apart: open and resolved, undecided, judged
-// each way, not exploitable and expired, kept, unreviewed and discarded, of every age, new in each run, across
+// each way, not exploitable and expired, suppressed, kept, unreviewed and discarded, of every age, new in each run, across
 // four projects, one of which has no run.
 func agreeEnv(t *testing.T) *env {
 	t.Helper()
@@ -73,6 +73,10 @@ func agreeEnv(t *testing.T) *env {
 			where value = 'not-exploitable' and finding_id = (select id from findings where number = $1 and project_id = (select id from projects where slug = 'alpha'))`,
 			n["security|kept|src/extra/1.ts"])
 	})
+	// Three findings are suppressed: one that no one judged, one judged true, and an old one that no one judged.
+	for _, key := range []string{names, query, "security|kept|src/extra/2.ts"} {
+		e.decide("alpha", n[key], map[string]any{"axis": "suppression", "value": "suppressed", "recheck": "file"})
+	}
 	e.read("beta", "minimal.json")
 	e.decide("beta", e.numbers("beta")[handler], judge("true", 0))
 	e.read("gamma", "minimal.json")
@@ -190,4 +194,24 @@ func TestEveryCountEqualsTheQueueAtItsFilter(t *testing.T) {
 		t.Errorf("%d counts were compared, %d of them not zero: the world proves too little", len(all), nonzero)
 	}
 	t.Logf("%d counts compared with their queues, %d of them not zero", len(all), nonzero)
+
+	t.Run("the suppressed findings are those the queue lists as suppressed", func(t *testing.T) {
+		const suppressed = "status:open judgement:all suppression:suppressed"
+		var project struct {
+			Summary struct{ Suppressed int }
+		}
+		if rec := e.Do(http.MethodGet, "/v1/projects/alpha", e.viewer, ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &project) != nil {
+			t.Fatalf("the project answered %d %q", rec.Code, rec.Body)
+		}
+		if want := shown("alpha", suppressed); want != 3 || project.Summary.Suppressed != want {
+			t.Errorf("the project's summary counts %d suppressed findings, and its queue lists %d, want the 3 that were suppressed", project.Summary.Suppressed, want)
+		}
+		var overview struct{ Suppressed int }
+		if rec := e.Do(http.MethodGet, "/v1/stats/summary", e.viewer, ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &overview) != nil {
+			t.Fatalf("the overview answered %d %q", rec.Code, rec.Body)
+		}
+		if want := shown("", suppressed); overview.Suppressed != want {
+			t.Errorf("the overview counts %d suppressed findings, and the queue across projects lists %d", overview.Suppressed, want)
+		}
+	})
 }

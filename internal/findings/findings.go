@@ -75,6 +75,11 @@ type FindingRow struct {
 	Summary           string      `json:"summary" doc:"What the finding claims, as the result's text."`
 }
 
+// Hidden is what a queue does not list, and says how many there are.
+type Hidden struct {
+	Suppressed int `json:"suppressed" doc:"How many suppressed findings the filter's suppression hides: those the rest of the filter keeps and whose suppression holds now. None when the filter asks for them (suppression:suppressed or suppression:all)."`
+}
+
 // LastRun is the latest run that was read, which the queue says it shows.
 type LastRun struct {
 	Number int    `json:"number" doc:"The run's number in its project."`
@@ -88,6 +93,7 @@ type Queue struct {
 	Shown           int          `json:"shown" doc:"How many findings the filter shows, over every page."`
 	Total           int          `json:"total" doc:"How many findings the project holds; across projects, the active projects together, or the project the filter's project word names, archived or not."`
 	DiscardedHidden int          `json:"discardedHidden" doc:"How many discarded findings the list the filter asks for hides: those the rest of the filter keeps."`
+	Hidden          Hidden       `json:"hidden" doc:"What the filter holds back that a person may ask for."`
 	ReadRuns        int          `json:"readRuns" doc:"The runs of the project read so far; across projects, of every active project."`
 	LastRun         *LastRun     `json:"lastRun,omitempty" doc:"The latest run that was read. Absent while none was, and across projects."`
 	Next            string       `json:"next,omitempty" doc:"The cursor that reads the next page. Absent on the last."`
@@ -166,29 +172,30 @@ type ProposalRef struct {
 
 // FindingPage is a finding whole: what it is, its last occurrence, what people decided and its history.
 type FindingPage struct {
-	Number      int                   `json:"number" doc:"The finding's number in its project."`
-	Profile     string                `json:"profile" doc:"The profile that found it."`
-	File        string                `json:"file" doc:"The file it is in."`
-	Category    string                `json:"category" doc:"Its category, as the verdict that made it wrote it."`
-	Fingerprint string                `json:"fingerprint" doc:"What names it across runs and branches."`
-	Function    string                `json:"function,omitempty" doc:"The latest function a verdict named."`
-	FirstRun    int                   `json:"firstRun" doc:"The first run that found it."`
-	LastRun     int                   `json:"lastRun" doc:"The last run that found it."`
-	Runs        int                   `json:"runs" doc:"How many runs found it."`
-	Occurrence  Occurrence            `json:"occurrence" doc:"Its last occurrence."`
-	Judgement   triage.JudgementState `json:"judgement" doc:"What holds its judgement now."`
-	Lifecycle   string                `json:"lifecycle" enum:"open,resolved" doc:"open until a person resolves it."`
-	Decisions   []triage.Decision     `json:"decisions" nullable:"false" doc:"Every decision of it, the newest first."`
-	History     []ingest.HistoryItem  `json:"history" nullable:"false" doc:"What each run that ran its profile says of it, in the order of the runs."`
-	Neighbours  Neighbours            `json:"neighbours" doc:"Where it stands in the list the q and the sort say, whether or not that list holds it."`
-	MergedInto  *MergedRef            `json:"mergedInto,omitempty" doc:"Present when a person confirmed that it is the same finding as another: it is in no queue and no count, and its page says which finding answers for it. What is here is the record it kept."`
-	Aliases     []int                 `json:"aliases" nullable:"false" doc:"The numbers of the findings that were merged into it, the lowest first. Its history, its runs and its last occurrence are theirs as well."`
-	Proposal    *ProposalRef          `json:"proposal,omitempty" doc:"The proposal that waits for a person's answer, on either side of it: its own when it is a new finding, else the latest naming it as the candidate. Absent when none waits."`
+	Number      int                     `json:"number" doc:"The finding's number in its project."`
+	Profile     string                  `json:"profile" doc:"The profile that found it."`
+	File        string                  `json:"file" doc:"The file it is in."`
+	Category    string                  `json:"category" doc:"Its category, as the verdict that made it wrote it."`
+	Fingerprint string                  `json:"fingerprint" doc:"What names it across runs and branches."`
+	Function    string                  `json:"function,omitempty" doc:"The latest function a verdict named."`
+	FirstRun    int                     `json:"firstRun" doc:"The first run that found it."`
+	LastRun     int                     `json:"lastRun" doc:"The last run that found it."`
+	Runs        int                     `json:"runs" doc:"How many runs found it."`
+	Occurrence  Occurrence              `json:"occurrence" doc:"Its last occurrence."`
+	Judgement   triage.JudgementState   `json:"judgement" doc:"What holds its judgement now."`
+	Lifecycle   string                  `json:"lifecycle" enum:"open,resolved" doc:"open until a person resolves it."`
+	Suppression triage.SuppressionState `json:"suppression" doc:"What holds its suppression now."`
+	Decisions   []triage.Decision       `json:"decisions" nullable:"false" doc:"Every decision of it, the newest first."`
+	History     []ingest.HistoryItem    `json:"history" nullable:"false" doc:"What each run that ran its profile says of it, in the order of the runs."`
+	Neighbours  Neighbours              `json:"neighbours" doc:"Where it stands in the list the q and the sort say, whether or not that list holds it."`
+	MergedInto  *MergedRef              `json:"mergedInto,omitempty" doc:"Present when a person confirmed that it is the same finding as another: it is in no queue and no count, and its page says which finding answers for it. What is here is the record it kept."`
+	Aliases     []int                   `json:"aliases" nullable:"false" doc:"The numbers of the findings that were merged into it, the lowest first. Its history, its runs and its last occurrence are theirs as well."`
+	Proposal    *ProposalRef            `json:"proposal,omitempty" doc:"The proposal that waits for a person's answer, on either side of it: its own when it is a new finding, else the latest naming it as the candidate. Absent when none waits."`
 }
 
 type queueInput struct {
 	Project string `path:"project" doc:"The project's slug."`
-	Q       string `query:"q" maxLength:"500" doc:"The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age and identity, with free text. An unknown word is 422 filter.unknown."`
+	Q       string `query:"q" maxLength:"500" doc:"The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown."`
 	Sort    Sort   `query:"sort" enum:"level,first-seen,last-seen,file" default:"level" doc:"The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number."`
 	Cursor  string `query:"cursor" maxLength:"4096" doc:"The next of a page before, as that page gave it. It holds for the sort that page was read in."`
 	Limit   int32  `query:"limit" default:"50" minimum:"1" maximum:"200" doc:"How many findings a page holds."`
@@ -302,15 +309,25 @@ func queueParams(in scope, f Filter, sort Sort, now time.Time) db.QueueRowsParam
 	}
 	return db.QueueRowsParams{
 		ProjectID: in.project, ProjectSlug: in.slug, Now: now, Status: f.Status, Judgement: f.Judgement, Profile: f.Profile, File: f.File, Texts: texts,
-		List: f.List, Level: f.Level, Run: f.Run, NewIn: f.New, AgeFrom: f.AgeFrom, AgeTo: f.AgeTo, Identity: f.Identity, Sort: string(sort),
+		List: f.List, Level: f.Level, Run: f.Run, NewIn: f.New, AgeFrom: f.AgeFrom, AgeTo: f.AgeTo, Identity: f.Identity,
+		Suppression: suppressionOf(f), Sort: string(sort),
 	}
+}
+
+// suppressionOf is the suppression a filter asks of the queries, none for a filter that says nothing of it.
+func suppressionOf(f Filter) string {
+	if f.Suppression == "" {
+		return none
+	}
+	return f.Suppression
 }
 
 // countsParams is the same filter, sort and scope, asked of the query that counts and places a finding.
 func countsParams(p db.QueueRowsParams) db.QueueCountsParams {
 	return db.QueueCountsParams{
 		Status: p.Status, Judgement: p.Judgement, Now: p.Now, Profile: p.Profile, File: p.File, Texts: p.Texts, Level: p.Level, Run: p.Run,
-		NewIn: p.NewIn, AgeFrom: p.AgeFrom, AgeTo: p.AgeTo, Identity: p.Identity, List: p.List, Sort: p.Sort, ProjectID: p.ProjectID, ProjectSlug: p.ProjectSlug, Number: p.Number,
+		NewIn: p.NewIn, AgeFrom: p.AgeFrom, AgeTo: p.AgeTo, Identity: p.Identity, Suppression: p.Suppression, List: p.List, Sort: p.Sort,
+		ProjectID: p.ProjectID, ProjectSlug: p.ProjectSlug, Number: p.Number,
 	}
 }
 
@@ -352,6 +369,7 @@ func queueOf(ctx context.Context, s *store.Store, project string, f Filter, sort
 			return err
 		}
 		out.Shown, out.Total, out.DiscardedHidden = int(counts.Shown), int(counts.Total), int(counts.DiscardedHidden)
+		out.Hidden.Suppressed = int(counts.HiddenSuppressed)
 		if len(rows) > int(limit) {
 			rows = rows[:limit]
 			out.Next = cursorOf(sort, rows[len(rows)-1]).String(project == "")
@@ -459,7 +477,7 @@ func pageOf(ctx context.Context, s *store.Store, project string, number int32, f
 		} else if err != nil {
 			return err
 		}
-		params := queueParams(scope{project: &id}, Filter{Status: all, Judgement: all, List: all}, SortLevel, now)
+		params := queueParams(scope{project: &id}, Filter{Status: all, Judgement: all, List: all, Suppression: all}, SortLevel, now)
 		params.Number, params.RowLimit = &number, 1
 		rows, err := q.QueueRows(ctx, params)
 		if err != nil {
@@ -518,7 +536,8 @@ func pageOf(ctx context.Context, s *store.Store, project string, number int32, f
 		page = FindingPage{
 			Number: int(head.Number), Profile: head.Profile, File: head.File, Category: head.Category, Fingerprint: head.Fingerprint, Function: deref(head.Function),
 			FirstRun: int(head.FirstRun), LastRun: int(head.LastRun), Runs: int(head.Occurrences), Occurrence: occurrence,
-			Judgement: row.Judgement, Lifecycle: row.Lifecycle, Decisions: decisions, History: history, Neighbours: neighboursOf(counts),
+			Judgement: row.Judgement, Lifecycle: row.Lifecycle,
+			Suppression: triage.SuppressionOf(head.SuppressionValue, head.SuppressionExpiresAt, head.SuppressionExpired), Decisions: decisions, History: history, Neighbours: neighboursOf(counts),
 		}
 		if page.History == nil {
 			page.History = []ingest.HistoryItem{}

@@ -56,7 +56,7 @@ Each of these is held by a control that a test runs against: one organization's 
 
 *Using it*
 - [Projects](./docs/20-using/05-projects.md) *- The projects page, adding a project, a project's settings, and what archiving and restoring one keeps and refuses*
-- [The queue and triage](./docs/20-using/10-the-queue-and-triage.md) *- The queue and its filter line, the finding's page, the two axes a person decides on and what each code means, when a judgement expires, two people deciding at once, and the evidence a decision keeps*
+- [The queue and triage](./docs/20-using/10-the-queue-and-triage.md) *- The queue and its filter line, the finding's page, the three axes a person decides on and what each code means, when a judgement expires, what a suppression hides and what ends it, two people deciding at once, and the evidence a decision keeps*
 - [Dashboards and graphs](./docs/20-using/15-dashboards-and-graphs.md) *- The five tiles and the five graphs of a project's dashboard, what each counts and leaves out, and how every count opens the list it counts*
 - [Runs and history](./docs/20-using/20-runs-and-history.md) *- How a verdict becomes a finding of the project, what makes two verdicts one finding, the history of a finding run by run, and why a run that does not see a finding resolves nothing*
 - [Results from CI](./docs/20-using/25-results-from-ci.md) *- What a submission from CI is, what a project trusts of a CI so that a job may submit, `quorum-runner submit`, the lines it prints and what each exit means*

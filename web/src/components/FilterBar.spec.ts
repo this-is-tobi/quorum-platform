@@ -221,6 +221,22 @@ describe('filterBar', () => {
     expect(router.currentRoute.value.query).toEqual({ q: 'status:all judgement:all' })
   })
 
+  it('shows the suppression filter of a link as a chip, removed by its button, and says the suppressed findings are listed with the rest as a chip of its own', async () => {
+    const { router } = await bar('/projects/acme/findings?q=status:open+judgement:all+suppression:suppressed')
+
+    expect([...document.body.querySelectorAll('[data-chip]')].map(chip => text(chip))).toEqual(['suppressed'])
+    expect(field('Filter').value).toBe('status:open judgement:all suppression:suppressed')
+    expect(document.body.querySelector('[data-chip] button')!.getAttribute('aria-label')).toBe('Remove the filter suppressed')
+
+    document.body.querySelector<HTMLElement>('[data-chip] button')!.click()
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ q: 'status:open judgement:all' })
+
+    await router.push('/projects/acme/findings?q=status:open+judgement:undecided+suppression:all')
+    await flushPromises()
+    expect([...document.body.querySelectorAll('[data-chip]')].map(chip => text(chip))).toEqual(['with suppressed'])
+  })
+
   it('puts the focus on the next chip\'s button when a chip leaves, else the previous one\'s, else the Filter line', async () => {
     await bar('/projects/acme/findings?q=status:open+judgement:undecided+run:16+new:3+age:31-90')
     const buttons = () => [...document.body.querySelectorAll<HTMLElement>('[data-chip] button')]

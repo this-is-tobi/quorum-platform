@@ -40,7 +40,7 @@ func TestOrgSummaryCountsWhatTheTilesSay(t *testing.T) {
 	}
 	// Alpha holds 6 kept and 1 unreviewed finding, beta 1; the 4 judged hold their judgements, so 8 are open
 	// and the 4 that nobody judged (build, names, token and fetch) are undecided: the one set back to undecided is.
-	if want := (stats.Counted{Count: 8, Filter: &stats.QueueFilter{Q: "status:open judgement:all"}}); got.Open.Count != want.Count || *got.Open.Filter != *want.Filter {
+	if want := (stats.Counted{Count: 8, Filter: &stats.QueueFilter{Q: "status:open judgement:all suppression:all"}}); got.Open.Count != want.Count || *got.Open.Filter != *want.Filter {
 		t.Errorf("open is %+v %+v, want %+v %+v", got.Open, *got.Open.Filter, want, *want.Filter)
 	}
 	if want := (stats.QueueFilter{Q: "status:open judgement:undecided"}); got.Undecided.Count != 4 || *got.Undecided.Filter != want {

@@ -12,7 +12,7 @@ The browser draws and the platform computes. The graphs are drawn in the browser
 
 | Tile | What it counts | Where it leads |
 | --- | --- | --- |
-| Open | The project's open findings, and under it how many are undecided and how many unreviewed | The queue of the open findings |
+| Open | The project's open findings, and under it how many are undecided, how many unreviewed and, when there are any, how many [suppressed](./10-the-queue-and-triage.md#suppression) (`12 undecided · 1 unreviewed · 2 suppressed`) | The queue of the open findings, the suppressed among them |
 | Last run | The number of the last run that was read, when it came, how many findings it kept and how many gaps its result lists | The run's page |
 | Judged, last 7 days | The judgements a person made in the last 7 days, and the median time they took, from the finding being shown to the decision | None: it counts decisions, not a list |
 | Oldest undecided | The whole days the oldest open undecided finding has waited, and its profile and level | The queue of the undecided findings, the oldest first |
@@ -40,7 +40,7 @@ Not seen is not fixed: the line counts the open findings a pull request's run di
 
 Each graph has a `Chart` and a `Table` view. The table holds the same numbers as the plot, with a link on each count that opens a list, and is the way in for a keyboard and a screen reader. A caption under each graph says what it leaves out.
 
-- **Open findings by judgement.** A bar for each profile, in the order undecided, true, not exploitable, false. It counts the open findings whose last occurrence was kept or unreviewed. Discarded findings are not counted, and a public view's are unknown. On the overview the bars are projects.
+- **Open findings by judgement.** A bar for each profile, in the order undecided, true, not exploitable, false. It counts the open findings whose last occurrence was kept or unreviewed, those whose suppression holds apart from the others: the bars leave them out of the judgements. Discarded findings are not counted, and a public view's are unknown. On the overview the bars are projects.
 - **Kept findings per run.** A column for each of the last 20 runs that were read, oldest first: the findings the run found first at the base, those seen before above. A run with a gap is flagged and a public view noted. A finding a run did not keep is not fixed: the table says whether the run read its file whole.
 - **Age of undecided findings.** Four bins of whole days since a run first found the finding: 0 to 7, 8 to 30, 31 to 90 and 91 or more. The age counts from that run, not from when the code was written. The platform holds no due dates, so none is drawn.
 - **Time to a first judgement.** For each of the last 12 weeks, the median and the 90th percentile of the time from the run that first found a finding to its first judgement by a person. A week with fewer than 5 findings judged is drawn hollow. Batch decisions count here, and their time on the page does not count in the median time to decide of the tile.
@@ -56,7 +56,7 @@ The overview is the page at `/`, and it reads across every active project (an ar
 
 | Tile | What it counts |
 | --- | --- |
-| Undecided | The open findings no person judged, and under it how many findings are open in all |
+| Undecided | The open findings no person judged, and under it how many findings are open in all and, when there are any, how many of them are [suppressed](./10-the-queue-and-triage.md#suppression) (`of 51 open findings · 3 suppressed`) |
 | Judged, last 7 days | The judgements a person made in the last 7 days, and the median time they took to decide, or `no decision timed yet` |
 | No decision after 14 days | The open findings first seen 14 days ago or more that no person judged, of all those shown 14 days or more, or `none shown 14 days or more` where there are none |
 | Runs, last 7 days | The runs received in the last 7 days, and under it how many of those read have a gap and how many were stored and not read, each part left out at zero |

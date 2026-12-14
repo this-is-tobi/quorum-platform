@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { announceFinding, cards, claimWords, coverageWords, decisionLine, evidenceRows, expiresOn, findingHead, headSeparator, inBatch, levelWords, noSuchFinding, pager, placeWords, quoteWords, relatedBasisOf, relatedLines, triageCard, voteLines, voteWhy, whereParts, whereWords, withheldWords } from './finding'
+import { announceFinding, cards, claimWords, coverageWords, decisionLine, evidenceRows, expiredLine, expiresOn, findingHead, headSeparator, inBatch, levelWords, noSuchFinding, pager, placeWords, quoteWords, relatedBasisOf, relatedLines, triageCard, voteLines, voteWhy, whereParts, whereWords, withheldWords } from './finding'
 
 type Page = components['schemas']['FindingPage']
 type Occurrence = components['schemas']['Occurrence']
@@ -31,6 +31,7 @@ function page(extra: Omit<Partial<Page>, 'occurrence'> & { occurrence?: Partial<
     firstRun: 2,
     lastRun: 4,
     runs: 3,
+    suppression: { value: 'none' },
     judgement: { value: 'undecided' },
     lifecycle: 'open',
     decisions: [],
@@ -305,6 +306,7 @@ describe('decisionLine', () => {
     value: 'true',
     createdAt: '2026-12-05T11:00:00Z',
     decider: { name: 'Tess' },
+    deciderType: 'person',
     ...extra,
   })
 
@@ -321,6 +323,49 @@ describe('decisionLine', () => {
     expect(decisionLine(decision({ value: 'not-exploitable', reason: 'mitigated', expiresAt: '2027-06-03T11:00:00Z', batch: { id: 'b', size: 2 } })).tail)
       .toBe(' · expires 2027-06-03 · in a batch of 2')
     expect(inBatch(100)).toBe(' · in a batch of 100')
+  })
+})
+
+describe('decisionLine, of a suppression', () => {
+  const suppression = (extra: Partial<components['schemas']['Decision']>): components['schemas']['Decision'] => ({
+    id: 'a',
+    axis: 'suppression',
+    value: 'suppressed',
+    createdAt: '2026-12-05T11:00:00Z',
+    decider: { name: 'Ada Lovelace' },
+    deciderType: 'person',
+    expiresAt: '2027-06-09T11:00:00Z',
+    ...extra,
+  })
+
+  it('says who suppressed it, until when and which re-check lifts it early, the time after them', () => {
+    expect(decisionLine(suppression({ recheck: 'row' }))).toEqual({ head: 'Suppressed by Ada Lovelace · until 2027-06-09 · re-check when its row changes · ', at: '2026-12-05T11:00:00Z', tail: '' })
+    expect(decisionLine(suppression({ recheck: 'file' })).head).toBe('Suppressed by Ada Lovelace · until 2027-06-09 · re-check when its file changes · ')
+  })
+
+  it('says no re-check of a suppression that holds until its date, and that an admin\'s never expires', () => {
+    expect(decisionLine(suppression({})).head).toBe('Suppressed by Ada Lovelace · until 2027-06-09 · ')
+    expect(decisionLine(suppression({ recheck: 'file', expiresAt: undefined })).head).toBe('Suppressed by Ada Lovelace · re-check when its file changes · never expires · ')
+  })
+
+  it('keeps the note on a line of its own and says a batch after the rest', () => {
+    expect(decisionLine(suppression({ note: 'A fixture.', batch: { id: 'b', size: 3 } }))).toEqual({
+      head: 'Suppressed by Ada Lovelace · until 2027-06-09 · ',
+      at: '2026-12-05T11:00:00Z',
+      tail: ' · in a batch of 3',
+      note: 'A fixture.',
+    })
+  })
+
+  it('says a person lifted it, and that a rule lifted it, with the re-check that fired and the run that fired it', () => {
+    expect(decisionLine(suppression({ value: 'none', expiresAt: undefined })).head).toBe('Suppression lifted by Ada Lovelace · ')
+    expect(decisionLine(suppression({ value: 'none', expiresAt: undefined, deciderType: 'rule', recheck: 'row', run: 20, decider: { name: '' } })).head).toBe('Suppression lifted by the rule: its row changed in run #20 · ')
+    expect(decisionLine(suppression({ value: 'none', expiresAt: undefined, deciderType: 'rule', recheck: 'file', run: 20 })).head).toBe('Suppression lifted by the rule: its file changed in run #20 · ')
+    expect(decisionLine(suppression({ value: 'none', expiresAt: undefined, deciderType: 'rule' })).head).toBe('Suppression lifted by the rule · ')
+  })
+
+  it('words a suppression that expired, with the date its days were over', () => {
+    expect(expiredLine('2027-06-09T11:00:00Z')).toBe('Suppression expired on 2027-06-09')
   })
 })
 
@@ -366,6 +411,7 @@ describe('the finding page\'s words', () => {
     expect(cards.proofWords).toBe('not validated: no validator runs on this platform yet')
     expect([triageCard.title, triageCard.judgement, triageCard.lifecycle, triageCard.open, triageCard.resolved, triageCard.recording, triageCard.action]).toEqual(['Triage', 'Judgement', 'Lifecycle', 'open', 'resolved', 'Recording…', 'triage'])
     expect(triageCard.expires('2027-06-03')).toBe('expires 2027-06-03')
+    expect([triageCard.suppress, triageCard.lift]).toEqual(['Suppress', 'Lift the suppression'])
     expect(triageCard.notUndone).toBe('Not undone: another decision of this finding is still being recorded.')
     expect(noSuchFinding).toEqual({ title: 'No such finding.', back: 'Back to the findings' })
   })

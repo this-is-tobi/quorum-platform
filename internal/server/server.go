@@ -38,6 +38,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/projects"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
+	"github.com/this-is-tobi/quorum-platform/internal/rules"
 	"github.com/this-is-tobi/quorum-platform/internal/stats"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -210,11 +211,12 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 }
 
 // ingestDeps is what the upload and the reading of what was stored unread are given, which is the same for both: a run is
-// read by the same steps whichever way it came, the proposals of what an edit moved first.
+// read by the same steps whichever way it came, the proposals of what an edit moved first, and then the rules that lift a
+// suppression whose re-check the run fired.
 func ingestDeps(cfg config.Config, deps Deps) ingest.Deps {
 	return ingest.Deps{
 		Store: deps.Store, Contracts: deps.Contracts, Metrics: deps.Metrics, Limit: cfg.MaxResultBytes,
-		AfterRead: []ingest.AfterRead{identity.Propose},
+		AfterRead: []ingest.AfterRead{identity.Propose, rules.Recheck},
 	}
 }
 

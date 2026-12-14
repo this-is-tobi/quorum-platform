@@ -90,6 +90,16 @@ describe('parseQ', () => {
     expect(parseQ('identity:exact free')).toMatchObject({ rest: 'identity:exact free' })
     expect(parseQ('identity:exact').identity).toBeUndefined()
   })
+
+  it('draws the suppression word the platform takes, none being the default the bar does not write', () => {
+    expect(parseQ('status:open judgement:undecided suppression:suppressed')).toMatchObject({ suppression: 'suppressed', rest: '' })
+    expect(parseQ('suppression:all')).toMatchObject({ suppression: 'all', rest: '' })
+    expect(parseQ('suppression:none').suppression).toBeUndefined()
+    expect(parseQ('suppression:none').rest).toBe('')
+    expect(parseQ('suppression:lifted free')).toMatchObject({ rest: 'suppression:lifted free' })
+    expect(parseQ('suppression:suppressed suppression:all').suppression).toBe('all')
+    expect(parseQ(defaultQ).suppression).toBeUndefined()
+  })
 })
 
 describe('writeQ', () => {
@@ -108,6 +118,9 @@ describe('writeQ', () => {
       'status:open judgement:true owner:me',
       'status:all judgement:all identity:proposed',
       'status:all judgement:all age:7-30 identity:proposed project:acme',
+      'status:open judgement:all suppression:suppressed',
+      'status:open judgement:all suppression:all',
+      'status:open judgement:undecided identity:proposed suppression:all project:acme owner:me',
     ]) {
       expect(writeQ(parseQ(q)), q).toBe(q)
     }

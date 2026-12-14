@@ -15,7 +15,7 @@ vi.mock('~/lib/api', async (original) => {
 })
 
 const post = 'POST /v1/projects/example-project/findings/7/decisions'
-const made = { id: 'made', axis: 'judgement', value: 'true', createdAt: '2026-12-05T12:00:00Z', decider: { name: 'Tess' } } as const
+const made = { id: 'made', axis: 'judgement', value: 'true', createdAt: '2026-12-05T12:00:00Z', decider: { name: 'Tess' }, deciderType: 'person' } as const
 const winner = { id: 'winner', axis: 'judgement', value: 'false', reason: 'wrong-claim', createdAt: '2026-12-05T12:00:01Z', decider: { name: 'Ada' } } as const
 
 let fake: ReturnType<typeof fakePlatform>

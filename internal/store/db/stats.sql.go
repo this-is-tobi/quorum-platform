@@ -20,6 +20,7 @@ with undecided as (
     join projects p on p.id = fs.project_id
     where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
       and effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) = 'undecided'
+      and effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) = 'none'
       and (($2::uuid is null and p.archived_at is null) or p.id = $2::uuid)
 )
 select
@@ -67,8 +68,14 @@ left join lateral (
 ) lr on true
 left join finding_state fs on fs.project_id = p.id and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
     and effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) = 'undecided'
+    and effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) = 'none'
 left join (
-    select project_id, count(*) as proposals from match_proposals where state = 'pending' group by project_id
+    select mp.project_id, count(*) as proposals
+    from match_proposals mp
+    join finding_state made on made.id = mp.finding_id
+    where mp.state = 'pending'
+      and effective_suppression(made.suppression_value, made.suppression_expires_at, $1::timestamptz) = 'none'
+    group by mp.project_id
 ) waiting on waiting.project_id = p.id
 where ($2::uuid is null and p.archived_at is null) or p.id = $2::uuid
 group by p.id, p.slug, p.name, lr.number
@@ -92,7 +99,8 @@ type AttentionCountsRow struct {
 // For each project, or the one the caller names: the number of its last run that was read, how many open
 // undecided findings that run found first, how many open undecided findings were first seen more than 30
 // days ago, and how many proposals wait for a person's answer. The two counts of findings are of the shown
-// findings; the proposals are read once, for every project, and not once for each.
+// findings that are not suppressed; the proposals are read once, for every project, and not once for each, and a proposal
+// whose new finding is suppressed waits for no one: the suppressed finding is work no one has to do.
 func (q *Queries) AttentionCounts(ctx context.Context, arg AttentionCountsParams) ([]AttentionCountsRow, error) {
 	rows, err := q.db.Query(ctx, attentionCounts, arg.Now, arg.ProjectID)
 	if err != nil {
@@ -490,12 +498,13 @@ const notCountedHeld = `-- name: NotCountedHeld :one
 with kept as (
     select
         fs.judgement_decider,
-        effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement
+        effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression
     from finding_state fs
     where fs.project_id = $2::uuid and fs.list = 'kept' and fs.merged_into is null
 )
 select
-    (count(*) filter (where judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where judgement = 'undecided' and suppression = 'none'))::int as undecided,
     (count(*) filter (where judgement <> 'undecided' and judgement_decider is distinct from 'person'))::int as not_by_a_person
 from kept
 `
@@ -510,8 +519,8 @@ type NotCountedHeldRow struct {
 	NotByAPerson int32
 }
 
-// The kept findings the held graph leaves out: those whose judgement is undecided, and those a rule or a
-// model judged.
+// The kept findings the held graph leaves out: those whose judgement is undecided, which a suppressed one is not counted of since
+// no one has to judge it, and those a rule or a model judged.
 func (q *Queries) NotCountedHeld(ctx context.Context, arg NotCountedHeldParams) (NotCountedHeldRow, error) {
 	row := q.db.QueryRow(ctx, notCountedHeld, arg.Now, arg.ProjectID)
 	var i NotCountedHeldRow
@@ -553,18 +562,20 @@ const orgOpenByProject = `-- name: OrgOpenByProject :many
 with open_findings as (
     select
         fs.project_id, fs.list,
-        effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement
+        effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression
     from finding_state fs
     where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
     p.slug as key, p.name as label,
     (count(*))::int as open,
-    (count(*) filter (where o.judgement = 'undecided'))::int as undecided,
-    (count(*) filter (where o.judgement = 'true'))::int as is_true,
-    (count(*) filter (where o.judgement = 'not-exploitable'))::int as not_exploitable,
-    (count(*) filter (where o.judgement = 'false'))::int as is_false,
-    (count(*) filter (where o.list = 'unreviewed'))::int as unreviewed
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'true'))::int as is_true,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'not-exploitable'))::int as not_exploitable,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'false'))::int as is_false,
+    (count(*) filter (where o.suppression = 'none' and o.list = 'unreviewed'))::int as unreviewed,
+    (count(*) filter (where o.suppression = 'suppressed'))::int as suppressed
 from open_findings o
 join projects p on p.id = o.project_id and p.archived_at is null
 group by p.id, p.slug, p.name
@@ -580,6 +591,7 @@ type OrgOpenByProjectRow struct {
 	NotExploitable int32
 	IsFalse        int32
 	Unreviewed     int32
+	Suppressed     int32
 }
 
 // The aggregates the dashboards draw. Every one reads finding_state, which says what a finding is now, or
@@ -590,8 +602,13 @@ type OrgOpenByProjectRow struct {
 // is not archived: an archived project is left out of what the organization counts, and read as it was by the
 // query that names it. An alias, a finding a confirmed proposal merged into another, is counted by none of them, and no
 // decision of it is: the finding it was merged into is the one they count, and a count says so as `merged_into is null`.
+//
+// A finding whose suppression holds at that time (effective_suppression) is work no one has to do. The counts of what is open
+// hold it, and count how many of them are suppressed; every other count of work to do, the findings a judgement holds, those the
+// panel could not review, those that are old, leaves it out, as the queue does by default: a count and the queue at its filter
+// list the same findings.
 // The projects that hold an open finding, with how many each holds and what its judgement says: undecided
-// first, then open, then slug. The four judgements add up to open.
+// first, then open, then slug. The four judgements, and the findings whose suppression holds, add up to open.
 func (q *Queries) OrgOpenByProject(ctx context.Context, now time.Time) ([]OrgOpenByProjectRow, error) {
 	rows, err := q.db.Query(ctx, orgOpenByProject, now)
 	if err != nil {
@@ -610,6 +627,7 @@ func (q *Queries) OrgOpenByProject(ctx context.Context, now time.Time) ([]OrgOpe
 			&i.NotExploitable,
 			&i.IsFalse,
 			&i.Unreviewed,
+			&i.Suppressed,
 		); err != nil {
 			return nil, err
 		}
@@ -626,6 +644,7 @@ with shown as (
     select
         fs.lifecycle,
         effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression,
         age_days(fs.first_seen_at, $1::timestamptz) as age
     from finding_state fs
     join projects p on p.id = fs.project_id and p.archived_at is null
@@ -634,23 +653,25 @@ with shown as (
 select
     (select count(*) from projects where archived_at is null)::int as projects,
     (count(*) filter (where lifecycle = 'open'))::int as open,
-    (count(*) filter (where lifecycle = 'open' and judgement = 'undecided'))::int as undecided,
-    (count(*) filter (where lifecycle = 'open' and judgement = 'undecided' and age >= 14))::int as stale,
-    (count(*) filter (where age >= 14))::int as stale_of
+    (count(*) filter (where lifecycle = 'open' and suppression = 'none' and judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where lifecycle = 'open' and suppression = 'suppressed'))::int as suppressed,
+    (count(*) filter (where lifecycle = 'open' and suppression = 'none' and judgement = 'undecided' and age >= 14))::int as stale,
+    (count(*) filter (where suppression = 'none' and age >= 14))::int as stale_of
 from shown
 `
 
 type OrgSummaryCountsRow struct {
-	Projects  int32
-	Open      int32
-	Undecided int32
-	Stale     int32
-	StaleOf   int32
+	Projects   int32
+	Open       int32
+	Undecided  int32
+	Suppressed int32
+	Stale      int32
+	StaleOf    int32
 }
 
 // The overview's tiles over every project: how many projects, how many findings are open and how many of
-// them undecided, and how many findings that were first seen 14 days ago or more are shown, and of them
-// how many are open and undecided.
+// them undecided, how many are suppressed, and how many findings that were first seen 14 days ago or more are
+// shown, and of them how many are open and undecided. A suppressed finding is open and none of the others.
 func (q *Queries) OrgSummaryCounts(ctx context.Context, now time.Time) (OrgSummaryCountsRow, error) {
 	row := q.db.QueryRow(ctx, orgSummaryCounts, now)
 	var i OrgSummaryCountsRow
@@ -658,6 +679,7 @@ func (q *Queries) OrgSummaryCounts(ctx context.Context, now time.Time) (OrgSumma
 		&i.Projects,
 		&i.Open,
 		&i.Undecided,
+		&i.Suppressed,
 		&i.Stale,
 		&i.StaleOf,
 	)
@@ -677,12 +699,13 @@ left join (
     select
         s.project_id,
         count(*) as open,
-        count(*) filter (where s.judgement = 'undecided') as undecided,
-        max(s.age) filter (where s.judgement = 'undecided') as oldest_undecided_days
+        count(*) filter (where s.judgement = 'undecided' and s.suppression = 'none') as undecided,
+        max(s.age) filter (where s.judgement = 'undecided' and s.suppression = 'none') as oldest_undecided_days
     from (
         select
             fs.project_id,
             effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
+            effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression,
             age_days(fs.first_seen_at, $1::timestamptz) as age
         from finding_state fs
         where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
@@ -707,7 +730,7 @@ type ProjectCountsAllRow struct {
 }
 
 // What the project list says of every project, in one statement: how many findings are open and how many of
-// those undecided, the days the oldest undecided one has been seen, and the last run received, of any status.
+// those undecided and not suppressed, the days the oldest of them has been seen, and the last run received, of any status.
 // A project with no run reads run 0, and one with no undecided finding reads no days: the columns are
 // never null, so the caller reads the counts to know.
 func (q *Queries) ProjectCountsAll(ctx context.Context, now time.Time) ([]ProjectCountsAllRow, error) {
@@ -743,18 +766,20 @@ const projectOpenByProfile = `-- name: ProjectOpenByProfile :many
 with open_findings as (
     select
         fs.profile, fs.list,
-        effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement
+        effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression
     from finding_state fs
     where fs.project_id = $2::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
     o.profile as key, o.profile as label,
     (count(*))::int as open,
-    (count(*) filter (where o.judgement = 'undecided'))::int as undecided,
-    (count(*) filter (where o.judgement = 'true'))::int as is_true,
-    (count(*) filter (where o.judgement = 'not-exploitable'))::int as not_exploitable,
-    (count(*) filter (where o.judgement = 'false'))::int as is_false,
-    (count(*) filter (where o.list = 'unreviewed'))::int as unreviewed
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'true'))::int as is_true,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'not-exploitable'))::int as not_exploitable,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'false'))::int as is_false,
+    (count(*) filter (where o.suppression = 'none' and o.list = 'unreviewed'))::int as unreviewed,
+    (count(*) filter (where o.suppression = 'suppressed'))::int as suppressed
 from open_findings o
 group by o.profile
 order by undecided desc, open desc, o.profile
@@ -774,6 +799,7 @@ type ProjectOpenByProfileRow struct {
 	NotExploitable int32
 	IsFalse        int32
 	Unreviewed     int32
+	Suppressed     int32
 }
 
 // The profiles of a project that hold an open finding, counted as OrgOpenByProject counts projects.
@@ -795,6 +821,7 @@ func (q *Queries) ProjectOpenByProfile(ctx context.Context, arg ProjectOpenByPro
 			&i.NotExploitable,
 			&i.IsFalse,
 			&i.Unreviewed,
+			&i.Suppressed,
 		); err != nil {
 			return nil, err
 		}
@@ -811,16 +838,17 @@ with shown as (
     select
         fs.lifecycle, fs.list,
         effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression,
         age_days(fs.first_seen_at, $1::timestamptz) as age
     from finding_state fs
     where fs.project_id = $2::uuid and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
     (count(*) filter (where lifecycle = 'open'))::int as open,
-    (count(*) filter (where lifecycle = 'open' and judgement = 'undecided'))::int as undecided,
-    (count(*) filter (where lifecycle = 'open' and list = 'unreviewed'))::int as unreviewed,
-    (count(*) filter (where lifecycle = 'open' and judgement = 'undecided' and age >= 14))::int as stale,
-    (count(*) filter (where age >= 14))::int as stale_of
+    (count(*) filter (where lifecycle = 'open' and suppression = 'none' and judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where lifecycle = 'open' and suppression = 'none' and list = 'unreviewed'))::int as unreviewed,
+    (count(*) filter (where lifecycle = 'open' and suppression = 'none' and judgement = 'undecided' and age >= 14))::int as stale,
+    (count(*) filter (where suppression = 'none' and age >= 14))::int as stale_of
 from shown
 `
 
@@ -855,11 +883,18 @@ const proposalCounts = `-- name: ProposalCounts :one
 select
     (count(*) filter (where mp.state = 'confirmed'))::int as confirmed,
     (count(*) filter (where mp.state = 'split'))::int as split,
-    (count(*) filter (where mp.state = 'pending'))::int as pending
+    (count(*) filter (where mp.state = 'pending'
+        and effective_suppression(made.suppression_value, made.suppression_expires_at, $1::timestamptz) = 'none'))::int as pending
 from match_proposals mp
+join finding_state made on made.id = mp.finding_id
 join projects p on p.id = mp.project_id
-where ($1::uuid is null and p.archived_at is null) or p.id = $1::uuid
+where ($2::uuid is null and p.archived_at is null) or p.id = $2::uuid
 `
+
+type ProposalCountsParams struct {
+	Now       time.Time
+	ProjectID *uuid.UUID
+}
 
 type ProposalCountsRow struct {
 	Confirmed int32
@@ -868,9 +903,10 @@ type ProposalCountsRow struct {
 }
 
 // How the proposals of a project, or of every project that is not archived, stand: those a person confirmed, those they
-// split, and those that wait. A superseded proposal is none of them: no person answered it, and it waits for no one.
-func (q *Queries) ProposalCounts(ctx context.Context, projectID *uuid.UUID) (ProposalCountsRow, error) {
-	row := q.db.QueryRow(ctx, proposalCounts, projectID)
+// split, and those that wait. A superseded proposal is none of them: no person answered it, and it waits for no one, and neither
+// does a proposal whose new finding is suppressed at the time the caller says it is.
+func (q *Queries) ProposalCounts(ctx context.Context, arg ProposalCountsParams) (ProposalCountsRow, error) {
+	row := q.db.QueryRow(ctx, proposalCounts, arg.Now, arg.ProjectID)
 	var i ProposalCountsRow
 	err := row.Scan(&i.Confirmed, &i.Split, &i.Pending)
 	return i, err

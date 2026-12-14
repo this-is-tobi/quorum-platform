@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useProjects } from '~/composables/useProjects'
@@ -15,11 +15,48 @@ vi.mock('~/lib/api', async (original) => {
   return { ...module, api: module.createApi(request => platform.current!(request)) }
 })
 
+// The suppress dialog loads on the first ask: a spec holds that load back with a gate, to see the card while it is on its way, and
+// makes it fail with the failure the loader throws when the gate opens.
+const dialogLoad = vi.hoisted(() => ({ gate: undefined as undefined | Promise<void>, failure: undefined as undefined | Error, calls: 0 }))
+
+vi.mock('~/lib/suppress-dialog', async (original) => {
+  const module = await original<typeof import('~/lib/suppress-dialog')>()
+  return {
+    ...module,
+    async loadSuppressDialog() {
+      dialogLoad.calls++
+      await dialogLoad.gate
+      if (dialogLoad.failure !== undefined) {
+        throw dialogLoad.failure
+      }
+      return module.loadSuppressDialog()
+    },
+  }
+})
+
+// The two dialogs of a reason load on the first ask, as the suppress dialog does, and a spec holds them back the same way.
+const reasonLoad = vi.hoisted(() => ({ gate: undefined as undefined | Promise<void>, failure: undefined as undefined | Error, calls: 0 }))
+
+vi.mock('~/lib/reason-dialogs', async (original) => {
+  const module = await original<typeof import('~/lib/reason-dialogs')>()
+  return {
+    ...module,
+    async loadReasonDialogs() {
+      reasonLoad.calls++
+      await reasonLoad.gate
+      if (reasonLoad.failure !== undefined) {
+        throw reasonLoad.failure
+      }
+      return module.loadReasonDialogs()
+    },
+  }
+})
+
 type Finding = components['schemas']['FindingPage']
 type Decision = components['schemas']['Decision']
 
 const post = 'POST /v1/projects/example-project/findings/7/decisions'
-const decision = (extra: Partial<Decision>): Decision => ({ id: 'made', axis: 'judgement', value: 'true', createdAt: '2026-12-05T12:00:00Z', decider: { name: 'Tess' }, ...extra })
+const decision = (extra: Partial<Decision>): Decision => ({ id: 'made', axis: 'judgement', value: 'true', createdAt: '2026-12-05T12:00:00Z', decider: { name: 'Tess' }, deciderType: 'person', ...extra })
 
 const finding: Finding = {
   number: 7,
@@ -32,6 +69,7 @@ const finding: Finding = {
   runs: 3,
   judgement: { value: 'undecided' },
   lifecycle: 'open',
+  suppression: { value: 'none' },
   decisions: [],
   history: [],
   neighbours: { total: 1 },
@@ -69,7 +107,19 @@ function undoOf(call = -1) {
   return options!.action
 }
 
+// The dialog's code is read once, before the specs: a card's first ask, which every spec makes on a card of its own, then finds
+// it in the module cache and opens it as soon as the card has settled. The specs that look at the load itself hold it back with the gate.
+beforeAll(async () => {
+  await Promise.all([import('~/components/SuppressDialog.vue'), import('~/components/WhyFalseDialog.vue'), import('~/components/WhyNotExploitableDialog.vue')])
+})
+
 beforeEach(() => {
+  dialogLoad.gate = undefined
+  dialogLoad.failure = undefined
+  dialogLoad.calls = 0
+  reasonLoad.gate = undefined
+  reasonLoad.failure = undefined
+  reasonLoad.calls = 0
   fake = fakePlatform()
   platform.current = fake.fetch
   fake.answer('GET /v1/projects', { body: [] })
@@ -94,7 +144,7 @@ describe('triagePanel', () => {
     expect(wrapper.get('dd').text()).toBe('undecided')
     expect(wrapper.text()).toContain('Lifecycle')
     expect(wrapper.findAll('dd')[1]!.text()).toBe('open')
-    expect(names(wrapper)).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Resolve'])
+    expect(names(wrapper)).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Suppress', 'Resolve'])
   })
 
   it('stacks the judgement and the lifecycle in one column at 375 px, a label over its words', async () => {
@@ -108,13 +158,13 @@ describe('triagePanel', () => {
 
     expect(wrapper.get('dd').text()).toBe('not exploitable: mitigated expires 2027-06-03')
     expect(wrapper.findAll('dd')[1]!.text()).toBe('resolved')
-    expect(names(wrapper)).toEqual(['Mark true', 'Mark false…', 'Set back to undecided', 'Reopen'])
+    expect(names(wrapper)).toEqual(['Mark true', 'Mark false…', 'Set back to undecided', 'Suppress', 'Reopen'])
   })
 
   it('sets the button of the current judgement aside for Set back to undecided', async () => {
     const wrapper = await panel({ finding: { ...finding, judgement: { value: 'true' } } })
 
-    expect(names(wrapper)).toEqual(['Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Resolve'])
+    expect(names(wrapper)).toEqual(['Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Suppress', 'Resolve'])
   })
 
   it('tells a viewer which roles can triage and draws no button, with the judgement still shown', async () => {
@@ -174,7 +224,7 @@ describe('triagePanel', () => {
 
     expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'judgement', value: 'true', run: 4, elapsedMs: expect.any(Number) })
     expect(wrapper.get('dd').text()).toBe('true')
-    expect(names(wrapper)).toEqual(['Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Resolve'])
+    expect(names(wrapper)).toEqual(['Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Suppress', 'Resolve'])
     expect(wrapper.emitted('decided')).toEqual([[decision({})]])
     expect(toast).toHaveBeenLastCalledWith('Recorded: true.', expect.objectContaining({ icon: expect.anything(), action: expect.objectContaining({ label: 'Undo' }), duration: 8000 }))
     expect(fake.made('GET /v1/projects')).toHaveLength(1)
@@ -337,6 +387,340 @@ describe('triagePanel', () => {
 
       expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
       expect(document.body.querySelector('[role="dialog"] [role="alert"]')).toBeNull()
+    })
+  })
+
+  describe('the dialogs of a reason, loaded when the first is asked for', () => {
+    const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
+
+    it('reads them once, on the first ask of either, and opens each as it is asked', async () => {
+      const wrapper = await panel()
+      expect(reasonLoad.calls).toBe(0)
+
+      await press(wrapper, 'false')
+      await flushPromises()
+      expect(reasonLoad.calls).toBe(1)
+      expect(dialog()!.querySelector('h2')!.textContent).toBe('Why false?')
+      dialogButton('Cancel').click()
+      await flushPromises()
+
+      await press(wrapper, 'not-exploitable')
+      await flushPromises()
+      expect(reasonLoad.calls).toBe(1)
+      expect(dialog()!.querySelector('h2')!.textContent).toBe('Why not exploitable?')
+    })
+
+    it('says Loading the dialog… in a toast once the load has taken 300 ms, which goes when the dialog opens, and opens it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      let open!: () => void
+      reasonLoad.gate = new Promise<void>((resolve) => {
+        open = resolve
+      })
+      const wrapper = await panel()
+
+      void press(wrapper, 'false')
+      await vi.advanceTimersByTimeAsync(299)
+      expect(toast).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(toast).toHaveBeenLastCalledWith('Loading the dialog…', expect.anything())
+      expect(dialog()).toBeNull()
+
+      open()
+      await vi.advanceTimersByTimeAsync(0)
+      await flushPromises()
+      vi.useRealTimers()
+
+      expect(toast.dismiss).toHaveBeenCalled()
+      expect(dialog()).not.toBeNull()
+    })
+
+    it('says the dialog did not load, with a Reload that loads it again, and leaves the focus on the button that asked', async () => {
+      reasonLoad.failure = new Error('the chunk is gone')
+      const wrapper = await panel()
+      const opener = wrapper.get('button[data-action="not-exploitable"]').element as HTMLElement
+      opener.focus()
+
+      await press(wrapper, 'not-exploitable')
+      await flushPromises()
+
+      expect(toast).toHaveBeenLastCalledWith('The dialog did not load: the chunk is gone Reload to try again.', expect.objectContaining({ action: expect.objectContaining({ label: 'Reload' }) }))
+      expect(dialog()).toBeNull()
+      expect(document.activeElement).toBe(opener)
+
+      reasonLoad.failure = undefined
+      const reload = (vi.mocked(toast).mock.lastCall![1] as { action: { onClick: () => void } }).action
+      reload.onClick()
+      await flushPromises()
+
+      expect(reasonLoad.calls).toBe(2)
+      expect(dialog()!.querySelector('h2')!.textContent).toBe('Why not exploitable?')
+    })
+
+    it('gives the focus to the button that asked when the load fails after the person left it for nothing', async () => {
+      reasonLoad.failure = new Error('the chunk is gone')
+      const wrapper = await panel()
+      const opener = wrapper.get('button[data-action="false"]').element as HTMLElement
+      opener.blur()
+
+      await press(wrapper, 'false')
+      await flushPromises()
+
+      expect(document.activeElement).toBe(opener)
+    })
+
+    it('opens the dialog asked for last when the person asks for another while the first is loading', async () => {
+      let open!: () => void
+      reasonLoad.gate = new Promise<void>((resolve) => {
+        open = resolve
+      })
+      const wrapper = await panel()
+
+      void press(wrapper, 'false')
+      await flushPromises()
+      await press(wrapper, 'suppress')
+      await flushPromises()
+      expect(dialog()!.querySelector('h2')!.textContent).toBe('Suppress #7')
+      open()
+      await flushPromises()
+
+      expect(dialog()!.querySelector('h2')!.textContent).toBe('Suppress #7')
+      expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    })
+
+    it('drops the dialog that was asked for when the card goes stale before it has loaded', async () => {
+      let open!: () => void
+      reasonLoad.gate = new Promise<void>((resolve) => {
+        open = resolve
+      })
+      const wrapper = await panel()
+
+      void press(wrapper, 'false')
+      await flushPromises()
+      await wrapper.setProps({ stale: true })
+      open()
+      await flushPromises()
+
+      expect(dialog()).toBeNull()
+    })
+  })
+
+  describe('the suppression', () => {
+    const suppressed = (extra: Partial<Decision> = {}) => decision({ id: 's', axis: 'suppression', value: 'suppressed', recheck: 'row', expiresAt: '2027-06-09T11:00:00Z', ...extra })
+    const holding: Finding = { ...finding, suppression: { value: 'suppressed' }, decisions: [suppressed()] }
+    const expired: Finding = { ...finding, suppression: { value: 'none', expired: { on: '2026-12-01T11:00:00Z' } }, decisions: [suppressed({ expiresAt: '2026-12-01T11:00:00Z' })] }
+    const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
+
+    it('offers Suppress beside the judgement\'s buttons, and adds no line of its own to the card', async () => {
+      const wrapper = await panel()
+
+      expect(wrapper.findAll('dt').map(term => term.text())).toEqual(['Judgement', 'Lifecycle'])
+      expect(names(wrapper)).toContain('Suppress')
+      expect(wrapper.get('button[data-action="suppress"]').element.nextElementSibling).toBe(wrapper.get('button[data-action="resolve"]').element)
+    })
+
+    it('offers to lift a suppression in place of Suppress', async () => {
+      const wrapper = await panel({ finding: holding })
+
+      expect(wrapper.findAll('dt').map(term => term.text())).toEqual(['Judgement', 'Lifecycle'])
+      expect(names(wrapper)).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Lift the suppression', 'Resolve'])
+    })
+
+    it('offers Suppress again once the days of a suppression were over', async () => {
+      const wrapper = await panel({ finding: expired })
+      expect(names(wrapper)).toContain('Suppress')
+      expect(names(wrapper)).not.toContain('Lift the suppression')
+    })
+
+    it('loads the dialog on the first ask, opens it titled with the finding, and records the re-check chosen in it', async () => {
+      fake.answer(post, { status: 201, body: suppressed({ id: 'made' }) })
+      const wrapper = await panel()
+      expect(dialogLoad.calls).toBe(0)
+
+      await press(wrapper, 'suppress')
+      await flushPromises()
+
+      expect(dialogLoad.calls).toBe(1)
+      expect(dialog()!.querySelector('h2')!.textContent).toBe('Suppress #7')
+      dialogButton('Suppress').click()
+      await flushPromises()
+
+      expect(await fake.made(post)[0]!.json()).toEqual({ axis: 'suppression', value: 'suppressed', recheck: 'row', run: 4, elapsedMs: expect.any(Number) })
+      expect(dialog()).toBeNull()
+      expect(names(wrapper)).toContain('Lift the suppression')
+      expect(wrapper.emitted('decided')).toEqual([[suppressed({ id: 'made' })]])
+      expect(toast).toHaveBeenLastCalledWith('Recorded: suppressed.', expect.not.objectContaining({ action: expect.anything() }))
+    })
+
+    it('reads the dialog once, and opens it at once the next time', async () => {
+      const wrapper = await panel()
+
+      await press(wrapper, 'suppress')
+      await flushPromises()
+      dialogButton('Cancel').click()
+      await flushPromises()
+      await press(wrapper, 'suppress')
+      await flushPromises()
+
+      expect(dialogLoad.calls).toBe(1)
+      expect(dialog()).not.toBeNull()
+    })
+
+    it('puts the focus back on Suppress when the dialog closes on Cancel or Escape', async () => {
+      const wrapper = await panel()
+      const opener = wrapper.get('button[data-action="suppress"]').element as HTMLElement
+      opener.focus()
+
+      await press(wrapper, 'suppress')
+      await flushPromises()
+      dialogButton('Cancel').click()
+      await flushPromises()
+      expect(document.activeElement).toBe(opener)
+
+      await press(wrapper, 'suppress')
+      await flushPromises()
+      dialog()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(dialog()).toBeNull()
+      expect(document.activeElement).toBe(opener)
+    })
+
+    it('puts the focus on Lift the suppression when the button that was pressed has gone', async () => {
+      fake.answer(post, { status: 201, body: suppressed() })
+      const wrapper = await panel()
+      await press(wrapper, 'suppress')
+      await flushPromises()
+
+      dialogButton('Suppress').click()
+      await flushPromises()
+
+      expect(document.activeElement).toBe(wrapper.get('button[data-action="lift"]').element)
+    })
+
+    it('keeps the dialog open, with the platform\'s words under the re-checks, when the platform refuses', async () => {
+      fake.answer(post, problem(403, 'decision.never-needs-admin', 'Only an admin decides that a decision never expires.'))
+      const wrapper = await panel()
+      await press(wrapper, 'suppress')
+      await flushPromises()
+
+      dialogButton('Suppress').click()
+      await flushPromises()
+
+      expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe('Only an admin decides that a decision never expires.')
+      expect(toast).not.toHaveBeenCalled()
+      expect(wrapper.emitted('decided')).toBeUndefined()
+      expect(names(wrapper)).toContain('Suppress')
+    })
+
+    it('lifts a suppression at once, following the decision that holds it, and says so with no Undo', async () => {
+      fake.answer(post, { status: 201, body: decision({ id: 'lifted', axis: 'suppression', value: 'none', supersedes: 's' }) })
+      const wrapper = await panel({ finding: holding })
+
+      await press(wrapper, 'lift')
+      await flushPromises()
+
+      expect(await fake.made(post)[0]!.json()).toEqual({ axis: 'suppression', value: 'none', follows: 's', run: 4, elapsedMs: expect.any(Number) })
+      expect(dialog()).toBeNull()
+      expect(wrapper.findAll('dt').map(term => term.text())).toEqual(['Judgement', 'Lifecycle'])
+      expect(names(wrapper)).toContain('Suppress')
+      expect(document.activeElement).toBe(wrapper.get('button[data-action="suppress"]').element)
+      expect(toast).toHaveBeenLastCalledWith('Recorded: suppression lifted.', expect.not.objectContaining({ action: expect.anything() }))
+      expect(dialogLoad.calls).toBe(0)
+    })
+
+    it('follows the expired suppression\'s decision when it suppresses the finding again', async () => {
+      fake.answer(post, { status: 201, body: suppressed({ id: 'again', supersedes: 's' }) })
+      const wrapper = await panel({ finding: expired })
+      await press(wrapper, 'suppress')
+      await flushPromises()
+
+      dialogButton('Suppress').click()
+      await flushPromises()
+
+      expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'suppression', value: 'suppressed', follows: 's' })
+    })
+
+    it('shows the suppression that won after a conflict, as the card shows any decision that did', async () => {
+      const winner = suppressed({ id: 'winner', decider: { name: 'Ada' } })
+      fake.answer(post, { status: 409, body: { type: 'about:blank', title: 'Someone decided this finding.', status: 409, code: 'decision.conflict', current: winner } })
+      const wrapper = await panel()
+      await press(wrapper, 'suppress')
+      await flushPromises()
+
+      dialogButton('Suppress').click()
+      await flushPromises()
+
+      expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.', { classes: { title: 'text-destructive' } })
+      expect(names(wrapper)).toContain('Lift the suppression')
+      expect(wrapper.emitted('decided')).toEqual([[winner]])
+      expect(dialog()).toBeNull()
+    })
+
+    it('says Loading the dialog… in a toast once the load has taken 300 ms, which goes when the dialog opens, and opens it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      let open!: () => void
+      dialogLoad.gate = new Promise<void>((resolve) => {
+        open = resolve
+      })
+      const wrapper = await panel()
+
+      void press(wrapper, 'suppress')
+      await vi.advanceTimersByTimeAsync(299)
+      expect(toast).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(toast).toHaveBeenLastCalledWith('Loading the dialog…', expect.anything())
+      expect(dialog()).toBeNull()
+
+      open()
+      await vi.advanceTimersByTimeAsync(0)
+      await flushPromises()
+      vi.useRealTimers()
+
+      expect(toast.dismiss).toHaveBeenCalled()
+      expect(dialog()).not.toBeNull()
+    })
+
+    it('says the dialog did not load, with a Reload that loads it again, and leaves the focus on the button', async () => {
+      dialogLoad.failure = new Error('the chunk is gone')
+      const wrapper = await panel()
+      const opener = wrapper.get('button[data-action="suppress"]').element as HTMLElement
+      opener.focus()
+
+      await press(wrapper, 'suppress')
+      await flushPromises()
+
+      expect(toast).toHaveBeenLastCalledWith('The dialog did not load: the chunk is gone Reload to try again.', expect.objectContaining({ action: expect.objectContaining({ label: 'Reload' }) }))
+      expect(dialog()).toBeNull()
+      expect(document.activeElement).toBe(opener)
+
+      dialogLoad.failure = undefined
+      const reload = (vi.mocked(toast).mock.lastCall![1] as { action: { onClick: () => void } }).action
+      reload.onClick()
+      await flushPromises()
+
+      expect(dialogLoad.calls).toBe(2)
+      expect(dialog()).not.toBeNull()
+    })
+
+    it('draws no suppression button for a role that cannot decide, or for an archived project', async () => {
+      const viewer = await panel({ canDecide: false, role: 'viewer', finding: holding })
+      expect(buttons(viewer)).toEqual([])
+      viewer.unmount()
+
+      const archived = await panel({ archived: true })
+      expect(buttons(archived)).toEqual([])
+    })
+
+    it('drops the dialog, and what it was asked, when the card goes stale', async () => {
+      const wrapper = await panel()
+      await press(wrapper, 'suppress')
+      await flushPromises()
+      expect(dialog()).not.toBeNull()
+
+      await wrapper.setProps({ stale: true })
+      await flushPromises()
+
+      expect(dialog()).toBeNull()
+      expect(wrapper.emitted('abandoned')).toHaveLength(1)
     })
   })
 

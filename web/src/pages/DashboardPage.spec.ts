@@ -29,6 +29,7 @@ const summary: Summary = {
   trend: { keptPerRun: [3, 4], newThisWeek: 3, resolvedThisWeek: 0 },
   undecided: { count: 12, filter: filter('status:open judgement:undecided') },
   unreviewed: { count: 1, filter: filter('status:open judgement:all list:unreviewed') },
+  suppressed: 0,
   judgedLast7Days: 9,
   oldestUndecided: { days: 41, profile: 'security', level: 'medium', filter: filter('status:open judgement:undecided', 'first-seen') },
   noDecisionAfter14Days: { count: 5, of: 17, filter: filter('status:open judgement:undecided age:14-'), ofFilter: filter('status:all judgement:all age:14-') },
@@ -153,6 +154,13 @@ describe('dashboardPage', () => {
       'Oldest undecided: 41 days, security, medium · no due dates set',
       'No decision after 14 days: 5, of 17 shown 14 days or more',
     ])
+  })
+
+  it('says on the open tile how many of the open findings are suppressed, when any is', async () => {
+    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, suppressed: 2 } } })
+    const wrapper = await page()
+
+    expect(wrapper.findAll('[data-tile]')[0]!.attributes('aria-label')).toBe('Open: 24, 12 undecided · 1 unreviewed · 2 suppressed')
   })
 
   it('opens the queue at the filter of each tile, the last run at its page, and the judged tile nowhere', async () => {

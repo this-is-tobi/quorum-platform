@@ -143,7 +143,7 @@ func TestProjectSummaryGainsTheTilesFields(t *testing.T) {
 	}
 	same("the undecided", got.Undecided, 4, "status:open judgement:undecided")
 	same("the unreviewed", got.Unreviewed, 1, "status:open judgement:all list:unreviewed")
-	same("the open ones", stats.Counted{Count: got.Open.Total, Filter: got.Open.Filter}, 6, "status:open judgement:all")
+	same("the open ones", stats.Counted{Count: got.Open.Total, Filter: got.Open.Filter}, 6, "status:open judgement:all suppression:all")
 	if got.JudgedLast7Days != 2 {
 		t.Errorf("%d judged in the last 7 days, want the two judgements: the resolving is no judgement", got.JudgedLast7Days)
 	}

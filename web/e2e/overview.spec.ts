@@ -63,6 +63,7 @@ test.describe('its figures', () => {
       projects: number
       open: { count: number }
       undecided: { count: number }
+      suppressed: number
       judgedLast7Days: number
       noDecisionAfter14Days: { count: number, of: number }
       runsLast7Days: { count: number }
@@ -73,9 +74,11 @@ test.describe('its figures', () => {
 
     await expect(tiles).toHaveCount(4)
     // A tile opens the findings only while its count is above nothing: at nothing it is text, with no link and no words of one.
+    // The open count holds the suppressed findings, and says how many they are when there are any: the dashboard's words.
+    const ofOpen = `of ${grouped(read.open.count)} open ${read.open.count === 1 ? 'finding' : 'findings'}${read.suppressed > 0 ? ` · ${grouped(read.suppressed)} suppressed` : ''}`
     await expect(tiles.nth(0)).toHaveText(read.undecided.count > 0
-      ? said('Undecided', grouped(read.undecided.count), `of ${grouped(read.open.count)} open ${read.open.count === 1 ? 'finding' : 'findings'}`, 'Open the findings')
-      : said('Undecided', grouped(read.undecided.count), `of ${grouped(read.open.count)} open ${read.open.count === 1 ? 'finding' : 'findings'}`))
+      ? said('Undecided', grouped(read.undecided.count), ofOpen, 'Open the findings')
+      : said('Undecided', grouped(read.undecided.count), ofOpen))
     await expect(tiles.nth(1)).toHaveText(said('Judged, last 7 days', grouped(read.judgedLast7Days), '.+'))
     await expect(tiles.nth(2)).toHaveText(new RegExp(`^No decision after 14 days\\s+${grouped(read.noDecisionAfter14Days.count)}\\s+${read.noDecisionAfter14Days.of === 0 ? 'none' : `of ${grouped(read.noDecisionAfter14Days.of)}`} shown 14 days or more${read.noDecisionAfter14Days.count > 0 ? '\\s+Open the findings' : ''}$`))
     await expect(tiles.nth(3)).toHaveText(new RegExp(`^Runs, last 7 days\\s+${grouped(read.runsLast7Days.count)}(\\s+.+)?$`))

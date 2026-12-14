@@ -18,7 +18,7 @@ type ProposalStats struct {
 	AsOf      time.Time `json:"asOf" doc:"The time every number of the answer is of."`
 	Confirmed int       `json:"confirmed" doc:"Proposals a person confirmed: the two findings were one."`
 	Split     int       `json:"split" doc:"Proposals a person split: the two findings were two."`
-	Pending   int       `json:"pending" doc:"Proposals that wait for an answer. A proposal that a confirm of another superseded, because its older finding was merged into another finding that it could not be pointed at, is no one of them, and none of the others either."`
+	Pending   int       `json:"pending" doc:"Proposals that wait for an answer. A proposal that a confirm of another superseded, because its older finding was merged into another finding that it could not be pointed at, is no one of them, and none of the others either. A proposal whose new finding is suppressed waits for no one."`
 }
 
 type proposalsInput struct {
@@ -31,12 +31,12 @@ func registerProposals(a huma.API, reg *routes.Registry, s *store.Store, clock f
 	register(a, reg, "stats-proposals", "/v1/stats/proposals", "How many proposals people confirmed, split, and have yet to answer", read,
 		func(ctx context.Context, in *proposalsInput) (*proposalsOutput, error) {
 			var out ProposalStats
-			asOf, err := snapshot(ctx, s, clock, func(q *db.Queries, _ time.Time) error {
+			asOf, err := snapshot(ctx, s, clock, func(q *db.Queries, now time.Time) error {
 				id, err := projectOf(ctx, q, in.Project)
 				if err != nil {
 					return err
 				}
-				counts, err := q.ProposalCounts(ctx, id)
+				counts, err := q.ProposalCounts(ctx, db.ProposalCountsParams{ProjectID: id, Now: now})
 				if err != nil {
 					return err
 				}

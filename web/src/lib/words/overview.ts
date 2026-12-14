@@ -1,5 +1,5 @@
 import type { components } from '~/types/api'
-import { noValue } from './dashboard'
+import { noValue, suppressedPart } from './dashboard'
 import { asOf, count } from './values'
 
 // A count with its noun, grouped in threes as every count a person reads is (RD32).
@@ -35,9 +35,9 @@ export const overviewTileLabels = {
   runs: 'Runs, last 7 days',
 } as const
 
-/** The undecided tile's line: how many findings are open in all. */
-export function undecidedLine(open: number): string {
-  return `of ${counted(open, 'open finding')}`
+/** The undecided tile's line: how many findings are open in all, and how many of them are suppressed, in the dashboard's words, when any is. */
+export function undecidedLine(open: number, suppressed = 0): string {
+  return `of ${counted(open, 'open finding')}${suppressedPart(suppressed)}`
 }
 
 /** The undecided tile's link, drawn once the findings across projects have a page. */

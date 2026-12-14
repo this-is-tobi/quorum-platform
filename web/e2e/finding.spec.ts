@@ -143,7 +143,7 @@ test('opens a finding from the queue, and judges it from the buttons: each dialo
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/findings/${number}$`))
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(heads[0][1])
   await expect(line(page, 'Judgement')).toHaveText('undecided')
-  await expect(triage(page).getByRole('button')).toHaveText(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Resolve'])
+  await expect(triage(page).getByRole('button')).toHaveText(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Suppress', 'Resolve'])
 
   // A decision is recorded with one press, the page tells it and offers Undo, and the focus goes to the button that took the place of the one pressed.
   await press(page, 'Mark true').click()

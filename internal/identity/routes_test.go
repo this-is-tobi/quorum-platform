@@ -897,53 +897,56 @@ func (e *env) markAsCI(run, pullRequest int) {
 	})
 }
 
+// counts are the numbers of every route that counts findings, by what they count.
+func counts(t *testing.T, e *env) map[string]int {
+	n := map[string]int{}
+	queue := e.get("/v1/projects/alpha/findings?" + queueQuery(everything))
+	n["the project's queue shows"], n["the project's queue holds"] = count(t, queue, "shown"), count(t, queue, "total")
+	across := e.get("/v1/findings?" + queueQuery(everything))
+	n["the queue across projects shows"], n["the queue across projects holds"] = count(t, across, "shown"), count(t, across, "total")
+	summary := at(t, e.get("/v1/projects/alpha"), "summary")
+	n["the project's open"], n["the project's undecided"] = count(t, summary, "open", "total"), count(t, summary, "triage", "undecided")
+	n["the project's undecided tile"], n["the project's stale"] = count(t, summary, "undecided", "count"), count(t, summary, "noDecisionAfter14Days", "count")
+	n["the project's judged"] = count(t, summary, "judgedLast7Days")
+	n["the project's suppressed"] = count(t, summary, "suppressed")
+	overview := e.get("/v1/stats/summary")
+	n["the overview's open"], n["the overview's undecided"] = count(t, overview, "open", "count"), count(t, overview, "undecided", "count")
+	n["the overview's stale"], n["the overview's shown for 14 days"] = count(t, overview, "noDecisionAfter14Days", "count"), count(t, overview, "noDecisionAfter14Days", "of")
+	n["the overview's judged"] = count(t, overview, "judgedLast7Days")
+	n["the overview's suppressed"] = count(t, overview, "suppressed")
+	n["the open findings of the projects"] = count(t, e.get("/v1/stats/open?by=project"), "groups", 0, "open", "count")
+	n["the open findings of the profiles"] = count(t, e.get("/v1/stats/open?by=profile&project=alpha"), "groups", 0, "open", "count")
+	n["the findings of the oldest age"] = count(t, e.get("/v1/stats/age"), "bins", 2, "undecided", "count")
+	var list []any
+	if rec := e.Do(http.MethodGet, "/v1/projects", e.triager, ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list) != 1 {
+		t.Fatalf("the project list answered %d %q, want the one project", rec.Code, rec.Body)
+	}
+	n["the project list's open"], n["the project list's undecided"] = count(t, list[0], "counts", "open", "count"), count(t, list[0], "counts", "undecided", "count")
+	for _, item := range e.get("/v1/attention")["items"].([]any) {
+		n["the attention card's "+text(t, item, "kind")] = count(t, item, "count")
+	}
+	for _, week := range e.get("/v1/stats/judgement-time")["weeks"].([]any) {
+		n["the judged findings of the weeks"] += count(t, week, "judged")
+	}
+	for _, group := range e.get("/v1/stats/held?by=level&project=alpha")["groups"].([]any) {
+		n["the judged findings held to the panel"] += count(t, group, "judged")
+	}
+	runs := e.runStats()
+	n["run 2's kept findings"], n["run 2's new findings"] = runs[1].kept, runs[1].fresh
+	n["the queue hides"] = count(t, queue, "hidden", "suppressed")
+	return n
+}
+
 // Review Focus 5: every number the queue and the dashboards give counts the canonical finding once, and an alias's decisions
 // are no one's judgement.
 func TestAMergedFindingIsCountedOnce(t *testing.T) {
 	// Two months on, so that both findings are old enough to count as stale and as old.
 	ahead := func() time.Time { return time.Now().Add(60 * 24 * time.Hour) }
 
-	// counts are the numbers of every route that counts findings, by what they count.
-	counts := func(e *env) map[string]int {
-		n := map[string]int{}
-		queue := e.get("/v1/projects/alpha/findings?" + queueQuery(everything))
-		n["the project's queue shows"], n["the project's queue holds"] = count(t, queue, "shown"), count(t, queue, "total")
-		across := e.get("/v1/findings?" + queueQuery(everything))
-		n["the queue across projects shows"], n["the queue across projects holds"] = count(t, across, "shown"), count(t, across, "total")
-		summary := at(t, e.get("/v1/projects/alpha"), "summary")
-		n["the project's open"], n["the project's undecided"] = count(t, summary, "open", "total"), count(t, summary, "triage", "undecided")
-		n["the project's undecided tile"], n["the project's stale"] = count(t, summary, "undecided", "count"), count(t, summary, "noDecisionAfter14Days", "count")
-		n["the project's judged"] = count(t, summary, "judgedLast7Days")
-		overview := e.get("/v1/stats/summary")
-		n["the overview's open"], n["the overview's undecided"] = count(t, overview, "open", "count"), count(t, overview, "undecided", "count")
-		n["the overview's stale"], n["the overview's shown for 14 days"] = count(t, overview, "noDecisionAfter14Days", "count"), count(t, overview, "noDecisionAfter14Days", "of")
-		n["the overview's judged"] = count(t, overview, "judgedLast7Days")
-		n["the open findings of the projects"] = count(t, e.get("/v1/stats/open?by=project"), "groups", 0, "open", "count")
-		n["the open findings of the profiles"] = count(t, e.get("/v1/stats/open?by=profile&project=alpha"), "groups", 0, "open", "count")
-		n["the findings of the oldest age"] = count(t, e.get("/v1/stats/age"), "bins", 2, "undecided", "count")
-		var list []any
-		if rec := e.Do(http.MethodGet, "/v1/projects", e.triager, ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list) != 1 {
-			t.Fatalf("the project list answered %d %q, want the one project", rec.Code, rec.Body)
-		}
-		n["the project list's open"], n["the project list's undecided"] = count(t, list[0], "counts", "open", "count"), count(t, list[0], "counts", "undecided", "count")
-		for _, item := range e.get("/v1/attention")["items"].([]any) {
-			n["the attention card's "+text(t, item, "kind")] = count(t, item, "count")
-		}
-		for _, week := range e.get("/v1/stats/judgement-time")["weeks"].([]any) {
-			n["the judged findings of the weeks"] += count(t, week, "judged")
-		}
-		for _, group := range e.get("/v1/stats/held?by=level&project=alpha")["groups"].([]any) {
-			n["the judged findings held to the panel"] += count(t, group, "judged")
-		}
-		runs := e.runStats()
-		n["run 2's kept findings"], n["run 2's new findings"] = runs[1].kept, runs[1].fresh
-		return n
-	}
-
 	t.Run("findings nobody judged", func(t *testing.T) {
 		e := newEnv(t, platformtest.Options{Clock: ahead})
 		e.edited(t)
-		before := counts(e)
+		before := counts(t, e)
 		for name, want := range map[string]int{
 			"the project's queue shows": 2, "the project's queue holds": 2, "the queue across projects shows": 2, "the queue across projects holds": 2,
 			"the project's open": 2, "the project's undecided": 2, "the project's undecided tile": 2, "the project's stale": 2,
@@ -960,7 +963,7 @@ func TestAMergedFindingIsCountedOnce(t *testing.T) {
 
 		e.confirm(2)
 
-		after := counts(e)
+		after := counts(t, e)
 		for name, want := range map[string]int{
 			"the project's queue shows": 1, "the project's queue holds": 1, "the queue across projects shows": 1, "the queue across projects holds": 1,
 			"the project's open": 1, "the project's undecided": 1, "the project's undecided tile": 1, "the project's stale": 1,
@@ -981,7 +984,7 @@ func TestAMergedFindingIsCountedOnce(t *testing.T) {
 		e.edited(t)
 		e.judge(1, "true")
 		e.judge(2, "true")
-		before := counts(e)
+		before := counts(t, e)
 		for name, want := range map[string]int{
 			"the project's judged": 2, "the overview's judged": 2, "the judged findings of the weeks": 2, "the judged findings held to the panel": 2,
 		} {
@@ -992,7 +995,7 @@ func TestAMergedFindingIsCountedOnce(t *testing.T) {
 
 		e.confirm(2)
 
-		after := counts(e)
+		after := counts(t, e)
 		for name, want := range map[string]int{
 			"the project's judged": 1, "the overview's judged": 1, "the judged findings of the weeks": 1, "the judged findings held to the panel": 1,
 		} {
@@ -1004,6 +1007,61 @@ func TestAMergedFindingIsCountedOnce(t *testing.T) {
 			t.Errorf("the queue lists %v, want #1 alone", got)
 		}
 	})
+}
+
+// RC33: a suppressed finding is work no one has to do, so no count of work to do holds it, and the open counts do, with the findings
+// that are suppressed among them said apart.
+func TestASuppressedFindingIsLeftOutOfEveryCountOfWork(t *testing.T) {
+	// Two months on, so that both findings are old enough to count as stale and as old.
+	ahead := func() time.Time { return time.Now().Add(60 * 24 * time.Hour) }
+
+	for _, tc := range []struct {
+		name       string
+		suppressed int
+		want       map[string]int
+	}{
+		{"the new finding of a proposal is suppressed", 2, map[string]int{
+			// Finding 2 is what a pending proposal is about, and what run 2 made.
+			"the project's queue shows": 1, "the project's queue holds": 2, "the queue across projects shows": 1, "the queue across projects holds": 2,
+			"the queue hides": 1, "the project's open": 2, "the project's undecided": 1, "the project's undecided tile": 1, "the project's stale": 1,
+			"the project's suppressed": 1, "the overview's open": 2, "the overview's undecided": 1, "the overview's stale": 1,
+			"the overview's shown for 14 days": 1, "the overview's suppressed": 1,
+			"the open findings of the projects": 2, "the open findings of the profiles": 2, "the findings of the oldest age": 1,
+			"the project list's open": 2, "the project list's undecided": 1,
+			"the attention card's new-not-judged": 0, "the attention card's undecided-old": 1, "the attention card's proposals": 0,
+		}},
+		{"the finding of a proposal that it may be the same as is suppressed", 1, map[string]int{
+			"the project's queue shows": 1, "the project's queue holds": 2, "the queue across projects shows": 1, "the queue across projects holds": 2,
+			"the queue hides": 1, "the project's open": 2, "the project's undecided": 1, "the project's undecided tile": 1, "the project's stale": 1,
+			"the project's suppressed": 1, "the overview's open": 2, "the overview's undecided": 1, "the overview's stale": 1,
+			"the overview's shown for 14 days": 1, "the overview's suppressed": 1,
+			"the open findings of the projects": 2, "the open findings of the profiles": 2, "the findings of the oldest age": 1,
+			"the project list's open": 2, "the project list's undecided": 1,
+			// The proposal still waits for a person's answer, and finding 2 is new and not judged.
+			"the attention card's new-not-judged": 1, "the attention card's undecided-old": 1, "the attention card's proposals": 1,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, platformtest.Options{Clock: ahead})
+			e.edited(t)
+			before := counts(t, e)
+			if before["the attention card's proposals"] != 1 || before["the project's suppressed"] != 0 || before["the queue hides"] != 0 {
+				t.Fatalf("before the suppression the numbers are %v, want one proposal and no finding suppressed", before)
+			}
+
+			e.suppress(tc.suppressed)
+
+			after := counts(t, e)
+			for name, want := range tc.want {
+				if after[name] != want {
+					t.Errorf("after the suppression of finding %d, %s %d, want %d", tc.suppressed, name, after[name], want)
+				}
+			}
+			if got := e.queued(everything + " suppression:suppressed"); !slices.Equal(got, []int{tc.suppressed}) {
+				t.Errorf("suppression:suppressed lists %v, want finding %d alone", got, tc.suppressed)
+			}
+		})
+	}
 }
 
 func TestTheQueueFiltersProposed(t *testing.T) {

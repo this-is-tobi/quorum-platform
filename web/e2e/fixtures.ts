@@ -296,6 +296,10 @@ export interface DecisionRead {
   reason?: string
   locations?: string[]
   note?: string
+  recheck?: string
+  run?: number
+  deciderType?: string
+  expiresAt?: string
   decider: { name: string }
 }
 

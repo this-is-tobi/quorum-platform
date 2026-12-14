@@ -67,7 +67,7 @@ type heldRow struct {
 // exactly the findings that did not hold, the filter of it: those of a level or of a profile.
 func groupOf(project, by string, r heldRow) HeldGroup {
 	group := HeldGroup{Key: r.key, Judged: r.judged, Held: r.held, DidNotHold: Counted{Count: r.didNotHold}}
-	words := []string{wordAnyStatus, wordFalse, wordKept}
+	words := []string{wordAnyStatus, wordFalse, wordKept, wordAnySuppression}
 	switch by {
 	case byLevel:
 		group.DidNotHold.Filter = queueOf(project, append(words, levelWord+r.key)...)

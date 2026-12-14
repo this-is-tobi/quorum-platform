@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { editedFinding, expect, freshSlug, newProject, reportsCounted, signedIn, signIn, test } from './fixtures'
+import { editedFinding, expect, freshSlug, newProject, queueOf, reportsCounted, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { reachable } from './reachable'
 import { breaking, main, people, reportBound } from './server'
 
@@ -221,6 +221,29 @@ test('draws a proposal, its question and an alias with nothing that fetches or l
 
   await page.locator('[role="alertdialog"]').getByRole('button', { name: 'Make them one', exact: true }).click()
   await expect(page.locator('[data-slot="merged-banner"]')).toBeVisible()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
+})
+
+// The finding page of a suppression, under the enforced policy: the dialog that asks for it is a chunk the page reads when it is first
+// asked for, and the lines that say it, the card's and the decisions', draw a person's name and a date and nothing that fetches or links
+// off the origin. The fixture fails the test on a violation, and on a request off the origin.
+test('draws the suppress dialog, a suppression and its lines with nothing that fetches or links off the origin, on the finding page', async ({ page, playwright }) => {
+  const admin = await signedIn(playwright, people.admin.subject)
+  const project = freshSlug('policy-suppress')
+  await newProject(admin, project)
+  expect((await upload(admin, project, resultFile('minimal'))).status()).toBe(201)
+  const number = (await queueOf(admin, project))[0]!.number
+  await admin.dispose()
+
+  await signIn(page, people.admin.subject)
+  await page.goto(`/projects/${project}/findings/${number}`)
+  await page.locator('[data-action="suppress"]').click()
+  await expect(page.getByText('A suppressed finding leaves the queue until its suppression ends. It hides this finding alone.', { exact: true })).toBeVisible()
+  await expect(page.getByText(/^Until \d{4}-\d{2}-\d{2} \(\d+ days?, the organization's setting\)$/)).toBeVisible()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
+
+  await page.locator('[role="dialog"] button[type="submit"]').click()
+  await expect(page.getByText(/Suppressed by .+ · until \d{4}-\d{2}-\d{2} · re-check when its row changes/)).toBeVisible()
   expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
 })
 

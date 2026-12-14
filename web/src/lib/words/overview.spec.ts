@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { openLine } from './dashboard'
 import {
   addProject,
   allProjects,
@@ -46,6 +47,14 @@ describe('the overview\'s words', () => {
     expect(undecidedLine(1)).toBe('of 1 open finding')
     expect(undecidedLine(1204)).toBe('of 1,204 open findings')
     expect(undecidedLine(0)).toBe('of 0 open findings')
+  })
+
+  it('adds, to the open count, how many of the open findings are suppressed, in the words of the dashboard\'s open line, when any is', () => {
+    expect(undecidedLine(51, 2)).toBe('of 51 open findings · 2 suppressed')
+    expect(undecidedLine(1, 1)).toBe('of 1 open finding · 1 suppressed')
+    expect(undecidedLine(2000, 1500)).toBe('of 2,000 open findings · 1,500 suppressed')
+    expect(undecidedLine(51, 0)).toBe('of 51 open findings')
+    expect(undecidedLine(51, 2)).toContain(openLine(0, 0, 2).replace('0 undecided', ''))
   })
 
   it('says the judged and the stale tiles in the dashboard\'s words', () => {
