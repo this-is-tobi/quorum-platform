@@ -36,6 +36,7 @@ function page(extra: Omit<Partial<Page>, 'occurrence'> & { occurrence?: Partial<
     decisions: [],
     history: [{ run: 4, file: 'src/db/query.ts', state: 'found', list: 'kept' }],
     neighbours: { total: 1 },
+    aliases: [],
     occurrence: occurrence(found),
     ...rest,
   }

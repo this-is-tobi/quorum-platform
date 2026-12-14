@@ -92,8 +92,8 @@ func History(ctx context.Context, q *db.Queries, finding uuid.UUID) ([]HistoryIt
 func HistoryItemOf(row db.FindingHistoryRow) HistoryItem {
 	item := HistoryItem{Run: int(row.Run), File: row.File}
 	switch {
-	case row.FoundIn != nil:
-		item.State, item.List = StateFound, *row.FoundIn
+	case row.FoundIn != "":
+		item.State, item.List = StateFound, row.FoundIn
 		return item
 	case row.Withheld:
 		item.State, item.Why = StateNoEvidence, WhyWithheld

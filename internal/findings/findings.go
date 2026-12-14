@@ -144,6 +144,26 @@ type Occurrence struct {
 	Votes        []Vote         `json:"votes" nullable:"false" doc:"The votes, in the order the result lists the lenses."`
 }
 
+// MergedRef says what a finding that was merged into another was merged into, and by whom.
+type MergedRef struct {
+	Number int            `json:"number" doc:"The number of the finding it was merged into, whose page answers for both."`
+	By     triage.Decider `json:"by" doc:"The person who confirmed that the two are one."`
+	At     time.Time      `json:"at" doc:"When they did."`
+}
+
+// The roles a finding has in a proposal: it is the new finding, or the older one it may be.
+const (
+	RoleNew       = "new"
+	RoleCandidate = "candidate"
+)
+
+// ProposalRef names the proposal of a finding that waits for a person's answer, which the finding's own page offers.
+type ProposalRef struct {
+	ID    uuid.UUID `json:"id" format:"uuid" doc:"The proposal's id, which the answer's route names."`
+	Other int       `json:"other" doc:"The number of the finding on the other side of the proposal."`
+	Role  string    `json:"role" enum:"new,candidate" doc:"What this finding is in it: new, the finding a run made that may be one an edit moved, or candidate, the older finding the new one may be."`
+}
+
 // FindingPage is a finding whole: what it is, its last occurrence, what people decided and its history.
 type FindingPage struct {
 	Number      int                   `json:"number" doc:"The finding's number in its project."`
@@ -161,11 +181,14 @@ type FindingPage struct {
 	Decisions   []triage.Decision     `json:"decisions" nullable:"false" doc:"Every decision of it, the newest first."`
 	History     []ingest.HistoryItem  `json:"history" nullable:"false" doc:"What each run that ran its profile says of it, in the order of the runs."`
 	Neighbours  Neighbours            `json:"neighbours" doc:"Where it stands in the list the q and the sort say, whether or not that list holds it."`
+	MergedInto  *MergedRef            `json:"mergedInto,omitempty" doc:"Present when a person confirmed that it is the same finding as another: it is in no queue and no count, and its page says which finding answers for it. What is here is the record it kept."`
+	Aliases     []int                 `json:"aliases" nullable:"false" doc:"The numbers of the findings that were merged into it, the lowest first. Its history, its runs and its last occurrence are theirs as well."`
+	Proposal    *ProposalRef          `json:"proposal,omitempty" doc:"The proposal that waits for a person's answer, on either side of it: its own when it is a new finding, else the latest naming it as the candidate. Absent when none waits."`
 }
 
 type queueInput struct {
 	Project string `path:"project" doc:"The project's slug."`
-	Q       string `query:"q" maxLength:"500" doc:"The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new and age, with free text. An unknown word is 422 filter.unknown."`
+	Q       string `query:"q" maxLength:"500" doc:"The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age and identity, with free text. An unknown word is 422 filter.unknown."`
 	Sort    Sort   `query:"sort" enum:"level,first-seen,last-seen,file" default:"level" doc:"The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number."`
 	Cursor  string `query:"cursor" maxLength:"4096" doc:"The next of a page before, as that page gave it. It holds for the sort that page was read in."`
 	Limit   int32  `query:"limit" default:"50" minimum:"1" maximum:"200" doc:"How many findings a page holds."`
@@ -279,7 +302,7 @@ func queueParams(in scope, f Filter, sort Sort, now time.Time) db.QueueRowsParam
 	}
 	return db.QueueRowsParams{
 		ProjectID: in.project, ProjectSlug: in.slug, Now: now, Status: f.Status, Judgement: f.Judgement, Profile: f.Profile, File: f.File, Texts: texts,
-		List: f.List, Level: f.Level, Run: f.Run, NewIn: f.New, AgeFrom: f.AgeFrom, AgeTo: f.AgeTo, Sort: string(sort),
+		List: f.List, Level: f.Level, Run: f.Run, NewIn: f.New, AgeFrom: f.AgeFrom, AgeTo: f.AgeTo, Identity: f.Identity, Sort: string(sort),
 	}
 }
 
@@ -287,7 +310,7 @@ func queueParams(in scope, f Filter, sort Sort, now time.Time) db.QueueRowsParam
 func countsParams(p db.QueueRowsParams) db.QueueCountsParams {
 	return db.QueueCountsParams{
 		Status: p.Status, Judgement: p.Judgement, Now: p.Now, Profile: p.Profile, File: p.File, Texts: p.Texts, Level: p.Level, Run: p.Run,
-		NewIn: p.NewIn, AgeFrom: p.AgeFrom, AgeTo: p.AgeTo, List: p.List, Sort: p.Sort, ProjectID: p.ProjectID, ProjectSlug: p.ProjectSlug, Number: p.Number,
+		NewIn: p.NewIn, AgeFrom: p.AgeFrom, AgeTo: p.AgeTo, Identity: p.Identity, List: p.List, Sort: p.Sort, ProjectID: p.ProjectID, ProjectSlug: p.ProjectSlug, Number: p.Number,
 	}
 }
 
@@ -500,9 +523,40 @@ func pageOf(ctx context.Context, s *store.Store, project string, number int32, f
 		if page.History == nil {
 			page.History = []ingest.HistoryItem{}
 		}
-		return nil
+		return identityOf(ctx, q, head.ID, &page)
 	})
 	return page, err
+}
+
+// identityOf adds to the page of a finding what its identity says: the finding it was merged into, if it is an alias, the
+// findings merged into it, and the proposal that waits for a person's answer, if one does.
+func identityOf(ctx context.Context, q *db.Queries, finding uuid.UUID, page *FindingPage) error {
+	merge, err := q.FindingMerge(ctx, finding)
+	switch {
+	case err == nil:
+		page.MergedInto = &MergedRef{Number: int(merge.Number), By: triage.Decider{Name: merge.Decider}}
+		if merge.MergedAt != nil {
+			page.MergedInto.At = *merge.MergedAt
+		}
+	case !errors.Is(err, store.ErrNoRows):
+		return err
+	}
+	aliases, err := q.FindingAliases(ctx, &finding)
+	if err != nil {
+		return err
+	}
+	page.Aliases = make([]int, len(aliases))
+	for i, number := range aliases {
+		page.Aliases[i] = int(number)
+	}
+	ref, err := q.FindingProposalRef(ctx, finding)
+	switch {
+	case err == nil:
+		page.Proposal = &ProposalRef{ID: ref.ID, Other: int(ref.Other), Role: ref.Role}
+	case !errors.Is(err, store.ErrNoRows):
+		return err
+	}
+	return nil
 }
 
 // Register adds the queue and the finding's page, which need findings.read. clock is the time a judgement's

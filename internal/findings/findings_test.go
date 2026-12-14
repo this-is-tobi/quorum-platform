@@ -485,7 +485,7 @@ func TestAQueueRowNamesTheDecisionsThatHoldItsAxesAndTheRunItShows(t *testing.T)
 }
 
 func TestParseFilterRefusesAnUnknownWord(t *testing.T) {
-	const title = "Unknown filter colour: use status, judgement, profile, list, file, level, run, new or age."
+	const title = "Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age or identity."
 	e := newEnv(t)
 	for _, q := range []string{"colour:red", "status:open colour:red", "colour:red  status:open", "status:open  profile:all colour:"} {
 		rec, _ := e.queueAt(url.Values{"q": {q}})

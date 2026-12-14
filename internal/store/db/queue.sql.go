@@ -24,7 +24,12 @@ select
     (r.meta -> 'relatedCode')::jsonb as run_related_code
 from findings f
 join runs r on r.project_id = f.project_id and r.number = coalesce($1::int, f.last_run)
-join occurrences o on o.run_id = r.id and o.finding_id = f.id
+join lateral (
+    select ao.id, ao.org_id, ao.run_id, ao.finding_id, ao.list, ao.position, ao.verdict_id, ao.line, ao.cited_line, ao.category, ao.rule, ao.summary, ao.evidence, ao.evidence_row, ao.quote_matched, ao.found_by, ao.test_coverage, ao.kept_votes, ao.total_votes, ao.confidence, ao.related_code, ao.function from occurrences ao join findings a on a.id = ao.finding_id
+    where ao.run_id = r.id and (a.id = f.id or a.merged_into = f.id)
+    order by (a.id = f.id) desc, a.number
+    limit 1
+) o on true
 where f.id = $2::uuid
 `
 
@@ -68,7 +73,9 @@ type FindingOccurrenceRow struct {
 // named, as it was stored; no row when the named run holds none. With what the page needs of the run: its
 // number and digest, its view, the commit its diff ended at, the profile's failOn, the run's related-code
 // summary, and what a link to the file on the forge is built from: the run's provenance and claims, and the
-// kind of its source and the commit of one that lists paths.
+// kind of its source and the commit of one that lists paths. A finding's occurrence of a run is its own or, where the run
+// holds none, the one of its alias the run found (the lowest numbered, when it found several): no occurrence moves when a
+// finding is merged into another.
 func (q *Queries) FindingOccurrence(ctx context.Context, arg FindingOccurrenceParams) (FindingOccurrenceRow, error) {
 	row := q.db.QueryRow(ctx, findingOccurrence, arg.Run, arg.Finding)
 	var i FindingOccurrenceRow
@@ -164,28 +171,35 @@ with m as (
              else fs.list = 'kept' and fs.confidence = $7::text end)
         and ($8::int is null or exists (
              select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
-             where o2.finding_id = fs.id and r2.number = $8::int))
+             where o2.finding_id = fs.id and r2.number = $8::int)
+             or exists (
+             select 1 from findings a2 join occurrences o2 on o2.finding_id = a2.id join runs r2 on r2.id = o2.run_id
+             where a2.merged_into is not null and a2.merged_into = fs.id and r2.number = $8::int))
         and ($9::int is null or fs.first_run = $9::int)
         and ($10::int is null or age_days(fs.first_seen_at, $3::timestamptz) >= $10::int)
-        and ($11::int is null or age_days(fs.first_seen_at, $3::timestamptz) <= $11::int) as matched,
-        (case $12::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $12::text end) as listed,
-        (case $13::text when 'level' then fs.rank else 0 end)::int as k1,
-        (case $13::text
+        and ($11::int is null or age_days(fs.first_seen_at, $3::timestamptz) <= $11::int)
+        and ($12::text = '' or fs.id in (
+             select mp.finding_id from match_proposals mp where mp.state = 'pending'
+             union select mp.candidate_id from match_proposals mp where mp.state = 'pending')) as matched,
+        (case $13::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $13::text end) as listed,
+        (case $14::text when 'level' then fs.rank else 0 end)::int as k1,
+        (case $14::text
              when 'level' then -round(extract(epoch from fs.last_seen_at) * 1000000)
              when 'last-seen' then -round(extract(epoch from fs.last_seen_at) * 1000000)
              when 'first-seen' then round(extract(epoch from fs.first_seen_at) * 1000000)
              else 0 end)::bigint as k2,
-        (case $13::text when 'file' then fs.file else '' end)::text collate "C" as k3,
-        (case $13::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
+        (case $14::text when 'file' then fs.file else '' end)::text collate "C" as k3,
+        (case $14::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
     join projects p on p.id = fs.project_id
-    where ($14::uuid is null or fs.project_id = $14::uuid)
-      and ($15::text is null or p.slug = $15::text)
-      and ($14::uuid is not null or $15::text is not null or p.archived_at is null)
+    where ($15::uuid is null or fs.project_id = $15::uuid)
+      and ($16::text is null or p.slug = $16::text)
+      and ($15::uuid is not null or $16::text is not null or p.archived_at is null)
+      and fs.merged_into is null
 ), shown as (
     select number, list, matched, listed, k1, k2, k3, k4 from m where matched and listed
 ), me as (
-    select number, list, matched, listed, k1, k2, k3, k4 from m where m.number = $16::int
+    select number, list, matched, listed, k1, k2, k3, k4 from m where m.number = $17::int
 )
 select
     (select count(*) from m)::int as total,
@@ -215,6 +229,7 @@ type QueueCountsParams struct {
 	NewIn       *int32
 	AgeFrom     *int32
 	AgeTo       *int32
+	Identity    string
 	List        string
 	Sort        string
 	ProjectID   *uuid.UUID
@@ -239,7 +254,8 @@ type QueueCountsRow struct {
 // the finding before it and the finding after it among those the filter shows, and its place from 1 when the
 // filter shows it. The finding may be one the filter does not show (one just judged out of the list it was
 // read in): its neighbours are those around the place it would hold. The number is the project's, so the
-// scope must be one. Each of the three is 0 when there is none, since no finding is numbered 0 and no place is.
+// scope must be one. Each of the three is 0 when there is none, since no finding is numbered 0 and no place is. An alias is
+// in no count and in no place, as in no queue: the place of an alias is none.
 func (q *Queries) QueueCounts(ctx context.Context, arg QueueCountsParams) (QueueCountsRow, error) {
 	row := q.db.QueryRow(ctx, queueCounts,
 		arg.Status,
@@ -253,6 +269,7 @@ func (q *Queries) QueueCounts(ctx context.Context, arg QueueCountsParams) (Queue
 		arg.NewIn,
 		arg.AgeFrom,
 		arg.AgeTo,
+		arg.Identity,
 		arg.List,
 		arg.Sort,
 		arg.ProjectID,
@@ -337,24 +354,31 @@ with m as (
              else fs.list = 'kept' and fs.confidence = $15::text end)
         and ($16::int is null or exists (
              select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
-             where o2.finding_id = fs.id and r2.number = $16::int))
+             where o2.finding_id = fs.id and r2.number = $16::int)
+             or exists (
+             select 1 from findings a2 join occurrences o2 on o2.finding_id = a2.id join runs r2 on r2.id = o2.run_id
+             where a2.merged_into is not null and a2.merged_into = fs.id and r2.number = $16::int))
         and ($17::int is null or fs.first_run = $17::int)
         and ($18::int is null or age_days(fs.first_seen_at, $9::timestamptz) >= $18::int)
-        and ($19::int is null or age_days(fs.first_seen_at, $9::timestamptz) <= $19::int) as matched,
-        (case $20::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $20::text end) as listed,
-        (case $21::text when 'level' then fs.rank else 0 end)::int as k1,
-        (case $21::text
+        and ($19::int is null or age_days(fs.first_seen_at, $9::timestamptz) <= $19::int)
+        and ($20::text = '' or fs.id in (
+             select mp.finding_id from match_proposals mp where mp.state = 'pending'
+             union select mp.candidate_id from match_proposals mp where mp.state = 'pending')) as matched,
+        (case $21::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $21::text end) as listed,
+        (case $22::text when 'level' then fs.rank else 0 end)::int as k1,
+        (case $22::text
              when 'level' then -round(extract(epoch from fs.last_seen_at) * 1000000)
              when 'last-seen' then -round(extract(epoch from fs.last_seen_at) * 1000000)
              when 'first-seen' then round(extract(epoch from fs.first_seen_at) * 1000000)
              else 0 end)::bigint as k2,
-        (case $21::text when 'file' then fs.file else '' end)::text collate "C" as k3,
-        (case $21::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
+        (case $22::text when 'file' then fs.file else '' end)::text collate "C" as k3,
+        (case $22::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
     join projects p on p.id = fs.project_id
-    where ($22::uuid is null or fs.project_id = $22::uuid)
-      and ($23::text is null or p.slug = $23::text)
-      and ($22::uuid is not null or $23::text is not null or p.archived_at is null)
+    where ($23::uuid is null or fs.project_id = $23::uuid)
+      and ($24::text is null or p.slug = $24::text)
+      and ($23::uuid is not null or $24::text is not null or p.archived_at is null)
+      and (fs.merged_into is null or fs.number = $1::int)
 )
 select
     m.id, m.number, m.profile, m.file, m.category, m.last_seen_at, m.fingerprint, m.function, m.first_run, m.last_run, m.occurrences,
@@ -400,6 +424,7 @@ type QueueRowsParams struct {
 	NewIn       *int32
 	AgeFrom     *int32
 	AgeTo       *int32
+	Identity    string
 	List        string
 	Sort        string
 	ProjectID   *uuid.UUID
@@ -466,6 +491,11 @@ type QueueRowsRow struct {
 // all five alike, since each project numbers its own: the project's slug is the sixth key, which breaks that
 // tie and which a project's own queue holds constant. A number picks one finding, whatever else is asked of it.
 // The cursor is the keys of the last row of the page before, and the page has at most the limit's rows.
+//
+// An alias, a finding a confirmed proposal merged into another, is in no queue: the findings are those that are merged
+// into none, but for the one a number picks, which is how the page of an alias is read. A finding a run holds an
+// occurrence of is also one whose alias the run holds an occurrence of. The identity, empty or proposed, keeps the
+// findings with a pending proposal, on either side of it.
 func (q *Queries) QueueRows(ctx context.Context, arg QueueRowsParams) ([]QueueRowsRow, error) {
 	rows, err := q.db.Query(ctx, queueRows,
 		arg.Number,
@@ -487,6 +517,7 @@ func (q *Queries) QueueRows(ctx context.Context, arg QueueRowsParams) ([]QueueRo
 		arg.NewIn,
 		arg.AgeFrom,
 		arg.AgeTo,
+		arg.Identity,
 		arg.List,
 		arg.Sort,
 		arg.ProjectID,

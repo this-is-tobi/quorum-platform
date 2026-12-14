@@ -42,6 +42,7 @@ const found: Page = {
     { run: 4, file: 'src/db/query.ts', state: 'found', list: 'kept' },
   ],
   neighbours: { previous: 5, next: 9, position: 2, total: 3 },
+  aliases: [],
   occurrence: {
     list: 'kept',
     summary: 'The query text is built from the request.',

@@ -90,11 +90,12 @@ limit sqlc.arg(row_limit)::int;
 -- name: RunFoundFirst :many
 -- How many of the findings each of the runs named kept were found first in it: a finding is new in the run whose
 -- number is its first, however late that run was read. One rule for the runs' list and for the graphs of the
--- stats, so that the two say the same of a run. A run that found none first has no row.
+-- stats, so that the two say the same of a run. A run that found none first has no row. An alias, a finding that was
+-- merged into another, is found first by no run: the finding it was merged into is the one that was found.
 select r.number, count(*)::int as found_first
 from runs r
 join occurrences o on o.run_id = r.id and o.list = 'kept'
-join findings f on f.id = o.finding_id and f.first_run = r.number
+join findings f on f.id = o.finding_id and f.first_run = r.number and f.merged_into is null
 where r.project_id = sqlc.arg(project_id)::uuid and r.number = any(sqlc.arg(runs)::int[])
 group by r.number;
 

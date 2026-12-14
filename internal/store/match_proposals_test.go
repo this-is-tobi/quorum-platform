@@ -138,13 +138,15 @@ const (
 	coarseKeyIndex = "findings_by_coarse_key"
 	coarseKeyOn    = `findings (org_id, project_id, text_sha256(profile), text_sha256(file), text_sha256(category), text_sha256(function))
 		where function is not null and function <> ''`
+	aliasIndex = "findings_by_merged_into"
+	aliasOn    = `findings (merged_into) where merged_into is not null`
 )
 
-// theCoarseIndex is what the catalog says of the index of the coarse key: its oid, whether it holds, and whether it is unique.
-func theCoarseIndex(t *testing.T, conn *pgx.Conn) (oid uint32, valid, unique, found bool) {
+// theIndex is what the catalog says of an index of the findings: its oid, whether it holds, and whether it is unique.
+func theIndex(t *testing.T, conn *pgx.Conn, name string) (oid uint32, valid, unique, found bool) {
 	t.Helper()
 	err := conn.QueryRow(context.Background(), `select i.indexrelid, i.indisvalid, i.indisunique
-		from pg_index i where i.indexrelid = to_regclass('public.`+coarseKeyIndex+`')`).Scan(&oid, &valid, &unique)
+		from pg_index i where i.indexrelid = to_regclass('public.`+name+`')`).Scan(&oid, &valid, &unique)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, false, false
 	}
@@ -157,41 +159,57 @@ func theCoarseIndex(t *testing.T, conn *pgx.Conn) (oid uint32, valid, unique, fo
 // A concurrent build that fails leaves its index behind, invalid, and `create index if not exists` finds it by its name and does
 // nothing: the migration drops one that does not hold before it builds.
 func TestTheCoarseIndexMigrationReplacesAnInvalidIndex(t *testing.T) {
+	replacesAnInvalidIndex(t, coarseKeyIndex, coarseKeyOn)
+}
+
+// The index of a finding's aliases is built by the same migration, in the same way, and left as a failed build leaves it.
+func TestTheAliasIndexMigrationReplacesAnInvalidIndex(t *testing.T) {
+	replacesAnInvalidIndex(t, aliasIndex, aliasOn)
+}
+
+// replacesAnInvalidIndex fails the build of the index of a name, as a unique build does over three findings of one key, two of
+// them merged into the third, and then runs migration 14 again.
+func replacesAnInvalidIndex(t *testing.T, name, on string) {
+	t.Helper()
 	d := dbtest.New(t)
 	ctx := context.Background()
 	org := d.Store(t).Org()
 	owner := d.Connect(t, d.OwnerConfig)
-	built, valid, unique, found := theCoarseIndex(t, owner)
+	built, valid, unique, found := theIndex(t, owner, name)
 	if !found || !valid || unique {
 		t.Fatalf("the migrated database holds the index (%v) valid %v and unique %v, want it, valid and not unique", found, valid, unique)
 	}
 
-	// Two findings of one key, which a unique build refuses: the build fails midway and leaves the index invalid.
 	project := uuid.New()
 	err := bound(t, owner, org, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `insert into projects (id, org_id, slug, name) values ($1, $2, 'example', 'Example')`, project, org); err != nil {
 			return err
 		}
-		for number := 1; number <= 2; number++ {
+		for number := 1; number <= 3; number++ {
 			if _, err := tx.Exec(ctx, `insert into findings (org_id, project_id, number, fingerprint, profile, file, category, function, first_run, last_run, first_seen_at, last_seen_at)
 				values ($1, $2, $3, $4, 'security', 'src/main.go', 'injection', 'handle', 1, 1, now(), now())`,
 				org, project, number, fmt.Sprintf("fingerprint-%d", number)); err != nil {
 				return err
 			}
 		}
+		_, err := tx.Exec(ctx, `update findings set merged_into = (select id from findings where number = 3), merged_at = now() where number < 3`)
+		if err != nil {
+			return err
+		}
 		return tx.Commit(ctx)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := owner.Exec(ctx, "drop index "+coarseKeyIndex); err != nil {
+	// A unique build refuses the two findings of a key, or the two merged into one: it fails midway and leaves the index invalid.
+	if _, err := owner.Exec(ctx, "drop index "+name); err != nil {
 		t.Fatal(err)
 	}
-	_, err = owner.Exec(ctx, "create unique index concurrently "+coarseKeyIndex+" on "+coarseKeyOn)
+	_, err = owner.Exec(ctx, "create unique index concurrently "+name+" on "+on)
 	if code, _ := violationOf(err); code != uniqueViolation {
-		t.Fatalf("the unique build ended with %v, want it refused for the two findings of a key", err)
+		t.Fatalf("the unique build ended with %v, want it refused for the findings of a key", err)
 	}
-	if _, valid, _, found := theCoarseIndex(t, owner); !found || valid {
+	if _, valid, _, found := theIndex(t, owner, name); !found || valid {
 		t.Fatalf("after the failed build the index is there (%v) and valid (%v), want it there and invalid", found, valid)
 	}
 
@@ -206,7 +224,7 @@ func TestTheCoarseIndexMigrationReplacesAnInvalidIndex(t *testing.T) {
 	if !strings.HasPrefix(out, "migrated the database from 13 to 14;") {
 		t.Errorf("migrate said %q, want it to run migration 14 alone", out)
 	}
-	rebuilt, valid, unique, found := theCoarseIndex(t, owner)
+	rebuilt, valid, unique, found := theIndex(t, owner, name)
 	if !found || !valid || unique {
 		t.Fatalf("after the migration the index is there (%v), valid %v and unique %v, want it, valid and not unique", found, valid, unique)
 	}
@@ -221,7 +239,7 @@ func TestTheCoarseIndexMigrationReplacesAnInvalidIndex(t *testing.T) {
 	if _, err := migrateAs(t, d.OwnerConfig, "default"); err != nil {
 		t.Fatalf("migrating a third time: %v", err)
 	}
-	if kept, valid, _, found := theCoarseIndex(t, owner); !found || !valid || kept != rebuilt {
+	if kept, valid, _, found := theIndex(t, owner, name); !found || !valid || kept != rebuilt {
 		t.Errorf("the index that held is %d, valid %v and found %v, want %d kept as it was", kept, valid, found, rebuilt)
 	}
 }

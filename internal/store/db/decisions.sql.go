@@ -142,6 +142,18 @@ func (q *Queries) FindingIDByNumber(ctx context.Context, arg FindingIDByNumberPa
 	return id, err
 }
 
+const findingNumber = `-- name: FindingNumber :one
+select number from findings where id = $1
+`
+
+// The number a finding has in its project.
+func (q *Queries) FindingNumber(ctx context.Context, id uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, findingNumber, id)
+	var number int32
+	err := row.Scan(&number)
+	return number, err
+}
+
 const insertDecision = `-- name: InsertDecision :one
 insert into decisions (org_id, finding_id, axis, value, reason, locations, note, decider_type, decider_id,
                        evidence, created_at, expires_at, supersedes, decision_ms, batch)
@@ -192,4 +204,30 @@ func (q *Queries) InsertDecision(ctx context.Context, arg InsertDecisionParams) 
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockFindingToDecide = `-- name: LockFindingToDecide :one
+select id, merged_into from findings where project_id = $1 and number = $2 for key share
+`
+
+type LockFindingToDecideParams struct {
+	ProjectID uuid.UUID
+	Number    int32
+}
+
+type LockFindingToDecideRow struct {
+	ID         uuid.UUID
+	MergedInto *uuid.UUID
+}
+
+// The finding of a project that a decision is on, held for key share until the transaction ends, with the finding it
+// was merged into, none for one that was not. A confirm takes the same row for update, which a key share holds up, so
+// a decision that comes while a confirm has the row waits for it and reads the merge it made, and one that has the row
+// first holds the confirm back until it is recorded: a decision never lands after the merge. A key share is the lock
+// the decision's insert takes of the row anyway, so nothing else that writes the finding waits for it more than for that.
+func (q *Queries) LockFindingToDecide(ctx context.Context, arg LockFindingToDecideParams) (LockFindingToDecideRow, error) {
+	row := q.db.QueryRow(ctx, lockFindingToDecide, arg.ProjectID, arg.Number)
+	var i LockFindingToDecideRow
+	err := row.Scan(&i.ID, &i.MergedInto)
+	return i, err
 }
