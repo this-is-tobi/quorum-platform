@@ -1,7 +1,7 @@
 import type { VueWrapper } from '@vue/test-utils'
 import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useProjects } from '~/composables/useProjects'
@@ -15,6 +15,25 @@ const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request
 vi.mock('~/lib/api', async (original) => {
   const module = await original<typeof import('~/lib/api')>()
   return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
+
+// The reason dialogs load on the first ask: a spec holds that load back with a gate, to see the page while it is on its way, and
+// makes it fail with the failure the loader throws when the gate opens.
+const dialogLoad = vi.hoisted(() => ({ gate: undefined as undefined | Promise<void>, failure: undefined as undefined | Error, calls: 0 }))
+
+vi.mock('~/lib/reason-dialogs', async (original) => {
+  const module = await original<typeof import('~/lib/reason-dialogs')>()
+  return {
+    ...module,
+    async loadReasonDialogs() {
+      dialogLoad.calls++
+      await dialogLoad.gate
+      if (dialogLoad.failure !== undefined) {
+        throw dialogLoad.failure
+      }
+      return module.loadReasonDialogs()
+    },
+  }
 })
 
 type Row = components['schemas']['FindingRow']
@@ -151,7 +170,26 @@ async function recordInDialog(reason: string, name: string) {
   await flushPromises()
 }
 
+// The dialogs' code is read once, before the specs: a page's first ask, which every spec makes on a page of its own, then
+// finds it in the module cache and opens its dialog as soon as the page has settled. The specs that look at the load itself hold
+// it back with the gate.
+beforeAll(async () => {
+  await Promise.all([import('~/components/WhyFalseDialog.vue'), import('~/components/WhyNotExploitableDialog.vue')])
+})
+
+// Holds the dialogs' load back until the spec opens the gate.
+function holdDialogs() {
+  let open!: () => void
+  dialogLoad.gate = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return open
+}
+
 beforeEach(() => {
+  dialogLoad.gate = undefined
+  dialogLoad.failure = undefined
+  dialogLoad.calls = 0
   fake = fakePlatform()
   gate = undefined
   platform.current = async (request) => {
@@ -172,6 +210,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   mounted?.unmount()
   mounted = undefined
   document.body.replaceChildren()
@@ -454,12 +493,235 @@ describe('queuePage', () => {
       await flushPromises()
 
       expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why false?')
+      expect(dialog()!.contains(document.activeElement)).toBe(true)
       await recordInDialog('Wrong claim', 'Record false')
 
       expect(await fake.made(decideOf('acme-payments', 2))[0]!.json()).toMatchObject({ axis: 'judgement', value: 'false', reason: 'wrong-claim', run: 4 })
       expect(said()[0]).toBe('Recorded: false: wrong claim.')
       await vi.waitFor(() => expect(dialog()).toBeNull())
       expect(document.activeElement).toBe(wrapper.find('button[aria-label="Triage #2"]').element)
+    })
+
+    it('returns the focus to the row\'s menu button when the dialog is cancelled, or closed with Escape', async () => {
+      const { wrapper } = await page()
+      const trigger = wrapper.find('button[aria-label="Triage #2"]').element
+
+      await openMenu(wrapper, 2)
+      menuItem('Mark false…').click()
+      await flushPromises()
+      expect(dialog()!.contains(document.activeElement)).toBe(true)
+      button(dialog()!, 'Cancel')!.click()
+      await flushPromises()
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(document.activeElement).toBe(trigger)
+
+      await openMenu(wrapper, 2)
+      menuItem('Mark not exploitable…').click()
+      await flushPromises()
+      expect(dialog()!.contains(document.activeElement)).toBe(true)
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(document.activeElement).toBe(trigger)
+    })
+
+    describe('when the dialogs are not loaded yet', () => {
+      const failed = new Error('Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js')
+      const failedWords = 'The dialog did not load: Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js Reload to try again.'
+      const triggerOf = (wrapper: VueWrapper, number: number) => wrapper.find(`button[aria-label="Triage #${number}"]`).element
+
+      // The menu has closed, and the person's focus is not where the ask began: the page puts it back.
+      async function askFalse(wrapper: VueWrapper, number: number) {
+        await openMenu(wrapper, number)
+        menuItem('Mark false…').click()
+        await flushPromises()
+        ;(document.activeElement as HTMLElement | null)?.blur()
+      }
+
+      it('opens nothing and says nothing while they load fast, then opens the one asked for, with the focus in it', async () => {
+        const open = holdDialogs()
+        const { wrapper } = await page()
+
+        await askFalse(wrapper, 2)
+
+        expect(dialog()).toBeNull()
+        expect(toast).not.toHaveBeenCalled()
+
+        open()
+        await flushPromises()
+
+        expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why false?')
+        expect(dialog()!.contains(document.activeElement)).toBe(true)
+        expect(toast).not.toHaveBeenCalled()
+      })
+
+      it('says it is loading the dialog once the load has taken 300 ms, and takes the words away when the dialog opens', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const open = holdDialogs()
+        const { wrapper } = await page()
+
+        await askFalse(wrapper, 2)
+        await vi.advanceTimersByTimeAsync(299)
+        expect(toast).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+
+        expect(said()[0]).toBe('Loading the dialog…')
+        expect(mark()).toBe('partly')
+        expect(dialog()).toBeNull()
+
+        const words = vi.mocked(toast).mock.results[0]!.value
+        open()
+        await vi.advanceTimersByTimeAsync(0)
+        await flushPromises()
+
+        expect(toast.dismiss).toHaveBeenCalledWith(words)
+        expect(dialog()).not.toBeNull()
+        expect(toast).toHaveBeenCalledOnce()
+      })
+
+      it('says the dialog did not load, opens nothing, and puts the focus back on the row\'s menu button', async () => {
+        dialogLoad.failure = failed
+        const open = holdDialogs()
+        const { wrapper } = await page()
+
+        await askFalse(wrapper, 2)
+        expect(document.activeElement).toBe(document.body)
+        open()
+        await flushPromises()
+
+        expect(said()[0]).toBe(failedWords)
+        expect(mark()).toBe('failed')
+        expect(said()[1]!.action!.label).toBe('Reload')
+        expect(dialog()).toBeNull()
+        expect(document.activeElement).toBe(triggerOf(wrapper, 2))
+        expect(fake.made(decideOf('acme-payments', 2))).toHaveLength(0)
+      })
+
+      it('loads them again when Reload is pressed, and opens the dialog that was asked for', async () => {
+        dialogLoad.failure = failed
+        const { wrapper } = await page()
+        await askFalse(wrapper, 2)
+        await flushPromises()
+        expect(dialog()).toBeNull()
+
+        dialogLoad.failure = undefined
+        await undo()
+        await flushPromises()
+
+        expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why false?')
+        expect(dialog()!.contains(document.activeElement)).toBe(true)
+        button(dialog()!, 'Cancel')!.click()
+        await flushPromises()
+        await vi.waitFor(() => expect(dialog()).toBeNull())
+        expect(document.activeElement).toBe(triggerOf(wrapper, 2))
+      })
+
+      it('says it again when Reload fails again, and loads them on the next ask when that one does not', async () => {
+        dialogLoad.failure = failed
+        const { wrapper } = await page()
+        await askFalse(wrapper, 2)
+        await flushPromises()
+
+        await undo()
+        await flushPromises()
+
+        expect(vi.mocked(toast).mock.calls.map(call => call[0])).toEqual([failedWords, failedWords])
+        expect(document.activeElement).toBe(triggerOf(wrapper, 2))
+
+        dialogLoad.failure = undefined
+        await askFalse(wrapper, 1)
+        await flushPromises()
+
+        expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why false?')
+      })
+
+      it('draws the failure\'s message inert, since the browser wrote it', async () => {
+        dialogLoad.failure = new Error(`Failed to fetch${String.fromCharCode(0x202E)} /assets/WhyFalseDialog.js`)
+        const { wrapper } = await page()
+
+        await askFalse(wrapper, 2)
+        await flushPromises()
+
+        expect(said()[0]).toBe('The dialog did not load: Failed to fetch<U+202E> /assets/WhyFalseDialog.js Reload to try again.')
+      })
+
+      it('leaves the focus where the person has put it when the failure comes late', async () => {
+        dialogLoad.failure = failed
+        const open = holdDialogs()
+        const { wrapper } = await page()
+        await askFalse(wrapper, 2)
+        const elsewhere = triggerOf(wrapper, 1) as HTMLElement
+        elsewhere.focus()
+
+        open()
+        await flushPromises()
+
+        expect(said()[0]).toBe(failedWords)
+        expect(document.activeElement).toBe(elsewhere)
+      })
+
+      it('says nothing, and opens nothing, when the person has left the queue while the dialogs loaded', async () => {
+        dialogLoad.failure = failed
+        const open = holdDialogs()
+        const { wrapper } = await page()
+        await askFalse(wrapper, 2)
+
+        mounted!.unmount()
+        mounted = undefined
+        open()
+        await flushPromises()
+
+        expect(toast).not.toHaveBeenCalled()
+        expect(dialog()).toBeNull()
+      })
+
+      it('loads the dialogs once for two asks made while they load, and opens only the later one', async () => {
+        const open = holdDialogs()
+        const { wrapper } = await page()
+        await askFalse(wrapper, 1)
+        await openMenu(wrapper, 2)
+        menuItem('Mark not exploitable…').click()
+        await flushPromises()
+
+        open()
+        await flushPromises()
+
+        expect(dialogLoad.calls).toBe(1)
+        expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+        expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why not exploitable?')
+        expect(toast).not.toHaveBeenCalled()
+      })
+
+      it('says the failure once for two asks made while the dialogs load', async () => {
+        dialogLoad.failure = failed
+        const open = holdDialogs()
+        const { wrapper } = await page()
+        await askFalse(wrapper, 1)
+        await openMenu(wrapper, 2)
+        menuItem('Mark not exploitable…').click()
+        await flushPromises()
+
+        open()
+        await flushPromises()
+
+        expect(dialogLoad.calls).toBe(1)
+        expect(vi.mocked(toast).mock.calls.map(call => call[0])).toEqual([failedWords])
+        expect(dialog()).toBeNull()
+      })
+
+      it('opens nothing for an ask that the queue has changed under while the dialogs loaded', async () => {
+        const open = holdDialogs()
+        const { wrapper, router } = await page()
+        await askFalse(wrapper, 2)
+
+        await router.push('/projects/acme-payments/findings?sort=file')
+        await flushPromises()
+        open()
+        await flushPromises()
+
+        expect(dialog()).toBeNull()
+        expect(toast).not.toHaveBeenCalled()
+      })
     })
 
     it('opens the dialog of Mark not exploitable…', async () => {
@@ -684,6 +946,35 @@ describe('queuePage', () => {
       await vi.waitFor(() => expect(dialog()).toBeNull())
       expect(document.activeElement).toBe(opener)
       expect(fake.made(batch)).toHaveLength(0)
+    })
+
+    it('puts the focus back on the bar\'s button when the dialog did not load, and opens it when Reload loads it', async () => {
+      dialogLoad.failure = new Error('Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js')
+      const open = holdDialogs()
+      const { wrapper } = await page()
+      await select(wrapper, 1, 2)
+      const opener = button(bulkBar()!, 'Mark false…')!
+      opener.focus()
+      opener.click()
+      await flushPromises()
+      opener.blur()
+
+      open()
+      await flushPromises()
+
+      expect(said()[0]).toBe('The dialog did not load: Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js Reload to try again.')
+      expect(dialog()).toBeNull()
+      expect(document.activeElement).toBe(opener)
+
+      dialogLoad.failure = undefined
+      await undo()
+      await flushPromises()
+
+      expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why false? (2 findings)')
+      button(dialog()!, 'Cancel')!.click()
+      await flushPromises()
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(document.activeElement).toBe(opener)
     })
 
     it('says a batch is past the platform\'s cap before asking it', async () => {

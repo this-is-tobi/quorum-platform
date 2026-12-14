@@ -118,6 +118,17 @@ describe('usePageToasts', () => {
     expect(vi.mocked(toast.dismiss).mock.calls).toEqual(ids.map(id => [id]))
   })
 
+  it('dismisses one toast of its page when it is told to, and does not dismiss it again when it forgets the rest', () => {
+    const page = usePageToasts()
+    const one = page.partly('Loading the dialog…')
+    const two = page.fail('The dialog did not load.')
+
+    page.dismiss(one)
+    page.forget()
+
+    expect(vi.mocked(toast.dismiss).mock.calls).toEqual([[one], [two]])
+  })
+
   it('dismisses them when the page\'s scope ends', () => {
     const scope = effectScope()
     const id = scope.run(() => usePageToasts().say('Recorded.'))!

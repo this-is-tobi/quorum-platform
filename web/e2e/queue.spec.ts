@@ -210,6 +210,30 @@ test('records a reason from a row\'s menu, in the dialog of its judgement, and g
   expect(await decisionsOf(admin, slug, third!.number)).toEqual([])
 })
 
+test('says the dialog did not load when its code does not arrive, gives the focus back to the menu button, and opens it when Reload loads it', async ({ page }) => {
+  const slug = await projectWith('dialogs-lost')
+  const [first] = await queueOf(admin, slug)
+  let arrives = false
+  // The dialogs are code of their own, read when the first is asked for: a deploy or a network that drops it fails that read.
+  await page.route(/\/assets\/WhyFalseDialog-[^/]*\.js$/, route => arrives ? route.continue() : route.abort())
+  await openProject(page, slug)
+  const trigger = page.getByRole('button', { name: `Triage #${first!.number}`, exact: true })
+
+  await openMenu(page, first!.number)
+  await page.getByRole('menuitem', { name: 'Mark false…', exact: true }).click()
+  await expect(toast(page).getByText(/^The dialog did not load: .* Reload to try again\.$/)).toBeVisible()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(trigger).toBeFocused()
+
+  arrives = true
+  await toast(page).getByRole('button', { name: 'Reload', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Why false?', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(trigger).toBeFocused()
+  expect(await decisionsOf(admin, slug, first!.number)).toEqual([])
+})
+
 test('judges ten findings from the bulk bar in one batch, and takes the batch back with one Undo', async ({ page }) => {
   const slug = await projectWith('bulk', runCFile())
   const ten = (await queueOf(admin, slug)).slice(0, 10)

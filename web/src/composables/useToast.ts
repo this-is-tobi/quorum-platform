@@ -55,7 +55,7 @@ export function useToast() {
     fail(text: string, action?: ToastAction): ToastId {
       return show('failed', text, action)
     },
-    /** Shows a sentence of an action that happened in part: neither the check nor the colour. */
+    /** Shows a sentence of an action that happened in part, or that is still on its way: neither the check nor the colour. */
     partly(text: string, action?: ToastAction): ToastId {
       return show('partly', text, action)
     },
@@ -98,10 +98,17 @@ export function usePageToasts() {
     }
   }
 
+  /** Dismisses one toast of this page, which the id of `say`, `fail` or `partly` names. */
+  function dismissOne(id: ToastId) {
+    raised.delete(id)
+    dismiss(id)
+  }
+
   return {
     say: raise(toasts.say),
     fail: raise(toasts.fail),
     partly: raise(toasts.partly),
+    dismiss: dismissOne,
     forget,
   }
 }

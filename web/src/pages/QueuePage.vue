@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ToastAction } from '~/composables/useToast'
+import type { ToastAction, ToastId } from '~/composables/useToast'
 import type { Draft, Replaced, TriageAction } from '~/lib/decision'
 import type { Sort } from '~/lib/filters'
 import type { components } from '~/types/api'
@@ -19,11 +19,10 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '~/comp
 import { Skeleton } from '~/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '~/components/ui/tooltip'
 import VotePips from '~/components/VotePips.vue'
-import WhyFalseDialog from '~/components/WhyFalseDialog.vue'
-import WhyNotExploitableDialog from '~/components/WhyNotExploitableDialog.vue'
 import { useBatchDecide } from '~/composables/useBatchDecide'
 import { useLoad } from '~/composables/useLoad'
 import { useLoadMore } from '~/composables/useLoadMore'
+import { useOnDemand } from '~/composables/useOnDemand'
 import { useProjects } from '~/composables/useProjects'
 import { useRowDecide } from '~/composables/useRowDecide'
 import { useSession } from '~/composables/useSession'
@@ -32,6 +31,7 @@ import { api, ApiProblem } from '~/lib/api'
 import { draftOf, itemKey, maxBatch, replacedBy, rowAfter, rowWith } from '~/lib/decision'
 import { defaultQ, isFiltered, parseQ, parseSort, queueQuery, writeQ } from '~/lib/filters'
 import { focusLost } from '~/lib/focus'
+import { loadReasonDialogs } from '~/lib/reason-dialogs'
 import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
 import { triageLooks } from '~/lib/triage'
@@ -63,7 +63,7 @@ import {
   showMore,
   tooMany,
 } from '~/lib/words/queue'
-import { pageNames } from '~/lib/words/shell'
+import { pageNames, reloadLabel } from '~/lib/words/shell'
 
 /**
  * The queue (the design's 5.4): the findings of a project, or across projects, as the filter in the address keeps them, in
@@ -85,7 +85,7 @@ const route = useRoute()
 const router = useRouter()
 const session = useSession()
 const projects = useProjects()
-const { say, fail, partly, forget: forgetToasts } = usePageToasts()
+const { say, fail, partly, dismiss: dismissToast, forget: forgetToasts } = usePageToasts()
 
 const scope = computed(() => route.meta.scope)
 const slug = computed(() => scope.value === 'project' ? String(route.params.project) : undefined)
@@ -156,12 +156,19 @@ watch(load.error, (failure) => {
   }
 })
 
+// The two dialogs of a reason are loaded when the first is asked for, and stay after it: most visits to the queue decide nothing
+// that needs a reason, and the page's budget (40 KB gzipped) has no room for their code.
+const reasonDialogs = useOnDemand(loadingWhat.dialog, loadReasonDialogs)
 const dialog = ref<Dialog>()
 const dialogCount = ref<number>()
 const refusal = ref('')
 let returnFocus: (() => HTMLElement | null | undefined) | undefined
+// Counts every ask for a dialog and every change of what the page shows: a dialog that was asked for and has loaded since the
+// person asked for another, or changed the queue under it, opens nothing.
+let askToken = 0
 
 function forget() {
+  askToken++
   selected.value = new Set()
   dialog.value = undefined
   refusal.value = ''
@@ -189,6 +196,7 @@ watch([scopeKey, rawQ, rawSort], ([key], [before]) => {
 
 onBeforeUnmount(() => {
   epoch++
+  askToken++
 })
 
 // The profiles the `Profile` select offers: the project's, read once, else those of the rows loaded.
@@ -509,6 +517,50 @@ async function record(targets: Row[], draft: Draft, single: boolean): Promise<bo
 
 const rowTrigger = (row: Row) => [...document.querySelectorAll<HTMLElement>('tr[data-key]')].find(candidate => candidate.dataset.key === rowKey(row))?.querySelector<HTMLElement>('[data-slot="dropdown-menu-trigger"]')
 
+// The dialogs are drawn closed first and then opened, so that a first ask opens one as every later ask does, and takes the focus.
+// While they load, the words are a toast after 300 ms; when they did not load, the toast says so and offers to load them again, and
+// the focus is where the ask began (the row's menu button, or the bar's), as it is when a dialog is closed.
+async function ask(asked: Dialog, count: number | undefined, back: typeof returnFocus) {
+  const mine = ++askToken
+  const loaded = await reasonDialogs.ask()
+  if (mine !== askToken) {
+    return
+  }
+  if (loaded === undefined) {
+    fail(shownText(reasonDialogs.words.value), {
+      label: reloadLabel,
+      run: () => {
+        if (mine === askToken) {
+          void ask(asked, count, back)
+        }
+      },
+    })
+    // The failure may come late, from a load that hung: the focus goes back only if the person has not put it somewhere since.
+    if (focusLost()) {
+      focusBack(back)
+    }
+    return
+  }
+  await nextTick()
+  if (mine === askToken) {
+    returnFocus = back
+    refusal.value = ''
+    dialogCount.value = count
+    dialog.value = asked
+  }
+}
+
+// The words of a load that has taken 300 ms are a toast, which goes when the load ends.
+let loadingToast: ToastId | undefined
+watch(() => reasonDialogs.pending.value && reasonDialogs.slow.value, (loading) => {
+  if (loading) {
+    loadingToast = partly(reasonDialogs.words.value)
+  } else if (loadingToast !== undefined) {
+    dismissToast(loadingToast)
+    loadingToast = undefined
+  }
+})
+
 function start(action: TriageAction, targets: Row[], single: boolean) {
   // A second decision follows what the first has not yet changed: it waits for the platform's answer.
   if (!mayDecide.value || targets.length === 0 || recording.value) {
@@ -520,22 +572,23 @@ function start(action: TriageAction, targets: Row[], single: boolean) {
     return
   }
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-  returnFocus = single ? () => rowTrigger(targets[0]!) : () => opener
-  refusal.value = ''
-  dialogCount.value = single ? undefined : targets.length
-  dialog.value = { value: action as Dialog['value'], rows: targets, single }
+  void ask({ value: action as Dialog['value'], rows: targets, single }, single ? undefined : targets.length, single ? () => rowTrigger(targets[0]!) : () => opener)
 }
 
 // The dialog was opened from a menu that has closed, or from a bar that a decision may have taken away: the focus goes back
 // to what opened it while that is there, else to the grid.
-function focusAfterDialog(event: Event) {
-  event.preventDefault()
-  const target = returnFocus?.()
+function focusBack(back: typeof returnFocus) {
+  const target = back?.()
   if (target?.isConnected) {
     target.focus()
   } else {
     grid.value?.focusStop()
   }
+}
+
+function focusAfterDialog(event: Event) {
+  event.preventDefault()
+  focusBack(returnFocus)
 }
 
 const falseOpen = computed({
@@ -746,8 +799,10 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
         @select-all="selectAllMatching"
       />
 
-      <WhyFalseDialog v-model:open="falseOpen" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
-      <WhyNotExploitableDialog v-model:open="notExploitableOpen" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+      <template v-if="reasonDialogs.loaded.value">
+        <component :is="reasonDialogs.loaded.value.whyFalse" v-model:open="falseOpen" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+        <component :is="reasonDialogs.loaded.value.whyNotExploitable" v-model:open="notExploitableOpen" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+      </template>
     </section>
   </TooltipProvider>
 </template>

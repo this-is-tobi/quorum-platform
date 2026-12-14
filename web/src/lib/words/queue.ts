@@ -223,7 +223,7 @@ export function footer(discardedHidden: number, run: Pick<LastRun, 'number' | 'h
 export const showMore = 'Show more findings'
 
 /** What the loads call what they read. */
-export const loadingWhat = { queue: 'the queue', more: 'more findings' } as const
+export const loadingWhat = { queue: 'the queue', more: 'more findings', dialog: 'the dialog' } as const
 
 /** The queue's states when it lists nothing. */
 export const emptyStates = {
