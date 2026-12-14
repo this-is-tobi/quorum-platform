@@ -265,6 +265,7 @@ var readsOf = []struct {
 	{"/v1/stats/age?project=acme", true},
 	{"/v1/stats/judgement-time?project=acme", true},
 	{"/v1/stats/held?by=level&project=acme", true},
+	{"/v1/stats/proposals?project=acme", true},
 	{"/v1/stats/runs?project=acme", true},
 	{"/v1/attention?project=acme", true},
 }

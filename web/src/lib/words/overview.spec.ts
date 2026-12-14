@@ -14,6 +14,7 @@ import {
   projectColumns,
   projectsAsOf,
   projectsTitle,
+  proposalsWhat,
   runsLine,
   staleLine,
   undecidedLine,
@@ -23,6 +24,7 @@ describe('the overview\'s words', () => {
   it('titles the page and says how many projects its figures are of, and when they were read', () => {
     expect(overviewTitle).toBe('Overview')
     expect(overviewWhat).toBe('the summary of every project')
+    expect(proposalsWhat).toBe('the proposals measure')
     expect(projectsAsOf(4, new Date(2026, 11, 7, 14, 2))).toBe('4 projects · as of 14:02')
     expect(projectsAsOf(1, new Date(2026, 11, 7, 9, 5))).toBe('1 project · as of 09:05')
     expect(projectsAsOf(2, '')).toBe('2 projects')

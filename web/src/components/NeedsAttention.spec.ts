@@ -23,6 +23,7 @@ const items: Item[] = [
   { kind: 'run-refused', project: api, run: 9, reason: 'The result is not valid JSON.' },
   { kind: 'run-stored-unread', project: web, run: 18, version: '0.22.0', newer: true },
   { kind: 'run-gaps', project: api, run: 7, count: 2, reason: 'review-deadline' },
+  { kind: 'proposals', project: { slug: 'acme-payments', name: 'acme-payments' }, count: 3, filter: { project: 'acme-payments', q: 'status:all judgement:all identity:proposed' } },
   { kind: 'new-not-judged', project: web, run: 16, count: 3, filter: { project: 'acme-web', q: 'status:open judgement:undecided new:16' } },
   { kind: 'undecided-old', project: { slug: 'acme-payments', name: 'acme-payments' }, count: 12, filter: { project: 'acme-payments', q: 'status:open judgement:undecided age:31-' } },
 ]
@@ -71,10 +72,11 @@ describe('needsAttention', () => {
       'Run #9 of acme-api was refused when read: The result is not valid JSON.',
       'Run #18 of acme-web is stored, not read: quorum 0.22.0 is newer than this platform.',
       'Run #7 of acme-api had 2 gaps: the review reached its deadline.',
+      '3 possible matches to confirm in acme-payments',
       '3 new in run #16 of acme-web, not judged yet',
       '12 undecided findings older than 30 days in acme-payments',
     ])
-    expect(lines.map(line => line.find('a').text())).toEqual(['Open run #9', 'Open run #18', 'Open run #7', 'Open the findings', 'Open the findings'])
+    expect(lines.map(line => line.find('a').text())).toEqual(['Open run #9', 'Open run #18', 'Open run #7', 'Open the findings', 'Open the findings', 'Open the findings'])
   })
 
   it('links a run to its page and the findings to the filter the platform wrote, which the app does not build', async () => {
@@ -82,10 +84,12 @@ describe('needsAttention', () => {
     const links = wrapper.findAll('li a').map(link => new URL(link.attributes('href')!, 'https://example.com'))
 
     expect(links.slice(0, 3).map(link => link.pathname)).toEqual(['/projects/acme-api/runs/9', '/projects/acme-web/runs/18', '/projects/acme-api/runs/7'])
-    expect(links[3]?.pathname).toBe('/projects/acme-web/findings')
-    expect(links[3]?.searchParams.get('q')).toBe('status:open judgement:undecided new:16')
-    expect(links[4]?.pathname).toBe('/projects/acme-payments/findings')
-    expect(links[4]?.searchParams.get('q')).toBe('status:open judgement:undecided age:31-')
+    expect(links[3]?.pathname).toBe('/projects/acme-payments/findings')
+    expect(links[3]?.searchParams.get('q')).toBe('status:all judgement:all identity:proposed')
+    expect(links[4]?.pathname).toBe('/projects/acme-web/findings')
+    expect(links[4]?.searchParams.get('q')).toBe('status:open judgement:undecided new:16')
+    expect(links[5]?.pathname).toBe('/projects/acme-payments/findings')
+    expect(links[5]?.searchParams.get('q')).toBe('status:open judgement:undecided age:31-')
   })
 
   it('asks for one project\'s attention on a dashboard, and leaves the project out of each line', async () => {
@@ -97,6 +101,21 @@ describe('needsAttention', () => {
       'Run #18 is stored, not read: quorum 0.22.0 is newer than this platform.',
       '3 new in run #16, not judged yet',
     ])
+  })
+
+  it('says one possible match in the singular, and with no project on a dashboard', async () => {
+    fake.answer('GET /v1/attention', answer([{ kind: 'proposals', project: web, count: 1, filter: { project: 'acme-web', q: 'status:all judgement:all identity:proposed' } }]))
+    const wrapper = await card({ project: 'acme-web' })
+
+    expect(wrapper.findAll('li').map(line => line.find('span').text())).toEqual(['1 possible match to confirm'])
+  })
+
+  it('draws a line of proposals with no link when the platform wrote no filter for it', async () => {
+    fake.answer('GET /v1/attention', answer([{ kind: 'proposals', project: web, count: 2 }]))
+    const wrapper = await card()
+
+    expect(wrapper.find('li span').text()).toBe('2 possible matches to confirm in acme-web')
+    expect(wrapper.find('li a').exists()).toBe(false)
   })
 
   it('asks for no project on the overview', async () => {
@@ -131,8 +150,8 @@ describe('needsAttention', () => {
   describe('on an archived project', () => {
     const archived = { name: 'acme-web' }
 
-    it('leaves out the lines that ask for a decision and keeps the runs\' lines', async () => {
-      fake.answer('GET /v1/attention', answer(items.filter(item => item.project.slug !== 'acme-payments')))
+    it('leaves out the lines that ask for a decision, the proposals among them, and keeps the runs\' lines', async () => {
+      fake.answer('GET /v1/attention', answer([...items.filter(item => item.project.slug !== 'acme-payments'), { kind: 'proposals', project: web, count: 1 }]))
       const wrapper = await card({ project: 'acme-web', archived })
 
       expect(wrapper.findAll('li').map(line => line.find('span').text())).toEqual([
@@ -143,7 +162,7 @@ describe('needsAttention', () => {
     })
 
     it('says the project is archived once nothing is left, with its name drawn as the text it is', async () => {
-      fake.answer('GET /v1/attention', answer(items.filter(item => item.kind === 'new-not-judged' || item.kind === 'undecided-old')))
+      fake.answer('GET /v1/attention', answer(items.filter(item => item.kind === 'new-not-judged' || item.kind === 'undecided-old' || item.kind === 'proposals')))
       const wrapper = await card({ project: 'acme-web', archived: { name: `acme${String.fromCharCode(0x202E)}` } })
 
       expect(wrapper.findAll('li')).toHaveLength(0)

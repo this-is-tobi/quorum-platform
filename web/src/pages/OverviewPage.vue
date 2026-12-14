@@ -18,6 +18,7 @@ import { useSession } from '~/composables/useSession'
 import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
 import { signInBy } from '~/lib/words/first-run'
+import { proposalsLine } from '~/lib/words/identity'
 import {
   allProjects,
   medianLine,
@@ -28,6 +29,7 @@ import {
   overviewWhat,
   projectsAsOf,
   projectsTitle,
+  proposalsWhat,
   runsLine,
   staleLine,
   undecidedLine,
@@ -43,7 +45,8 @@ import { count } from '~/lib/words/values'
  * dashboard is made, so that the overview is never drawn with the figures read before the project was there, `0 projects`. The counts across projects are text until the findings of every project have
  * a page to open; a project's name opens its dashboard. The projects card lists the projects that take results,
  * never the archived ones, which the organization's figures leave out too. Each card loads and fails on its own, the tiles' one read
- * says its failure once (as the dashboard's does), and the list of projects is the shell's, never read again here.
+ * says its failure once (as the dashboard's does), and the list of projects is the shell's, never read again here. Under what needs
+ * attention is one line of how people answered the platform's proposals that a finding an edit moved is the same as another.
  */
 const router = useRouter()
 const projects = useProjects()
@@ -55,6 +58,11 @@ const summary = computed(() => stats.data.value ?? undefined)
 const state = computed<'loading' | 'error' | 'ready'>(() => stats.error.value !== undefined ? 'error' : summary.value === undefined ? 'loading' : 'ready')
 const tileState = computed<'loading' | 'ready'>(() => summary.value === undefined ? 'loading' : 'ready')
 const failure = computed(() => stats.error.value === undefined ? '' : loadWords(overviewWhat, { error: stats.error.value, pending: false, slow: false }))
+
+// The proposals' measure is a line of its own, read on its own: it fails alone, and says nothing for a platform that made no proposal.
+const measure = useStats('/v1/stats/proposals', () => ({}))
+const measureLine = computed(() => measure.data.value === null ? undefined : proposalsLine(measure.data.value))
+const measureFailure = computed(() => measure.error.value === undefined ? '' : loadWords(proposalsWhat, { error: measure.error.value, pending: false, slow: false }))
 
 // True from the submit that adds the first project to the end of the move to its dashboard.
 const adding = ref(false)
@@ -139,7 +147,13 @@ const tiles = computed<Tile[]>(() => {
       <JudgementTime />
     </div>
 
-    <NeedsAttention />
+    <div class="flex flex-col gap-2">
+      <NeedsAttention />
+      <ProblemNotice v-if="measureFailure" :message="measureFailure" @reload="measure.reload()" />
+      <p v-else-if="measureLine" class="px-1 text-sm text-muted-foreground">
+        {{ measureLine }}
+      </p>
+    </div>
 
     <section v-if="projects.active.value.length > 0" :aria-label="projectsTitle" class="rounded-xl border bg-card text-card-foreground shadow-xs">
       <header class="flex items-center justify-between gap-3 px-5 pt-5 pb-2">

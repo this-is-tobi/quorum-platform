@@ -105,6 +105,7 @@ const chips = computed(() => [
   ...state.value.run === undefined ? [] : [{ key: 'run', words: chipWords.run(state.value.run), change: { run: undefined } }],
   ...state.value.newIn === undefined ? [] : [{ key: 'new', words: chipWords.newIn(state.value.newIn), change: { newIn: undefined } }],
   ...state.value.age === undefined ? [] : [{ key: 'age', words: chipWords.age(state.value.age.from, state.value.age.to), change: { age: undefined } }],
+  ...state.value.identity === undefined ? [] : [{ key: 'identity', words: chipWords.identity, change: { identity: undefined } }],
 ])
 
 defineExpose({

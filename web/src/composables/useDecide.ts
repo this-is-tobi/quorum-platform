@@ -20,11 +20,11 @@ interface Target {
   shown: () => Shown
 }
 
-/** What became of a decision: recorded, lost to a decision that came first (with the one that holds), refused, or none because one is under way or the finding was left. */
+/** What became of a decision: recorded, lost to a decision that came first (with the one that holds), refused (in the platform's words, and by its code when it gave one), or none because one is under way or the finding was left. */
 export type Outcome
   = | { kind: 'recorded', decision: Decision }
     | { kind: 'conflict', current: Decision | undefined }
-    | { kind: 'refused', words: string }
+    | { kind: 'refused', words: string, code?: string }
     | { kind: 'busy' }
     | { kind: 'left' }
 
@@ -76,7 +76,7 @@ export function useDecide(target: Target) {
       }
       const denied = { role: me.value?.role ?? '', action: triageCard.action, can: rolesWith('decisions.write') }
       refusal.value = shownText(error instanceof ApiProblem ? problemTitle(error, denied) : failureWords('The decision did not reach the platform', error))
-      return { kind: 'refused', words: refusal.value }
+      return { kind: 'refused', words: refusal.value, ...(error instanceof ApiProblem ? { code: error.code } : {}) }
     } finally {
       recording.value = ''
     }

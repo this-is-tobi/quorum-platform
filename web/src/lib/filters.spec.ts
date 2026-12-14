@@ -84,6 +84,12 @@ describe('parseQ', () => {
   it('takes the last of a word said twice', () => {
     expect(parseQ('judgement:true judgement:false')).toMatchObject({ judgement: 'false', rest: '' })
   })
+
+  it('draws the identity word that names the proposals, and leaves any other value in rest', () => {
+    expect(parseQ('status:all judgement:all identity:proposed')).toMatchObject({ identity: 'proposed', rest: '' })
+    expect(parseQ('identity:exact free')).toMatchObject({ rest: 'identity:exact free' })
+    expect(parseQ('identity:exact').identity).toBeUndefined()
+  })
 })
 
 describe('writeQ', () => {
@@ -100,6 +106,8 @@ describe('writeQ', () => {
       'status:open judgement:undecided new:3 age:31-',
       'status:open judgement:all age:7-30 project:acme',
       'status:open judgement:true owner:me',
+      'status:all judgement:all identity:proposed',
+      'status:all judgement:all age:7-30 identity:proposed project:acme',
     ]) {
       expect(writeQ(parseQ(q)), q).toBe(q)
     }

@@ -59,13 +59,17 @@ const attentionCounts = `-- name: AttentionCounts :many
 select
     p.slug, p.name, lr.number as last_read_run,
     (count(fs.id) filter (where fs.first_run = lr.number))::int as new_undecided,
-    (count(fs.id) filter (where age_days(fs.first_seen_at, $1::timestamptz) >= 31))::int as old_undecided
+    (count(fs.id) filter (where age_days(fs.first_seen_at, $1::timestamptz) >= 31))::int as old_undecided,
+    coalesce(max(waiting.proposals), 0)::int as proposals
 from projects p
 left join lateral (
     select coalesce(max(number), 0)::int as number from runs where project_id = p.id and status = 'read'
 ) lr on true
 left join finding_state fs on fs.project_id = p.id and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
     and effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) = 'undecided'
+left join (
+    select project_id, count(*) as proposals from match_proposals where state = 'pending' group by project_id
+) waiting on waiting.project_id = p.id
 where ($2::uuid is null and p.archived_at is null) or p.id = $2::uuid
 group by p.id, p.slug, p.name, lr.number
 order by p.name, p.slug
@@ -82,11 +86,13 @@ type AttentionCountsRow struct {
 	LastReadRun  int32
 	NewUndecided int32
 	OldUndecided int32
+	Proposals    int32
 }
 
 // For each project, or the one the caller names: the number of its last run that was read, how many open
-// undecided findings that run found first, and how many open undecided findings were first seen more than 30
-// days ago. Both counts are of the shown findings.
+// undecided findings that run found first, how many open undecided findings were first seen more than 30
+// days ago, and how many proposals wait for a person's answer. The two counts of findings are of the shown
+// findings; the proposals are read once, for every project, and not once for each.
 func (q *Queries) AttentionCounts(ctx context.Context, arg AttentionCountsParams) ([]AttentionCountsRow, error) {
 	rows, err := q.db.Query(ctx, attentionCounts, arg.Now, arg.ProjectID)
 	if err != nil {
@@ -102,6 +108,7 @@ func (q *Queries) AttentionCounts(ctx context.Context, arg AttentionCountsParams
 			&i.LastReadRun,
 			&i.NewUndecided,
 			&i.OldUndecided,
+			&i.Proposals,
 		); err != nil {
 			return nil, err
 		}
@@ -841,6 +848,31 @@ func (q *Queries) ProjectSummaryCounts(ctx context.Context, arg ProjectSummaryCo
 		&i.Stale,
 		&i.StaleOf,
 	)
+	return i, err
+}
+
+const proposalCounts = `-- name: ProposalCounts :one
+select
+    (count(*) filter (where mp.state = 'confirmed'))::int as confirmed,
+    (count(*) filter (where mp.state = 'split'))::int as split,
+    (count(*) filter (where mp.state = 'pending'))::int as pending
+from match_proposals mp
+join projects p on p.id = mp.project_id
+where ($1::uuid is null and p.archived_at is null) or p.id = $1::uuid
+`
+
+type ProposalCountsRow struct {
+	Confirmed int32
+	Split     int32
+	Pending   int32
+}
+
+// How the proposals of a project, or of every project that is not archived, stand: those a person confirmed, those they
+// split, and those that wait. A superseded proposal is none of them: no person answered it, and it waits for no one.
+func (q *Queries) ProposalCounts(ctx context.Context, projectID *uuid.UUID) (ProposalCountsRow, error) {
+	row := q.db.QueryRow(ctx, proposalCounts, projectID)
+	var i ProposalCountsRow
+	err := row.Scan(&i.Confirmed, &i.Split, &i.Pending)
 	return i, err
 }
 

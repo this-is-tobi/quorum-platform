@@ -93,11 +93,11 @@ describe('useDecide', () => {
     fake.answer(post, problem(422, 'decision.invalid', 'A false judgement needs its reason.'))
     const { decide } = deciding()
 
-    expect(await decide.decide('false', { axis: 'judgement', value: 'false' })).toEqual({ kind: 'refused', words: 'A false judgement needs its reason.' })
+    expect(await decide.decide('false', { axis: 'judgement', value: 'false' })).toEqual({ kind: 'refused', words: 'A false judgement needs its reason.', code: 'decision.invalid' })
     expect(decide.refusal.value).toBe('A false judgement needs its reason.')
 
     fake.answer(post, problem(403, 'authz.denied', 'Not allowed.'))
-    expect(await decide.decide('true', { axis: 'judgement', value: 'true' })).toEqual({ kind: 'refused', words: 'Your role, viewer, cannot triage: a triager or an admin can.' })
+    expect(await decide.decide('true', { axis: 'judgement', value: 'true' })).toEqual({ kind: 'refused', words: 'Your role, viewer, cannot triage: a triager or an admin can.', code: 'authz.denied' })
   })
 
   it('says a decision that never reached the platform in the words of a failure, drawn as the text it is', async () => {

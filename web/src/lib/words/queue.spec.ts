@@ -82,6 +82,7 @@ describe('the queue\'s words', () => {
     expect(chips.newIn(3)).toBe('New in run #3')
     expect(chips.age(31, 90)).toBe('31 to 90 days old')
     expect(chips.age(31)).toBe('31 days old or more')
+    expect(chips.identity).toBe('Possible matches')
     expect(removeFilter('Run #16')).toBe('Remove the filter Run #16')
     expect(shownOf(12, 24)).toBe('12 of 24')
     expect(shownOf(1204, 2400)).toBe('1,204 of 2,400')

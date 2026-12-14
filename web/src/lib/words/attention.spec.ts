@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attentionArchived, attentionEmpty, attentionTitle, attentionWhat, gaps, newNotJudged, openFindings, openRun, refused, storedUnread, undecidedOld } from './attention'
+import { attentionArchived, attentionEmpty, attentionTitle, attentionWhat, gaps, newNotJudged, openFindings, openRun, possibleMatches, refused, storedUnread, undecidedOld } from './attention'
 
 describe('the words of what needs attention', () => {
   it('names the card, its two links and its empty line', () => {
@@ -16,6 +16,13 @@ describe('the words of what needs attention', () => {
     expect(undecidedOld(8)).toBe('8 undecided findings older than 30 days')
     expect(undecidedOld(1)).toBe('1 undecided finding older than 30 days')
     expect(undecidedOld(1204)).toBe('1,204 undecided findings older than 30 days')
+  })
+
+  it('says the proposals that wait for an answer, with the project on the overview only', () => {
+    expect(possibleMatches(3, 'acme-payments')).toBe('3 possible matches to confirm in acme-payments')
+    expect(possibleMatches(3)).toBe('3 possible matches to confirm')
+    expect(possibleMatches(1, 'acme-payments')).toBe('1 possible match to confirm in acme-payments')
+    expect(possibleMatches(1204)).toBe('1,204 possible matches to confirm')
   })
 
   it('says the findings a run found first that nobody judged', () => {

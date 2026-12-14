@@ -22,6 +22,7 @@ const (
 	profileWord         = "profile:"
 	levelWord           = "level:"
 	newWord             = "new:"
+	wordProposed        = "identity:proposed"
 	allProfilesAreAWord = "profile:all"
 )
 

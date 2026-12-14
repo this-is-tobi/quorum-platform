@@ -138,13 +138,13 @@
         "additionalProperties": false,
         "properties": {
           "count": {
-            "description": "How many gaps, or how many findings.",
+            "description": "How many gaps, how many proposals wait for a person's answer, or how many findings.",
             "format": "int64",
             "type": "integer"
           },
           "filter": {
             "$ref": "#/components/schemas/QueueFilter",
-            "description": "The queue that lists the findings, for the kinds that count findings."
+            "description": "The queue that lists the findings, for the kinds that count findings or proposals: for proposals, the findings on either side of one that waits."
           },
           "kind": {
             "description": "What it is.",
@@ -152,6 +152,7 @@
               "run-refused",
               "run-stored-unread",
               "run-gaps",
+              "proposals",
               "new-not-judged",
               "undecided-old"
             ],
@@ -2720,6 +2721,38 @@
           "id",
           "other",
           "role"
+        ],
+        "type": "object"
+      },
+      "ProposalStats": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "description": "The time every number of the answer is of.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "confirmed": {
+            "description": "Proposals a person confirmed: the two findings were one.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending": {
+            "description": "Proposals that wait for an answer. A proposal that a confirm of another superseded, because its older finding was merged into another finding that it could not be pointed at, is no one of them, and none of the others either.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "split": {
+            "description": "Proposals a person split: the two findings were two.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asOf",
+          "confirmed",
+          "split",
+          "pending"
         ],
         "type": "object"
       },
@@ -6120,6 +6153,51 @@
           }
         },
         "summary": "The open findings by judgement, for each project or each profile of one",
+        "tags": [
+          "stats"
+        ],
+        "x-permission": "findings.read"
+      }
+    },
+    "/v1/stats/proposals": {
+      "get": {
+        "operationId": "stats-proposals",
+        "parameters": [
+          {
+            "description": "The project's slug; every project that is not archived when it is left out.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "The project's slug; every project that is not archived when it is left out.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalStats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "How many proposals people confirmed, split, and have yet to answer",
         "tags": [
           "stats"
         ],

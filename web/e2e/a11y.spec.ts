@@ -2,7 +2,7 @@ import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, decide, expect, freshSlug, githubJob, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, test, trustBinding, upload } from './fixtures'
+import { archiveProject, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, test, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { markRunAsCI, startStack } from './stack'
@@ -254,6 +254,10 @@ test.describe('the views of the shared server', () => {
     let ci = ''
     let ciRun = ''
     let ciRunFinding = 0
+    let proposed = ''
+    let proposedFinding = 0
+    let merged = ''
+    let mergedFinding = 0
     let finding = 0
     let decided = 0
     let publicProject = ''
@@ -308,6 +312,15 @@ test.describe('the views of the shared server', () => {
         const pullRequest = await upload(person, ciRun, resultFile('minimal'))
         expect(pullRequest.status(), await pullRequest.text()).toBe(201)
         markRunAsCI(ciRun, 2, { ...githubJob, event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231 })
+        // A project whose newest finding an edit moved, proposed as the older one: the card of the two, with its two answers.
+        proposed = freshSlug('a11y-proposed')
+        await newProject(person, proposed)
+        proposedFinding = (await editedFinding(person, proposed)).fresh
+        // Another of them, whose proposal was confirmed: the newest finding is an alias, and its page says where it went.
+        merged = freshSlug('a11y-merged')
+        await newProject(person, merged)
+        mergedFinding = (await editedFinding(person, merged)).fresh
+        await confirmProposal(person, merged, mergedFinding)
         // The long queue of the focus check: more rows than a screen holds, ten of which it selects.
         longQueue = freshSlug('a11y-long')
         await newProject(person, longQueue)
@@ -325,7 +338,7 @@ test.describe('the views of the shared server', () => {
       }
       await person.dispose()
     }
-    shared = { appURL: main.appURL, cookies, project, finding, decided, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding }
+    shared = { appURL: main.appURL, cookies, project, finding, decided, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding }
   })
 
   matrix(mainViews, () => shared)

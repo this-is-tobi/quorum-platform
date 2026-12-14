@@ -18,6 +18,9 @@ export const overviewTitle = 'Overview'
 /** What the page names when the summary it reads did not load. */
 export const overviewWhat = 'the summary of every project'
 
+/** What the page names when the proposals' measure it reads did not load. */
+export const proposalsWhat = 'the proposals measure'
+
 /** The head's line: how many projects the figures are of, and when they were read: `4 projects · as of 14:02`, and the count alone when the time is none. */
 export function projectsAsOf(projects: number, at: string | Date): string {
   const read = asOf(at)

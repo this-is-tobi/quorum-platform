@@ -1,6 +1,8 @@
 package stats_test
 
 import (
+	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -8,6 +10,69 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/stats"
 )
+
+func TestTheAttentionListsProposals(t *testing.T) {
+	e := newEnv(t, "alpha", "beta")
+	// alpha: three findings that an edit moved, in a run with a gap, so that the kinds that stand either side of the proposals are there.
+	e.upload("alpha", variant(t, "minimal.json", 1, generation(1, "handleUpload", "handleDownload", "handleDelete")), http.StatusCreated)
+	e.upload("alpha", variant(t, "minimal.json", 2, func(doc map[string]any) {
+		generation(2, "handleUpload", "handleDownload", "handleDelete")(doc)
+		doc["meta"].(map[string]any)["incomplete"] = []any{map[string]any{"profile": "code-review", "reason": "vote-failed", "file": "src/handler.ts", "detail": "the vote did not answer"}}
+	}), http.StatusCreated)
+
+	kinds := func(path string) (kinds []string, proposals []stats.AttentionItem) {
+		for _, item := range get[stats.Attention](e, path).Items {
+			kinds = append(kinds, item.Kind)
+			if item.Kind == "proposals" {
+				proposals = append(proposals, item)
+			}
+		}
+		return kinds, proposals
+	}
+
+	got, proposals := kinds("/v1/attention")
+	if want := []string{"run-gaps", "proposals", "new-not-judged"}; !slices.Equal(got, want) {
+		t.Fatalf("attention lists %v, want %v: the proposals stand after the gaps and before the findings nobody judged", got, want)
+	}
+	item := proposals[0]
+	if item.Count != 3 || item.Project != (findings.ProjectRef{Slug: "alpha", Name: "alpha"}) || item.Run != 0 {
+		t.Errorf("the proposals are %+v, want 3 of alpha, of no run", item)
+	}
+	if want := (stats.QueueFilter{Project: "alpha", Q: "status:all judgement:all identity:proposed"}); item.Filter == nil || *item.Filter != want {
+		t.Errorf("the proposals carry %+v, want %+v: the queue of the findings on either side of a proposal that waits, whatever they hold", item.Filter, want)
+	}
+
+	t.Run("an answered proposal is no longer listed, and the last of them takes the item away", func(t *testing.T) {
+		e.answer("alpha", 4, "confirm")
+		e.answer("alpha", 5, "split")
+		_, proposals := kinds("/v1/attention?project=alpha")
+		if len(proposals) != 1 || proposals[0].Count != 1 {
+			t.Fatalf("attention lists the proposals %+v after two were answered, want one with 1", proposals)
+		}
+
+		e.answer("alpha", 6, "split")
+		if got, _ := kinds("/v1/attention?project=alpha"); slices.Contains(got, "proposals") {
+			t.Errorf("attention lists %v with no proposal that waits, want none of them", got)
+		}
+	})
+
+	t.Run("an archived project's proposals are left out of the organization's list and read in its own", func(t *testing.T) {
+		e.edited("beta", "handleUpload")
+		if _, proposals := kinds("/v1/attention"); len(proposals) != 1 || proposals[0].Project.Slug != "beta" {
+			t.Fatalf("attention lists the proposals %+v, want beta's one", proposals)
+		}
+		if rec := e.Do(http.MethodPost, "/v1/projects/beta/archive", e.admin, ""); rec.Code != http.StatusOK {
+			t.Fatalf("archiving answered %d %q", rec.Code, rec.Body)
+		}
+
+		if _, proposals := kinds("/v1/attention"); len(proposals) != 0 {
+			t.Errorf("attention lists the proposals %+v of an archived project", proposals)
+		}
+		if _, proposals := kinds("/v1/attention?project=beta"); len(proposals) != 1 || proposals[0].Count != 1 {
+			t.Errorf("the archived project's own attention lists the proposals %+v, want its one", proposals)
+		}
+	})
+}
 
 func TestAttentionListsAtMostEightInItsOrder(t *testing.T) {
 	e := newEnv(t, "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta")

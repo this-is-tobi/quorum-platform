@@ -77,6 +77,7 @@ export const chips = {
   run: (run: number) => `Run ${numbered(run)}`,
   newIn: (run: number) => `New in run ${numbered(run)}`,
   age: (from: number, to?: number) => to === undefined ? `${from} days old or more` : `${from} to ${to} days old`,
+  identity: 'Possible matches',
   clear: 'Clear filters',
 } as const
 

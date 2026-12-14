@@ -59,13 +59,14 @@ make generate-check              # fails when api/openapi.json differs from the 
 | `GET /v1/stats/age` | `findings.read` | The open undecided findings in four bins of whole days since first seen, `0-7`, `8-30`, `31-90` and `91-`, of the `project` it names or of every project without it |
 | `GET /v1/stats/judgement-time` | `findings.read` | For each of the last `weeks` weeks (1 to 52, 12 by default), Monday to Monday in UTC, of the `project` it names or of every project without it, the findings whose first judgement by a person was made in it, and the median and the 90th percentile of the time from a finding being first seen to that judgement |
 | `GET /v1/stats/held` | `findings.read` | How often the kept findings a person judged held, in groups `by` `agreement`, `level` or `profile` of the `project` it names, which it needs, each with the Wilson interval of its share once it holds 5 judgements, and the kept findings the graph leaves out: `notCounted.undecided` with the queue that lists it (`status:all judgement:undecided list:kept`), and `notByAPerson` |
-| `GET /v1/attention` | `findings.read` | What wants a person first, at most 8 items: runs that were refused or stored unread, a run whose result lists gaps, findings new in the last run that nobody judged and open findings undecided for more than 30 days |
+| `GET /v1/stats/proposals` | `findings.read` | How the [proposals](../20-using/10-the-queue-and-triage.md#a-proposal) stand, of the `project` it names or of every project without it: `confirmed` and `split`, the ones a person answered, and `pending`, the ones that wait, with `asOf`. A `superseded` proposal, one that a confirm of another finding could not point at the finding it merged, is none of the three |
+| `GET /v1/attention` | `findings.read` | What wants a person first, at most 8 items: runs that were refused or stored unread, a run whose result lists gaps, `proposals` that wait for an answer (a `count` for each project, with the queue that lists them, `status:all judgement:all identity:proposed`), findings new in the last run that nobody judged and open findings undecided for more than 30 days |
 
 `GET /auth/login` and `GET /auth/callback` are navigations, not calls of the API, and are not in the document; the other routes are.
 
 ## The aggregates
 
-The dashboards are drawn from seven read operations that answer what the findings and the runs add up to, so that no page counts what the server can.
+The dashboards are drawn from eight read operations that answer what the findings and the runs add up to, so that no page counts what the server can.
 
 **One state.** Each answer is read in one repeatable-read snapshot of the database, and carries `asOf`, the time every number of it is of, so that the parts of one answer never disagree. What a finding is now, its last occurrence, the judgement and the lifecycle that no later decision follows, is defined once, in the [view `finding_state`](./20-data-model.md#what-a-finding-is-now), and every count reads it: a count and the list that shows it cannot mean different things by "open" or "undecided". A not exploitable judgement whose 180 days have run out reads as undecided in every count, as in the queue.
 

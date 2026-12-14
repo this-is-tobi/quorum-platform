@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { ChevronLeft, ChevronRight, ExternalLink, FileCode, SearchX, SignalHigh, SignalLow, SignalMedium } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, ExternalLink, FileCode, GitMerge, SearchX, SignalHigh, SignalLow, SignalMedium } from '@lucide/vue'
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import ClampedText from '~/components/ClampedText.vue'
@@ -9,6 +9,7 @@ import DecisionList from '~/components/DecisionList.vue'
 import EvidenceRows from '~/components/EvidenceRows.vue'
 import HistoryList from '~/components/HistoryList.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
+import ProposalCard from '~/components/ProposalCard.vue'
 import ShownText from '~/components/ShownText.vue'
 import TriagePanel from '~/components/TriagePanel.vue'
 import { Button } from '~/components/ui/button'
@@ -22,9 +23,10 @@ import { useSession } from '~/composables/useSession'
 import { api, ApiProblem } from '~/lib/api'
 import { parseSort } from '~/lib/filters'
 import { focusLost } from '~/lib/focus'
-import { announceFinding, cards, coverageWords, fileOf, findingHead, loadingFinding, noSuchFinding, pager, relatedLines, voteLines, voteWhy, whereParts, withheldWords } from '~/lib/words/finding'
+import { announceFinding, cards, coverageWords, fileOf, findingHead, headSeparator, loadingFinding, noSuchFinding, pager, relatedLines, voteLines, voteWhy, whereParts, withheldWords } from '~/lib/words/finding'
 import { viewOnForge } from '~/lib/words/forge'
 import { historyHeading } from '~/lib/words/history'
+import { identityWords, mergedBanner, openCanonical } from '~/lib/words/identity'
 
 /**
  * A finding's page (the design's 5.5): its head, its claim and its place; the evidence, the votes and the context in the wide
@@ -33,6 +35,8 @@ import { historyHeading } from '~/lib/words/history'
  * the platform, which reads the neighbours in the same order the queue shows, so that they reach past the queue's first
  * page; across projects the address carries the filter less its `project` words, and they walk the finding's own project.
  * A finding found by a CI job's run links its place to the file on the job's forge, `View on <host>`, from what the platform names of the run.
+ * The head says what is known of the finding's identity. A finding with a proposal that waits has the proposal's card under the head;
+ * a finding that was merged into another, an alias, has a banner there that leads to the finding that answers for it, and no button that decides.
  * The related code is read from the page's own fields. The page is the same one from a finding to the next: the answer for
  * a finding the person has left is dropped, the card is made anew for the finding that comes, and the focus never falls
  * to `body`. At the start and the end of the list the button with nowhere to go is drawn disabled, so that the pager keeps
@@ -83,6 +87,13 @@ function placeFocus(closedDialog = false) {
   }
 }
 
+// A decision refused because the finding was merged since the page read it: the page reads it again, so that its banner takes the buttons' place, and the focus the buttons held goes where a vanished one's does.
+async function readMerged() {
+  await load.reload()
+  await nextTick()
+  placeFocus(true)
+}
+
 // A finding that comes where the person pressed `Next` or `Previous` leaves the focus on the one that is still enabled, else
 // the page's heading: at the end of the list the button that was pressed is disabled now. Nothing else says the page has
 // changed, so the polite region does: the heading and the place, as a route announcer reads a title.
@@ -100,6 +111,8 @@ const toFinding = (finding: number): RouteLocationRaw => ({ name: 'finding', par
 const position = computed(() => neighbours.value === undefined ? '' : neighbours.value.position === undefined ? pager.unlisted(neighbours.value.total) : pager.position(neighbours.value.position, neighbours.value.total))
 
 const head = computed(() => page.value && findingHead(page.value))
+// What the head says on its right: where the finding was first seen, and what is known of its identity.
+const headRight = computed(() => page.value && head.value && `${head.value.right}${headSeparator}${identityWords(page.value)}`)
 const where = computed(() => page.value && whereParts(page.value))
 const onForge = computed(() => page.value && viewOnForge(page.value.occurrence.link, fileOf(page.value), page.value.occurrence.line))
 const withheld = computed(() => page.value && withheldWords(page.value))
@@ -183,7 +196,7 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
               </span>
             </template>
           </span>
-          <span><ShownText :text="head.right" /></span>
+          <span><ShownText :text="headRight ?? head.right" /></span>
         </div>
         <h1 id="f-claim" tabindex="-1" class="mt-3 max-w-240 text-base/6 font-medium">
           <ShownText :text="page.occurrence.summary" />
@@ -198,6 +211,32 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
           </a>
         </p>
       </section>
+
+      <div v-if="page.mergedInto" data-slot="merged-banner" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-muted px-4 py-3 text-sm text-foreground">
+        <GitMerge class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <p class="min-w-0 flex-1">
+          <ShownText :text="mergedBanner(page.mergedInto)" />
+        </p>
+        <Button as-child variant="outline" size="sm" class="text-foreground">
+          <RouterLink :to="toFinding(page.mergedInto.number)">
+            {{ openCanonical(page.mergedInto.number) }}
+          </RouterLink>
+        </Button>
+      </div>
+
+      <!-- The next finding is loading: this card is the last one's, and answers nothing. -->
+      <div v-if="page.proposal" :inert="!current" :class="!current && 'opacity-60'">
+        <ProposalCard
+          :key="`${answer?.project}/${answer?.number}/${page.proposal.id}`"
+          :project="answer?.project ?? project"
+          :finding="page.number"
+          :proposal="page.proposal"
+          :can-decide="canDecide"
+          :role="session.me.value?.role ?? ''"
+          :archived="archived"
+          @answered="load.reload()"
+        />
+      </div>
 
       <div class="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
         <div class="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
@@ -271,7 +310,9 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
               :can-decide="canDecide"
               :role="session.me.value?.role ?? ''"
               :archived="archived"
+              :merged="page.mergedInto !== undefined"
               @decided="load.reload()"
+              @merged="readMerged()"
               @abandoned="placeFocus(true)"
             />
           </div>
