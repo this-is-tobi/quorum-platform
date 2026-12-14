@@ -83,9 +83,23 @@ A run that fails them is set to `refused`, with the problem's `code` and `title`
 
 The reading runs again at every housekeeping tick, every 10 minutes, so that a result stored by a server that did not hold its release, as an older one does during a rolling update, is read by one that does. A run that cannot be read for no fault of its result, bytes that are no longer the ones it was stored with, or a row the database refuses, is never refused as the uploader's: it is logged as an error with its project and its number, the reading goes on with the next run, and the next tick tries it again.
 
+## A new release, every Monday
+
+The workflow `.github/workflows/vendor-quorum.yml` runs every Monday at 06:00 UTC, and when a maintainer starts it from the repository's Actions tab, on the default branch: the job skips a run on any other branch, which would vendor on top of it and carry its commits in the pull request. It reads the tag of quorum's latest release, matches it against one pattern (a `v` and three dot-separated numbers) before anything uses it, and then:
+
+1. **Stops, without failing,** when `internal/contracts/quorum/<version>/` exists, or when the branch `chore/vendor-quorum-<version>` exists on the remote, so that a re-run and the next week's run neither fail nor open a second pull request. A pull request closed unmerged leaves its branch, which stops the workflow until the branch is deleted.
+2. **Vendors the release** with `make vendor-quorum`, and runs `gh attestation verify --repo this-is-tobi/quorum` on each file it wrote. A file with no attestation of quorum's repository fails the run before anything is committed.
+3. **Runs `make generate`**, commits `feat: read quorum <version>'s results` on the branch, pushes it and opens a pull request that says what changed: the releases the platform reads before and with it.
+
+It merges nothing. A maintainer reviews the pull request as a vendoring by hand, below, and moves in it what names the last release the platform reads: the tests and the pages that quote the range, such as the `quorum` line above.
+
+**The token.** With the repository's secrets `APP_CLIENT_ID` and `APP_PRIVATE_KEY`, the workflow pushes and opens the pull request with the token of that GitHub App, minted once the commit exists, on this repository alone and for `contents: write` and `pull-requests: write`: the checks of the pull request run as those of any other. Without them it falls back to `GITHUB_TOKEN`, which needs the repository's setting "Allow GitHub Actions to create and approve pull requests" on, and the checks of the pull request wait for an approval of the owner, which is the review it needs anyway. The pull request says which of the two opened it.
+
+**Until it merges**, a result of that release is stored unread, as the table above says of a release the platform does not hold, and is read at the next start of the platform after it merges. The pull request says so too.
+
 ## Vendoring a release
 
-A maintainer adds a release of quorum by vendoring its contracts, once the release exists:
+The workflow above does this for each release on its own. By hand, a maintainer adds a release of quorum by vendoring its contracts, once the release exists:
 
 1. **Check the files** the release attaches. The sums come from the same release as the files, so they catch a damaged download and not a swapped one; the attestation of each file does, as a signed record that GitHub Actions in quorum's repository built it:
 

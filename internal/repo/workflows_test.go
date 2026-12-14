@@ -1,8 +1,11 @@
 package repo
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,20 +21,34 @@ import (
 // key must read differently from an empty one: no `permissions` at all is the
 // repository's default, which is wider than any a workflow here wants.
 type workflow struct {
+	On          any            `yaml:"on"`
 	Permissions any            `yaml:"permissions"`
+	Concurrency map[string]any `yaml:"concurrency"`
 	Jobs        map[string]job `yaml:"jobs"`
 }
 
 type job struct {
-	Uses        string         `yaml:"uses"`
-	If          string         `yaml:"if"`
-	Needs       any            `yaml:"needs"`
-	Permissions any            `yaml:"permissions"`
-	With        map[string]any `yaml:"with"`
-	Secrets     map[string]any `yaml:"secrets"`
-	Steps       []struct {
-		Uses string `yaml:"uses"`
-	} `yaml:"steps"`
+	Name           string         `yaml:"name"`
+	Uses           string         `yaml:"uses"`
+	If             string         `yaml:"if"`
+	Needs          any            `yaml:"needs"`
+	Permissions    any            `yaml:"permissions"`
+	Env            map[string]any `yaml:"env"`
+	TimeoutMinutes int            `yaml:"timeout-minutes"`
+	With           map[string]any `yaml:"with"`
+	Secrets        map[string]any `yaml:"secrets"`
+	Steps          []step         `yaml:"steps"`
+}
+
+type step struct {
+	Name            string         `yaml:"name"`
+	ID              string         `yaml:"id"`
+	If              string         `yaml:"if"`
+	Uses            string         `yaml:"uses"`
+	With            map[string]any `yaml:"with"`
+	Env             map[string]any `yaml:"env"`
+	Run             string         `yaml:"run"`
+	ContinueOnError any            `yaml:"continue-on-error"`
 }
 
 func (j job) needs() []string {
@@ -509,5 +526,486 @@ func TestCIBuildsTheRunnersImageUnpushed(t *testing.T) {
 	wantPermissions := map[string]string{"packages": "write", "contents": "read"}
 	if got := permissionsOf(t, "build-runner", build); !maps.Equal(got, wantPermissions) {
 		t.Errorf("build-runner has permissions %v, want %v: build-docker's job declares packages: write, and nothing is pushed", got, wantPermissions)
+	}
+}
+
+const (
+	quorumRepository = "this-is-tobi/quorum"
+	vendoringBranch  = `chore/vendor-quorum-${VERSION}`
+	vendoringMessage = `feat: read quorum ${VERSION}'s results`
+	runsHere         = "steps.%s.outputs.proceed == 'true'"
+)
+
+// vendoring is vendor-quorum.yml and its one job.
+func vendoring(t *testing.T) (workflow, job) {
+	t.Helper()
+	w, ok := workflows(t, repoRoot(t))[filepath.Join(".github", "workflows", "vendor-quorum.yml")]
+	if !ok {
+		t.Fatal("there is no .github/workflows/vendor-quorum.yml: a new quorum release is vendored by a person, " +
+			"each time, or not at all")
+	}
+	if len(w.Jobs) != 1 {
+		t.Fatalf("vendor-quorum.yml has %d jobs, want one: it holds the write token, and each job asks for its own", len(w.Jobs))
+	}
+	for _, j := range w.Jobs {
+		return w, j
+	}
+	panic("unreachable")
+}
+
+// stepRunning is the index of the first step whose script holds the text, or -1.
+func stepRunning(j job, text string) int {
+	return slices.IndexFunc(j.Steps, func(s step) bool { return strings.Contains(s.Run, text) })
+}
+
+// stepUsing is the index of the first step that uses the action, whatever commit it is pinned at, or -1.
+func stepUsing(j job, action string) int {
+	return slices.IndexFunc(j.Steps, func(s step) bool { return strings.HasPrefix(s.Uses, action+"@") })
+}
+
+// The workflow opens a pull request that a person reviews, never one that merges: it runs on Monday at 06:00 UTC
+// and when someone asks, holds nothing but what its one job asks for, and runs what it needs in the order that
+// keeps a file nobody has verified out of any commit. A job that stops, because the release is vendored already,
+// stops the steps after it without failing, so that the next week's run is no red run.
+func TestTheVendoringWorkflowRunsWeeklyWithNoMoreThanItNeeds(t *testing.T) {
+	w, j := vendoring(t)
+
+	on, _ := w.On.(map[string]any)
+	if got := slices.Sorted(maps.Keys(on)); !slices.Equal(got, []string{"schedule", "workflow_dispatch"}) {
+		t.Errorf("vendor-quorum.yml runs on %v, want schedule and workflow_dispatch alone: a trigger an outsider can start "+
+			"would run a job that holds the write token", got)
+	}
+	schedule, _ := on["schedule"].([]any)
+	if len(schedule) != 1 {
+		t.Fatalf("vendor-quorum.yml has %d schedules, want one", len(schedule))
+	}
+	if got, _ := schedule[0].(map[string]any)["cron"].(string); got != "0 6 * * 1" {
+		t.Errorf("vendor-quorum.yml is scheduled at %q, want %q: Monday at 06:00 UTC", got, "0 6 * * 1")
+	}
+
+	if granted, ok := w.Permissions.(map[string]any); !ok || len(granted) != 0 {
+		t.Errorf("vendor-quorum.yml has top-level permissions %v, want {}: the job asks for what it needs", w.Permissions)
+	}
+	if want := "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"; j.If != want {
+		t.Errorf("the job runs `if: %s`, want `if: %s`: a workflow_dispatch started on another branch would vendor on top of "+
+			"it and open a pull request carrying its commits", j.If, want)
+	}
+	if group, _ := w.Concurrency["group"].(string); group == "" || w.Concurrency["cancel-in-progress"] != false {
+		t.Errorf("vendor-quorum.yml has concurrency %v, want one group that never cancels a run in progress: "+
+			"a run cancelled between its push and its pull request leaves the branch that stops the next ones", w.Concurrency)
+	}
+	wantPermissions := map[string]string{"contents": "write", "pull-requests": "write", "attestations": "read"}
+	if got := permissionsOf(t, "the job", j); !maps.Equal(got, wantPermissions) {
+		t.Errorf("the job has permissions %v, want %v: contents and pull-requests for the fallback token, "+
+			"attestations for gh's verification of each file", got, wantPermissions)
+	}
+
+	for _, s := range j.Steps {
+		if s.Uses != "" && !allowedUse(s.Uses) {
+			t.Errorf("step %q uses %q: use this-is-tobi/github-workflows at @v0, or pin the action by its "+
+				"40-character commit with the version in a comment", s.Name, s.Uses)
+		}
+	}
+
+	// The order is the safety: nothing is committed before every file of the release has its attestation verified.
+	last := -1
+	for _, command := range []string{
+		"gh release view --repo " + quorumRepository,
+		"make vendor-quorum VERSION=",
+		"gh attestation verify",
+		"make generate",
+		"git -c core.hooksPath=/dev/null commit",
+		"git -c core.hooksPath=/dev/null push",
+		"gh pr create",
+	} {
+		at := stepRunning(j, command)
+		switch {
+		case at < 0:
+			t.Errorf("no step runs %q", command)
+		case at < last:
+			t.Errorf("%q runs in step %d, before the step %d that must precede it", command, at, last)
+		default:
+			last = at
+		}
+	}
+	for _, s := range j.Steps {
+		for _, line := range strings.Split(s.Run, "\n") {
+			if strings.Contains(line, "gh attestation verify") && !strings.Contains(line, "--repo "+quorumRepository) {
+				t.Errorf("step %q runs `%s`, want it to verify against --repo %s: an attestation of another repository's "+
+					"build says nothing of quorum's", s.Name, strings.TrimSpace(line), quorumRepository)
+			}
+		}
+	}
+	checkTheAttestationFailsTheJob(t, j)
+
+	// Stopping is a step's output and every step after it asks for it: no step can leave the job, and a failed job
+	// would turn each week's run after the release is vendored red.
+	deciding := stepRunning(j, `-d "internal/contracts/quorum/${VERSION}"`)
+	if deciding < 0 {
+		t.Fatal("no step stops the job when internal/contracts/quorum/${VERSION} exists: the release would be vendored again every week")
+	}
+	decider := j.Steps[deciding]
+	if !strings.Contains(decider.Run, "proceed=false") || !strings.Contains(decider.Run, "exit 0") || strings.Contains(decider.Run, "exit 1") {
+		t.Errorf("step %q must write proceed=false and exit 0 when the release is vendored, and never fail on it", decider.Name)
+	}
+	for at, s := range j.Steps[deciding+1:] {
+		if !strings.Contains(s.If, fmt.Sprintf(runsHere, decider.ID)) {
+			t.Errorf("step %q (%d after %q) runs `if: %s`, want it to carry %s: it would run on a release already vendored",
+				s.Name, at+1, decider.Name, s.If, fmt.Sprintf(runsHere, decider.ID))
+		}
+	}
+
+	checkTheAppTokenAndItsFallback(t, j, decider)
+}
+
+// checkTheAppTokenAndItsFallback holds the token of the push and of the pull request: the App's, minted once the
+// commit exists, and GITHUB_TOKEN's when the repository holds no App. The pull request of the App's token runs
+// its checks as any other, which one of GITHUB_TOKEN's does not.
+func checkTheAppTokenAndItsFallback(t *testing.T, j job, decider step) {
+	t.Helper()
+
+	if got := j.Env["APP_CONFIGURED"]; got != "${{ secrets.APP_CLIENT_ID != '' }}" {
+		t.Errorf("the job env holds APP_CONFIGURED %v, want ${{ secrets.APP_CLIENT_ID != '' }}: `if:` cannot read secrets, "+
+			"so a job-level env says whether the App is there", got)
+	}
+
+	minting := stepUsing(j, "actions/create-github-app-token")
+	if minting < 0 {
+		t.Fatal("no step mints the App's token with actions/create-github-app-token")
+	}
+	mint := j.Steps[minting]
+	if !pinnedUse.MatchString(mint.Uses) {
+		t.Errorf("the token is minted by %q, want the action pinned by its 40-character commit", mint.Uses)
+	}
+	wantWith := map[string]any{
+		"client-id":                "${{ secrets.APP_CLIENT_ID }}",
+		"private-key":              "${{ secrets.APP_PRIVATE_KEY }}",
+		"permission-contents":      "write",
+		"permission-pull-requests": "write",
+	}
+	if !maps.Equal(mint.With, wantWith) {
+		t.Errorf("the token is minted with %v, want %v: no other permission, and no owner or repositories, which leaves "+
+			"it on this repository alone", mint.With, wantWith)
+	}
+	for _, want := range []string{fmt.Sprintf(runsHere, decider.ID), "env.APP_CONFIGURED == 'true'"} {
+		if !strings.Contains(mint.If, want) {
+			t.Errorf("the token is minted `if: %s`, want it to carry %s", mint.If, want)
+		}
+	}
+
+	committing := stepRunning(j, "git -c core.hooksPath=/dev/null commit")
+	pushing := stepRunning(j, "git -c core.hooksPath=/dev/null push")
+	opening := stepRunning(j, "gh pr create")
+	if committing < 0 || committing >= minting || minting >= pushing || pushing >= opening {
+		t.Errorf("the commit is step %d, the token's minting %d, the push %d and the pull request %d: the token is minted "+
+			"once the commit exists, and only for what it writes", committing, minting, pushing, opening)
+	}
+
+	wantToken := "${{ steps." + mint.ID + ".outputs.token || github.token }}"
+	if got := j.Steps[pushing].Env["GH_TOKEN"]; got != wantToken {
+		t.Errorf("the push has GH_TOKEN %v, want %s: the App's token, or GITHUB_TOKEN when there is no App, which gh's credential "+
+			"helper reads when git asks for it", got, wantToken)
+	}
+	if got := j.Steps[opening].Env["GH_TOKEN"]; got != wantToken {
+		t.Errorf("the pull request is opened with GH_TOKEN %v, want %s", got, wantToken)
+	}
+	checkTheTokenIsInNoURL(t, j, j.Steps[pushing])
+}
+
+// checkTheTokenIsInNoURL holds the push to the one way that keeps its token out of a URL, a command line and a file: the
+// credential helper of gh, set up in the step and asked by git when it pushes, which reads the token from GH_TOKEN. No script of
+// the workflow names the user a token is put in a URL under, and the push names the remote by its name.
+func checkTheTokenIsInNoURL(t *testing.T, j job, push step) {
+	t.Helper()
+
+	for _, s := range j.Steps {
+		if strings.Contains(s.Run, "x-access-token") {
+			t.Errorf("step %q runs a script that holds x-access-token, want no token in a URL: a command line is a log, and the "+
+				"constraint is no token, code or secret in a log, a URL or an error", s.Name)
+		}
+	}
+	setup := strings.Index(push.Run, "gh auth setup-git")
+	pushing := strings.Index(push.Run, "git -c core.hooksPath=/dev/null push origin ")
+	switch {
+	case setup < 0:
+		t.Errorf("step %q does not run gh auth setup-git: git would have no credential to push with, or the token would be in the URL", push.Name)
+	case pushing < 0:
+		t.Errorf("step %q does not run `git -c core.hooksPath=/dev/null push origin`, want the push to the remote by its name", push.Name)
+	case setup > pushing:
+		t.Errorf("step %q sets up the credential helper after it pushes, want it before", push.Name)
+	}
+	for _, line := range strings.Split(push.Run, "\n") {
+		if strings.Contains(line, "git ") && strings.Contains(line, "push") && strings.Contains(line, "://") {
+			t.Errorf("step %q pushes with `%s`, want the remote by its name: a URL on a command line is where a token would be", push.Name, strings.TrimSpace(line))
+		}
+	}
+}
+
+// attestedVersion is the version the attestation step is run for: a directory of this name holds the files it reads.
+const attestedVersion = "9.9.9"
+
+// checkTheAttestationFailsTheJob holds the step that verifies to what it is there for: every file the vendoring
+// wrote has its attestation verified against quorum's repository, and the one that does not verify fails the job
+// before any step that commits. The script runs against a gh that records its calls, so an edit that lets the step
+// pass whatever the attestations say (a status ignored, one file named, the directory not read) fails on what the
+// script does and not on how it is written. What cannot run, the step's own settings and its first line, is read.
+func checkTheAttestationFailsTheJob(t *testing.T, j job) {
+	t.Helper()
+
+	at := stepRunning(j, "gh attestation verify")
+	if at < 0 {
+		t.Fatal("no step runs gh attestation verify")
+	}
+	verify := j.Steps[at]
+	files := []string{"one.json", "two.json", "three.json"}
+
+	t.Run("a failed verification stops the job before any step that commits", func(t *testing.T) {
+		if verify.ContinueOnError != nil && verify.ContinueOnError != false {
+			t.Errorf("step %q has continue-on-error %v, want none: a file that does not verify would not fail the job",
+				verify.Name, verify.ContinueOnError)
+		}
+		for _, s := range j.Steps[at:] {
+			for _, status := range []string{"always()", "failure()", "cancelled()"} {
+				if strings.Contains(s.If, status) {
+					t.Errorf("step %q runs `if: %s`, want no step from the verification on to run after a failure: "+
+						"it would commit what was not verified", s.Name, s.If)
+				}
+			}
+		}
+	})
+
+	t.Run("the script stops at the first command that fails", func(t *testing.T) {
+		first := ""
+		for _, line := range strings.Split(verify.Run, "\n") {
+			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+				first = line
+				break
+			}
+		}
+		if first != "set -euo pipefail" {
+			t.Errorf("step %q starts with `%s`, want `set -euo pipefail`: the loop would go on after a file that does not verify",
+				verify.Name, first)
+		}
+		if strings.Contains(verify.Run, "set +e") {
+			t.Errorf("step %q runs `set +e`, want a failed command to end the script", verify.Name)
+		}
+	})
+
+	t.Run("each file of the vendored directory is verified against quorum's repository", func(t *testing.T) {
+		calls, code, out := runTheAttestationScript(t, verify.Run, files, "")
+		if code != 0 {
+			t.Fatalf("the script exits %d though every attestation verifies:\n%s", code, out)
+		}
+		want := make([]string, 0, len(files))
+		for _, name := range files {
+			want = append(want, "attestation verify internal/contracts/quorum/"+attestedVersion+"/"+name+" --repo "+quorumRepository)
+		}
+		slices.Sort(calls)
+		slices.Sort(want)
+		if !slices.Equal(calls, want) {
+			t.Errorf("gh was called with %q, want one verification of each file the vendoring wrote: %q", calls, want)
+		}
+	})
+
+	t.Run("a file whose attestation does not verify fails the step", func(t *testing.T) {
+		calls, code, _ := runTheAttestationScript(t, verify.Run, files, "two.json")
+		if code == 0 {
+			t.Errorf("the script exits 0 though gh failed on two.json (it was called with %q): the job would go on to commit "+
+				"a file nobody verified", calls)
+		}
+	})
+
+	t.Run("a directory with no file fails the step", func(t *testing.T) {
+		calls, code, _ := runTheAttestationScript(t, verify.Run, nil, "")
+		if code == 0 {
+			t.Errorf("the script exits 0 for a directory with no file (gh was called with %q): a vendoring that wrote "+
+				"nothing would have nothing verified, and a commit of nothing it checked", calls)
+		}
+	})
+}
+
+// runTheAttestationScript runs the script as the runner runs a step with no shell named (bash -e), in a directory
+// that holds the files under internal/contracts/quorum/attestedVersion. The gh it finds first records each call's
+// arguments and fails for a call that names failOn. It returns the calls, one per element, and the exit code.
+func runTheAttestationScript(t *testing.T, script string, files []string, failOn string) (calls []string, code int, out string) {
+	t.Helper()
+
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal("bash is not on the PATH: the workflow's scripts run in it")
+	}
+	root, bin := t.TempDir(), t.TempDir()
+	vendored := filepath.Join(root, "internal", "contracts", "quorum", attestedVersion)
+	if err := os.MkdirAll(vendored, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if err := os.WriteFile(filepath.Join(vendored, name), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gh := `#!/bin/sh
+printf '%s\n' "$*" >> "$GH_CALLS"
+if [ -n "$GH_FAIL_ON" ]; then
+  case "$*" in *"$GH_FAIL_ON"*) exit 1 ;; esac
+fi
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(bin, "calls")
+
+	cmd := exec.CommandContext(t.Context(), bash, "-e", "-c", script)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"VERSION="+attestedVersion, "GH_CALLS="+record, "GH_FAIL_ON="+failOn)
+	output, runErr := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	switch {
+	case errors.As(runErr, &exit):
+		code = exit.ExitCode()
+	case runErr != nil:
+		t.Fatalf("the script did not run: %v", runErr)
+	}
+	if data, readErr := os.ReadFile(record); readErr == nil && strings.TrimSpace(string(data)) != "" {
+		calls = strings.Split(strings.TrimSpace(string(data)), "\n")
+	}
+	return calls, code, string(output)
+}
+
+// checkTheApprovalIsTheFallbacksAlone holds the body of the pull request to what each token does. A pull request
+// that GITHUB_TOKEN opens starts no run of the workflows by itself: its checks wait for an approval. One that the
+// App's token opens runs them as any other, and the body says so. The sentence in the wrong branch, or outside
+// both, would tell a reader to approve a run that starts on its own, or to wait for none that never comes.
+func checkTheApprovalIsTheFallbacksAlone(t *testing.T, j job) {
+	t.Helper()
+
+	const waiting, running = "wait for an approval", "checks run as those of any pull request"
+	at := stepRunning(j, "gh pr create")
+	if at < 0 {
+		t.Fatal("no step runs gh pr create")
+	}
+	script := j.Steps[at].Run
+	where := regexp.MustCompile(`(?ms)^if \[ "\$APP_CONFIGURED" = "true" \]; then\n(.*?)\n^else\n(.*?)\n^fi$`).
+		FindStringSubmatchIndex(script)
+	if where == nil {
+		t.Fatalf("step %q has no `if [ \"$APP_CONFIGURED\" = \"true\" ]; then ... else ... fi` that words the body for each token",
+			j.Steps[at].Name)
+	}
+	app, fallback := script[where[2]:where[3]], script[where[4]:where[5]]
+
+	if !strings.Contains(app, running) {
+		t.Errorf("the body's words for the App's token do not say its %s", running)
+	}
+	if strings.Contains(app, waiting) {
+		t.Errorf("the body's words for the App's token say its checks %s: they run on their own, as any pull request's", waiting)
+	}
+	if !strings.Contains(fallback, waiting) {
+		t.Errorf("the body's words for GITHUB_TOKEN do not say its checks %s: they do not run until a person approves them", waiting)
+	}
+	if strings.Contains(fallback, running) {
+		t.Errorf("the body's words for GITHUB_TOKEN say its %s: they wait for an approval", running)
+	}
+	if got, inFallback := strings.Count(script, waiting), strings.Count(fallback, waiting); got != inFallback {
+		t.Errorf("the script says %q %d times, %d of them outside the branch for GITHUB_TOKEN: it belongs there alone",
+			waiting, got, got-inFallback)
+	}
+
+	// What a branch words is what the body holds: both name one variable, and the body reads it after the branches.
+	words := regexp.MustCompile(`(?m)^\s*(\w+)="`)
+	appVar, fallbackVar := words.FindStringSubmatch(app), words.FindStringSubmatch(fallback)
+	if appVar == nil || fallbackVar == nil || appVar[1] != fallbackVar[1] {
+		t.Fatalf("the two branches word the body in %v and %v, want one variable each way: the body holds one of them",
+			appVar, fallbackVar)
+	}
+	if !strings.Contains(script[where[1]:], "${"+appVar[1]+"}") {
+		t.Errorf("the script never reads ${%s} after the branches: the body would not say what its checks do", appVar[1])
+	}
+}
+
+// Nothing the workflow reads from outside runs as code or names a path unchecked: the tag of quorum's latest
+// release is a value quorum's repository wrote, and it is matched against one pattern before anything uses it.
+func TestTheVendoringWorkflowTreatsWhatItReadsAsData(t *testing.T) {
+	_, j := vendoring(t)
+
+	if j.Name == "" || j.TimeoutMinutes <= 0 {
+		t.Errorf("the job is named %q and times out after %d minutes, want both set", j.Name, j.TimeoutMinutes)
+	}
+
+	release := stepRunning(j, "gh release view --repo "+quorumRepository)
+	if release < 0 || !strings.Contains(j.Steps[release].Run, "--json tagName") ||
+		!strings.Contains(j.Steps[release].Run, `^v[0-9]+\.[0-9]+\.[0-9]+$`) {
+		t.Error("the step that reads quorum's latest release must ask for its tagName and match it against " +
+			`^v[0-9]+\.[0-9]+\.[0-9]+$ before anything uses it`)
+	}
+
+	checkouts := 0
+	gitWrites := regexp.MustCompile(`\b(commit|push)\b`)
+	for _, s := range j.Steps {
+		if strings.Contains(s.Run, "${{") {
+			t.Errorf("step %q runs a script with an expression in it: pass the value through env, "+
+				"which the shell reads as data and never as code", s.Name)
+		}
+		if strings.HasPrefix(s.Uses, "actions/checkout@") {
+			checkouts++
+			if s.With["persist-credentials"] != false {
+				t.Errorf("step %q checks out with persist-credentials %v, want false: only the push carries a token, through gh's credential helper",
+					s.Name, s.With["persist-credentials"])
+			}
+		}
+		for _, line := range strings.Split(s.Run, "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "git ") && gitWrites.MatchString(line) && !strings.Contains(line, "-c core.hooksPath=/dev/null") {
+				t.Errorf("step %q runs `%s`, want no hook of the checkout to run: -c core.hooksPath=/dev/null", s.Name, line)
+			}
+			if strings.HasPrefix(line, "git add") && !strings.HasPrefix(line, "git add -- ") {
+				t.Errorf("step %q runs `%s`, want the paths it commits named after `--`: nothing else the job left in "+
+					"the working tree is committed", s.Name, line)
+			}
+		}
+	}
+	if checkouts != 1 {
+		t.Errorf("the job checks the repository out %d times, want once", checkouts)
+	}
+
+	for _, want := range []struct{ command, text string }{
+		{"git -c core.hooksPath=/dev/null commit", `--message "` + vendoringMessage + `"`},
+		{"git -c core.hooksPath=/dev/null push", `"HEAD:refs/heads/` + vendoringBranch + `"`},
+		{"gh pr create", `--head "` + vendoringBranch + `"`},
+		{"gh pr create", `--title "` + vendoringMessage + `"`},
+		{"gh pr create", "stored unread"},
+		{"gh pr create", "Allow GitHub Actions to create and approve pull requests"},
+	} {
+		at := stepRunning(j, want.command)
+		if at < 0 || !strings.Contains(j.Steps[at].Run, want.text) {
+			t.Errorf("the step that runs %q does not hold %s", want.command, want.text)
+		}
+	}
+
+	checkTheApprovalIsTheFallbacksAlone(t, j)
+
+	branchAsked := slices.ContainsFunc(j.Steps, func(s step) bool {
+		return strings.Contains(s.Run, "gh api") && strings.Contains(s.Run, "heads/"+vendoringBranch)
+	})
+	if !branchAsked {
+		t.Error("no step asks the remote for the branch " + vendoringBranch + ": a re-run, or the next week's run, " +
+			"would fail on the push or open a second pull request")
+	}
+
+	for _, setup := range []struct{ action, input, want string }{
+		{"actions/setup-go", "go-version-file", "go.mod"},
+		{"oven-sh/setup-bun", "bun-version-file", "web/package.json"},
+	} {
+		at := stepUsing(j, setup.action)
+		if at < 0 {
+			t.Errorf("no step sets %s up, which make generate needs", setup.action)
+			continue
+		}
+		if got := j.Steps[at].With[setup.input]; got != setup.want {
+			t.Errorf("%s reads its version from %v, want %s: the pin the rest of the repository holds", setup.action, got, setup.want)
+		}
+	}
+	if at := stepUsing(j, "actions/setup-go"); at >= 0 && j.Steps[at].With["cache"] != false {
+		t.Errorf("setup-go caches (%v): cache.yml saves the one snapshot of each key, and this job would race it", j.Steps[at].With["cache"])
 	}
 }

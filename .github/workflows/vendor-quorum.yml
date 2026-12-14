@@ -1,0 +1,214 @@
+# Vendors each new release of quorum, and proposes it in a pull request.
+#
+# The platform reads a result with the contracts of the release that wrote it, vendored under
+# internal/contracts/quorum by `make vendor-quorum`; a result of a release it does not hold is stored unread, and read
+# at the next start once the release is. Every Monday, and when someone asks, this job reads quorum's latest release
+# and, when the platform holds none of that version, vendors it, verifies the attestation of each file it vendored,
+# regenerates what the platform generates, and opens a pull request that a person reviews. It merges nothing.
+#
+# It stops, without failing, when the release is vendored already or when its branch exists on the remote: a re-run,
+# and the next week's run, neither fail nor open a second pull request. A branch left behind by a pull request closed
+# unmerged stops it too, until it is deleted.
+#
+# The push and the pull request use a GitHub App's token, minted once the commit exists: a push with GITHUB_TOKEN
+# starts no checks of the pull request, or holds them until someone approves them, while the push of an App starts
+# them like any other. With no App in the repository (APP_CLIENT_ID unset) the job falls back to GITHUB_TOKEN, which
+# needs "Allow GitHub Actions to create and approve pull requests" on in the repository's settings, and the pull
+# request says which of the two opened it.
+#
+# It runs from the default branch alone: a workflow_dispatch can be started on any branch, and the job would then vendor on
+# top of that branch and open a pull request carrying its commits. A run on a schedule is on the default branch already.
+#
+# What the job reads from outside is data: the tag of quorum's latest release is a value quorum's repository wrote,
+# matched against one pattern before anything uses it, and every value a script reads comes through env.
+name: Vendor quorum
+
+on:
+  schedule:
+  - cron: 0 6 * * 1
+  workflow_dispatch:
+
+permissions: {}
+
+# Never cancelled: a run cancelled between its push and its pull request leaves the branch that stops the next ones.
+concurrency:
+  group: vendor-quorum
+  cancel-in-progress: false
+
+jobs:
+  vendor:
+    name: Vendor the latest quorum release
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # the push of the fallback token
+      pull-requests: write # the pull request of the fallback token
+      attestations: read # for gh's verification of each file
+    env:
+      # `if:` cannot read secrets: the steps below read whether the App is there from this.
+      APP_CONFIGURED: ${{ secrets.APP_CLIENT_ID != '' }}
+    steps:
+    - name: Checks-out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    # The tag is the one thing quorum's repository chooses here: it is matched before any step uses it, and an error says
+    # nothing of what it held.
+    - name: Read quorum's latest release
+      id: release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+
+        tag=$(gh release view --repo this-is-tobi/quorum --json tagName --jq .tagName)
+        if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::quorum's latest release is tagged with no version of three numbers, such as v0.21.0"
+          exit 1
+        fi
+        echo "quorum's latest release is ${tag}"
+        echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+    - name: Stop when the release is vendored or proposed already
+      id: needed
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ steps.release.outputs.version }}
+      run: |
+        set -euo pipefail
+
+        if [ -d "internal/contracts/quorum/${VERSION}" ]; then
+          echo "quorum ${VERSION} is vendored already: nothing to do"
+          echo "proceed=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        # matching-refs answers every branch that starts with the name, so the exact one is looked for in what it lists.
+        refs=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/heads/chore/vendor-quorum-${VERSION}" --jq '.[].ref')
+        if grep -qxF "refs/heads/chore/vendor-quorum-${VERSION}" <<< "$refs"; then
+          echo "The branch chore/vendor-quorum-${VERSION} exists already, its pull request open or closed unmerged: nothing to do"
+          echo "proceed=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        echo "quorum ${VERSION} is not vendored: vendoring it"
+        echo "proceed=true" >> "$GITHUB_OUTPUT"
+
+    # Go and Bun for `make generate`, at the versions the rest of the repository pins. No cache: cache.yml saves the one
+    # snapshot of each setup-go key on main, and this job would race it.
+    - name: Set up Go
+      if: steps.needed.outputs.proceed == 'true'
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    - name: Set up Bun
+      if: steps.needed.outputs.proceed == 'true'
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version-file: web/package.json
+
+    - name: Vendor the release
+      if: steps.needed.outputs.proceed == 'true'
+      env:
+        VERSION: ${{ steps.release.outputs.version }}
+      run: make vendor-quorum VERSION="${VERSION}"
+
+    # The files on disk are the bytes the release attached, written as they were downloaded and checked against its
+    # SHA256SUMS: the attestation of each is the proof that quorum's workflow built them, which the sums cannot give.
+    # A file with none fails the job before any commit.
+    - name: Verify the attestation of each vendored file
+      if: steps.needed.outputs.proceed == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ steps.release.outputs.version }}
+      run: |
+        set -euo pipefail
+
+        shopt -s nullglob
+        files=("internal/contracts/quorum/${VERSION}"/*)
+        if [ "${#files[@]}" -eq 0 ]; then
+          echo "::error::make vendor-quorum wrote no file under internal/contracts/quorum/${VERSION}"
+          exit 1
+        fi
+        for file in "${files[@]}"; do
+          gh attestation verify "$file" --repo this-is-tobi/quorum
+        done
+
+    - name: Regenerate what the platform generates
+      if: steps.needed.outputs.proceed == 'true'
+      run: make generate
+
+    # No hook of the checkout runs. Only what the vendoring and the generation write is added: nothing else the job left
+    # in the working tree is committed.
+    - name: Commit the release on its branch
+      if: steps.needed.outputs.proceed == 'true'
+      env:
+        VERSION: ${{ steps.release.outputs.version }}
+      run: |
+        set -euo pipefail
+
+        git switch --create "chore/vendor-quorum-${VERSION}"
+        git add -- internal/contracts/quorum internal/store/db api/openapi.json web/src/types/api.d.ts
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git -c core.hooksPath=/dev/null commit --message "feat: read quorum ${VERSION}'s results"
+
+    # Minted once the commit exists, and only for what the push and the pull request write.
+    - name: Generate GitHub App token
+      id: app-token
+      if: steps.needed.outputs.proceed == 'true' && env.APP_CONFIGURED == 'true'
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ secrets.APP_CLIENT_ID }}
+        private-key: ${{ secrets.APP_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
+
+    # git asks gh for the credential when it pushes, and gh reads the token from GH_TOKEN: it is in no URL, on no command line and in
+    # no file.
+    - name: Push the branch
+      if: steps.needed.outputs.proceed == 'true'
+      env:
+        GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        VERSION: ${{ steps.release.outputs.version }}
+      run: |
+        set -euo pipefail
+
+        gh auth setup-git --hostname github.com
+        git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/chore/vendor-quorum-${VERSION}"
+
+    - name: Open the pull request
+      if: steps.needed.outputs.proceed == 'true'
+      env:
+        GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        VERSION: ${{ steps.release.outputs.version }}
+      run: |
+        set -euo pipefail
+
+        # The first and the last release the manifest lists, before this commit and with it.
+        span() { jq -r '"\(.versions[0].version) to \(.versions[-1].version)"'; }
+        before=$(git show HEAD^:internal/contracts/quorum/manifest.json | span)
+        after=$(span < internal/contracts/quorum/manifest.json)
+
+        if [ "$APP_CONFIGURED" = "true" ]; then
+          checks="This pull request was opened with a GitHub App's token, so its checks run as those of any pull request."
+        else
+          checks="This pull request was opened with GITHUB_TOKEN, because the repository holds no GitHub App's secrets: its checks wait for an approval, which is the review it needs anyway. The repository's setting \"Allow GitHub Actions to create and approve pull requests\" must be on for the workflow to open it."
+        fi
+
+        body=$(mktemp)
+        cat > "$body" <<EOF
+        Vendors the contracts of quorum ${VERSION}, the latest release of this-is-tobi/quorum, after the attestation of each file was verified against that repository. The releases the platform holds are ${before} now, and ${after} with this pull request.
+
+        ${checks}
+
+        A result written by quorum ${VERSION} is stored unread until this merges, and is read at the next start of the platform after that.
+
+        The suite runs against the release as it does against any change: a test or a page of the docs that names the last release read moves in this pull request, and a release that changes the shape of a result in a way the family v1 cannot read needs an adapter of its own (Vendoring a release, in docs/95-reference/30-quorum-releases.md).
+        EOF
+
+        gh pr create --head "chore/vendor-quorum-${VERSION}" --title "feat: read quorum ${VERSION}'s results" --body-file "$body"

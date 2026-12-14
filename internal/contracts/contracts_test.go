@@ -381,6 +381,31 @@ func TestAFieldIsReadUnderTheReleaseThatAddsItAndRefusedUnderTheOneBefore(t *tes
 	}
 }
 
+// A run's answer gives the tokens and the cost of a result's meta.usage, and says so absent from a public view:
+// a public view's meta is closed and lists no usage. A release that adds it to the view makes that line false, and
+// the pull request that vendors it fails here, until a person decides what the answer says of a public view's usage.
+func TestNoHeldPublicViewAllowsUsage(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	usage := map[string]any{"inputTokens": 1.0, "outputTokens": 1.0}
+	for _, version := range c.Versions() {
+		t.Run(version, func(t *testing.T) {
+			if err := c.Validate(version, "full", withMeta(t, "minimal.json", "usage", usage)); err != nil {
+				t.Fatalf("the full schema of %s refuses a usage as quorum writes it, which leaves nothing to say of the view: %v", version, err)
+			}
+			if err := c.Validate(version, "public", fixture(t, "public-view.json")); err != nil {
+				t.Fatalf("the public schema of %s refuses the public view fixture: %v", version, err)
+			}
+			if err := c.Validate(version, "public", withMeta(t, "public-view.json", "usage", usage)); err == nil {
+				t.Errorf("the public view of %s allows meta.usage: a run's answer says its tokens and cost are absent from a "+
+					"public view, which this release makes false", version)
+			}
+		})
+	}
+}
+
 // A review runs at most 256 profiles of at most 256 lenses each, the bound of the settings record's
 // maps, which quorum's reader holds meta.budgets to and no schema can state: so the bound is one
 // of every release the platform reads, and no result an older one wrote is over it.
