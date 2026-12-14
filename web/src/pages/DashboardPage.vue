@@ -24,6 +24,7 @@ import { useSession } from '~/composables/useSession'
 import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
 import { repositoryLink } from '~/lib/repository'
+import { changeLabel, changeLine } from '~/lib/words/change'
 import { ciAnchor } from '~/lib/words/ci'
 import {
   addCiStep,
@@ -59,7 +60,8 @@ import { count, numbered, relativeTime } from '~/lib/words/values'
  * findings are judged, how old they are and how often the panel's claims held, and what needs attention. Each
  * tile is one link to the list it counts, with the filter the platform wrote for it; each graph and the
  * attention card load and fail on their own, so one that fails never hides the rest, and the tiles' one read says
- * its failure once. A project the list does not hold is said once and never replaced by another. While it is the
+ * its failure once. Under the tiles, a project whose newest pull request run the summary names has one line of what
+ * that run changed, linked to the run. A project the list does not hold is said once and never replaced by another. While it is the
  * organization's only project and its own summary says no run was read, the card of steps to a first triage stands on top,
  * with the first step done (the design's 5.11).
  */
@@ -86,6 +88,7 @@ const name = computed(() => project.value?.name ?? slug.value)
 const repository = computed(() => project.value === undefined ? undefined : repositoryLink(project.value.repository))
 const summary = computed(() => stats.data.value?.summary)
 const lastRun = computed(() => summary.value?.lastRun)
+const change = computed(() => summary.value?.change)
 
 // An answer with no summary is a failure of the read as much as a refusal is.
 const problem = computed(() => stats.error.value ?? (stats.data.value !== null && stats.data.value.summary === undefined ? noSummary : undefined))
@@ -262,6 +265,13 @@ const tiles = computed<Tile[]>(() => {
         </template>
       </StatTile>
     </div>
+
+    <!-- The newest pull request run's change: one link to the run, drawn where the tiles are, and not while they say they did not load. -->
+    <p v-if="change && state === 'ready'" data-change class="text-sm">
+      <span class="text-muted-foreground">{{ changeLabel }}</span> <RouterLink :to="{ name: 'run', params: { project: slug, run: change.run } }" class="inline-flex min-h-6 items-center underline underline-offset-3">
+        {{ changeLine(change.pullRequest, change.new, change.notSeen, change.gaps) }}
+      </RouterLink>
+    </p>
 
     <template v-if="!noRun">
       <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">

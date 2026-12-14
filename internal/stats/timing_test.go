@@ -3,6 +3,7 @@
 package stats_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"slices"
@@ -20,6 +21,11 @@ const capBound = 400 * time.Millisecond
 
 // The race detector slows what it watches by a factor that depends on the machine, so a bound on a time is no
 // bound under it: this test is built without it, and run by `make test-perf` and by a job of CI's own.
+
+// pullRequestClaims are the claims of a CI job of a pull request, in the shape the token service keeps with a run.
+const pullRequestClaims = `{"forge": "github", "host": "github.com", "repository": "example/project", "repositoryId": 74,
+	"workflow": ".github/workflows/quorum.yml", "ref": "refs/pull/231/merge", "event": "pull_request", "pullRequest": 231,
+	"commit": "3333333333333333333333333333333333333333", "runId": 1234, "runAttempt": 1}`
 
 func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 	const (
@@ -41,6 +47,8 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 	p.AsOwner(func(o platformtest.Owner) {
 		o.Exec("select set_config('seed.now', $1, true)", clock.Now().UTC().Format(time.RFC3339Nano))
 		o.Exec(string(seed))
+		// The newest run of acme-payments is a pull request's, as the token service keeps a CI job's claims with a run.
+		o.Exec("update runs set provenance = 'ci', claims = $1::jsonb where number = 100 and project_id = (select id from projects where slug = 'acme-payments')", pullRequestClaims)
 	})
 	seeded := time.Since(started)
 	t.Logf("the seed took %v", seeded)
@@ -56,6 +64,23 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		t.Fatalf("the seed holds %d runs and %d findings, want 130 and 1150", runs, findings)
 	}
 	admin, _ := p.SignIn("ada", authz.Admin)
+
+	// The dashboard of acme-payments draws the change line of a pull request's run, which costs the findings the run made and the
+	// open ones it did not see: the timing is of that path only if the project has such a run, so that the test says it has.
+	var dashboard struct {
+		Summary struct {
+			Change *struct {
+				Run         int `json:"run"`
+				PullRequest int `json:"pullRequest"`
+			} `json:"change"`
+		} `json:"summary"`
+	}
+	if rec := p.Do(http.MethodGet, "/v1/projects/acme-payments", admin, ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &dashboard) != nil {
+		t.Fatalf("the dashboard of acme-payments answered %d %q", rec.Code, rec.Body)
+	}
+	if change := dashboard.Summary.Change; change == nil || change.Run != 100 || change.PullRequest != 231 {
+		t.Fatalf("the dashboard's change line is %+v, want run 100 of pull request 231: the seed holds a pull request's run, so that the timing reaches the change line's path", change)
+	}
 
 	// The calls at an API's maximum, which have capBound in place of the pages' bound.
 	atTheCap := []string{

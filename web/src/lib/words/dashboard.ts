@@ -42,9 +42,14 @@ export function openLine(undecided: number, unreviewed: number): string {
   return `${count(undecided)} undecided${unreviewed > 0 ? ` · ${count(unreviewed)} unreviewed` : ''}`
 }
 
+/** What a run says of its gaps: `no gap`, `1 gap`, `2 gaps`. */
+export function gapWords(gaps: number): string {
+  return gaps === 0 ? 'no gap' : plural(gaps, 'gap')
+}
+
 /** What the last run tile says after the time: its kept findings and whether its result lists a gap. */
 export function lastRunAfterTime(kept: number, gaps: number): string {
-  return ` · ${count(kept)} kept · ${gaps === 0 ? 'no gap' : plural(gaps, 'gap')}`
+  return ` · ${count(kept)} kept · ${gapWords(gaps)}`
 }
 
 /** The last run tile's line: `2h ago · 4 kept · no gap`, or `· 2 gaps`. */

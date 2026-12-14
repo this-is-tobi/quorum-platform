@@ -1,6 +1,8 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
-import { decide, expect, freshSlug, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { createHash } from 'node:crypto'
+import { changedResult, decide, expect, freshSlug, githubJob, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
+import { markRunAsCI } from './stack'
 
 // A project's dashboard: what each figure counts is the list it opens, the graphs swap between the chart and the
 // table, a tooltip shows on hover and goes on escape, the tiles stack on a phone, and the charts' own chunk is
@@ -30,9 +32,9 @@ test.afterAll(async () => {
 const openGraph = (page: Page) => page.getByRole('region', { name: 'Open findings by judgement, per profile', exact: true })
 const shown = (page: Page) => page.locator('p[aria-live="polite"]')
 
-async function openDashboard(page: Page) {
+async function openDashboard(page: Page, project = slug) {
   await signIn(page, people.admin.subject)
-  await page.goto(`/projects/${slug}`)
+  await page.goto(`/projects/${project}`)
   await expect(openGraph(page).getByRole('figure')).toBeVisible()
   await expectSettled(page)
 }
@@ -101,6 +103,53 @@ test('lists as many findings as each figure counts, from the tiles and from ever
     await page.goto(href)
     await expect(shown(page)).toHaveText(new RegExp(`^${number} of \\d+$`))
   }
+})
+
+/**
+ * A result of the code-review profile, as run `n` of its project: it keeps a finding in each file of `keeps` and reviews each
+ * file of `reviews` whole as well. A finding's fingerprint is its file's, so that a file's finding is the same in every run.
+ */
+function reviewing(n: number, keeps: string[], reviews: string[] = []) {
+  return changedResult('minimal', (result) => {
+    const [template] = result.kept as Array<Record<string, unknown>>
+    result.kept = keeps.map((file) => {
+      const sum = createHash('sha256').update(file).digest('hex')
+      return { ...template, file, id: sum.slice(16, 28), fingerprint: `${sum.slice(0, 16)}:1` }
+    })
+    const meta = result.meta as { durationMs: number, profiles: Record<string, { coverage: unknown[] }> }
+    meta.durationMs = n
+    meta.profiles['code-review']!.coverage = [...keeps, ...reviews].map(file => ({ file, status: 'reviewed' }))
+  })
+}
+
+test('a pull request\'s run shows its change line', async ({ page }) => {
+  // A project with no run that CI submitted for a pull request draws no line.
+  await openDashboard(page)
+  await expect(page.locator('[data-change]')).toHaveCount(0)
+
+  // Run 1 found the handler's finding. Run 2, a pull request's, found two more and reviewed the handler whole without finding it
+  // again. Run 3, a push's, came after it and is not the line's.
+  const project = freshSlug('dash-pr')
+  await newProject(admin, project)
+  const runs = [reviewing(1, ['src/handler.ts']), reviewing(2, ['src/a.ts', 'src/b.ts'], ['src/handler.ts']), reviewing(3, [])]
+  for (const result of runs) {
+    const stored = await upload(admin, project, result)
+    expect(stored.status(), await stored.text()).toBe(201)
+  }
+  markRunAsCI(project, 2, { ...githubJob, event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231 })
+  markRunAsCI(project, 3, githubJob)
+
+  await openDashboard(page, project)
+  const change = page.locator('[data-change]')
+  await expect(change).toHaveText('Change pull request 231: 2 new, 1 not seen (its file reviewed whole), no gap')
+
+  // The line is one link to the run, which the keyboard follows.
+  const link = change.locator('a')
+  await expect(link).toHaveAttribute('href', `/projects/${project}/runs/2`)
+  await link.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`/projects/${project}/runs/2$`))
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Run #2')
 })
 
 test('swaps a graph between its chart and its table, and back', async ({ page }) => {

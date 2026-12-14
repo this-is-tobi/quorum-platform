@@ -929,6 +929,33 @@ export interface components {
             /** @description The name the certificate is for. */
             name: string;
         };
+        ChangeLine: {
+            /**
+             * Format: int64
+             * @description The gaps its result lists.
+             */
+            gaps: number;
+            /**
+             * Format: int64
+             * @description The findings the run made: its kept findings that no earlier run had found.
+             */
+            new: number;
+            /**
+             * Format: int64
+             * @description The open findings of the profiles the run ran that it holds no occurrence of while it reviewed their file whole.
+             */
+            notSeen: number;
+            /**
+             * Format: int64
+             * @description The pull request's number, as the run's claims name it.
+             */
+            pullRequest: number;
+            /**
+             * Format: int64
+             * @description The run's number in its project.
+             */
+            run: number;
+        };
         Choices: {
             /** @description The first admin's variable, when it is set. */
             bootstrap?: components["schemas"]["Bootstrap"];
@@ -2370,6 +2397,8 @@ export interface components {
             run: number;
         };
         Summary: {
+            /** @description What the newest pull request run says of its change. Absent while no run that was read is a CI job's on a pull request. */
+            change?: components["schemas"]["ChangeLine"];
             /**
              * Format: int64
              * @description The findings a person judged in the last 7 days, batches included.

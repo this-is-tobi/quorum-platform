@@ -304,6 +304,10 @@ test.describe('the views of the shared server', () => {
         expect(submitted.status(), await submitted.text()).toBe(201)
         markRunAsCI(ciRun, 1, githubJob)
         ciRunFinding = (await queueOf(person, ciRun))[0]!.number
+        // A second run of it, a pull request's, which the dashboard's change line is of.
+        const pullRequest = await upload(person, ciRun, resultFile('minimal'))
+        expect(pullRequest.status(), await pullRequest.text()).toBe(201)
+        markRunAsCI(ciRun, 2, { ...githubJob, event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231 })
         // The long queue of the focus check: more rows than a screen holds, ten of which it selects.
         longQueue = freshSlug('a11y-long')
         await newProject(person, longQueue)
