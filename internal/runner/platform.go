@@ -231,14 +231,20 @@ func (s *session) exchange(ctx context.Context, ciToken string) (string, *failur
 	if got.status != http.StatusOK {
 		return "", refusedBy(got)
 	}
-	var exchanged struct {
+	return bearerOf(got)
+}
+
+// bearerOf is the submit token a 200 of the token service gives, RFC 6749 section 5.1's access_token of the type Bearer, for
+// the exchange and for the device grant alike.
+func bearerOf(a answer) (string, *failure) {
+	var given struct {
 		AccessToken string `json:"access_token"`
 		TokenType   string `json:"token_type"`
 	}
-	if json.Unmarshal(got.body, &exchanged) != nil || !usable(exchanged.AccessToken) || !strings.EqualFold(exchanged.TokenType, "Bearer") {
+	if json.Unmarshal(a.body, &given) != nil || !usable(given.AccessToken) || !strings.EqualFold(given.TokenType, "Bearer") {
 		return "", unreadable()
 	}
-	return exchanged.AccessToken, nil
+	return given.AccessToken, nil
 }
 
 // report is what a submission came to: the lines that say it, and the number of the run.

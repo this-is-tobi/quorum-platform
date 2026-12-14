@@ -16,7 +16,7 @@ const decideDeviceLogin = `-- name: DecideDeviceLogin :one
 update device_logins
 set state = $1, person_id = $2::uuid, decided_at = $3::timestamptz
 where project_id = $4 and user_hash = $5 and state = 'pending' and expires_at > $3::timestamptz
-returning expires_at
+returning decided_at::timestamptz as decided_at
 `
 
 type DecideDeviceLoginParams struct {
@@ -28,8 +28,9 @@ type DecideDeviceLoginParams struct {
 }
 
 // A person allows or denies the sign-in that waits under a code at a project, once: a code that was decided, used or
-// ended, or that no sign-in of this project holds, is not found. The end the code has is returned, so that the person
-// is told until when the terminal may take what was allowed. Its time is the platform's clock, the one that began it.
+// ended, or that no sign-in of this project holds, is not found. The time of the decision is returned, so that the person
+// is told until when the token that an allowed sign-in gives will last: its ten minutes begin there. It is the platform's
+// clock, the one that began the sign-in.
 func (q *Queries) DecideDeviceLogin(ctx context.Context, arg DecideDeviceLoginParams) (time.Time, error) {
 	row := q.db.QueryRow(ctx, decideDeviceLogin,
 		arg.State,
@@ -38,9 +39,9 @@ func (q *Queries) DecideDeviceLogin(ctx context.Context, arg DecideDeviceLoginPa
 		arg.ProjectID,
 		arg.UserHash,
 	)
-	var expires_at time.Time
-	err := row.Scan(&expires_at)
-	return expires_at, err
+	var decided_at time.Time
+	err := row.Scan(&decided_at)
+	return decided_at, err
 }
 
 const deleteEndedDeviceLogins = `-- name: DeleteEndedDeviceLogins :execrows
@@ -87,6 +88,27 @@ func (q *Queries) DeviceLoginByHash(ctx context.Context, deviceHash []byte) (Dev
 		&i.ExpiresAt,
 	)
 	return i, err
+}
+
+const deviceLoginStartedAt = `-- name: DeviceLoginStartedAt :one
+select created_at from device_logins
+where project_id = $1 and user_hash = $2 and state = 'pending' and expires_at > $3::timestamptz
+`
+
+type DeviceLoginStartedAtParams struct {
+	ProjectID uuid.UUID
+	UserHash  []byte
+	Now       time.Time
+}
+
+// When the terminal began the sign-in that waits under a code at a project, for the first step of the page, which asks
+// what a code is before it shows what it would allow and changes nothing. What it finds is what DecideDeviceLogin
+// would decide: a code that was decided, used or ended, or that no sign-in of this project holds, is not found.
+func (q *Queries) DeviceLoginStartedAt(ctx context.Context, arg DeviceLoginStartedAtParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, deviceLoginStartedAt, arg.ProjectID, arg.UserHash, arg.Now)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
 }
 
 const insertDeviceLogin = `-- name: InsertDeviceLogin :one
@@ -141,7 +163,7 @@ func (q *Queries) TouchDeviceLogin(ctx context.Context, arg TouchDeviceLoginPara
 const useDeviceLogin = `-- name: UseDeviceLogin :one
 update device_logins set state = 'used'
 where id = $1 and state = 'allowed' and expires_at > $2::timestamptz
-returning person_id, project_id
+returning person_id, project_id, decided_at::timestamptz as decided_at
 `
 
 type UseDeviceLoginParams struct {
@@ -152,14 +174,16 @@ type UseDeviceLoginParams struct {
 type UseDeviceLoginRow struct {
 	PersonID  *uuid.UUID
 	ProjectID uuid.UUID
+	DecidedAt time.Time
 }
 
 // The terminal takes what a person allowed, once: the state moves from allowed to used in this one statement, and only
 // the poll that it returns a row to may mint a token. Two polls at once for one code are two of these, and the row's lock
-// makes the second read the first's result and find nothing. A sign-in that ended is not taken.
+// makes the second read the first's result and find nothing. A sign-in that ended is not taken. The time the person allowed
+// it is returned, which is where the token's ten minutes begin.
 func (q *Queries) UseDeviceLogin(ctx context.Context, arg UseDeviceLoginParams) (UseDeviceLoginRow, error) {
 	row := q.db.QueryRow(ctx, useDeviceLogin, arg.ID, arg.Now)
 	var i UseDeviceLoginRow
-	err := row.Scan(&i.PersonID, &i.ProjectID)
+	err := row.Scan(&i.PersonID, &i.ProjectID, &i.DecidedAt)
 	return i, err
 }

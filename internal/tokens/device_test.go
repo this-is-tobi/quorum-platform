@@ -114,8 +114,8 @@ func TestADeviceCodeGivesOneTokenOnce(t *testing.T) {
 	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Pragma") != "no-cache" {
 		t.Error("the answer that holds a token may be cached")
 	}
-	if answer.ExpiresIn != 600 || answer.TokenType != "Bearer" || answer.IssuedTokenType != accessType || !strings.HasPrefix(answer.AccessToken, authn.SubmitTokenPrefix) {
-		t.Errorf("the answer is %+v, want a submit token of 600 seconds", answer)
+	if answer.ExpiresIn != 595 || answer.TokenType != "Bearer" || answer.IssuedTokenType != accessType || !strings.HasPrefix(answer.AccessToken, authn.SubmitTokenPrefix) {
+		t.Errorf("the answer is %+v, want a submit token of the 595 seconds left of the ten the allow began", answer)
 	}
 	// The code is spent: the same code asks again and finds nothing, whoever asks.
 	refused(t, e.poll(started.DeviceCode), http.StatusBadRequest, "token.invalid-grant", "invalid_grant", titleInvalidGrant)
@@ -271,23 +271,42 @@ func TestTheDeviceTokenHoldsOnlyWhileThePersonsRoleDoes(t *testing.T) {
 	})
 }
 
-func TestTheDeviceTokenLivesTenMinutes(t *testing.T) {
+// The ten minutes of a device token are counted from the allow, which is the time the page tells the person: a code that was
+// allowed late is no shorter lived for it, and the terminal that takes the token a few seconds after is given what is left.
+func TestTheDeviceTokenLivesTenMinutesFromTheAllow(t *testing.T) {
 	e := newEnv(t)
 	tia, _ := e.SignIn("tia", authz.Triager)
-	token := e.allowed(tia)
+	started := e.start()
+	e.clock.Advance(9 * time.Minute)
 
+	rec := e.decide(tia, started.UserCode, "allow")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("allowing answered %d %q, want 200", rec.Code, rec.Body)
+	}
+	end := decode[struct {
+		ExpiresAt time.Time `json:"expiresAt"`
+	}](t, rec).ExpiresAt
+	if want := store.Timestamp(e.clock.Now().Add(10 * time.Minute)); !end.Equal(want) {
+		t.Errorf("the allow answers expiresAt %v, want %v, ten minutes after the allow", end, want)
+	}
+	e.clock.Advance(5 * time.Second)
+	answer := issued(t, e.poll(started.DeviceCode))
+	if answer.ExpiresIn != 595 {
+		t.Errorf("expires_in is %d, want 595: the seconds left of the ten that began at the allow", answer.ExpiresIn)
+	}
 	var expires time.Time
 	e.AsOwner(func(o platformtest.Owner) { o.Scan([]any{&expires}, "select expires_at from submit_tokens") })
-	if want := store.Timestamp(e.clock.Now().Add(10 * time.Minute)); !expires.Equal(want) {
-		t.Errorf("expires_at is %v, want %v, 600 seconds after the poll", expires, want)
+	if !expires.Equal(end) {
+		t.Errorf("expires_at is %v, want %v, the time the allow gave the person", expires, end)
 	}
 
-	e.clock.Advance(599 * time.Second)
-	if rec := e.submit(token, slug, result(t, 1)); rec.Code != http.StatusCreated {
-		t.Fatalf("an upload 599 seconds after the poll answered %d %q, want 201", rec.Code, rec.Body)
+	e.clock.Advance(end.Sub(e.clock.Now()) - time.Second)
+	if rec := e.submit(answer.AccessToken, slug, result(t, 1)); rec.Code != http.StatusCreated {
+		t.Fatalf("an upload one second before the end the allow gave answered %d %q, want 201", rec.Code, rec.Body)
 	}
 	e.clock.Advance(2 * time.Second)
-	problemIs(t, e.submit(token, slug, result(t, 2)), http.StatusUnauthorized, "auth.token-invalid", titleTokenGone, invalidToken)
+	problemIs(t, e.submit(answer.AccessToken, slug, result(t, 2)), http.StatusUnauthorized, "auth.token-invalid", titleTokenGone, invalidToken)
 }
 
 // Two polls of one allowed code that reach the database together are told apart by the one statement that spends the code:
@@ -619,6 +638,49 @@ func TestAStoredCodePolledFasterThanItsIntervalIsCounted(t *testing.T) {
 	}
 	if seconds, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || seconds < 1 {
 		t.Errorf("Retry-After is %q, want whole seconds", rec.Header().Get("Retry-After"))
+	}
+}
+
+// The polls the limit leaves alone are bounded in total, and not only one sign-in by one: a source that starts as many sign-ins
+// as it may and polls each at its interval spends an allowance of its own, the server's, and past it the polls are counted like
+// any request and meet the limit. The limiter's clock is frozen, so that nothing is given back.
+func TestThePollsLeftAloneAreBoundedInTotal(t *testing.T) {
+	const signIns, allowance, left = 30, 40, 5
+	frozen := time.Now()
+	limiter := api.NewSourceLimiter(60, signIns+left, 1000, 100, func() time.Time { return frozen }).WithExemptions(1, allowance)
+	forge, _ := serveForge(t)
+	e := newEnvLimited(t, forge, limiter)
+	var codes []string
+	for range signIns {
+		codes = append(codes, e.start().DeviceCode)
+	}
+
+	var answered int
+	var throttled *httptest.ResponseRecorder
+	for round := 0; throttled == nil && round < 10; round++ {
+		e.clock.Advance(5 * time.Second)
+		for _, code := range codes {
+			rec := e.poll(code)
+			if rec.Code == http.StatusTooManyRequests {
+				throttled = rec
+				break
+			}
+			refused(t, rec, http.StatusBadRequest, "token.authorization-pending", "authorization_pending", titlePending)
+			answered++
+		}
+	}
+
+	if throttled == nil {
+		t.Fatalf("%d polls at their interval were all answered: nothing bounds the polls the limit leaves alone", answered)
+	}
+	if want := allowance + left; answered != want {
+		t.Errorf("%d polls were answered before the limit, want %d: the allowance of %d left alone, then the %d the source had left", answered, want, allowance, left)
+	}
+	if body := platformtest.ProblemOf(t, throttled); body["code"] != "request.throttled" {
+		t.Errorf("the poll past the allowance answered %v, want 429 request.throttled", body)
+	}
+	if seconds, err := strconv.Atoi(throttled.Header().Get("Retry-After")); err != nil || seconds < 1 {
+		t.Errorf("Retry-After is %q, want whole seconds", throttled.Header().Get("Retry-After"))
 	}
 }
 

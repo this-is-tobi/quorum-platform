@@ -32,6 +32,7 @@ const (
 	startPath   = "/auth/device"
 	tokenPath   = "/v1/token"
 	decidePath  = "/v1/projects/" + slug + "/device-sign-ins"
+	checkPath   = decidePath + "/check"
 	formType    = "application/x-www-form-urlencoded"
 	deviceGrant = "urn:ietf:params:oauth:grant-type:device_code"
 	runner      = "quorum-runner"
@@ -122,6 +123,21 @@ func (e *env) decide(cookie *http.Cookie, code, decision string) *httptest.Respo
 func (e *env) decideAt(path string, cookie *http.Cookie, code, decision string) *httptest.ResponseRecorder {
 	e.T.Helper()
 	body, err := json.Marshal(map[string]string{"userCode": code, "decision": decision})
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	return e.Do(http.MethodPost, path, cookie, string(body))
+}
+
+// check is the first step of the page: the code a person typed, asked after and nothing decided.
+func (e *env) check(cookie *http.Cookie, code string) *httptest.ResponseRecorder {
+	e.T.Helper()
+	return e.checkAt(checkPath, cookie, code)
+}
+
+func (e *env) checkAt(path string, cookie *http.Cookie, code string) *httptest.ResponseRecorder {
+	e.T.Helper()
+	body, err := json.Marshal(map[string]string{"userCode": code})
 	if err != nil {
 		e.T.Fatal(err)
 	}
@@ -439,6 +455,147 @@ func TestWrongCodesAreLimitedPerSession(t *testing.T) {
 	})
 }
 
+// The first step of the page asks what a code is before the person is shown it: when the terminal began, and nothing else.
+func TestTheCheckAnswersWhenTheTerminalBeganAndChangesNothing(t *testing.T) {
+	e := newEnv(t)
+	started := e.start()
+	began := store.Timestamp(e.clock.Now())
+	e.clock.Advance(90 * time.Second)
+
+	rec := e.check(e.triager, strings.ToLower(started.UserCode))
+
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("checking answered %d as %q with %q, want 200 JSON", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
+	}
+	var members map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &members); err != nil {
+		t.Fatal(err)
+	}
+	if len(members) != 1 {
+		t.Errorf("the answer holds %v, want startedAt and nothing else: the code, the person and the decision are not told", members)
+	}
+	if got := decode[device.DeviceSignInChecked](t, rec); !got.StartedAt.Equal(began) {
+		t.Errorf("startedAt is %v, want %v, when the terminal began the sign-in", got.StartedAt, began)
+	}
+
+	// It is asked as often as the person likes, and what it asked after waits for a decision still.
+	if again := e.check(e.triager, started.UserCode); again.Code != http.StatusOK {
+		t.Errorf("checking again answered %d %q, want 200", again.Code, again.Body)
+	}
+	var state string
+	var person *uuid.UUID
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&state, &person}, "select state, person_id from device_logins where user_hash = $1", userHash(started))
+	})
+	if state != "pending" || person != nil {
+		t.Errorf("the sign-in is %q by %v after two checks, want pending and decided by no one", state, person)
+	}
+	if rec := e.decide(e.triager, started.UserCode, "allow"); rec.Code != http.StatusOK {
+		t.Errorf("allowing after a check answered %d %q, want 200", rec.Code, rec.Body)
+	}
+}
+
+// The check has the answers of the decision for what is wrong with the request, so that the page says the same under the field at the
+// first step as at the second.
+func TestTheCheckRefusesAsTheDecisionDoes(t *testing.T) {
+	t.Run("a role without runs.upload and no session", func(t *testing.T) {
+		e := newEnv(t)
+		started := e.start()
+
+		refused(t, e.check(e.viewer, started.UserCode), http.StatusForbidden, "authz.denied", titleDenied)
+		refused(t, e.check(nil, started.UserCode), http.StatusUnauthorized, "auth.required", "Sign in first.")
+		if rec := e.check(e.admin, started.UserCode); rec.Code != http.StatusOK {
+			t.Errorf("an admin's check answered %d %q, want 200", rec.Code, rec.Body)
+		}
+	})
+	t.Run("a code that is wrong, decided or ended", func(t *testing.T) {
+		e := newEnv(t)
+		decided, ended := e.start(), e.start()
+		e.decide(e.admin, decided.UserCode, "deny")
+		e.clock.Advance(device.CodeLifetime)
+		waiting := e.start()
+
+		refused(t, e.check(e.triager, wrongCodes[0]), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+		refused(t, e.check(e.triager, "not a code"), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+		refused(t, e.check(e.triager, decided.UserCode), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+		refused(t, e.check(e.triager, ended.UserCode), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+		if rec := e.check(e.triager, waiting.UserCode); rec.Code != http.StatusOK {
+			t.Errorf("the code that waits answered %d %q, want 200", rec.Code, rec.Body)
+		}
+	})
+	t.Run("a project that is archived or missing", func(t *testing.T) {
+		e := newEnv(t)
+		started := e.start()
+
+		refused(t, e.checkAt("/v1/projects/no-such-project/device-sign-ins/check", e.triager, started.UserCode),
+			http.StatusNotFound, "project.not-found", titleNoProject)
+		if rec := e.Do(http.MethodPost, "/v1/projects/"+slug+"/archive", e.admin, ""); rec.Code != http.StatusOK {
+			t.Fatalf("archiving answered %d %q, want 200", rec.Code, rec.Body)
+		}
+		refused(t, e.check(e.triager, started.UserCode), http.StatusConflict, "project.archived", slug+" is archived: it takes no new result.")
+	})
+	t.Run("a body that holds no code", func(t *testing.T) {
+		e := newEnv(t)
+
+		for _, body := range []string{`{}`, `{"userCode":""}`, `{"userCode":"` + strings.Repeat("B", 65) + `"}`} {
+			if rec := e.Do(http.MethodPost, checkPath, e.triager, body); rec.Code != http.StatusUnprocessableEntity {
+				t.Errorf("the body %.40q answered %d %q, want 422", body, rec.Code, rec.Body)
+			}
+		}
+	})
+}
+
+// A wrong code is counted for the person whichever of the two routes read it: five in ten minutes, over both.
+func TestTheCheckAndTheDecisionShareTheCountOfWrongCodes(t *testing.T) {
+	t.Run("wrong codes of both are the person's five", func(t *testing.T) {
+		e := newEnv(t)
+		started := e.start()
+
+		refused(t, e.check(e.triager, wrongCodes[0]), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+		refused(t, e.decide(e.triager, wrongCodes[1], "allow"), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+		refused(t, e.check(e.triager, wrongCodes[2]), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+		refused(t, e.decide(e.triager, wrongCodes[3], "deny"), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+		refused(t, e.check(e.triager, wrongCodes[4]), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+
+		checked := e.check(e.triager, started.UserCode)
+		body := refused(t, checked, http.StatusTooManyRequests, "request.throttled", titleTooManyCodes)
+		if seconds, err := strconv.Atoi(checked.Header().Get("Retry-After")); err != nil || seconds < 1 || seconds > 600 {
+			t.Errorf("Retry-After is %q, want whole seconds up to 600 (%v)", checked.Header().Get("Retry-After"), body)
+		}
+		refused(t, e.decide(e.triager, started.UserCode, "allow"), http.StatusTooManyRequests, "request.throttled", titleTooManyCodes)
+		// Another person is not held by what tia mistyped, and the count empties after ten minutes.
+		other, _ := e.SignIn("tom", authz.Triager)
+		if rec := e.check(other, started.UserCode); rec.Code != http.StatusOK {
+			t.Errorf("another person's check answered %d %q, want 200", rec.Code, rec.Body)
+		}
+		e.clock.Advance(10 * time.Minute)
+		started = e.start()
+		if rec := e.check(e.triager, started.UserCode); rec.Code != http.StatusOK {
+			t.Errorf("a right code ten minutes after the wrong ones answered %d %q, want 200", rec.Code, rec.Body)
+		}
+	})
+	t.Run("a right code and a request refused before its code is read cost nothing", func(t *testing.T) {
+		e := newEnv(t)
+		started := e.start()
+
+		for range 6 {
+			if rec := e.check(e.triager, started.UserCode); rec.Code != http.StatusOK {
+				t.Fatalf("a right code answered %d %q, want 200", rec.Code, rec.Body)
+			}
+			if rec := e.Do(http.MethodPost, checkPath, e.triager, `{}`); rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("a body with no code answered %d %q, want 422", rec.Code, rec.Body)
+			}
+			if rec := e.checkAt("/v1/projects/no-such-project/device-sign-ins/check", e.triager, wrongCodes[0]); rec.Code != http.StatusNotFound {
+				t.Fatalf("a project that does not exist answered %d %q, want 404", rec.Code, rec.Body)
+			}
+		}
+
+		if rec := e.decide(e.triager, started.UserCode, "allow"); rec.Code != http.StatusOK {
+			t.Errorf("the right code after eighteen requests answered %d %q, want 200", rec.Code, rec.Body)
+		}
+	})
+}
+
 func TestAViewerCannotAllowACode(t *testing.T) {
 	e := newEnv(t)
 	started := e.start()
@@ -476,15 +633,16 @@ func TestAnExpiredCodeCannotBeAllowed(t *testing.T) {
 func TestACodeIsDecidedOnceByOnePerson(t *testing.T) {
 	e := newEnv(t)
 	allowed, denied := e.start(), e.start()
+	e.clock.Advance(4 * time.Minute)
 
 	rec := e.decide(e.triager, strings.ToLower(allowed.UserCode), "allow")
 
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("allowing answered %d as %q with %q, want 200 JSON", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
 	}
-	got := decode[device.Decided](t, rec)
+	got := decode[device.DeviceSignInDecided](t, rec)
 	if want := store.Timestamp(e.clock.Now().Add(10 * time.Minute)); got.Decision != "allowed" || !got.ExpiresAt.Equal(want) {
-		t.Errorf("the answer is %+v, want allowed, until the code's end %v", got, want)
+		t.Errorf("the answer is %+v, want allowed, until ten minutes after the allow, %v", got, want)
 	}
 	var state string
 	var person uuid.UUID
@@ -499,7 +657,7 @@ func TestACodeIsDecidedOnceByOnePerson(t *testing.T) {
 	// A decided code waits for no one: a second decision, either way, is a code no sign-in holds.
 	refused(t, e.decide(e.admin, allowed.UserCode, "deny"), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
 	rec = e.decide(e.admin, denied.UserCode, "deny")
-	if got := decode[device.Decided](t, rec); rec.Code != http.StatusOK || got.Decision != "denied" {
+	if got := decode[device.DeviceSignInDecided](t, rec); rec.Code != http.StatusOK || got.Decision != "denied" {
 		t.Errorf("denying answered %d %+v, want 200 denied", rec.Code, got)
 	}
 	var states []string
@@ -528,6 +686,21 @@ func TestADecisionOfAProjectThatIsArchivedOrMissingIsRefused(t *testing.T) {
 	refused(t, e.decide(e.triager, started.UserCode, "allow"), http.StatusConflict, "project.archived", slug+" is archived: it takes no new result.")
 	if n := e.count("select count(*) from device_logins where state = 'pending'"); n != 1 {
 		t.Errorf("%d sign-ins wait, want the one an archived project did not allow", n)
+	}
+}
+
+// A terminal that begins a sign-in for an archived project is told so at once, as an upload is, and is not given a code that
+// the project's page can never allow: it would wait the code's ten minutes for nothing.
+func TestAStartForAnArchivedProjectIsRefusedAtOnce(t *testing.T) {
+	e := newEnv(t)
+	if rec := e.Do(http.MethodPost, "/v1/projects/"+slug+"/archive", e.admin, ""); rec.Code != http.StatusOK {
+		t.Fatalf("archiving answered %d %q, want 200", rec.Code, rec.Body)
+	}
+
+	refused(t, e.begin(), http.StatusConflict, "project.archived", slug+" is archived: it takes no new result.")
+
+	if n := e.count("select count(*) from device_logins"); n != 0 {
+		t.Errorf("%d sign-ins were stored for an archived project, want none", n)
 	}
 }
 
@@ -667,6 +840,13 @@ func TestNoCodeIsWrittenToTheLog(t *testing.T) {
 	}
 	secrets = append(secrets, "not a code")
 	e.decide(e.admin, "not a code", "allow")
+	// The check reads a code as the decision does: wrong ones, the ones that wait and one that was decided.
+	e.check(e.admin, "XZXZ-XZXZ")
+	secrets = append(secrets, "XZXZ-XZXZ")
+	for _, a := range []answer{allowed, denied, ended, polled} {
+		e.check(e.admin, a.UserCode)
+		e.check(e.admin, strings.ToLower(a.normalized()))
+	}
 	// The decisions, and the polls of each kind.
 	e.poll(polled.DeviceCode)
 	e.clock.Advance(time.Second)
@@ -677,6 +857,7 @@ func TestNoCodeIsWrittenToTheLog(t *testing.T) {
 	if rec := e.decide(e.admin, allowed.UserCode, "allow"); rec.Code != http.StatusOK {
 		t.Fatalf("allowing answered %d %q, want 200", rec.Code, rec.Body)
 	}
+	e.check(e.admin, allowed.UserCode)
 	e.poll(denied.DeviceCode)
 	rec := e.poll(allowed.DeviceCode)
 	if rec.Code != http.StatusOK {
@@ -697,8 +878,10 @@ func TestNoCodeIsWrittenToTheLog(t *testing.T) {
 	e.post(startPath, formType, url.Values{"client_id": {runner}, "resource": {e.Config.PublicURL.String() + "/v1/projects/no-such-project"}}.Encode())
 
 	logs := e.Logs.String()
-	if !strings.Contains(logs, `"msg":"device token"`) {
-		t.Fatalf("the log holds no record of a poll, so that it proves nothing:\n%s", logs)
+	for _, record := range []string{"device token", "device sign-in started", "device sign-in decided"} {
+		if !strings.Contains(logs, `"msg":"`+record+`"`) {
+			t.Fatalf("the log holds no %q record, so that the search for a code in it proves nothing:\n%s", record, logs)
+		}
 	}
 	var leaked []string
 	for _, secret := range secrets {

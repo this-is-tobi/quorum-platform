@@ -57,11 +57,13 @@ func deviceCodeShaped(code string) bool {
 // a person to allow its sign-in and asks at the pace it was given. Behind a gateway every terminal has the one source
 // address, and a poll every five seconds from each would spend the allowance of the whole organization, so the polls of a
 // client that keeps its interval are not counted. That is all that is: a poll of a sign-in that is pending or allowed, that has
-// not ended, and that comes at or after the time its interval ended, which is the test keepWaiting applies. A poll that
-// comes sooner is counted, and is told to slow down as before, or refused when its source has nothing left; a sign-in that
-// was used, denied or ended, a code no sign-in holds, a code that is not of the platform's shape, another client, a form that
-// repeats a parameter and a lookup that fails for any reason are counted like any request, so that a client that ignores
-// its interval, or a flood of made-up codes, meets the limit and nothing fails open.
+// not ended, and that comes at or after the time its interval ended, which is the test keepWaiting applies, and only while the
+// limiter's allowance of such polls has one left: that allowance is the server's, 1,200 a minute, so that the polls the limit
+// leaves alone are bounded in total and not only one sign-in by one. A poll that comes sooner, or past the allowance, is
+// counted, and is told to slow down as before, or refused when its source has nothing left; a sign-in that was used, denied
+// or ended, a code no sign-in holds, a code that is not of the platform's shape, another client, a form that repeats a
+// parameter and a lookup that fails for any reason are counted like any request, so that a client that ignores its interval,
+// or a flood of made-up codes, meets the limit and nothing fails open.
 func (s *service) pollsAStoredSignIn(ctx context.Context, body []byte) bool {
 	f, ok := parseForm(body)
 	if !ok || f.grantType != grantDevice || f.clientID != DeviceClientID || !deviceCodeShaped(f.deviceCode) {
@@ -75,7 +77,8 @@ func (s *service) pollsAStoredSignIn(ctx context.Context, body []byte) bool {
 		return err
 	})
 	waiting := row.State == "pending" || row.State == "allowed"
-	return err == nil && waiting && now.Before(row.ExpiresAt) && !polledTooSoon(row, now)
+	// The allowance is asked last, so that only a poll that is fit to be left alone spends any of it.
+	return err == nil && waiting && now.Before(row.ExpiresAt) && !polledTooSoon(row, now) && s.Limiter.Exempt()
 }
 
 // polledTooSoon says whether a poll at a time comes before the interval of the sign-in, counted from its last poll, ended. The
@@ -140,6 +143,10 @@ func (s *service) pollDevice(ctx context.Context, f form) (Answer, error) {
 // takeDeviceToken spends the allowed sign-in and gives the person who allowed it a token for the project. The sign-in moves
 // from allowed to used in the one statement that returns the person, so that two polls that read it allowed together are
 // told apart there: the one that finds no row gets the refusal and mints nothing.
+//
+// The token's ten minutes begin at the allow and not at the poll, so that the end the person was told when they allowed it,
+// which is the allow and ten minutes, is the end of the token, whenever the terminal comes for it. It always has life left: the
+// poll comes before the sign-in's end, which is no later than ten minutes after the allow, and expires_in is what is left.
 func takeDeviceToken(ctx context.Context, q *db.Queries, id uuid.UUID, now time.Time, poll *devicePoll) error {
 	used, err := q.UseDeviceLogin(ctx, db.UseDeviceLoginParams{ID: id, Now: now})
 	switch {
@@ -155,12 +162,13 @@ func takeDeviceToken(ctx context.Context, q *db.Queries, id uuid.UUID, now time.
 	if err != nil {
 		return err
 	}
+	end := used.DecidedAt.Add(Lifetime)
 	if _, err := q.InsertSubmitToken(ctx, db.InsertSubmitTokenParams{
-		ProjectID: used.ProjectID, TokenHash: hash, PersonID: used.PersonID, ExpiresAt: store.Timestamp(now.Add(Lifetime)),
+		ProjectID: used.ProjectID, TokenHash: hash, PersonID: used.PersonID, ExpiresAt: end,
 	}); err != nil {
 		return err
 	}
-	poll.answer = Answer{AccessToken: raw, IssuedTokenType: tokenTypeAccess, TokenType: "Bearer", ExpiresIn: int(Lifetime / time.Second)}
+	poll.answer = Answer{AccessToken: raw, IssuedTokenType: tokenTypeAccess, TokenType: "Bearer", ExpiresIn: int(end.Sub(now) / time.Second)}
 	return nil
 }
 

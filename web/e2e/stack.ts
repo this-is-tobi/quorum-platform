@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { promisify } from 'node:util'
-import { appURL, binaries, databasePasswordFile, databaseURL, environment, forgeArguments, forgeIssuer, origins, providerArguments, providerURL, root, sharedDatabase } from './server'
+import { appURL, binaries, databasePasswordFile, databaseURL, environment, forgeArguments, forgeIssuer, origins, providerArguments, providerURL, root, sharedDatabase, shellWord } from './server'
 
 /**
  * A platform a spec starts for itself, over a database no one has used yet: the first-run
@@ -22,7 +22,21 @@ export interface Stack {
   code: () => Promise<string>
   /** The CI forge the platform trusts, when the spec asked for one. */
   forge?: Forge
+  /** Runs `quorum-runner submit` of the result file to the project at a terminal, with no CI token, as a person does. */
+  terminal: (project: string, file: string) => Terminal
   stop: () => Promise<void>
+}
+
+/** A `quorum-runner` run at a pseudo-terminal, whose screen a spec reads and whose end it waits for. */
+interface Terminal {
+  /** What the runner has written to its terminal so far, stdout and stderr together, as a person's screen holds them. */
+  screen: () => string
+  /** The code the runner shows for a person to type on the project's page, once it has shown it. */
+  code: () => Promise<string>
+  /** The runner's exit code, once it has exited. */
+  exit: () => Promise<number>
+  /** Ends a runner that still waits, for a spec that is done with it. */
+  kill: () => void
 }
 
 /** A CI forge beside the platform, and what a job of it does. */
@@ -214,6 +228,57 @@ async function startForge(claims: ForgeClaims, ports: Ports & { forge: number },
   }
 }
 
+/**
+ * The command and its arguments that give a program a pseudo-terminal, which `quorum-runner` asks for before it signs a person
+ * in: `script`, whose syntax is util-linux's on Linux and BSD's on macOS. Output and input of both ends are the terminal's.
+ */
+function atATerminal(command: string, args: string[]): { file: string, args: string[] } {
+  if (process.platform === 'darwin') {
+    return { file: 'script', args: ['-q', '/dev/null', command, ...args] }
+  }
+  return { file: 'script', args: ['-qefc', [command, ...args].map(shellWord).join(' '), '/dev/null'] }
+}
+
+/**
+ * Starts `quorum-runner submit` at a terminal, in the environment of a person's shell and not of a job: `CI` is not in it, as
+ * GitHub's runners set it and the runner refuses a sign-in there, and neither is any CI token. The pseudo-terminal's stdin is the
+ * null device, which BSD's `script` needs (it refuses a socket) and util-linux's takes.
+ */
+function startTerminal(origin: string, project: string, file: string, children: ChildProcess[]): Terminal {
+  const { file: script, args } = atATerminal(binaries.runner, ['submit', '--url', origin, '--project', project, file])
+  const child = spawn(script, args, { env: { PATH: process.env.PATH ?? '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  // The stack's stop ends it too, so that a spec that failed with the runner still waiting leaves no process behind.
+  children.push(child)
+  let screen = ''
+  child.stdout.on('data', (chunk: Buffer) => (screen += chunk.toString()))
+  child.stderr.on('data', (chunk: Buffer) => (screen += chunk.toString()))
+  const exit = new Promise<number>((resolve) => {
+    child.once('exit', (code, signal) => resolve(code ?? (signal === null ? 1 : 128)))
+  })
+  return {
+    screen: () => screen,
+    async code() {
+      const deadline = Date.now() + 30_000
+      while (Date.now() < deadline) {
+        // The platform's twenty consonants, BCDFGHJKLMNPQRSTVWXZ, in two groups of four.
+        const found = /enter ([B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4})/.exec(screen)
+        if (found) {
+          return found[1]!
+        }
+        if (child.exitCode !== null) {
+          break
+        }
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      throw new Error(`the runner showed no code: ${screen}`)
+    },
+    exit: () => exit,
+    kill: () => {
+      child.kill('SIGKILL')
+    },
+  }
+}
+
 /** Starts a platform of its own, in the mode and with the first admin the options say. */
 export async function startStack(options: StackOptions): Promise<Stack> {
   // A runner trusts the platform's certificate as any client does, and the suite's authority is no root of this machine: a job
@@ -287,6 +352,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
       appURL: appURL(settings),
       ports,
       forge,
+      terminal: (project, file) => startTerminal(appURL(settings), project, file, children),
       async code() {
         const deadline = Date.now() + 10_000
         while (Date.now() < deadline) {

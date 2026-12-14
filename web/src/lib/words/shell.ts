@@ -72,6 +72,7 @@ export const pageNames = {
   runs: 'Runs',
   upload: 'Upload',
   settings: 'Settings',
+  device: 'Allow a submission',
   members: 'Members',
   platform: 'Platform',
   nothingHere: 'Nothing here',

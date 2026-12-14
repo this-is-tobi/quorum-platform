@@ -81,6 +81,7 @@ The shell answers every path that is not the API's, the sign-in's or an asset, s
 | `/projects/:project/runs` | `runs` | A project's runs |
 | `/projects/:project/runs/:run` | `run` | A run, by its number |
 | `/projects/:project/upload` | `upload` | The upload to a project |
+| `/projects/:project/device` | `device` | Where a person allows the code a terminal shows, in two steps: the code, then what the terminal asks and `Allow` or `Deny` |
 | `/projects/:project/settings` | `project-settings` | A project's details, which an admin edits; its archive and its restore |
 | `/upload` | `upload-chooser` | The upload with no project, whose `Project` field chooses |
 | `/settings/members` | `members` | The members and their roles |

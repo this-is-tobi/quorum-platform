@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Begin a sign-in from a terminal
-         * @description RFC 8628's device authorization request, for quorum-runner (`client_id=quorum-runner`) on a machine with no browser: `resource` names the project, <public URL>/v1/projects/<slug>. The answer is a device code, which the terminal keeps, and a user code of eight letters, which it shows with the address of the project's page: a person signed in at the platform types the code there and allows it, within ten minutes. The terminal polls POST /v1/token with the device code, no faster than the interval, for the submit token of the person who allowed it. There is no verification_uri_complete: the person types the code, so that a link that carries it cannot be phished. The request carries X-Quorum-Platform: 1, as every request that changes something does, and shares the limit per source of the token service. A client other than quorum-runner, and a resource that is no project of this platform, are 400 token.invalid-request.
+         * @description RFC 8628's device authorization request, for quorum-runner (`client_id=quorum-runner`) on a machine with no browser: `resource` names the project, <public URL>/v1/projects/<slug>. The answer is a device code, which the terminal keeps, and a user code of eight letters, which it shows with the address of the project's page: a person signed in at the platform types the code there and allows it, within ten minutes. The terminal polls POST /v1/token with the device code, no faster than the interval, for the submit token of the person who allowed it. There is no verification_uri_complete: the person types the code, so that a link that carries it cannot be phished. The request carries X-Quorum-Platform: 1, as every request that changes something does, and shares the limit per source of the token service. A client other than quorum-runner, and a resource that is no project of this platform, are 400 token.invalid-request, and one that is archived 409 project.archived.
          */
         post: operations["start-device-sign-in"];
         delete?: never;
@@ -328,9 +328,29 @@ export interface paths {
         put?: never;
         /**
          * Allow or deny the sign-in of a terminal, by the code it shows
-         * @description A person who may upload to the project (`runs.upload`) types the code a terminal shows and chooses allow or deny. Allowed, the terminal that began the sign-in is given, once, a submit token for this project that is the person's: it uploads as them for ten minutes while their role holds runs.upload, and it takes no other permission. A code that no sign-in of this project waits under, because it is wrong, was decided already or ended, is 404 device.unknown-code. A person's fifth wrong code in ten minutes is the last the platform reads: the next, whatever it is, is 429 request.throttled until the oldest is ten minutes old. The count is of the person, not their session, and of the server that read it. An archived project allows none: 409 project.archived.
+         * @description A person who may upload to the project (`runs.upload`) types the code a terminal shows and chooses allow or deny. Allowed, the terminal that began the sign-in is given, once, a submit token for this project that is the person's: it uploads as them for ten minutes from this allow while their role holds runs.upload, and it takes no other permission. A code that no sign-in of this project waits under, because it is wrong, was decided already or ended, is 404 device.unknown-code. A person's fifth wrong code in ten minutes is the last the platform reads: the next, whatever it is, is 429 request.throttled until the oldest is ten minutes old. The count is of the person, not their session, and of the server that read it, and the check of a code counts in it as well. An archived project allows none: 409 project.archived.
          */
         post: operations["decide-device-sign-in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/device-sign-ins/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask when the terminal that shows a code began its sign-in
+         * @description The first step of the project's page: a person who may upload to the project (`runs.upload`) types the code a terminal shows, and the page tells them when that terminal began, before it asks them to allow or deny. It answers when and nothing else, and changes nothing: the sign-in waits for a decision still. The code is in the body and in no address, so that no gateway's access log holds it. A code that no sign-in of this project waits under, because it is wrong, was decided already or ended, is 404 device.unknown-code, and counts as a wrong code as it does for the decision: the person's fifth in ten minutes over both routes is the last the platform reads, and the next is 429 request.throttled. An archived project is 409 project.archived.
+         */
+        post: operations["check-device-sign-in"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1003,18 +1023,6 @@ export interface components {
             /** @description The server's version. */
             version: string;
         };
-        Decided: {
-            /**
-             * @description What the sign-in is now.
-             * @enum {string}
-             */
-            decision: "allowed" | "denied";
-            /**
-             * Format: date-time
-             * @description When the sign-in ends, ten minutes after the terminal began it: a token that was allowed and is not taken by then is never given.
-             */
-            expiresAt: string;
-        };
         Decider: {
             /** @description The person's name, or their subject when the identity provider gave no name. */
             name: string;
@@ -1124,14 +1132,55 @@ export interface components {
             /** @description On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved. */
             value: string;
         };
-        DeviceDecision: {
+        DeviceSignInCheck: {
+            /** @description The code as the person typed it: upper or lower case, with or without the dash or a space between the groups. */
+            userCode: string;
+        };
+        DeviceSignInChecked: {
             /**
-             * @description allow gives the terminal that began the sign-in a submit token of the person's, for ten minutes and for this project; deny refuses it.
+             * Format: date-time
+             * @description When the terminal began the sign-in, which the code's ten minutes are counted from.
+             */
+            startedAt: string;
+        };
+        DeviceSignInDecided: {
+            /**
+             * @description What the sign-in is now.
+             * @enum {string}
+             */
+            decision: "allowed" | "denied";
+            /**
+             * Format: date-time
+             * @description When the token the terminal is given ends, whenever it takes it: ten minutes after this decision. A denial gives no token, and the time is the same.
+             */
+            expiresAt: string;
+        };
+        DeviceSignInDecision: {
+            /**
+             * @description allow gives the terminal that began the sign-in a submit token of the person's, for this project and for ten minutes from the allow, whenever the terminal takes it; deny refuses it.
              * @enum {string}
              */
             decision: "allow" | "deny";
             /** @description The code as the person typed it: upper or lower case, with or without the dash or a space between the groups. */
             userCode: string;
+        };
+        DeviceSignInStarted: {
+            /** @description What the terminal polls the token service with: 32 random bytes in 43 characters of base64url, secret to the terminal. */
+            device_code: string;
+            /**
+             * Format: int64
+             * @description Seconds the sign-in waits for a person: 600.
+             */
+            expires_in: number;
+            /**
+             * Format: int64
+             * @description Seconds the terminal waits between two polls: 5.
+             */
+            interval: number;
+            /** @description What the person types on the project's page: eight letters of BCDFGHJKLMNPQRSTVWXZ, in two groups of four. */
+            user_code: string;
+            /** @description The page of the project where the person types the code: the platform's address, then /projects/<slug>/device. */
+            verification_uri: string;
         };
         Expired: {
             /**
@@ -2308,24 +2357,6 @@ export interface components {
             /** @description The queue that lists the findings the count is of. */
             ofFilter?: components["schemas"]["QueueFilter"];
         };
-        Started: {
-            /** @description What the terminal polls the token service with: 32 random bytes in 43 characters of base64url, secret to the terminal. */
-            device_code: string;
-            /**
-             * Format: int64
-             * @description Seconds the sign-in waits for a person: 600.
-             */
-            expires_in: number;
-            /**
-             * Format: int64
-             * @description Seconds the terminal waits between two polls: 5.
-             */
-            interval: number;
-            /** @description What the person types on the project's page: eight letters of BCDFGHJKLMNPQRSTVWXZ, in two groups of four. */
-            user_code: string;
-            /** @description The page of the project where the person types the code: the platform's address, then /projects/<slug>/device. */
-            verification_uri: string;
-        };
         SubmissionRef: {
             /**
              * Format: date-time
@@ -2534,11 +2565,20 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Started"];
+                    "application/json": components["schemas"]["DeviceSignInStarted"];
                 };
             };
             /** @description The request is not accepted: token.invalid-request. */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The project is archived, so that no sign-in could allow a code for it: project.archived. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3119,7 +3159,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DeviceDecision"];
+                "application/json": components["schemas"]["DeviceSignInDecision"];
             };
         };
         responses: {
@@ -3129,7 +3169,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Decided"];
+                    "application/json": components["schemas"]["DeviceSignInDecided"];
+                };
+            };
+            /** @description Any problem: authz.denied, project.not-found, device.unknown-code, project.archived, request.throttled or request.invalid. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "check-device-sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceSignInCheck"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceSignInChecked"];
                 };
             };
             /** @description Any problem: authz.denied, project.not-found, device.unknown-code, project.archived, request.throttled or request.invalid. */
