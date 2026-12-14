@@ -340,7 +340,7 @@ describe('ciTrustCard', () => {
       const wrapper = await card()
 
       expect(wrapper.find('section h3').text()).toBe('The job to copy')
-      expect(wrapper.text()).toContain('Add this job to the workflow, after the job that saves quorum\'s result as an artifact. The runner must reach https://platform.example.com.')
+      expect(wrapper.text()).toContain('Add this job to the workflow, after the job that saves quorum\'s result as an artifact. The runner must reach https://platform.example.com. A self-hosted runner runs a fork\'s pull request too: use one that takes a single job and is removed, or require approval of outside contributors\' runs.')
       const block = wrapper.find('pre')
       expect(block.attributes('tabindex')).toBe('0')
       expect(block.attributes('aria-label')).toBe('The job, as YAML')
