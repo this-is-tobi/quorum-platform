@@ -260,3 +260,25 @@ test('draws the Triage card and a refusal under its field with nothing that fetc
   await expect(page.locator('#triage-suppression-error')).toBeVisible()
   expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
 })
+
+// A project's Rules card, under the enforced policy: its field, its words and the refusal drawn under the field hold nothing that
+// fetches, and the one link off the origin is the card's own, to quorum's section on reviewing pushes, which is no request until it is
+// clicked. The fixture fails the test on a violation, and on a request off the origin. Nothing is saved.
+test('draws the Rules card and a refusal under its field with the link to quorum\'s section as the one off the origin, on the settings page', async ({ page, playwright }) => {
+  const admin = await signedIn(playwright, people.admin.subject)
+  const project = freshSlug('policy-rules')
+  await newProject(admin, project)
+  await admin.dispose()
+  const guide = 'https://github.com/this-is-tobi/quorum/blob/main/docs/20-using/80-reports.md#reviewing-pushes-to-the-default-branch'
+
+  await signIn(page, people.admin.subject)
+  await page.goto(`/projects/${project}/settings`)
+  await expect(page.locator('#rules-on')).toBeVisible()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [guide], handlers: [] })
+
+  await page.locator('#rules-on').click()
+  await page.locator('#rules-runs').fill('1')
+  await page.locator('#rules-runs').press('Enter')
+  await expect(page.locator('#rules-runs-error')).toBeVisible()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [guide], handlers: [] })
+})

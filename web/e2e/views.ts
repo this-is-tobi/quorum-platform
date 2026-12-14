@@ -10,6 +10,10 @@ export interface Where {
   decided?: number
   /** A finding the seed suppressed, with a re-check on its row, for the view of one. */
   suppressed?: number
+  /** A finding a rule resolved after three complete runs on main, for the view of one. */
+  resolvedByRule?: number
+  /** A project whose rule is on, for the views of the Rules card. */
+  ruled?: string
   /** A project holding a public view, and the number of its finding, for the view of one. */
   publicProject?: string
   publicFinding?: number
@@ -240,6 +244,11 @@ async function refuseExpiries(page: Page) {
 // The Triage card is done once it draws its fields, which it does after the platform's choices and its own read.
 const triageField = (page: Page) => page.locator('#triage-not-exploitable')
 
+/** Waits until the Triage card has its fields: under the failure of the platform's choices it reads a call of its own. */
+async function triageDrawn(page: Page) {
+  await expect(triageField(page)).toBeVisible()
+}
+
 /** Sends the Triage card's suppression with no days, which the platform refuses under that field. Nothing is saved. */
 async function sendNoDays(page: Page) {
   await expect(page.locator('#triage-suppression')).toBeVisible()
@@ -265,6 +274,16 @@ const suppressUntil = (page: Page) => page.getByText(/^Until \d{4}-\d{2}-\d{2} \
 
 // The dialog that asks why a finding is not exploitable is done once it says after how many days the judgement expires, which it reads.
 const expiresAfter = (page: Page) => page.getByText(/^It expires after \d+ days?, then reads undecided again\.$/)
+
+// The same dialog, with the admin's `Never expire` checked, is done once its line says that the judgement never expires.
+const neverExpires = (page: Page) => page.getByText('It never expires.', { exact: true })
+
+/** Opens `Why not exploitable?` of the finding page, waits until it has read the days, and checks `Never expire`. */
+async function askWhyNeverExpires(page: Page) {
+  await askWhy('Mark not exploitable…')(page)
+  await expect(expiresAfter(page)).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Never expire', exact: true }).click()
+}
 
 // The card of CI's trust is done once it has what it draws: with a binding, the job to copy; the dialogs by their first field.
 const jobToCopy = (page: Page) => page.getByText('The job to copy', { exact: true })
@@ -355,9 +374,11 @@ export const mainViews: View[] = [
   { name: 'finding-public', path: ({ publicProject, publicFinding }) => `/projects/${publicProject}/findings/${publicFinding}`, as: people.admin.subject, ready: page => page.getByText('the public view withheld reasoning and the finder\'s discarded findings') },
   { name: 'finding-decided', path: ({ project, decided }) => `/projects/${project}/findings/${decided}`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Reopen', exact: true }) },
   { name: 'finding-suppressed', path: ({ project, suppressed }) => `/projects/${project}/findings/${suppressed}`, as: people.admin.subject, ready: page => page.getByText(/Suppressed by .+ · until \d{4}-\d{2}-\d{2} · re-check when its row changes/) },
+  { name: 'finding-resolved-by-rule', path: ({ project, resolvedByRule }) => `/projects/${project}/findings/${resolvedByRule}`, as: people.admin.subject, ready: page => page.getByText(/^Resolved by the rule after 3 complete runs on main: not seen in runs #\d+, #\d+ and #\d+ \(.+ reviewed whole\)/) },
   { name: 'finding-suppress-dialog', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: suppressUntil, steps: askToSuppress },
   { name: 'finding-why-false', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: askWhy('Mark false…') },
   { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: expiresAfter, steps: askWhy('Mark not exploitable…') },
+  { name: 'finding-why-not-exploitable-never', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: neverExpires, steps: askWhyNeverExpires },
   { name: 'finding-viewer', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot triage: a triager or an admin can.', { exact: true }) },
   { name: 'finding-proposal', path: ({ proposed, proposedFinding }) => `/projects/${proposed}/findings/${proposedFinding}`, as: people.admin.subject, ready: page => page.locator('[data-action="confirm"]') },
   { name: 'finding-proposal-confirm', path: ({ proposed, proposedFinding }) => `/projects/${proposed}/findings/${proposedFinding}`, as: people.admin.subject, ready: page => page.locator('[role="alertdialog"]'), steps: askToConfirm },
@@ -396,6 +417,7 @@ export const mainViews: View[] = [
   { name: 'settings-ci-add', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: bindingForm, steps: askToAddBinding },
   { name: 'settings-ci-add-refused', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: page => page.locator('#ci-ids-error'), steps: sendNoIds },
   { name: 'settings-ci-remove', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: page => page.locator('[role="alertdialog"]'), steps: askToRemoveBinding },
+  { name: 'settings-rules', path: ({ ruled }) => `/projects/${ruled}/settings`, as: people.admin.subject, ready: page => page.locator('#rules-on[aria-checked="true"]') },
   { name: 'project-settings-viewer', path: ({ project }) => `/projects/${project}/settings`, as: people.viewer.subject, ready: page => page.getByRole('region', { name: 'Details', exact: true }) },
   // The last view that opens a project is this one, archived: `/upload` leads a person to the project they opened last unless it is archived, and the `upload` view of a later pass needs the chooser.
   { name: 'project-settings-archived', path: ({ archived }) => `/projects/${archived}/settings`, as: people.admin.subject, ready: page => page.getByText('This project is archived', { exact: false }), steps: cardOfCiRead },
@@ -408,7 +430,7 @@ export const mainViews: View[] = [
   { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: triageField },
   { name: 'platform-triage', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.locator('#triage-suppression-error'), steps: sendNoDays },
   { name: 'platform-triage-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The expiries did not load/), before: refuseExpiries },
-  { name: 'platform-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The platform's choices did not load/), before: refuseChoices },
+  { name: 'platform-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The platform's choices did not load/), before: refuseChoices, steps: triageDrawn },
   { name: 'person-menu', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('menu'), steps: openPersonMenu },
   { name: 'project-switcher', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('listbox'), steps: openSwitcher },
   { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },

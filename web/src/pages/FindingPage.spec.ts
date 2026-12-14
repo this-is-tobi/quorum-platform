@@ -727,6 +727,37 @@ describe('findingPage', () => {
       expect(card(wrapper, 'Decisions').findAll('li').map(li => li.text())).toEqual([expect.stringMatching(/^true · Tess · .+ · in a batch of 10$/), expect.stringMatching(/^resolved · Ada · /)])
     })
 
+    it('says a finding a rule resolved, and one it reopened, as the rule did it, with the runs and the file the decision kept', async () => {
+      const resolved = decision({
+        id: 'resolved',
+        axis: 'lifecycle',
+        value: 'resolved',
+        deciderType: 'rule',
+        decider: { name: '' },
+        createdAt: '2026-12-05T10:00:00Z',
+        supersededBy: 'reopened',
+        after: 3,
+        branch: 'main',
+        absences: [{ run: 5, file: 'src/db/query.ts' }, { run: 6, file: 'src/db/query.ts' }, { run: 7, file: 'src/db/query.ts' }],
+      })
+      const reopened = decision({ id: 'reopened', axis: 'lifecycle', value: 'open', deciderType: 'rule', decider: { name: '' }, createdAt: '2026-12-05T11:00:00Z', supersedes: 'resolved', foundIn: 9 })
+      fake.answer(get, { body: { ...found, lifecycle: 'resolved', decisions: [resolved] } })
+      const { wrapper } = await page()
+
+      expect(card(wrapper, 'Decisions').findAll('li').map(li => li.text().replace(/ · [^·]*$/, ''))).toEqual([
+        'Resolved by the rule after 3 complete runs on main: not seen in runs #5, #6 and #7 (src/db/query.ts reviewed whole)',
+      ])
+      expect(card(wrapper, 'Triage').findAll('button').map(button => button.text())).toContain('Reopen')
+      wrapper.unmount()
+
+      fake.answer(get, { body: { ...found, decisions: [resolved, reopened] } })
+      const { wrapper: again } = await page()
+      expect(card(again, 'Decisions').findAll('li').map(li => li.text().replace(/ · [^·]*$/, ''))).toEqual([
+        'Reopened by the rule: found again in run #9',
+        'Resolved by the rule after 3 complete runs on main: not seen in runs #5, #6 and #7 (src/db/query.ts reviewed whole)',
+      ])
+    })
+
     it('says None yet. for a finding nobody decided', async () => {
       const { wrapper } = await page()
 

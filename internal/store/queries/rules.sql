@@ -69,3 +69,142 @@ where rf.run_id = sqlc.arg(run_id)::uuid
   and (h.expires_at is null or h.expires_at > now())
   and coalesce((h.evidence ->> 'run')::int, 0) < sqlc.arg(number)::int
 order by f.number;
+
+-- name: ProjectRule :one
+-- A project's rule to resolve a finding that complete runs no longer see, with the project's default branch, which the rule counts
+-- runs on. A project with no rule has no id and no count: the join keeps the project's row.
+select p.default_branch, r.id as rule_id, r.resolve_after_runs
+from projects p
+left join lifecycle_rules r on r.project_id = p.id
+where p.id = $1;
+
+-- name: UpsertLifecycleRule :one
+-- A project's rule saved: the first save makes it, and each next replaces its count, with who saved it and when. Its id stays,
+-- which is the decider of the decisions it made.
+insert into lifecycle_rules (org_id, project_id, resolve_after_runs, updated_by, updated_at)
+values (app_org(), $1, $2, $3, now())
+on conflict (project_id) do update set
+    resolve_after_runs = excluded.resolve_after_runs,
+    updated_by = excluded.updated_by,
+    updated_at = excluded.updated_at
+returning resolve_after_runs;
+
+-- name: DeleteLifecycleRule :exec
+-- A project's rule turned off: a project with none resolves nothing by itself. What the rule resolved stays resolved.
+delete from lifecycle_rules where project_id = $1;
+
+-- name: CountingRuns :many
+-- The runs of a project that count for its rule, the newest first, between two numbers, both left out: the runs that were read,
+-- whose provenance is ci, on the ref the caller gives (refs/heads/ and the default branch) and by one of the events it gives. A run
+-- that holds no claims, as an upload holds none, is none of them. Which runs these are, and which of them is no evidence, is the
+-- caller's: rules.Counts says it of the run that was just read, in Go, from the same ref and events.
+select r.number
+from runs r
+where r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and r.provenance = 'ci'
+  and r.claims ->> 'ref' = sqlc.arg(ref)::text and r.claims ->> 'event' = any(sqlc.arg(events)::text[])
+  and r.number > sqlc.arg(above)::int and r.number < sqlc.arg(below)::int
+order by r.number desc
+limit sqlc.arg(row_limit)::int;
+
+-- name: RuleOpenFindings :many
+-- The findings of a project that the rule may resolve: the lifecycle is open and the last occurrence was kept or unreviewed, as
+-- OpenFindings and the queue say it, and merged into none, since an alias is no finding and the rule writes no decision of one. With the
+-- last run that found the finding, or one of its aliases, and the decision that holds its lifecycle, which the rule's follows: the nil id
+-- for a finding whose lifecycle no one decided. And the newest run that a resolution of the rule's, anywhere in the lifecycle's chain,
+-- says did not see the finding, or 0 when the chain holds none: the runs up to it were counted already, and a person who reopened the
+-- finding since has not made them say again that it is gone.
+select fs.id, fs.number, fs.last_run, coalesce(fs.lifecycle_id, '00000000-0000-0000-0000-000000000000'::uuid) as lifecycle_head,
+       coalesce((
+           select max((x ->> 'run')::int)
+           from decisions d
+           cross join lateral jsonb_array_elements(case when jsonb_typeof(d.evidence -> 'absences') = 'array' then d.evidence -> 'absences' else '[]'::jsonb end) x
+           where d.finding_id = fs.id and d.axis = 'lifecycle' and d.decider_type = 'rule' and d.value = 'resolved'
+       ), 0)::int as rule_floor
+from finding_state fs
+where fs.project_id = $1 and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null;
+
+-- name: RuleAbsences :many
+-- RunAbsences' rows for the findings named alone: one for each of them found before a run, of a profile the run ran, that the run
+-- holds no occurrence of, for each of the runs named that was read, with the same columns. The rule reads the findings that still wait
+-- for an absence, which a project's open findings are a few of, and RunAbsences reads every finding of the project: it is a query of
+-- its own and no filter of that one, since a parameter that filtered RunAbsences' `shown` is what moved its graphs onto a slow plan
+-- (see OpenFindings). The two must answer alike for the findings named, aliases included, which a test holds: a finding is one merged into
+-- none, and a run that holds an occurrence of one of its aliases found it.
+with shown as materialized (
+    select
+        f.id, f.file, f.profile, f.first_run, s.names
+    from findings f
+    left join lateral (
+        select coalesce(array_agg(distinct coalesce(o.found_by ->> 'scanner', '') order by coalesce(o.found_by ->> 'scanner', '')), '{}')::text[] as names
+        from occurrences o
+        where o.finding_id = f.id and o.found_by ->> 'kind' = 'scanner'
+    ) s on true
+    where f.project_id = sqlc.arg(project_id)::uuid and f.merged_into is null and f.id = any(sqlc.arg(findings)::uuid[])
+)
+select
+    r.number as run,
+    f.id as finding,
+    f.file,
+    f.profile,
+    coalesce((r.profile_facts -> f.profile ->> 'withheld')::boolean, false)::boolean as withheld,
+    coalesce((r.profile_facts -> f.profile ->> 'asksNothing')::boolean, false)::boolean as asks_nothing,
+    coalesce(r.profile_facts -> f.profile ->> (case when cardinality(f.names) > 0 then 'scannerGap' else 'gap' end), '')::text as profile_gap,
+    (cardinality(f.names) > 0 and not coalesce(r.profile_facts -> f.profile -> 'scanners' ?| f.names, false))::boolean as no_report,
+    coalesce(f.names[1], '')::text as scanner
+from shown f
+join runs r on r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and f.profile = any(r.profiles) and r.number >= f.first_run
+where r.number = any(sqlc.arg(runs)::int[])
+  and not exists (select 1 from occurrences o where o.run_id = r.id and o.finding_id = f.id)
+  and not exists (select 1 from findings a join occurrences o on o.finding_id = a.id where a.merged_into is not null and a.merged_into = f.id and o.run_id = r.id);
+
+-- name: RuleCoverage :many
+-- What the runs named reviewed of each file the findings named are in, which RuleAbsences' rows are read with: RunCoverage's columns,
+-- for the profile and path of those findings alone and not of every finding of the project.
+select r.number as run, rf.profile, rf.path, rf.status, rf.reason, rf.has_left, rf.has_gap, coalesce(rf.gap_reason, '')::text as gap_reason
+from runs r
+join run_files rf on rf.run_id = r.id
+join (
+    select distinct f.profile, f.file from findings f
+    where f.project_id = sqlc.arg(project_id)::uuid and f.id = any(sqlc.arg(findings)::uuid[])
+) shown on shown.profile = rf.profile and shown.file = rf.path
+where r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and r.number = any(sqlc.arg(runs)::int[]);
+
+-- name: RuleResolvedFound :many
+-- The findings that a run holds an occurrence of, of their own or of one of their aliases, whose lifecycle a rule resolved, and the
+-- rule: the resolution is the decision that holds the lifecycle now, and a rule's. A run that is older than the last of the runs the
+-- resolution says did not see the finding is one that was read late: it is the history of the finding and does not contradict it, and
+-- finds nothing again.
+with found as (
+    select distinct coalesce(a.merged_into, a.id) as id
+    from occurrences o
+    join findings a on a.id = o.finding_id
+    where o.run_id = sqlc.arg(run_id)::uuid
+)
+select f.id as finding_id, f.number as finding_number, h.id as head, h.decider_id as rule
+from found
+join findings f on f.id = found.id and f.merged_into is null
+join lateral (
+    select d.id, d.value, d.decider_type, d.decider_id, d.evidence
+    from decisions d
+    where d.finding_id = f.id and d.axis = 'lifecycle' and not exists (select 1 from decisions n where n.supersedes = d.id)
+) h on true
+where h.value = 'resolved' and h.decider_type = 'rule' and h.decider_id is not null
+  and sqlc.arg(number)::int > coalesce((
+      select max((x ->> 'run')::int)
+      from jsonb_array_elements(case when jsonb_typeof(h.evidence -> 'absences') = 'array' then h.evidence -> 'absences' else '[]'::jsonb end) x
+  ), 0)
+order by f.number;
+
+-- name: InsertRuleLifecycleDecisions :many
+-- The lifecycle decisions a rule makes, from a list of them as JSON, one object each: the finding, the decision of its lifecycle the rule
+-- read and follows (none for a finding whose lifecycle holds none), the rule that decides, the value and the evidence. Each is of the
+-- kind rule, dated at the time of the database and never before the decision it follows, and written as a person's decision is: it
+-- follows the decision it read, or is the first of its axis, and a decision that meets the unique key of either, which a person's
+-- decision made at the same time does, writes nothing and returns no row. That finding is skipped for this run, since a person's
+-- decision is the later reading of what holds. A row that conflicts leaves the others be.
+insert into decisions (org_id, finding_id, axis, value, decider_type, decider_id, created_at, evidence, supersedes)
+select app_org(), d.finding, 'lifecycle', d.value, 'rule', d.decider, greatest(now(), h.created_at + interval '1 microsecond'), d.evidence, d.head
+from jsonb_to_recordset(sqlc.arg(decisions)::jsonb) as d(finding uuid, head uuid, decider uuid, value text, evidence jsonb)
+left join decisions h on h.id = d.head
+on conflict do nothing
+returning finding_id;

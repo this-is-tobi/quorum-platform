@@ -60,22 +60,15 @@ type coverageKey struct {
 // the findings it says yes to are counted.
 func absences(rows []db.RunAbsencesRow, coverage []db.RunCoverageRow, keep func(finding uuid.UUID) bool) (reviewedWhole, noEvidence map[int32]int) {
 	reviewedWhole, noEvidence = map[int32]int{}, map[int32]int{}
-	byFile := make(map[coverageKey]db.RunCoverageRow, len(coverage))
-	for _, c := range coverage {
-		byFile[coverageKey{c.Run, c.Profile, c.Path}] = c
+	byFile := make(map[coverageKey]*db.RunCoverageRow, len(coverage))
+	for i, c := range coverage {
+		byFile[coverageKey{c.Run, c.Profile, c.Path}] = &coverage[i]
 	}
 	for _, row := range rows {
 		if keep != nil && !keep(row.Finding) {
 			continue
 		}
-		history := db.FindingHistoryRow{
-			Run: row.Run, File: row.File, Withheld: row.Withheld, AsksNothing: row.AsksNothing,
-			ProfileGap: row.ProfileGap, NoReport: row.NoReport, Scanner: row.Scanner,
-		}
-		if c, ok := byFile[coverageKey{row.Run, row.Profile, row.File}]; ok {
-			history.FileStatus, history.FileReason, history.HasLeft, history.HasGap, history.GapReason = &c.Status, c.Reason, c.HasLeft, c.HasGap, c.GapReason
-		}
-		switch ingest.HistoryItemOf(history).State {
+		switch ingest.AbsenceOf(row, byFile[coverageKey{row.Run, row.Profile, row.File}]).State {
 		case ingest.StateNotSeen:
 			reviewedWhole[row.Run]++
 		case ingest.StateNoEvidence:

@@ -89,6 +89,16 @@ export function markRunAsCI(project: string, run: number, claims: Record<string,
 }
 
 /**
+ * Makes a finding of the shared server's database one a rule resolved, with the facts the rule keeps: the decision of the lifecycle, of
+ * the kind rule, with its evidence, as a read of a run of CI on the default branch writes it. A platform that trusts a forge makes such a
+ * decision through the exchange, and `rules.spec.ts` has one do; this one is for the views, whose shared server trusts only GitHub's own
+ * issuer, which no job of the suite holds a token of. The image's superuser makes it, as `refuseRun` does.
+ */
+export function markResolvedByRule(project: string, finding: number, evidence: { after: number, branch: string, absences: Array<{ run: number, file: string }> }) {
+  sql(`insert into decisions (org_id, finding_id, axis, value, decider_type, decider_id, evidence) select f.org_id, f.id, 'lifecycle', 'resolved', 'rule', gen_random_uuid(), ${quoted(JSON.stringify(evidence))}::jsonb from findings f where f.number = ${Number(finding)} and f.project_id = (select id from projects where slug = ${quoted(project)})`, sharedDatabase, 'postgres')
+}
+
+/**
  * Drops a database once a killed platform's sessions have ended: they are the app role's, which the owner
  * may not end, and the server ends each a moment after its process died. The last error is thrown after
  * the bound.

@@ -318,6 +318,15 @@ describe('decisionLine', () => {
       .toEqual({ head: 'not exploitable: mitigated · Tess · ', at: '2026-12-05T11:00:00Z', tail: ' · expires 2027-06-03', note: 'A proxy stops it.' })
   })
 
+  it('says a not exploitable judgement with no date never expires, which no other judgement says', () => {
+    expect(decisionLine(decision({ value: 'not-exploitable', reason: 'mitigated' })))
+      .toEqual({ head: 'not exploitable: mitigated · Tess · ', at: '2026-12-05T11:00:00Z', tail: ' · never expires' })
+    expect(decisionLine(decision({ value: 'true' })).tail).toBe('')
+    expect(decisionLine(decision({ value: 'false', reason: 'wrong-claim' })).tail).toBe('')
+    expect(decisionLine(decision({ value: 'none' })).tail).toBe('')
+    expect(decisionLine(decision({ axis: 'lifecycle', value: 'resolved' })).tail).toBe('')
+  })
+
   it('says a decision made with others was one of a batch, after its expiry', () => {
     expect(decisionLine(decision({ batch: { id: 'b', size: 10 } })).tail).toBe(' · in a batch of 10')
     expect(decisionLine(decision({ value: 'not-exploitable', reason: 'mitigated', expiresAt: '2027-06-03T11:00:00Z', batch: { id: 'b', size: 2 } })).tail)
@@ -362,6 +371,49 @@ describe('decisionLine, of a suppression', () => {
     expect(decisionLine(suppression({ value: 'none', expiresAt: undefined, deciderType: 'rule', recheck: 'row', run: 20, decider: { name: '' } })).head).toBe('Suppression lifted by the rule: its row changed in run #20 · ')
     expect(decisionLine(suppression({ value: 'none', expiresAt: undefined, deciderType: 'rule', recheck: 'file', run: 20 })).head).toBe('Suppression lifted by the rule: its file changed in run #20 · ')
     expect(decisionLine(suppression({ value: 'none', expiresAt: undefined, deciderType: 'rule' })).head).toBe('Suppression lifted by the rule · ')
+  })
+
+  const byRule = (extra: Partial<components['schemas']['Decision']>): components['schemas']['Decision'] => ({
+    id: 'r',
+    axis: 'lifecycle',
+    value: 'resolved',
+    createdAt: '2026-12-05T11:00:00Z',
+    decider: { name: '' },
+    deciderType: 'rule',
+    after: 3,
+    branch: 'main',
+    absences: [{ run: 15, file: 'src/a.ts' }, { run: 16, file: 'src/a.ts' }, { run: 17, file: 'src/a.ts' }],
+    ...extra,
+  })
+
+  it('says a rule resolved it, after how many complete runs on which branch, in which runs it was not seen and the file they reviewed whole', () => {
+    expect(decisionLine(byRule({}))).toEqual({
+      head: 'Resolved by the rule after 3 complete runs on main: not seen in runs #15, #16 and #17 (src/a.ts reviewed whole) · ',
+      at: '2026-12-05T11:00:00Z',
+      tail: '',
+    })
+  })
+
+  it('reads the count and the branch the decision kept, and lists two runs and two files as a sentence does', () => {
+    expect(decisionLine(byRule({ after: 2, branch: 'trunk', absences: [{ run: 4, file: 'src/a.ts' }, { run: 9, file: 'src/a.ts' }] })).head)
+      .toBe('Resolved by the rule after 2 complete runs on trunk: not seen in runs #4 and #9 (src/a.ts reviewed whole) · ')
+    expect(decisionLine(byRule({ absences: [{ run: 4, file: 'src/a.ts' }, { run: 9, file: 'src/b.ts' }, { run: 11, file: 'src/a.ts' }] })).head)
+      .toBe('Resolved by the rule after 3 complete runs on main: not seen in runs #4, #9 and #11 (src/a.ts and src/b.ts reviewed whole) · ')
+  })
+
+  it('says only what a decision of a rule holds, none of a count or a run a later release leaves out', () => {
+    expect(decisionLine(byRule({ after: undefined, branch: undefined, absences: undefined })).head).toBe('Resolved by the rule · ')
+    expect(decisionLine(byRule({ absences: undefined })).head).toBe('Resolved by the rule after 3 complete runs on main · ')
+  })
+
+  it('says a rule reopened it, with the run that found it again', () => {
+    expect(decisionLine(byRule({ value: 'open', after: undefined, branch: undefined, absences: undefined, foundIn: 20 })).head).toBe('Reopened by the rule: found again in run #20 · ')
+    expect(decisionLine(byRule({ value: 'open', after: undefined, branch: undefined, absences: undefined })).head).toBe('Reopened by the rule · ')
+  })
+
+  it('leaves what a person resolved or reopened in the words it always had', () => {
+    expect(decisionLine(byRule({ deciderType: 'person', decider: { name: 'Ada Lovelace' }, after: undefined, branch: undefined, absences: undefined })).head).toBe('resolved · Ada Lovelace · ')
+    expect(decisionLine(byRule({ value: 'open', deciderType: 'person', decider: { name: 'Ada Lovelace' }, after: undefined, branch: undefined, absences: undefined })).head).toBe('reopened · Ada Lovelace · ')
   })
 
   it('words a suppression that expired, with the date its days were over', () => {
@@ -411,6 +463,7 @@ describe('the finding page\'s words', () => {
     expect(cards.proofWords).toBe('not validated: no validator runs on this platform yet')
     expect([triageCard.title, triageCard.judgement, triageCard.lifecycle, triageCard.open, triageCard.resolved, triageCard.recording, triageCard.action]).toEqual(['Triage', 'Judgement', 'Lifecycle', 'open', 'resolved', 'Recording…', 'triage'])
     expect(triageCard.expires('2027-06-03')).toBe('expires 2027-06-03')
+    expect(triageCard.neverExpires).toBe('never expires')
     expect([triageCard.suppress, triageCard.lift]).toEqual(['Suppress', 'Lift the suppression'])
     expect(triageCard.notUndone).toBe('Not undone: another decision of this finding is still being recorded.')
     expect(noSuchFinding).toEqual({ title: 'No such finding.', back: 'Back to the findings' })

@@ -171,12 +171,13 @@ func (q *Queries) ListProjects(ctx context.Context, archived string) ([]ListProj
 }
 
 const lockProjectForChange = `-- name: LockProjectForChange :one
-select id, (archived_at is not null)::boolean as archived from projects where slug = $1 for no key update
+select id, (archived_at is not null)::boolean as archived, default_branch from projects where slug = $1 for no key update
 `
 
 type LockProjectForChangeRow struct {
-	ID       uuid.UUID
-	Archived bool
+	ID            uuid.UUID
+	Archived      bool
+	DefaultBranch string
 }
 
 // The project a change names, its row held until the transaction ends so that an archive, which updates
@@ -186,7 +187,7 @@ type LockProjectForChangeRow struct {
 func (q *Queries) LockProjectForChange(ctx context.Context, slug string) (LockProjectForChangeRow, error) {
 	row := q.db.QueryRow(ctx, lockProjectForChange, slug)
 	var i LockProjectForChangeRow
-	err := row.Scan(&i.ID, &i.Archived)
+	err := row.Scan(&i.ID, &i.Archived, &i.DefaultBranch)
 	return i, err
 }
 

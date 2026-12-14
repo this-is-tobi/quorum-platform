@@ -6,6 +6,7 @@ import ArchiveDialog from '~/components/ArchiveDialog.vue'
 import CiTrustCard from '~/components/CiTrustCard.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
+import RulesCard from '~/components/RulesCard.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card'
@@ -26,7 +27,8 @@ import { goToOverview } from '~/lib/words/shell'
  * the default branch; the slug is the project's address and in CI's trust, and never changes), the same values
  * read-only for anyone else and for an archived project, which the platform refuses to change, then the card of the
  * project's CI trust (`CiTrustCard`), drawn for every role, since it tells the ones that may not manage it which role
- * can, and, for an admin of an active project, the card that archives it after the alert dialog's question. A refusal
+ * can, then the card of the project's rule (`RulesCard`), which resolves a finding that complete runs no longer see and is drawn for
+ * every role as well, and, for an admin of an active project, the card that archives it after the alert dialog's question. A refusal
  * of the platform is shown as its title: under the repository for a repository it does not accept, else under the
  * fields. A project the list does not hold is said, never another in its place.
  */
@@ -263,6 +265,9 @@ const readOnlyRows = computed(() => project.value === undefined
 
       <!-- Keyed by the project, so that one project's bindings are never drawn under another's. -->
       <CiTrustCard :key="project.slug" :project="project" />
+
+      <!-- Keyed too, and before the archive card: what a rule resolves is changed by the same person who archives. -->
+      <RulesCard :key="project.slug" :project="project" class="max-w-3xl" />
 
       <Card v-if="editable" role="region" :aria-label="settingsWords.archive" class="max-w-3xl">
         <CardHeader>

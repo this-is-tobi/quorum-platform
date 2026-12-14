@@ -16,7 +16,7 @@ const currentDecision = `-- name: CurrentDecision :one
 select d.id, d.axis, d.value, d.reason, d.locations, d.note, d.created_at, d.expires_at, d.supersedes,
        coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
        d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size,
-       d.decider_type, d.trigger
+       d.decider_type, d.trigger, (case when d.decider_type = 'rule' then d.evidence end)::jsonb as rule_evidence
 from decisions d
 left join principals p on p.id = d.decider_id
 where d.finding_id = $1 and d.axis = $2 and not exists (select 1 from decisions s where s.supersedes = d.id)
@@ -28,20 +28,21 @@ type CurrentDecisionParams struct {
 }
 
 type CurrentDecisionRow struct {
-	ID          uuid.UUID
-	Axis        string
-	Value       string
-	Reason      *string
-	Locations   []byte
-	Note        *string
-	CreatedAt   time.Time
-	ExpiresAt   *time.Time
-	Supersedes  *uuid.UUID
-	Decider     string
-	Batch       *uuid.UUID
-	BatchSize   int32
-	DeciderType string
-	Trigger     []byte
+	ID           uuid.UUID
+	Axis         string
+	Value        string
+	Reason       *string
+	Locations    []byte
+	Note         *string
+	CreatedAt    time.Time
+	ExpiresAt    *time.Time
+	Supersedes   *uuid.UUID
+	Decider      string
+	Batch        *uuid.UUID
+	BatchSize    int32
+	DeciderType  string
+	Trigger      []byte
+	RuleEvidence []byte
 }
 
 // The decision that holds one axis of a finding now: the one no other decision follows. Each axis is
@@ -66,6 +67,7 @@ func (q *Queries) CurrentDecision(ctx context.Context, arg CurrentDecisionParams
 		&i.BatchSize,
 		&i.DeciderType,
 		&i.Trigger,
+		&i.RuleEvidence,
 	)
 	return i, err
 }
@@ -74,7 +76,7 @@ const findingDecisions = `-- name: FindingDecisions :many
 select d.id, d.axis, d.value, d.reason, d.locations, d.note, d.created_at, d.expires_at, d.supersedes,
        coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
        d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size,
-       d.decider_type, d.trigger
+       d.decider_type, d.trigger, (case when d.decider_type = 'rule' then d.evidence end)::jsonb as rule_evidence
 from decisions d
 left join principals p on p.id = d.decider_id
 where d.finding_id = $1
@@ -82,20 +84,21 @@ order by d.created_at desc, d.id
 `
 
 type FindingDecisionsRow struct {
-	ID          uuid.UUID
-	Axis        string
-	Value       string
-	Reason      *string
-	Locations   []byte
-	Note        *string
-	CreatedAt   time.Time
-	ExpiresAt   *time.Time
-	Supersedes  *uuid.UUID
-	Decider     string
-	Batch       *uuid.UUID
-	BatchSize   int32
-	DeciderType string
-	Trigger     []byte
+	ID           uuid.UUID
+	Axis         string
+	Value        string
+	Reason       *string
+	Locations    []byte
+	Note         *string
+	CreatedAt    time.Time
+	ExpiresAt    *time.Time
+	Supersedes   *uuid.UUID
+	Decider      string
+	Batch        *uuid.UUID
+	BatchSize    int32
+	DeciderType  string
+	Trigger      []byte
+	RuleEvidence []byte
 }
 
 // Every decision of a finding on every axis, the newest first, with the name of the person who made it, and
@@ -124,6 +127,7 @@ func (q *Queries) FindingDecisions(ctx context.Context, findingID uuid.UUID) ([]
 			&i.BatchSize,
 			&i.DeciderType,
 			&i.Trigger,
+			&i.RuleEvidence,
 		); err != nil {
 			return nil, err
 		}

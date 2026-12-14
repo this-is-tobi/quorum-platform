@@ -1,6 +1,6 @@
 # Runs and history
 
-A result is read once, when it is uploaded, and what it says of each finding is kept beside what earlier results said. This page is how a verdict becomes a finding of the project, what makes two verdicts one finding, what a finding's history says of each run, and why a run that does not see a finding never resolves it.
+A result is read once, when it is uploaded, and what it says of each finding is kept beside what earlier results said. This page is how a verdict becomes a finding of the project, what makes two verdicts one finding, what a finding's history says of each run, and why one run that does not see a finding never resolves it.
 
 ## A verdict becomes an occurrence
 
@@ -72,11 +72,11 @@ The reason of an unreviewed file or a gap is quorum's own code for it, `token-ca
 
 A public view that withheld nothing, whose profile states as many discarded findings as the view lists, is read as a full result is: its silence about a file reviewed whole is `not seen`.
 
-## A run that does not see a finding resolves nothing
+## One run that does not see a finding resolves nothing
 
 A review that does not report a finding has not shown the finding is gone. The panel may have missed it, the run may not have looked at the file, or the file may be one a public view says nothing of. So a run that does not see a finding changes nothing of it: its first and last run, its decisions and whether it is resolved stay as they were, and the history says what the run said, `not seen` when it reviewed the file whole and no evidence when it did not.
 
-This version has no rule that closes a finding after some runs of silence. A finding is resolved by a person's decision and by nothing else, and a person reads the history to make it.
+A finding is resolved by a person's decision, which a person makes from the history, or by the project's rule, when an admin set one: the rule resolves a finding that a number of complete runs on the default branch did not see, one after the other, each of them `not seen` and no other kind of silence. [A rule that resolves](./10-the-queue-and-triage.md#a-rule-that-resolves) says which runs count and what the rule keeps of each.
 
 ## The run view
 

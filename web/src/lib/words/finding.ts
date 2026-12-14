@@ -296,6 +296,17 @@ export function inBatch(size: number): string {
   return ` · in a batch of ${size}`
 }
 
+/**
+ * The tail of a judgement's line that says how long it holds: ` · expires <date>`, or ` · never expires` for a not exploitable judgement
+ * that has no date, which only an admin's decision has: the API gives the decision no field of its own for it.
+ */
+function judgementExpiryTail(decision: Decision): string {
+  if (decision.expiresAt !== undefined) {
+    return `${headSeparator}expires ${expiresOn(decision.expiresAt)}`
+  }
+  return decision.axis === 'judgement' && decision.value === 'not-exploitable' ? `${headSeparator}never expires` : ''
+}
+
 /** What a re-check is called in a suppression's line, and what a rule that lifted one says fired it. */
 const rechecks = {
   row: { when: 're-check when its row changes', changed: 'its row changed' },
@@ -319,6 +330,29 @@ function suppressionWords(decision: Decision): string {
   return parts.join(headSeparator)
 }
 
+/** A list as a sentence says it: `#4`, `#4 and #9`, `#4, #9 and #11`. */
+function andList(items: readonly string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+}
+
+/**
+ * The words of a lifecycle decision a rule made, from the facts it kept (Decision 22): what it resolved, after how many complete
+ * runs on which branch, the runs that did not see the finding and the file they reviewed whole; or what it reopened, with the run
+ * that found the finding again. A fact the decision does not hold, which a later release may leave out, is left out of the line.
+ */
+function ruleLifecycleWords(decision: Decision): string {
+  if (decision.value === 'open') {
+    return `Reopened by the rule${decision.foundIn === undefined ? '' : `: found again in run #${decision.foundIn}`}`
+  }
+  const after = decision.after === undefined || decision.branch === undefined ? '' : ` after ${decision.after} complete runs on ${decision.branch}`
+  const absences = decision.absences ?? []
+  if (absences.length === 0) {
+    return `Resolved by the rule${after}`
+  }
+  const files = [...new Set(absences.map(absence => absence.file))]
+  return `Resolved by the rule${after}: not seen in runs ${andList(absences.map(absence => `#${absence.run}`))} (${andList(files)} reviewed whole)`
+}
+
 /** The line a suppression that ran out of days adds over its decision: the date its days were over. */
 export function expiredLine(on: string): string {
   return `Suppression expired on ${expiresOn(on)}`
@@ -329,18 +363,21 @@ export function expiredLine(on: string): string {
  * <name> · <time>`, then ` · expires <date>`, ` · in a batch of <n>` for one made in a batch, and the
  * note, which a person wrote, on a line of its own. A suppression says itself, `Suppressed by <name> · until <date> ·
  * re-check when its row changes · <time>`, and the lifting of one, `Suppression lifted by <name>` or `by the rule: its row
- * changed in run #20`. The line comes in three parts around the time, which the page draws as a `<time>` of its own
+ * changed in run #20`. What a rule resolved or reopened says itself too, with no name: `Resolved by the rule after 3 complete runs on
+ * main: not seen in runs #15, #16 and #17 (src/a.ts reviewed whole)` and `Reopened by the rule: found again in run #20`. The line comes in three parts around the time, which the page draws as a `<time>` of its own
  * (`at`, the moment it counts from): `head` up to it, `tail` after it.
  */
 export function decisionLine(decision: Decision): { head: string, at: string, tail: string, note?: string } {
   const batch = decision.batch === undefined ? '' : inBatch(decision.batch.size)
   const line = decision.axis === 'suppression'
     ? { head: `${suppressionWords(decision)}${headSeparator}`, at: decision.createdAt, tail: batch }
-    : {
-        head: `${decisionWords(decision)}${headSeparator}${decision.decider.name}${headSeparator}`,
-        at: decision.createdAt,
-        tail: `${decision.expiresAt === undefined ? '' : `${headSeparator}expires ${expiresOn(decision.expiresAt)}`}${batch}`,
-      }
+    : decision.axis === 'lifecycle' && decision.deciderType === 'rule'
+      ? { head: `${ruleLifecycleWords(decision)}${headSeparator}`, at: decision.createdAt, tail: batch }
+      : {
+          head: `${decisionWords(decision)}${headSeparator}${decision.decider.name}${headSeparator}`,
+          at: decision.createdAt,
+          tail: `${judgementExpiryTail(decision)}${batch}`,
+        }
   return decision.note === undefined || decision.note === '' ? line : { ...line, note: decision.note }
 }
 
@@ -389,6 +426,8 @@ export const triageCard = {
   open: 'open',
   resolved: 'resolved',
   expires: (date: string) => `expires ${date}`,
+  /** The card's words for a not exploitable judgement that has no date, in the place of `expires <date>`. */
+  neverExpires: 'never expires',
   /** The buttons of a suppression, beside the judgement's. */
   suppress: 'Suppress',
   lift: 'Lift the suppression',

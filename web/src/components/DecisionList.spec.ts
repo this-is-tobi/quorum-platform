@@ -40,6 +40,18 @@ describe('decisionList', () => {
     expect(wrapper.text()).toBe('not exploitable: mitigated · Tess · 1h ago · expires 2027-06-03 · in a batch of 10')
   })
 
+  it('says a not exploitable decision with no date never expires, after who made it and when', () => {
+    const wrapper = mount(DecisionList, { props: { decisions: [
+      decision({ value: 'not-exploitable', reason: 'mitigated' }),
+      decision({ id: 'b', value: 'false', reason: 'wrong-claim', createdAt: '2026-12-05T10:00:00Z' }),
+    ] } })
+
+    expect(wrapper.findAll('li').map(li => li.text())).toEqual([
+      'not exploitable: mitigated · Tess · 1h ago · never expires',
+      'false: wrong claim · Tess · 2h ago',
+    ])
+  })
+
   it('lists the suppressions in their own words, with their times', () => {
     const wrapper = mount(DecisionList, { props: { decisions: [
       decision({ id: 's', axis: 'suppression', value: 'suppressed', recheck: 'row', expiresAt: '2027-06-09T11:00:00Z', decider: { name: 'Ada Lovelace' }, createdAt: '2026-12-05T10:00:00Z', supersededBy: 'l' }),
@@ -50,6 +62,28 @@ describe('decisionList', () => {
       'Suppression lifted by the rule: its row changed in run #20 · 30m ago',
       'Suppressed by Ada Lovelace · until 2027-06-09 · re-check when its row changes · 2h ago',
     ])
+  })
+
+  it('lists what a rule resolved and reopened in its own words, with the time after them and no name', () => {
+    const wrapper = mount(DecisionList, { props: { decisions: [
+      decision({ id: 'r', axis: 'lifecycle', value: 'resolved', deciderType: 'rule', decider: { name: '' }, createdAt: '2026-12-05T10:00:00Z', after: 3, branch: 'main', absences: [{ run: 15, file: 'src/a.ts' }, { run: 16, file: 'src/a.ts' }, { run: 17, file: 'src/a.ts' }], supersededBy: 'o' }),
+      decision({ id: 'o', axis: 'lifecycle', value: 'open', deciderType: 'rule', decider: { name: '' }, createdAt: '2026-12-05T11:30:00Z', supersedes: 'r', foundIn: 20 }),
+    ] } })
+
+    expect(wrapper.findAll('li').map(li => li.text())).toEqual([
+      'Reopened by the rule: found again in run #20 · 30m ago',
+      'Resolved by the rule after 3 complete runs on main: not seen in runs #15, #16 and #17 (src/a.ts reviewed whole) · 2h ago',
+    ])
+  })
+
+  it('draws the branch and the file of a rule as the text they are', () => {
+    const wrapper = mount(DecisionList, { props: { decisions: [
+      decision({ axis: 'lifecycle', value: 'resolved', deciderType: 'rule', decider: { name: '' }, after: 2, branch: '<b>main</b>', absences: [{ run: 1, file: '<i>a.ts</i>' }, { run: 2, file: '<i>a.ts</i>' }] }),
+    ] } })
+
+    expect(wrapper.find('li b').exists()).toBe(false)
+    expect(wrapper.find('li i').exists()).toBe(false)
+    expect(wrapper.text()).toContain('on <b>main</b>')
   })
 
   it('puts a suppression that expired on top, in one line with no time, over the decision that held it', () => {

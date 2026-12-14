@@ -87,6 +87,10 @@ export const whyNotExploitable = {
   ],
   note: 'Note (optional)',
   expires: (days: number) => `It expires after ${days} ${days === 1 ? 'day' : 'days'}, then reads undecided again.`,
+  /** An admin's checkbox, for a finding's own decision: the judgement then holds until a person decides again. */
+  never: 'Never expire',
+  /** What the dialog's expiry line says while `never` is checked, in place of the days. */
+  neverExpires: 'It never expires.',
   cancel: 'Cancel',
   record: 'Record not exploitable',
 } as const

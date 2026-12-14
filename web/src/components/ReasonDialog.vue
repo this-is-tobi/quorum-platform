@@ -5,11 +5,13 @@ import { computed, ref, useId, watch } from 'vue'
 import ExpiryNote from '~/components/ExpiryNote.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
+import { Checkbox } from '~/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '~/components/ui/field'
 import { Label } from '~/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '~/components/ui/radio-group'
 import { Textarea } from '~/components/ui/textarea'
+import { useSession } from '~/composables/useSession'
 import { locationsOf, maxNote } from '~/lib/decision'
 import { reasonGroup } from '~/lib/words/judgement'
 import { batchTitle } from '~/lib/words/queue'
@@ -27,7 +29,9 @@ import { batchTitle } from '~/lib/words/queue'
  * it closes is the page's to say (`closeAutoFocus`) when what opened it is gone.
  *
  * A judgement that expires says after how many days, which the organization sets (`ExpiryNote`, which reads them each time
- * the dialog opens). None of this stops the person from deciding.
+ * the dialog opens). An admin's own decision of a finding has the checkbox `Never expire` besides: checked, the line says `It never
+ * expires.` and the decision is sent with `never`. A batch has none, since the platform's batch takes no `never`. None of this
+ * stops the person from deciding.
  */
 const props = defineProps<{
   value: 'false' | 'not-exploitable'
@@ -43,14 +47,18 @@ const emit = defineEmits<{ record: [draft: Draft], closeAutoFocus: [event: Event
 const open = defineModel<boolean>('open', { default: false })
 
 const maxLocations = 16
+const { can } = useSession()
 const id = useId()
 const reason = ref('')
 const locations = ref('')
 const note = ref('')
 const unchosen = ref(false)
+const never = ref(false)
 
 const title = computed(() => props.count === undefined ? props.words.title : batchTitle(props.words.title, props.count))
 const asksLocations = computed(() => 'locations' in props.words && reason.value === 'checked-elsewhere')
+const mayNever = computed(() => props.count === undefined && 'never' in props.words && can('settings.write'))
+const neverWords = computed(() => never.value && 'neverExpires' in props.words ? props.words.neverExpires : '')
 const tooMany = computed(() => asksLocations.value && locationsOf(locations.value).length > maxLocations)
 // The refusal belongs to the field the person last filled in the dialog: the places' when it asks for them, else the reasons'.
 const refusedReasons = computed(() => (props.refusal ?? '') !== '' && !asksLocations.value)
@@ -64,6 +72,7 @@ watch(open, (now) => {
     locations.value = ''
     note.value = ''
     unchosen.value = false
+    never.value = false
   }
 })
 watch(reason, () => {
@@ -84,6 +93,7 @@ function record() {
     value: props.value,
     reason: reason.value,
     ...(asksLocations.value ? { locations: locationsOf(locations.value) } : {}),
+    ...(never.value && mayNever.value ? { never: true } : {}),
     note: note.value,
   })
 }
@@ -141,7 +151,11 @@ function record() {
             {{ words.note }}
           </FieldLabel>
           <Textarea :id="`${id}-note`" v-model="note" rows="3" :maxlength="maxNote" class="field-sizing-fixed" />
-          <ExpiryNote v-if="'expires' in words" :words="words.expires" />
+          <Label v-if="mayNever && 'never' in words" :for="`${id}-never-expire`" class="cursor-pointer items-start gap-2.5 leading-5 font-normal">
+            <Checkbox :id="`${id}-never-expire`" v-model="never" class="size-6 rounded-md" />
+            <span class="pt-0.5">{{ words.never }}</span>
+          </Label>
+          <ExpiryNote v-if="'expires' in words" :words="words.expires" :never="neverWords" />
         </Field>
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">

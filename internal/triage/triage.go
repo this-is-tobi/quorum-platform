@@ -127,21 +127,42 @@ type Decider struct {
 
 // Decision is a decision as the API shows it.
 type Decision struct {
-	ID           uuid.UUID  `json:"id" format:"uuid" doc:"The decision's id, which the next decision of its axis names in follows."`
-	Axis         string     `json:"axis" enum:"judgement,lifecycle,suppression" doc:"The axis the decision is on."`
-	Value        string     `json:"value" doc:"On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved; on the suppression axis none or suppressed."`
-	Reason       string     `json:"reason,omitempty" doc:"Why, for a false judgement or a not exploitable one."`
-	Locations    []string   `json:"locations,omitempty" nullable:"false" doc:"The places a checked elsewhere judgement names."`
-	Note         string     `json:"note,omitempty" doc:"What the person wrote with it, a person's text."`
-	Decider      Decider    `json:"decider" doc:"Who made it: the person's name, and none for a rule, which no person made."`
-	DeciderType  string     `json:"deciderType" enum:"person,rule" doc:"Whether a person or a rule made it. A rule's is the lifting of a suppression whose re-check fired."`
-	Recheck      string     `json:"recheck,omitempty" enum:"row,file" doc:"For a suppression, what lifts it before its days are over; for the lifting a rule made of one, the re-check that fired."`
-	Run          int        `json:"run,omitempty" doc:"For the lifting a rule made, the number of the run whose reading fired it."`
-	CreatedAt    time.Time  `json:"createdAt" doc:"When it was made."`
-	ExpiresAt    *time.Time `json:"expiresAt,omitempty" doc:"When it stops holding: a not exploitable judgement's or a suppression's, the days the organization had set when it was made after it. Absent for a decision that does not expire, and for one an admin decided never expires."`
-	Supersedes   *uuid.UUID `json:"supersedes,omitempty" format:"uuid" doc:"The decision of the axis it followed, when it followed one."`
-	SupersededBy *uuid.UUID `json:"supersededBy,omitempty" format:"uuid" doc:"The decision that follows it, which only a finding's page shows. Read from the decision that names this one: nothing writes it."`
-	Batch        *BatchRef  `json:"batch,omitempty" doc:"The batch it was recorded in, when it was one of many findings decided together."`
+	ID           uuid.UUID     `json:"id" format:"uuid" doc:"The decision's id, which the next decision of its axis names in follows."`
+	Axis         string        `json:"axis" enum:"judgement,lifecycle,suppression" doc:"The axis the decision is on."`
+	Value        string        `json:"value" doc:"On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved; on the suppression axis none or suppressed."`
+	Reason       string        `json:"reason,omitempty" doc:"Why, for a false judgement or a not exploitable one."`
+	Locations    []string      `json:"locations,omitempty" nullable:"false" doc:"The places a checked elsewhere judgement names."`
+	Note         string        `json:"note,omitempty" doc:"What the person wrote with it, a person's text."`
+	Decider      Decider       `json:"decider" doc:"Who made it: the person's name, and none for a rule, which no person made."`
+	DeciderType  string        `json:"deciderType" enum:"person,rule" doc:"Whether a person or a rule made it. A rule's is the lifting of a suppression whose re-check fired, the resolving of a finding that complete runs no longer see, or its reopening when a run found it again."`
+	Recheck      string        `json:"recheck,omitempty" enum:"row,file" doc:"For a suppression, what lifts it before its days are over; for the lifting a rule made of one, the re-check that fired."`
+	Run          int           `json:"run,omitempty" doc:"For the lifting a rule made, the number of the run whose reading fired it."`
+	After        int           `json:"after,omitempty" doc:"For the resolving a rule made, how many complete runs it waited for."`
+	Branch       string        `json:"branch,omitempty" doc:"For the resolving a rule made, the default branch the complete runs were on when it resolved."`
+	Absences     []RuleAbsence `json:"absences,omitempty" nullable:"false" doc:"For the resolving a rule made, the last complete runs that did not see the finding, the oldest first."`
+	FoundIn      int           `json:"foundIn,omitempty" doc:"For the reopening a rule made, the number of the run that found the finding again."`
+	CreatedAt    time.Time     `json:"createdAt" doc:"When it was made."`
+	ExpiresAt    *time.Time    `json:"expiresAt,omitempty" doc:"When it stops holding: a not exploitable judgement's or a suppression's, the days the organization had set when it was made after it. Absent for a decision that does not expire, and for one an admin decided never expires."`
+	Supersedes   *uuid.UUID    `json:"supersedes,omitempty" format:"uuid" doc:"The decision of the axis it followed, when it followed one."`
+	SupersededBy *uuid.UUID    `json:"supersededBy,omitempty" format:"uuid" doc:"The decision that follows it, which only a finding's page shows. Read from the decision that names this one: nothing writes it."`
+	Batch        *BatchRef     `json:"batch,omitempty" doc:"The batch it was recorded in, when it was one of many findings decided together."`
+}
+
+// RuleAbsence is a complete run that did not see a finding the rule resolved: the run's number, and the finding's file the run
+// reviewed whole.
+type RuleAbsence struct {
+	Run  int    `json:"run" doc:"The run's number in the project."`
+	File string `json:"file" doc:"The finding's file, which the run reviewed whole."`
+}
+
+// RuleEvidence is what a rule keeps of why it made a lifecycle decision, as the column evidence holds it: for the resolving, how many
+// complete runs it waited for, the branch they were on and the last of them that did not see the finding; for the reopening, the run
+// that found the finding again.
+type RuleEvidence struct {
+	After    int           `json:"after,omitempty"`
+	Branch   string        `json:"branch,omitempty"`
+	Absences []RuleAbsence `json:"absences,omitempty"`
+	FoundIn  int           `json:"foundIn,omitempty"`
 }
 
 // BatchRef names the batch a decision was recorded in, and how many decisions it holds.
@@ -539,6 +560,13 @@ func DecisionOf(row db.FindingDecisionsRow, supersededBy *uuid.UUID) (Decision, 
 			return d, err
 		}
 		d.Recheck, d.Run = trigger.Recheck, trigger.Run
+	}
+	if len(row.RuleEvidence) > 0 {
+		var evidence RuleEvidence
+		if err := json.Unmarshal(row.RuleEvidence, &evidence); err != nil {
+			return d, err
+		}
+		d.After, d.Branch, d.Absences, d.FoundIn = evidence.After, evidence.Branch, evidence.Absences, evidence.FoundIn
 	}
 	if row.Reason != nil {
 		d.Reason = *row.Reason

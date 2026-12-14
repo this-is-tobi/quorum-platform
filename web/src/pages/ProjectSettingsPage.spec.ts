@@ -24,7 +24,7 @@ const web: Project = { ...payments, slug: 'acme-web', name: 'Acme web', reposito
 const legacy: Project = { ...payments, slug: 'acme-legacy', name: 'Acme legacy', archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
 
 const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, noAdmin: false })
-const admin = person(['projects.read', 'projects.write'])
+const admin = person(['projects.read', 'projects.write', 'settings.write'])
 const viewer = person(['projects.read'])
 const github = 'https://token.actions.githubusercontent.com'
 
@@ -68,6 +68,7 @@ beforeEach(() => {
   fake.answer('GET /v1/projects', { body: [payments, legacy] })
   for (const project of [payments, web, legacy]) {
     fake.answer(`GET /v1/projects/${project.slug}/trust-bindings`, { body: { items: [], issuers: [github], project: project.slug, submitURL: 'https://platform.example.com' } })
+    fake.answer(`GET /v1/projects/${project.slug}/rules`, { body: { resolveAfterRuns: null, defaultBranch: project.defaultBranch } })
   }
 })
 
@@ -128,7 +129,7 @@ describe('projectSettingsPage', () => {
     const wrapper = await page()
 
     expect(['Name', 'Repository', 'Default branch'].map(label => input(wrapper, label).readOnly)).toEqual([false, false, false])
-    expect(wrapper.findAll('input').map(field => field.element.id)).toEqual(['settings-name', 'settings-repository', 'settings-branch'])
+    expect(card(wrapper, 'Details')!.findAll('input').map(field => field.element.id)).toEqual(['settings-name', 'settings-repository', 'settings-branch'])
     const slug = wrapper.find('dd')
     expect(slug.text()).toBe('acme-payments')
     expect(slug.classes()).toContain('font-mono')
@@ -274,6 +275,61 @@ describe('projectSettingsPage', () => {
 
       expect(card(wrapper, 'Results from CI')!.text()).toContain('ci: example/web')
       expect(card(wrapper, 'Results from CI')!.text()).not.toContain('No trust binding yet.')
+    })
+  })
+
+  describe('the card Rules', () => {
+    const rules = (wrapper: VueWrapper) => wrapper.get('section[aria-labelledby="rules-title"]')
+
+    it('stands between Results from CI and Archive, and holds its one heading, an h2', async () => {
+      const wrapper = await page()
+
+      expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Details', 'Results from CI', 'Rules', 'Archive'])
+      expect(rules(wrapper).findAll('h1, h2, h3, h4, h5, h6').map(heading => [heading.element.tagName, heading.text()])).toEqual([['H2', 'Rules']])
+      expect(fake.made('GET /v1/projects/acme-payments/rules')).toHaveLength(1)
+    })
+
+    it('lets an admin set the rule of the project, which the platform is asked for it by its slug', async () => {
+      fake.answer('PUT /v1/projects/acme-payments/rules', { body: { resolveAfterRuns: 3, defaultBranch: 'main' } })
+      const wrapper = await page()
+
+      rules(wrapper).get('#rules-on').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await flushPromises()
+      rules(wrapper).get('form').element.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      await flushPromises()
+
+      expect(await fake.made('PUT /v1/projects/acme-payments/rules')[0]!.json()).toEqual({ resolveAfterRuns: 3 })
+      expect(vi.mocked(toast).mock.calls.at(-1)![0]).toBe('Saved.')
+    })
+
+    it('tells a role that cannot set it the rule, and which role can', async () => {
+      useSession().config.value = platformConfig()
+      fake.answer('GET /v1/projects/acme-payments/rules', { body: { resolveAfterRuns: 3, defaultBranch: 'main' } })
+      const wrapper = await page({ me: { ...viewer, role: 'viewer' } })
+
+      expect(rules(wrapper).text()).toContain('Findings resolve after 3 complete runs on main that do not see them.')
+      expect(rules(wrapper).text()).toContain('Your role, viewer, cannot set a rule: an admin can.')
+      expect(rules(wrapper).find('form').exists()).toBe(false)
+    })
+
+    it('reads the rule of an archived project as it was, with no field', async () => {
+      fake.answer('GET /v1/projects/acme-legacy/rules', { body: { resolveAfterRuns: 4, defaultBranch: 'main' } })
+      const wrapper = await page({ slug: 'acme-legacy' })
+
+      expect(rules(wrapper).text()).toContain('Findings resolve after 4 complete runs on main that do not see them.')
+      expect(rules(wrapper).find('form').exists()).toBe(false)
+    })
+
+    it('reads the rule of the project it switched to, never the one it left', async () => {
+      fake.answer('GET /v1/projects/acme-web/rules', { body: { resolveAfterRuns: 6, defaultBranch: 'trunk' } })
+      const wrapper = await page({ list: [payments, web] })
+      expect((rules(wrapper).get('#rules-runs').element as HTMLInputElement).value).toBe('3')
+
+      await router.push('/projects/acme-web/settings')
+      await flushPromises()
+
+      expect((rules(wrapper).get('#rules-runs').element as HTMLInputElement).value).toBe('6')
+      expect(rules(wrapper).text()).toContain('complete runs on trunk that do not see it')
     })
   })
 

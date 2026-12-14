@@ -1,11 +1,17 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { changedResult, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import type { Stack } from './stack'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { changedResult, decisionsOf, expect, forgeJob, freshSlug, giveRole, newProject, queueOf, resultFile, signedIn, signIn, test, trustBinding, upload } from './fixtures'
 import { people } from './server'
+import { startStack } from './stack'
 
 // What the platform does by itself to what a person decided, in Chromium (Decision 23): a suppression that a person asks for with a
 // re-check, which takes the finding out of the queue's list and says how many it leaves out, and the re-check that lifts it when a
-// later run changes the row it was made on. The admin adds a project of its own to each test and reads back through the API what
-// the page recorded.
+// later run changes the row it was made on; and the rule of a project that resolves a finding once complete runs on its default branch
+// no longer see it, which an admin sets on the project's settings and which three pushes of a CI job of a forge of the suite then
+// act on. The admin adds a project of its own to each test and reads back through the API what the page recorded.
 
 let admin: APIRequestContext
 
@@ -109,4 +115,147 @@ test('a re-check that fires when a later run changes the row lifts the suppressi
   await page.reload()
   await expect(page.getByRole('region', { name: 'Decisions', exact: true })).toContainText('Suppression lifted by the rule: its row changed in run #3')
   await expect(triage(page).getByRole('button', { name: 'Suppress', exact: true })).toBeVisible()
+})
+
+// A CI job's push to main, as a forge of the suite's makes it: the platform of this describe trusts the forge, and the results
+// arrive through the exchange, by the command a CI runs. The three runs that do not see the finding are minimal's result with no
+// verdict, whose coverage still lists the file as reviewed whole, each of its own duration so that none is another's duplicate.
+test.describe('against a platform of its own that trusts a CI forge', () => {
+  const project = freshSlug('rules-ci')
+  let stack: Stack
+  let local: APIRequestContext
+  let dir: string
+
+  test.beforeAll(async ({ playwright }) => {
+    dir = mkdtempSync(join(tmpdir(), 'quorum-platform-rules-'))
+    stack = await startStack({ mode: 'local', ci: { claims: forgeJob(`example/${project}`) } })
+    local = await playwright.request.newContext({ baseURL: stack.appURL })
+    const signedInLocally = await local.post('/auth/local', { data: { code: await stack.code() }, headers: { 'X-Quorum-Platform': '1' } })
+    expect(signedInLocally.status(), await signedInLocally.text()).toBe(204)
+    await newProject(local, project)
+    await trustBinding(local, project, 'ci', `example/${project}`, stack.forge!.issuer)
+  })
+
+  test.afterAll(async () => {
+    await local?.dispose()
+    rmSync(dir, { recursive: true, force: true })
+    // A stack whose start failed is unset, and its start cleaned up after itself.
+    await stack?.stop()
+  })
+
+  /** Submits a push whose result holds the finding or none, of the duration that names it, and returns the number of the run it made. */
+  async function push(found: boolean, duration: number): Promise<number> {
+    const file = join(dir, `result-${duration}.json`)
+    const { buffer } = changedResult('minimal', (result) => {
+      (result.meta as { durationMs: number }).durationMs = duration
+      if (!found) {
+        result.kept = []
+      }
+    })
+    writeFileSync(file, buffer)
+    const submitted = await stack.forge!.submit(project, file)
+    expect(submitted, 'quorum-runner submit').toMatchObject({ code: 0, stderr: '' })
+    const run = /submitted run #(\d+) of /.exec(submitted.stdout)
+    expect(run, submitted.stdout).not.toBeNull()
+    return Number(run![1])
+  }
+
+  const rule = (page: Page) => page.locator('section[aria-labelledby="rules-title"]')
+
+  test('an admin sets the rule and a finding resolves after three complete runs', async ({ page }) => {
+    expect(await push(true, 4001)).toBe(1)
+    const [row] = await queueOf(local, project)
+    expect(row?.summary, 'the finding run 1 found').toBe(summary)
+    const number = row!.number
+
+    // The admin turns the rule on, with the count it offers, and the card says it saved it.
+    await page.context().addCookies((await local.storageState()).cookies)
+    await page.goto(`${stack.appURL}/projects/${project}/settings`)
+    await expect(rule(page).locator('#rules-on')).toHaveAttribute('aria-checked', 'false')
+    await expect(rule(page).locator('#rules-runs')).toBeDisabled()
+    await expect(rule(page).locator('#rules-runs')).toHaveValue('3')
+    await rule(page).locator('#rules-on').click()
+    await expect(rule(page).locator('#rules-runs')).toBeEnabled()
+    await rule(page).getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(said(page, 'Saved.')).toBeVisible()
+    await expect(rule(page).locator('#rules-on')).toHaveAttribute('aria-checked', 'true')
+    expect(await (await local.get(`/v1/projects/${project}/rules`)).json()).toEqual({ resolveAfterRuns: 3, defaultBranch: 'main' })
+
+    // Two complete runs that do not see it leave it open: it is not resolved before the third.
+    expect(await push(false, 4002)).toBe(2)
+    expect(await push(false, 4003)).toBe(3)
+    expect((await queueOf(local, project)).map(found => found.number)).toEqual([number])
+
+    // The third resolves it, in the transaction that reads the run, and says which runs did not see it and what they reviewed.
+    expect(await push(false, 4004)).toBe(4)
+    expect(await queueOf(local, project)).toEqual([])
+    expect((await queueOf(local, project, 'status:resolved judgement:all')).map(found => found.number)).toEqual([number])
+    const [resolved] = await decisionsOf(local, project, number)
+    expect(resolved).toMatchObject({
+      axis: 'lifecycle',
+      value: 'resolved',
+      deciderType: 'rule',
+      after: 3,
+      branch: 'main',
+      absences: [{ run: 2, file: 'src/handler.ts' }, { run: 3, file: 'src/handler.ts' }, { run: 4, file: 'src/handler.ts' }],
+    })
+
+    await page.goto(`${stack.appURL}/projects/${project}/findings/${number}`)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(summary)
+    await expect(page.getByRole('region', { name: 'Decisions', exact: true })).toContainText('Resolved by the rule after 3 complete runs on main: not seen in runs #2, #3 and #4 (src/handler.ts reviewed whole)')
+    await expect(triage(page).getByRole('button', { name: 'Reopen', exact: true })).toBeVisible()
+
+    // A run that finds it again reopens it, by the rule, and the line says which run.
+    expect(await push(true, 4005)).toBe(5)
+    expect((await queueOf(local, project)).map(found => found.number)).toEqual([number])
+    const [reopened] = await decisionsOf(local, project, number)
+    expect(reopened).toMatchObject({ axis: 'lifecycle', value: 'open', deciderType: 'rule', foundIn: 5 })
+    await page.reload()
+    await expect(page.getByRole('region', { name: 'Decisions', exact: true })).toContainText('Reopened by the rule: found again in run #5')
+  })
+})
+
+test('an admin who asks for a count out of its bounds is told under the field, which takes the focus, and nothing is saved', async ({ page }) => {
+  const slug = freshSlug('rules-bounds')
+  await newProject(admin, slug)
+  await signIn(page, people.admin.subject)
+  await page.goto(`/projects/${slug}/settings`)
+  const card = page.locator('section[aria-labelledby="rules-title"]')
+  await expect(card.locator('#rules-on')).toHaveAttribute('aria-checked', 'false')
+
+  await card.locator('#rules-on').click()
+  await card.locator('#rules-runs').fill('21')
+  await card.getByRole('button', { name: 'Save', exact: true }).click()
+
+  await expect(card.locator('#rules-runs-error')).toHaveText('A rule resolves after 2 to 20 complete runs.')
+  await expect(card.locator('#rules-runs')).toBeFocused()
+  await expect(card.locator('#rules-runs')).toHaveAttribute('aria-invalid', 'true')
+  await expect(said(page, 'Saved.')).toHaveCount(0)
+  expect(await (await admin.get(`/v1/projects/${slug}/rules`)).json()).toEqual({ resolveAfterRuns: null, defaultBranch: 'main' })
+
+  // A count in its bounds is saved, and turning the rule off again removes it.
+  await card.locator('#rules-runs').fill('20')
+  await card.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(said(page, 'Saved.')).toBeVisible()
+  await expect(card.locator('#rules-runs-error')).toHaveCount(0)
+  expect((await (await admin.get(`/v1/projects/${slug}/rules`)).json()).resolveAfterRuns).toBe(20)
+  await card.locator('#rules-on').click()
+  await card.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(card.locator('#rules-on')).toHaveAttribute('aria-checked', 'false')
+  await expect.poll(async () => (await (await admin.get(`/v1/projects/${slug}/rules`)).json()).resolveAfterRuns).toBeNull()
+})
+
+test('a triager reads the rule and which role sets it, with no field', async ({ page }) => {
+  const slug = freshSlug('rules-role')
+  await newProject(admin, slug)
+  const set = await admin.put(`/v1/projects/${slug}/rules`, { data: { resolveAfterRuns: 5 }, headers: { 'X-Quorum-Platform': '1' } })
+  expect(set.ok(), await set.text()).toBe(true)
+  await signIn(page, people.triager.subject)
+  await page.goto(`/projects/${slug}/settings`)
+
+  const card = page.locator('section[aria-labelledby="rules-title"]')
+  await expect(card.getByText('Findings resolve after 5 complete runs on main that do not see them.', { exact: true })).toBeVisible()
+  await expect(card.getByText('Your role, triager, cannot set a rule: an admin can.', { exact: true })).toBeVisible()
+  await expect(card.locator('#rules-runs')).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
 })

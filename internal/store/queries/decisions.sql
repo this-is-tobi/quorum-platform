@@ -22,7 +22,7 @@ select number from findings where id = $1;
 select d.id, d.axis, d.value, d.reason, d.locations, d.note, d.created_at, d.expires_at, d.supersedes,
        coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
        d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size,
-       d.decider_type, d.trigger
+       d.decider_type, d.trigger, (case when d.decider_type = 'rule' then d.evidence end)::jsonb as rule_evidence
 from decisions d
 left join principals p on p.id = d.decider_id
 where d.finding_id = $1 and d.axis = $2 and not exists (select 1 from decisions s where s.supersedes = d.id);
@@ -63,7 +63,7 @@ returning id;
 select d.id, d.axis, d.value, d.reason, d.locations, d.note, d.created_at, d.expires_at, d.supersedes,
        coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
        d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size,
-       d.decider_type, d.trigger
+       d.decider_type, d.trigger, (case when d.decider_type = 'rule' then d.evidence end)::jsonb as rule_evidence
 from decisions d
 left join principals p on p.id = d.decider_id
 where d.finding_id = $1
