@@ -18,8 +18,8 @@ import { allOption, chips as chipWords, filterLabels, judgementOptions, levelOpt
  * The queue's filter bar (the design's 5.4): the filter line as text, which Enter applies, and the controls that write
  * the same line: each change replaces the address' `q` and is one step of the history, the path after 300 ms of no typing.
  * The line is the platform's (PF22): the bar draws the words it knows, keeps the others as they are, and shows the title of
- * a line the platform refused in an alert under the line. What a link carries that no control draws (`run`, `new` and
- * `age`) is a chip, removed by its button. Across projects the `Project` select comes first. A chip's button and `Clear
+ * a line the platform refused in an alert under the line. What a link carries that no control draws (`run`, `new`, `age`,
+ * `identity` and `suppression`) is a chip, removed by its button. Across projects the `Project` select comes first. A chip's button and `Clear
  * filters` leave the page when they are used: the focus goes to the next chip's button, else the previous one's, else the
  * `Filter` line, so that it is never left on the body.
  */
@@ -106,6 +106,7 @@ const chips = computed(() => [
   ...state.value.newIn === undefined ? [] : [{ key: 'new', words: chipWords.newIn(state.value.newIn), change: { newIn: undefined } }],
   ...state.value.age === undefined ? [] : [{ key: 'age', words: chipWords.age(state.value.age.from, state.value.age.to), change: { age: undefined } }],
   ...state.value.identity === undefined ? [] : [{ key: 'identity', words: chipWords.identity, change: { identity: undefined } }],
+  ...state.value.suppression === undefined ? [] : [{ key: 'suppression', words: state.value.suppression === 'all' ? chipWords.withSuppressed : chipWords.suppressed, change: { suppression: undefined } }],
 ])
 
 defineExpose({

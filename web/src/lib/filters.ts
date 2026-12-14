@@ -34,6 +34,8 @@ export interface FilterState {
   age?: { from: number, to?: number }
   /** `proposed`: the findings a proposal holds, as a link of Needs attention asks for them. */
   identity?: 'proposed'
+  /** What the line says of the suppressed findings, which the queue leaves out unless asked: only theirs, or them with the rest. The default, `none`, is no word. */
+  suppression?: 'suppressed' | 'all'
   project?: string
   /** The words the bar does not know, one space between them, sent as they were written. */
   rest: string
@@ -93,6 +95,8 @@ export function parseQ(q: string): FilterState {
       state.age = readAge(value)
     } else if (key === 'identity' && value === 'proposed') {
       state.identity = value
+    } else if (key === 'suppression' && (value === 'none' || value === 'suppressed' || value === 'all')) {
+      state.suppression = value === 'none' ? undefined : value
     } else if (key === 'project' && value !== '') {
       state.project = value
     } else {
@@ -103,7 +107,7 @@ export function parseQ(q: string): FilterState {
   return state
 }
 
-/** The line the bar writes, in one order: status, judgement, profile, level, list, file, run, new, age, identity, project, then `rest`. */
+/** The line the bar writes, in one order: status, judgement, profile, level, list, file, run, new, age, identity, suppression, project, then `rest`. */
 export function writeQ(state: FilterState): string {
   return [
     `status:${state.status}`,
@@ -116,6 +120,7 @@ export function writeQ(state: FilterState): string {
     state.newIn === undefined ? '' : `new:${state.newIn}`,
     state.age === undefined ? '' : `age:${state.age.from}-${state.age.to ?? ''}`,
     state.identity === undefined ? '' : `identity:${state.identity}`,
+    state.suppression === undefined ? '' : `suppression:${state.suppression}`,
     state.project === undefined ? '' : `project:${state.project}`,
     state.rest,
   ].filter(word => word !== '').join(' ')

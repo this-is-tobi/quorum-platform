@@ -321,7 +321,7 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
             <h2 id="decisions-title" :class="cardTitle">
               {{ cards.decisions }}
             </h2>
-            <DecisionList :decisions="page.decisions" />
+            <DecisionList :decisions="page.decisions" :suppression="page.suppression" />
           </section>
 
           <section :class="card" aria-labelledby="history-title">

@@ -31,6 +31,7 @@ function group(key: string, [undecided, yes, notExploitable, no, unreviewed]: nu
     notExploitable: counted(notExploitable!, 'judgement:not-exploitable'),
     false: counted(no!, 'judgement:false'),
     unreviewed: counted(unreviewed!, 'judgement:all list:unreviewed'),
+    suppressed: counted(0, 'judgement:all suppression:suppressed'),
   }
 }
 
@@ -176,7 +177,7 @@ describe('openByJudgement', () => {
   it('opens the project from its bar and its line on the overview, and a piece of the bar opens the queue it counts', async () => {
     const byProject = (key: string) => {
       const counted = (count: number, q: string) => ({ count, filter: { project: key, q: `status:open ${q}` } })
-      return { key, label: `Project ${key}`, open: counted(13, 'judgement:all'), undecided: counted(7, 'judgement:undecided'), true: counted(3, 'judgement:true'), notExploitable: counted(3, 'judgement:not-exploitable'), false: counted(0, 'judgement:false'), unreviewed: counted(0, 'judgement:all list:unreviewed') }
+      return { key, label: `Project ${key}`, open: counted(13, 'judgement:all'), undecided: counted(7, 'judgement:undecided'), true: counted(3, 'judgement:true'), notExploitable: counted(3, 'judgement:not-exploitable'), false: counted(0, 'judgement:false'), unreviewed: counted(0, 'judgement:all list:unreviewed'), suppressed: counted(0, 'judgement:all suppression:suppressed') }
     }
     fake.answer('GET /v1/stats/open', answer([byProject('acme-web')], 'project'))
     const wrapper = await graph({})

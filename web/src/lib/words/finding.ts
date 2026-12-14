@@ -296,16 +296,51 @@ export function inBatch(size: number): string {
   return ` · in a batch of ${size}`
 }
 
+/** What a re-check is called in a suppression's line, and what a rule that lifted one says fired it. */
+const rechecks = {
+  row: { when: 're-check when its row changes', changed: 'its row changed' },
+  file: { when: 're-check when its file changes', changed: 'its file changed' },
+} as const
+
+/** The words of a suppression's decision, without the time and the batch: who suppressed it and until when, or who lifted it, a person or a rule. */
+function suppressionWords(decision: Decision): string {
+  if (decision.value !== 'suppressed') {
+    if (decision.deciderType === 'rule') {
+      return `Suppression lifted by the rule${decision.recheck === undefined || decision.run === undefined ? '' : `: ${rechecks[decision.recheck].changed} in run #${decision.run}`}`
+    }
+    return `Suppression lifted by ${decision.decider.name}`
+  }
+  const parts = [`Suppressed by ${decision.decider.name}`]
+  if (decision.expiresAt === undefined) {
+    parts.push(...decision.recheck === undefined ? [] : [rechecks[decision.recheck].when], 'never expires')
+  } else {
+    parts.push(`until ${expiresOn(decision.expiresAt)}`, ...decision.recheck === undefined ? [] : [rechecks[decision.recheck].when])
+  }
+  return parts.join(headSeparator)
+}
+
+/** The line a suppression that ran out of days adds over its decision: the date its days were over. */
+export function expiredLine(on: string): string {
+  return `Suppression expired on ${expiresOn(on)}`
+}
+
 /**
  * A decision as a finding's `Decisions` says it: `<the judgement's words | resolved | reopened> ·
  * <name> · <time>`, then ` · expires <date>`, ` · in a batch of <n>` for one made in a batch, and the
- * note, which a person wrote, on a line of its own. The line comes in three parts around the time, which the
- * page draws as a `<time>` of its own (`at`, the moment it counts from): `head` up to it, `tail` after it.
+ * note, which a person wrote, on a line of its own. A suppression says itself, `Suppressed by <name> · until <date> ·
+ * re-check when its row changes · <time>`, and the lifting of one, `Suppression lifted by <name>` or `by the rule: its row
+ * changed in run #20`. The line comes in three parts around the time, which the page draws as a `<time>` of its own
+ * (`at`, the moment it counts from): `head` up to it, `tail` after it.
  */
 export function decisionLine(decision: Decision): { head: string, at: string, tail: string, note?: string } {
-  const expires = decision.expiresAt === undefined ? '' : `${headSeparator}expires ${expiresOn(decision.expiresAt)}`
   const batch = decision.batch === undefined ? '' : inBatch(decision.batch.size)
-  const line = { head: `${decisionWords(decision)}${headSeparator}${decision.decider.name}${headSeparator}`, at: decision.createdAt, tail: `${expires}${batch}` }
+  const line = decision.axis === 'suppression'
+    ? { head: `${suppressionWords(decision)}${headSeparator}`, at: decision.createdAt, tail: batch }
+    : {
+        head: `${decisionWords(decision)}${headSeparator}${decision.decider.name}${headSeparator}`,
+        at: decision.createdAt,
+        tail: `${decision.expiresAt === undefined ? '' : `${headSeparator}expires ${expiresOn(decision.expiresAt)}`}${batch}`,
+      }
   return decision.note === undefined || decision.note === '' ? line : { ...line, note: decision.note }
 }
 
@@ -354,6 +389,9 @@ export const triageCard = {
   open: 'open',
   resolved: 'resolved',
   expires: (date: string) => `expires ${date}`,
+  /** The buttons of a suppression, beside the judgement's. */
+  suppress: 'Suppress',
+  lift: 'Lift the suppression',
   recording: 'Recording…',
   /** What an `Undo` says when it cannot be sent: another decision of the finding is still being recorded. */
   notUndone: 'Not undone: another decision of this finding is still being recorded.',

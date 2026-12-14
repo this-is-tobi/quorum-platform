@@ -260,6 +260,7 @@ test.describe('the views of the shared server', () => {
     let mergedFinding = 0
     let finding = 0
     let decided = 0
+    let suppressed = 0
     let publicProject = ''
     let publicFinding = 0
     const admin = await signedIn(playwright, people.admin.subject)
@@ -286,6 +287,9 @@ test.describe('the views of the shared server', () => {
         decided = rows.at(-1)!.number
         await decide(person, project, decided, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
         await decide(person, project, decided, { axis: 'lifecycle', value: 'resolved', elapsedMs: 4000 })
+        // The second finding of the queue, suppressed with a re-check on its row: the page that says so, which leaves the list, and the lines that count it.
+        suppressed = rows[1]!.number
+        await decide(person, project, suppressed, { axis: 'suppression', value: 'suppressed', recheck: 'row', elapsedMs: 4000 })
         // A project of its own for the public view, whose finding says once that the reasoning was withheld.
         publicProject = freshSlug('a11y-public')
         await newProject(person, publicProject)
@@ -338,7 +342,7 @@ test.describe('the views of the shared server', () => {
       }
       await person.dispose()
     }
-    shared = { appURL: main.appURL, cookies, project, finding, decided, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding }
+    shared = { appURL: main.appURL, cookies, project, finding, decided, suppressed, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding }
   })
 
   matrix(mainViews, () => shared)

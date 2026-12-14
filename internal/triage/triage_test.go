@@ -112,6 +112,9 @@ type decision struct {
 	ExpiresAt    *time.Time            `json:"expiresAt"`
 	Supersedes   *uuid.UUID            `json:"supersedes"`
 	SupersededBy *uuid.UUID            `json:"supersededBy"`
+	Recheck      string                `json:"recheck"`
+	DeciderType  string                `json:"deciderType"`
+	Run          int                   `json:"run"`
 	Batch        *struct {
 		ID   uuid.UUID `json:"id"`
 		Size int       `json:"size"`
@@ -187,11 +190,11 @@ func TestAJudgementNeedsItsReasonAndCheckedElsewhereItsLocations(t *testing.T) {
 		{"a place that holds U+0000", map[string]any{"axis": "judgement", "value": "false", "reason": "checked-elsewhere", "locations": []string{"a" + string(rune(0)) + ".ts:1-3"}}, mustLocate},
 		{"a reason that holds U+0000", map[string]any{"axis": "judgement", "value": "false", "reason": "wrong-claim" + string(rune(0))}, "reason: false needs wrong-claim or checked-elsewhere"},
 		{"a value that holds U+0000", map[string]any{"axis": "judgement", "value": "true" + string(rune(0))}, "value: the judgement is undecided, true, false or not-exploitable"},
-		{"an axis that holds U+0000", map[string]any{"axis": "judgement" + string(rune(0)), "value": "true"}, "axis: judgement or lifecycle"},
+		{"an axis that holds U+0000", map[string]any{"axis": "judgement" + string(rune(0)), "value": "true"}, "axis: judgement, lifecycle or suppression"},
 		{"a follows that holds U+0000", map[string]any{"axis": "judgement", "value": "true", "follows": uuid.NewString() + string(rune(0))}, "follows: the id of the decision you were shown, or none"},
-		{"an axis of no decision", map[string]any{"axis": "suppression", "value": "true"}, "axis: judgement or lifecycle"},
+		{"an axis of no decision", map[string]any{"axis": "triage", "value": "true"}, "axis: judgement, lifecycle or suppression"},
 		{"a run of no number", map[string]any{"axis": "judgement", "value": "true", "run": 0}, "run: the number of a run that holds an occurrence of this finding"},
-		{"no axis", map[string]any{"value": "true"}, "axis: judgement or lifecycle"},
+		{"no axis", map[string]any{"value": "true"}, "axis: judgement, lifecycle or suppression"},
 		{"a value the judgement does not take", map[string]any{"axis": "judgement", "value": "resolved"}, "value: the judgement is undecided, true, false or not-exploitable"},
 		{"a value the lifecycle does not take", map[string]any{"axis": "lifecycle", "value": "true"}, "value: the lifecycle is open or resolved"},
 		{"a follows that is no id", map[string]any{"axis": "judgement", "value": "true", "follows": "the-last-one"}, "follows: the id of the decision you were shown, or none"},

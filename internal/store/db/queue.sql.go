@@ -157,12 +157,13 @@ func (q *Queries) OccurrenceVotes(ctx context.Context, occurrenceID uuid.UUID) (
 }
 
 const queueCounts = `-- name: QueueCounts :one
-with m as (
+with base as (
     select
         fs.number, fs.list,
-        ($1::text = 'all' or fs.lifecycle = $1::text)
-        and ($2::text = 'all'
-             or effective_judgement(fs.judgement, fs.judgement_expires_at, $3::timestamptz) = $2::text)
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression,
+        ($2::text = 'all' or fs.lifecycle = $2::text)
+        and ($3::text = 'all'
+             or effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) = $3::text)
         and ($4::text = '' or fs.profile = $4::text)
         and ($5::text = '' or strpos(lower(fs.file), lower($5::text)) > 0)
         and not exists (select 1 from unnest($6::text[]) as t(word)
@@ -176,11 +177,11 @@ with m as (
              select 1 from findings a2 join occurrences o2 on o2.finding_id = a2.id join runs r2 on r2.id = o2.run_id
              where a2.merged_into is not null and a2.merged_into = fs.id and r2.number = $8::int))
         and ($9::int is null or fs.first_run = $9::int)
-        and ($10::int is null or age_days(fs.first_seen_at, $3::timestamptz) >= $10::int)
-        and ($11::int is null or age_days(fs.first_seen_at, $3::timestamptz) <= $11::int)
+        and ($10::int is null or age_days(fs.first_seen_at, $1::timestamptz) >= $10::int)
+        and ($11::int is null or age_days(fs.first_seen_at, $1::timestamptz) <= $11::int)
         and ($12::text = '' or fs.id in (
              select mp.finding_id from match_proposals mp where mp.state = 'pending'
-             union select mp.candidate_id from match_proposals mp where mp.state = 'pending')) as matched,
+             union select mp.candidate_id from match_proposals mp where mp.state = 'pending')) as matched_aside,
         (case $13::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $13::text end) as listed,
         (case $14::text when 'level' then fs.rank else 0 end)::int as k1,
         (case $14::text
@@ -196,15 +197,21 @@ with m as (
       and ($16::text is null or p.slug = $16::text)
       and ($15::uuid is not null or $16::text is not null or p.archived_at is null)
       and fs.merged_into is null
+), m as (
+    select base.number, base.list, base.suppression, base.matched_aside, base.listed, base.k1, base.k2, base.k3, base.k4,
+        base.matched_aside and (case $17::text when 'all' then true when 'suppressed' then base.suppression = 'suppressed'
+                                else base.suppression = 'none' end) as matched
+    from base
 ), shown as (
-    select number, list, matched, listed, k1, k2, k3, k4 from m where matched and listed
+    select number, list, suppression, matched_aside, listed, k1, k2, k3, k4, matched from m where matched and listed
 ), me as (
-    select number, list, matched, listed, k1, k2, k3, k4 from m where m.number = $17::int
+    select number, list, suppression, matched_aside, listed, k1, k2, k3, k4, matched from m where m.number = $18::int
 )
 select
     (select count(*) from m)::int as total,
     (select count(*) from shown)::int as shown,
     (select count(*) from m where matched and not listed and list = 'discarded')::int as discarded_hidden,
+    (select count(*) from m where matched_aside and listed and not matched and suppression = 'suppressed')::int as hidden_suppressed,
     coalesce((select s.number from shown s, me
      where (s.k1, s.k2, s.k3, s.k4, s.number) < (me.k1, me.k2, me.k3, me.k4, me.number)
      order by s.k1 desc, s.k2 desc, s.k3 collate "C" desc, s.k4 desc, s.number desc limit 1), 0)::int as previous,
@@ -218,9 +225,9 @@ select
 `
 
 type QueueCountsParams struct {
+	Now         time.Time
 	Status      string
 	Judgement   string
-	Now         time.Time
 	Profile     string
 	File        string
 	Texts       []string
@@ -234,21 +241,25 @@ type QueueCountsParams struct {
 	Sort        string
 	ProjectID   *uuid.UUID
 	ProjectSlug *string
+	Suppression string
 	Number      *int32
 }
 
 type QueueCountsRow struct {
-	Total           int32
-	Shown           int32
-	DiscardedHidden int32
-	Previous        int32
-	Next            int32
-	Position        int32
+	Total            int32
+	Shown            int32
+	DiscardedHidden  int32
+	HiddenSuppressed int32
+	Previous         int32
+	Next             int32
+	Position         int32
 }
 
 // What the queue says under its table, for the same scope and filter as the rows: how many findings the scope
-// holds, how many the filter shows, and how many discarded findings the list it asks for hides, which are
-// those the rest of the filter keeps. A finding is read here as QueueRows reads it.
+// holds, how many the filter shows, how many discarded findings the list it asks for hides, which are
+// those the rest of the filter keeps, and how many suppressed findings the suppression it asks for hides: those the
+// rest of the filter keeps and the list shows, whose suppression holds now, none for a filter that asks for them. A
+// finding is read here as QueueRows reads it.
 //
 // And, when the caller names a number, where that finding stands in the same order, as the sort keys read it:
 // the finding before it and the finding after it among those the filter shows, and its place from 1 when the
@@ -258,9 +269,9 @@ type QueueCountsRow struct {
 // in no count and in no place, as in no queue: the place of an alias is none.
 func (q *Queries) QueueCounts(ctx context.Context, arg QueueCountsParams) (QueueCountsRow, error) {
 	row := q.db.QueryRow(ctx, queueCounts,
+		arg.Now,
 		arg.Status,
 		arg.Judgement,
-		arg.Now,
 		arg.Profile,
 		arg.File,
 		arg.Texts,
@@ -274,6 +285,7 @@ func (q *Queries) QueueCounts(ctx context.Context, arg QueueCountsParams) (Queue
 		arg.Sort,
 		arg.ProjectID,
 		arg.ProjectSlug,
+		arg.Suppression,
 		arg.Number,
 	)
 	var i QueueCountsRow
@@ -281,6 +293,7 @@ func (q *Queries) QueueCounts(ctx context.Context, arg QueueCountsParams) (Queue
 		&i.Total,
 		&i.Shown,
 		&i.DiscardedHidden,
+		&i.HiddenSuppressed,
 		&i.Previous,
 		&i.Next,
 		&i.Position,
@@ -333,7 +346,7 @@ func (q *Queries) QueueReadRuns(ctx context.Context, arg QueueReadRunsParams) (i
 }
 
 const queueRows = `-- name: QueueRows :many
-with m as (
+with base as (
     select
         fs.id, fs.number, fs.profile, fs.file, fs.category, fs.last_seen_at, fs.fingerprint, fs.function, fs.first_run, fs.last_run, fs.occurrences,
         fs.first_seen_at,
@@ -343,6 +356,9 @@ with m as (
         p.slug as project_slug, p.name as project_name,
         coalesce(fs.judgement = 'not-exploitable' and fs.judgement_expires_at <= $9::timestamptz, false)::boolean as judgement_expired,
         fs.lifecycle,
+        fs.suppression_value, fs.suppression_expires_at,
+        coalesce(fs.suppression_value = 'suppressed' and fs.suppression_expires_at <= $9::timestamptz, false)::boolean as suppression_expired,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $9::timestamptz) as suppression,
         ($10::text = 'all' or fs.lifecycle = $10::text)
         and ($11::text = 'all'
              or effective_judgement(fs.judgement, fs.judgement_expires_at, $9::timestamptz) = $11::text)
@@ -363,7 +379,7 @@ with m as (
         and ($19::int is null or age_days(fs.first_seen_at, $9::timestamptz) <= $19::int)
         and ($20::text = '' or fs.id in (
              select mp.finding_id from match_proposals mp where mp.state = 'pending'
-             union select mp.candidate_id from match_proposals mp where mp.state = 'pending')) as matched,
+             union select mp.candidate_id from match_proposals mp where mp.state = 'pending')) as matched_aside,
         (case $21::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $21::text end) as listed,
         (case $22::text when 'level' then fs.rank else 0 end)::int as k1,
         (case $22::text
@@ -379,6 +395,11 @@ with m as (
       and ($24::text is null or p.slug = $24::text)
       and ($23::uuid is not null or $24::text is not null or p.archived_at is null)
       and (fs.merged_into is null or fs.number = $1::int)
+), m as (
+    select base.id, base.number, base.profile, base.file, base.category, base.last_seen_at, base.fingerprint, base.function, base.first_run, base.last_run, base.occurrences, base.first_seen_at, base.occurrence_id, base.list, base.line, base.rule, base.summary, base.confidence, base.kept_votes, base.total_votes, base.rank, base.judgement_id, base.judgement, base.judgement_reason, base.judgement_locations, base.judgement_expires_at, base.lifecycle_id, base.project_slug, base.project_name, base.judgement_expired, base.lifecycle, base.suppression_value, base.suppression_expires_at, base.suppression_expired, base.suppression, base.matched_aside, base.listed, base.k1, base.k2, base.k3, base.k4,
+        base.matched_aside and (case $25::text when 'all' then true when 'suppressed' then base.suppression = 'suppressed'
+                                else base.suppression = 'none' end) as matched
+    from base
 )
 select
     m.id, m.number, m.profile, m.file, m.category, m.last_seen_at, m.fingerprint, m.function, m.first_run, m.last_run, m.occurrences,
@@ -388,6 +409,7 @@ select
     m.k1, m.k2, m.k3::text as k3, m.k4,
     coalesce(m.judgement, '')::text as judgement, m.judgement_reason, m.judgement_locations, m.judgement_expires_at,
     m.judgement_expired, m.lifecycle,
+    m.suppression_value, m.suppression_expires_at, m.suppression_expired,
     coalesce(m.judgement_id, '00000000-0000-0000-0000-000000000000'::uuid) as judgement_decision,
     coalesce(m.lifecycle_id, '00000000-0000-0000-0000-000000000000'::uuid) as lifecycle_decision,
     (select coalesce(jsonb_agg(jsonb_build_object('lens', v.lens, 'keep', v.keep, 'error', v.error, 'failure', v.failure)
@@ -429,44 +451,48 @@ type QueueRowsParams struct {
 	Sort        string
 	ProjectID   *uuid.UUID
 	ProjectSlug *string
+	Suppression string
 }
 
 type QueueRowsRow struct {
-	ID                 uuid.UUID
-	Number             int32
-	Profile            string
-	File               string
-	Category           string
-	LastSeenAt         time.Time
-	Fingerprint        string
-	Function           *string
-	FirstRun           int32
-	LastRun            int32
-	Occurrences        int32
-	FirstSeenAt        time.Time
-	ProjectSlug        string
-	ProjectName        string
-	List               string
-	Line               *int32
-	Rule               *string
-	Summary            string
-	Confidence         *string
-	KeptVotes          *int32
-	TotalVotes         *int32
-	Rank               int32
-	K1                 int32
-	K2                 int64
-	K3                 string
-	K4                 int32
-	Judgement          string
-	JudgementReason    *string
-	JudgementLocations []byte
-	JudgementExpiresAt *time.Time
-	JudgementExpired   bool
-	Lifecycle          string
-	JudgementDecision  uuid.UUID
-	LifecycleDecision  uuid.UUID
-	Votes              []byte
+	ID                   uuid.UUID
+	Number               int32
+	Profile              string
+	File                 string
+	Category             string
+	LastSeenAt           time.Time
+	Fingerprint          string
+	Function             *string
+	FirstRun             int32
+	LastRun              int32
+	Occurrences          int32
+	FirstSeenAt          time.Time
+	ProjectSlug          string
+	ProjectName          string
+	List                 string
+	Line                 *int32
+	Rule                 *string
+	Summary              string
+	Confidence           *string
+	KeptVotes            *int32
+	TotalVotes           *int32
+	Rank                 int32
+	K1                   int32
+	K2                   int64
+	K3                   string
+	K4                   int32
+	Judgement            string
+	JudgementReason      *string
+	JudgementLocations   []byte
+	JudgementExpiresAt   *time.Time
+	JudgementExpired     bool
+	Lifecycle            string
+	SuppressionValue     string
+	SuppressionExpiresAt *time.Time
+	SuppressionExpired   bool
+	JudgementDecision    uuid.UUID
+	LifecycleDecision    uuid.UUID
+	Votes                []byte
 }
 
 // The findings the queue is asked for, one row each, in the order of the sort. A finding is read as finding_state
@@ -482,6 +508,10 @@ type QueueRowsRow struct {
 // unreviewed; the findings a run holds an occurrence of; the findings a run found first; and the finding's
 // age in whole days, from and to, either of which may be none. QueueCounts reads the same filter, and says
 // the same of each finding, which a test holds.
+//
+// The suppression is none, which keeps the findings whose suppression does not hold now, suppressed, which keeps the findings
+// whose does, or all. A suppression holds until the time it expires at, which a finding reads as the time the caller says it is:
+// a finding whose suppression has expired is listed as one that was never suppressed.
 //
 // The sort is level (rank, then the most recently seen), first-seen (the oldest first), last-seen (the most
 // recently seen first) or file (path, line); each ends in the number. Each finding has one tuple of five keys,
@@ -522,6 +552,7 @@ func (q *Queries) QueueRows(ctx context.Context, arg QueueRowsParams) ([]QueueRo
 		arg.Sort,
 		arg.ProjectID,
 		arg.ProjectSlug,
+		arg.Suppression,
 	)
 	if err != nil {
 		return nil, err
@@ -563,6 +594,9 @@ func (q *Queries) QueueRows(ctx context.Context, arg QueueRowsParams) ([]QueueRo
 			&i.JudgementExpiresAt,
 			&i.JudgementExpired,
 			&i.Lifecycle,
+			&i.SuppressionValue,
+			&i.SuppressionExpiresAt,
+			&i.SuppressionExpired,
 			&i.JudgementDecision,
 			&i.LifecycleDecision,
 			&i.Votes,

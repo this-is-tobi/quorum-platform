@@ -53,13 +53,15 @@ describe('judgementWords', () => {
 })
 
 describe('decisionWords', () => {
-  const base: Decision = { id: 'a', axis: 'judgement', value: 'true', createdAt: '2026-12-01T10:00:00Z', decider: { name: 'Ada' } }
+  const base: Decision = { id: 'a', axis: 'judgement', value: 'true', createdAt: '2026-12-01T10:00:00Z', decider: { name: 'Ada' }, deciderType: 'person' }
 
   it.each<[Partial<Decision>, string]>([
     [{ value: 'true' }, 'true'],
     [{ value: 'false', reason: 'checked-elsewhere', locations: ['a:1-2'] }, 'false: checked elsewhere (1 location)'],
     [{ axis: 'lifecycle', value: 'resolved' }, 'resolved'],
     [{ axis: 'lifecycle', value: 'open' }, 'reopened'],
+    [{ axis: 'suppression', value: 'suppressed' }, 'suppressed'],
+    [{ axis: 'suppression', value: 'none' }, 'suppression lifted'],
   ])('words the decision %j', (given, words) => {
     expect(decisionWords({ ...base, ...given })).toBe(words)
   })

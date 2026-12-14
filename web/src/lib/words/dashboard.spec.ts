@@ -55,6 +55,13 @@ describe('the dashboard\'s words', () => {
     expect(openLine(1204, 2)).toBe('1,204 undecided · 2 unreviewed')
   })
 
+  it('adds the suppressed findings the open count holds, when there are any', () => {
+    expect(openLine(12, 1, 2)).toBe('12 undecided · 1 unreviewed · 2 suppressed')
+    expect(openLine(12, 0, 1)).toBe('12 undecided · 1 suppressed')
+    expect(openLine(12, 1, 0)).toBe('12 undecided · 1 unreviewed')
+    expect(openLine(1204, 0, 1500)).toBe('1,204 undecided · 1,500 suppressed')
+  })
+
   it('says the last run tile: its number, then its time, what it kept and whether it had a gap', () => {
     expect(lastRunTile('2h ago', 4, 0)).toBe('2h ago · 4 kept · no gap')
     expect(lastRunTile('2h ago', 4, 1)).toBe('2h ago · 4 kept · 1 gap')

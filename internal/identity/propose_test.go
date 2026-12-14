@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
@@ -430,6 +431,46 @@ func TestANewFindingWithASuppressedOnesCoarseKeyIsProposedNeverSuppressed(t *tes
 	})
 	if older != 2 {
 		t.Errorf("the older finding holds %d decisions, want its two", older)
+	}
+}
+
+// suppress suppresses a finding as the triager does, until its days are over, and fails the test unless it is recorded.
+func (e *env) suppress(finding int) {
+	e.T.Helper()
+	rec := e.Do(http.MethodPost, fmt.Sprintf("/v1/projects/alpha/findings/%d/decisions", finding), e.triager,
+		`{"axis":"suppression","value":"suppressed"}`)
+	if rec.Code != http.StatusCreated {
+		e.T.Fatalf("suppressing finding %d answered %d %q, want 201", finding, rec.Code, rec.Body)
+	}
+}
+
+// A suppression is of one finding: another finding of the coarse key of the suppressed one is listed, whether it was found with it or
+// made new later and proposed as its edit, and the suppressed finding is back in the queue when its suppression ends (T28).
+func TestASuppressionAppliesToOneFindingAndExpires(t *testing.T) {
+	clock := platformtest.NewClockWithNanoseconds()
+	e := newEnv(t, platformtest.Options{Clock: clock.Now})
+	// Run 1 finds two findings of one key, and run 2 only the second, with a third that is the same finding as the first as far as the
+	// key can say.
+	e.upload(result(t, 1, nil, verdict(t, first), verdict(t, second)))
+	e.suppress(1)
+	if got := e.queued("status:open judgement:undecided"); !slices.Equal(got, []int{2}) {
+		t.Fatalf("the queue lists %v, want finding 2 alone: finding 1 is suppressed and finding 2 is not", got)
+	}
+
+	e.upload(result(t, 2, nil, verdict(t, second), verdict(t, third)))
+
+	e.requireProposals(proposal{Finding: 3, Candidate: 1, State: "pending", Run: 2})
+	if got := e.queued("status:open judgement:undecided"); !slices.Equal(got, []int{2, 3}) {
+		t.Errorf("the queue lists %v, want findings 2 and 3: the suppression of finding 1 is of finding 1 alone, and the new finding inherits none", got)
+	}
+	if got := e.queued("status:all judgement:all suppression:suppressed"); !slices.Equal(got, []int{1}) {
+		t.Errorf("suppression:suppressed lists %v, want finding 1 alone", got)
+	}
+
+	clock.Advance(181 * 24 * time.Hour)
+
+	if got := e.queued("status:open judgement:undecided"); !slices.Equal(got, []int{1, 2, 3}) {
+		t.Errorf("181 days on, the queue lists %v, want all three: the suppression expired", got)
 	}
 }
 

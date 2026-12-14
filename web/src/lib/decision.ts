@@ -12,11 +12,15 @@ export type Held = Pick<FindingPage, 'judgement' | 'lifecycle' | 'decisions'> & 
 
 /** What a person decided, before the page adds what it knows: the axis, the value and what goes with it. */
 export interface Draft {
-  axis: 'judgement' | 'lifecycle'
+  axis: 'judgement' | 'lifecycle' | 'suppression'
   value: string
   reason?: string
   /** The places of a checked elsewhere judgement. */
   locations?: string[]
+  /** What lifts a suppression before its date; none for a suppression that holds until it. */
+  recheck?: 'row' | 'file'
+  /** An admin's not exploitable judgement that never expires, or suppression that never expires, which needs a re-check. */
+  never?: boolean
   note?: string
 }
 
@@ -25,6 +29,7 @@ export interface Shown {
   run: number
   judgementDecision?: string
   lifecycleDecision?: string
+  suppressionDecision?: string
   /** When the page or the row was shown, in milliseconds; none for a decision whose time says nothing, as one made from a queue. */
   since?: number
 }
@@ -35,13 +40,15 @@ export interface Shown {
  * is a conflict and never a silent overwrite, and how long they took, never below zero.
  */
 export function decisionInput(draft: Draft, shown: Shown, now: number): DecisionInput {
-  const follows = draft.axis === 'judgement' ? shown.judgementDecision : shown.lifecycleDecision
+  const follows = { judgement: shown.judgementDecision, lifecycle: shown.lifecycleDecision, suppression: shown.suppressionDecision }[draft.axis]
   const note = draft.note?.trim()
   return {
     axis: draft.axis,
     value: draft.value,
     ...(draft.reason === undefined ? {} : { reason: draft.reason }),
     ...(draft.locations === undefined ? {} : { locations: draft.locations }),
+    ...(draft.recheck === undefined ? {} : { recheck: draft.recheck }),
+    ...(draft.never === true ? { never: true } : {}),
     ...(note === undefined || note === '' ? {} : { note }),
     ...(follows === undefined ? {} : { follows }),
     run: shown.run,
@@ -66,7 +73,7 @@ export function headOf(decisions: Decision[], axis: Decision['axis']): string | 
 
 /** What a person is shown by a finding's page: its occurrence's run, the decision of each axis, and since when. */
 export function shownOf(held: Held, since: number): Shown {
-  return { run: held.occurrence.run.number, judgementDecision: headOf(held.decisions, 'judgement'), lifecycleDecision: headOf(held.decisions, 'lifecycle'), since }
+  return { run: held.occurrence.run.number, judgementDecision: headOf(held.decisions, 'judgement'), lifecycleDecision: headOf(held.decisions, 'lifecycle'), suppressionDecision: headOf(held.decisions, 'suppression'), since }
 }
 
 /**
@@ -87,10 +94,10 @@ export function rowAfter(row: FindingRow, held: Held): FindingRow {
   }
 }
 
-/** What the queue's menus and its bulk bar offer to do to a finding. */
-export type TriageAction = 'true' | 'false' | 'not-exploitable' | 'undecided' | 'resolve' | 'reopen'
+/** What the queue's menus and its bulk bar offer to do to a finding, and what a finding's page adds: to suppress it and to lift its suppression. */
+export type TriageAction = 'true' | 'false' | 'not-exploitable' | 'undecided' | 'resolve' | 'reopen' | 'suppress' | 'lift'
 
-/** The decision an action records at once; none for `false` and `not-exploitable`, which ask their reason first. */
+/** The decision an action records at once; none for `false`, `not-exploitable` and `suppress`, which ask their reason or their re-check first. */
 export function draftOf(action: TriageAction): Draft | undefined {
   switch (action) {
     case 'true':
@@ -100,6 +107,8 @@ export function draftOf(action: TriageAction): Draft | undefined {
       return { axis: 'lifecycle', value: 'resolved' }
     case 'reopen':
       return { axis: 'lifecycle', value: 'open' }
+    case 'lift':
+      return { axis: 'suppression', value: 'none' }
     default:
       return undefined
   }
@@ -119,9 +128,12 @@ export function itemKey(project: string, finding: number): string {
 /**
  * The request of a batch (Decision 20): the draft for each row, with the decision of the axis the row showed, which a
  * decision made since is a conflict against, and the run whose occurrence it showed. A row of a project's own queue
- * names no project, which the queue gives.
+ * names no project, which the queue gives. A batch decides the judgement and the lifecycle alone, as the platform's does.
  */
 export function batchInput(rows: FindingRow[], draft: Draft, project?: string): DecisionBatch {
+  if (draft.axis === 'suppression') {
+    throw new Error('a batch decides the judgement and the lifecycle, never a suppression')
+  }
   const note = draft.note?.trim()
   return {
     axis: draft.axis,
@@ -182,7 +194,8 @@ export function undoBatches(result: DecisionBatchResult, replaced: Map<string, R
   const groups = new Map<string, DecisionBatch>()
   for (const outcome of result.outcomes) {
     const { decision } = outcome
-    if (outcome.outcome !== 'recorded' || decision === undefined) {
+    // A batch records no suppression: there is nothing of one to take back.
+    if (outcome.outcome !== 'recorded' || decision === undefined || decision.axis === 'suppression') {
       continue
     }
     const held = replaced.get(itemKey(outcome.project, outcome.finding))

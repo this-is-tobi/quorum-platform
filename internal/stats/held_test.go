@@ -107,7 +107,7 @@ func TestHeldGroupsCountKeptFindingsAPersonJudged(t *testing.T) {
 		*all.NotCounted.Undecided.Filter != (stats.QueueFilter{Project: "alpha", Q: "status:all judgement:undecided list:kept"}) || all.Minimum != 5 || all.By != "agreement" || all.AsOf.IsZero() {
 		t.Errorf("the answer is %+v, want 1 undecided, 1 judged by a rule, a minimum of 5", all)
 	}
-	const dnh = "status:all judgement:false list:kept "
+	const dnh = "status:all judgement:false list:kept suppression:all "
 	check("level", []group{
 		{"high", 8, 5, 3, &stats.Interval{Low: 0.3057, High: 0.8632}, dnh + "level:high"},
 		{"medium", 1, 1, 0, nil, dnh + "level:medium"},

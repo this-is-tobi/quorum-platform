@@ -215,6 +215,10 @@ func outcomeOf(item BatchItem, decision Decision, err error) (BatchOutcome, erro
 // it as archived, and the items recorded before stay recorded. A finding that was merged into another, which takes the
 // decision instead, is merged: the item is not recorded, and the others are, as an archived project's items are not.
 func RecordBatch(ctx context.Context, s *store.Store, checker Checker, person authn.Principal, in DecisionBatch, now time.Time) (DecisionBatchResult, error) {
+	// A batch decides the judgement and the lifecycle: a suppression is of one finding, read by the person who suppresses it.
+	if in.Axis != AxisJudgement && in.Axis != AxisLifecycle {
+		return DecisionBatchResult{}, invalid("axis", "judgement or lifecycle")
+	}
 	base, refused := check(DecisionInput{Axis: in.Axis, Value: in.Value, Reason: in.Reason, Locations: in.Locations, Note: in.Note})
 	if refused != nil {
 		return DecisionBatchResult{}, refused

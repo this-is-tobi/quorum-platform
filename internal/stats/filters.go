@@ -23,6 +23,8 @@ const (
 	levelWord           = "level:"
 	newWord             = "new:"
 	wordProposed        = "identity:proposed"
+	wordAnySuppression  = "suppression:all"
+	wordSuppressed      = "suppression:suppressed"
 	allProfilesAreAWord = "profile:all"
 )
 
@@ -49,17 +51,22 @@ func queueSortedOf(project, sort string, words ...string) *QueueFilter {
 	return filter
 }
 
-// OpenQueue is the queue of a project's open findings, whatever their judgement.
-func OpenQueue(project string) *QueueFilter { return queueOf(project, openWords("")...) }
+// OpenQueue is the queue of a project's open findings, whatever their judgement, the suppressed among them.
+func OpenQueue(project string) *QueueFilter { return queueOf(project, openAllWords()...) }
+
+// SuppressedQueue is the queue of a project's open findings that are suppressed.
+func SuppressedQueue(project string) *QueueFilter {
+	return queueOf(project, openWords("", wordSuppressed)...)
+}
 
 // UndecidedQueue is the queue of a project's open undecided findings.
 func UndecidedQueue(project string) *QueueFilter {
 	return queueOf(project, openWords(wordUndecided)...)
 }
 
-// ProfileOpenQueue is the queue of a project's open findings of a profile.
+// ProfileOpenQueue is the queue of a project's open findings of a profile, the suppressed among them.
 func ProfileOpenQueue(project, profile string) *QueueFilter {
-	return queueOf(project, openWords("", profileWord+profile)...)
+	return queueOf(project, openAllWords(profileWord+profile)...)
 }
 
 // ageWords is the word that lists the findings of an age: the days it begins at, a hyphen and the days it ends

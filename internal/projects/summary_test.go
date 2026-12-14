@@ -151,7 +151,7 @@ func TestTheSummaryCountsOpenFindingsByProfileAndTheTriage(t *testing.T) {
 	byProfile := make([]projects.ProfileCount, len(got.Open.ByProfile))
 	for i, p := range got.Open.ByProfile {
 		byProfile[i] = projects.ProfileCount{Profile: p.Profile, Count: p.Count}
-		if p.Filter == nil || *p.Filter != (stats.QueueFilter{Project: "alpha", Q: "status:open judgement:all profile:" + p.Profile}) {
+		if p.Filter == nil || *p.Filter != (stats.QueueFilter{Project: "alpha", Q: "status:open judgement:all profile:" + p.Profile + " suppression:all"}) {
 			t.Errorf("the profile %s carries the filter %+v, want its open findings", p.Profile, p.Filter)
 		}
 	}

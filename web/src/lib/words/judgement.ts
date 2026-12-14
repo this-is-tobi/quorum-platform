@@ -47,10 +47,13 @@ export function judgementWords(state: JudgementState, lifecycle: string): string
   return lifecycle === 'resolved' ? `${words}, resolved` : words
 }
 
-/** What a decision says, in the words of the finding page's `Decisions`: the judgement's, `resolved` or `reopened`. */
+/** What a decision says, in the words of the finding page's `Decisions`: the judgement's, `resolved` or `reopened`, `suppressed` or `suppression lifted`. */
 export function decisionWords(decision: Decision): string {
   if (decision.axis === 'lifecycle') {
     return decision.value === 'open' ? 'reopened' : decision.value
+  }
+  if (decision.axis === 'suppression') {
+    return decision.value === 'none' ? 'suppression lifted' : decision.value
   }
   return judgementValueWords(decision)
 }

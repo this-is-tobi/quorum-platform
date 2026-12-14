@@ -14,6 +14,7 @@ import {
   gridLabel,
   judgementOptions,
   levelOptions,
+  listSuppressed,
   loadingWhat,
   notDecided,
   orgLine,
@@ -34,6 +35,7 @@ import {
   sortBy,
   sortOptions,
   statusOptions,
+  suppressedHidden,
   tooMany,
   unreviewedPrefix,
 } from './queue'
@@ -83,6 +85,8 @@ describe('the queue\'s words', () => {
     expect(chips.age(31, 90)).toBe('31 to 90 days old')
     expect(chips.age(31)).toBe('31 days old or more')
     expect(chips.identity).toBe('Possible matches')
+    expect(chips.suppressed).toBe('suppressed')
+    expect(chips.withSuppressed).toBe('with suppressed')
     expect(removeFilter('Run #16')).toBe('Remove the filter Run #16')
     expect(shownOf(12, 24)).toBe('12 of 24')
     expect(shownOf(1204, 2400)).toBe('1,204 of 2,400')
@@ -134,6 +138,13 @@ describe('the queue\'s words', () => {
     expect(tooMany).toBe('At most 100 findings at once: narrow the filter.')
   })
 
+  it('says how many suppressed findings the list leaves out, and the button that lists them', () => {
+    expect(suppressedHidden(1)).toBe('1 suppressed finding is not listed.')
+    expect(suppressedHidden(2)).toBe('2 suppressed findings are not listed.')
+    expect(suppressedHidden(1204)).toBe('1,204 suppressed findings are not listed.')
+    expect(listSuppressed).toBe('List them')
+  })
+
   it('says what is under the table: the discarded findings and the run, and the button that reads more', () => {
     expect(footer(3, { number: 16, head: '7b2e4d0f'.repeat(5), view: 'full' })).toBe('unreviewed findings are always shown · 3 discarded hidden · run #16 of 7b2e4d0 is a full result')
     expect(footer(0, { number: 16, view: 'public' })).toBe('unreviewed findings are always shown · 0 discarded hidden · run #16 is a public view')
@@ -156,7 +167,7 @@ describe('the queue\'s words', () => {
 
   describe('batchWords', () => {
     type Decision = components['schemas']['Decision']
-    const decision = (value: string, extra: object = {}): Decision => ({ id: `d-${value}`, axis: 'judgement', value, createdAt: '2026-12-05T10:00:00Z', decider: { name: 'Tess' }, ...extra })
+    const decision = (value: string, extra: object = {}): Decision => ({ id: `d-${value}`, axis: 'judgement', value, createdAt: '2026-12-05T10:00:00Z', decider: { name: 'Tess' }, deciderType: 'person', ...extra })
     const done = (finding: number, value: string, extra: object = {}) => ({ outcome: 'recorded' as const, project: 'acme', finding, decision: decision(value, extra) })
     const result = (...outcomes: Array<ReturnType<typeof done> | { outcome: 'conflict' | 'not-found' | 'archived', project: string, finding: number }>) => ({ batch: 'b', recorded: outcomes.length, outcomes })
 

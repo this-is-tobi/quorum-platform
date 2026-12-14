@@ -310,6 +310,122 @@ func TestTheQueueHidesDiscardedUnlessAskedAndCountsThem(t *testing.T) {
 	}
 }
 
+// suppress suppresses a finding as a triager does, until its file changes, and returns the decision.
+func (e *env) suppress(finding int) triage.Decision {
+	e.T.Helper()
+	return e.decide(finding, map[string]any{"axis": "suppression", "value": "suppressed", "recheck": "file"})
+}
+
+// suppressedOnes is the fixture of every profile with a judgement on four findings, as decided has, and three of them suppressed:
+// the injection judged true, the names, which no one judged, and the report, which is resolved.
+func suppressedOnes(t *testing.T) (*env, map[string]int) {
+	t.Helper()
+	e, n := decided(t)
+	for _, key := range []string{query, names, build} {
+		e.suppress(n[key])
+	}
+	return e, n
+}
+
+func TestTheSuppressionFilterWords(t *testing.T) {
+	e, _ := suppressedOnes(t)
+	rows := []struct {
+		name, q string
+		want    []string
+	}{
+		{"by default a suppressed finding is not listed", "", []string{token, fetch}},
+		{"none says the default", "suppression:none", []string{token, fetch}},
+		{"the suppressed findings that the rest of the filter keeps", "suppression:suppressed", []string{names}},
+		{"the suppressed findings of every status and judgement", "status:all judgement:all suppression:suppressed", []string{query, names, build}},
+		{"the suppressed findings that are judged true", "judgement:true suppression:suppressed", []string{query}},
+		{"every finding, suppressed or not", "suppression:all", []string{names, token, fetch}},
+		{"every finding of every status and judgement", "status:all judgement:all suppression:all", []string{query, handler, save, build, names, token, fetch}},
+		{"the unsuppressed findings of every status and judgement", "status:all judgement:all suppression:none", []string{handler, save, token, fetch}},
+		{"a word said twice is the last said", "status:all judgement:all suppression:suppressed suppression:none", []string{handler, save, token, fetch}},
+		{"a profile", "status:all judgement:all suppression:suppressed profile:security", []string{query}},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			got, want := keysOf(e.queue(row.q)), slices.Clone(row.want)
+			sort.Strings(got)
+			sort.Strings(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("q=%q keeps %v, want %v", row.q, got, want)
+			}
+		})
+	}
+
+	t.Run("a suppression that expired is no suppression", func(t *testing.T) {
+		e.AsOwner(func(o platformtest.Owner) {
+			o.Exec(`update decisions set expires_at = now() - interval '1 hour'
+				where axis = 'suppression' and finding_id = (select id from findings where file = 'src/names.ts')`)
+		})
+		if got, want := keysOf(e.queue("")), []string{names, token, fetch}; !slices.Equal(sortedCopy(got), sortedCopy(want)) {
+			t.Errorf("the queue lists %v, want %v: the finding whose suppression expired is back", got, want)
+		}
+		if got := keysOf(e.queue("suppression:suppressed")); len(got) != 0 {
+			t.Errorf("suppression:suppressed lists %v, want none: an expired suppression is none", got)
+		}
+	})
+}
+
+func sortedCopy(in []string) []string {
+	out := slices.Clone(in)
+	sort.Strings(out)
+	return out
+}
+
+func TestTheQueueSaysHowManySuppressedAreNotListed(t *testing.T) {
+	e, _ := suppressedOnes(t)
+	rows := []struct {
+		name, q       string
+		shown, hidden int
+	}{
+		{"by default the findings the queue holds back are counted", "", 2, 1},
+		{"every judgement and status counts its own", "status:all judgement:all", 4, 3},
+		{"a profile counts its own", "status:all judgement:all profile:security", 1, 1},
+		{"a profile that holds none", "status:all judgement:all profile:code-review", 1, 0},
+		{"asking for them, none is held back", "status:all judgement:all suppression:suppressed", 3, 0},
+		{"asking for everything, none is held back", "status:all judgement:all suppression:all", 7, 0},
+		{"the findings the rest of the filter keeps: a file", "status:all judgement:all file:src/names", 0, 1},
+		{"a filter that keeps nothing still counts what it holds back", "status:all judgement:all file:nothing-holds-this", 0, 0},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			queue := e.queue(row.q)
+			if queue.Shown != row.shown || queue.Hidden.Suppressed != row.hidden || queue.Total != 9 {
+				t.Errorf("q=%q: %d shown of %d, %d suppressed not listed; want %d shown of 9, %d not listed",
+					row.q, queue.Shown, queue.Total, queue.Hidden.Suppressed, row.shown, row.hidden)
+			}
+		})
+	}
+
+	t.Run("the count is the queue's own, as the JSON says it", func(t *testing.T) {
+		rec := e.Do(http.MethodGet, "/v1/projects/alpha/findings?limit=200", e.viewer, "")
+		var doc struct {
+			Hidden map[string]int `json:"hidden"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || doc.Hidden["suppressed"] != 1 {
+			t.Errorf("the queue says %q, want hidden.suppressed 1 (%v)", rec.Body, err)
+		}
+	})
+
+	t.Run("the queue across projects counts them too", func(t *testing.T) {
+		rec := e.Do(http.MethodGet, "/v1/findings?limit=200", e.viewer, "")
+		var doc findings.Queue
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || doc.Hidden.Suppressed != 1 || doc.Shown != 2 {
+			t.Errorf("the queue across projects says %q, want 2 shown and 1 suppressed not listed (%v)", rec.Body, err)
+		}
+	})
+
+	t.Run("a suppressed finding's page says it is suppressed, listed or not", func(t *testing.T) {
+		page := e.pageOf(e.queue("suppression:suppressed").Rows[0].Number)
+		if page.Suppression.Value != "suppressed" {
+			t.Errorf("the page of a suppressed finding says %q, want suppressed", page.Suppression.Value)
+		}
+	})
+}
+
 func TestTheQueueOrdersByLevelThenLastSeen(t *testing.T) {
 	e, n := withEveryProfile(t)
 	// A second run sees two of the findings again, one high and one medium: they are the latest seen of their levels.
@@ -485,7 +601,7 @@ func TestAQueueRowNamesTheDecisionsThatHoldItsAxesAndTheRunItShows(t *testing.T)
 }
 
 func TestParseFilterRefusesAnUnknownWord(t *testing.T) {
-	const title = "Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age or identity."
+	const title = "Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age, identity or suppression."
 	e := newEnv(t)
 	for _, q := range []string{"colour:red", "status:open colour:red", "colour:red  status:open", "status:open  profile:all colour:"} {
 		rec, _ := e.queueAt(url.Values{"q": {q}})
@@ -585,6 +701,10 @@ func TestParseFilterReadsTheLineAsTyped(t *testing.T) {
 			findings.Filter{Status: "all", Judgement: "undecided", Text: []string{"src/a.ts:12"}},
 		},
 		{"the last of a word said twice", "list:kept list:discarded", findings.Filter{Status: "open", Judgement: "undecided", List: "discarded"}},
+		{"suppressed", "suppression:suppressed", findings.Filter{Status: "open", Judgement: "undecided", Suppression: "suppressed"}},
+		{"every suppression", "suppression:all", findings.Filter{Status: "open", Judgement: "undecided", Suppression: "all"}},
+		{"none is the default", "suppression:none", findings.Filter{Status: "open", Judgement: "undecided"}},
+		{"the last of a suppression said twice", "suppression:all suppression:none", findings.Filter{Status: "open", Judgement: "undecided"}},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {

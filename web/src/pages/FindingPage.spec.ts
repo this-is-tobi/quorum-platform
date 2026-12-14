@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useAnnouncer } from '~/composables/useAnnouncer'
@@ -35,6 +35,7 @@ const found: Page = {
   runs: 3,
   judgement: { value: 'undecided' },
   lifecycle: 'open',
+  suppression: { value: 'none' },
   decisions: [],
   history: [
     { run: 2, file: 'src/db/query.ts', state: 'found', list: 'kept' },
@@ -68,7 +69,7 @@ const found: Page = {
   },
 }
 
-const decision = (extra: Partial<Decision>): Decision => ({ id: 'made', axis: 'judgement', value: 'true', createdAt: '2026-12-05T12:00:00Z', decider: { name: 'Tess' }, ...extra })
+const decision = (extra: Partial<Decision>): Decision => ({ id: 'made', axis: 'judgement', value: 'true', createdAt: '2026-12-05T12:00:00Z', decider: { name: 'Tess' }, deciderType: 'person', ...extra })
 
 const route = '/projects/example-project/findings/7'
 const get = 'GET /v1/projects/example-project/findings/7'
@@ -137,6 +138,11 @@ function holding(...keys: string[]) {
   }) }
 }
 
+// The dialogs' code is read once, before the specs: a page's first ask then finds it in the module cache.
+beforeAll(async () => {
+  await Promise.all([import('~/components/SuppressDialog.vue'), import('~/components/WhyFalseDialog.vue'), import('~/components/WhyNotExploitableDialog.vue')])
+})
+
 beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
@@ -147,6 +153,7 @@ beforeEach(() => {
   useAnnouncer().reset()
   fake.answer(get, { body: found })
   fake.answer('GET /v1/projects', { body: [] })
+  fake.answer('GET /v1/settings/triage', { body: { notExploitableDays: 180, suppressionDays: 180 } })
 })
 
 afterEach(() => {
@@ -420,7 +427,7 @@ describe('findingPage', () => {
       const triage = card(wrapper, 'Triage')
       expect(triage.text()).toContain('Judgement undecided')
       expect(triage.text()).toContain('Lifecycleopen')
-      expect(triage.findAll('button').map(button => button.text())).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Resolve'])
+      expect(triage.findAll('button').map(button => button.text())).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Suppress', 'Resolve'])
     })
 
     it('tells a viewer which roles can triage, and draws no button', async () => {
@@ -489,6 +496,54 @@ describe('findingPage', () => {
 
       expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'judgement', value: 'false', reason: 'wrong-claim' })
       expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    })
+  })
+
+  describe('a suppression', () => {
+    const suppressed = (extra: Partial<Decision> = {}) => decision({ id: 's', axis: 'suppression', value: 'suppressed', recheck: 'row', expiresAt: '2027-06-09T11:00:00Z', decider: { name: 'Ada Lovelace' }, ...extra })
+
+    it('is suppressed with Suppress in the triage card, which asks for its re-check in a dialog and records it, the page read again', async () => {
+      fake.answer(post, { status: 201, body: suppressed() })
+      const { wrapper } = await page()
+      fake.answer(get, { body: { ...found, suppression: { value: 'suppressed' }, decisions: [suppressed()] } })
+
+      await card(wrapper, 'Triage').get('button[data-action="suppress"]').trigger('click')
+      await flushPromises()
+      expect(document.body.querySelector('[role="dialog"] h2')!.textContent).toBe('Suppress #7')
+      dialogButton('Suppress').click()
+      await flushPromises()
+
+      expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'suppression', value: 'suppressed', recheck: 'row', run: 4 })
+      expect(card(wrapper, 'Triage').findAll('button').map(button => button.text())).toContain('Lift the suppression')
+      expect(card(wrapper, 'Decisions').text()).toMatch(/^DecisionsSuppressed by Ada Lovelace · until 2027-06-09 · re-check when its row changes · /)
+      expect(toast).toHaveBeenLastCalledWith('Recorded: suppressed.', expect.not.objectContaining({ action: expect.anything() }))
+    })
+
+    it('says in the decisions who lifted it, a rule included, and when its days ran out', async () => {
+      const lifted = decision({ id: 'l', axis: 'suppression', value: 'none', deciderType: 'rule', recheck: 'file', run: 20, decider: { name: '' }, createdAt: '2026-12-06T12:00:00Z' })
+      fake.answer(get, { body: { ...found, suppression: { value: 'none' }, decisions: [suppressed({ supersededBy: 'l' }), lifted] } })
+      const { wrapper } = await page()
+
+      expect(card(wrapper, 'Decisions').findAll('li').map(li => li.text().replace(/ · [^·]*$/, ''))).toEqual([
+        'Suppression lifted by the rule: its file changed in run #20',
+        'Suppressed by Ada Lovelace · until 2027-06-09 · re-check when its row changes',
+      ])
+
+      fake.answer(get, { body: { ...found, suppression: { value: 'none', expired: { on: '2026-12-01T11:00:00Z' } }, decisions: [suppressed({ expiresAt: '2026-12-01T11:00:00Z' })] } })
+      const again = await page()
+      expect(card(again.wrapper, 'Decisions').findAll('li')[0]!.text()).toBe('Suppression expired on 2026-12-01')
+    })
+
+    it('is lifted at once with Lift the suppression, which follows the decision that holds it', async () => {
+      fake.answer(get, { body: { ...found, suppression: { value: 'suppressed' }, decisions: [suppressed()] } })
+      fake.answer(post, { status: 201, body: decision({ id: 'l', axis: 'suppression', value: 'none', supersedes: 's' }) })
+      const { wrapper } = await page()
+
+      await card(wrapper, 'Triage').get('button[data-action="lift"]').trigger('click')
+      await flushPromises()
+
+      expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'suppression', value: 'none', follows: 's' })
+      expect(toast).toHaveBeenLastCalledWith('Recorded: suppression lifted.', expect.anything())
     })
   })
 

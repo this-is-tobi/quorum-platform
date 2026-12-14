@@ -91,7 +91,7 @@ const tiles = computed<Tile[]>(() => {
     return Object.entries(overviewTileLabels).map(([key, label]) => ({ key, label, value: noValue }))
   }
   return [
-    { key: 'undecided', label: overviewTileLabels.undecided, value: count(read.undecided.count), line: undecidedLine(read.open.count), action: openTheFindings, to: linkWhenAny(read.undecided.count, read.undecided.filter) },
+    { key: 'undecided', label: overviewTileLabels.undecided, value: count(read.undecided.count), line: undecidedLine(read.open.count, read.suppressed), action: openTheFindings, to: linkWhenAny(read.undecided.count, read.undecided.filter) },
     { key: 'judged', label: overviewTileLabels.judged, value: count(read.judgedLast7Days), line: medianLine(read.medianDecisionMs) },
     { key: 'stale', label: overviewTileLabels.stale, value: count(read.noDecisionAfter14Days.count), line: staleLine(read.noDecisionAfter14Days.of), to: linkWhenAny(read.noDecisionAfter14Days.count, read.noDecisionAfter14Days.filter) },
     { key: 'runs', label: overviewTileLabels.runs, value: count(read.runsLast7Days.count), line: runsLine(read.runsLast7Days.withGap, read.runsLast7Days.storedUnread) },

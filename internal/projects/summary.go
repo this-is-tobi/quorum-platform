@@ -60,14 +60,14 @@ type OpenCounts struct {
 
 // TriageCounts is what the judgements of the open findings say, and how long a person takes to make one.
 type TriageCounts struct {
-	Undecided      int    `json:"undecided" doc:"The open findings no judgement was made of, or whose not exploitable one expired."`
-	True           int    `json:"true" doc:"The open findings judged true."`
-	False          int    `json:"false" doc:"The open findings judged false."`
-	NotExploitable int    `json:"notExploitable" doc:"The open findings judged not exploitable, and not expired."`
+	Undecided      int    `json:"undecided" doc:"The open findings no judgement was made of, or whose not exploitable one expired, that are not suppressed."`
+	True           int    `json:"true" doc:"The open findings judged true, that are not suppressed."`
+	False          int    `json:"false" doc:"The open findings judged false, that are not suppressed."`
+	NotExploitable int    `json:"notExploitable" doc:"The open findings judged not exploitable, and not expired, that are not suppressed."`
 	MedianDecision *int64 `json:"medianDecisionMs,omitempty" doc:"The median time from a finding being shown to a person's judgement of it, in milliseconds, over the judgements of the last 7 days that a time was measured for. Absent while there is none."`
 }
 
-// OldestOpen is the open finding that was first seen longest ago.
+// OldestOpen is the open finding that was first seen longest ago, of those that are not suppressed.
 type OldestOpen struct {
 	Days    int    `json:"days" doc:"How many whole days ago the platform first saw it."`
 	Profile string `json:"profile" doc:"The profile that found it."`
@@ -86,20 +86,21 @@ type Summary struct {
 	LastRun    *SummaryRun  `json:"lastRun,omitempty" doc:"The latest run that was read. Absent while none was."`
 	Open       OpenCounts   `json:"open" doc:"The findings that are open."`
 	Triage     TriageCounts `json:"triage" doc:"What the judgements of the open findings say."`
-	OldestOpen *OldestOpen  `json:"oldestOpen,omitempty" doc:"The open finding that was first seen longest ago. Absent while none is open."`
+	OldestOpen *OldestOpen  `json:"oldestOpen,omitempty" doc:"The open finding that was first seen longest ago, of those that are not suppressed. Absent while none is."`
 	Trend      Trend        `json:"trend" doc:"How the findings moved."`
 	Change     *ChangeLine  `json:"change,omitempty" doc:"What the newest pull request run says of its change. Absent while no run that was read is a CI job's on a pull request."`
 
-	Undecided             stats.Counted          `json:"undecided" doc:"The open findings no judgement was made of, or whose not exploitable one expired, with the queue that lists them."`
-	Unreviewed            stats.Counted          `json:"unreviewed" doc:"The open findings the panel could not review, with the queue that lists them."`
+	Undecided             stats.Counted          `json:"undecided" doc:"The open findings no judgement was made of, or whose not exploitable one expired, that are not suppressed, with the queue that lists them."`
+	Unreviewed            stats.Counted          `json:"unreviewed" doc:"The open findings the panel could not review, that are not suppressed, with the queue that lists them."`
+	Suppressed            int                    `json:"suppressed" doc:"The open findings whose suppression holds: they leave the queue until it ends, and no count of work to do holds them. The queue at suppression:suppressed lists them."`
 	JudgedLast7Days       int                    `json:"judgedLast7Days" doc:"The findings a person judged in the last 7 days, batches included."`
 	NoDecisionAfter14Days stats.Stale            `json:"noDecisionAfter14Days" doc:"The findings shown for 14 days or more, and how many of them are open and undecided."`
 	OldestUndecided       *stats.OldestUndecided `json:"oldestUndecided,omitempty" doc:"The open undecided finding that was first seen longest ago. Absent while none is."`
 }
 
 // summaryOf reads a project's summary as of now, in the snapshot q belongs to: every number of it is of one
-// state of the database, so that the open total is the sum of its profiles and the triage counts add up to it
-// whatever a result read meanwhile changes.
+// state of the database, so that the open total is the sum of its profiles and the triage counts and the suppressed findings
+// add up to it whatever a result read meanwhile changes.
 func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, slug string, now time.Time) (Summary, error) {
 	since := store.Timestamp(now.Add(-week))
 	summary := Summary{Open: OpenCounts{ByProfile: []ProfileCount{}}, Trend: Trend{KeptPerRun: []int{}}}
@@ -115,6 +116,7 @@ func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, slug strin
 		summary.Triage.True += int(c.IsTrue)
 		summary.Triage.False += int(c.IsFalse)
 		summary.Triage.NotExploitable += int(c.NotExploitable)
+		summary.Suppressed += int(c.Suppressed)
 		if c.Open > 0 {
 			summary.Open.Total += int(c.Open)
 			summary.Open.ByProfile = append(summary.Open.ByProfile, ProfileCount{Profile: c.Profile, Count: int(c.Open), Filter: stats.ProfileOpenQueue(slug, c.Profile)})
@@ -131,7 +133,7 @@ func summaryOf(ctx context.Context, q *db.Queries, project uuid.UUID, slug strin
 		summary.Triage.MedianDecision = &ms
 	}
 
-	oldest, err := q.SummaryOldestOpen(ctx, project)
+	oldest, err := q.SummaryOldestOpen(ctx, db.SummaryOldestOpenParams{ProjectID: project, Now: now})
 	switch {
 	case err == nil:
 		summary.OldestOpen = &OldestOpen{Days: max(0, int(now.Sub(oldest.FirstSeenAt)/day)), Profile: oldest.Profile}

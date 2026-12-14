@@ -408,7 +408,7 @@ export interface paths {
         put?: never;
         /**
          * Record a decision on a finding
-         * @description A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after the days the organization set, 180 until an admin sets others, and which an admin may decide never expires (never: true, of a not exploitable judgement alone; a triager's is 403 decision.never-needs-admin); a lifecycle decision resolves or reopens. A field the document does not list is refused. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. A project that is archived takes no decision: 409 project.archived. A finding that was merged into another, its alias, takes none either: 409 finding.merged, which names the finding that answers for it.
+         * @description A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, which expires after the days the organization set, 180 until an admin sets others, and which an admin may decide never expires (never: true, of a not exploitable judgement or of a suppression with a re-check alone; a triager's is 403 decision.never-needs-admin); a lifecycle decision resolves or reopens. A suppression takes a finding out of the queue until its days are over, which are the organization's too, or until its re-check lifts it: the row the finding cites changed (recheck: row) or its file did (recheck: file); a suppression that never expires and has no re-check is 422 decision.never-needs-recheck. A field the document does not list is refused. The rules answer 422 decision.invalid in their words, and a decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. A project that is archived takes no decision: 409 project.archived. A finding that was merged into another, its alias, takes none either: 409 finding.merged, which names the finding that answers for it.
          */
         post: operations["record-decision"];
         delete?: never;
@@ -1167,7 +1167,7 @@ export interface components {
              * @description The axis the decision is on.
              * @enum {string}
              */
-            axis: "judgement" | "lifecycle";
+            axis: "judgement" | "lifecycle" | "suppression";
             /** @description The batch it was recorded in, when it was one of many findings decided together. */
             batch?: components["schemas"]["BatchRef"];
             /**
@@ -1175,11 +1175,16 @@ export interface components {
              * @description When it was made.
              */
             createdAt: string;
-            /** @description Who made it. */
+            /** @description Who made it: the person's name, and none for a rule, which no person made. */
             decider: components["schemas"]["Decider"];
             /**
+             * @description Whether a person or a rule made it. A rule's is the lifting of a suppression whose re-check fired.
+             * @enum {string}
+             */
+            deciderType: "person" | "rule";
+            /**
              * Format: date-time
-             * @description When it stops holding: a not exploitable judgement's, the days the organization had set when it was made after it. Absent for a decision that does not expire, and for one an admin decided never expires.
+             * @description When it stops holding: a not exploitable judgement's or a suppression's, the days the organization had set when it was made after it. Absent for a decision that does not expire, and for one an admin decided never expires.
              */
             expiresAt?: string;
             /**
@@ -1194,6 +1199,16 @@ export interface components {
             /** @description Why, for a false judgement or a not exploitable one. */
             reason?: string;
             /**
+             * @description For a suppression, what lifts it before its days are over; for the lifting a rule made of one, the re-check that fired.
+             * @enum {string}
+             */
+            recheck?: "row" | "file";
+            /**
+             * Format: int64
+             * @description For the lifting a rule made, the number of the run whose reading fired it.
+             */
+            run?: number;
+            /**
              * Format: uuid
              * @description The decision that follows it, which only a finding's page shows. Read from the decision that names this one: nothing writes it.
              */
@@ -1203,7 +1218,7 @@ export interface components {
              * @description The decision of the axis it followed, when it followed one.
              */
             supersedes?: string;
-            /** @description On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved. */
+            /** @description On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved; on the suppression axis none or suppressed. */
             value: string;
         };
         DecisionBatch: {
@@ -1239,10 +1254,10 @@ export interface components {
         };
         DecisionInput: {
             /**
-             * @description The axis the decision is on.
+             * @description The axis the decision is on. A batch decides the judgement and the lifecycle alone.
              * @enum {string}
              */
-            axis: "judgement" | "lifecycle";
+            axis: "judgement" | "lifecycle" | "suppression";
             /**
              * Format: int64
              * @description How long the person took, from the finding's page loading to the decision, in milliseconds. Kept from 0 to 86,400,000.
@@ -1255,18 +1270,23 @@ export interface components {
             follows?: string | null;
             /** @description For checked-elsewhere alone, 1 to 16 places of the code that refutes the finding, each path:start-end. */
             locations?: string[] | null;
-            /** @description True when the decision never expires, which only an admin decides (403 decision.never-needs-admin for another role) and only of a not exploitable judgement (any other decision is 422 decision.invalid). The decision then has no expiresAt. */
+            /** @description True when the decision never expires, which only an admin decides (403 decision.never-needs-admin for another role) and only of a not exploitable judgement or of a suppression with a re-check (any other decision is 422 decision.invalid; a suppression that never expires with none is 422 decision.never-needs-recheck). The decision then has no expiresAt. */
             never?: boolean;
             /** @description What the person wants the next to know: at most 2,000 characters, a person's text, to be drawn as text. */
             note?: string;
             /** @description Why, for a false judgement wrong-claim or checked-elsewhere, for a not exploitable one not-in-execute-path, not-controllable or mitigated. No other decision takes one. */
             reason?: string;
             /**
+             * @description For a suppression alone: what lifts it before its days are over, a change of the row of the code the finding cites (row) or of its file (file). Left out, the suppression holds until its date. A re-check of the row keeps the row the person was shown.
+             * @enum {string}
+             */
+            recheck?: "row" | "file";
+            /**
              * Format: int64
              * @description The number of the run whose occurrence of the finding the person was shown: the decision keeps that occurrence as its evidence. When it is left out, the decision keeps the finding's last occurrence at the time it is recorded, which is not what the person saw if a run was read since their page loaded. A run that holds no occurrence of the finding is 422 decision.invalid.
              */
             run?: number;
-            /** @description On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved. */
+            /** @description On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved; on the suppression axis none or suppressed. */
             value: string;
         };
         DeviceSignInCheck: {
@@ -1322,7 +1342,7 @@ export interface components {
         Expired: {
             /**
              * Format: date-time
-             * @description The time the judgement expired.
+             * @description The time it expired.
              */
             on: string;
         };
@@ -1403,6 +1423,8 @@ export interface components {
              * @description How many runs found it.
              */
             runs: number;
+            /** @description What holds its suppression now. */
+            suppression: components["schemas"]["SuppressionState"];
         };
         FindingRef: {
             /** @description The rows of the diff that its last occurrence quotes, as the result's text. */
@@ -1538,6 +1560,13 @@ export interface components {
             minimum: number;
             /** @description The kept findings the graph leaves out. */
             notCounted: components["schemas"]["NotCounted"];
+        };
+        Hidden: {
+            /**
+             * Format: int64
+             * @description How many suppressed findings the filter's suppression hides: those the rest of the filter keeps and whose suppression holds now. None when the filter asks for them (suppression:suppressed or suppression:all).
+             */
+            suppressed: number;
         };
         HistoryItem: {
             /** @description The finding's file. */
@@ -1839,21 +1868,23 @@ export interface components {
             total: number;
         };
         OpenGroup: {
-            /** @description Of those, the ones judged false. */
+            /** @description Of those, the ones judged false, that are not suppressed. */
             false: components["schemas"]["Counted"];
             /** @description The project's slug or the profile's id. */
             key: string;
             /** @description The project's name, or the profile's id. */
             label: string;
-            /** @description Of those, the ones judged not exploitable, and not expired. */
+            /** @description Of those, the ones judged not exploitable, and not expired, that are not suppressed. */
             notExploitable: components["schemas"]["Counted"];
-            /** @description Findings whose lifecycle is open and whose last occurrence was kept or unreviewed. */
+            /** @description Findings whose lifecycle is open and whose last occurrence was kept or unreviewed, the suppressed ones among them. */
             open: components["schemas"]["Counted"];
-            /** @description Of those, the ones judged true. */
+            /** @description Of those, the ones whose suppression holds. The judgements and these add up to open. */
+            suppressed: components["schemas"]["Counted"];
+            /** @description Of those, the ones judged true, that are not suppressed. */
             true: components["schemas"]["Counted"];
-            /** @description Of those, the ones no judgement holds, or whose not exploitable one expired. */
+            /** @description Of those, the ones no judgement holds, or whose not exploitable one expired, that are not suppressed. */
             undecided: components["schemas"]["Counted"];
-            /** @description Of those, the ones the panel could not review. */
+            /** @description Of those, the ones the panel could not review, that are not suppressed. */
             unreviewed: components["schemas"]["Counted"];
         };
         OpenStats: {
@@ -1886,9 +1917,9 @@ export interface components {
              * @description Over the single decisions of those 7 days that kept a time; absent with none.
              */
             medianDecisionMs?: number;
-            /** @description Findings shown 14 days or more, and how many of them are open and undecided. */
+            /** @description Findings shown 14 days or more that are not suppressed, and how many of them are open and undecided. */
             noDecisionAfter14Days: components["schemas"]["Stale"];
-            /** @description Findings whose lifecycle is open and whose last occurrence was kept or unreviewed. */
+            /** @description Findings whose lifecycle is open and whose last occurrence was kept or unreviewed, the suppressed ones among them. */
             open: components["schemas"]["Counted"];
             /**
              * Format: int64
@@ -1897,7 +1928,12 @@ export interface components {
             projects: number;
             /** @description The runs received in the 7 days before asOf. */
             runsLast7Days: components["schemas"]["RunsWeek"];
-            /** @description Of those, the ones no judgement holds, or whose not exploitable one expired. */
+            /**
+             * Format: int64
+             * @description Of those, the ones whose suppression holds: the open findings that leave the queue until their suppression ends. The queue at suppression:suppressed lists them.
+             */
+            suppressed: number;
+            /** @description Of those, the ones no judgement holds, or whose not exploitable one expired, and that are not suppressed. */
             undecided: components["schemas"]["Counted"];
         };
         Outcome: {
@@ -2132,7 +2168,7 @@ export interface components {
             confirmed: number;
             /**
              * Format: int64
-             * @description Proposals that wait for an answer. A proposal that a confirm of another superseded, because its older finding was merged into another finding that it could not be pointed at, is no one of them, and none of the others either.
+             * @description Proposals that wait for an answer. A proposal that a confirm of another superseded, because its older finding was merged into another finding that it could not be pointed at, is no one of them, and none of the others either. A proposal whose new finding is suppressed waits for no one.
              */
             pending: number;
             /**
@@ -2151,6 +2187,8 @@ export interface components {
              * @description How many discarded findings the list the filter asks for hides: those the rest of the filter keeps.
              */
             discardedHidden: number;
+            /** @description What the filter holds back that a person may ask for. */
+            hidden: components["schemas"]["Hidden"];
             /** @description The latest run that was read. Absent while none was, and across projects. */
             lastRun?: components["schemas"]["LastRun"];
             /** @description The cursor that reads the next page. Absent on the last. */
@@ -2650,19 +2688,24 @@ export interface components {
             lastRun?: components["schemas"]["SummaryRun"];
             /** @description The findings shown for 14 days or more, and how many of them are open and undecided. */
             noDecisionAfter14Days: components["schemas"]["Stale"];
-            /** @description The open finding that was first seen longest ago. Absent while none is open. */
+            /** @description The open finding that was first seen longest ago, of those that are not suppressed. Absent while none is. */
             oldestOpen?: components["schemas"]["OldestOpen"];
             /** @description The open undecided finding that was first seen longest ago. Absent while none is. */
             oldestUndecided?: components["schemas"]["OldestUndecided"];
             /** @description The findings that are open. */
             open: components["schemas"]["OpenCounts"];
+            /**
+             * Format: int64
+             * @description The open findings whose suppression holds: they leave the queue until it ends, and no count of work to do holds them. The queue at suppression:suppressed lists them.
+             */
+            suppressed: number;
             /** @description How the findings moved. */
             trend: components["schemas"]["Trend"];
             /** @description What the judgements of the open findings say. */
             triage: components["schemas"]["TriageCounts"];
-            /** @description The open findings no judgement was made of, or whose not exploitable one expired, with the queue that lists them. */
+            /** @description The open findings no judgement was made of, or whose not exploitable one expired, that are not suppressed, with the queue that lists them. */
             undecided: components["schemas"]["Counted"];
-            /** @description The open findings the panel could not review, with the queue that lists them. */
+            /** @description The open findings the panel could not review, that are not suppressed, with the queue that lists them. */
             unreviewed: components["schemas"]["Counted"];
         };
         SummaryRun: {
@@ -2694,6 +2737,15 @@ export interface components {
              */
             view: "full" | "public";
         };
+        SuppressionState: {
+            /** @description Present when the finding reads as not suppressed because its suppression's days are over. */
+            expired?: components["schemas"]["Expired"];
+            /**
+             * @description The suppression: none until a person suppresses the finding, and again once it was lifted or ended.
+             * @enum {string}
+             */
+            value: "none" | "suppressed";
+        };
         Transport: {
             /** @description The certificate the pod serves. Present for tls. */
             certificate?: components["schemas"]["Certificate"];
@@ -2720,7 +2772,7 @@ export interface components {
         TriageCounts: {
             /**
              * Format: int64
-             * @description The open findings judged false.
+             * @description The open findings judged false, that are not suppressed.
              */
             false: number;
             /**
@@ -2730,17 +2782,17 @@ export interface components {
             medianDecisionMs?: number;
             /**
              * Format: int64
-             * @description The open findings judged not exploitable, and not expired.
+             * @description The open findings judged not exploitable, and not expired, that are not suppressed.
              */
             notExploitable: number;
             /**
              * Format: int64
-             * @description The open findings judged true.
+             * @description The open findings judged true, that are not suppressed.
              */
             true: number;
             /**
              * Format: int64
-             * @description The open findings no judgement was made of, or whose not exploitable one expired.
+             * @description The open findings no judgement was made of, or whose not exploitable one expired, that are not suppressed.
              */
             undecided: number;
         };
@@ -3493,7 +3545,7 @@ export interface operations {
     "list-findings": {
         parameters: {
             query?: {
-                /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age and identity, with free text. An unknown word is 422 filter.unknown. */
+                /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown. */
                 q?: string;
                 /** @description The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number. */
                 sort?: "level" | "first-seen" | "last-seen" | "file";

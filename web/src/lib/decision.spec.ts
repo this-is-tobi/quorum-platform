@@ -51,6 +51,36 @@ describe('decisionInput', () => {
   })
 })
 
+describe('decisionInput, of a suppression', () => {
+  const withSuppression = { ...shown, suppressionDecision: 'suppression-id' }
+
+  it('follows the decision of the suppression axis and carries the re-check, the note and what an admin chose', () => {
+    expect(decisionInput({ axis: 'suppression', value: 'suppressed', recheck: 'row', note: ' A fixture. ' }, withSuppression, 1_000)).toEqual({
+      axis: 'suppression',
+      value: 'suppressed',
+      recheck: 'row',
+      note: 'A fixture.',
+      follows: 'suppression-id',
+      run: 4,
+      elapsedMs: 0,
+    })
+    expect(decisionInput({ axis: 'suppression', value: 'suppressed', recheck: 'file', never: true }, withSuppression, 2_000)).toMatchObject({ recheck: 'file', never: true, follows: 'suppression-id', elapsedMs: 1_000 })
+  })
+
+  it('sends neither a re-check for the date alone nor a never that was not chosen', () => {
+    const input = decisionInput({ axis: 'suppression', value: 'suppressed' }, { run: 4, since: 1_000 }, 1_000)
+
+    expect(input).toEqual({ axis: 'suppression', value: 'suppressed', run: 4, elapsedMs: 0 })
+    expect('recheck' in input).toBe(false)
+    expect('never' in input).toBe(false)
+    expect('never' in decisionInput({ axis: 'suppression', value: 'suppressed', never: false }, shown, 1_000)).toBe(false)
+  })
+
+  it('follows none for a finding nobody suppressed, and the judgement\'s and the lifecycle\'s are not its', () => {
+    expect('follows' in decisionInput({ axis: 'suppression', value: 'none' }, shown, 1_000)).toBe(false)
+  })
+})
+
 describe('decisionInput without a time', () => {
   it('sends no time for a decision the person did not take on a page they were reading', () => {
     const input = decisionInput({ axis: 'judgement', value: 'true' }, { run: 4 }, 9_000)
@@ -70,9 +100,9 @@ describe('locationsOf', () => {
 type Row = components['schemas']['FindingRow']
 
 const decisions = [
-  { id: 'newer', axis: 'judgement', value: 'true', createdAt: '2026-12-05T11:00:00Z', decider: { name: 'Tess' }, supersedes: 'older' },
-  { id: 'older', axis: 'judgement', value: 'false', reason: 'wrong-claim', createdAt: '2026-12-04T11:00:00Z', decider: { name: 'Ada' }, supersededBy: 'newer' },
-  { id: 'opened', axis: 'lifecycle', value: 'resolved', createdAt: '2026-12-03T11:00:00Z', decider: { name: 'Ada' } },
+  { id: 'newer', axis: 'judgement', value: 'true', createdAt: '2026-12-05T11:00:00Z', decider: { name: 'Tess' }, deciderType: 'person', supersedes: 'older' },
+  { id: 'older', axis: 'judgement', value: 'false', reason: 'wrong-claim', createdAt: '2026-12-04T11:00:00Z', decider: { name: 'Ada' }, deciderType: 'person', supersededBy: 'newer' },
+  { id: 'opened', axis: 'lifecycle', value: 'resolved', createdAt: '2026-12-03T11:00:00Z', decider: { name: 'Ada' }, deciderType: 'person' },
 ] satisfies components['schemas']['Decision'][]
 
 const held = { judgement: { value: 'true' }, lifecycle: 'resolved', decisions, occurrence: { run: { number: 6 } } } satisfies Parameters<typeof shownOf>[0]
@@ -93,6 +123,7 @@ describe('headOf', () => {
 describe('shownOf', () => {
   it('is what a person was shown of a finding\'s page: its run, the decision of each axis and since when', () => {
     expect(shownOf(held, 9_000)).toEqual({ run: 6, judgementDecision: 'newer', lifecycleDecision: 'opened', since: 9_000 })
+    expect(shownOf({ ...held, decisions: [...held.decisions, { ...held.decisions[0]!, id: 'held-back', axis: 'suppression', value: 'suppressed' }] }, 9_000).suppressionDecision).toBe('held-back')
   })
 })
 
@@ -134,6 +165,40 @@ describe('draftOf', () => {
     expect(draftOf('reopen')).toEqual({ axis: 'lifecycle', value: 'open' })
     expect(draftOf('false')).toBeUndefined()
     expect(draftOf('not-exploitable')).toBeUndefined()
+  })
+
+  it('lifts a suppression at once, and asks the dialog for the rest of a suppression', () => {
+    expect(draftOf('lift')).toEqual({ axis: 'suppression', value: 'none' })
+    expect(draftOf('suppress')).toBeUndefined()
+  })
+})
+
+describe('a batch', () => {
+  const row: Row = {
+    number: 3,
+    profile: 'security',
+    list: 'kept',
+    level: 'high',
+    votes: { kept: 3, total: 3, dissent: [], failed: [] },
+    judgement: { value: 'undecided' },
+    lifecycle: 'open',
+    run: 4,
+    firstSeen: '2026-12-01T10:00:00Z',
+    firstRun: 2,
+    runs: 3,
+    file: 'src/a.ts',
+    line: 5,
+    summary: 'Claim.',
+  }
+
+  it('is refused a suppression, which the platform\'s batch does not decide either', () => {
+    expect(() => batchInput([row], { axis: 'suppression', value: 'suppressed' }, 'acme')).toThrow('a batch decides the judgement and the lifecycle, never a suppression')
+  })
+
+  it('takes back no suppression, which a batch does not record', () => {
+    const outcome = { outcome: 'recorded' as const, project: 'acme', finding: 3, decision: { id: 's', axis: 'suppression' as const, value: 'suppressed', createdAt: '2026-12-05T11:00:00Z', decider: { name: 'Tess' }, deciderType: 'person' as const } }
+
+    expect(undoBatches({ batch: 'b', recorded: 1, outcomes: [outcome] }, new Map())).toEqual([])
   })
 })
 

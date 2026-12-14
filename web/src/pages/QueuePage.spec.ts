@@ -84,6 +84,7 @@ function queue(rows: Row[], extra: Partial<Queue> = {}): Queue {
     shown: rows.length,
     total: rows.length,
     discardedHidden: 2,
+    hidden: { suppressed: 0 },
     readRuns: 4,
     lastRun: { number: 4, head: 'c'.repeat(40), view: 'full' },
     ...extra,
@@ -294,12 +295,53 @@ describe('queuePage', () => {
     })
 
     it('shows the title of a filter the platform refused under the line, and no rows', async () => {
-      fake.answer(payment, problem(422, 'filter.unknown', 'Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age or identity.'))
+      fake.answer(payment, problem(422, 'filter.unknown', 'Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age, identity or suppression.'))
       const { wrapper } = await page('/projects/acme-payments/findings?q=colour%3Ared')
 
-      expect(wrapper.find('[role="alert"]').text()).toBe('Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age or identity.')
+      expect(wrapper.find('[role="alert"]').text()).toBe('Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age, identity or suppression.')
       expect(grid()).toBeNull()
       expect(wrapper.text()).not.toContain('did not load')
+    })
+
+    it('says how many suppressed findings are not listed, under the list, with a button that lists them', async () => {
+      fake.answer(payment, { body: queue([row(1), row(2)], { hidden: { suppressed: 2 } }) })
+      const { wrapper, router } = await page()
+
+      expect(wrapper.text()).toContain('2 suppressed findings are not listed.')
+      const list = button(document.body, 'List them')!
+      expect(list.closest('div')!.textContent).toContain('2 suppressed findings are not listed.')
+      fake.answer(payment, { body: queue([row(7)], { hidden: { suppressed: 0 } }) })
+
+      list.click()
+      await flushPromises()
+
+      expect(router.currentRoute.value.query.q).toBe('status:open judgement:undecided suppression:suppressed')
+      expect(new URL(fake.made(payment).at(-1)!.url).searchParams.get('q')).toBe('status:open judgement:undecided suppression:suppressed')
+      expect(wrapper.text()).not.toContain('not listed')
+      expect(button(document.body, 'List them')).toBeUndefined()
+    })
+
+    it('says it in the singular for one, and says nothing when none is hidden', async () => {
+      fake.answer(payment, { body: queue([row(1)], { hidden: { suppressed: 1 } }) })
+      const { wrapper } = await page()
+      expect(wrapper.text()).toContain('1 suppressed finding is not listed.')
+      wrapper.unmount()
+
+      fake.answer(payment, { body: queue([row(1)]) })
+      const again = await page()
+      expect(again.wrapper.text()).not.toContain('suppressed')
+      expect(button(document.body, 'List them')).toBeUndefined()
+    })
+
+    it('keeps the filter the person had when it lists them, and says it under a queue that lists nothing else', async () => {
+      fake.answer(payment, { body: queue([], { shown: 0, total: 3, hidden: { suppressed: 3 } }) })
+      const { wrapper, router } = await page('/projects/acme-payments/findings?q=status:open+judgement:true+level:high')
+
+      expect(wrapper.text()).toContain('3 suppressed findings are not listed.')
+      button(document.body, 'List them')!.click()
+      await flushPromises()
+
+      expect(router.currentRoute.value.query.q).toBe('status:open judgement:true level:high suppression:suppressed')
     })
 
     it('says no result was read yet, with Upload a result', async () => {

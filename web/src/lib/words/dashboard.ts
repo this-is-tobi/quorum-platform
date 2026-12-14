@@ -37,9 +37,14 @@ export function lastRunLine(run: number, head: string | undefined, time: string,
   return `last run #${run}${of} (${time}, ${view === 'public' ? 'a public view' : 'a full result'})`
 }
 
-/** The open tile's line: the undecided findings, and the unreviewed ones when there are any. */
-export function openLine(undecided: number, unreviewed: number): string {
-  return `${count(undecided)} undecided${unreviewed > 0 ? ` · ${count(unreviewed)} unreviewed` : ''}`
+/** The part of an open count that says how many of the open findings are suppressed, which the count holds: nothing at none. */
+export function suppressedPart(suppressed: number): string {
+  return suppressed > 0 ? ` · ${count(suppressed)} suppressed` : ''
+}
+
+/** The open tile's line: the undecided findings, then the unreviewed ones and the suppressed ones when there are any. */
+export function openLine(undecided: number, unreviewed: number, suppressed = 0): string {
+  return `${count(undecided)} undecided${unreviewed > 0 ? ` · ${count(unreviewed)} unreviewed` : ''}${suppressedPart(suppressed)}`
 }
 
 /** What a run says of its gaps: `no gap`, `1 gap`, `2 gaps`. */

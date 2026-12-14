@@ -78,6 +78,8 @@ export const chips = {
   newIn: (run: number) => `New in run ${numbered(run)}`,
   age: (from: number, to?: number) => to === undefined ? `${from} days old or more` : `${from} to ${to} days old`,
   identity: 'Possible matches',
+  suppressed: 'suppressed',
+  withSuppressed: 'with suppressed',
   clear: 'Clear filters',
 } as const
 
@@ -218,6 +220,12 @@ export function footer(discardedHidden: number, run: Pick<LastRun, 'number' | 'h
   }
   return parts.join(' · ')
 }
+
+/** What the queue says under its list of the suppressed findings it leaves out, and the button that lists them. */
+export function suppressedHidden(n: number): string {
+  return `${count(n)} suppressed finding${n === 1 ? ' is' : 's are'} not listed.`
+}
+export const listSuppressed = 'List them'
 
 /** The button that reads the next page. */
 export const showMore = 'Show more findings'

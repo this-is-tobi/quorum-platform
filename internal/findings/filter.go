@@ -24,8 +24,11 @@ const (
 	wordAge       = "age"
 	wordProject   = "project"
 	wordIdentity  = "identity"
+	wordSuppress  = "suppression"
 	all           = "all"
 	proposed      = "proposed"
+	none          = "none"
+	suppressed    = "suppressed"
 )
 
 // maxAgeDays is the oldest age a filter may name, in whole days: a hundred years, past anything a project holds.
@@ -33,7 +36,7 @@ const maxAgeDays = 36500
 
 // Filter is a queue's filter line as the platform reads it. The zero value of a field is its default when
 // the person said nothing: the open findings, the undecided ones, of every profile; the kept and the
-// unreviewed ones, which hides the discarded; every file; and no free text.
+// unreviewed ones, which hides the discarded; every file; no free text; and the findings that are not suppressed.
 type Filter struct {
 	// Status is open, resolved or all.
 	Status string
@@ -60,6 +63,9 @@ type Filter struct {
 	Project string
 	// Identity is proposed for the findings with a proposal that waits for a person's answer, on either side of it; empty for any.
 	Identity string
+	// Suppression is suppressed for the findings whose suppression holds, or all for those and the others; empty for the findings that
+	// are not suppressed, as a person says none. A suppression whose days are over holds no more.
+	Suppression string
 }
 
 // keyed is a word of the line that names a filter: a key of letters, digits, underscores and hyphens, a colon
@@ -73,6 +79,7 @@ var values = map[string][]string{
 	wordList:      {"kept", "discarded", "unreviewed", all},
 	wordLevel:     {"high", "medium", "low", "unreviewed"},
 	wordIdentity:  {proposed},
+	wordSuppress:  {none, suppressed, all},
 }
 
 // number is the digits of a run's number or an age's days, and nothing else: no sign, no space, no exponent.
@@ -84,9 +91,9 @@ var ageShape = regexp.MustCompile(`^([0-9]{1,9})-([0-9]{1,9})?$`)
 // unknown is the refusal of a word the platform has no filter of: it lists the words that exist, which across projects
 // holds one more.
 func unknown(word string, across bool) *problem.Problem {
-	last := ", " + wordAge + " or " + wordIdentity + "."
+	last := ", " + wordAge + ", " + wordIdentity + " or " + wordSuppress + "."
 	if across {
-		last = ", " + wordAge + ", " + wordIdentity + " or " + wordProject + "."
+		last = ", " + wordAge + ", " + wordIdentity + ", " + wordSuppress + " or " + wordProject + "."
 	}
 	return problem.New(http.StatusUnprocessableEntity, "filter.unknown",
 		"Unknown filter "+word+": use "+wordStatus+", "+wordJudgement+", "+wordProfile+", "+wordList+", "+wordFile+", "+
@@ -125,7 +132,7 @@ func unreadable() *problem.Problem {
 // ParseFilter reads the filter line of a project's queue as the person typed it, the one parser of it: the web app
 // sends the text and parses nothing. The line is words separated by white space, each a filter, `status:open` or
 // `judgement:undecided`, or free text. A filter said twice is the last one said. A word that names a filter
-// the platform does not have is a *problem.Problem, 422 filter.unknown, whose title names the word and the ten
+// the platform does not have is a *problem.Problem, 422 filter.unknown, whose title names the word and the eleven
 // that exist, and a value a filter does not take, or a line that holds U+0000 or bytes that are no text, is 422
 // filter.invalid: each word is handed to the database as text, which holds neither.
 func ParseFilter(text string) (Filter, error) { return parse(text, false) }
@@ -146,7 +153,7 @@ func parse(text string, across bool) (Filter, error) {
 		}
 		key, value := m[1], m[2]
 		switch key {
-		case wordStatus, wordJudgement, wordList, wordLevel, wordIdentity:
+		case wordStatus, wordJudgement, wordList, wordLevel, wordIdentity, wordSuppress:
 			if !slices.Contains(values[key], value) {
 				return Filter{}, unsuitable(key)
 			}
@@ -198,6 +205,11 @@ func parse(text string, across bool) (Filter, error) {
 			f.Project = value
 		case wordIdentity:
 			f.Identity = value
+		case wordSuppress:
+			f.Suppression = value
+			if value == none {
+				f.Suppression = ""
+			}
 		}
 	}
 	return f, nil

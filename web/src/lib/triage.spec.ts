@@ -10,6 +10,8 @@ describe('triageLooks', () => {
       undecided: 'Set back to undecided',
       resolve: 'Resolve',
       reopen: 'Reopen',
+      suppress: 'Suppress',
+      lift: 'Lift the suppression',
     })
     expect(triageLooks.true.tone).toBe('text-(--qp-true)')
     expect(triageLooks.false.tone).toBe('text-(--qp-false)')

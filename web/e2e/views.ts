@@ -8,6 +8,8 @@ export interface Where {
   finding: number
   /** A finding the seed judged and resolved, for the views of one. */
   decided?: number
+  /** A finding the seed suppressed, with a re-check on its row, for the view of one. */
+  suppressed?: number
   /** A project holding a public view, and the number of its finding, for the view of one. */
   publicProject?: string
   publicFinding?: number
@@ -151,6 +153,13 @@ async function askToConfirm(page: Page) {
   await confirm.click()
 }
 
+/** Opens the dialog of the finding page's `Suppress` button, whose code the page reads when it is first asked for. */
+async function askToSuppress(page: Page) {
+  const trigger = page.locator('[data-action="suppress"]')
+  await expect(trigger).toBeVisible()
+  await trigger.click()
+}
+
 /** Opens the dialog of a button of the finding page's triage card, which asks why before it records. */
 function askWhy(button: string) {
   return async (page: Page) => {
@@ -251,6 +260,9 @@ async function cardOfCiRead(page: Page) {
   await expect(page.getByText('No trust binding yet.', { exact: true })).toBeVisible()
 }
 
+// The dialog that suppresses a finding is done once it says until when, which it reads: the days the organization set.
+const suppressUntil = (page: Page) => page.getByText(/^Until \d{4}-\d{2}-\d{2} \(\d+ days?, the organization's setting\)$/)
+
 // The dialog that asks why a finding is not exploitable is done once it says after how many days the judgement expires, which it reads.
 const expiresAfter = (page: Page) => page.getByText(/^It expires after \d+ days?, then reads undecided again\.$/)
 
@@ -342,6 +354,8 @@ export const mainViews: View[] = [
   { name: 'finding-ci', path: ({ ciRun, ciRunFinding }) => `/projects/${ciRun}/findings/${ciRunFinding}`, as: people.admin.subject, ready: page => page.getByText('View on github.com', { exact: true }) },
   { name: 'finding-public', path: ({ publicProject, publicFinding }) => `/projects/${publicProject}/findings/${publicFinding}`, as: people.admin.subject, ready: page => page.getByText('the public view withheld reasoning and the finder\'s discarded findings') },
   { name: 'finding-decided', path: ({ project, decided }) => `/projects/${project}/findings/${decided}`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Reopen', exact: true }) },
+  { name: 'finding-suppressed', path: ({ project, suppressed }) => `/projects/${project}/findings/${suppressed}`, as: people.admin.subject, ready: page => page.getByText(/Suppressed by .+ · until \d{4}-\d{2}-\d{2} · re-check when its row changes/) },
+  { name: 'finding-suppress-dialog', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: suppressUntil, steps: askToSuppress },
   { name: 'finding-why-false', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: askWhy('Mark false…') },
   { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: expiresAfter, steps: askWhy('Mark not exploitable…') },
   { name: 'finding-viewer', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot triage: a triager or an admin can.', { exact: true }) },

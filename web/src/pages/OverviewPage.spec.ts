@@ -27,6 +27,7 @@ const summary: Summary = {
   projects: 4,
   open: { count: 51, filter: everywhere('status:open judgement:all') },
   undecided: { count: 22, filter: everywhere('status:open judgement:undecided') },
+  suppressed: 0,
   judgedLast7Days: 17,
   medianDecisionMs: 68_000,
   noDecisionAfter14Days: { count: 16, of: 47, filter: everywhere('status:open judgement:undecided age:14-'), ofFilter: everywhere('status:all judgement:all age:14-') },
@@ -155,6 +156,15 @@ describe('overviewPage', () => {
       'Runs, last 7 days 11 2 with a gap · 1 stored, not read',
     ])
     expect(fake.made('GET /v1/stats/summary')).toHaveLength(1)
+  })
+
+  it('says on the undecided tile how many of the open findings are suppressed, when any is, in the dashboard\'s words', async () => {
+    fake.answer('GET /v1/stats/summary', { body: { ...summary, suppressed: 3 } })
+    const wrapper = await page({ routes: ['findings'] })
+    const tile = wrapper.find('[data-tile]')
+
+    expect(tile.text().replaceAll(/\s+/g, ' ').trim()).toBe('Undecided 22 of 51 open findings · 3 suppressed Open the findings')
+    expect(tile.attributes('aria-label')).toBe('Undecided: 22, of 51 open findings · 3 suppressed, Open the findings')
   })
 
   it('leaves the runs line out when no run had a gap or was stored unread, and says no decision was timed', async () => {

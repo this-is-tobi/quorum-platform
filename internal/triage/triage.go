@@ -1,17 +1,23 @@
 // Package triage records what people decide of a finding. A decision is a row that is only ever added: it
-// names the decision it follows, so that each of a finding's two axes, the judgement and the lifecycle, is
-// one chain, and what holds an axis now is the decision no other follows. Two people deciding at once
-// cannot both follow the same decision: the second meets a unique key and is told what the first decided.
+// names the decision it follows, so that each of a finding's three axes, the judgement, the lifecycle and the
+// suppression, is one chain, and what holds an axis now is the decision no other follows. Two people deciding at
+// once cannot both follow the same decision: the second meets a unique key and is told what the first decided.
 //
 // A decision keeps the occurrence of the finding in the run its person names, the one they were shown, or
 // the finding's last occurrence when they name none, with that run; and who decided it and how long it
 // took. A not exploitable judgement expires: after the days the organization set (180 until an admin sets others), counted from
 // the time it is recorded, it reads as undecided. An admin may decide that one never expires.
+//
+// A suppression takes a finding out of the queue until it ends: after the days the organization set for it, or
+// when its re-check fires, which a person chooses: the row the finding cites changed, or its file did. The re-check
+// is a rule, run by the read of a run (package rules), and what it writes is a decision of its own kind: it
+// lifts the suppression, and it names the run that made it do so. A suppression is of one finding.
 package triage
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -40,11 +46,11 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
 
-// The two axes a person decides on. A third, the suppression of a finding, is reserved by the table's check
-// constraint and is not decided in this version.
+// The three axes a person decides on. A batch decides the first two.
 const (
-	AxisJudgement = "judgement"
-	AxisLifecycle = "lifecycle"
+	AxisJudgement   = "judgement"
+	AxisLifecycle   = "lifecycle"
+	AxisSuppression = "suppression"
 )
 
 // The values of the judgement axis, and of the lifecycle axis.
@@ -55,6 +61,24 @@ const (
 	NotExploitable = "not-exploitable"
 	Open           = "open"
 	Resolved       = "resolved"
+)
+
+// The values of the suppression axis: a finding no one suppressed, or whose suppression was lifted, is none.
+const (
+	SuppressionNone = "none"
+	Suppressed      = "suppressed"
+)
+
+// The re-checks of a suppression: the row the finding cites, or its file.
+const (
+	RecheckRow  = "row"
+	RecheckFile = "file"
+)
+
+// The kinds of who made a decision.
+const (
+	DeciderPerson = "person"
+	DeciderRule   = "rule"
 )
 
 // The reasons a judgement gives: a false one, and a not exploitable one.
@@ -84,15 +108,16 @@ var location = regexp.MustCompile(`^(.+):([0-9]{1,9})-([0-9]{1,9})$`)
 
 // DecisionInput is what a person decides.
 type DecisionInput struct {
-	Axis      string   `json:"axis" enum:"judgement,lifecycle" doc:"The axis the decision is on."`
-	Value     string   `json:"value" doc:"On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved."`
+	Axis      string   `json:"axis" enum:"judgement,lifecycle,suppression" doc:"The axis the decision is on. A batch decides the judgement and the lifecycle alone."`
+	Value     string   `json:"value" doc:"On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved; on the suppression axis none or suppressed."`
 	Reason    string   `json:"reason,omitempty" doc:"Why, for a false judgement wrong-claim or checked-elsewhere, for a not exploitable one not-in-execute-path, not-controllable or mitigated. No other decision takes one."`
 	Locations []string `json:"locations,omitempty" maxItems:"16" doc:"For checked-elsewhere alone, 1 to 16 places of the code that refutes the finding, each path:start-end."`
 	Note      string   `json:"note,omitempty" maxLength:"2000" doc:"What the person wants the next to know: at most 2,000 characters, a person's text, to be drawn as text."`
 	Follows   *string  `json:"follows,omitempty" format:"uuid" nullable:"true" doc:"The id of the decision of this axis the person was shown, or none when they were shown none. When it is not the decision that holds the axis, the answer is 409 decision.conflict."`
 	Run       *int64   `json:"run,omitempty" minimum:"1" doc:"The number of the run whose occurrence of the finding the person was shown: the decision keeps that occurrence as its evidence. When it is left out, the decision keeps the finding's last occurrence at the time it is recorded, which is not what the person saw if a run was read since their page loaded. A run that holds no occurrence of the finding is 422 decision.invalid."`
 	ElapsedMs *int64   `json:"elapsedMs,omitempty" doc:"How long the person took, from the finding's page loading to the decision, in milliseconds. Kept from 0 to 86,400,000."`
-	Never     bool     `json:"never,omitempty" doc:"True when the decision never expires, which only an admin decides (403 decision.never-needs-admin for another role) and only of a not exploitable judgement (any other decision is 422 decision.invalid). The decision then has no expiresAt."`
+	Recheck   string   `json:"recheck,omitempty" enum:"row,file" doc:"For a suppression alone: what lifts it before its days are over, a change of the row of the code the finding cites (row) or of its file (file). Left out, the suppression holds until its date. A re-check of the row keeps the row the person was shown."`
+	Never     bool     `json:"never,omitempty" doc:"True when the decision never expires, which only an admin decides (403 decision.never-needs-admin for another role) and only of a not exploitable judgement or of a suppression with a re-check (any other decision is 422 decision.invalid; a suppression that never expires with none is 422 decision.never-needs-recheck). The decision then has no expiresAt."`
 }
 
 // Decider is who made a decision.
@@ -103,14 +128,17 @@ type Decider struct {
 // Decision is a decision as the API shows it.
 type Decision struct {
 	ID           uuid.UUID  `json:"id" format:"uuid" doc:"The decision's id, which the next decision of its axis names in follows."`
-	Axis         string     `json:"axis" enum:"judgement,lifecycle" doc:"The axis the decision is on."`
-	Value        string     `json:"value" doc:"On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved."`
+	Axis         string     `json:"axis" enum:"judgement,lifecycle,suppression" doc:"The axis the decision is on."`
+	Value        string     `json:"value" doc:"On the judgement axis undecided, true, false or not-exploitable; on the lifecycle axis open or resolved; on the suppression axis none or suppressed."`
 	Reason       string     `json:"reason,omitempty" doc:"Why, for a false judgement or a not exploitable one."`
 	Locations    []string   `json:"locations,omitempty" nullable:"false" doc:"The places a checked elsewhere judgement names."`
 	Note         string     `json:"note,omitempty" doc:"What the person wrote with it, a person's text."`
-	Decider      Decider    `json:"decider" doc:"Who made it."`
+	Decider      Decider    `json:"decider" doc:"Who made it: the person's name, and none for a rule, which no person made."`
+	DeciderType  string     `json:"deciderType" enum:"person,rule" doc:"Whether a person or a rule made it. A rule's is the lifting of a suppression whose re-check fired."`
+	Recheck      string     `json:"recheck,omitempty" enum:"row,file" doc:"For a suppression, what lifts it before its days are over; for the lifting a rule made of one, the re-check that fired."`
+	Run          int        `json:"run,omitempty" doc:"For the lifting a rule made, the number of the run whose reading fired it."`
 	CreatedAt    time.Time  `json:"createdAt" doc:"When it was made."`
-	ExpiresAt    *time.Time `json:"expiresAt,omitempty" doc:"When it stops holding: a not exploitable judgement's, the days the organization had set when it was made after it. Absent for a decision that does not expire, and for one an admin decided never expires."`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty" doc:"When it stops holding: a not exploitable judgement's or a suppression's, the days the organization had set when it was made after it. Absent for a decision that does not expire, and for one an admin decided never expires."`
 	Supersedes   *uuid.UUID `json:"supersedes,omitempty" format:"uuid" doc:"The decision of the axis it followed, when it followed one."`
 	SupersededBy *uuid.UUID `json:"supersededBy,omitempty" format:"uuid" doc:"The decision that follows it, which only a finding's page shows. Read from the decision that names this one: nothing writes it."`
 	Batch        *BatchRef  `json:"batch,omitempty" doc:"The batch it was recorded in, when it was one of many findings decided together."`
@@ -122,9 +150,9 @@ type BatchRef struct {
 	Size int       `json:"size" doc:"How many decisions the batch recorded."`
 }
 
-// Expired says when a not exploitable judgement stopped holding.
+// Expired says when a not exploitable judgement, or a suppression, stopped holding.
 type Expired struct {
-	On time.Time `json:"on" doc:"The time the judgement expired."`
+	On time.Time `json:"on" doc:"The time it expired."`
 }
 
 // JudgementState is what holds a finding's judgement now.
@@ -133,6 +161,24 @@ type JudgementState struct {
 	Reason    string   `json:"reason,omitempty" doc:"Why it is false or not exploitable."`
 	Locations []string `json:"locations,omitempty" nullable:"false" doc:"The places a checked elsewhere judgement names."`
 	Expired   *Expired `json:"expired,omitempty" doc:"Present when the judgement reads as undecided because a not exploitable one expired."`
+}
+
+// SuppressionState is what holds a finding's suppression now.
+type SuppressionState struct {
+	Value   string   `json:"value" enum:"none,suppressed" doc:"The suppression: none until a person suppresses the finding, and again once it was lifted or ended."`
+	Expired *Expired `json:"expired,omitempty" doc:"Present when the finding reads as not suppressed because its suppression's days are over."`
+}
+
+// SuppressionOf is what holds a finding's suppression, from the decision that does and whether its days are over: none when no
+// decision holds it, and none, with when it ended, when a suppression's time has come.
+func SuppressionOf(value string, expiresAt *time.Time, expired bool) SuppressionState {
+	switch {
+	case expired && expiresAt != nil:
+		return SuppressionState{Value: SuppressionNone, Expired: &Expired{On: *expiresAt}}
+	case value == "":
+		return SuppressionState{Value: SuppressionNone}
+	}
+	return SuppressionState{Value: value}
 }
 
 // Conflict is the answer to a decision that did not follow the one that holds its axis: 409 decision.conflict,
@@ -193,6 +239,13 @@ func invalid(field, rule string) *problem.Problem {
 	return problem.New(http.StatusUnprocessableEntity, "decision.invalid", field+": "+rule)
 }
 
+// NeverNeedsRecheck is the answer to a suppression that never expires and has no re-check: 422
+// decision.never-needs-recheck. Without a date or a re-check nothing would ever end it. It is the last of the refusals of a
+// never that recordOne reads: after the merge's 409 and after the role's 403.
+func NeverNeedsRecheck() *problem.Problem {
+	return problem.New(http.StatusUnprocessableEntity, "decision.never-needs-recheck", "A suppression that never expires needs a re-check: its row or its file.")
+}
+
 // NeverNeedsAdmin is the answer to a decision that never expires, made by a role that may not decide so: 403
 // decision.never-needs-admin.
 func NeverNeedsAdmin() *problem.Problem {
@@ -222,16 +275,21 @@ type choice struct {
 	run         *int32
 	elapsedMs   *int32
 	never       bool
+	recheck     string
 }
 
-// expires says whether a decision of the choice has a time it stops holding: a not exploitable judgement does. A decision that
-// expires takes the organization's days, or none when an admin decided it never does.
-func (c choice) expires() bool { return c.axis == AxisJudgement && c.value == NotExploitable }
+// expires says whether a decision of the choice has a time it stops holding: a not exploitable judgement does, and so does a
+// suppression. A decision that expires takes the organization's days, or none when an admin decided it never does.
+func (c choice) expires() bool {
+	return (c.axis == AxisJudgement && c.value == NotExploitable) || (c.axis == AxisSuppression && c.value == Suppressed)
+}
 
 // check holds an input to Decision 19: a judgement is undecided or true, or false for a wrong claim or for code
 // checked elsewhere, which it must name, or not exploitable for one of three reasons; a lifecycle decision
-// resolves or reopens; no other decision takes a reason or places, and none but a decision that expires takes never.
-// The words are `<field>: <rule>`, and hold nothing the person sent.
+// resolves or reopens; a suppression is none or suppressed, and a suppression holds until its days are over or its re-check fires;
+// no other decision takes a reason or places, and none but a decision that expires takes never. A suppression that never expires
+// needs a re-check, which nothing else would end it for: recordOne refuses that, after what the finding and the role say. The words
+// are `<field>: <rule>`, and hold nothing the person sent.
 func check(in DecisionInput) (choice, *problem.Problem) {
 	c := choice{axis: in.Axis, value: in.Value}
 	switch in.Axis {
@@ -257,12 +315,28 @@ func check(in DecisionInput) (choice, *problem.Problem) {
 		case in.Reason != "":
 			return c, invalid("reason", "a lifecycle decision takes none")
 		}
+	case AxisSuppression:
+		switch {
+		case in.Value != SuppressionNone && in.Value != Suppressed:
+			return c, invalid("value", "the suppression is none or suppressed")
+		case in.Reason != "":
+			return c, invalid("reason", "a suppression takes none")
+		}
 	default:
-		return c, invalid("axis", "judgement or lifecycle")
+		return c, invalid("axis", "judgement, lifecycle or suppression")
+	}
+	switch {
+	case in.Recheck == "":
+	case !c.takesRecheck():
+		return c, invalid("recheck", "only a suppression takes one")
+	case in.Recheck != RecheckRow && in.Recheck != RecheckFile:
+		return c, invalid("recheck", "row or file")
+	default:
+		c.recheck = in.Recheck
 	}
 	if in.Never {
 		if !c.expires() {
-			return c, invalid("never", "only a not-exploitable judgement takes it")
+			return c, invalid("never", "only a not-exploitable judgement or a suppression takes it")
 		}
 		c.never = true
 	}
@@ -298,6 +372,9 @@ func check(in DecisionInput) (choice, *problem.Problem) {
 	c.elapsedMs = Elapsed(in.ElapsedMs)
 	return c, nil
 }
+
+// takesRecheck says whether a decision of the choice may name a re-check: a suppression does, and the lifting of one does not.
+func (c choice) takesRecheck() bool { return c.axis == AxisSuppression && c.value == Suppressed }
 
 // Elapsed is how long a person took as it is kept: in milliseconds, from none to a day, and none for a person who did not
 // say. It is what a decision and the answer to a proposal keep, so that the two are measured alike. Only a decision's is read: the
@@ -389,22 +466,52 @@ type evidence struct {
 	Validation any                `json:"validation"`
 }
 
+// Trigger is what a decision keeps of why it holds or why it was made, as the column trigger holds it: for a suppression, its
+// re-check, and for a re-check of the row the digest of the row the person was shown; for the lifting a rule made, the re-check
+// that fired and the run whose reading fired it.
+type Trigger struct {
+	Recheck string `json:"recheck,omitempty"`
+	Row     string `json:"row,omitempty"`
+	Run     int    `json:"run,omitempty"`
+}
+
+// RowDigest is the SHA-256, in hexadecimal, of the row of code an occurrence cites: the row of its evidence that evidenceRow
+// names, or the whole evidence when it names none, without the white space that ends it. An occurrence that shows no evidence
+// cites the empty row.
+func RowDigest(evidence *string, evidenceRow *int32) string {
+	var row string
+	if evidence != nil {
+		row = *evidence
+		if lines := strings.Split(row, "\n"); evidenceRow != nil && *evidenceRow >= 0 && int(*evidenceRow) < len(lines) {
+			row = lines[*evidenceRow]
+		}
+	}
+	sum := sha256.Sum256([]byte(strings.TrimRightFunc(row, unicode.IsSpace)))
+	return hex.EncodeToString(sum[:])
+}
+
+// shown is the occurrence of a finding that a decision keeps, as the bytes of its evidence, and the digest of the row it cites.
+type shown struct {
+	evidence []byte
+	row      string
+}
+
 // snapshot is the occurrence of the finding that a decision keeps, in the form Decision 19 lists: the one of the
 // run the person names as the one their page showed, or, when they name none, the finding's last occurrence
 // when the decision is recorded. A run that holds no occurrence of the finding is the person's mistake, 422.
-func snapshot(ctx context.Context, q *db.Queries, finding uuid.UUID, run *int32) ([]byte, error) {
+func snapshot(ctx context.Context, q *db.Queries, finding uuid.UUID, run *int32) (shown, error) {
 	o, err := q.FindingOccurrence(ctx, db.FindingOccurrenceParams{Finding: finding, Run: run})
 	if errors.Is(err, store.ErrNoRows) && run != nil {
-		return nil, noSuchRun()
+		return shown{}, noSuchRun()
 	}
 	if err != nil {
-		return nil, err
+		return shown{}, err
 	}
 	votes, err := q.OccurrenceVotes(ctx, o.ID)
 	if err != nil {
-		return nil, err
+		return shown{}, err
 	}
-	shown := evidence{
+	kept := evidence{
 		Run: o.Run, Digest: hex.EncodeToString(o.Digest),
 		Occurrence: evidenceOccurrence{
 			List: o.List, Line: o.Line, CitedLine: o.CitedLine, Summary: o.Summary, Evidence: o.Evidence, EvidenceRow: o.EvidenceRow,
@@ -413,17 +520,25 @@ func snapshot(ctx context.Context, q *db.Queries, finding uuid.UUID, run *int32)
 		},
 	}
 	for i, v := range votes {
-		shown.Occurrence.Votes[i] = evidenceVote{Lens: v.Lens, Keep: v.Keep, Failure: v.Failure}
+		kept.Occurrence.Votes[i] = evidenceVote{Lens: v.Lens, Keep: v.Keep, Failure: v.Failure}
 	}
-	return json.Marshal(shown)
+	bytes, err := json.Marshal(kept)
+	return shown{evidence: bytes, row: RowDigest(o.Evidence, o.EvidenceRow)}, err
 }
 
 // DecisionOf is a decision as the API shows it, from the row of a decision and the decision that follows
 // it, if its reader knows one.
 func DecisionOf(row db.FindingDecisionsRow, supersededBy *uuid.UUID) (Decision, error) {
 	d := Decision{
-		ID: row.ID, Axis: row.Axis, Value: row.Value, Decider: Decider{Name: row.Decider}, CreatedAt: row.CreatedAt,
+		ID: row.ID, Axis: row.Axis, Value: row.Value, Decider: Decider{Name: row.Decider}, DeciderType: row.DeciderType, CreatedAt: row.CreatedAt,
 		ExpiresAt: row.ExpiresAt, Supersedes: row.Supersedes, SupersededBy: supersededBy,
+	}
+	if len(row.Trigger) > 0 {
+		var trigger Trigger
+		if err := json.Unmarshal(row.Trigger, &trigger); err != nil {
+			return d, err
+		}
+		d.Recheck, d.Run = trigger.Recheck, trigger.Run
 	}
 	if row.Reason != nil {
 		d.Reason = *row.Reason
@@ -520,7 +635,7 @@ func recordChecked(ctx context.Context, s *store.Store, person authn.Principal, 
 	return out, err
 }
 
-// expiryOf is the time a decision made at the time at stops holding: the days the organization has set, in the transaction q
+// expiryOf is the time a decision made at the time at stops holding: the days the organization has set for it, in the transaction q
 // belongs to, after at, for a decision that expires, and none for one that does not or that an admin decided never does.
 func expiryOf(ctx context.Context, q *db.Queries, c choice, at time.Time) (*time.Time, error) {
 	if !c.expires() || c.never {
@@ -530,8 +645,25 @@ func expiryOf(ctx context.Context, q *db.Queries, c choice, at time.Time) (*time
 	if err != nil {
 		return nil, err
 	}
-	end := at.Add(time.Duration(held.NotExploitableDays) * day)
+	days := held.NotExploitableDays
+	if c.axis == AxisSuppression {
+		days = held.SuppressionDays
+	}
+	end := at.Add(time.Duration(days) * day)
 	return &end, nil
+}
+
+// triggerOf is what a suppression keeps of its re-check, as the column trigger holds it, and none for a decision that has none: a
+// re-check of the row keeps the digest of the row the person was shown, which the rule compares the rows of later runs with.
+func triggerOf(c choice, seen shown) ([]byte, error) {
+	if c.recheck == "" {
+		return nil, nil
+	}
+	trigger := Trigger{Recheck: c.recheck}
+	if c.recheck == RecheckRow {
+		trigger.Row = seen.row
+	}
+	return json.Marshal(trigger)
 }
 
 // recordOne records one decision in the transaction q belongs to, of the finding the project numbers number, as the
@@ -549,7 +681,9 @@ func expiryOf(ctx context.Context, q *db.Queries, c choice, at time.Time) (*time
 //
 // A decision that never expires is read next, after the merge's refusal and before anything is written: only a role that holds
 // settings.write decides one (403 decision.never-needs-admin), which is read in this transaction, so that the role is one
-// snapshot with the rest.
+// snapshot with the rest. An admin's suppression that never expires and names no re-check is refused last of the three (422
+// decision.never-needs-recheck): a decision on an alias is 409 whatever it says of never, and a triager's never is 403 with or
+// without a re-check.
 //
 // A decision that follows another than the one that holds its axis, or that another decision beat to the same one, is
 // an *errConflict with the decision that holds it.
@@ -579,6 +713,9 @@ func recordOne(ctx context.Context, q *db.Queries, person authn.Principal, proje
 			return Decision{}, err
 		} else if !mayDecideNever {
 			return Decision{}, NeverNeedsAdmin()
+		}
+		if c.axis == AxisSuppression && c.recheck == "" {
+			return Decision{}, NeverNeedsRecheck()
 		}
 	}
 
@@ -616,13 +753,18 @@ func recordOne(ctx context.Context, q *db.Queries, person authn.Principal, proje
 			return Decision{}, err
 		}
 	}
-	shown, err := snapshot(ctx, q, finding, c.run)
+	seen, err := snapshot(ctx, q, finding, c.run)
+	if err != nil {
+		return Decision{}, err
+	}
+	trigger, err := triggerOf(c, seen)
 	if err != nil {
 		return Decision{}, err
 	}
 	id, err := q.InsertDecision(ctx, db.InsertDecisionParams{
-		FindingID: finding, Axis: c.axis, Value: c.value, DeciderID: &person.ID, Evidence: shown, CreatedAt: at,
+		FindingID: finding, Axis: c.axis, Value: c.value, DeciderID: &person.ID, Evidence: seen.evidence, CreatedAt: at,
 		Reason: c.reason, Locations: places, Note: c.note, ExpiresAt: expires, Supersedes: supersedes, DecisionMs: c.elapsedMs, Batch: batch,
+		Trigger: trigger,
 	})
 	if errors.Is(err, store.ErrNoRows) {
 		// Another decision followed the same one between the read and the insert, and holds the axis now.
@@ -643,8 +785,8 @@ func recordOne(ctx context.Context, q *db.Queries, person authn.Principal, proje
 		name = person.Subject
 	}
 	out := Decision{
-		ID: id, Axis: c.axis, Value: c.value, Decider: Decider{Name: name}, CreatedAt: at, ExpiresAt: expires,
-		Supersedes: supersedes, Locations: c.locations,
+		ID: id, Axis: c.axis, Value: c.value, Decider: Decider{Name: name}, DeciderType: DeciderPerson, Recheck: c.recheck,
+		CreatedAt: at, ExpiresAt: expires, Supersedes: supersedes, Locations: c.locations,
 	}
 	if c.reason != nil {
 		out.Reason = *c.reason
@@ -696,8 +838,10 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, checker Checker,
 		Description: "A decision is added and never changed: it names, in follows, the decision of its axis the person was shown, or none. " +
 			"A judgement is undecided or true, false for a wrong claim or for code checked elsewhere, or not exploitable for one of three reasons, " +
 			"which expires after the days the organization set, 180 until an admin sets others, and which an admin may decide never expires " +
-			"(never: true, of a not exploitable judgement alone; a triager's is 403 decision.never-needs-admin); a lifecycle decision resolves or " +
-			"reopens. A field the document does not list is refused. The rules answer 422 decision.invalid in their words, and a " +
+			"(never: true, of a not exploitable judgement or of a suppression with a re-check alone; a triager's is 403 decision.never-needs-admin); " +
+			"a lifecycle decision resolves or reopens. A suppression takes a finding out of the queue until its days are over, which are the " +
+			"organization's too, or until its re-check lifts it: the row the finding cites changed (recheck: row) or its file did (recheck: file); " +
+			"a suppression that never expires and has no re-check is 422 decision.never-needs-recheck. A field the document does not list is refused. The rules answer 422 decision.invalid in their words, and a " +
 			"decision that does not follow the one that holds its axis answers 409 decision.conflict, with that decision. " +
 			"A project that is archived takes no decision: 409 project.archived. A finding that was merged into another, " +
 			"its alias, takes none either: 409 finding.merged, which names the finding that answers for it.",

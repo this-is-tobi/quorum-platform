@@ -24,11 +24,12 @@ const (
 type OrgSummary struct {
 	AsOf                  time.Time `json:"asOf" doc:"The time every number of the answer is of."`
 	Projects              int       `json:"projects" doc:"The active projects."`
-	Open                  Counted   `json:"open" doc:"Findings whose lifecycle is open and whose last occurrence was kept or unreviewed."`
-	Undecided             Counted   `json:"undecided" doc:"Of those, the ones no judgement holds, or whose not exploitable one expired."`
+	Open                  Counted   `json:"open" doc:"Findings whose lifecycle is open and whose last occurrence was kept or unreviewed, the suppressed ones among them."`
+	Undecided             Counted   `json:"undecided" doc:"Of those, the ones no judgement holds, or whose not exploitable one expired, and that are not suppressed."`
+	Suppressed            int       `json:"suppressed" doc:"Of those, the ones whose suppression holds: the open findings that leave the queue until their suppression ends. The queue at suppression:suppressed lists them."`
 	JudgedLast7Days       int       `json:"judgedLast7Days" doc:"Findings a person judged (not undecided) in the 7 days before asOf, batches included."`
 	MedianDecisionMs      *int64    `json:"medianDecisionMs,omitempty" doc:"Over the single decisions of those 7 days that kept a time; absent with none."`
-	NoDecisionAfter14Days Stale     `json:"noDecisionAfter14Days" doc:"Findings shown 14 days or more, and how many of them are open and undecided."`
+	NoDecisionAfter14Days Stale     `json:"noDecisionAfter14Days" doc:"Findings shown 14 days or more that are not suppressed, and how many of them are open and undecided."`
 	RunsLast7Days         RunsWeek  `json:"runsLast7Days" doc:"The runs received in the 7 days before asOf."`
 }
 
@@ -49,12 +50,18 @@ type OldestUndecided struct {
 
 type summaryOutput struct{ Body OrgSummary }
 
-// openWords are the queue's words for the open findings of a judgement, and for all of them when it is empty.
+// openWords are the queue's words for the open findings of a judgement, and for all of them when it is empty. The queue leaves
+// the suppressed findings out unless it is asked for them.
 func openWords(judgement string, more ...string) []string {
 	if judgement == "" {
 		judgement = wordAnyJudgement
 	}
 	return append([]string{wordOpen, judgement}, more...)
+}
+
+// openAllWords are the queue's words for every open finding, the suppressed ones included: what a count of the open findings counts.
+func openAllWords(more ...string) []string {
+	return append(openWords("", more...), wordAnySuppression)
 }
 
 // staleOf is the stale tile of a project, or of every project when its slug is empty.
@@ -100,8 +107,9 @@ func registerSummary(a huma.API, reg *routes.Registry, s *store.Store, clock fun
 				}
 				out = OrgSummary{
 					Projects:              int(counts.Projects),
-					Open:                  Counted{Count: int(counts.Open), Filter: queueOf("", openWords("")...)},
+					Open:                  Counted{Count: int(counts.Open), Filter: queueOf("", openAllWords()...)},
 					Undecided:             Counted{Count: int(counts.Undecided), Filter: queueOf("", openWords(wordUndecided)...)},
+					Suppressed:            int(counts.Suppressed),
 					JudgedLast7Days:       int(judged),
 					MedianDecisionMs:      medianOf(median.Decided, median.MedianMs),
 					NoDecisionAfter14Days: staleOf("", int(counts.Stale), int(counts.StaleOf)),
@@ -139,7 +147,7 @@ func ProjectTiles(ctx context.Context, q *db.Queries, project uuid.UUID, slug st
 		return Tiles{}, err
 	}
 	tiles := Tiles{
-		Open:                  Counted{Count: int(counts.Open), Filter: queueOf(slug, openWords("")...)},
+		Open:                  Counted{Count: int(counts.Open), Filter: queueOf(slug, openAllWords()...)},
 		Undecided:             Counted{Count: int(counts.Undecided), Filter: queueOf(slug, openWords(wordUndecided)...)},
 		Unreviewed:            Counted{Count: int(counts.Unreviewed), Filter: queueOf(slug, openWords("", wordUnreviewed)...)},
 		JudgedLast7Days:       int(judged),
