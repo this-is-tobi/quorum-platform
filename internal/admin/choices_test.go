@@ -24,7 +24,7 @@ const (
 	runner      = "runner: none: this version validates nothing itself; results arrive by upload or from CI"
 	custody     = "key custody: none: the platform holds no provider key in this version"
 	audit       = "audit: no audit store in this version; the log has a line for each request, with no person and no content"
-	quorum      = "quorum: reads results of quorum 0.18.0 to 0.20.0 (3 releases held); a newer one is stored, not read, until the platform is updated"
+	quorum      = "quorum: reads results of quorum 0.18.0 to 0.21.0 (4 releases held); a newer one is stored, not read, until the platform is updated"
 	database    = "database: PostgreSQL 16.4, row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS not used"
 	unstated    = "storage: the volume's encryption is not stated: set QUORUM_PLATFORM_STORAGE_ENCRYPTED (the chart's config.storageEncrypted)"
 	uploads     = "uploads: results up to 16.0 MiB, 4 read at once"
@@ -41,7 +41,7 @@ func base() admin.Choices {
 		Database:  &admin.Database{Version: "16.4", Tables: 15, Role: "quorum_platform_app", OwnsNone: true, TLS: "none"},
 		// A deployer's statement, true here.
 		StorageEncrypted: &yes,
-		Quorum:           admin.Quorum{First: "0.18.0", Last: "0.20.0", Held: 3},
+		Quorum:           admin.Quorum{First: "0.18.0", Last: "0.21.0", Held: 4},
 		Policy:           admin.Policy{Enforced: true},
 		Uploads:          admin.Uploads{Cap: 16 << 20, AtOnce: 4},
 		CI:               admin.CITrust{Issuers: []string{"token.actions.githubusercontent.com"}, TokenSeconds: 600},

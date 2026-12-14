@@ -44,7 +44,7 @@ test('lists what the platform chose, a card for each choice', async ({ page }) =
   }
   expect(lines.map(line => line.split(':')[0])).toEqual(expect.arrayContaining(['sign-in', 'transport', 'database', 'quorum', 'policy', 'uploads']))
   await expect(page.getByRole('region', { name: 'Sign-in', exact: true })).toContainText('the identity provider at localhost:')
-  await expect(page.getByRole('region', { name: 'quorum releases', exact: true })).toContainText('reads results of quorum 0.18.0 to 0.20.0 (3 releases held)')
+  await expect(page.getByRole('region', { name: 'quorum releases', exact: true })).toContainText('reads results of quorum 0.18.0 to 0.21.0 (4 releases held)')
   expect(JSON.stringify(lines)).not.toMatch(/postgres:\/\/|password/i)
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Platform')
 })

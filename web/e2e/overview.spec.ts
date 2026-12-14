@@ -210,7 +210,7 @@ test.describe('the first run, on a platform of its own, in the local mode', () =
     // The three steps, the repository form in the first, and the foot's line.
     await expect(page.getByRole('heading', { name: 'Welcome to quorum-platform', level: 1 })).toBeVisible()
     await expect(steps.getByRole('heading', { level: 2 })).toHaveText(['Add a repository', 'Send a first result', 'Read and triage'])
-    await expect(page.locator('p[data-first-run-foot]')).toHaveText('Reads results of quorum 0.18.0 to 0.20.0 · your sign-in: a one-time code on this machine')
+    await expect(page.locator('p[data-first-run-foot]')).toHaveText('Reads results of quorum 0.18.0 to 0.21.0 · your sign-in: a one-time code on this machine')
     await expect(steps.getByText('Done')).toHaveCount(0)
 
     await steps.getByLabel('Repository').fill('https://code.example.com/acme/payments')
