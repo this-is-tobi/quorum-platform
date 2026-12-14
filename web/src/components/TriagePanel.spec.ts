@@ -236,6 +236,41 @@ describe('triagePanel', () => {
     expect(toast).toHaveBeenLastCalledWith('This project is archived: it reads as it was and takes no new result.', { classes: { title: 'text-destructive' } })
     expect(wrapper.get('dd').text()).toBe('undecided')
     expect(wrapper.emitted('decided')).toBeUndefined()
+    expect(wrapper.emitted('merged')).toBeUndefined()
+  })
+
+  describe('a finding that was merged into another since the page read it', () => {
+    const title = 'This finding was merged into another; record the decision on that one.'
+
+    it('says so, records nothing and tells the page to read the finding again, which no other refusal does', async () => {
+      fake.answer(post, problem(409, 'finding.merged', title))
+      const wrapper = await panel()
+
+      await press(wrapper, 'true')
+      await flushPromises()
+
+      expect(toast).toHaveBeenLastCalledWith(title, { classes: { title: 'text-destructive' } })
+      expect(wrapper.emitted('merged')).toHaveLength(1)
+      expect(wrapper.emitted('decided')).toBeUndefined()
+      expect(wrapper.get('dd').text()).toBe('undecided')
+    })
+
+    it('closes the dialog a reason was asked in, which any other refusal keeps open, and tells the page', async () => {
+      fake.answer(post, problem(409, 'finding.merged', title))
+      const wrapper = await panel()
+      await press(wrapper, 'false')
+      await flushPromises()
+      document.body.querySelector<HTMLElement>('[role="dialog"] [role="radio"]')!.click()
+      await flushPromises()
+
+      dialogButton('Record false').click()
+      await flushPromises()
+
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+      expect(toast).toHaveBeenLastCalledWith(title, { classes: { title: 'text-destructive' } })
+      expect(wrapper.emitted('merged')).toHaveLength(1)
+      expect(wrapper.get('dd').text()).toBe('undecided')
+    })
   })
 
   describe('the dialogs', () => {

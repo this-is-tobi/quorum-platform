@@ -22,11 +22,12 @@ const (
 	kindRefused      = "run-refused"
 	kindStoredUnread = "run-stored-unread"
 	kindGaps         = "run-gaps"
+	kindProposals    = "proposals"
 	kindNewNotJudged = "new-not-judged"
 	kindUndecidedOld = "undecided-old"
 )
 
-var attentionKinds = []string{kindRefused, kindStoredUnread, kindGaps, kindNewNotJudged, kindUndecidedOld}
+var attentionKinds = []string{kindRefused, kindStoredUnread, kindGaps, kindProposals, kindNewNotJudged, kindUndecidedOld}
 
 // Attention is what a person should look at first.
 type Attention struct {
@@ -36,14 +37,14 @@ type Attention struct {
 
 // AttentionItem is one thing that wants a person's eyes.
 type AttentionItem struct {
-	Kind    string              `json:"kind" enum:"run-refused,run-stored-unread,run-gaps,new-not-judged,undecided-old" doc:"What it is."`
+	Kind    string              `json:"kind" enum:"run-refused,run-stored-unread,run-gaps,proposals,new-not-judged,undecided-old" doc:"What it is."`
 	Project findings.ProjectRef `json:"project" doc:"The project it is of."`
-	Count   int                 `json:"count,omitempty" doc:"How many gaps, or how many findings."`
+	Count   int                 `json:"count,omitempty" doc:"How many gaps, how many proposals wait for a person's answer, or how many findings."`
 	Run     int                 `json:"run,omitempty" doc:"The run it is of."`
 	Version string              `json:"version,omitempty" doc:"The quorum release of a run stored, not read."`
 	Newer   bool                `json:"newer,omitempty" doc:"For a run stored, not read: its release is newer than the newest this platform holds."`
 	Reason  string              `json:"reason,omitempty" doc:"A refused run's problem title, or the first gap's reason code."`
-	Filter  *QueueFilter        `json:"filter,omitempty" doc:"The queue that lists the findings, for the kinds that count findings."`
+	Filter  *QueueFilter        `json:"filter,omitempty" doc:"The queue that lists the findings, for the kinds that count findings or proposals: for proposals, the findings on either side of one that waits."`
 }
 
 type attentionInput struct {
@@ -93,6 +94,12 @@ func registerAttention(a huma.API, reg *routes.Registry, s *store.Store, clock f
 				}
 				for _, c := range counts {
 					project := findings.ProjectRef{Slug: c.Slug, Name: c.Name}
+					if c.Proposals > 0 {
+						items = append(items, AttentionItem{
+							Kind: kindProposals, Project: project, Count: int(c.Proposals),
+							Filter: queueOf(c.Slug, wordAnyStatus, wordAnyJudgement, wordProposed),
+						})
+					}
 					if c.NewUndecided > 0 {
 						items = append(items, AttentionItem{
 							Kind: kindNewNotJudged, Project: project, Count: int(c.NewUndecided), Run: int(c.LastReadRun),

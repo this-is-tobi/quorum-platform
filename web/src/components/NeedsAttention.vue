@@ -2,7 +2,7 @@
 import type { Component } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import type { components } from '~/types/api'
-import { CircleDashed, CircleX, Clock, Inbox, TriangleAlert } from '@lucide/vue'
+import { CircleDashed, CircleX, Clock, GitMerge, Inbox, TriangleAlert } from '@lucide/vue'
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import ProblemNotice from '~/components/ProblemNotice.vue'
@@ -11,13 +11,13 @@ import { Skeleton } from '~/components/ui/skeleton'
 import { loadWords } from '~/composables/useLoad'
 import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
-import { attentionArchived, attentionEmpty, attentionTitle, attentionWhat, gaps, newNotJudged, openFindings, openRun, refused, storedUnread, undecidedOld } from '~/lib/words/attention'
+import { attentionArchived, attentionEmpty, attentionTitle, attentionWhat, gaps, newNotJudged, openFindings, openRun, possibleMatches, refused, storedUnread, undecidedOld } from '~/lib/words/attention'
 
 /**
  * What needs a person first (the design's 5.1): at most eight lines, each a count or a run and where to go on
  * it, in the order the platform sent them. On a project's dashboard the lines are of that project and leave its
  * name out; on the overview each names its project. On an archived project, which takes no decision, the lines that ask
- * for one are left out and the runs' lines stay. The card loads and fails on its own.
+ * for one (the findings nobody judged, the proposals that wait for an answer) are left out and the runs' lines stay. The card loads and fails on its own.
  */
 type Item = components['schemas']['AttentionItem']
 
@@ -53,13 +53,15 @@ function lineOf(item: Item): Line | undefined {
       return { key, icon: CircleX, text: refused(run, name, item.reason ?? ''), link: toRun }
     case 'run-gaps':
       return { key, icon: TriangleAlert, text: gaps(run, name, item.count ?? 0, item.reason ?? ''), link: toRun }
+    case 'proposals':
+      return { key, icon: GitMerge, text: possibleMatches(item.count ?? 0, name), link: toFindings() }
     default:
       // A kind a later platform adds is not one this app can word: it is left out, never guessed at.
       return undefined
   }
 }
 
-const asksForDecision = (item: Item) => item.kind === 'undecided-old' || item.kind === 'new-not-judged'
+const asksForDecision = (item: Item) => item.kind === 'undecided-old' || item.kind === 'new-not-judged' || item.kind === 'proposals'
 const lines = computed(() => (stats.data.value?.items ?? [])
   .filter(item => props.archived === undefined || !asksForDecision(item))
   .slice(0, 8)

@@ -222,6 +222,40 @@ export function changedResult(name: string, edit: (result: Record<string, unknow
 }
 
 /**
+ * A result of one verdict in each function named, made from `minimal`'s, whose fingerprints say which generation of the code they are
+ * of: a result of generation 2 that follows one of generation 1 finds the same findings in the same functions under new fingerprints,
+ * as an edit makes them, and the platform proposes each as the older one.
+ */
+function generation(n: number, ...functions: string[]): { name: string, mimeType: string, buffer: Buffer } {
+  return changedResult('minimal', (result) => {
+    const [base] = result.kept as Array<Record<string, unknown>>
+    result.kept = functions.map((name, index) => ({ ...base, function: name, fingerprint: `${(n * 1000 + index + 1).toString(16).padStart(16, '0')}:1` }))
+    const meta = result.meta as { durationMs: number }
+    meta.durationMs = 1000 + n
+  })
+}
+
+/**
+ * Reads a finding of a function of the project, and then the same finding as an edit of the code leaves it: two findings, the
+ * second proposed as the first. The numbers say which is which: the older finding, which a confirm keeps, and the new one.
+ */
+export async function editedFinding(request: APIRequestContext, project: string, name = 'handleUpload'): Promise<{ older: number, fresh: number }> {
+  for (const n of [1, 2]) {
+    const stored = await upload(request, project, generation(n, name))
+    expect(stored.status(), await stored.text()).toBe(201)
+  }
+  const [older, fresh] = (await queueOf(request, project, 'status:all judgement:all')).map(row => row.number).sort((a, b) => a - b)
+  return { older: older!, fresh: fresh! }
+}
+
+/** Confirms the proposal that a finding is the new side of, as a person of the request context does from another window: the finding becomes the older one's alias. */
+export async function confirmProposal(request: APIRequestContext, project: string, finding: number): Promise<void> {
+  const read = await sent<{ proposal?: { id: string } }>(await request.get(`/v1/projects/${project}/findings/${finding}`), `reading finding ${finding} of ${project}`)
+  expect(read.proposal, `finding ${finding} of ${project} has a proposal that waits`).toBeDefined()
+  await sent(await request.post(`/v1/projects/${project}/findings/${finding}/proposals/${read.proposal!.id}/confirm`, { data: {}, headers: header }), `confirming the proposal of finding ${finding}`)
+}
+
+/**
  * The count of policy reports a server has received, from its internal port's metrics: the sum of
  * `quorum_platform_csp_reports_total` over its directives, 0 while the metric is absent. The answer must be the
  * platform's own metrics, which another `quorum_platform_` line says, so that a wrong port or an error page is no zero.

@@ -213,6 +213,7 @@ func TestEveryStatsOperationIsInTheRouteTableWithItsPermission(t *testing.T) {
 		"/v1/stats/age":            authz.FindingsRead,
 		"/v1/stats/judgement-time": authz.FindingsRead,
 		"/v1/stats/held":           authz.FindingsRead,
+		"/v1/stats/proposals":      authz.FindingsRead,
 		"/v1/attention":            authz.FindingsRead,
 	}
 	registered := map[string]routes.Permission{}
@@ -246,7 +247,7 @@ func TestEveryStatsOperationTakesTheRoleItsPermissionNames(t *testing.T) {
 	nobody, _ := e.SignIn("nina", "")
 	for _, path := range []string{
 		"/v1/stats/summary", "/v1/stats/open?by=project", "/v1/stats/runs?project=alpha", "/v1/stats/age", "/v1/stats/judgement-time",
-		"/v1/stats/held?project=alpha&by=level", "/v1/attention",
+		"/v1/stats/held?project=alpha&by=level", "/v1/stats/proposals", "/v1/attention",
 	} {
 		if rec := e.Do(http.MethodGet, path, e.viewer, ""); rec.Code != http.StatusOK {
 			t.Errorf("a viewer's GET %s answered %d %q, want 200", path, rec.Code, rec.Body)

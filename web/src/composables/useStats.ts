@@ -12,7 +12,7 @@ const projectPath = '/v1/projects/{project}'
  * The reads a card makes (Decision 12): each is its own request, so that a card fails and loads alone. The
  * aggregates, and a project's own answer, which holds the summary of its dashboard's tiles.
  */
-export type StatsPath = '/v1/stats/summary' | '/v1/stats/open' | '/v1/stats/runs' | '/v1/stats/age' | '/v1/stats/judgement-time' | '/v1/stats/held' | '/v1/attention' | typeof projectPath
+export type StatsPath = '/v1/stats/summary' | '/v1/stats/open' | '/v1/stats/runs' | '/v1/stats/age' | '/v1/stats/judgement-time' | '/v1/stats/held' | '/v1/stats/proposals' | '/v1/attention' | typeof projectPath
 
 /** What a read takes, as the API's document declares it: a query, or for a project its slug; a read that takes none is read with `{}`. */
 export type StatsQuery<P extends StatsPath> = P extends typeof projectPath

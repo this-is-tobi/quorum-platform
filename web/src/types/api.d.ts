@@ -665,6 +665,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/stats/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many proposals people confirmed, split, and have yet to answer */
+        get: operations["stats-proposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/stats/runs": {
         parameters: {
             query?: never;
@@ -794,16 +811,16 @@ export interface components {
         AttentionItem: {
             /**
              * Format: int64
-             * @description How many gaps, or how many findings.
+             * @description How many gaps, how many proposals wait for a person's answer, or how many findings.
              */
             count?: number;
-            /** @description The queue that lists the findings, for the kinds that count findings. */
+            /** @description The queue that lists the findings, for the kinds that count findings or proposals: for proposals, the findings on either side of one that waits. */
             filter?: components["schemas"]["QueueFilter"];
             /**
              * @description What it is.
              * @enum {string}
              */
-            kind: "run-refused" | "run-stored-unread" | "run-gaps" | "new-not-judged" | "undecided-old";
+            kind: "run-refused" | "run-stored-unread" | "run-gaps" | "proposals" | "new-not-judged" | "undecided-old";
             /** @description For a run stored, not read: its release is newer than the newest this platform holds. */
             newer?: boolean;
             /** @description The project it is of. */
@@ -2075,6 +2092,28 @@ export interface components {
              * @enum {string}
              */
             role: "new" | "candidate";
+        };
+        ProposalStats: {
+            /**
+             * Format: date-time
+             * @description The time every number of the answer is of.
+             */
+            asOf: string;
+            /**
+             * Format: int64
+             * @description Proposals a person confirmed: the two findings were one.
+             */
+            confirmed: number;
+            /**
+             * Format: int64
+             * @description Proposals that wait for an answer. A proposal that a confirm of another superseded, because its older finding was merged into another finding that it could not be pointed at, is no one of them, and none of the others either.
+             */
+            pending: number;
+            /**
+             * Format: int64
+             * @description Proposals a person split: the two findings were two.
+             */
+            split: number;
         };
         Proposals: {
             /** @description The proposals of the finding, those that wait and those that were answered, the oldest first. */
@@ -4117,6 +4156,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenStats"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "stats-proposals": {
+        parameters: {
+            query?: {
+                /** @description The project's slug; every project that is not archived when it is left out. */
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalStats"];
                 };
             };
             /** @description Error */

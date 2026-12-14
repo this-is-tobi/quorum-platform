@@ -32,6 +32,11 @@ export function undecidedOld(findings: number, project?: string): string {
   return `${count(findings)} undecided ${findings === 1 ? 'finding' : 'findings'} older than 30 days${project === undefined ? '' : ` in ${project}`}`
 }
 
+/** The proposals that wait for a person's answer: `3 possible matches to confirm in acme-payments`. */
+export function possibleMatches(proposals: number, project?: string): string {
+  return `${count(proposals)} possible ${proposals === 1 ? 'match' : 'matches'} to confirm${project === undefined ? '' : ` in ${project}`}`
+}
+
 /** The findings a run found first that nobody judged. */
 export function newNotJudged(findings: number, run: number, project?: string): string {
   return `${count(findings)} new in run #${run}${of(project)}, not judged yet`

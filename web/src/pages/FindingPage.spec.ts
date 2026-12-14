@@ -119,6 +119,7 @@ const card = (wrapper: ReturnType<typeof mount>, title: string) => wrapper.findA
 const pagerLinks = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav[aria-label="Findings in the queue"] a')
 const pagerButtons = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav[aria-label="Findings in the queue"] [data-slot="button"]')
 const dialogButton = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(candidate => candidate.textContent?.trim() === name)!
+const alertButton = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(candidate => candidate.textContent?.trim() === name)!
 
 // Holds the answers to the requests of these keys until the test lets them through, each key apart.
 function holding(...keys: string[]) {
@@ -488,6 +489,176 @@ describe('findingPage', () => {
 
       expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'judgement', value: 'false', reason: 'wrong-claim' })
       expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    })
+  })
+
+  describe('its identity', () => {
+    const proposalId = '6f1a2b3c-0000-4000-8000-000000000007'
+    const proposals = 'GET /v1/projects/example-project/findings/7/proposals'
+    const confirm = `POST /v1/projects/example-project/findings/7/proposals/${proposalId}/confirm`
+    const split = `POST /v1/projects/example-project/findings/7/proposals/${proposalId}/split`
+    const side = (number: number, lastRun: number) => ({ number, file: 'src/db/query.ts', line: 88, summary: `The claim of #${number}.`, lastRun, evidence: ` export function runQuery(params) {\n+  const text = ${number}` })
+    const proposal: components['schemas']['Proposal'] = {
+      id: proposalId,
+      finding: side(7, 4),
+      candidate: side(3, 3),
+      profile: 'security',
+      category: 'injection',
+      function: 'runQuery',
+      state: 'pending',
+      run: 4,
+    }
+    const waiting = { ...found, proposal: { id: proposalId, other: 3, role: 'new' as const } }
+    const merged = { ...found, mergedInto: { number: 3, by: { name: 'Ada Lovelace' }, at: new Date(2026, 11, 12, 10, 30).toISOString() } }
+
+    beforeEach(() => {
+      fake.answer(proposals, { body: { proposals: [proposal] } })
+    })
+
+    it('says in its head that it is possibly the same as another finding while a proposal waits, whichever side it is', async () => {
+      fake.answer(get, { body: waiting })
+      const { wrapper } = await page()
+      expect(wrapper.text()).toContain('first seen run #2 · in 3 runs · identity: possibly the same as #3')
+      wrapper.unmount()
+
+      fake.answer(get, { body: { ...found, proposal: { id: proposalId, other: 9, role: 'candidate' } } })
+      const { wrapper: older } = await page()
+      expect(older.text()).toContain('first seen run #2 · in 3 runs · identity: possibly the same as #9')
+    })
+
+    it('says in its head which findings were merged into it', async () => {
+      fake.answer(get, { body: { ...found, aliases: [8, 9] } })
+      const { wrapper } = await page()
+
+      expect(wrapper.text()).toContain('first seen run #2 · in 3 runs · identity: exact, with #8 and #9 merged')
+    })
+
+    it('draws the proposal card under the head and before the evidence, and no card for a finding no proposal waits for', async () => {
+      const { wrapper: alone } = await page()
+      expect(alone.findAll('h2').map(heading => heading.text())).not.toContain('Possibly the same finding')
+      expect(fake.made(proposals)).toHaveLength(0)
+      alone.unmount()
+
+      fake.answer(get, { body: waiting })
+      const { wrapper } = await page()
+
+      expect(fake.made(proposals)).toHaveLength(1)
+      expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Possibly the same finding', 'Evidence', 'Votes · kept by 2 of 3', 'Context', 'Triage', 'Decisions', 'History · 3 runs'])
+      expect(card(wrapper, 'Possibly the same finding').text()).toContain('This finding may be #3 after an edit')
+    })
+
+    it('tells a viewer which roles can answer, and draws neither button', async () => {
+      useSession().me.value = person('viewer', ['findings.read'])
+      fake.answer(get, { body: waiting })
+      const { wrapper } = await page()
+
+      expect(card(wrapper, 'Possibly the same finding').text()).toContain('Your role, viewer, cannot confirm or split: a triager or an admin can.')
+      expect(card(wrapper, 'Possibly the same finding').findAll('button')).toEqual([])
+    })
+
+    it('reads the finding again after a confirm, and draws the banner of the alias it made, with the focus on its heading', async () => {
+      fake.answer(get, { body: waiting })
+      fake.answer(confirm, { body: { ...proposal, state: 'confirmed' } })
+      const { wrapper } = await page()
+      fake.answer(get, { body: merged })
+
+      await card(wrapper, 'Possibly the same finding').get('button[data-action="confirm"]').trigger('click')
+      await flushPromises()
+      alertButton('Make them one').click()
+      await flushPromises()
+
+      expect(fake.made(get)).toHaveLength(2)
+      expect(toast).toHaveBeenLastCalledWith('#7 merged into #3.', expect.anything())
+      expect(wrapper.findAll('h2').map(heading => heading.text())).not.toContain('Possibly the same finding')
+      expect(wrapper.get('[data-slot="merged-banner"]').text()).toContain('Merged into #3 by Ada Lovelace on 2026-12-12.')
+      expect(document.activeElement).toBe(wrapper.get('h1').element)
+    })
+
+    it('reads the finding again after a split, which leaves two findings and no card', async () => {
+      fake.answer(get, { body: waiting })
+      fake.answer(split, { body: { ...proposal, state: 'split' } })
+      const { wrapper } = await page()
+      fake.answer(get, { body: found })
+
+      await card(wrapper, 'Possibly the same finding').get('button[data-action="split"]').trigger('click')
+      await flushPromises()
+
+      expect(fake.made(get)).toHaveLength(2)
+      expect(toast).toHaveBeenLastCalledWith('#7 and #3 kept apart.', expect.anything())
+      expect(wrapper.findAll('h2').map(heading => heading.text())).not.toContain('Possibly the same finding')
+      expect(wrapper.find('[data-slot="merged-banner"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.get('h1').element)
+    })
+
+    describe('an alias', () => {
+      beforeEach(() => {
+        fake.answer(get, { body: merged })
+      })
+
+      it('says under its head which finding answers for it, who made it so and when, and leads to that finding with the filter it was walked in', async () => {
+        const { wrapper } = await page(`${route}?q=status%3Aall&sort=file`)
+
+        const banner = wrapper.get('[data-slot="merged-banner"]')
+        expect(banner.text()).toBe('Merged into #3 by Ada Lovelace on 2026-12-12.Open #3')
+        const link = banner.get('a')
+        expect(link.text()).toBe('Open #3')
+        expect(new URL(link.attributes('href')!, 'https://example.com').pathname).toBe('/projects/example-project/findings/3')
+        expect(new URL(link.attributes('href')!, 'https://example.com').searchParams.get('q')).toBe('status:all')
+        const order = wrapper.findAll('h1, [data-slot="merged-banner"], h2').map(element => element.element.matches('h1') ? 'claim' : element.element.matches('h2') ? 'card' : 'banner')
+        expect(order.slice(0, 3)).toEqual(['claim', 'banner', 'card'])
+      })
+
+      it('draws a name that holds a hidden character as the text it is', async () => {
+        fake.answer(get, { body: { ...merged, mergedInto: { ...merged.mergedInto, by: { name: `Ada${String.fromCharCode(0x202E)}` } } } })
+        const { wrapper } = await page()
+
+        expect(wrapper.get('[data-slot="merged-banner"]').text()).toContain('Merged into #3 by Ada<U+202E> on 2026-12-12.')
+      })
+
+      it('keeps the record it has, the judgement and the lifecycle, and draws no button that decides, nor the line that says a role cannot', async () => {
+        const { wrapper } = await page()
+        expect(card(wrapper, 'Triage').text()).toContain('Judgement undecided')
+        expect(card(wrapper, 'Triage').findAll('button')).toEqual([])
+        expect(card(wrapper, 'Triage').text()).not.toContain('Your role')
+        wrapper.unmount()
+
+        useSession().me.value = person('viewer', ['findings.read'])
+        const { wrapper: viewer } = await page()
+        expect(card(viewer, 'Triage').text()).not.toContain('Your role')
+      })
+
+      it('draws no card for a proposal, which an alias has none that waits', async () => {
+        const { wrapper } = await page()
+
+        expect(wrapper.findAll('h2').map(heading => heading.text())).not.toContain('Possibly the same finding')
+      })
+    })
+
+    it('shows a decision refused for a finding that was merged since the page loaded as it shows any refusal: a toast of the problem\'s title', async () => {
+      fake.answer(post, problem(409, 'finding.merged', 'This finding was merged into another; record the decision on that one.'))
+      const { wrapper } = await page()
+
+      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+      await flushPromises()
+
+      expect(toast).toHaveBeenLastCalledWith('This finding was merged into another; record the decision on that one.', expect.anything())
+      expect(toast).not.toHaveBeenCalledWith('Recorded: true.', expect.anything())
+    })
+
+    it('reads the finding again after that refusal, so that the banner that leads to the finding that answers for it replaces the buttons', async () => {
+      fake.answer(post, problem(409, 'finding.merged', 'This finding was merged into another; record the decision on that one.'))
+      const { wrapper } = await page()
+      expect(fake.made(get)).toHaveLength(1)
+      expect(wrapper.find('[data-slot="merged-banner"]').exists()).toBe(false)
+      fake.answer(get, { body: merged })
+
+      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
+      await flushPromises()
+
+      expect(fake.made(get)).toHaveLength(2)
+      expect(wrapper.get('[data-slot="merged-banner"]').text()).toContain('Merged into #3 by Ada Lovelace on 2026-12-12.')
+      expect(wrapper.findAll('a').some(link => link.text() === 'Open #3')).toBe(true)
+      expect(card(wrapper, 'Triage').findAll('button')).toEqual([])
     })
   })
 

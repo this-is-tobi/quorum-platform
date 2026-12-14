@@ -32,6 +32,8 @@ export interface FilterState {
   run?: number
   newIn?: number
   age?: { from: number, to?: number }
+  /** `proposed`: the findings a proposal holds, as a link of Needs attention asks for them. */
+  identity?: 'proposed'
   project?: string
   /** The words the bar does not know, one space between them, sent as they were written. */
   rest: string
@@ -89,6 +91,8 @@ export function parseQ(q: string): FilterState {
       state[key === 'run' ? 'run' : 'newIn'] = Number(value)
     } else if (key === 'age' && readAge(value) !== undefined) {
       state.age = readAge(value)
+    } else if (key === 'identity' && value === 'proposed') {
+      state.identity = value
     } else if (key === 'project' && value !== '') {
       state.project = value
     } else {
@@ -99,7 +103,7 @@ export function parseQ(q: string): FilterState {
   return state
 }
 
-/** The line the bar writes, in one order: status, judgement, profile, level, list, file, run, new, age, project, then `rest`. */
+/** The line the bar writes, in one order: status, judgement, profile, level, list, file, run, new, age, identity, project, then `rest`. */
 export function writeQ(state: FilterState): string {
   return [
     `status:${state.status}`,
@@ -111,6 +115,7 @@ export function writeQ(state: FilterState): string {
     state.run === undefined ? '' : `run:${state.run}`,
     state.newIn === undefined ? '' : `new:${state.newIn}`,
     state.age === undefined ? '' : `age:${state.age.from}-${state.age.to ?? ''}`,
+    state.identity === undefined ? '' : `identity:${state.identity}`,
     state.project === undefined ? '' : `project:${state.project}`,
     state.rest,
   ].filter(word => word !== '').join(' ')

@@ -210,6 +210,17 @@ describe('filterBar', () => {
     expect(router.currentRoute.value.query).toEqual({ q: 'status:open judgement:undecided new:3 age:31-90' })
   })
 
+  it('shows the proposals filter of a Needs attention link as a chip, removed by its button', async () => {
+    const { router } = await bar('/projects/acme/findings?q=status:all+judgement:all+identity:proposed')
+
+    expect([...document.body.querySelectorAll('[data-chip]')].map(chip => text(chip))).toEqual(['Possible matches'])
+    expect(field('Filter').value).toBe('status:all judgement:all identity:proposed')
+
+    document.body.querySelector<HTMLElement>('[data-chip] button')!.click()
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ q: 'status:all judgement:all' })
+  })
+
   it('puts the focus on the next chip\'s button when a chip leaves, else the previous one\'s, else the Filter line', async () => {
     await bar('/projects/acme/findings?q=status:open+judgement:undecided+run:16+new:3+age:31-90')
     const buttons = () => [...document.body.querySelectorAll<HTMLElement>('[data-chip] button')]

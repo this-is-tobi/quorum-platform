@@ -27,7 +27,7 @@ import { conflictToast, recorded } from '~/lib/words/queue'
  * the pressed one says `Recording…`. What was recorded is what the card says at once, and the page is told
  * (`decided`) to read what else it changed. A decision lost to one made first shows the one that won, which the
  * platform sent, with no second request. The toast names the decision and holds its `Undo`. A role that cannot decide
- * is told which can, in place of the buttons, and the buttons of an archived project are not drawn.
+ * is told which can, in place of the buttons, and the buttons of an archived project, and of a finding that was merged into another, are not drawn.
  *
  * The page keys the card by the finding, so that a finding that is left takes its recording, its dialog and its answers
  * with it. Focus is never left on `body`: when the button that was pressed is replaced by another (`Mark true` by `Set back
@@ -44,11 +44,15 @@ const props = defineProps<{
   role: string
   /** The project is archived: it reads as it was and takes no decision. */
   archived?: boolean
+  /** The finding was merged into another, which answers for it: the card keeps what it held, and decides nothing. */
+  merged?: boolean
 }>()
 const emit = defineEmits<{
   decided: [decision: components['schemas']['Decision']]
   /** A dialog was closed because the page moved on, and the focus it held is the page's to place. */
   abandoned: []
+  /** The platform refused a decision because the finding was merged into another since the page read it: the page is stale, and reads the finding again. */
+  merged: []
 }>()
 
 type Decision = components['schemas']['Decision']
@@ -227,6 +231,11 @@ async function record(action: TriageAction, draft: Draft) {
       emit('decided', outcome.current)
     }
     closeDialog(action)
+  } else if (outcome.kind === 'refused' && outcome.code === 'finding.merged') {
+    // Nothing the person typed can be recorded here any more, so a dialog does not stay open to try again: the page reads the finding, and its banner takes the buttons' place.
+    fail(outcome.words)
+    emit('merged')
+    closeDialog(action)
   } else if (outcome.kind === 'refused' && dialog.value === '') {
     // A refusal that no dialog is open to show under its field is a toast.
     fail(outcome.words)
@@ -274,10 +283,10 @@ function setDialog(kind: 'false' | 'not-exploitable', open: boolean) {
       <dd>{{ held.lifecycle === 'resolved' ? triageCard.resolved : triageCard.open }}</dd>
     </dl>
 
-    <p v-if="!canDecide && !archived" class="mt-4 text-sm">
+    <p v-if="!canDecide && !archived && !merged" class="mt-4 text-sm">
       <ShownText :text="denied" />
     </p>
-    <div v-else-if="canDecide && !archived" role="group" :aria-label="triageCard.title" class="mt-4 flex flex-wrap gap-2 xl:flex-col">
+    <div v-else-if="canDecide && !archived && !merged" role="group" :aria-label="triageCard.title" class="mt-4 flex flex-wrap gap-2 xl:flex-col">
       <Button
         v-for="action in buttons"
         :key="action"

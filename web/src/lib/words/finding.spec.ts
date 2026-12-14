@@ -58,7 +58,7 @@ describe('findingHead', () => {
     ['a public view', page({ occurrence: { run: { ...run, view: 'public' } } }), 'security · high · injection · kept by 3 of 3'],
   ])('heads %s', (_name, given, left) => {
     const head = findingHead(given)
-    expect(head.right).toBe('first seen run #2 · in 3 runs · identity: exact')
+    expect(head.right).toBe('first seen run #2 · in 3 runs')
     expect(head.parts.map(part => `${part.separator}${part.text}`).join('')).toBe(left)
   })
 
@@ -75,7 +75,7 @@ describe('findingHead', () => {
   })
 
   it('counts one run in the singular', () => {
-    expect(findingHead(page({ firstRun: 4, runs: 1 })).right).toBe('first seen run #4 · in 1 run · identity: exact')
+    expect(findingHead(page({ firstRun: 4, runs: 1 })).right).toBe('first seen run #4 · in 1 run')
   })
 })
 

@@ -50,7 +50,8 @@ export const headSeparator = ' · '
  * discarded> · <category> · kept by <k> of <t>`, then the rule's id when it cites one that is not the category (a word is
  * said once), `advisory`
  * for a profile whose `failOn` is `none`, `unmeasured` for the built-in profiles that measure
- * nothing, and what names a scanner's candidate; on the right where it was first seen. `parts` are
+ * nothing, and what names a scanner's candidate; on the right where it was first seen and in how many runs, to which the page adds
+ * what it says of the finding's identity (`identityWords`, which a page of the queue never loads). `parts` are
  * the left's words one by one, the level the second, for a page that draws it with its icon, each with
  * the separator that stands before it (none before the first). Every part is a result's text, so
  * whoever draws it draws it through `ShownText`.
@@ -70,7 +71,7 @@ export function findingHead(page: FindingPage): { parts: Array<{ text: string, s
   const kept = parts.filter(part => part !== undefined)
   return {
     parts: kept.map((text, index) => ({ text, separator: index === 0 ? '' : headSeparator })),
-    right: `first seen run #${page.firstRun} · in ${plural(page.runs, 'run')} · identity: exact`,
+    right: `first seen run #${page.firstRun} · in ${plural(page.runs, 'run')}`,
   }
 }
 

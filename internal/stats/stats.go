@@ -116,6 +116,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 	registerAge(a, reg, s, clock)
 	registerJudgementTime(a, reg, s, clock)
 	registerHeld(a, reg, s, clock)
+	registerProposals(a, reg, s, clock)
 	registerAttention(a, reg, s, clock, held)
 }
 

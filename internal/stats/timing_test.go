@@ -49,6 +49,13 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		o.Exec(string(seed))
 		// The newest run of acme-payments is a pull request's, as the token service keeps a CI job's claims with a run.
 		o.Exec("update runs set provenance = 'ci', claims = $1::jsonb where number = 100 and project_id = (select id from projects where slug = 'acme-payments')", pullRequestClaims)
+		// Finding 500 of acme-payments may be finding 400, which an edit moved: the one proposal the finding's page and its answers read.
+		o.Exec(`insert into match_proposals (org_id, project_id, finding_id, candidate_id, run_id)
+			select app_org(), n.project_id, n.id, c.id, r.id
+			from findings n
+			join findings c on c.project_id = n.project_id and c.number = 400
+			join runs r on r.project_id = n.project_id and r.number = n.first_run
+			where n.number = 500 and n.project_id = (select id from projects where slug = 'acme-payments')`)
 	})
 	seeded := time.Since(started)
 	t.Logf("the seed took %v", seeded)
@@ -82,6 +89,15 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		t.Fatalf("the dashboard's change line is %+v, want run 100 of pull request 231: the seed holds a pull request's run, so that the timing reaches the change line's path", change)
 	}
 
+	// The proposals of finding 500 cost the findings on both of its sides: the timing is of that path only if the finding has a proposal,
+	// so that the test says it has.
+	var proposals struct {
+		Proposals []json.RawMessage `json:"proposals"`
+	}
+	if rec := p.Do(http.MethodGet, "/v1/projects/acme-payments/findings/500/proposals", admin, ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &proposals) != nil || len(proposals.Proposals) != 1 {
+		t.Fatalf("the proposals of finding 500 answered %d %q, want the one the seed holds", rec.Code, rec.Body)
+	}
+
 	// The calls at an API's maximum, which have capBound in place of the pages' bound.
 	atTheCap := []string{
 		"/v1/stats/runs?project=acme-payments&last=100",
@@ -107,6 +123,8 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		"/v1/stats/held?project=acme-payments&by=profile",
 		"/v1/attention",
 		"/v1/attention?project=acme-payments",
+		"/v1/stats/proposals",
+		"/v1/stats/proposals?project=acme-payments",
 		"/v1/projects",
 		"/v1/projects/acme-payments",
 		"/v1/projects/acme-payments/runs",
@@ -116,6 +134,7 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall&sort=file&limit=200",
 		"/v1/projects/acme-payments/findings/500?q=status%3Aall+judgement%3Aall&sort=last-seen",
 		"/v1/projects/acme-payments/findings/500?q=status%3Aopen+judgement%3Aundecided&sort=file",
+		"/v1/projects/acme-payments/findings/500/proposals",
 		"/v1/findings?q=status%3Aall+judgement%3Aall&sort=level&limit=200",
 		"/v1/findings?q=status%3Aall+judgement%3Aall&sort=file&limit=200",
 	}

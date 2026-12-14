@@ -75,6 +75,8 @@ const attention = { asOf, items: [
   { kind: 'run-refused', project: { slug: 'acme-web', name: 'acme-web' }, run: 4, reason: 'The result is not valid.' },
 ] }
 
+const proposals = { asOf, confirmed: 12, split: 3, pending: 2 }
+
 let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined
 let router: ReturnType<typeof createRouter>
@@ -85,6 +87,7 @@ function answerAll() {
   fake.answer('GET /v1/stats/age', { body: age })
   fake.answer('GET /v1/stats/judgement-time', { body: judgement })
   fake.answer('GET /v1/attention', { body: attention })
+  fake.answer('GET /v1/stats/proposals', { body: proposals })
 }
 
 async function page(options: { me?: Me, list?: Project[], routes?: string[], mode?: 'oidc' | 'local' } = {}) {
@@ -208,6 +211,7 @@ describe('overviewPage', () => {
     expect(queryOf(fake.made('GET /v1/stats/age')[0]!.url).has('project')).toBe(false)
     expect(queryOf(fake.made('GET /v1/stats/judgement-time')[0]!.url).has('project')).toBe(false)
     expect(queryOf(fake.made('GET /v1/attention')[0]!.url).has('project')).toBe(false)
+    expect(queryOf(fake.made('GET /v1/stats/proposals')[0]!.url).has('project')).toBe(false)
     expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual([
       'Open findings by judgement, per project',
       'Age of undecided findings',
@@ -235,6 +239,46 @@ describe('overviewPage', () => {
       'Run #4 of acme-web was refused when read: The result is not valid.',
     ])
     expect(items[1]!.find('a').attributes('href')).toBe('/projects/acme-web/runs/4')
+  })
+
+  describe('the proposals\' measure', () => {
+    const under = (wrapper: VueWrapper) => wrapper.findAll('section').find(section => section.find('h2').text() === 'Needs attention')!.element.nextElementSibling
+
+    it('says under the Needs attention card how many of the proposals decided were confirmed, how many split and how many wait', async () => {
+      const wrapper = await page()
+
+      expect(under(wrapper)?.textContent).toBe('Proposals: 12 of 15 decided were confirmed, 3 split, 2 waiting')
+      expect(under(wrapper)?.tagName).toBe('P')
+    })
+
+    it('says none was decided yet when only waiting proposals are there', async () => {
+      fake.answer('GET /v1/stats/proposals', { body: { asOf, confirmed: 0, split: 0, pending: 2 } })
+      const wrapper = await page()
+
+      expect(under(wrapper)?.textContent).toBe('Proposals: none decided yet, 2 waiting')
+    })
+
+    it('draws no line when the platform made no proposal', async () => {
+      fake.answer('GET /v1/stats/proposals', { body: { asOf, confirmed: 0, split: 0, pending: 0 } })
+      const wrapper = await page()
+
+      expect(wrapper.text()).not.toContain('Proposals:')
+      expect(under(wrapper)).toBeNull()
+    })
+
+    it('fails alone, in the line\'s place, and reads again on Reload', async () => {
+      fake.answer('GET /v1/stats/proposals', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+      const wrapper = await page()
+
+      expect(wrapper.text()).toContain('The proposals measure did not load: Something went wrong on the platform\'s side. Reload to try again.')
+      expect(wrapper.findAll('[data-tile]')[0]!.text()).toContain('22')
+      fake.answer('GET /v1/stats/proposals', { body: proposals })
+      await under(wrapper)!.querySelector('button')!.click()
+      await flushPromises()
+
+      expect(fake.made('GET /v1/stats/proposals')).toHaveLength(2)
+      expect(under(wrapper)?.textContent).toBe('Proposals: 12 of 15 decided were confirmed, 3 split, 2 waiting')
+    })
   })
 
   it('draws the projects card: its title, its rows from the shell\'s list, and no list of its own', async () => {

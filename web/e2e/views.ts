@@ -20,6 +20,12 @@ export interface Where {
   /** A project whose first run is a CI job's, with GitHub's claims, and the number of a finding of it, for the views of a CI run. */
   ciRun?: string
   ciRunFinding?: number
+  /** A project whose newest finding is proposed as an older one, and the numbers of the two, for the views of a proposal. */
+  proposed?: string
+  proposedFinding?: number
+  /** A project whose newest finding was confirmed as an older one, and the number of that alias, for the view of one. */
+  merged?: string
+  mergedFinding?: number
 }
 
 /** A view of the app, as the specs that open every view say it. */
@@ -136,6 +142,13 @@ async function openSwitcher(page: Page) {
     await sheet.click()
   }
   await switcher.click()
+}
+
+/** Opens the question that asks before a proposal is confirmed, which merges two findings. */
+async function askToConfirm(page: Page) {
+  const confirm = page.locator('[data-action="confirm"]')
+  await expect(confirm).toBeVisible()
+  await confirm.click()
 }
 
 /** Opens the dialog of a button of the finding page's triage card, which asks why before it records. */
@@ -310,6 +323,9 @@ export const mainViews: View[] = [
   { name: 'finding-why-false', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: askWhy('Mark false…') },
   { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why not exploitable?', exact: true }), steps: askWhy('Mark not exploitable…') },
   { name: 'finding-viewer', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot triage: a triager or an admin can.', { exact: true }) },
+  { name: 'finding-proposal', path: ({ proposed, proposedFinding }) => `/projects/${proposed}/findings/${proposedFinding}`, as: people.admin.subject, ready: page => page.locator('[data-action="confirm"]') },
+  { name: 'finding-proposal-confirm', path: ({ proposed, proposedFinding }) => `/projects/${proposed}/findings/${proposedFinding}`, as: people.admin.subject, ready: page => page.locator('[role="alertdialog"]'), steps: askToConfirm },
+  { name: 'finding-merged', path: ({ merged, mergedFinding }) => `/projects/${merged}/findings/${mergedFinding}`, as: people.admin.subject, ready: page => page.locator('[data-slot="merged-banner"]') },
   { name: 'finding-not-found', path: ({ project }) => `/projects/${project}/findings/999999`, as: people.admin.subject, ready: page => page.getByText('No such finding.', { exact: true }) },
   { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: page => page.getByText('Coverage', { exact: true }) },
   { name: 'run-ci', path: ({ ciRun }) => `/projects/${ciRun}/runs/1`, as: people.admin.subject, ready: page => page.getByText('What CI says it ran: the platform checked which job submitted, not what it ran.', { exact: true }) },

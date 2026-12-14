@@ -375,21 +375,37 @@ union all
 
 -- name: AttentionCounts :many
 -- For each project, or the one the caller names: the number of its last run that was read, how many open
--- undecided findings that run found first, and how many open undecided findings were first seen more than 30
--- days ago. Both counts are of the shown findings.
+-- undecided findings that run found first, how many open undecided findings were first seen more than 30
+-- days ago, and how many proposals wait for a person's answer. The two counts of findings are of the shown
+-- findings; the proposals are read once, for every project, and not once for each.
 select
     p.slug, p.name, lr.number as last_read_run,
     (count(fs.id) filter (where fs.first_run = lr.number))::int as new_undecided,
-    (count(fs.id) filter (where age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) >= 31))::int as old_undecided
+    (count(fs.id) filter (where age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) >= 31))::int as old_undecided,
+    coalesce(max(waiting.proposals), 0)::int as proposals
 from projects p
 left join lateral (
     select coalesce(max(number), 0)::int as number from runs where project_id = p.id and status = 'read'
 ) lr on true
 left join finding_state fs on fs.project_id = p.id and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
     and effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = 'undecided'
+left join (
+    select project_id, count(*) as proposals from match_proposals where state = 'pending' group by project_id
+) waiting on waiting.project_id = p.id
 where (sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid
 group by p.id, p.slug, p.name, lr.number
 order by p.name, p.slug;
+
+-- name: ProposalCounts :one
+-- How the proposals of a project, or of every project that is not archived, stand: those a person confirmed, those they
+-- split, and those that wait. A superseded proposal is none of them: no person answered it, and it waits for no one.
+select
+    (count(*) filter (where mp.state = 'confirmed'))::int as confirmed,
+    (count(*) filter (where mp.state = 'split'))::int as split,
+    (count(*) filter (where mp.state = 'pending'))::int as pending
+from match_proposals mp
+join projects p on p.id = mp.project_id
+where (sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid;
 
 -- name: ProjectCountsAll :many
 -- What the project list says of every project, in one statement: how many findings are open and how many of

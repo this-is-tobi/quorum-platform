@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, freshSlug, newProject, reportsCounted, signedIn, signIn, test } from './fixtures'
+import { editedFinding, expect, freshSlug, newProject, reportsCounted, signedIn, signIn, test } from './fixtures'
 import { reachable } from './reachable'
 import { breaking, main, people, reportBound } from './server'
 
@@ -198,4 +198,28 @@ test('sends the code of a terminal in a request body and in no address, on the d
     expect(url, 'an address the page asked for').not.toContain(plain)
   }
   expect(page.url()).not.toContain(plain)
+})
+
+// The finding page of an edit, under the enforced policy: a proposal's card, the question a confirm asks and the banner of the alias it
+// makes draw a result's text and a link inside the app, and nothing that fetches or links off the origin. The fixture fails the test on a
+// violation, and on a request off the origin.
+test('draws a proposal, its question and an alias with nothing that fetches or links off the origin, on the finding page', async ({ page, playwright }) => {
+  const admin = await signedIn(playwright, people.admin.subject)
+  const project = freshSlug('policy-identity')
+  await newProject(admin, project)
+  const { fresh } = await editedFinding(admin, project)
+  await admin.dispose()
+
+  await signIn(page, people.admin.subject)
+  await page.goto(`/projects/${project}/findings/${fresh}`)
+  await expect(page.locator('[data-action="confirm"]')).toBeVisible()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
+
+  await page.locator('[data-action="confirm"]').click()
+  await expect(page.locator('[role="alertdialog"]')).toBeVisible()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
+
+  await page.locator('[role="alertdialog"]').getByRole('button', { name: 'Make them one', exact: true }).click()
+  await expect(page.locator('[data-slot="merged-banner"]')).toBeVisible()
+  expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
 })
