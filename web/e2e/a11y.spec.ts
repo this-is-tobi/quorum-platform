@@ -198,14 +198,30 @@ async function axeProblems(page: Page, name: string) {
   return violations.map(({ id, help, nodes }) => `${id}: ${help}\n${nodes.map(node => `  ${node.target.join(' ')}: ${node.failureSummary}`).join('\n')}`)
 }
 
-// Playwright's Firefox crashes its content process inside axe's `analyze()` on the views that draw a finding,
-// at every theme and contrast, and on the three that draw a run's cards (`run`, `run-public` and `run-ci`): scanned
-// alone 30 times, `run` crashed 14 times and `run-public` 7, `run-ci` crashed on the first run of CI's matrix, while
-// `run-stored`, `run-refused` and `runs` never did. Chromium scans them in every combination and WebKit once. Lift
-// this once a Playwright release passes 50 repeats in a row of each. The rule is the view's name, so a view of the
-// finding page that a later task adds is covered; the list of findings is no such view, and the page that finds no
-// finding draws none.
-const crashesFirefox = (view: View) => (/^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found') || view.name === 'run' || view.name === 'run-public' || view.name === 'run-ci'
+// Playwright's Firefox crashes its content process inside axe's `analyze()` ("Page crashed") on the views that draw a
+// finding, on the three that draw a run's cards (`run`, `run-public` and `run-ci`), and on the project's settings page
+// and the platform's triage cards, at every theme and contrast. Scanned alone 30 times, `run` crashed 14 times and
+// `run-public` 7, `run-ci` crashed on the first run of CI's matrix, while `run-stored`, `run-refused` and `runs` never
+// did. Scanned alone 10 times each, `platform-triage` and `project-settings-viewer` crashed 10 times, `settings-ci-off`
+// 6, `settings-ci` and `settings-rules` 4, `platform-triage-failed` 2, `project-settings` and `settings-ci-viewer` once,
+// and `settings-ci-add`, `settings-ci-add-refused`, `settings-ci-remove`, `project-settings-archived`, `platform`, the members'
+// views and, then, `platform-failed` never did; the same two views `settings-rules` and `platform-triage` crashed 18 times in 20
+// the first time and 23 in 40 the next. It is the scan and not the page: the two views opened and
+// settled with no axe 40 times never crashed. And it is no rule that was found: with all 70 rules of the tags
+// disabled neither crashed in 40, but with each half of them disabled (35) or each quarter (17 or 18) 15 to 19 of 40 still did.
+// The cause is not known. `platform` waits on the same Triage card as `platform-triage` and crashed 0 times in 10 where
+// `platform-triage` crashed 10 in 10, and the two differ by a refused, focused field alone; `platform-failed` never crashed in
+// 10 until the page drew the same card under the failure of its choices, and then crashed 7 times in 10; and the databases of the
+// bisection were not emptied between its invocations, so that its counts do not say that the amount of work the scan does is
+// what crashes Firefox. Chromium scans every view in every combination and WebKit once. Lift this once a Playwright release
+// passes 50 repeats in a row of each, on a database emptied before each. The rule is the view's name, so a view that a later
+// task adds to the same pages is covered; the list of findings is no such view, and the page that finds no finding draws none.
+function crashesFirefox(view: View) {
+  return (/^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found')
+    || ['run', 'run-public', 'run-ci'].includes(view.name)
+    || /^(?:project-settings|settings-)/.test(view.name)
+    || /^platform-(?:triage(?:-|$)|failed$)/.test(view.name)
+}
 
 /**
  * Eight tests a view, one for each combination of theme, contrast and width, each titled with the view and the
@@ -224,7 +240,7 @@ function matrix(views: View[], seed: () => Seed) {
             const everywhere = width === 1280 && theme === 'light' && contrast === 'standard'
             const which = `${view.name}, ${theme} theme, ${contrast} contrast, ${width} px`
             test(`finds no WCAG 2.2 AA violation on ${which}`, everywhere ? { tag: '@browsers' } : {}, async ({ page, browserName }) => {
-              test.fixme(everywhere && browserName === 'firefox' && crashesFirefox(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding or a run')
+              test.fixme(everywhere && browserName === 'firefox' && crashesFirefox(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding, a run, a project\'s settings or the platform\'s triage')
               await open(page, view, seed(), theme, contrast)
               await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
               await settle(page, which)
