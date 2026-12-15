@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.3.0](https://github.com/this-is-tobi/quorum-platform/compare/v0.2.0...v0.3.0) (2026-12-15)
+
+
+### Features
+
+* add a device sign-in that a person allows on the project's page ([5deeb34](https://github.com/this-is-tobi/quorum-platform/commit/5deeb34583eb329c6c97e6e4ab135ad49b043403))
+* add a project's trust bindings, matched on CI's immutable claims ([648bcb4](https://github.com/this-is-tobi/quorum-platform/commit/648bcb40d637828b6f5c3df15b60d1830f4626ab))
+* add quorum-runner, which submits a result from CI ([004f94b](https://github.com/this-is-tobi/quorum-platform/commit/004f94b2d23d8d7c3464c3e2d647da948a4ac680))
+* add the CI issuers a platform trusts, and a limit per source ([a326521](https://github.com/this-is-tobi/quorum-platform/commit/a326521cadab293a51608ea5dc14773b9677bbe1))
+* add the Results from CI settings, with a trust binding and the job to copy ([0be27b8](https://github.com/this-is-tobi/quorum-platform/commit/0be27b88e22565d197b75a05aceb1839de1c21c7))
+* add the tables of CI's trust bindings and submit tokens ([71a6e23](https://github.com/this-is-tobi/quorum-platform/commit/71a6e23e2114177de424bee3bc4f1fcbfbf7dfd6))
+* confirm or split a proposal, merging a finding's history and triage ([a96b90f](https://github.com/this-is-tobi/quorum-platform/commit/a96b90fe5c8b224d06ce8703395a3f1462a25c04))
+* exchange a CI token for a ten-minute submit token ([739b104](https://github.com/this-is-tobi/quorum-platform/commit/739b104a46c9a7165ca7784b34890a24eace7cbb))
+* let an admin set the organization's expiries ([6ee29c5](https://github.com/this-is-tobi/quorum-platform/commit/6ee29c569ff7ec31fbf8c30549c390ddd48dfb39))
+* propose a new finding as possibly the same as one an edit moved ([f4e3911](https://github.com/this-is-tobi/quorum-platform/commit/f4e39115f144f0b0b8a3dea65d82379dc7b1ab01))
+* read quorum 0.21.0's results ([3e796e6](https://github.com/this-is-tobi/quorum-platform/commit/3e796e605d80e34f90a274e8c50fffa3a9a0b0af))
+* read the results of quorum 0.20.0, and bound meta.budgets at 256 entries ([69e4f37](https://github.com/this-is-tobi/quorum-platform/commit/69e4f3750dc6d72b2861b841c3d0afcbab955ce5))
+* resolve a finding after N complete runs on the default branch, each absence logged ([2d1e888](https://github.com/this-is-tobi/quorum-platform/commit/2d1e88877c0a983e257769fe7a953fd030b27a98))
+* show a CI run's claims, with links to its repository, commit and files ([ea497cc](https://github.com/this-is-tobi/quorum-platform/commit/ea497cc64611632162d4325781e16cbfa604c0bd))
+* show a pull request's change on the project's dashboard ([a55f313](https://github.com/this-is-tobi/quorum-platform/commit/a55f31343bf98f45a60007196a1b832496e80de1))
+* show proposals on the finding page and under Needs attention ([e1fdda1](https://github.com/this-is-tobi/quorum-platform/commit/e1fdda1848ad9d0ba2042cdf92eb632a480fe364))
+* submit from a terminal by allowing its code on the project's page ([192e3a5](https://github.com/this-is-tobi/quorum-platform/commit/192e3a59a14d36c05789aeaa9bb47e3e706d5dcc))
+* suppress a finding until its row or file changes, or a date ([dfd54fd](https://github.com/this-is-tobi/quorum-platform/commit/dfd54fd3f83ad6ed9250c17854e2c5924133334e))
+* take a submit token on the upload, and record a CI run's claims ([7052bc0](https://github.com/this-is-tobi/quorum-platform/commit/7052bc07ae5a75e843cbdf1ce755d3d8dd0f24e1))
+* verify a CI token against its issuer's keys, and sign one in tests ([6790dca](https://github.com/this-is-tobi/quorum-platform/commit/6790dca18d83f1d61760dd9bf9a98efdd8514843))
+
+
+### Bug Fixes
+
+* **deps:** build with Go 1.27.5 and golang.org/x/net 0.65.0, for GO-2026-7052 ([3380cc1](https://github.com/this-is-tobi/quorum-platform/commit/3380cc1566300d2814de6a4cf384da79a935827e))
+* give the CI card's job id-token: write alone, and warn of self-hosted runners ([bd0abe4](https://github.com/this-is-tobi/quorum-platform/commit/bd0abe4e0016ef566eb95f20593eb0ede3ef4cd7))
+* load the queue's reason dialogs on first ask, keeping its page in budget ([52b18e5](https://github.com/this-is-tobi/quorum-platform/commit/52b18e5995097d8b7cf3a63793133dbb0a57edca))
+
 ## [0.2.0](https://github.com/this-is-tobi/quorum-platform/compare/v0.1.0...v0.2.0) (2026-12-10)
 
 
