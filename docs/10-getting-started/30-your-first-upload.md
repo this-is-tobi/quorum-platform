@@ -103,7 +103,7 @@ curl -s -b cookies.txt http://localhost:8080/v1/projects -H 'X-Quorum-Platform: 
 {"slug":"example-project","name":"Example project","repository":"https://code.example.com/example/project","defaultBranch":"main","createdAt":"2026-12-02T09:30:00Z"}
 ```
 
-- **The repository** reads `https://<host>/<owner>/<name>`, with no credentials, port, query or fragment, and at most 200 characters. Anything else is 422 `project.repository-invalid`.
+- **The repository** reads `https://<host>/<owner>/<name>`, with no credentials, port, query or fragment, and at most 200 characters. A final `.git`, as in the address a forge gives to clone a repository, is dropped. Anything else is 422 `project.repository-invalid`.
 - **The slug** is what the project's routes call it by: lower-case letters, digits, dots, underscores and hyphens, from 1 to 64 characters, starting and ending with a letter or a digit. Another project of the organization with the same slug is 409 `project.slug-taken`.
 - **The name** is what people read, from 1 to 100 characters with no control character: one that holds a line break, a tab or U+0000 is 422 `request.invalid`.
 - **The default branch** is `main` when it is left out.

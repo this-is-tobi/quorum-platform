@@ -179,6 +179,44 @@ func TestAProjectsRepositoryMustReadHTTPSHostOwnerName(t *testing.T) {
 	})
 }
 
+func TestAProjectKeepsNoCloneSuffixOfItsRepository(t *testing.T) {
+	p := platformtest.New(t, platformtest.Options{})
+	admin, _ := p.SignIn("ada", authz.Admin)
+
+	t.Run("one that is added", func(t *testing.T) {
+		body := valid()
+		body["repository"] = "https://github.com/example/project.git"
+
+		rec := create(t, p, admin, body)
+
+		var made map[string]any
+		decode(t, rec, &made)
+		if rec.Code != http.StatusCreated || made["repository"] != "https://github.com/example/project" {
+			t.Errorf("answered %d %v, want 201 and the repository without its .git", rec.Code, made)
+		}
+	})
+
+	t.Run("one whose repository is changed", func(t *testing.T) {
+		rec := patch(p, admin, "example-project", `{"repository":"https://github.com/example/renamed.git"}`)
+
+		var changed map[string]any
+		decode(t, rec, &changed)
+		if rec.Code != http.StatusOK || changed["repository"] != "https://github.com/example/renamed" {
+			t.Errorf("answered %d %v, want 200 and the repository without its .git", rec.Code, changed)
+		}
+	})
+
+	t.Run("a suffix that is the whole name", func(t *testing.T) {
+		rec := patch(p, admin, "example-project", `{"repository":"https://github.com/example/.git"}`)
+
+		var problem map[string]any
+		decode(t, rec, &problem)
+		if rec.Code != http.StatusUnprocessableEntity || problem["code"] != "project.repository-invalid" {
+			t.Errorf("answered %d %v, want 422 project.repository-invalid", rec.Code, problem)
+		}
+	})
+}
+
 func TestASlugIsUniqueInTheOrganization(t *testing.T) {
 	p := platformtest.New(t, platformtest.Options{})
 	admin, _ := p.SignIn("ada", authz.Admin)

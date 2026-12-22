@@ -1159,7 +1159,7 @@ export interface components {
             defaultBranch?: string;
             /** @description The name people read, with no control character. */
             name: string;
-            /** @description The repository's address, https://<host>/<owner>/<name>, with no credentials, port, query or fragment. */
+            /** @description The repository's address, https://<host>/<owner>/<name>, with no credentials, port, query or fragment. A final .git is dropped. */
             repository: string;
             /** @description Lower-case letters, digits, dots, underscores and hyphens, from 1 to 64 characters, starting and ending with a letter or a digit. */
             slug: string;
@@ -2098,7 +2098,7 @@ export interface components {
             defaultBranch?: string;
             /** @description The name people read, with no control character. */
             name?: string;
-            /** @description The repository's address, https://<host>/<owner>/<name>, with no credentials, port, query or fragment. */
+            /** @description The repository's address, https://<host>/<owner>/<name>, with no credentials, port, query or fragment. A final .git is dropped. */
             repository?: string;
         };
         ProjectCounts: {

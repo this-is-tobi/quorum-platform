@@ -769,7 +769,7 @@
             "type": "string"
           },
           "repository": {
-            "description": "The repository's address, https://\u003chost\u003e/\u003cowner\u003e/\u003cname\u003e, with no credentials, port, query or fragment.",
+            "description": "The repository's address, https://\u003chost\u003e/\u003cowner\u003e/\u003cname\u003e, with no credentials, port, query or fragment. A final .git is dropped.",
             "type": "string"
           },
           "slug": {
@@ -2631,7 +2631,7 @@
             "type": "string"
           },
           "repository": {
-            "description": "The repository's address, https://\u003chost\u003e/\u003cowner\u003e/\u003cname\u003e, with no credentials, port, query or fragment.",
+            "description": "The repository's address, https://\u003chost\u003e/\u003cowner\u003e/\u003cname\u003e, with no credentials, port, query or fragment. A final .git is dropped.",
             "type": "string"
           }
         },
