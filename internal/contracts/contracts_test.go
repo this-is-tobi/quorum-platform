@@ -116,8 +116,11 @@ func TestLoadHoldsEveryReleaseItVendoredAndRefusesNothing(t *testing.T) {
 			t.Errorf("Classify(%s) = %+v, want held, family v1", version, got)
 		}
 	}
-	if got := c.Classify("0.21.2"); got.Kind != Newer {
-		t.Errorf("Classify(0.21.2) = %+v, want newer than the last held", got)
+	if got := c.Classify("0.21.2"); got.Kind != Held || got.Family != "v1" {
+		t.Errorf("Classify(0.21.2) = %+v, want held, family v1: a later patch of the last release", got)
+	}
+	if got := c.Classify("0.22.0"); got.Kind != Newer {
+		t.Errorf("Classify(0.22.0) = %+v, want newer than the last held", got)
 	}
 	if again, _ := Load(); again != c {
 		t.Error("Load compiled the schemas a second time: they are compiled once")
@@ -179,7 +182,16 @@ func TestClassifyReadsSemanticVersions(t *testing.T) {
 		{"an older release", one, "0.17.0", Older, ""},
 		{"the held release", one, "0.18.0", Held, "v1"},
 		{"a newer release", one, "9.0.0", Newer, ""},
-		{"a newer patch", one, "0.18.1", Newer, ""},
+		{"a later patch of the held release", one, "0.18.1", Held, "v1"},
+		{"a later patch with more digits", one, "0.18.10", Held, "v1"},
+		{"a later patch no integer holds", one, "0.18.99999999999999999999999", Held, "v1"},
+		{"a later patch of the first of two held", two, "0.18.1", Held, "v1"},
+		{"a patch before the first held", held(t, "0.18.1"), "0.18.0", Older, ""},
+		{"a patch before the first held of its minor", held(t, "0.18.0", "0.20.1"), "0.20.0", Unknown, ""},
+		{"a newer minor", one, "0.19.0", Newer, ""},
+		{"the same minor of another major", one, "1.18.1", Newer, ""},
+		{"a pre-release of a later patch", one, "0.18.1-rc.1", Unknown, ""},
+		{"a build of a later patch", one, "0.18.1+build.1", Unknown, ""},
 		{"the first release with more digits", one, "0.9.0", Older, ""},
 		{"a newer minor that sorts after as text", held(t, "0.9.0"), "0.10.0", Newer, ""},
 		{"a version between two held", two, "0.19.0", Unknown, ""},
@@ -567,6 +579,25 @@ func TestValidateRefusesAVersionTheManifestDoesNotList(t *testing.T) {
 	}
 }
 
+func TestALaterPatchIsReadWithTheFilesOfTheLastPatchHeldBeforeIt(t *testing.T) {
+	c := held(t, "0.18.0", "0.18.2", "0.20.1")
+	for version, want := range map[string]string{
+		"0.18.0": "0.18.0", "0.18.1": "0.18.0", "0.18.2": "0.18.2", "0.18.3": "0.18.2", "0.18.10": "0.18.2", "0.20.9": "0.20.1",
+	} {
+		r, _, err := c.schemaOf(version, "full")
+		if err != nil {
+			t.Errorf("quorum %s: %v, want it read with the files of %s", version, err, want)
+		} else if r.version != want {
+			t.Errorf("quorum %s is read with the files of %s, want those of %s", version, r.version, want)
+		}
+	}
+	for _, version := range []string{"0.17.9", "0.19.0", "0.20.0", "0.21.0", "0.18.3-rc.1", "0.18.0+build.1", "latest"} {
+		if r, _, err := c.schemaOf(version, "full"); err == nil {
+			t.Errorf("quorum %s is read with the files of %s, want no release", version, r.version)
+		}
+	}
+}
+
 func TestVectorsAreTheReleasesFileAsVendored(t *testing.T) {
 	c, err := Load()
 	if err != nil {
@@ -638,10 +669,11 @@ func TestAKeyThatBreaksARecordsRuleIsPlacedAtTheRecord(t *testing.T) {
 	}
 }
 
-func TestSpanNamesOneReleaseOnce(t *testing.T) {
+func TestSpanSaysThatEveryLaterPatchOfTheLastReleaseIsRead(t *testing.T) {
 	for _, tc := range []struct{ first, last, want string }{
-		{"0.18.0", "0.19.0", "0.18.0 to 0.19.0"},
-		{"0.18.0", "0.18.0", "0.18.0"},
+		{"0.18.0", "0.21.1", "0.18.0 to 0.21.x"},
+		{"0.18.0", "0.18.0", "0.18.0 to 0.18.x"},
+		{"0.9.0", "10.11.12", "0.9.0 to 10.11.x"},
 	} {
 		if got := Span(tc.first, tc.last); got != tc.want {
 			t.Errorf("Span(%q, %q) = %q, want %q", tc.first, tc.last, got, tc.want)

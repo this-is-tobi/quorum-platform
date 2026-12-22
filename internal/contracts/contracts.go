@@ -4,8 +4,9 @@
 //
 // The files are embedded in the binary, checked against the manifest when the platform
 // starts, and compiled once. Nothing is fetched while the server runs, and nothing here imports
-// quorum's code: a result is read with the files of the release its meta.version names, and with
-// the cross-checks of that release's family, which the schemas cannot hold.
+// quorum's code: a result is read with the files of the release its meta.version names, or of the
+// last patch held before it, and with the cross-checks of that release's family, which the schemas
+// cannot hold.
 //
 // This is the only package that reads the vendored files; the layers test says so.
 package contracts
@@ -221,13 +222,11 @@ func (c *Contracts) Range() (first, last string) {
 	return c.releases[0].version, c.releases[len(c.releases)-1].version
 }
 
-// Span writes the releases from first to last as the platform says them wherever it states what it reads: `0.18.0 to
-// 0.19.0`, and one release once, `0.18.0`.
+// Span writes the releases from first to last as the platform says them wherever it states what it reads, `0.18.0 to
+// 0.21.x`: the last by its minor, since every later patch of it is read too.
 func Span(first, last string) string {
-	if first == last {
-		return first
-	}
-	return first + " to " + last
+	v, _ := parse(last)
+	return first + " to " + v.major + "." + v.minor + ".x"
 }
 
 // Vectors is the inert-text vectors of a release held, as vendored.

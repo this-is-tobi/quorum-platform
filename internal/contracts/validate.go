@@ -56,12 +56,12 @@ func Path(location []string) string {
 	return strings.Join(segments, ".")
 }
 
-// view is the schema a document is read with: the public view's when it says it is one, else
-// the result's.
+// schemaOf is the schema a document is read with, of the release that reads version's results: the
+// public view's when the view is public, else the result's.
 func (c *Contracts) schemaOf(version, view string) (*release, *jsonschema.Schema, error) {
-	r, ok := c.byVersion[version]
+	r, ok := c.releaseFor(version)
 	if !ok {
-		return nil, nil, fmt.Errorf("contracts: no release %s is held", version)
+		return nil, nil, fmt.Errorf("contracts: no release held reads the results of %s", version)
 	}
 	schema, ok := r.schemas[view]
 	if !ok {
@@ -71,7 +71,7 @@ func (c *Contracts) schemaOf(version, view string) (*release, *jsonschema.Schema
 }
 
 // Validate checks a document, decoded as encoding/json decodes it, against the schema of a release
-// held and of the view ("full" or "public"). It answers a *ValidationError at the first leaf of the
+// the platform reads and of the view ("full" or "public"). It answers a *ValidationError at the first leaf of the
 // validator's cause tree in instance-location order, which is quorum's order of paths and no
 // order a map has, so the same document is always refused at the same place.
 func (c *Contracts) Validate(version, view string, doc any) error {

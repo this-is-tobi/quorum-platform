@@ -330,7 +330,7 @@ type NextPendingRunRow struct {
 	Digest        []byte
 }
 
-// The first run stored unread whose release is one the platform now holds, and which the pass has
+// The first run stored unread whose release is one the platform now reads, and which the pass has
 // not already failed to read, taken for the transaction and skipped by any other that has it:
 // several servers share the work, and no run is read twice. With how it reached the platform, which the hooks that
 // follow its read are told.
@@ -531,4 +531,29 @@ func (q *Queries) TakeRunNumber(ctx context.Context, id uuid.UUID) (TakeRunNumbe
 	var i TakeRunNumberRow
 	err := row.Scan(&i.Number, &i.ArchivedAt)
 	return i, err
+}
+
+const unreadVersions = `-- name: UnreadVersions :many
+select distinct quorum_version from runs where status = 'stored-unread' order by quorum_version
+`
+
+// The releases of quorum that wrote the runs stored unread, each once: the platform says which of them it now reads.
+func (q *Queries) UnreadVersions(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, unreadVersions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var quorum_version string
+		if err := rows.Scan(&quorum_version); err != nil {
+			return nil, err
+		}
+		items = append(items, quorum_version)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

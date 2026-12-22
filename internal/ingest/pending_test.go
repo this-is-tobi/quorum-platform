@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	wordsNewer   = "Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.1. It is read once the platform is updated."
-	wordsUnknown = "Stored, not read: quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0 to 0.21.1. It is read once the platform is updated."
+	wordsNewer   = "Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.x. It is read once the platform is updated."
+	wordsUnknown = "Stored, not read: quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0 to 0.21.x. It is read once the platform is updated."
 )
 
 func TestUploadOfANewerReleaseIsStoredUnreadThenReadAfterAnUpdate(t *testing.T) {
@@ -92,6 +92,49 @@ func TestAnUnreadRunIsReadOnlyOnceItsVersionIsListed(t *testing.T) {
 
 	if status, _, _ := e.run("alpha", 1); status != "stored-unread" {
 		t.Errorf("the run is %q, want it left stored unread: no release of its version is held", status)
+	}
+}
+
+func TestALaterPatchOfAReleaseHeldIsReadAsItIsUploaded(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+
+	rec := e.upload("alpha", withVersion(t, "minimal.json", "0.21.9"))
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("answered %d %q, want 201: 0.21.9 is a later patch of 0.21.1, which the platform holds", rec.Code, rec.Body)
+	}
+	run := decodeBody(t, e.get("/v1/projects/alpha/runs/1"))
+	if run["status"] != "read" || run["quorumVersion"] != "0.21.9" || run["unread"] != nil {
+		t.Errorf("the run is %v, want it read, of the release that wrote it", run)
+	}
+
+	t.Run("and refused when the files of that release refuse it", func(t *testing.T) {
+		rec := e.upload("alpha", variant(t, "minimal.json", func(d map[string]any) {
+			put(d, "0.21.9", "meta", "version")
+			put(d, 7.0, "kept", 0, "votes", 0, "angle")
+		}))
+		if out := decodeBody(t, rec); rec.Code != http.StatusUnprocessableEntity || out["title"] != notValid("0.21.9", "kept.0.votes.0.angle", "") {
+			t.Errorf("answered %d %v, want 422 at the vote's angle", rec.Code, out)
+		}
+	})
+}
+
+func TestARunOfALaterPatchIsReadOnceAReleaseOfItsMinorIsHeld(t *testing.T) {
+	e := newEnv(t, platformtest.Options{Contracts: holding(t)})
+	for _, version := range []string{"0.21.2", "0.21.0", "0.22.0"} {
+		if rec := e.upload("alpha", withVersion(t, "minimal.json", version)); rec.Code != http.StatusAccepted {
+			t.Fatalf("%s answered %d %q, want 202", version, rec.Code, rec.Body)
+		}
+	}
+
+	if err := ingest.ReadPending(background, ingest.Deps{Store: e.Store, Contracts: holding(t, "0.21.1"), Limit: 1 << 20}); err != nil {
+		t.Fatalf("ReadPending: %v", err)
+	}
+
+	for number, want := range map[int]string{1: "read", 2: "stored-unread", 3: "stored-unread"} {
+		if status, version, _ := e.run("alpha", number); status != want {
+			t.Errorf("the run of %s is %q, want %q on a platform that holds 0.21.1", version, status, want)
+		}
 	}
 }
 

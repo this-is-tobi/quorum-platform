@@ -69,7 +69,7 @@ type Database struct {
 // Quorum is the releases of quorum the platform reads.
 type Quorum struct {
 	First string `json:"first,omitempty" doc:"The oldest release it reads. Absent when it holds none."`
-	Last  string `json:"last,omitempty" doc:"The newest release it reads. Absent when it holds none."`
+	Last  string `json:"last,omitempty" doc:"The newest release it holds, whose later patches it reads too. Absent when it holds none."`
 	Held  int    `json:"held" doc:"How many releases it holds."`
 }
 

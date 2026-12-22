@@ -10,11 +10,11 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 )
 
-// QuorumRange is the quorum releases the platform reads, from the first it holds
-// to the last. It is empty when the platform holds none.
+// QuorumRange is the quorum releases the platform holds, from the first to the last.
+// It is empty when the platform holds none.
 type QuorumRange struct {
 	First string `json:"first" doc:"The oldest quorum release this platform reads."`
-	Last  string `json:"last" doc:"The newest quorum release this platform reads."`
+	Last  string `json:"last" doc:"The newest quorum release this platform holds. It reads the later patches of it too."`
 }
 
 // Role is a role of the platform and the permissions it holds, as the server checks them. Fields are only

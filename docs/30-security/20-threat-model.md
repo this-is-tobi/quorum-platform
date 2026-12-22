@@ -34,7 +34,7 @@ The design's other threats are of parts this version does not have: a runner tha
 
 - **No key where untrusted text is read.** There is no provider key in this version: the platform page says `key custody: none`.
 - **Inert everywhere.** Every text a result or a person wrote is drawn as text, as T10 holds.
-- **Nothing fails open.** A cap answers with the problem that names it, and cuts nothing silently. A result of an older release than the platform reads is refused, and a result of a newer one is stored unread, and its run says so. A database whose schema is older or newer than the binary's fails `/readyz`, and one whose role owns a table or bypasses row-level security says so on the platform page.
+- **Nothing fails open.** A cap answers with the problem that names it, and cuts nothing silently. A result of an older release than the platform reads is refused, a result of a later patch of a release held passes the checks of that release or is refused, and a result of a newer minor or major is stored unread, and its run says so. A database whose schema is older or newer than the binary's fails `/readyz`, and one whose role owns a table or bypasses row-level security says so on the platform page.
 - **Only code grants `confirmed`, and the core runs no reviewed code.** No code of a reviewed repository runs here and no model decides anything: the platform reads what quorum wrote, and a person decides.
 - **Tenants apart.** Row-level security is on every table, as T6 holds.
 

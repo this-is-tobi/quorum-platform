@@ -2952,7 +2952,7 @@
             "type": "integer"
           },
           "last": {
-            "description": "The newest release it reads. Absent when it holds none.",
+            "description": "The newest release it holds, whose later patches it reads too. Absent when it holds none.",
             "type": "string"
           }
         },
@@ -2969,7 +2969,7 @@
             "type": "string"
           },
           "last": {
-            "description": "The newest quorum release this platform reads.",
+            "description": "The newest quorum release this platform holds. It reads the later patches of it too.",
             "type": "string"
           }
         },

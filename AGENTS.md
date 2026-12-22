@@ -12,7 +12,7 @@ Guidance for AI coding agents (and anyone using one) working in this repository:
 
 ## The contracts rule
 
-The CLI needs nothing of the platform, and the platform never imports quorum's code, runs quorum or fetches a contract while it is running. What it reads of quorum is files: each release's JSON Schemas, vendored by release with their digests, embedded in the binary and checked by a test. A new quorum release is read once its files are vendored, never before.
+The CLI needs nothing of the platform, and the platform never imports quorum's code, runs quorum or fetches a contract while it is running. What it reads of quorum is files: each release's JSON Schemas, vendored by release with their digests, embedded in the binary and checked by a test. A new minor or major release of quorum is read once its files are vendored, never before. A later patch of a release held is read with that release's files: a patch of quorum changes neither the schemas of a result nor the checks its code makes.
 
 ## Working here while the project is pre-1.0
 

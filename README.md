@@ -34,7 +34,7 @@ A CI job submits a result with `quorum-runner`, the second binary this repositor
 
 ## What it reads
 
-Results of quorum 0.18.0 and later. Each release's JSON Schemas are vendored by their digest and embedded in the binary: no schema is fetched while the platform runs, and a result of a release it does not hold is stored, unread, until the platform holds it. [The quorum releases it reads](./docs/95-reference/30-quorum-releases.md) lists the releases held and the checks a result passes.
+Results of quorum 0.18.0 and later. Each release's JSON Schemas are vendored by their digest and embedded in the binary: no schema is fetched while the platform runs, a later patch of a release held is read with that release's schemas, and a result of a newer minor or major is stored, unread, until the platform holds it. [The quorum releases it reads](./docs/95-reference/30-quorum-releases.md) lists the releases held and the checks a result passes.
 
 ## Security in short
 

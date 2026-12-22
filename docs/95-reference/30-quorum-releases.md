@@ -1,6 +1,6 @@
 # The quorum releases it reads
 
-The platform reads a result with the contracts of the release of quorum that wrote it: the JSON Schemas of a result and of its public view, and the inert-text vectors, vendored by release with the SHA-256 of each file. They are embedded in the binary and checked when the platform starts. **No contract is fetched while the platform runs**, the platform never imports quorum's code and never runs quorum: a result is a file, read with the files of the release its `meta.version` names.
+The platform reads a result with the contracts of the release of quorum that wrote it: the JSON Schemas of a result and of its public view, and the inert-text vectors, vendored by release with the SHA-256 of each file. They are embedded in the binary and checked when the platform starts. **No contract is fetched while the platform runs**, the platform never imports quorum's code and never runs quorum: a result is a file, read with the files of the release its `meta.version` names, or of the last patch held before it.
 
 ## The releases read
 
@@ -17,10 +17,10 @@ The platform reads a result with the contracts of the release of quorum that wro
 When it starts, the platform says which releases it holds, on the `quorum` line of what it chose:
 
 ```text
-reads results of quorum 0.18.0 to 0.21.1 (5 releases held); a newer one is stored, not read, until the platform is updated
+reads results of quorum 0.18.0 to 0.21.x (5 releases held); a newer one is stored, not read, until the platform is updated
 ```
 
-`GET /v1/config` answers the same range, `quorum.first` and `quorum.last`, which the web app shows.
+The `x` is every later patch of the last release held. `GET /v1/config` answers the first release held and the last, `quorum.first` and `quorum.last`, `0.18.0` and `0.21.1` here, from which the web app writes the same range.
 
 ## What the platform does with a version
 
@@ -29,13 +29,16 @@ A result's `meta.version` is a semantic version, or the file is no quorum result
 | The version | The platform |
 | --- | --- |
 | A release held | Reads it with that release's files. |
+| A later patch of a release held, such as `0.21.2` when `0.21.1` is held | Reads it with the files of the last patch held before it. |
 | Older than the first held | Refuses it, 422 `upload.older-release`: review again with a release the platform reads. |
-| Newer than the last held | Stores it with its bytes, unread, and answers 202. It is read when the platform is updated to hold the release. |
-| Between two held, and none of them | Stores it unread, as a newer one: it is a release the platform does not hold. |
+| Newer than the last held, of a later minor or major | Stores it with its bytes, unread, and answers 202. It is read when the platform is updated to hold the release. |
+| Between two held, and a later patch of none | Stores it unread, as a newer one: it is a release the platform does not hold. |
 | With a pre-release or a build part, such as `0.19.0-rc.1` or `0.18.0+build.1` | Stores it unread, whatever it sorts against: a manifest lists no pre-release, so one is never a release the platform holds. |
 | No semantic version, or longer than 64 characters | Refuses it, 422 `upload.not-a-result`. |
 
-A result of a release the platform does not hold is never refused for it and never half read: it is kept, with its exact bytes, and downloaded back the same.
+**Why a later patch is read.** A patch release of quorum changes neither the schemas of a result nor the checks its code makes: [quorum's contracts page](https://github.com/this-is-tobi/quorum/blob/main/docs/95-reference/60-contracts.md) promises it, and a test of quorum's fails a patch release whose schemas changed. So a fix of quorum is used the day it is released, with no update of the platform. The result passes the same checks as any other: one that the files of the earlier patch refuse is refused, 422 `upload.not-valid`, and is not stored. The run keeps the version that wrote it.
+
+A result newer than what the platform reads, or between two releases held, is never refused for it and never half read: it is kept, with its exact bytes, and downloaded back the same.
 
 ## What is checked, and in what order
 
@@ -79,9 +82,9 @@ The provider's record is the check that matters most: `meta` is stored whole and
 
 ## A result stored, then read
 
-When the platform starts, in the background and after it has begun to answer, it reads every result stored unread whose release it now holds, in the order of the runs' numbers, one run to a transaction taken with `for update skip locked`: several servers started together share the work, and a run is read once. It then makes the checks that follow the release's, a judgment's, the schema and the cross-checks, and reads the verdicts as the occurrences of the project's findings, as an upload does: [runs and history](../20-using/20-runs-and-history.md) says how.
+When the platform starts, in the background and after it has begun to answer, it reads every result stored unread whose release it now reads, in the order of the runs' numbers, one run to a transaction taken with `for update skip locked`: several servers started together share the work, and a run is read once. It then makes the checks that follow the release's, a judgment's, the schema and the cross-checks, and reads the verdicts as the occurrences of the project's findings, as an upload does: [runs and history](../20-using/20-runs-and-history.md) says how.
 
-A run that fails them is set to `refused`, with the problem's `code` and `title`, which the run view shows, and **is never read again**: its bytes stay, and are downloaded back the same. A run whose release the platform still does not hold stays as it is. A run is read under the cap the platform has now: one stored under a larger cap and over this one, as a lowered `QUORUM_PLATFORM_MAX_RESULT_BYTES` leaves it, is refused as an upload over the cap is, `upload.too-large`, before its bytes are unpacked, and the first pass of the fourth check counts what it holds against the cap of now.
+A run that fails them is set to `refused`, with the problem's `code` and `title`, which the run view shows, and **is never read again**: its bytes stay, and are downloaded back the same. A run whose release the platform still does not read stays as it is. A run is read under the cap the platform has now: one stored under a larger cap and over this one, as a lowered `QUORUM_PLATFORM_MAX_RESULT_BYTES` leaves it, is refused as an upload over the cap is, `upload.too-large`, before its bytes are unpacked, and the first pass of the fourth check counts what it holds against the cap of now.
 
 The reading runs again at every housekeeping tick, every 10 minutes, so that a result stored by a server that did not hold its release, as an older one does during a rolling update, is read by one that does. A run that cannot be read for no fault of its result, bytes that are no longer the ones it was stored with, or a row the database refuses, is never refused as the uploader's: it is logged as an error with its project and its number, the reading goes on with the next run, and the next tick tries it again.
 
@@ -93,11 +96,11 @@ The workflow `.github/workflows/vendor-quorum.yml` runs every Monday at 06:00 UT
 2. **Vendors the release** with `make vendor-quorum`, and runs `gh attestation verify --repo this-is-tobi/quorum` on each file it wrote. A file with no attestation of quorum's repository fails the run before anything is committed.
 3. **Runs `make generate`**, commits `feat: read quorum <version>'s results` on the branch, pushes it and opens a pull request that says what changed: the releases the platform reads before and with it.
 
-It merges nothing. A maintainer reviews the pull request as a vendoring by hand, below, and moves in it what names the last release the platform reads: the tests and the pages that quote the range, such as the `quorum` line above.
+It merges nothing. A maintainer reviews the pull request as a vendoring by hand, below, and moves in it what names the last release the platform reads: the tests, and the pages that quote the range or how many releases are held, such as the `quorum` line above.
 
 **The token.** With the repository's secrets `APP_CLIENT_ID` and `APP_PRIVATE_KEY`, the workflow pushes and opens the pull request with the token of that GitHub App, minted once the commit exists, on this repository alone and for `contents: write` and `pull-requests: write`: the checks of the pull request run as those of any other. Without them it falls back to `GITHUB_TOKEN`, which needs the repository's setting "Allow GitHub Actions to create and approve pull requests" on, and the checks of the pull request wait for an approval of the owner, which is the review it needs anyway. The pull request says which of the two opened it.
 
-**Until it merges**, a result of that release is stored unread, as the table above says of a release the platform does not hold, and is read at the next start of the platform after it merges. The pull request says so too.
+**Until it merges**, a result of a new minor or major is stored unread, as the table above says, and is read at the next start of a platform that holds the release. A result of a new patch is read already, with the files of the patch before it.
 
 ## Vendoring a release
 
