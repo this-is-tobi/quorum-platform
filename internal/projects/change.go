@@ -22,7 +22,7 @@ import (
 // test holds the two to the same words. A field the schema does not list is refused by it.
 type ProjectChange struct {
 	Name          *string `json:"name,omitempty" minLength:"1" maxLength:"100" pattern:"^[^\\x00-\\x1F\\x7F-\\x9F]*$" patternDescription:"text with no control character" doc:"The name people read, with no control character."`
-	Repository    *string `json:"repository,omitempty" doc:"The repository's address, https://<host>/<owner>/<name>, with no credentials, port, query or fragment."`
+	Repository    *string `json:"repository,omitempty" doc:"The repository's address, https://<host>/<owner>/<name>, with no credentials, port, query or fragment. A final .git is dropped."`
 	DefaultBranch *string `json:"defaultBranch,omitempty" pattern:"^[A-Za-z0-9._/-]{1,100}$" doc:"The branch results are measured against."`
 }
 
@@ -51,8 +51,12 @@ func registerChange(a huma.API, reg *routes.Registry, s *store.Store) {
 		if change.Name == nil && change.Repository == nil && change.DefaultBranch == nil {
 			return nil, emptyChange()
 		}
-		if change.Repository != nil && !validRepository(*change.Repository) {
-			return nil, repositoryInvalid()
+		if change.Repository != nil {
+			repository, valid := repositoryAddress(*change.Repository)
+			if !valid {
+				return nil, repositoryInvalid()
+			}
+			change.Repository = &repository
 		}
 		var changed db.UpdateProjectRow
 		err := s.WithOrg(ctx, func(q *db.Queries) error {

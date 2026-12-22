@@ -51,7 +51,7 @@ type Person struct {
 
 type createInput struct {
 	Body struct {
-		Repository    string `json:"repository" doc:"The repository's address, https://<host>/<owner>/<name>, with no credentials, port, query or fragment."`
+		Repository    string `json:"repository" doc:"The repository's address, https://<host>/<owner>/<name>, with no credentials, port, query or fragment. A final .git is dropped."`
 		Name          string `json:"name" minLength:"1" maxLength:"100" pattern:"^[^\\x00-\\x1F\\x7F-\\x9F]*$" patternDescription:"text with no control character" doc:"The name people read, with no control character."`
 		Slug          string `json:"slug" pattern:"^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$" doc:"Lower-case letters, digits, dots, underscores and hyphens, from 1 to 64 characters, starting and ending with a letter or a digit."`
 		DefaultBranch string `json:"defaultBranch,omitempty" pattern:"^[A-Za-z0-9._/-]{1,100}$" doc:"The branch results are measured against. Default: main."`
@@ -133,6 +133,14 @@ func validRepository(raw string) bool {
 	return true
 }
 
+// repositoryAddress is the address a project keeps of the one it was given, and whether it reads right. The address a
+// forge gives to clone a repository ends in .git, which is no part of the repository's name: a CI token never carries
+// it, and the forge's API knows no repository by it.
+func repositoryAddress(raw string) (string, bool) {
+	address := strings.TrimSuffix(raw, ".git")
+	return address, validRepository(address)
+}
+
 // Register adds the routes of the projects: the admin adds one, changes one, archives one and restores one,
 // which need projects.write, and every role that reads lists them and reads one, which needs projects.read.
 // The one project's answer carries its summary, as of the clock's time.
@@ -154,7 +162,8 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 			return nil, err
 		}
 		body := in.Body
-		if !validRepository(body.Repository) {
+		repository, valid := repositoryAddress(body.Repository)
+		if !valid {
 			return nil, repositoryInvalid()
 		}
 		if body.DefaultBranch == "" {
@@ -164,7 +173,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		err = s.WithOrg(ctx, func(q *db.Queries) error {
 			var err error
 			made, err = q.CreateProject(ctx, db.CreateProjectParams{
-				Slug: body.Slug, Name: body.Name, Repository: body.Repository, DefaultBranch: body.DefaultBranch, CreatedBy: &actor.ID,
+				Slug: body.Slug, Name: body.Name, Repository: repository, DefaultBranch: body.DefaultBranch, CreatedBy: &actor.ID,
 			})
 			return err
 		})
