@@ -10,12 +10,13 @@ import { evidenceRows, quoteWords } from '~/lib/words/finding'
  * with a check when they do and a warning when they do not. The rows are a diff's text, drawn through `ShownText`. A row
  * wider than the card scrolls, and the list takes the focus so that a keyboard reaches it.
  */
-const props = defineProps<{
+// The default is said because Vue reads a boolean prop that is not given as false, which would claim the quote is missing.
+const props = withDefaults(defineProps<{
   evidence?: string
   evidenceRow?: number
   line: number
   quoteMatched?: boolean
-}>()
+}>(), { quoteMatched: undefined })
 
 const rows = computed(() => evidenceRows(props.evidence, props.evidenceRow, props.line))
 </script>
