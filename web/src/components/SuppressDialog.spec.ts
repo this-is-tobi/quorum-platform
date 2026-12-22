@@ -60,7 +60,7 @@ describe('suppressDialog', () => {
     expect(content().getAttribute('aria-describedby')).not.toBeNull()
     expect(document.getElementById(content().getAttribute('aria-describedby')!)?.textContent).toContain('It hides this finding alone.')
     expect(words()).toContain('Until 2027-06-08 (180 days, the organization\'s setting)')
-    expect(radios().map(radio => document.querySelector(`label[for="${radio.id}"]`)?.textContent?.trim())).toEqual(['When its row changes', 'When its file changes', 'On the date alone'])
+    expect(radios().map(radio => document.querySelector(`label[for="${radio.id}"]`)?.textContent?.trim())).toEqual(['When its row changes: the line of code it cites', 'When its file changes: any line of it', 'On the date alone'])
     expect([...content().querySelectorAll('label')].map(label => label.textContent?.trim())).toContain('Note')
     expect(button('Suppress').getAttribute('type')).toBe('submit')
     expect(button('Cancel').getAttribute('type')).toBe('button')
@@ -83,7 +83,7 @@ describe('suppressDialog', () => {
   it('records the re-check on its file, and none for the date alone', async () => {
     const wrapper = await dialog()
 
-    radioNamed('When its file changes').click()
+    radioNamed('When its file changes: any line of it').click()
     await flushPromises()
     button('Suppress').click()
     await flushPromises()
@@ -235,7 +235,7 @@ describe('suppressDialog', () => {
       expect(checkbox()!.getAttribute('aria-checked')).toBe('false')
       checkbox()!.click()
       await flushPromises()
-      radioNamed('When its file changes').click()
+      radioNamed('When its file changes: any line of it').click()
       await flushPromises()
       button('Suppress').click()
       await flushPromises()
@@ -261,7 +261,7 @@ describe('suppressDialog', () => {
       expect((group.getAttribute('aria-describedby') ?? '').split(' ')).toContain(alerts()[0]!.id)
       expect(document.activeElement).toBe(radioNamed('On the date alone'))
 
-      radioNamed('When its row changes').click()
+      radioNamed('When its row changes: the line of code it cites').click()
       await flushPromises()
       expect(alerts()).toEqual([])
       expect(group.hasAttribute('aria-invalid')).toBe(false)
