@@ -1842,7 +1842,7 @@ export interface components {
              * @enum {string}
              */
             list: "kept" | "discarded" | "unreviewed";
-            /** @description Whether the quote matched the line it cites. */
+            /** @description Whether the code the finder quoted is in the evidence. */
             quoteMatched?: boolean;
             /** @description The related code the voters were shown, as the result wrote it. */
             relatedCode?: {

@@ -155,7 +155,7 @@ The page keeps no state of one finding for the next: when the person moves with 
 
 The cards of the wide column are:
 
-- **Evidence**, row by row, numbered by quorum's rule (a file-level finding's rows have no number), with the row of the cited line marked `▸`, and a line under it, `the quote matched line 88` or `the quote did not match the cited line`; a finding with no line, a file-level one, has none to name, so its line reads `the quote matched` or `the quote did not match`, and the row of its evidence that counts keeps the `▸`.
+- **Evidence**, row by row, numbered by quorum's rule (a file-level finding's rows have no number), with the row of the cited line marked `▸`, and a line under it, `the quoted code is in these lines` or `the quoted code is not in these lines`: the quote is looked for in all of the evidence, so it may stand on another row than the cited one. The evidence of a finding with no line, a file-level one, keeps the `▸` on the row that counts.
 - **Votes · kept by <k> of <t>**, one for each lens: `reachability  keep  <its reasoning>`, `reject`, or `failed: <quorum's words>`, a reasoning cut after six lines with `Show all`.
 - **Context**, with **Coverage** when the result measured it, `the cited line: partial`; **Related**, the code the voters were shown beside it: `src/db/client.ts:10-24, the definition of query`, `src/routes/items.ts:31-40, a caller of runQuery (cut)`, and `(read at <commit>, <the merge base | HEAD | the reviewed commit>)` for where it was read, taken from the page's own fields, or `none: <quorum's words>`; and **Proof**, `not validated: no validator runs on this platform yet`.
 

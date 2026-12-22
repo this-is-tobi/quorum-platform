@@ -6,8 +6,8 @@ import { evidenceRows, quoteWords } from '~/lib/words/finding'
 
 /**
  * The evidence of a finding, row by row (the design's 5.5): the row that shows the cited line marked `▸` and tinted, the
- * added and context rows numbered by quorum's rule, and under them whether the quote matched, in the words of `quoteWords`,
- * with a check when it did and a warning when it did not. The rows are a diff's text, drawn through `ShownText`. A row
+ * added and context rows numbered by quorum's rule, and under them whether they hold the quote, in the words of `quoteWords`,
+ * with a check when they do and a warning when they do not. The rows are a diff's text, drawn through `ShownText`. A row
  * wider than the card scrolls, and the list takes the focus so that a keyboard reaches it.
  */
 const props = defineProps<{
@@ -39,7 +39,7 @@ const rows = computed(() => evidenceRows(props.evidence, props.evidenceRow, prop
     <p v-if="props.quoteMatched !== undefined" class="mt-2.5 flex items-center gap-1.5 text-sm text-muted-foreground">
       <Check v-if="props.quoteMatched" class="size-3.5 text-(--qp-status-good)" aria-hidden="true" />
       <TriangleAlert v-else class="size-3.5 text-(--qp-status-warning)" aria-hidden="true" />
-      {{ quoteWords(props.quoteMatched, props.line) }}
+      {{ quoteWords(props.quoteMatched) }}
     </p>
   </div>
 </template>
