@@ -81,9 +81,9 @@ export const whyFalse = {
 export const whyNotExploitable = {
   title: 'Why not exploitable?',
   reasons: [
-    { value: 'not-in-execute-path', words: 'Not in the execute path' },
-    { value: 'not-controllable', words: 'Not controllable' },
-    { value: 'mitigated', words: 'Mitigated' },
+    { value: 'not-in-execute-path', words: 'Not in the execute path: the code is never run' },
+    { value: 'not-controllable', words: 'Not controllable: no input an attacker controls reaches it' },
+    { value: 'mitigated', words: 'Mitigated: something else in the system stops it' },
   ],
   note: 'Note (optional)',
   expires: (days: number) => `It expires after ${days} ${days === 1 ? 'day' : 'days'}, then reads undecided again.`,

@@ -11,8 +11,8 @@ export const suppressDialog = {
   rechecks: {
     legend: 'Re-check',
     options: [
-      { value: 'row', words: 'When its row changes' },
-      { value: 'file', words: 'When its file changes' },
+      { value: 'row', words: 'When its row changes: the line of code it cites' },
+      { value: 'file', words: 'When its file changes: any line of it' },
       { value: 'date', words: 'On the date alone' },
     ],
   },

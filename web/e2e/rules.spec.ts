@@ -55,7 +55,7 @@ test('a person suppresses a finding with a re-check and it leaves the queue', as
   const dialog = page.getByRole('dialog', { name: `Suppress #${number}`, exact: true })
   await expect(dialog.getByText('A suppressed finding leaves the queue until its suppression ends. It hides this finding alone.')).toBeVisible()
   await expect(dialog.getByText(/^Until \d{4}-\d{2}-\d{2} \(180 days, the organization's setting\)$/)).toBeVisible()
-  await expect(dialog.getByRole('radio', { name: 'When its row changes', exact: true })).toBeChecked()
+  await expect(dialog.getByRole('radio', { name: 'When its row changes: the line of code it cites', exact: true })).toBeChecked()
   await dialog.getByRole('textbox', { name: 'Note', exact: true }).fill('A fixture the tests read.')
   await dialog.getByRole('button', { name: 'Suppress', exact: true }).click()
 
