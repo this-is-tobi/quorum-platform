@@ -23,7 +23,7 @@ vi.mock('@vueuse/core', async (original) => {
   return { ...module, useMediaQuery: () => ref(screen.narrow) }
 })
 
-const config = { version: '0.2.0', mode: 'oidc', issuerHost: 'sso.example.com', quorum: { first: '0.18.0', last: '0.21.0' }, cspReportOnly: false }
+const config = { version: '0.2.0', mode: 'oidc', issuerHost: 'sso.example.com', quorum: { first: '0.18.0', last: '0.21.1' }, cspReportOnly: false }
 const person = (role: string, name = 'Ada Lovelace') => ({ name, issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role, permissions: role === 'admin' ? ['projects.read', 'projects.write'] : ['projects.read'], noAdmin: false })
 function project(slug: string, name: string, undecided = 0) {
   return {
@@ -203,10 +203,10 @@ describe('appShell', () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
     const foot = wrapper.find('[data-slot="sidebar-footer"]')
-    expect(foot.text()).toBe('Reads quorum 0.18.0–0.21.0')
+    expect(foot.text()).toBe('Reads quorum 0.18.0–0.21.1')
     expect(foot.find('p').attributes('title')).toBe('quorum-platform 0.2.0')
     expect(foot.find('[tabindex]').exists()).toBe(false)
-    expect(foot.find('[data-shown-text]').text()).toBe('Reads quorum 0.18.0–0.21.0')
+    expect(foot.find('[data-shown-text]').text()).toBe('Reads quorum 0.18.0–0.21.1')
   })
 
   it('names the release once at the sidebar\'s foot while the platform reads one alone', async () => {

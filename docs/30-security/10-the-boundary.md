@@ -166,7 +166,7 @@ What this version does not do, said where an admin looks. It runs no reviewed co
 ### Quorum
 
 ```text
-quorum: reads results of quorum 0.18.0 to 0.21.0 (4 releases held); a newer one is stored, not read, until the platform is updated
+quorum: reads results of quorum 0.18.0 to 0.21.1 (5 releases held); a newer one is stored, not read, until the platform is updated
 ```
 
 The releases of quorum whose results the platform reads, and how many it holds. A result of an older release is refused and a result of a newer one is stored, unread, byte for byte, and read once the platform is updated ([the releases it reads](../95-reference/30-quorum-releases.md)). A platform that holds no release says `reads no release of quorum: every result is stored, not read`.

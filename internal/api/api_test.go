@@ -438,13 +438,13 @@ func mustJSON(t *testing.T, v any) string {
 
 func TestConfigNamesTheReleasesOfQuorumTheServerReads(t *testing.T) {
 	a, reg := newAPI()
-	api.RegisterConfig(a, reg, config.Config{}, "1.2.3", api.QuorumRange{First: "0.18.0", Last: "0.21.0"}, nil)
+	api.RegisterConfig(a, reg, config.Config{}, "1.2.3", api.QuorumRange{First: "0.18.0", Last: "0.21.1"}, nil)
 	rec := httptest.NewRecorder()
 
 	reg.Mux(nil).ServeHTTP(rec, httptest.NewRequest("GET", "/v1/config", nil))
 
 	body := decode(t, rec.Body.Bytes())
-	if got, want := mustJSON(t, body["quorum"]), `{"first":"0.18.0","last":"0.21.0"}`; got != want {
+	if got, want := mustJSON(t, body["quorum"]), `{"first":"0.18.0","last":"0.21.1"}`; got != want {
 		t.Errorf("quorum = %s, want %s", got, want)
 	}
 }
