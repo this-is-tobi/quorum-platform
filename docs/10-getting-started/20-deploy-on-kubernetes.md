@@ -28,7 +28,7 @@ Then in `Realm settings`, `Tokens`, under the refresh tokens:
 
 A refresh token is then used once. The platform keeps the one each refresh rotates in, and a copy presented a second time ends that sign-in at Keycloak. The access token's lifespan, 5 minutes by default, is the longest a person disabled at Keycloak stays signed in to the platform: the platform asks Keycloak again each time the access token expires.
 
-The issuer is the realm's address, `https://keycloak.example.com/realms/example`, which `QUORUM_PLATFORM_OIDC_ISSUER` names exactly. A Keycloak whose certificate chains to a cluster's own CA is reached through `QUORUM_PLATFORM_OIDC_CA_FILE`, a PEM bundle such as trust-manager distributes.
+The issuer is the realm's address, `https://keycloak.example.com/realms/example`, which `QUORUM_PLATFORM_OIDC_ISSUER` names exactly. A Keycloak whose certificate chains to a cluster's own CA is reached through a PEM bundle, such as trust-manager distributes: put it in a ConfigMap of the platform's namespace and name it in the chart's `oidc.caBundle.configMap`, with the key that holds it in `oidc.caBundle.key`, `ca-bundle.crt` unless you say otherwise. The ConfigMap that `tls.caConfigMap` names [below](#tls-to-the-pod) can serve both, with `oidc.caBundle.key: ca.crt`. Outside the chart the setting is `QUORUM_PLATFORM_OIDC_CA_FILE`. Without it the platform does not become ready, and its log says `certificate signed by unknown authority`.
 
 ## The two secrets
 
