@@ -7,7 +7,8 @@ func TestNewerComparesWithTheNewestReleaseHeld(t *testing.T) {
 	for version, want := range map[string]bool{
 		"9.0.0":        true,
 		"0.19.0":       true,
-		"0.18.1":       true,
+		"0.18.99":      false,
+		"0.18.1":       false,
 		"0.18.0":       false,
 		"0.17.0":       false,
 		"0.19.0-rc.1":  false,

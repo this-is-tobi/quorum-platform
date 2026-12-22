@@ -62,8 +62,12 @@ on conflict (run_id, text_sha256(profile), text_sha256(path)) do nothing;
 -- A project's row, held until the transaction ends, for the transaction that reads a run of it.
 select 1 from projects where id = $1 for update;
 
+-- name: UnreadVersions :many
+-- The releases of quorum that wrote the runs stored unread, each once: the platform says which of them it now reads.
+select distinct quorum_version from runs where status = 'stored-unread' order by quorum_version;
+
 -- name: NextPendingRun :one
--- The first run stored unread whose release is one the platform now holds, and which the pass has
+-- The first run stored unread whose release is one the platform now reads, and which the pass has
 -- not already failed to read, taken for the transaction and skipped by any other that has it:
 -- several servers share the work, and no run is read twice. With how it reached the platform, which the hooks that
 -- follow its read are told.

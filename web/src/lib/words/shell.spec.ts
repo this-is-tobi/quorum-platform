@@ -59,21 +59,20 @@ describe('the shell\'s words', () => {
     expect(productName).toBe('quorum-platform')
     expect(organizationLabel).toBe('Organization')
     expect(administrationLabel).toBe('Administration')
-    expect(readsQuorum('0.18.0', '0.21.1')).toBe('Reads quorum 0.18.0–0.21.1')
+    expect(readsQuorum('0.18.0', '0.21.1')).toBe('Reads quorum 0.18.0–0.21.x')
     expect(platformVersion('0.2.0')).toBe('quorum-platform 0.2.0')
   })
 
-  it('writes the releases read from the first to the last, and one release once', () => {
-    expect(releaseRange('0.18.0', '0.20.0')).toBe('0.18.0 to 0.20.0')
-    expect(releaseRange('0.18.0', '0.20.0', '–')).toBe('0.18.0–0.20.0')
-    expect(releaseRange('0.18.0', '0.18.0')).toBe('0.18.0')
-    expect(releaseRange('0.18.0', '0.18.0', '–')).toBe('0.18.0')
+  it('writes the releases read from the first to the last, whose later patches are read too', () => {
+    expect(releaseRange('0.18.0', '0.20.0')).toBe('0.18.0 to 0.20.x')
+    expect(releaseRange('0.18.0', '0.20.0', '–')).toBe('0.18.0–0.20.x')
+    expect(releaseRange('0.18.0', '0.18.0')).toBe('0.18.0 to 0.18.x')
+    expect(releaseRange('0.9.0', '10.11.12', '–')).toBe('0.9.0–10.11.x')
   })
 
-  it('names one release once, where the first and the last are one', () => {
-    expect(readsQuorum('0.18.0', '0.18.0')).toBe('Reads quorum 0.18.0')
-    expect(readsResultsOf('0.18.0', '0.19.0')).toBe('Reads results of quorum 0.18.0 to 0.19.0')
-    expect(readsResultsOf('0.18.0', '0.18.0')).toBe('Reads results of quorum 0.18.0')
+  it('says what the platform reads, in the sidebar and on the first run\'s page', () => {
+    expect(readsQuorum('0.18.0', '0.18.0')).toBe('Reads quorum 0.18.0–0.18.x')
+    expect(readsResultsOf('0.18.0', '0.19.0')).toBe('Reads results of quorum 0.18.0 to 0.19.x')
   })
 
   it('names the sidebar\'s buttons', () => {

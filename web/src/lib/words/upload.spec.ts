@@ -7,8 +7,8 @@ const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), 
 const security = { profile: 'security', kept: 3, new: 2, seen: 1, unreviewed: 4, discarded: 5 }
 const review = { profile: 'code-review', kept: 0, new: 0, seen: 0, unreviewed: 0, discarded: 7 }
 
-const newer = 'Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.1. It is read once the platform is updated.'
-const unknown = 'Stored, not read: quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0 to 0.21.1. It is read once the platform is updated.'
+const newer = 'Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.x. It is read once the platform is updated.'
+const unknown = 'Stored, not read: quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0 to 0.21.x. It is read once the platform is updated.'
 
 describe('uploadWords', () => {
   it.each<[string, UploadOutcome, UploadWords]>([

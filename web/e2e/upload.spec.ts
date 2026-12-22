@@ -108,7 +108,7 @@ test('shows the duplicate, the stored-unread and each refusal in its words', asy
 
   // A release newer than the platform reads: kept unread, in the platform's own note.
   await send(resultFile('newer'))
-  await expect(outcome(page).getByRole('heading')).toHaveText('Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.1. It is read once the platform is updated.')
+  await expect(outcome(page).getByRole('heading')).toHaveText('Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.x. It is read once the platform is updated.')
 
   await send(resultFile('older'))
   await expect(refusal(page)).toHaveText('Refused: The result is of quorum 0.17.0, older than 0.18.0, the first release this platform reads: review again with quorum 0.18.0 or later.')

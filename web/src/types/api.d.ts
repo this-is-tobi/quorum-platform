@@ -2268,13 +2268,13 @@ export interface components {
              * @description How many releases it holds.
              */
             held: number;
-            /** @description The newest release it reads. Absent when it holds none. */
+            /** @description The newest release it holds, whose later patches it reads too. Absent when it holds none. */
             last?: string;
         };
         QuorumRange: {
             /** @description The oldest quorum release this platform reads. */
             first: string;
-            /** @description The newest quorum release this platform reads. */
+            /** @description The newest quorum release this platform holds. It reads the later patches of it too. */
             last: string;
         };
         Refusal: {

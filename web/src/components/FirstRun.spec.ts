@@ -66,7 +66,7 @@ describe('firstRun', () => {
     it('says the releases the platform reads and the person\'s sign-in at the foot', async () => {
       const { wrapper } = await page()
 
-      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.21.1 · your sign-in: sso.example.com')
+      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.21.x · your sign-in: sso.example.com')
     })
 
     it('sits as high as the mockup\'s: the layout\'s padding alone above the head, and a small foot line', async () => {
@@ -77,10 +77,10 @@ describe('firstRun', () => {
       expect(wrapper.find('p[data-first-run-foot]').classes()).not.toContain('text-sm')
     })
 
-    it('names the release once while the platform reads one alone, and draws the sign-in as the text it is', async () => {
+    it('says that later patches are read while the platform holds one release alone, and draws the sign-in as the text it is', async () => {
       const { wrapper } = await page({ quorum: { first: '0.18.0', last: '0.18.0' }, signIn: `sso${String.fromCharCode(0x202E)}.example.com` })
 
-      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 · your sign-in: sso<U+202E>.example.com')
+      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.18.x · your sign-in: sso<U+202E>.example.com')
       expect(wrapper.find('p[data-first-run-foot] [data-shown-text]').exists()).toBe(true)
     })
 

@@ -12,7 +12,7 @@ Every verdict of a run, whichever of the three lists it sits in, kept, discarded
 
 Each occurrence keeps its verdict exactly as the result wrote it: the list and the position in it, the verdict's `id`, its `line` and the `citedLine` it moved from, its category and rule, its summary, its evidence and the row of it that counts, whether the quote matched, who found it, its test coverage, its votes kept and total, its confidence, its related code and its function. Its votes are kept in the order the result lists the lenses, each with whether it kept, the reasoning of a full result, and the error or the failure of a vote that gave no answer. A public view holds no reasoning, so none is kept. A number past what a column holds, a line of more than 2,147,483,647, is kept as that largest number: the run's exact bytes keep the number as it was written.
 
-**Run numbers are the order the project received its results**, not the order they were read. A result of a quorum release the platform does not hold yet is stored unread and read once the platform is updated, possibly after a later run was read. The finding's first and last run are kept with the least and the greatest, so reading it late never moves them wrongly. A finding is numbered when its first verdict is read.
+**Run numbers are the order the project received its results**, not the order they were read. A result of a quorum release the platform does not read yet is stored unread and read once the platform is updated, possibly after a later run was read. The finding's first and last run are kept with the least and the greatest, so reading it late never moves them wrongly. A finding is numbered when its first verdict is read.
 
 ## The key
 
@@ -128,7 +128,7 @@ The cards that follow each hold one part of what the review did, `none` when the
 | `Flags` | Each advisory flag, by profile, with the file and the line when it names them |
 | `Related` | `read at <commit>, <basis>: <g> of <f> findings given some` when the review read related code, or why it did not |
 
-A run **stored and not read** has a warning in place of the cards, `Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.1. It is read once the platform is updated.`, or `is a release this platform does not hold` for a pre-release, a build and a version between two held, which the platform decides and the page only words, and offers `Download the result`. A run **refused when it was read** has a critical one, `Run #5 · refused when read:` and the title of the problem the read met. A CI run in either state still shows, under its title and above the warning, the two lines that say which job sent it, since it keeps its claims. A number the project does not hold says `No such run.`, with `Back to the runs`.
+A run **stored and not read** has a warning in place of the cards, `Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.x. It is read once the platform is updated.`, or `is a release this platform does not hold` for a pre-release, a build and a version between two held, which the platform decides and the page only words, and offers `Download the result`. A run **refused when it was read** has a critical one, `Run #5 · refused when read:` and the title of the problem the read met. A CI run in either state still shows, under its title and above the warning, the two lines that say which job sent it, since it keeps its claims. A number the project does not hold says `No such run.`, with `Back to the runs`.
 
 ## The runs list
 

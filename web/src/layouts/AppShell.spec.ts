@@ -203,18 +203,18 @@ describe('appShell', () => {
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
     const foot = wrapper.find('[data-slot="sidebar-footer"]')
-    expect(foot.text()).toBe('Reads quorum 0.18.0–0.21.1')
+    expect(foot.text()).toBe('Reads quorum 0.18.0–0.21.x')
     expect(foot.find('p').attributes('title')).toBe('quorum-platform 0.2.0')
     expect(foot.find('[tabindex]').exists()).toBe(false)
-    expect(foot.find('[data-shown-text]').text()).toBe('Reads quorum 0.18.0–0.21.1')
+    expect(foot.find('[data-shown-text]').text()).toBe('Reads quorum 0.18.0–0.21.x')
   })
 
-  it('names the release once at the sidebar\'s foot while the platform reads one alone', async () => {
+  it('says at the sidebar\'s foot that later patches are read while the platform holds one release alone', async () => {
     fake.answer('GET /v1/config', { body: { ...config, quorum: { first: '0.18.0', last: '0.18.0' } } })
 
     const { wrapper } = await shell('/projects/acme-payments/findings')
 
-    expect(wrapper.find('[data-slot="sidebar-footer"]').text()).toBe('Reads quorum 0.18.0')
+    expect(wrapper.find('[data-slot="sidebar-footer"]').text()).toBe('Reads quorum 0.18.0–0.18.x')
   })
 
   it('names the brand link and the switcher by their words while the sidebar is collapsed to its icons', async () => {

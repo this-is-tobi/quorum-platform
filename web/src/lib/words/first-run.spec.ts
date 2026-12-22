@@ -28,11 +28,11 @@ describe('firstRunWords', () => {
 
 describe('firstRunFoot', () => {
   it('says the releases the platform reads and how the person signed in, joined by a middle dot', () => {
-    expect(firstRunFoot('0.18.0', '0.19.0', 'sso.example.com')).toBe('Reads results of quorum 0.18.0 to 0.19.0 · your sign-in: sso.example.com')
+    expect(firstRunFoot('0.18.0', '0.19.0', 'sso.example.com')).toBe('Reads results of quorum 0.18.0 to 0.19.x · your sign-in: sso.example.com')
   })
 
-  it('names the release once while the platform reads one alone', () => {
-    expect(firstRunFoot('0.18.0', '0.18.0', 'sso.example.com')).toBe('Reads results of quorum 0.18.0 · your sign-in: sso.example.com')
+  it('says that later patches are read while the platform holds one release alone', () => {
+    expect(firstRunFoot('0.18.0', '0.18.0', 'sso.example.com')).toBe('Reads results of quorum 0.18.0 to 0.18.x · your sign-in: sso.example.com')
   })
 })
 

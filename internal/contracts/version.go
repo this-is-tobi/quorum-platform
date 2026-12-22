@@ -2,6 +2,7 @@ package contracts
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -83,15 +84,15 @@ func Compare(a, b string) int {
 type Kind int
 
 const (
-	// Unknown is a version the platform cannot place: one between two it holds that is none of
-	// them, one with a pre-release or a build part, whatever it sorts against, which a manifest never
+	// Unknown is a version the platform cannot place: one between two it holds that it does not
+	// read, one with a pre-release or a build part, whatever it sorts against, which a manifest never
 	// lists, and one that is no semantic version.
 	Unknown Kind = iota
-	// Held is a release the manifest lists.
+	// Held is a release the platform reads: one the manifest lists, or a later patch of one.
 	Held
 	// Older is a release before the first the platform holds.
 	Older
-	// Newer is a release after the last the platform holds.
+	// Newer is a release after the last the platform holds, of a later minor or major.
 	Newer
 )
 
@@ -116,6 +117,26 @@ type Class struct {
 	Family string
 }
 
+// releaseFor is the release held whose files read the results of version: the release itself, or the
+// last patch held before it of the same major and minor. Quorum promises that a patch release changes
+// neither the schemas of a result, which a test of its suite holds it to, nor the checks its code makes,
+// so the files of an earlier patch read a later one's results. There is none for a version with a
+// pre-release or a build part, for one whose minor is not held, and for a patch before the first held of
+// its minor.
+func (c *Contracts) releaseFor(version string) (*release, bool) {
+	v, ok := parse(version)
+	if !ok || v.extra || c == nil {
+		return nil, false
+	}
+	for _, r := range slices.Backward(c.releases) {
+		held, _ := parse(r.version)
+		if held.major == v.major && held.minor == v.minor && held.compare(v) <= 0 {
+			return r, true
+		}
+	}
+	return nil, false
+}
+
 // Classify says how version stands to the releases held. A version with a pre-release or a build
 // part is Unknown whatever it sorts against, and so is one that is no semantic version: they are
 // stored, and read once the platform holds them, never taken for older or newer.
@@ -124,7 +145,7 @@ func (c *Contracts) Classify(version string) Class {
 	if !ok || v.extra || c == nil || len(c.releases) == 0 {
 		return Class{Kind: Unknown}
 	}
-	if r, found := c.byVersion[version]; found {
+	if r, found := c.releaseFor(version); found {
 		return Class{Kind: Held, Family: r.family}
 	}
 	first, _ := parse(c.releases[0].version)

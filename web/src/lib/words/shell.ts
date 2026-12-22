@@ -14,11 +14,11 @@ export const organizationLabel = 'Organization'
 export const administrationLabel = 'Administration'
 
 /**
- * The releases of quorum the platform reads, from the first to the last: one release is named once, wherever the
- * platform says what it reads. `between` joins two.
+ * The releases of quorum the platform reads, from the first it holds to the last, wherever the platform says what it
+ * reads: the last by its minor, `0.21.x`, since every later patch of it is read too. `between` joins the two.
  */
 export function releaseRange(first: string, last: string, between = ' to '): string {
-  return first === last ? first : `${first}${between}${last}`
+  return `${first}${between}${last.replace(/\.\d+$/, '.x')}`
 }
 
 /** The sidebar's foot: the releases of quorum the platform reads, as the platform's config says them. */

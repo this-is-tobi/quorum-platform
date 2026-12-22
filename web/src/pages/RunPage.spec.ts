@@ -174,7 +174,7 @@ describe('runPage', () => {
     const alert = wrapper.find('[role="alert"]')
 
     expect(wrapper.find('h1').text()).toBe('Run #3')
-    expect(alert.text()).toContain('Run #3 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.1. It is read once the platform is updated.')
+    expect(alert.text()).toContain('Run #3 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.x. It is read once the platform is updated.')
     expect(alert.find('svg').classes()).toContain('lucide-clock')
     expect(alert.find('a[download]').attributes('href')).toBe('/v1/projects/example-project/runs/3/result')
     expect(alert.find('a[download]').text()).toBe('Download the result')

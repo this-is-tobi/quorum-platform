@@ -386,7 +386,7 @@ func (r Run) afterRead(ctx context.Context, q *db.Queries) error {
 	return nil
 }
 
-// ReadPending reads the runs that were stored unread whose release the platform now holds, in the
+// ReadPending reads the runs that were stored unread whose release the platform now reads, in the
 // order of their numbers, one run to a transaction taken with for update skip locked: several
 // servers share the work, and a run is read once. The server runs it when it starts and again at
 // each housekeeping tick, so that a run stored by a server that did not hold its release, during a
@@ -398,12 +398,12 @@ func (r Run) afterRead(ctx context.Context, q *db.Queries) error {
 // is unpacked, as an upload over the cap is. A run whose read fails for no fault of its result, bytes
 // that are not the ones that were stored or a row the database refuses, is logged as an error with its
 // project and its number and left unread for the next pass, which this pass goes on without. A run
-// whose release the platform still does not hold is left as it is. It returns the first failure of the
+// whose release the platform still does not read is left as it is. It returns the first failure of the
 // database that is no run's, which leaves the runs it did not reach unread for the next pass.
 func ReadPending(ctx context.Context, d Deps) error {
-	versions := d.Contracts.Versions()
-	if len(versions) == 0 {
-		return nil
+	versions, err := readableVersions(ctx, d)
+	if err != nil || len(versions) == 0 {
+		return err
 	}
 	if d.Limit <= 0 {
 		d.Limit = config.DefaultMaxResultBytes
@@ -418,6 +418,23 @@ func ReadPending(ctx context.Context, d Deps) error {
 			return nil
 		}
 	}
+}
+
+// readableVersions is the releases that wrote the runs stored unread, those the platform now reads alone:
+// what it reads is the contracts' to say, which hold a later patch to be read as the one before it.
+func readableVersions(ctx context.Context, d Deps) ([]string, error) {
+	var unread []string
+	err := d.Store.WithOrg(ctx, func(q *db.Queries) error {
+		var err error
+		unread, err = q.UnreadVersions(ctx)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("the releases of the runs stored unread: %w", err)
+	}
+	return slices.DeleteFunc(unread, func(version string) bool {
+		return d.Contracts.Classify(version).Kind != contracts.Held
+	}), nil
 }
 
 // runFailure is a read of a run that failed for no fault of its result. It ends the run's transaction,
@@ -523,7 +540,7 @@ func pendingDocument(c *contracts.Contracts, row db.NextPendingRunRow, limit int
 		return nil, notAResult(), nil
 	}
 	if class := c.Classify(version); class.Kind != contracts.Held {
-		return nil, nil, fmt.Errorf("run #%d is of quorum %s, which was listed when it was chosen and is not now", row.Number, version)
+		return nil, nil, fmt.Errorf("run #%d is of quorum %s, which the platform read when it was chosen and does not now", row.Number, version)
 	}
 	if _, refused, err := refusal(c, version, decoded, meta); err != nil || refused != nil {
 		return nil, refused, err

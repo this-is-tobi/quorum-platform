@@ -435,14 +435,14 @@ describe('overviewPage', () => {
 
       expect(wrapper.find('h1').text()).toBe('Welcome to quorum-platform')
       expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Add a repository', 'Send a first result', 'Read and triage'])
-      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.21.1 · your sign-in: sso.example.com')
+      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.21.x · your sign-in: sso.example.com')
       expect(wrapper.find('[data-tile]').exists()).toBe(false)
     })
 
     it('says in the local mode that the sign-in is a one-time code', async () => {
       const wrapper = await page({ list: [], mode: 'local' })
 
-      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.21.1 · your sign-in: a one-time code on this machine')
+      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.21.x · your sign-in: a one-time code on this machine')
     })
 
     it('asks an admin to add the first repository, to a person who is not one', async () => {
