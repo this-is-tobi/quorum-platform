@@ -13,6 +13,13 @@ describe('evidenceRows', () => {
     expect(missed.find('p').text()).toBe('the quoted code is not in these lines')
   })
 
+  it('says nothing of the quote when it is not told, as beside a finding a proposal compares', () => {
+    const wrapper = mount(EvidenceRows, { props: { evidence, line: 88 } })
+
+    expect(wrapper.findAll('li')).toHaveLength(3)
+    expect(wrapper.find('p').exists()).toBe(false)
+  })
+
   it('names no line under the evidence of a finding at line 0, and still marks the row that counts', () => {
     const matched = mount(EvidenceRows, { props: { evidence, evidenceRow: 1, line: 0, quoteMatched: true } })
 
