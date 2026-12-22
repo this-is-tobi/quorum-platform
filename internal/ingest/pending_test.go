@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	wordsNewer   = "Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.0. It is read once the platform is updated."
-	wordsUnknown = "Stored, not read: quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0 to 0.21.0. It is read once the platform is updated."
+	wordsNewer   = "Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.1. It is read once the platform is updated."
+	wordsUnknown = "Stored, not read: quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0 to 0.21.1. It is read once the platform is updated."
 )
 
 func TestUploadOfANewerReleaseIsStoredUnreadThenReadAfterAnUpdate(t *testing.T) {
@@ -96,7 +96,7 @@ func TestAnUnreadRunIsReadOnlyOnceItsVersionIsListed(t *testing.T) {
 }
 
 func TestAnUnknownVersionBetweenTwoHeldIsStoredUnread(t *testing.T) {
-	held := holding(t, "0.21.0")
+	held := holding(t, "0.21.1")
 	e := newEnv(t, platformtest.Options{Contracts: held})
 
 	rec := e.upload("alpha", withVersion(t, "minimal.json", "0.19.5"))
@@ -123,9 +123,9 @@ func TestAnUnknownVersionBetweenTwoHeldIsStoredUnread(t *testing.T) {
 	})
 
 	t.Run("a release the platform holds is read", func(t *testing.T) {
-		rec := e.upload("alpha", withVersion(t, "minimal.json", "0.21.0"))
+		rec := e.upload("alpha", withVersion(t, "minimal.json", "0.21.1"))
 		if rec.Code != http.StatusCreated {
-			t.Errorf("0.21.0 answered %d %q, want 201", rec.Code, rec.Body)
+			t.Errorf("0.21.1 answered %d %q, want 201", rec.Code, rec.Body)
 		}
 	})
 
