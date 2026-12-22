@@ -146,17 +146,22 @@ A project's [rule](./10-the-queue-and-triage.md#a-rule-that-resolves) resolves a
 
 `quorum-runner` is one static binary that links the Go standard library and nothing else, and a release of the platform attaches it, for `linux` and `darwin` on `amd64` and `arm64`, as `quorum-runner_<version>_<os>_<arch>.tar.gz`, with `checksums.txt`, which names the SHA-256 of each archive. An archive holds the binary, `LICENSE` and `NOTICE`. The build is static and its files carry the commit's time and not the build's, so two builds of a release are the same bytes.
 
-A person the repository admits downloads from the release with the GitHub CLI, signed in as someone who can read it, which is the way to get the command while the repository is private:
+Download it from the release with the GitHub CLI, and check it:
 
 ```bash
 gh release download v<version> --repo this-is-tobi/quorum-platform --pattern 'quorum-runner_*_linux_amd64.tar.gz' --pattern checksums.txt
 sha256sum -c checksums.txt --ignore-missing
+gh attestation verify quorum-runner_*_linux_amd64.tar.gz --repo this-is-tobi/quorum-platform --signer-repo this-is-tobi/github-workflows
 tar -xzf quorum-runner_*_linux_amd64.tar.gz quorum-runner
 ```
 
-`<version>` is the release's number, `0.3.0` for the release `v0.3.0`. The sums come from the same release as the archives, so they catch a damaged download and not a swapped one; on macOS, `shasum -a 256 -c checksums.txt --ignore-missing` reads them too.
+`<version>` is the release's number, `0.3.0` for the release `v0.3.0`. The sums come from the same release as the archives, so they catch a damaged download and not a swapped one; on macOS, `shasum -a 256 -c checksums.txt --ignore-missing` reads them too. The attestation catches a swapped one: it is a signed record that GitHub Actions built the archive from this repository. `--signer-repo` names the repository of the shared workflow that signs it, and without it the check fails.
 
-**The image and the attestations are published with a public repository.** From the first release after it is public, a release also publishes the image `ghcr.io/this-is-tobi/quorum-platform-runner`, for `linux/amd64` and `linux/arm64`, tagged with the version, its minor and major, and `latest`. Its entrypoint is the command and it holds the binary alone over the platform's own base, with no shell: `docker run --rm ghcr.io/this-is-tobi/quorum-platform-runner:<version> version` prints the version. The release's attestations are published with it: the build provenance and a signature of `checksums.txt`, which cover each archive, and the image's provenance, signature and SBOM. A private repository has none of them, since a signature writes the repository's name to a public log and GitHub's artifact attestations of a private repository are an Enterprise Cloud feature. A release made while it is private carries the archives and the checksums alone, and the next one made once it is public carries the rest.
+**The image.** A release also publishes the image `ghcr.io/this-is-tobi/quorum-platform-runner`, for `linux/amd64` and `linux/arm64`, tagged with the version, its minor and major, and `latest`. Its entrypoint is the command and it holds the binary alone over the platform's own base, with no shell: `docker run --rm ghcr.io/this-is-tobi/quorum-platform-runner:<version> version` prints the version. The release's attestations are the build provenance of each archive and a signature of `checksums.txt`, and the image's provenance, signature and SBOM. Check the image as you check an archive:
+
+```bash
+gh attestation verify oci://ghcr.io/this-is-tobi/quorum-platform-runner:<version> --repo this-is-tobi/quorum-platform --signer-repo this-is-tobi/github-workflows
+```
 
 `make build` writes the command as `bin/quorum-runner` too, beside the platform's own binary, for a person who builds from the source.
 
