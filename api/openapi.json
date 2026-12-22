@@ -2102,7 +2102,7 @@
             "type": "string"
           },
           "quoteMatched": {
-            "description": "Whether the quote matched the line it cites.",
+            "description": "Whether the code the finder quoted is in the evidence.",
             "type": "boolean"
           },
           "relatedCode": {

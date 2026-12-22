@@ -109,7 +109,7 @@ test('says once, in a public view, that the reasoning was withheld', async ({ pa
   await expect(card(page, /^Votes/).getByText('the public view withheld reasoning and the finder\'s discarded findings')).toHaveCount(1)
 })
 
-test('marks the evidence row, and says whether the quote matched and what its coverage is', async ({ page }) => {
+test('marks the evidence row, and says whether the quoted code is in the rows and what its coverage is', async ({ page }) => {
   const slug = await projectWith('evidence')
   await openFinding(page, slug, heads[0][1])
   const evidence = page.getByRole('list', { name: 'Evidence' })
@@ -117,14 +117,14 @@ test('marks the evidence row, and says whether the quote matched and what its co
   await expect(evidence.locator('[aria-current="location"]')).toHaveText(/▸\s*88\s*\+\s*const text = 'select \* from items where name = ' \+ params\.name;/)
   // The row before it is context, numbered by the new file's lines, and the row after goes on.
   await expect(evidence.getByRole('listitem').nth(0)).toHaveText(/^\s*87\s/)
-  await expect(page.getByText('the quote matched line 88')).toBeVisible()
+  await expect(page.getByText('the quoted code is in these lines')).toBeVisible()
 
-  // A result whose quote was not found on the cited line says so, as quorum's report does: the page of the platform's own fixture.
+  // A result whose quote was not found in the evidence says so: the page of the platform's own fixture.
   const unmatched = await projectWith('unmatched', resultFile('quote-moved'))
   const [row] = await queueOf(admin, unmatched)
   await page.goto(`/projects/${unmatched}/findings/${row!.number}`)
-  await expect(page.getByText('the quote did not match the cited line')).toBeVisible()
-  await expect(page.getByText(/^the quote matched line/)).toHaveCount(0)
+  await expect(page.getByText('the quoted code is not in these lines')).toBeVisible()
+  await expect(page.getByText('the quoted code is in these lines')).toHaveCount(0)
 
   // A best-practices finding whose cited line no test covers says it beside its absent vote.
   const covered = await projectWith('coverage', resultFile('best-practices-coverage'))

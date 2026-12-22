@@ -173,7 +173,7 @@ describe('findingPage', () => {
     expect(wrapper.text()).toContain('Finding #7')
     expect(wrapper.findAll('[aria-label="Evidence"] li').map(li => li.text())).toEqual(['87 export function runQuery(params) {', '▸88+  const text = params.name', '89   return db.query(text)'])
     expect(wrapper.get('[aria-current="location"]').text()).toContain('const text = params.name')
-    expect(wrapper.text()).toContain('the quote matched line 88')
+    expect(wrapper.text()).toContain('the quoted code is in these lines')
     expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Evidence', 'Votes · kept by 2 of 3', 'Context', 'Triage', 'Decisions', 'History · 3 runs'])
   })
 
@@ -256,13 +256,13 @@ describe('findingPage', () => {
     expect(card(wrapper, 'Votes').findAll('li').map(vote => vote.text())).toEqual(['reachabilitykeep', 'impactkeep', 'defensesreject'])
   })
 
-  it('says the quote did not match the cited line, as a result whose quote moved says it', async () => {
+  it('says when the quoted code is not in the evidence', async () => {
     fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, quoteMatched: false } } })
 
     const { wrapper } = await page()
 
-    expect(wrapper.text()).toContain('the quote did not match the cited line')
-    expect(wrapper.text()).not.toContain('the quote matched line 88')
+    expect(wrapper.text()).toContain('the quoted code is not in these lines')
+    expect(wrapper.text()).not.toContain('the quoted code is in these lines')
   })
 
   it('puts the cited line\'s coverage beside the absent vote of best-practices', async () => {

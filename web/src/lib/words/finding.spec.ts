@@ -154,14 +154,10 @@ describe('the queue\'s words', () => {
 
 describe('quoteWords', () => {
   it.each([
-    [true, 88, 'the quote matched line 88'],
-    [false, 88, 'the quote did not match the cited line'],
-    [true, 0, 'the quote matched'],
-    [false, 0, 'the quote did not match'],
-    [true, undefined, 'the quote matched'],
-    [false, -3, 'the quote did not match'],
-  ])('says, for a quote that matched: %s at line %s, "%s"', (matched, line, words) => {
-    expect(quoteWords(matched, line)).toBe(words)
+    [true, 'the quoted code is in these lines'],
+    [false, 'the quoted code is not in these lines'],
+  ])('says, for a quote found in the evidence: %s, "%s"', (matched, words) => {
+    expect(quoteWords(matched)).toBe(words)
   })
 })
 

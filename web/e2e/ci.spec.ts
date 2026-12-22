@@ -220,7 +220,7 @@ test.describe('against a platform of its own that trusts a CI forge', () => {
     await expect(page.locator('td[data-label="Provenance"]')).toHaveText('CI · push to main')
     const [first] = await queueOf(local, project)
     await page.goto(`${stack.appURL}/projects/${project}/findings/${first!.number}`)
-    await expect(page.getByText('the quote matched line')).toBeVisible()
+    await expect(page.getByText('the quoted code is in these lines')).toBeVisible()
     await expect(page.getByText('View on', { exact: false })).toHaveCount(0)
 
     // The settings card of the project's CI says that a job submitted, with the run it made.

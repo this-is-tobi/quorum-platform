@@ -139,7 +139,7 @@ type Occurrence struct {
 	Summary      string         `json:"summary" doc:"What the finding claims, as the result's text."`
 	Evidence     string         `json:"evidence,omitempty" doc:"The rows of the diff that the finding quotes, as the result's text."`
 	EvidenceRow  *int           `json:"evidenceRow,omitempty" doc:"The row of the evidence that the line is."`
-	QuoteMatched *bool          `json:"quoteMatched,omitempty" doc:"Whether the quote matched the line it cites."`
+	QuoteMatched *bool          `json:"quoteMatched,omitempty" doc:"Whether the code the finder quoted is in the evidence."`
 	FoundBy      map[string]any `json:"foundBy,omitempty" doc:"Who found it: a model, or a scanner and its rule."`
 	TestCoverage string         `json:"testCoverage,omitempty" doc:"What the tests cover of the cited line, when it was measured."`
 	KeptVotes    *int           `json:"keptVotes,omitempty" doc:"The votes that kept it."`

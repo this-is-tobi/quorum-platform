@@ -369,7 +369,7 @@ export const mainViews: View[] = [
   { name: 'queue-viewer', path: ({ project }) => `/projects/${project}/findings`, as: people.viewer.subject, ready: queueGrid },
   { name: 'queue-failed', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByText(/^The queue did not load/), before: refuseQueue },
   { name: 'findings', path: () => '/findings', as: people.admin.subject, ready: page => page.getByRole('grid', { name: 'Findings across projects', exact: true }) },
-  { name: 'finding', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByText('the quote matched line') },
+  { name: 'finding', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByText('the quoted code is in these lines') },
   { name: 'finding-ci', path: ({ ciRun, ciRunFinding }) => `/projects/${ciRun}/findings/${ciRunFinding}`, as: people.admin.subject, ready: page => page.getByText('View on github.com', { exact: true }) },
   { name: 'finding-public', path: ({ publicProject, publicFinding }) => `/projects/${publicProject}/findings/${publicFinding}`, as: people.admin.subject, ready: page => page.getByText('the public view withheld reasoning and the finder\'s discarded findings') },
   { name: 'finding-decided', path: ({ project, decided }) => `/projects/${project}/findings/${decided}`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Reopen', exact: true }) },
