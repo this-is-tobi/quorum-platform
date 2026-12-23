@@ -626,6 +626,11 @@ describe('queuePage', () => {
     })
 
     describe('when the dialogs are not loaded yet', () => {
+      // The words of a load come once it has taken 300 ms, which a test's own steps may take on a loaded machine: the time passes as a test says.
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      })
+
       const failed = new Error('Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js')
       const failedWords = 'The dialog did not load: Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js Reload to try again.'
       const triggerOf = (wrapper: VueWrapper, number: number) => wrapper.find(`button[aria-label="Triage #${number}"]`).element
@@ -656,7 +661,6 @@ describe('queuePage', () => {
       })
 
       it('says it is loading the dialog once the load has taken 300 ms, and takes the words away when the dialog opens', async () => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
         const open = holdDialogs()
         const { wrapper } = await page()
 
