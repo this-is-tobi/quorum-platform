@@ -852,13 +852,13 @@ func TestTheRequestLineHoldsTheRoutePatternAndNoQuery(t *testing.T) {
 	if _, found := line["duration_ms"]; !found {
 		t.Errorf("request line %v has no duration_ms", line)
 	}
-	// The platform page says the log has a line for each request, with no person and no content: the
+	// The boundary page says the log has a line for each request, with no person and no content: the
 	// line holds these fields and no other, so no one's name or subject can be among them.
 	for key := range line {
 		switch key {
 		case "time", "level", "msg", "method", "route", "status", "duration_ms", "id":
 		default:
-			t.Errorf("request line holds %q, which the platform page's audit line says it does not: no person, no content", key)
+			t.Errorf("request line holds %q, which the boundary page says it does not: no person, no content", key)
 		}
 	}
 	for _, secret := range []string{"query-secret", "cookie-secret", "bearer-secret", "acme", "token="} {

@@ -324,6 +324,8 @@ func triageSession(t *testing.T, sendJSON func(name, method, target, body string
 		{"a runs cursor that is none", http.MethodGet, project + "/runs?cursor=nope", "", http.StatusUnprocessableEntity, "request.invalid"},
 		{"the run", http.MethodGet, project + "/runs/1", "", http.StatusOK, ""},
 		{"what the platform chose", http.MethodGet, "/v1/admin/choices", "", http.StatusOK, ""},
+		{"the audit trail", http.MethodGet, "/v1/audit", "", http.StatusOK, ""},
+		{"a trail's cursor that is none", http.MethodGet, "/v1/audit?cursor=nope", "", http.StatusUnprocessableEntity, "request.invalid"},
 	} {
 		got := sendJSON(call.name, call.method, public+call.target, call.body, session)
 		if got.status != call.status {

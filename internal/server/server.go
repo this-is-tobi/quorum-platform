@@ -25,6 +25,8 @@ import (
 
 	"github.com/this-is-tobi/quorum-platform/internal/admin"
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
+	"github.com/this-is-tobi/quorum-platform/internal/auditlog"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/citrust"
@@ -95,7 +97,8 @@ type Deps struct {
 	// Default: 10 seconds.
 	IssuerRetryEvery time.Duration
 	// HousekeepEvery is how often what has ended of the sessions, the logins and the
-	// codes is deleted, and what was stored unread is read again. Default: 10 minutes.
+	// codes is deleted, what was stored unread is read again, and the audit trail is
+	// checked when its last check is a day old. Default: 10 minutes.
 	HousekeepEvery time.Duration
 	// Version is the build's version, which GET /v1/config reports.
 	Version string
@@ -209,6 +212,7 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	identity.Register(a, reg, deps.Store, deps.Clock)
 	stats.Register(a, reg, deps.Store, deps.Clock, deps.Contracts)
 	admin.Register(a, reg, choicesSource(cfg, deps, issuer))
+	auditlog.Register(a, reg, deps.Store)
 	addWeb(reg, deps.Web)
 	return reg, a
 }
@@ -431,6 +435,7 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 	if deps.Store != nil {
 		background.Go(func() { watchDatabase(backgroundCtx, deps, database) })
 		background.Go(func() { keepTokenHouse(backgroundCtx, deps) })
+		background.Go(func() { keepAuditChecked(backgroundCtx, deps) })
 		// What was stored unread for a release the platform now holds is read in the background, so that
 		// the probes and the sign-in never wait for a long list, and again at each housekeeping tick: a
 		// failure leaves the runs unread for the next pass.
@@ -590,6 +595,35 @@ func keepTokenHouse(ctx context.Context, deps Deps) {
 		})
 		if err != nil && ctx.Err() == nil {
 			deps.Logger.Warn("deleting the submit tokens and device sign-ins that ended failed", "error", err.Error())
+		}
+	}
+}
+
+// keepAuditChecked has the chain of the audit trail checked at the start and each day after, by whichever replica finds the check
+// due at its housekeeping tick, until ctx ends. The metrics of every replica say what the last check found, and the log of the
+// one that made it says a chain that is broken. Nothing stops: the trail takes the acts that follow, since refusing them would
+// let whoever broke it stop the platform.
+func keepAuditChecked(ctx context.Context, deps Deps) {
+	ticker := time.NewTicker(deps.HousekeepEvery)
+	defer ticker.Stop()
+	for {
+		check, made, err := audit.CheckChain(ctx, deps.Store, deps.Clock())
+		if err != nil && ctx.Err() == nil {
+			deps.Logger.Warn("checking the audit trail failed: it is tried again at the next pass", "error", err.Error())
+		}
+		if made && check.Holds {
+			deps.Logger.Info("the audit trail's chain holds", "entries", check.Entries)
+		}
+		if made && !check.Holds {
+			deps.Logger.Error("the audit trail's chain is broken", "entry", check.BrokenAt, "why", check.Why)
+		}
+		if check != nil {
+			deps.Metrics.AuditChecked(check.At, check.Holds)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
 	}
 }

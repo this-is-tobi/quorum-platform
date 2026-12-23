@@ -186,6 +186,157 @@
         ],
         "type": "object"
       },
+      "AuditEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "What was done.",
+            "enum": [
+              "decision.recorded",
+              "device-sign-in.allowed",
+              "device-sign-in.denied",
+              "match.confirmed",
+              "match.split",
+              "member.role-changed",
+              "project.archived",
+              "project.changed",
+              "project.created",
+              "project.member-role-changed",
+              "project.restored",
+              "project.team-role-changed",
+              "rules.applied",
+              "rules.changed",
+              "run.received",
+              "session.began",
+              "session.ended",
+              "team.created",
+              "team.deleted",
+              "team.member-added",
+              "team.member-removed",
+              "team.renamed",
+              "triage-settings.changed",
+              "trust-binding.removed",
+              "trust-binding.saved"
+            ],
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditSubject",
+            "description": "Who acted."
+          },
+          "at": {
+            "description": "When it was recorded.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": {},
+            "description": "The keys of the action, each a text, a whole number or a yes or no.",
+            "type": "object"
+          },
+          "hash": {
+            "description": "The entry's hash, in hexadecimal digits.",
+            "type": "string"
+          },
+          "object": {
+            "$ref": "#/components/schemas/AuditSubject",
+            "description": "What it was done to."
+          },
+          "person": {
+            "$ref": "#/components/schemas/AuditSubject",
+            "description": "The person the detail names beside the object, as the one put in a team."
+          },
+          "project": {
+            "$ref": "#/components/schemas/AuditProject",
+            "description": "The project it was done on. Absent for an act of the organization."
+          },
+          "seq": {
+            "description": "The entry's number, from 1 with no gap.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "at",
+          "actor",
+          "action",
+          "object",
+          "detail",
+          "hash"
+        ],
+        "type": "object"
+      },
+      "AuditPage": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/ChainCheck",
+            "description": "What the last check of the chain found. Absent before the first."
+          },
+          "entries": {
+            "description": "The entries, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor that reads the next page. Absent on the last.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
+      "AuditProject": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The project's id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name the project has now.",
+            "type": "string"
+          },
+          "slug": {
+            "description": "The project's slug.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "AuditSubject": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Its id, and for a run or a finding its number in the project. A ci job has its trust binding's. Absent for a rule and the platform.",
+            "type": "string"
+          },
+          "issuerHost": {
+            "description": "For a person, the host of the issuer they signed in through. Absent for the local sign-in.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name it has now, and for a ci job the name its trust binding had. Absent when the platform holds none: the entry names what was there, which may be gone.",
+            "type": "string"
+          },
+          "type": {
+            "description": "What it is. Who acted is a person, a ci job, a rule or the platform. What was acted on is a person, a team, a project, a trust-binding, a device-sign-in, the organization, a run or a finding.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
       "BatchItem": {
         "additionalProperties": false,
         "properties": {
@@ -549,6 +700,45 @@
         ],
         "type": "object"
       },
+      "ChainCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When the chain was read.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "brokenAt": {
+            "description": "The number of the first entry that does not hold. Absent when all do.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "entries": {
+            "description": "How many entries hold, from the first: all of them, unless the chain is broken.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "holds": {
+            "description": "Whether every entry is what was recorded, as far as the chain can say: it has no key, so whoever owns the database can write one that holds.",
+            "type": "boolean"
+          },
+          "why": {
+            "description": "What is wrong there. changed: the entry is not what was recorded. unlinked: it does not follow the entry before it. missing: there is no entry of that number.",
+            "enum": [
+              "changed",
+              "unlinked",
+              "missing"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "entries",
+          "holds"
+        ],
+        "type": "object"
+      },
       "ChangeLine": {
         "additionalProperties": false,
         "properties": {
@@ -590,6 +780,10 @@
       "Choices": {
         "additionalProperties": false,
         "properties": {
+          "audit": {
+            "$ref": "#/components/schemas/ChainCheck",
+            "description": "What the last check of the audit trail's chain found. Absent before the first, and with no database."
+          },
           "bootstrap": {
             "$ref": "#/components/schemas/Bootstrap",
             "description": "The first admin's variable, when it is set."
@@ -4886,6 +5080,89 @@
         ],
         "x-permission": "findings.read",
         "x-permission-of": "held"
+      }
+    },
+    "/v1/audit": {
+      "get": {
+        "description": "Who did what, on what and when, 50 entries a page, with what the last check of the chain found. An entry holds ids, and the names are the ones those ids have now.",
+        "operationId": "list-audit-entries",
+        "parameters": [
+          {
+            "description": "The next of a page before, as that page gave it.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The next of a page before, as that page gave it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The actions to list, separated by commas: each an action, such as member.role-changed, or what comes before its dot for every action of its kind, such as team. Default: all.",
+            "explode": false,
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "description": "The actions to list, separated by commas: each an action, such as member.role-changed, or what comes before its dot for every action of its kind, such as team. Default: all.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          },
+          {
+            "description": "A project's slug. One that no project holds lists nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "A project's slug. One that no project holds lists nothing.",
+              "pattern": "^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A person's id: what they did, and what was done to them.",
+            "explode": false,
+            "in": "query",
+            "name": "person",
+            "schema": {
+              "description": "A person's id: what they did, and what was done to them.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The audit trail, newest first",
+        "tags": [
+          "admin"
+        ],
+        "x-permission": "audit.read",
+        "x-permission-of": "organization"
       }
     },
     "/v1/config": {

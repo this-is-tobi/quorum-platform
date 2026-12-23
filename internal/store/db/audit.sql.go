@@ -48,6 +48,29 @@ func (q *Queries) AppendAuditEntry(ctx context.Context, arg AppendAuditEntryPara
 	return err
 }
 
+const lastAuditCheck = `-- name: LastAuditCheck :one
+select at, last_seq, broken_seq, why from audit_checks order by at desc limit 1
+`
+
+type LastAuditCheckRow struct {
+	At        time.Time
+	LastSeq   int64
+	BrokenSeq *int64
+	Why       *string
+}
+
+func (q *Queries) LastAuditCheck(ctx context.Context) (LastAuditCheckRow, error) {
+	row := q.db.QueryRow(ctx, lastAuditCheck)
+	var i LastAuditCheckRow
+	err := row.Scan(
+		&i.At,
+		&i.LastSeq,
+		&i.BrokenSeq,
+		&i.Why,
+	)
+	return i, err
+}
+
 const lastAuditEntry = `-- name: LastAuditEntry :one
 select seq, hash from audit_entries order by seq desc limit 1
 `
@@ -63,6 +86,123 @@ func (q *Queries) LastAuditEntry(ctx context.Context) (LastAuditEntryRow, error)
 	var i LastAuditEntryRow
 	err := row.Scan(&i.Seq, &i.Hash)
 	return i, err
+}
+
+const lastWholeAuditCheck = `-- name: LastWholeAuditCheck :one
+select last_seq, last_hash from audit_checks where why is null order by last_seq desc limit 1
+`
+
+type LastWholeAuditCheckRow struct {
+	LastSeq  int64
+	LastHash []byte
+}
+
+// Where the last check that found the chain whole ended.
+func (q *Queries) LastWholeAuditCheck(ctx context.Context) (LastWholeAuditCheckRow, error) {
+	row := q.db.QueryRow(ctx, lastWholeAuditCheck)
+	var i LastWholeAuditCheckRow
+	err := row.Scan(&i.LastSeq, &i.LastHash)
+	return i, err
+}
+
+const listAuditEntries = `-- name: ListAuditEntries :many
+select e.seq, e.at, e.actor_type, e.actor_id, e.action, e.object_type, e.object_id, e.project_id, e.detail, e.hash,
+       coalesce(nullif(actor.name, ''), actor.subject, '')::text as actor_name, coalesce(actor.issuer, '')::text as actor_issuer,
+       coalesce(nullif(object.name, ''), object.subject, team.name, '')::text as object_name, coalesce(object.issuer, '')::text as object_issuer,
+       named.id as person_id, coalesce(nullif(named.name, ''), named.subject, '')::text as person_name, coalesce(named.issuer, '')::text as person_issuer,
+       coalesce(project.slug, '')::text as project_slug, coalesce(project.name, '')::text as project_name
+from audit_entries e
+left join principals actor on e.actor_type = 'person' and actor.id = e.actor_id
+left join principals object on e.object_type = 'person' and object.id::text = e.object_id
+left join principals named on named.id::text = e.detail ->> 'person'
+left join teams team on e.object_type = 'team' and team.id::text = e.object_id
+left join projects project on project.id = e.project_id
+where ($1::bigint is null or e.seq < $1)
+  and ($2::text[] is null or e.action = any ($2::text[]))
+  and ($3::text is null or project.slug = $3)
+  and ($4::uuid is null or e.actor_id = $4
+       or (e.object_type = 'person' and e.object_id = $4::uuid::text) or e.detail ->> 'person' = $4::uuid::text)
+order by e.seq desc
+limit $5
+`
+
+type ListAuditEntriesParams struct {
+	Before  *int64
+	Actions []string
+	Project *string
+	Person  *uuid.UUID
+	Page    int32
+}
+
+type ListAuditEntriesRow struct {
+	Seq          int64
+	At           time.Time
+	ActorType    string
+	ActorID      *uuid.UUID
+	Action       string
+	ObjectType   string
+	ObjectID     string
+	ProjectID    *uuid.UUID
+	Detail       []byte
+	Hash         []byte
+	ActorName    string
+	ActorIssuer  string
+	ObjectName   string
+	ObjectIssuer string
+	PersonID     *uuid.UUID
+	PersonName   string
+	PersonIssuer string
+	ProjectSlug  string
+	ProjectName  string
+}
+
+// The trail from its end, before the entry named, with the names that what each entry holds the ids of have now. An entry refers
+// to no table, so an id whose row is gone, or that is none, has no name. A person is asked for as who acted, as what was acted
+// on and as whom the detail names.
+func (q *Queries) ListAuditEntries(ctx context.Context, arg ListAuditEntriesParams) ([]ListAuditEntriesRow, error) {
+	rows, err := q.db.Query(ctx, listAuditEntries,
+		arg.Before,
+		arg.Actions,
+		arg.Project,
+		arg.Person,
+		arg.Page,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditEntriesRow
+	for rows.Next() {
+		var i ListAuditEntriesRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.At,
+			&i.ActorType,
+			&i.ActorID,
+			&i.Action,
+			&i.ObjectType,
+			&i.ObjectID,
+			&i.ProjectID,
+			&i.Detail,
+			&i.Hash,
+			&i.ActorName,
+			&i.ActorIssuer,
+			&i.ObjectName,
+			&i.ObjectIssuer,
+			&i.PersonID,
+			&i.PersonName,
+			&i.PersonIssuer,
+			&i.ProjectSlug,
+			&i.ProjectName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockAuditChain = `-- name: LockAuditChain :exec
@@ -134,4 +274,43 @@ func (q *Queries) ReadAuditChain(ctx context.Context, arg ReadAuditChainParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordAuditCheck = `-- name: RecordAuditCheck :exec
+insert into audit_checks (org_id, at, last_seq, last_hash, broken_seq, why, took_ms)
+values (app_org(), $1, $2, $3, $5, $6, $4)
+`
+
+type RecordAuditCheckParams struct {
+	At        time.Time
+	LastSeq   int64
+	LastHash  []byte
+	TookMs    int32
+	BrokenSeq *int64
+	Why       *string
+}
+
+func (q *Queries) RecordAuditCheck(ctx context.Context, arg RecordAuditCheckParams) error {
+	_, err := q.db.Exec(ctx, recordAuditCheck,
+		arg.At,
+		arg.LastSeq,
+		arg.LastHash,
+		arg.TookMs,
+		arg.BrokenSeq,
+		arg.Why,
+	)
+	return err
+}
+
+const tryAuditCheck = `-- name: TryAuditCheck :one
+select pg_try_advisory_xact_lock(hashtextextended('quorum-platform audit check ' || app_org()::text, 0))
+`
+
+// Whether this transaction is the one that checks the chain now: another replica's holds the lock until its check is kept. No
+// act takes it, so that none waits for a check.
+func (q *Queries) TryAuditCheck(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, tryAuditCheck)
+	var pg_try_advisory_xact_lock bool
+	err := row.Scan(&pg_try_advisory_xact_lock)
+	return pg_try_advisory_xact_lock, err
 }

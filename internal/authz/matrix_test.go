@@ -61,6 +61,7 @@ var table = []matrixRoute{
 	{"GET", "/v1/stats/held", "findings.read", "held"},
 	{"GET", "/v1/stats/proposals", "findings.read", "held"},
 	{"GET", "/v1/admin/choices", "settings.read", "organization"},
+	{"GET", "/v1/audit", "audit.read", "organization"},
 	{"GET", "/v1/settings/triage", "findings.read", "held"},
 	{"PUT", "/v1/settings/triage", "settings.write", "organization"},
 	{"GET", "/v1/admin/members", "members.read", "organization"},
@@ -83,7 +84,7 @@ var holds = map[authz.Role][]routes.Permission{
 	authz.Triager: {"projects.read", "runs.read", "findings.read", "runs.upload", "decisions.write"},
 	authz.Admin: {
 		"projects.read", "runs.read", "findings.read", "runs.upload", "decisions.write",
-		"projects.write", "projects.manage", "members.read", "members.write", "settings.read", "settings.write",
+		"projects.write", "projects.manage", "members.read", "members.write", "settings.read", "settings.write", "audit.read",
 	},
 	"": {},
 }
@@ -117,7 +118,7 @@ func TestTheTableNamesEveryRouteThatNeedsAnAtom(t *testing.T) {
 }
 
 // organizationAlone is what no role on a project holds, however high: the organization's admin's.
-var organizationAlone = []routes.Permission{"projects.manage", "settings.read"}
+var organizationAlone = []routes.Permission{"projects.manage", "settings.read", "audit.read"}
 
 // The three ways a person comes to hold a role on a project.
 const (

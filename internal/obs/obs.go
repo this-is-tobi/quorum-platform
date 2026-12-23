@@ -115,8 +115,10 @@ type Metrics struct {
 	// CSPReports counts the browser's policy reports, by the directive violated.
 	CSPReports *prometheus.CounterVec
 
-	requests *prometheus.CounterVec
-	seconds  *prometheus.HistogramVec
+	auditBroken  prometheus.Gauge
+	auditChecked prometheus.Gauge
+	requests     *prometheus.CounterVec
+	seconds      *prometheus.HistogramVec
 	// cspSeen is how many policy reports came since the metrics were made, which the platform page says.
 	cspSeen atomic.Int64
 }
@@ -130,6 +132,16 @@ func (m *Metrics) CountCSPReport(directive string) {
 
 // CSPReportCount is how many policy reports were counted since the metrics were made.
 func (m *Metrics) CSPReportCount() int { return int(m.cspSeen.Load()) }
+
+// AuditChecked says what the last check of the audit trail's chain found, and when it was made.
+func (m *Metrics) AuditChecked(at time.Time, holds bool) {
+	broken := 1.0
+	if holds {
+		broken = 0
+	}
+	m.auditBroken.Set(broken)
+	m.auditChecked.Set(float64(at.Unix()))
+}
 
 // NewMetrics makes the counters of Decision 9, with the Go runtime's and the
 // process's collectors beside them.
@@ -150,6 +162,12 @@ func NewMetrics() *Metrics {
 		CSPReports: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace, Name: "csp_reports_total", Help: "Content security policy reports, by the directive violated.",
 		}, []string{"directive"}),
+		auditBroken: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace, Name: "audit_chain_broken", Help: "1 when the last check of the audit trail's chain found it broken, 0 when it held or before the first.",
+		}),
+		auditChecked: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: namespace, Name: "audit_checked_timestamp_seconds", Help: "When the audit trail's chain was last checked, 0 before the first check.",
+		}),
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace, Name: "http_requests_total", Help: "Requests answered, by the route's pattern, the method and the status.",
 		}, []string{"route", "method", "code"}),
@@ -161,7 +179,7 @@ func NewMetrics() *Metrics {
 	m.Registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		m.Uploads, m.IngestSeconds, m.Decisions, m.CSPReports, m.requests, m.seconds,
+		m.Uploads, m.IngestSeconds, m.Decisions, m.CSPReports, m.auditBroken, m.auditChecked, m.requests, m.seconds,
 	)
 	return m
 }

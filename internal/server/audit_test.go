@@ -9,8 +9,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -835,5 +837,99 @@ func TestNoEntryHoldsATokenANoteOrAClaim(t *testing.T) {
 		if strings.Contains(trail, planted) {
 			t.Errorf("the trail holds %s, %q", what, planted)
 		}
+	}
+}
+
+// The check nobody asks for: the server reads the chain when it starts and each day after, whatever the number of its replicas,
+// and says a broken one in the log and in its metrics, on every replica.
+func TestAlteringOneEntryFailsTheScheduledCheck(t *testing.T) {
+	d := dbtest.New(t)
+	st := d.Store(t)
+	p := &platformtest.Platform{T: t, DB: d, Store: st}
+	err := st.WithOrg(t.Context(), func(q *db.Queries) error {
+		for range 50 {
+			e := audit.Entry{Actor: audit.Actor{Type: audit.Platform}, Action: audit.TeamCreated, ObjectType: audit.ObjectTeam, ObjectID: uuid.NewString(), Detail: map[string]any{"team": "payments"}}
+			if err := audit.Append(t.Context(), q, time.Now(), e); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var now atomic.Int64
+	now.Store(time.Now().Unix())
+	clock := func() time.Time { return time.Unix(now.Load(), 0) }
+	type replica struct {
+		logs    platformtest.LockedBuffer
+		running *platformtest.Running
+	}
+	replicas := []*replica{{}, {}}
+	for _, r := range replicas {
+		r.running = platformtest.Start(t, platformtest.LocalConfig(), server.Deps{
+			Logger: platformtest.NewLogger(&r.logs), Store: d.Store(t), Console: &platformtest.LockedBuffer{},
+			Clock: clock, HousekeepEvery: 20 * time.Millisecond,
+		})
+	}
+	// says waits for the gauges of both replicas to say what the check of now found.
+	says := func(broken int) {
+		t.Helper()
+		for _, r := range replicas {
+			platformtest.WaitFor(t, func() bool {
+				_, body := get(t, "http://"+r.running.Internal+"/metrics")
+				return strings.Contains(body, fmt.Sprintf("\nquorum_platform_audit_chain_broken %d\n", broken)) &&
+					strings.Contains(body, fmt.Sprintf("\nquorum_platform_audit_checked_timestamp_seconds %s\n", strconv.FormatFloat(float64(now.Load()), 'g', -1, 64)))
+			})
+		}
+	}
+	const message = "the audit trail's chain is broken"
+	logged := func() (n int) {
+		for _, r := range replicas {
+			n += strings.Count(r.logs.String(), message)
+		}
+		return n
+	}
+
+	says(0)
+	if logged() != 0 {
+		t.Errorf("a chain that holds was said broken: %s%s", replicas[0].logs.String(), replicas[1].logs.String())
+	}
+
+	p.AsOwner(func(o platformtest.Owner) {
+		o.Exec("create table kept as select * from audit_entries where seq = 20")
+		o.Exec(`update audit_entries set detail = '{"team": "platform"}' where seq = 20`)
+	})
+	now.Add(int64(24 * time.Hour / time.Second))
+	says(1)
+	if n := logged(); n != 1 {
+		t.Errorf("the broken chain is said %d times in the logs of the two replicas, want once, by the one that checked", n)
+	}
+	for _, r := range replicas {
+		for line := range strings.Lines(r.logs.String()) {
+			if !strings.Contains(line, message) {
+				continue
+			}
+			var record map[string]any
+			if err := json.Unmarshal([]byte(line), &record); err != nil {
+				t.Fatal(err)
+			}
+			if record["level"] != "ERROR" || record["entry"] != float64(20) || record["why"] != "changed" {
+				t.Errorf("the log says %v, want an error that names the entry 20, changed", record)
+			}
+		}
+	}
+
+	p.AsOwner(func(o platformtest.Owner) {
+		o.Exec("update audit_entries set detail = kept.detail from kept where audit_entries.seq = kept.seq")
+	})
+	now.Add(int64(24 * time.Hour / time.Second))
+	says(0)
+
+	var checks int
+	p.AsOwner(func(o platformtest.Owner) { o.Scan([]any{&checks}, "select count(*) from audit_checks") })
+	if checks != 3 {
+		t.Errorf("two replicas over three days kept %d checks, want one a day", checks)
 	}
 }

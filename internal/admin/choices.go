@@ -17,6 +17,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
@@ -99,16 +100,17 @@ type Bootstrap struct {
 
 // Choices is what the platform chose, as structured fields and as the lines that say them.
 type Choices struct {
-	SignIn           SignIn     `json:"signIn" doc:"How people sign in."`
-	Transport        Transport  `json:"transport" doc:"How the hop to the pod is served."`
-	Database         *Database  `json:"database,omitempty" doc:"What the platform found of its database."`
-	StorageEncrypted *bool      `json:"storageEncrypted,omitempty" doc:"What the deployer states of the volume's encryption. Absent when it states nothing."`
-	Quorum           Quorum     `json:"quorum" doc:"The releases of quorum it reads."`
-	Policy           Policy     `json:"policy" doc:"What the content security policy does."`
-	Uploads          Uploads    `json:"uploads" doc:"What an upload may hold."`
-	CI               CITrust    `json:"ci" doc:"What the platform trusts of CI."`
-	Bootstrap        *Bootstrap `json:"bootstrap,omitempty" doc:"The first admin's variable, when it is set."`
-	Lines            []string   `json:"lines" nullable:"false" doc:"What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws as they come."`
+	SignIn           SignIn            `json:"signIn" doc:"How people sign in."`
+	Transport        Transport         `json:"transport" doc:"How the hop to the pod is served."`
+	Database         *Database         `json:"database,omitempty" doc:"What the platform found of its database."`
+	Audit            *audit.ChainCheck `json:"audit,omitempty" doc:"What the last check of the audit trail's chain found. Absent before the first, and with no database."`
+	StorageEncrypted *bool             `json:"storageEncrypted,omitempty" doc:"What the deployer states of the volume's encryption. Absent when it states nothing."`
+	Quorum           Quorum            `json:"quorum" doc:"The releases of quorum it reads."`
+	Policy           Policy            `json:"policy" doc:"What the content security policy does."`
+	Uploads          Uploads           `json:"uploads" doc:"What an upload may hold."`
+	CI               CITrust           `json:"ci" doc:"What the platform trusts of CI."`
+	Bootstrap        *Bootstrap        `json:"bootstrap,omitempty" doc:"The first admin's variable, when it is set."`
+	Lines            []string          `json:"lines" nullable:"false" doc:"What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws as they come."`
 }
 
 func plural(n int, noun string) string {
@@ -204,6 +206,22 @@ func (t CITrust) line() string {
 		words(t.Issuers), publish, lives)
 }
 
+func (c Choices) auditLine() string {
+	kept := "every act is recorded in a hash chain, checked each day; "
+	if c.Audit == nil {
+		return kept + "not checked yet"
+	}
+	kept += "checked " + c.Audit.At.UTC().Format("2006-01-02 15:04 UTC")
+	if !c.Audit.Holds {
+		return fmt.Sprintf("%s: the chain is broken at entry %d (%s)", kept, c.Audit.BrokenAt, c.Audit.Why)
+	}
+	entries := fmt.Sprintf("%d entries", c.Audit.Entries)
+	if c.Audit.Entries == 1 {
+		entries = "1 entry"
+	}
+	return kept + ", " + entries + ", the chain holds"
+}
+
 func (b Bootstrap) line() string {
 	named := "named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; "
 	if b.Admins == 0 {
@@ -215,8 +233,8 @@ func (b Bootstrap) line() string {
 // ChoiceLines is what the platform chose, one line each, in the order a person reads them: Decision 31's lines,
 // the one place their words are written. The start log prints them and the response of GET /v1/admin/choices
 // carries them as lines, which the platform page draws as they come. Each is its name, a colon and what it says.
-// A line the choices hold nothing for is left out: the database's, with no database, and the first admin's,
-// when the variable is not set.
+// A line the choices hold nothing for is left out: the database's and the audit trail's, with no database, and
+// the first admin's, when the variable is not set.
 func ChoiceLines(c Choices) []string {
 	lines := []string{
 		"sign-in: " + c.signInLine(),
@@ -229,7 +247,11 @@ func ChoiceLines(c Choices) []string {
 		"storage: "+c.storageLine(),
 		"runner: none: this version validates nothing itself; results arrive by upload or from CI",
 		"key custody: none: the platform holds no provider key in this version",
-		"audit: no audit store in this version; the log has a line for each request, with no person and no content",
+	)
+	if c.Database != nil {
+		lines = append(lines, "audit: "+c.auditLine())
+	}
+	lines = append(lines,
 		"quorum: "+c.Quorum.line(),
 		"policy: "+c.Policy.line(),
 		"uploads: results up to "+api.Size(c.Uploads.Cap)+fmt.Sprintf(", %d read at once", c.Uploads.AtOnce),
@@ -326,16 +348,17 @@ func (s Source) Choices(ctx context.Context) (Choices, error) {
 			return Choices{}, err
 		}
 		choices.Database = &Database{Version: facts.Version, Tables: facts.Tables, Role: facts.Role, OwnsNone: facts.OwnsNone, TLS: string(facts.TLS)}
-		if cfg.BootstrapAdmin != "" {
-			choices.Bootstrap = &Bootstrap{}
-			err := s.Store.WithOrgRead(ctx, func(q *db.Queries) error {
-				var err error
-				choices.Bootstrap.Admins, err = countAdmins(ctx, q, s.SignInIssuer)
+		err = s.Store.WithOrgRead(ctx, func(q *db.Queries) error {
+			var err error
+			if choices.Audit, err = audit.LastCheck(ctx, q); err != nil || cfg.BootstrapAdmin == "" {
 				return err
-			})
-			if err != nil {
-				return Choices{}, err
 			}
+			choices.Bootstrap = &Bootstrap{}
+			choices.Bootstrap.Admins, err = countAdmins(ctx, q, s.SignInIssuer)
+			return err
+		})
+		if err != nil {
+			return Choices{}, err
 		}
 	}
 	choices.Lines = ChoiceLines(choices)
