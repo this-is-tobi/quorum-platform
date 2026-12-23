@@ -7,7 +7,10 @@ type OutputBundle = Rolldown.OutputBundle
 type OutputChunk = Rolldown.OutputChunk
 type OutputAsset = Rolldown.OutputAsset
 
-/** What the build may weigh, gzipped at level 9, in KB of 1,024 bytes; fonts raw. */
+/**
+ * What the build may weigh, gzipped at level 9, in KB of 1,024 bytes; fonts raw. Bun's gzip and Node's differ by half a KB on the
+ * shell, so the build script names Bun, which is all the image has: a weight read here is the weight read there.
+ */
 export interface Limits { shellKb: number, pageKb: number, chartsKb: number, cssKb: number, fontsKb: number, fontFiles: number }
 
 /** The design's 3.7 budget. fontFiles is exact: the four faces of fonts.css, no more and no fewer. */

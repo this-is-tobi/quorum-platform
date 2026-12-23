@@ -111,7 +111,7 @@ A cold load has no list of projects yet, and a redirect is synchronous, so `/upl
 
 ## The web app's weight
 
-Every `vite build` weighs the bundle against a budget, with a plugin in `web/build/checks.ts`: sizes are gzip at level 9, a KB is 1,024 bytes, and the fonts are weighed raw.
+Every `vite build` weighs the bundle against a budget, with a plugin in `web/build/checks.ts`: sizes are gzip at level 9, a KB is 1,024 bytes, and the fonts are weighed raw. The build runs with Bun wherever it is started, as in the image: Bun's gzip and Node's differ by half a KB on the shell.
 
 | Part | What it sums | Budget |
 | --- | --- | --- |
