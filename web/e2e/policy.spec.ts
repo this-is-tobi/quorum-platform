@@ -20,7 +20,12 @@ function styleNonces(page: Page) {
   )
 }
 
-test('runs the shell under the enforced policy with Trusted Types, with no violation', { tag: '@browsers' }, async ({ page, violations }) => {
+test('runs the shell under the enforced policy with Trusted Types, with no violation', { tag: '@browsers' }, async ({ page, playwright, violations }) => {
+  // The switcher draws its list once there is a project, whichever specs ran before this one.
+  const admin = await signedIn(playwright, people.admin.subject)
+  await newProject(admin, freshSlug('policy'))
+  await admin.dispose()
+
   const response = await page.goto('/')
   const policy = response?.headers()['content-security-policy'] ?? ''
   expect(policy).toMatch(/^default-src 'none'; script-src 'nonce-[A-Za-z0-9+/]{22}' 'strict-dynamic'; style-src 'self' 'nonce-[A-Za-z0-9+/]{22}'; /)
