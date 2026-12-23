@@ -115,4 +115,4 @@ In that order they lose nothing on the project in between.
 
 ## Next
 
-[Configuration](./40-configuration.md)
+[Blind labels](./34-blind-labels-and-exports.md)

@@ -371,24 +371,24 @@ func TestReadyzRefusesASchemaNewerThanTheBinarys(t *testing.T) {
 		t.Fatalf("a migrated database is %v with %q and %v, want ready", ready, reason, cause)
 	}
 
-	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (20, true)"); err != nil {
+	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (21, true)"); err != nil {
 		t.Fatal(err)
 	}
 	ready, reason, cause := s.Ready(ctx)
-	if ready || reason != "the database's schema 0020 is newer than this binary's 0019: roll the platform forward" || cause != nil {
-		t.Errorf("a schema 20 database is %v with %q and %v, want it not ready, with no cause: nothing failed", ready, reason, cause)
+	if ready || reason != "the database's schema 0021 is newer than this binary's 0020: roll the platform forward" || cause != nil {
+		t.Errorf("a schema 21 database is %v with %q and %v, want it not ready, with no cause: nothing failed", ready, reason, cause)
 	}
 	current, wanted, err := s.SchemaState(ctx)
-	if err != nil || current != 20 || wanted != 19 {
-		t.Errorf("SchemaState is %d, %d (%v), want 20, 19", current, wanted, err)
+	if err != nil || current != 21 || wanted != 20 {
+		t.Errorf("SchemaState is %d, %d (%v), want 21, 20", current, wanted, err)
 	}
 
-	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id in (19, 20)"); err != nil {
+	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id in (20, 21)"); err != nil {
 		t.Fatal(err)
 	}
 	ready, reason, _ = s.Ready(ctx)
-	if ready || reason != "the database's schema 0018 is older than this binary's 0019: run quorum-platform migrate" {
-		t.Errorf("a schema 18 database is %v with %q", ready, reason)
+	if ready || reason != "the database's schema 0019 is older than this binary's 0020: run quorum-platform migrate" {
+		t.Errorf("a schema 19 database is %v with %q", ready, reason)
 	}
 }
 
@@ -458,8 +458,8 @@ func TestTheAppReadsGoosesVersionTableAndCannotWriteIt(t *testing.T) {
 	app := d.Connect(t, d.AppConfig)
 
 	var version int64
-	if err := app.QueryRow(ctx, "select max(version_id) from goose_db_version where is_applied").Scan(&version); err != nil || version != 19 {
-		t.Errorf("the app read version %d (%v) from goose's table, want 19", version, err)
+	if err := app.QueryRow(ctx, "select max(version_id) from goose_db_version where is_applied").Scan(&version); err != nil || version != 20 {
+		t.Errorf("the app read version %d (%v) from goose's table, want 20", version, err)
 	}
 	for _, statement := range []string{
 		"insert into goose_db_version (version_id, is_applied) values (9, true)",
@@ -483,7 +483,7 @@ func TestTheDatabaseFactsSayWhatTheServerChose(t *testing.T) {
 	if !strings.HasPrefix(facts.Version, "1") || strings.Contains(facts.Version, " ") {
 		t.Errorf("the version is %q, want the server's number alone", facts.Version)
 	}
-	want := store.DatabaseFacts{Version: facts.Version, Tables: 25, Role: "quorum_platform_app", OwnsNone: true, TLS: store.TLSNone}
+	want := store.DatabaseFacts{Version: facts.Version, Tables: 26, Role: "quorum_platform_app", OwnsNone: true, TLS: store.TLSNone}
 	if facts != want {
 		t.Errorf("the facts are %+v, want %+v", facts, want)
 	}

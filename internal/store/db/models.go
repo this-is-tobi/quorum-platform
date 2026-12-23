@@ -136,6 +136,18 @@ type FindingState struct {
 	SuppressionTrigger   []byte
 }
 
+type LabelAnswer struct {
+	ID           uuid.UUID
+	OrgID        uuid.UUID
+	FindingID    uuid.UUID
+	OccurrenceID uuid.UUID
+	PersonID     uuid.UUID
+	Stage        string
+	Answer       string
+	AnswerMs     *int32
+	CreatedAt    time.Time
+}
+
 type LifecycleRule struct {
 	ID               uuid.UUID
 	OrgID            uuid.UUID

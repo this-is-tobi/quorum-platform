@@ -32,6 +32,7 @@ export const auditFilters: readonly AuditFilter[] = [
   { value: 'roles', label: 'Roles and teams', actions: ['member', 'team', 'project.member-role-changed', 'project.team-role-changed'] },
   { value: 'projects', label: 'Projects and settings', actions: ['project.created', 'project.changed', 'project.archived', 'project.restored', 'trust-binding', 'rules.changed', 'triage-settings'] },
   { value: 'decisions', label: 'Decisions', actions: ['decision', 'rules.applied', 'match'] },
+  { value: 'labels', label: 'Labels', actions: ['label'] },
   { value: 'runs', label: 'Runs', actions: ['run'] },
   { value: 'sign-ins', label: 'Sign-ins', actions: ['session', 'device-sign-in'] },
 ]
@@ -185,6 +186,9 @@ const words: Readonly<Record<Action, (entry: AuditEntry) => string>> = {
   'rules.applied': rulesApplied,
   'match.confirmed': entry => match(entry, 'is'),
   'match.split': entry => match(entry, 'is not'),
+  'label.answered': entry => text(entry, 'stage') === 'revised'
+    ? `changed their label of ${numberOf('finding', whole(entry, 'finding'))}`
+    : `labelled ${numberOf('finding', whole(entry, 'finding'))} blind`,
 }
 
 /** Every action the page has words for. */
