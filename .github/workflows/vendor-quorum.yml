@@ -1,13 +1,14 @@
-# Vendors each new release of quorum, and proposes it in a pull request.
+# Vendors each new minor or major release of quorum, and proposes it in a pull request.
 #
 # The platform reads a result with the contracts of the release that wrote it, vendored under
-# internal/contracts/quorum by `make vendor-quorum`; a result of a release it does not hold is stored unread, and read
-# at the next start once the release is. Every Monday, and when someone asks, this job reads quorum's latest release
-# and, when the platform holds none of that version, vendors it, verifies the attestation of each file it vendored,
-# regenerates what the platform generates, and opens a pull request that a person reviews. It merges nothing.
+# internal/contracts/quorum by `make vendor-quorum`, or of the last patch it holds before it; a result of a newer minor
+# or major is stored unread, and read at the next start once the release is held. Every Monday, and when someone asks,
+# this job reads quorum's latest release and, when the platform holds no release of that minor, vendors it, verifies the
+# attestation of each file it vendored, regenerates what the platform generates, and opens a pull request that a person
+# reviews. It merges nothing.
 #
-# It stops, without failing, when the release is vendored already or when its branch exists on the remote: a re-run,
-# and the next week's run, neither fail nor open a second pull request. A branch left behind by a pull request closed
+# It stops, without failing, when a release of that minor is vendored already or when its branch exists on the remote: a
+# re-run, and the next week's run, neither fail nor open a second pull request. A branch left behind by a pull request closed
 # unmerged stops it too, until it is deleted.
 #
 # The push and the pull request use a GitHub App's token, minted once the commit exists: a push with GITHUB_TOKEN
@@ -71,7 +72,7 @@ jobs:
         echo "quorum's latest release is ${tag}"
         echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
 
-    - name: Stop when the release is vendored or proposed already
+    - name: Stop when the platform reads the release already, or a pull request proposes it
       id: needed
       env:
         GH_TOKEN: ${{ github.token }}
@@ -79,8 +80,10 @@ jobs:
       run: |
         set -euo pipefail
 
-        if [ -d "internal/contracts/quorum/${VERSION}" ]; then
-          echo "quorum ${VERSION} is vendored already: nothing to do"
+        # A later patch of a release held is read with the files of the patch before it: no patch of quorum changes the
+        # schemas of a result.
+        if compgen -G "internal/contracts/quorum/${VERSION%.*}.*" > /dev/null; then
+          echo "The platform holds a release of quorum ${VERSION%.*}, whose files read the results of ${VERSION}: nothing to do"
           echo "proceed=false" >> "$GITHUB_OUTPUT"
           exit 0
         fi
@@ -93,7 +96,7 @@ jobs:
           exit 0
         fi
 
-        echo "quorum ${VERSION} is not vendored: vendoring it"
+        echo "The platform holds no release of quorum ${VERSION%.*}: vendoring ${VERSION}"
         echo "proceed=true" >> "$GITHUB_OUTPUT"
 
     # Go and Bun for `make generate`, at the versions the rest of the repository pins. No cache: cache.yml saves the one

@@ -726,14 +726,12 @@ func TestTheVendoringWorkflowRunsWeeklyWithNoMoreThanItNeeds(t *testing.T) {
 
 	// Stopping is a step's output and every step after it asks for it: no step can leave the job, and a failed job
 	// would turn each week's run after the release is vendored red.
-	deciding := stepRunning(j, `-d "internal/contracts/quorum/${VERSION}"`)
+	deciding := stepRunning(j, "proceed=false")
 	if deciding < 0 {
-		t.Fatal("no step stops the job when internal/contracts/quorum/${VERSION} exists: the release would be vendored again every week")
+		t.Fatal("no step stops the job when the platform reads the release already: it would be vendored again every week")
 	}
 	decider := j.Steps[deciding]
-	if !strings.Contains(decider.Run, "proceed=false") || !strings.Contains(decider.Run, "exit 0") || strings.Contains(decider.Run, "exit 1") {
-		t.Errorf("step %q must write proceed=false and exit 0 when the release is vendored, and never fail on it", decider.Name)
-	}
+	checkWhatTheJobVendors(t, decider)
 	for at, s := range j.Steps[deciding+1:] {
 		if !strings.Contains(s.If, fmt.Sprintf(runsHere, decider.ID)) {
 			t.Errorf("step %q (%d after %q) runs `if: %s`, want it to carry %s: it would run on a release already vendored",
@@ -742,6 +740,75 @@ func TestTheVendoringWorkflowRunsWeeklyWithNoMoreThanItNeeds(t *testing.T) {
 	}
 
 	checkTheAppTokenAndItsFallback(t, j, decider)
+}
+
+// checkWhatTheJobVendors runs the script of the step that decides, on a platform that holds 0.9.0, 0.21.0 and 0.21.1. The job
+// vendors a release of a minor the platform holds none of, and stops without failing for any other: the platform reads a
+// later patch with the files of the patch before it, so a pull request for each would hold nothing it needs.
+func checkWhatTheJobVendors(t *testing.T, decider step) {
+	t.Helper()
+
+	for _, tc := range []struct {
+		name, version, branch, want string
+	}{
+		{"a release held", "0.21.1", "", "proceed=false"},
+		{"a later patch of a release held", "0.21.2", "", "proceed=false"},
+		{"a later patch with more digits", "0.21.10", "", "proceed=false"},
+		{"a newer minor", "0.22.0", "", "proceed=true"},
+		{"a newer minor whose first release was missed", "0.22.3", "", "proceed=true"},
+		{"a newer major of the same minor", "1.21.0", "", "proceed=true"},
+		{"a minor whose digits start those of one held", "0.2.0", "", "proceed=true"},
+		{"a newer minor proposed already", "0.22.0", "0.22.0", "proceed=false"},
+		{"a newer minor beside another's branch", "0.22.0", "0.22.0-old", "proceed=true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, code, out := runTheDecidingScript(t, decider.Run, tc.version, tc.branch)
+			if code != 0 || got != tc.want {
+				t.Errorf("for quorum %s, step %q exits %d and writes %q, want 0 and %q:\n%s", tc.version, decider.Name, code, got, tc.want, out)
+			}
+		})
+	}
+}
+
+// runTheDecidingScript runs the script as the runner runs a step with no shell named (bash -e), in a directory that holds
+// three releases, with a gh that lists the vendoring branch of the version named, if one is. It returns what the script
+// writes to GITHUB_OUTPUT, and the exit code.
+func runTheDecidingScript(t *testing.T, script, version, branch string) (written string, code int, out string) {
+	t.Helper()
+
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal("bash is not on the PATH: the workflow's scripts run in it")
+	}
+	root, bin := t.TempDir(), t.TempDir()
+	for _, held := range []string{"0.9.0", "0.21.0", "0.21.1"} {
+		if err := os.MkdirAll(filepath.Join(root, "internal", "contracts", "quorum", held), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gh := "#!/bin/sh\nif [ -n \"$BRANCH\" ]; then echo \"refs/heads/chore/vendor-quorum-$BRANCH\"; fi\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(bin, "output")
+
+	cmd := exec.CommandContext(t.Context(), bash, "-e", "-c", script)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"VERSION="+version, "BRANCH="+branch, "GITHUB_REPOSITORY=example/platform", "GITHUB_OUTPUT="+output)
+	combined, runErr := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	switch {
+	case errors.As(runErr, &exit):
+		code = exit.ExitCode()
+	case runErr != nil:
+		t.Fatalf("the script did not run: %v", runErr)
+	}
+	data, err := os.ReadFile(output)
+	if err != nil {
+		t.Errorf("the script writes nothing to GITHUB_OUTPUT: %v", err)
+	}
+	return strings.TrimSpace(string(data)), code, string(combined)
 }
 
 // checkTheAppTokenAndItsFallback holds the token of the push and of the pull request: the App's, minted once the
