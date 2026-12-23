@@ -183,6 +183,40 @@ func TestTheLocalAdminIsTheOneAdminAndStays(t *testing.T) {
 	}
 }
 
+// The local mode has the teams and the roles on a project as any other does, and one person to give them to: nobody
+// else signs in, and a person the platform never saw is in no team.
+func TestTheLocalModeHoldsOnePerson(t *testing.T) {
+	l := startLocal(t, localSetup{})
+	cookie := l.signedIn()
+	for _, step := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{http.MethodPost, "/v1/projects", `{"repository":"https://github.com/acme/payments","name":"Payments","slug":"payments"}`, http.StatusCreated},
+		{http.MethodPost, "/v1/teams", `{"slug":"core","name":"Core"}`, http.StatusCreated},
+		{http.MethodPut, "/v1/projects/payments/teams/core", `{"role":"viewer"}`, http.StatusNoContent},
+		{http.MethodPut, "/v1/teams/core/members/7d444840-9dc0-4d1b-a1b9-3a1a8a4d9f0e", "", http.StatusNotFound},
+	} {
+		if got := l.send(step.method, step.path, "", step.body, cookie); got.status != step.status {
+			t.Fatalf("%s %s answered %d %q, want %d", step.method, step.path, got.status, got.body, step.status)
+		}
+	}
+
+	list := l.get("/v1/projects/payments/members", cookie)
+	var members struct {
+		People []struct{ ID, Name, Role, Own string }
+	}
+	if err := json.Unmarshal([]byte(list.body), &members); err != nil || list.status != http.StatusOK {
+		t.Fatalf("the project's members answered %d %q", list.status, list.body)
+	}
+	if len(members.People) != 1 || members.People[0].Name != "Local admin" || members.People[0].Role != "admin" || members.People[0].Own != "none" {
+		t.Fatalf("the project's people are %+v, want the local admin, admin by the organization", members.People)
+	}
+	if got := l.send(http.MethodPut, "/v1/teams/core/members/"+members.People[0].ID, "", "", cookie); got.status != http.StatusNoContent {
+		t.Errorf("the local admin put in the team answered %d %q, want 204", got.status, got.body)
+	}
+}
+
 // seedOIDCAdmin is a person who signed in through an issuer, in the database the local mode
 // is then pointed at, and holds the admin role there.
 func seedOIDCAdmin(t *testing.T, d *dbtest.DB, s *store.Store) {

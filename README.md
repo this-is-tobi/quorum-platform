@@ -61,6 +61,7 @@ Each of these is held by a control that a test runs against: one organization's 
 - [Runs and history](./docs/20-using/20-runs-and-history.md) *- How a verdict becomes a finding of the project, what makes two verdicts one finding, the history of a finding run by run, and why one run that does not see a finding resolves nothing*
 - [Results from CI](./docs/20-using/25-results-from-ci.md) *- What a submission from CI is, what a project trusts of a CI so that a job may submit, `quorum-runner submit`, the lines it prints and what each exit means*
 - [Roles and members](./docs/20-using/30-roles-and-members.md) *- The three roles and what each holds, the first admin, the last admin, and how a role is given*
+- [Teams and projects](./docs/20-using/32-teams-and-projects.md) *- A role on one project, given to a person or to a team, where a person's role comes from, and what an admin of one project may do and see*
 - [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
 - [Themes and accessibility](./docs/20-using/45-themes-and-accessibility.md) *- The theme, the contrast and the density a person chooses, where they are kept, what the system chooses, and the sidebar on wide and narrow screens*
 

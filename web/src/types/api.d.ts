@@ -477,6 +477,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who holds which role on a project, and where each role comes from
+         * @description Everyone who signed in and every team, so that a role can be given to any of them. What they hold on another project, and when they were last seen, is not said.
+         */
+        get: operations["list-project-members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/members/{principal}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give a person a role of their own on a project, change it or take it away
+         * @description The roles that reach them from the organization and from their teams stay, and the highest counts. A person who is no admin of the organization changes neither their own role nor that of a team they are in: 409 member.own-role. A project that is archived changes none: 409 project.archived.
+         */
+        put: operations["set-project-member"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project}/restore": {
         parameters: {
             query?: never;
@@ -569,6 +609,26 @@ export interface paths {
         /** The exact bytes of a run's result, as they were uploaded */
         get: operations["get-run-result"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/teams/{team}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give a team a role on a project, change it or take it away
+         * @description Everyone in the team holds it from their next request. A person who is no admin of the organization changes neither their own role nor that of a team they are in: 409 member.own-role. A project that is archived changes none: 409 project.archived.
+         */
+        put: operations["set-project-team"];
         post?: never;
         delete?: never;
         options?: never;
@@ -759,6 +819,76 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The teams, with how many people and projects each has */
+        get: operations["list-teams"];
+        put?: never;
+        /**
+         * Make a team, with nobody in it and no role
+         * @description A slug another team has is 409 team.slug-taken.
+         */
+        post: operations["create-team"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One team, with its people and the roles it gives them */
+        get: operations["get-team"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a team, and end every role it gave
+         * @description Its people keep the roles they hold otherwise.
+         */
+        delete: operations["delete-team"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a team's name
+         * @description The slug never changes.
+         */
+        patch: operations["rename-team"];
+        trace?: never;
+    };
+    "/v1/teams/{team}/members/{principal}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put a person in a team
+         * @description They hold the team's role on each of its projects from their next request. A person who is in it stays in it.
+         */
+        put: operations["add-team-member"];
+        post?: never;
+        /**
+         * Take a person out of a team
+         * @description The roles they held through it end at their next request. A person who is not in it is 204 too.
+         */
+        delete: operations["remove-team-member"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1791,6 +1921,12 @@ export interface components {
              */
             total: number;
         };
+        NewTeam: {
+            /** @description The name people read, with no control character. */
+            name: string;
+            /** @description Lower-case letters, digits, dots, underscores and hyphens, from 1 to 64 characters, starting and ending with a letter or a digit. It never changes. */
+            slug: string;
+        };
         NotCounted: {
             /**
              * Format: int64
@@ -2138,10 +2274,57 @@ export interface components {
              */
             status: "read" | "stored-unread" | "refused";
         };
+        ProjectMember: {
+            /**
+             * Format: uuid
+             * @description The person's id in the platform, which names them in the request that sets their role.
+             */
+            id: string;
+            /** @description The host of the issuer they signed in through, which names it; empty for the local sign-in. */
+            issuerHost: string;
+            /** @description The person's name, as the identity provider gave it at their last sign-in. */
+            name: string;
+            /**
+             * @description The role given to them on the project itself, which set-project-member sets.
+             * @enum {string}
+             */
+            own: "viewer" | "triager" | "admin" | "none";
+            /**
+             * @description The highest role they hold on the project, none while they hold none.
+             * @enum {string}
+             */
+            role: "viewer" | "triager" | "admin" | "none";
+            /** @description Every role that reaches them on the project: the organization's, their own there, then their teams' by name. */
+            sources: components["schemas"]["RoleSource"][];
+            /** @description The person's subject at the issuer: with the issuer, what identifies them. */
+            subject: string;
+        };
+        ProjectMembers: {
+            /** @description Everyone who signed in, by name, those who hold no role on the project included: a role is given from this list. */
+            people: components["schemas"]["ProjectMember"][];
+            /** @description Every team, by name, those that hold no role on the project included. */
+            teams: components["schemas"]["ProjectTeam"][];
+        };
         ProjectRef: {
             /** @description The name people read, as the admin who added the project wrote it. */
             name: string;
             /** @description The project's slug. */
+            slug: string;
+        };
+        ProjectTeam: {
+            /** @description The team's name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description How many people are in it.
+             */
+            people: number;
+            /**
+             * @description The role it gives them on the project, none while it gives none.
+             * @enum {string}
+             */
+            role: "viewer" | "triager" | "admin" | "none";
+            /** @description The team's slug, which names it in the request that sets its role. */
             slug: string;
         };
         Proposal: {
@@ -2290,6 +2473,27 @@ export interface components {
             name: string;
             /** @description What the role may do, each as the server checks it. */
             permissions: string[];
+        };
+        RoleBody: {
+            /**
+             * @description The role to give on the project, or none to take away the one given there.
+             * @enum {string}
+             */
+            role: "viewer" | "triager" | "admin" | "none";
+        };
+        RoleSource: {
+            /**
+             * @description Where the role is held.
+             * @enum {string}
+             */
+            from: "organization" | "project" | "team";
+            /**
+             * @description The role.
+             * @enum {string}
+             */
+            role: "viewer" | "triager" | "admin";
+            /** @description The team that gives it, for a team's. */
+            team?: components["schemas"]["TeamRef"];
         };
         Rule: {
             /** @description The project's default branch. The rule counts the runs of CI on it, by a push, a schedule or a manual start. */
@@ -2810,6 +3014,68 @@ export interface components {
              * @enum {string}
              */
             value: "none" | "suppressed";
+        };
+        Team: {
+            /** @description The people in it, by name. */
+            members: components["schemas"]["TeamMember"][];
+            /** @description The name people read. */
+            name: string;
+            /** @description The projects it gives them a role on, by name, the archived ones included. */
+            projects: components["schemas"]["TeamProject"][];
+            /** @description The name its routes and its page call it by. */
+            slug: string;
+        };
+        TeamChange: {
+            /** @description The name people read, with no control character. */
+            name: string;
+        };
+        TeamMember: {
+            /**
+             * Format: uuid
+             * @description The person's id in the platform.
+             */
+            id: string;
+            /** @description The host of the issuer they signed in through, which names it; empty for the local sign-in. */
+            issuerHost: string;
+            /** @description The person's name, as the identity provider gave it at their last sign-in. */
+            name: string;
+            /** @description The person's subject at the issuer: with the issuer, what identifies them. */
+            subject: string;
+        };
+        TeamProject: {
+            /** @description Whether the project is archived: its roles stay and none changes. */
+            archived: boolean;
+            /** @description The project's name. */
+            name: string;
+            /**
+             * @description The role the team gives its people there.
+             * @enum {string}
+             */
+            role: "viewer" | "triager" | "admin";
+            /** @description The project's slug. */
+            slug: string;
+        };
+        TeamRef: {
+            /** @description The team's name. */
+            name: string;
+            /** @description The team's slug. */
+            slug: string;
+        };
+        TeamSummary: {
+            /** @description The name people read. */
+            name: string;
+            /**
+             * Format: int64
+             * @description How many people are in it.
+             */
+            people: number;
+            /**
+             * Format: int64
+             * @description On how many projects it gives them a role, the archived ones included.
+             */
+            projects: number;
+            /** @description The name its routes and its page call it by. */
+            slug: string;
         };
         Transport: {
             /** @description The certificate the pod serves. Present for tls. */
@@ -3839,6 +4105,74 @@ export interface operations {
             };
         };
     };
+    "list-project-members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMembers"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "set-project-member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The id of the person, as the list names it. */
+                principal: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "restore-project": {
         parameters: {
             query?: never;
@@ -4089,6 +4423,42 @@ export interface operations {
                 content: {
                     "application/json": string;
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "set-project-team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+                /** @description The team's slug. */
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -4528,6 +4898,230 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OrgSummary"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSummary"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTeam"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The team's slug. */
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "delete-team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The team's slug. */
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "rename-team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The team's slug. */
+                team: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "add-team-member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The team's slug. */
+                team: string;
+                /** @description The id of the person, as the members' list names it. */
+                principal: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "remove-team-member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The team's slug. */
+                team: string;
+                /** @description The id of the person, as the members' list names it. */
+                principal: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

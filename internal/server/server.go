@@ -42,6 +42,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/stats"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
+	"github.com/this-is-tobi/quorum-platform/internal/teams"
 	"github.com/this-is-tobi/quorum-platform/internal/tokens"
 	"github.com/this-is-tobi/quorum-platform/internal/triage"
 	"github.com/this-is-tobi/quorum-platform/internal/trust"
@@ -187,6 +188,7 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	api.RegisterCSPReports(a, reg, deps.Metrics, deps.Clock)
 	authn.Register(a, reg, deps.Sessions)
 	members.Register(a, reg, deps.Store, issuer)
+	teams.Register(a, reg, deps.Store)
 	projects.Register(a, reg, deps.Store, deps.Clock)
 	trust.Register(a, reg, deps.Store, cfg.CI.Issuers, publicOrigin(cfg))
 	rules.Register(a, reg, deps.Store)

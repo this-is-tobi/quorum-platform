@@ -4,7 +4,7 @@ Signing in says who a person is. What they may do is their role, which the organ
 
 ## The three roles
 
-A person holds a role in the organization, which every project inherits, or on one project: their own there, or the one a team they are in holds there. On a project the highest of them counts, so a role on a project adds to what the organization gives and never takes from it. Each role holds what the one before it does.
+A person holds a role in the organization, which every project inherits, or on one project: their own there, or the one a team they are in holds there. On a project the highest of them counts, so a role on a project adds to what the organization gives and never takes from it: [Teams and projects](./32-teams-and-projects.md) says how one is given. Each role holds what the one before it does.
 
 | Role | What it lets a person do |
 | --- | --- |
@@ -29,8 +29,8 @@ Each route names the permission it needs, and the permission is one of three kin
 | `projects.manage` | Adding a project, archiving it and restoring it | no | no | yes |
 | `settings.read` | What the platform chose, which [the platform page](./40-configuration.md#where-each-setting-is-shown), `/settings/platform`, shows | no | no | yes |
 | `settings.write` | Setting the organization's expiries, the days a not exploitable judgement and a suppression hold, in [the platform page's `Triage` card](./10-the-queue-and-triage.md#when-a-judgement-expires), deciding that a not exploitable judgement never expires, and setting a project's [rule that resolves](./10-the-queue-and-triage.md#a-rule-that-resolves) a finding | no | no | yes |
-| `members.read` | The list of members and their roles | no | no | yes |
-| `members.write` | Giving a member a role, changing it or taking it away | no | no | yes |
+| `members.read` | The list of members and their roles, the teams, and who holds what on a project | no | no | yes |
+| `members.write` | Giving a member a role, changing it or taking it away, making a team and saying who is in it, and giving a person or a team a role on a project | no | no | yes |
 
 [The API](../95-reference/10-api.md#the-routes-so-far) names the permission of each route it holds, and the document's `x-permission` names it on each operation, with what it is asked of as its `x-permission-of`. The routes of the projects, the runs, the findings and the decisions are each under the permission above. The organization's expiries are read under `findings.read`, so that every role reads the days the dialogs that record a judgement say, and set under `settings.write`. A project's rule is read under `projects.read` and set under `settings.write`.
 
@@ -119,4 +119,4 @@ Four permissions are named and granted to no role, and no route names one: `find
 
 ## Next
 
-[Configuration](./40-configuration.md)
+[Teams and projects](./32-teams-and-projects.md)

@@ -48,6 +48,8 @@ One test holds it for every route that spans projects: it reads the routes' own 
 
 This is the platform's own code and not the database's policy: row-level security holds an organization's rows apart from another's, and does not know a project from the next.
 
+**An admin of one project sees everyone.** To give a role there they read the name and the identity of every person who signed in, the role the organization gave each, since every project inherits it, and every team's name with how many people are in it. They read no role held on another project, a person's or a team's, nor when a person was last seen. An organization whose people must not know of each other needs a platform for each. A person who is no admin of the organization changes neither their own role on a project nor that of a team they are in, so that a role that ends with a team cannot be made one that stays.
+
 ### Rendered text
 
 Every string a result, a diff, a scanner or a person wrote reaches the page as text: a lint rule makes `v-html` an error, the control, format and invisible characters are shown as `<U+XXXX>`, and the app draws no image out of such a string, and no link off the platform's origin but the three kinds below (its own routes, built from validated slugs and ids, stay on its origin). The policy that the shell carries allows scripts that hold its nonce and requests to its own origin alone, and it is **enforced** by default, on one machine, in a container and on a cluster. [The policy](./30-sign-in.md#the-policy) says each directive. The build fails on a style attribute, a `data:` URL or a script without its nonce, and the lint refuses the calls that write markup ([what holds the policy](../95-reference/40-architecture.md#what-holds-the-policy) lists them).
