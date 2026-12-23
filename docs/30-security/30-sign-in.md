@@ -215,4 +215,4 @@ The variable is there for someone who has to debug a page the policy breaks. Set
 
 ## Next
 
-[How the platform is built](../95-reference/40-architecture.md)
+[The audit trail](./40-the-audit-trail.md)

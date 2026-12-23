@@ -1,6 +1,6 @@
 # The data model
 
-The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by seventeen migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
+The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by eighteen migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
 
 **Every table forces row-level security, and the role the server connects as owns none of them.** A query that forgets to name its organization reads nothing and writes nothing, whatever the code around it does.
 
@@ -27,6 +27,7 @@ Every table but `organizations` holds an `org_id`. Identifiers are `uuid`s from 
 | `00015_triage_rules` | `org_settings`, `lifecycle_rules`, `finding_state`, `effective_suppression` | The organization's expiries and the rule that resolves a finding. `org_settings` is one row for the organization, `not_exploitable_days` and `suppression_days`, each 1 to 3,650 and 180 by default, with who saved them and when: an organization that never saved them has no row and the defaults, which [the platform page's `Triage` card](../20-using/40-configuration.md#where-each-setting-is-shown) sets. A decision keeps the time it expires at, taken from the days when it was recorded, so a change reaches no decision made before it. `lifecycle_rules` is a project's rule to resolve a finding that complete runs on the default branch no longer see, `resolve_after_runs`, 2 to 20 of them, one for each project, with who set it and when. A decision the rule makes has `decider_type` `rule` and the rule's id as its `decider_id`, and keeps what it relied on as its evidence: `{ "after", "branch", "absences": [{ "run", "file" }] }` for a resolving, and `{ "foundIn" }` for the reopening that follows a finding found again ([a rule that resolves](../20-using/10-the-queue-and-triage.md#a-rule-that-resolves)). Both force row-level security with the `tenant` policy; the app's role selects, inserts and updates the first, and also deletes the second. The view `finding_state` is made again with the four columns of a finding's suppression after the lifecycle's: `suppression_id`, `suppression_value` (`none` for a finding no one suppressed), `suppression_expires_at` and `suppression_trigger`, read from the suppression decision no other follows as the judgement and the lifecycle are, and with the rest of the view as `00013_match_proposals` left it. `effective_suppression(value, expires_at, at)` reads a suppression whose time has come as `none` at the time the caller names, as `effective_judgement` does for a judgement |
 | `00016_device_start` | `device_logins` | A sign-in begun for a project that does not exist, or that is archived, is kept with no project, since the start answers every caller alike: `project_id` holds null for it, and a check, `device_logins_decided_at_a_project`, says that such a sign-in is never decided. It waits, ends and is deleted as any other. The rollback deletes the sign-ins of no project |
 | `00017_teams` | `teams`, `team_projects`, `memberships` | Roles on one project. A team has a slug, unique in the organization, and a name, and `team_projects` is the role it gives its people on a project, one for each team and project, which goes with the team. A person is in a team by a row of `memberships` whose object is the `team` and whose relation is `member`, and a check holds the two together: no one is a `member` of anything else, and no one holds a role on a team. A person's own role on a project is a row whose object is the `project`. Both new tables force row-level security with the `tenant` policy. The rollback deletes the members of the teams with the teams |
+| `00018_audit_trail` | `audit_entries`, `audit_checks` | The organization's audit trail, one chain: each entry has a number, `seq`, from 1 with no gap, who acted, what was done to what, a `detail` of codes, ids and numbers, the hash of the entry before it and its own ([the audit trail](../30-security/40-the-audit-trail.md) says how a hash is made and checked). An entry refers to no person, binding or project by a foreign key, so that the trail outlives what it names, and a check holds that a person and a CI job have an id and that a rule and the platform have none. `audit_checks` is for what a check of the chain found: the number and the hash of the last entry it read, and the entry that did not hold with why, `changed`, `unlinked` or `missing`, both set or both null. Both force row-level security with the `tenant` policy. The rollback deletes the trail |
 
 Each migration has its `-- +goose Down`, which drops what it made. A down migration is run by hand and never by the platform.
 
@@ -73,12 +74,14 @@ What the app's role may do is what each table's migration grants it, and no more
 | select, insert, update | `principals`, `projects`, `runs`, `findings`, `match_proposals` |
 | select, insert, update, delete | `memberships`, `teams`, `team_projects`, `sessions`, `local_codes`, `trust_bindings`, `device_logins` |
 | select, insert, delete | `logins`, `submit_tokens` |
-| select, insert | `run_files`, `occurrences`, `votes`, `decisions` |
+| select, insert | `run_files`, `occurrences`, `votes`, `decisions`, `audit_entries`, `audit_checks` |
 | select | `organizations`, `deployment`, `validations`, and goose's version table |
 
 One grant is by column: the app's role may also update `submit_tokens.expires_at`, and no other column of a token. It is how a trust binding that is changed ends its tokens and keeps what each recorded, so that the issuer's token a submit token was exchanged for cannot be exchanged again.
 
 **Decisions are append-only by grant.** The app's role can insert and read a decision and can neither update nor delete one, and a decision that changes is a new row that names the one it replaces. A decision is replaced by one decision at most, and an axis of a finding has one first decision, so two people who decide the same finding at once cannot both follow the same one: the second insert writes nothing, and the API answers it with the decision that won. What replaces a decision is read from the decision that names it, and no column holds it. [The queue and triage](../20-using/10-the-queue-and-triage.md#two-people-deciding-at-once) says what the person sees.
+
+**The audit trail is append-only by grant too.** The app's role can read an entry and insert one, and can neither update, delete nor truncate. Whoever inserts one holds a lock of the organization's from there to the end of the transaction, `pg_advisory_xact_lock`, so that two acts at once, on one replica or two, take two numbers one after the other.
 
 Goose's version table is readable so that `/readyz` can tell which schema it serves, and is not writable: the app cannot move the version it reads.
 
@@ -104,10 +107,10 @@ quorum-platform migrate down-to <version>  # by hand: back to a version, 0 for n
 ```
 
 ```text
-migrated the database from 0 to 17; organization default
+migrated the database from 0 to 18; organization default
 ```
 
-`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 17; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
+`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 18; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
 
 A database that does not answer is waited for, every second, for five minutes. After that `migrate` exits with code 1:
 
@@ -129,8 +132,8 @@ The server looks at the database every five seconds, and `/readyz` answers 503 w
 | Reason | When |
 | --- | --- |
 | `the database did not answer` | The database cannot be reached, or does not answer within three seconds. It is ready again as soon as it answers |
-| `the database's schema 0016 is older than this binary's 0017: run quorum-platform migrate` | The migration was not run |
-| `the database's schema 0018 is newer than this binary's 0017: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
+| `the database's schema 0017 is older than this binary's 0018: run quorum-platform migrate` | The migration was not run |
+| `the database's schema 0019 is newer than this binary's 0018: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
 
 The words keep to the kind of failure. What the database said, a timeout, a refused connection or a grant that was taken away, is in the log, on the record that says the database is not ready, under `cause`.
 
@@ -145,7 +148,7 @@ not ready: the database did not answer; the OIDC issuer did not answer
 One line, in the order of the other choices, says how the platform is connected, after `database: `, as the platform page draws it ([the boundary](../30-security/10-the-boundary.md#database)):
 
 ```text
-PostgreSQL 18.7, row-level security forced on 23 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified
+PostgreSQL 18.7, row-level security forced on 25 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified
 ```
 
 The last word is `verified` when the connection is encrypted and the server's certificate is checked (`sslmode=verify-full` or `verify-ca`), `used, not verified` when it is encrypted and not checked, and `not used` when it is neither. A record beside it names the organization the server serves.
@@ -154,4 +157,4 @@ The last word is `verified` when the connection is encrypted and the server's ce
 
 **`validations` is empty, and nothing reads it.** Nothing in this release runs a proof of a finding in a sandbox, so nothing writes a validation, and the finding page says "not validated". The table is keyed by the result's digest and the finding's fingerprint, so a validation would land without a migration of what people already use, and the app's role may only read the table.
 
-This release has no table for teams, run events, the audit chain or the keys of the runners, and nothing in it needs a column of theirs.
+This release has no table for run events or the keys of the runners, and nothing in it needs a column of theirs.

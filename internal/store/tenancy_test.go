@@ -21,7 +21,7 @@ const versionTable = "goose_db_version"
 // so a table added without a policy fails them; this list is what keeps a table that
 // disappeared from going unnoticed.
 var knownTables = []string{
-	"decisions", "deployment", "device_logins", "findings", "lifecycle_rules", "local_codes", "logins", "match_proposals", "memberships",
+	"audit_checks", "audit_entries", "decisions", "deployment", "device_logins", "findings", "lifecycle_rules", "local_codes", "logins", "match_proposals", "memberships",
 	"occurrences", "org_settings", "organizations", "principals", "projects", "run_files", "runs",
 	"sessions", "submit_tokens", "team_projects", "teams", "trust_bindings", "validations", "votes",
 }
@@ -191,6 +191,10 @@ func seed(t *testing.T, d *dbtest.DB, org uuid.UUID) {
 		fmt.Sprintf(`insert into team_projects (org_id, team_id, project_id, relation, created_by) values ('%s', '%s', '%s', 'viewer', '%s')`,
 			org, team, project, principal),
 		fmt.Sprintf(`insert into memberships (org_id, subject_id, relation, object_type, object_id) values ('%s', '%s', 'member', 'team', '%s')`, org, principal, team),
+		fmt.Sprintf(`insert into audit_entries (org_id, seq, at, actor_type, actor_id, action, object_type, object_id, prev_hash, hash)
+			values ('%s', 1, now(), 'person', '%s', 'session.ended', 'person', '%s', decode('%s', 'hex'), decode('%s', 'hex'))`,
+			org, principal, principal, digest+digest, digest+digest),
+		fmt.Sprintf(`insert into audit_checks (org_id, at, last_seq, last_hash, took_ms) values ('%s', now(), 1, decode('%s', 'hex'), 3)`, org, digest+digest),
 	}
 	err := bound(t, owner, org, func(tx pgx.Tx) error {
 		for _, statement := range statements {
@@ -530,6 +534,10 @@ var appGrants = map[string][]string{
 	// a finding that runs no longer find, which a person sets, changes and removes.
 	"org_settings":    {"INSERT", "SELECT", "UPDATE"},
 	"lifecycle_rules": {"DELETE", "INSERT", "SELECT", "UPDATE"},
+
+	// The audit trail and what its daily check found: added to, and never changed, by whoever holds the app's role.
+	"audit_entries": {"INSERT", "SELECT"},
+	"audit_checks":  {"INSERT", "SELECT"},
 }
 
 // tablePrivilegesOf is every privilege a table can be granted on the server under

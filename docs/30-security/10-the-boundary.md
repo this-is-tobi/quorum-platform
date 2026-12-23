@@ -151,7 +151,7 @@ There are three lines, and each is said. With a certificate and its key set, the
 ### Database
 
 ```text
-database: PostgreSQL 18.7, row-level security forced on 23 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified
+database: PostgreSQL 18.7, row-level security forced on 25 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified
 ```
 
 What the platform found of the database when it asked, and not what it was told. The tables are those whose rows are held to one organization by row-level security that is **forced**, which binds an owner too. The role is the one the platform connects as, and the line says whether it owns none of the tables and has no `BYPASSRLS`, which is what makes the policies bind it: a role that owns some of them, or is a superuser, says `which owns some of them or has BYPASSRLS`, and that is the line to act on. The last word is `verified` when the connection is encrypted and the server's certificate is checked, `used, not verified` when it is encrypted and not checked, and `not used` when it is neither. [The data model](../95-reference/20-data-model.md) says what each of these is.
