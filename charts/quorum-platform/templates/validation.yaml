@@ -73,4 +73,17 @@ is said here. Each refusal has its file in tests/invalid and its row in the char
 {{- fail (printf "extraEnv entry %s reads a Secret: a secret is never an environment variable, since every child process inherits it and /proc shows it, so remove the entry" .name) }}
 {{- end }}
 {{- end }}
+
+{{- $pod := .Values.podSecurityContext | default dict }}
+{{- $container := .Values.securityContext | default dict }}
+{{- range $path, $value := dict
+  "podSecurityContext.runAsNonRoot" $pod.runAsNonRoot
+  "podSecurityContext.seccompProfile.type" ($pod.seccompProfile | default dict).type
+  "securityContext.allowPrivilegeEscalation" $container.allowPrivilegeEscalation
+  "securityContext.readOnlyRootFilesystem" $container.readOnlyRootFilesystem
+  "securityContext.capabilities.drop" ($container.capabilities | default dict).drop }}
+{{- if kindIs "invalid" $value }}
+{{- fail (printf "%s is taken away, which loosens the pods: remove the null that does it, and the chart's own value holds" $path) }}
+{{- end }}
+{{- end }}
 {{- end }}

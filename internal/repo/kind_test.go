@@ -2,6 +2,7 @@ package repo
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -67,6 +68,88 @@ func TestTheGatewayAPIIsAReleaseWhoseStandardChannelHoldsBackendTLSPolicyV1(t *t
 	minor, _ := strconv.Atoi(found[2])
 	if major < 1 || (major == 1 && minor < 4) {
 		t.Errorf("%s names the Gateway API %s: the BackendTLSPolicy the chart renders is v1 in the standard channel from v1.4.0 on", versionsFile, version)
+	}
+}
+
+// What a release's page serves can be replaced, and the CRDs are applied to a cluster as its administrator: the file is pinned by its
+// hash beside its version, and nothing of it reaches the cluster before it is checked.
+func TestTheGatewayAPIsManifestIsCheckedBeforeItIsApplied(t *testing.T) {
+	if pinned := versions(t)["GATEWAY_CRDS_SHA256"]; !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(pinned) {
+		t.Fatalf("%s pins the Gateway API's file at %q, want its SHA-256 in 64 lower-case hexadecimal digits", versionsFile, pinned)
+	}
+	applies := func(calls []string) (found []string) {
+		for _, call := range calls {
+			if strings.HasPrefix(call, "kubectl apply") {
+				found = append(found, call)
+			}
+		}
+		return found
+	}
+
+	t.Run("the file of that hash is applied, from where it was downloaded", func(t *testing.T) {
+		_, said, calls := stubbedAt(t, deployCopy(t, fmt.Sprintf("%x", sha256.Sum256([]byte(servedManifest)))), "kind-quorum-platform-e2e")
+		downloaded := -1
+		var file string
+		for i, call := range calls {
+			if found := regexp.MustCompile(`^curl .*--output (\S+) .*gateway-api\S*/standard-install\.yaml$`).FindStringSubmatch(call); found != nil {
+				downloaded, file = i, found[1]
+			}
+		}
+		applied := slices.IndexFunc(calls, func(call string) bool { return strings.HasPrefix(call, "kubectl apply") })
+		if downloaded < 0 || applied < downloaded || !strings.HasSuffix(calls[applied], "--filename "+file) {
+			t.Errorf("deploy.sh called %q and said %q, want the file downloaded and then that file applied", calls, said)
+		}
+	})
+	t.Run("a file of another hash is refused, and the cluster is not touched", func(t *testing.T) {
+		exit, said, calls := stubbedAt(t, deployCopy(t, strings.Repeat("0", 64)), "kind-quorum-platform-e2e")
+		if exit == 0 || !strings.Contains(said, "GATEWAY_CRDS_SHA256") {
+			t.Errorf("deploy.sh exited %d and said %q, want it refused with the name of the pin", exit, said)
+		}
+		if found := applies(calls); len(found) != 0 {
+			t.Errorf("deploy.sh applied %q, a file that is not the one that is pinned", found)
+		}
+	})
+}
+
+// A bump of the version alone would leave the hash of the release before, which deploy.sh refuses: Renovate's one match holds both, by
+// the datasource that finds a file's hash in the next release.
+func TestRenovateMovesTheGatewayAPIsHashWithItsVersion(t *testing.T) {
+	var config struct {
+		CustomManagers []struct {
+			ManagerFilePatterns []string `yaml:"managerFilePatterns"`
+			MatchStrings        []string `yaml:"matchStrings"`
+		} `yaml:"customManagers"`
+	}
+	if err := yaml.Unmarshal([]byte(readFile(t, repoRoot(t), "renovate.json")), &config); err != nil {
+		t.Fatal(err)
+	}
+	moved := map[string][3]string{}
+	for _, manager := range config.CustomManagers {
+		if !slices.Equal(manager.ManagerFilePatterns, []string{`/^ci/kind/versions\.env$/`}) {
+			continue
+		}
+		for _, match := range manager.MatchStrings {
+			read := regexp.MustCompile(match)
+			for _, found := range read.FindAllStringSubmatch(readFile(t, repoRoot(t), versionsFile), -1) {
+				group := func(name string) string {
+					if i := read.SubexpIndex(name); i >= 0 {
+						return found[i]
+					}
+					return ""
+				}
+				moved[group("depName")] = [3]string{group("datasource"), group("currentValue"), group("currentDigest")}
+			}
+		}
+	}
+	pins := versions(t)
+	for name, want := range map[string][3]string{
+		"kubernetes-sigs/gateway-api":                  {"github-release-attachments", pins["GATEWAY_API_VERSION"], pins["GATEWAY_CRDS_SHA256"]},
+		"ghcr.io/cloudnative-pg/charts/cloudnative-pg": {"docker", pins["CNPG_OPERATOR_CHART_VERSION"], ""},
+		"registry.k8s.io/e2e-test-images/agnhost":      {"docker", pins["PROBE_IMAGE_VERSION"], ""},
+	} {
+		if moved[name] != want {
+			t.Errorf("Renovate reads %q for %s, want its datasource, version and hash %q", moved[name], name, want)
+		}
 	}
 }
 
@@ -438,18 +521,57 @@ func TestTheTestProviderImageIsBuiltAndNeverPushed(t *testing.T) {
 	}
 }
 
-// stubbed runs deploy.sh with every tool it could change a cluster with replaced by a stub that
-// logs its call, and kubectl's current context said to be context. It returns what the script
-// exited with and said, and what the stubs were called with, in order.
+// servedManifest is what the stub of curl downloads, whatever it is asked for.
+const servedManifest = "kind: CustomResourceDefinition\n"
+
+// deployCopy is a repository of its own, holding a copy of ci/kind/deploy.sh and of versions.env with the Gateway API's file pinned at
+// that hash. It returns its root.
+func deployCopy(t *testing.T, hash string) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(kindDir)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pins := regexp.MustCompile(`(?m)^GATEWAY_CRDS_SHA256=.*$`).ReplaceAllString(readFile(t, repoRoot(t), versionsFile), "GATEWAY_CRDS_SHA256="+hash)
+	for file, content := range map[string]string{deployScript: readFile(t, repoRoot(t), deployScript), versionsFile: pins} {
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(file)), []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+// stubbed is stubbedAt with the repository's own script and pins.
 func stubbed(t *testing.T, context string) (exit int, said string, calls []string) {
+	t.Helper()
+	return stubbedAt(t, repoRoot(t), context)
+}
+
+// stubbedAt runs the deploy.sh under root with every tool it could change a cluster with replaced by a stub that logs its call, and
+// kubectl's current context said to be context. The stub of curl writes servedManifest where it is told to, and openssl's still
+// hashes. It returns what the script exited with and said, and what the stubs were called with, in order.
+func stubbedAt(t *testing.T, root, context string) (exit int, said string, calls []string) {
 	t.Helper()
 	bin := t.TempDir()
 	log := filepath.Join(t.TempDir(), "calls")
 	stub := `#!/bin/sh
 echo "$(basename "$0") $*" >> "$STUB_LOG"
 `
-	for _, tool := range []string{"helm", "kind", "openssl", "curl", "docker"} {
-		if err := os.WriteFile(filepath.Join(bin, tool), []byte(stub), 0o700); err != nil {
+	openssl, err := exec.LookPath("openssl")
+	if err != nil {
+		t.Fatal("openssl is not on the PATH: deploy.sh needs it, and so does its test")
+	}
+	for tool, more := range map[string]string{
+		"helm": "", "kind": "", "docker": "",
+		"openssl": `if [ "$1" = dgst ]; then exec '` + openssl + `' "$@"; fi
+`,
+		"curl": `while [ $# -gt 0 ]; do
+  if [ "$1" = --output ]; then printf '%s' "$STUB_SERVED" > "$2"; fi
+  shift
+done
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, tool), []byte(stub+more), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -462,12 +584,12 @@ fi
 		t.Fatal(err)
 	}
 
-	cmd := exec.CommandContext(t.Context(), "sh", filepath.Join(repoRoot(t), filepath.FromSlash(deployScript)))
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB_LOG="+log, "STUB_CONTEXT="+context, "KUBECONFIG="+filepath.Join(bin, "none"))
+	cmd := exec.CommandContext(t.Context(), "sh", filepath.Join(root, filepath.FromSlash(deployScript)))
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB_LOG="+log, "STUB_CONTEXT="+context,
+		"STUB_SERVED="+servedManifest, "KUBECONFIG="+filepath.Join(bin, "none"))
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	if err != nil {
+	if err := cmd.Run(); err != nil {
 		exitError, ok := err.(*exec.ExitError)
 		if !ok {
 			t.Fatalf("running %s: %v", deployScript, err)

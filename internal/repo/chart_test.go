@@ -4,9 +4,11 @@ package repo
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/goccy/go-yaml"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 // These tests render the chart with `helm template` and read what it renders, never the
@@ -43,9 +46,10 @@ type object struct {
 }
 
 type metadata struct {
-	Name      string            `yaml:"name"`
-	Namespace string            `yaml:"namespace"`
-	Labels    map[string]string `yaml:"labels"`
+	Name        string            `yaml:"name"`
+	Namespace   string            `yaml:"namespace"`
+	Labels      map[string]string `yaml:"labels"`
+	Annotations map[string]string `yaml:"annotations"`
 }
 
 type deployment struct {
@@ -746,6 +750,74 @@ func TestTheChartRendersTheCIIssuersAndTheirEgress(t *testing.T) {
 	})
 }
 
+// A NetworkPolicy matches the port the peer's pod listens on, which a URL that names a Service, or an address behind a proxy, does
+// not say.
+func TestTheEgressPortsFollowTheURLUnlessNamed(t *testing.T) {
+	const issuer, collector = "203.0.113.0/24", "198.51.100.0/24"
+	ports := func(t *testing.T, egress string) map[string]string {
+		t.Helper()
+		policy := only(t, render(t, "oidc:\n  issuer: https://keycloak.example.com/realms/example\notel:\n  endpoint: http://collector.example.com:4318\n"+
+			"networkPolicy:\n  enabled: true\n  egress:\n    oidc:\n    - ipBlock:\n        cidr: "+issuer+"\n    otel:\n    - ipBlock:\n        cidr: "+collector+"\n"+egress), "NetworkPolicy")
+		found := map[string]string{}
+		for _, rule := range policy.Spec["egress"].([]any) {
+			if cidr, ok := at(rule, "to", "0", "ipBlock", "cidr").(string); ok && cidr != "" {
+				if opened, _ := at(rule, "ports").([]any); len(opened) != 1 {
+					t.Errorf("the rule to %s opens %v, want one port", cidr, opened)
+				}
+				found[cidr] = fmt.Sprint(at(rule, "ports", "0", "port"))
+			}
+		}
+		return found
+	}
+	for name, tc := range map[string]struct {
+		egress string
+		want   map[string]string
+	}{
+		"neither named":          {"", map[string]string{issuer: "443", collector: "4318"}},
+		"named null, as unnamed": {"    oidcPort: null\n    otelPort: null\n", map[string]string{issuer: "443", collector: "4318"}},
+		"the issuer's named":     {"    oidcPort: 8443\n", map[string]string{issuer: "8443", collector: "4318"}},
+		"the collector's named":  {"    otelPort: 14318\n", map[string]string{issuer: "443", collector: "14318"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := ports(t, tc.egress); !maps.Equal(got, tc.want) {
+				t.Errorf("the egress opens %v, want %v", got, tc.want)
+			}
+		})
+	}
+	for _, port := range []string{"0", "65536", "https"} {
+		t.Run("a port that is none is refused, "+port, func(t *testing.T) {
+			for _, key := range []string{"oidcPort", "otelPort"} {
+				_, stderr, err := helm(t, append(templateArgs(t), "--set", "networkPolicy.egress."+key+"="+port)...)
+				requireDependency(t, stderr)
+				if err == nil {
+					t.Errorf("helm template took networkPolicy.egress.%s %s, want it refused", key, port)
+				}
+			}
+		})
+	}
+}
+
+// helm test of a release runs what its dependency marks as a test, which the chart can neither change nor turn off. The deploy page
+// and the chart's README say what it is and why not to run it: when a newer dependency changes it, they are what to change.
+func TestTheOneHelmTestIsTheDependencysPingWhichTheRestrictedLevelRefuses(t *testing.T) {
+	var tests []object
+	for _, o := range render(t, "") {
+		if strings.Contains(o.Metadata.Annotations["helm.sh/hook"], "test") {
+			tests = append(tests, o)
+		}
+	}
+	if len(tests) != 1 || tests[0].Kind != "Job" || tests[0].Metadata.Name != cluster+"-ping-test" {
+		t.Fatalf("the release's tests are %+v, want the ping of the CloudNativePG chart alone", tests)
+	}
+	pod := at(tests[0].Spec, "template", "spec")
+	if got := at(pod, "containers", "0", "image"); got != "alpine:3.17" {
+		t.Errorf("the ping runs %v, want alpine:3.17, which the pages name", got)
+	}
+	if at(pod, "securityContext") != "" || at(pod, "containers", "0", "securityContext") != "" {
+		t.Error("the ping has a security context now: see whether a namespace of the restricted level takes it, and whether the pages still say not to run it")
+	}
+}
+
 func mustMarshal(t *testing.T, v any) []byte {
 	t.Helper()
 	raw, err := yaml.Marshal(v)
@@ -902,6 +974,17 @@ var invalid = []struct{ file, message string }{
 	{"external-migrator-secret-missing.yaml", "database.migrator.existingSecret is required when database.mode is external: a Secret whose key password holds the migrator's password"},
 	{"cnpg-role-secret-differs.yaml", "cnpg.cluster.roles must declare quorum_platform_app with passwordSecret.name equal to database.app.existingSecret"},
 	{"extra-env-reads-a-secret.yaml", "extraEnv entry DATABASE_EXTRA reads a Secret: a secret is never an environment variable, since every child process inherits it and /proc shows it, so remove the entry"},
+	{"containers-lose-a-default.yaml", "securityContext.capabilities.drop is taken away, which loosens the pods: remove the null that does it, and the chart's own value holds"},
+
+	// What the schema refuses, with the value's place in the values: helm writes the rest of the sentence.
+	{"pods-may-run-as-root.yaml", "'/podSecurityContext/runAsNonRoot': value must be true"},
+	{"pods-run-as-user-0.yaml", "'/podSecurityContext/runAsUser': minimum: got 0, want 1"},
+	{"pods-without-seccomp.yaml", "'/podSecurityContext/seccompProfile/type': value must be one of 'RuntimeDefault', 'Localhost'"},
+	{"containers-may-run-as-root.yaml", "'/securityContext/runAsNonRoot': value must be true"},
+	{"containers-write-their-root.yaml", "'/securityContext/readOnlyRootFilesystem': value must be true"},
+	{"containers-gain-privileges.yaml", "'/securityContext/allowPrivilegeEscalation': value must be false"},
+	{"containers-keep-capabilities.yaml", "'/securityContext/capabilities/drop'"},
+	{"containers-add-a-capability.yaml", "'/securityContext/capabilities': additional properties 'add' not allowed"},
 }
 
 func TestTheValidationRefusesEachMissingValueWithItsFix(t *testing.T) {
@@ -930,6 +1013,76 @@ func TestTheValidationRefusesEachMissingValueWithItsFix(t *testing.T) {
 				t.Errorf("helm refused with\n%s\nwant the sentence %q", stderr, row.message)
 			}
 		})
+	}
+}
+
+// A pod that may be loosened by a value is loosened by a copied one, so the schema refuses it, and tests/invalid holds a file for
+// each way. A null takes a default away, which is a way too, and the validation refuses it for each of these keys.
+func TestTheSchemaRefusesToLoosenThePods(t *testing.T) {
+	for _, path := range []string{
+		"podSecurityContext", "podSecurityContext.runAsNonRoot", "podSecurityContext.seccompProfile", "podSecurityContext.seccompProfile.type",
+		"securityContext", "securityContext.allowPrivilegeEscalation", "securityContext.readOnlyRootFilesystem", "securityContext.capabilities",
+		"securityContext.capabilities.drop",
+	} {
+		t.Run(path+" taken away", func(t *testing.T) {
+			_, stderr, err := helm(t, append(templateArgs(t), "--set", path+"=null")...)
+			requireDependency(t, stderr)
+			if err == nil || !strings.Contains(stderr, path) || !strings.Contains(stderr, "is taken away") {
+				t.Errorf("helm template of the chart with %s taken away (%v) said\n%s\nwant it refused, in a sentence that names it", path, err, stderr)
+			}
+		})
+	}
+	t.Run("a stricter pod is taken", func(t *testing.T) {
+		pod := asDeployment(t, render(t, "podSecurityContext:\n  runAsUser: 10001\n  seccompProfile:\n    type: Localhost\n    localhostProfile: profiles/platform.json\n"+
+			"securityContext:\n  runAsNonRoot: true\n  capabilities:\n    drop:\n      - ALL\n      - NET_RAW\n")).Spec.Template.Spec
+		if pod.SecurityContext.SeccompProfile.Type != "Localhost" || pod.SecurityContext.RunAsUser == nil || *pod.SecurityContext.RunAsUser != 10001 {
+			t.Errorf("the pod's security context is %+v, want the user 10001 under a profile of the node", pod.SecurityContext)
+		}
+	})
+}
+
+// An editor and CI's `Lint chart schema` hold a deployer's file to the schema by itself, without the chart's own values, as helm never
+// does. So the schema says what a value may be, and what has to be there is validation.yaml's to say.
+func TestAValuesFileIsHeldToTheSchemaByItself(t *testing.T) {
+	decoded := func(text string) any {
+		t.Helper()
+		var values any
+		if err := yaml.Unmarshal([]byte(text), &values); err != nil {
+			t.Fatal(err)
+		}
+		inJSON, err := json.Marshal(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		document, err := jsonschema.UnmarshalJSON(bytes.NewReader(inJSON))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return document
+	}
+	compiler := jsonschema.NewCompiler()
+	if err := compiler.AddResource("quorum:///values", decoded(readFile(t, repoRoot(t), chartDir+"/values.schema.json"))); err != nil {
+		t.Fatal(err)
+	}
+	schema, err := compiler.Compile("quorum:///values")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"the chart's own":               readFile(t, repoRoot(t), chartDir+"/values.yaml"),
+		"the one CI lints the chart by": readFile(t, repoRoot(t), chartDir+"/ci/test-values.yaml"),
+		"the kind cluster's":            readFile(t, repoRoot(t), "ci/kind/values.yaml"),
+		"one that names a user":         "podSecurityContext:\n  runAsUser: 10001\nsecurityContext:\n  runAsUser: 10001\n",
+		"one that names a profile":      "podSecurityContext:\n  seccompProfile:\n    localhostProfile: profiles/platform.json\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := schema.Validate(decoded(text)); err != nil {
+				t.Errorf("the schema refuses it: %v", err)
+			}
+		})
+	}
+	if err := schema.Validate(decoded("securityContext:\n  readOnlyRootFilesystem: false\n")); err == nil {
+		t.Error("the schema takes a file that loosens the pods")
 	}
 }
 

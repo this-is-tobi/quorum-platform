@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,11 +16,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/runner"
 )
 
@@ -259,6 +264,152 @@ func TestTheBootstrapAdminSignsInAndUploads(t *testing.T) {
 	if len(queue.Rows) == 0 || queue.Total == 0 {
 		t.Errorf("the project's findings are %d rows of %d after an upload of a result with one kept finding, want it read back", len(queue.Rows), queue.Total)
 	}
+}
+
+// The chart runs two pods, and a Gateway sends each request to either: what one holds, the other must know. Each pod is reached here by
+// its own name, since a Service's forward stays with one of them.
+func TestBothReplicasServeAndShareASession(t *testing.T) {
+	d := deploy(t)
+	var pods podList
+	kubectlJSON(t, &pods, "get", "pods", "--namespace", namespace, "--selector", "app.kubernetes.io/name="+release, "--field-selector", "status.phase=Running")
+	if len(pods.Items) != 2 {
+		t.Fatalf("%d pods of the platform run, want 2", len(pods.Items))
+	}
+	one, two := pods.Items[0].Metadata.Name, pods.Items[1].Metadata.Name
+	ports := map[string]int{one: forward(t, "pod/"+one, appPort), two: forward(t, "pod/"+two, appPort)}
+
+	// The sign-in begins on one pod, and the provider sends the person back to the other.
+	d.browser.at(t, d.pool, ports[one], ports[two]).signIn(t, adminSubject)
+	for name, port := range ports {
+		var me struct {
+			Role string `json:"role"`
+		}
+		d.browser.at(t, d.pool, port).getJSON(t, "/v1/me", &me)
+		if me.Role != "admin" {
+			t.Errorf("the pod %s answers the role %q to the session, want admin", name, me.Role)
+		}
+	}
+
+	// Acts on both at once: each leaves an entry, and the entries take their places in one chain.
+	const acts = 6
+	started := time.Now().UnixNano()
+	slug := func(pod string, act int) string { return fmt.Sprintf("%s-%d-%d", pod[len(pod)-5:], started, act) }
+	outcomes := make(chan string, 2*acts)
+	var sent sync.WaitGroup
+	for name, port := range ports {
+		pod := d.browser.at(t, d.pool, port)
+		for act := range acts {
+			sent.Go(func() {
+				project := fmt.Sprintf(`{"repository":"https://github.com/example/%[1]s","name":"%[1]s","slug":"%[1]s","defaultBranch":"main"}`, slug(name, act))
+				request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, platformURL("/v1/projects"), strings.NewReader(project))
+				if err != nil {
+					outcomes <- err.Error()
+					return
+				}
+				request.Header.Set("X-Quorum-Platform", "1")
+				request.Header.Set("Content-Type", "application/json")
+				response, err := pod.Do(request)
+				if err != nil {
+					outcomes <- err.Error()
+					return
+				}
+				defer response.Body.Close()
+				if response.StatusCode != http.StatusCreated {
+					outcomes <- fmt.Sprintf("adding %s on the pod %s answered %d", slug(name, act), name, response.StatusCode)
+				}
+			})
+		}
+	}
+	sent.Wait()
+	close(outcomes)
+	for failure := range outcomes {
+		t.Error(failure)
+	}
+	made := wholeChain(t, d.browser)
+	for name := range ports {
+		for act := range acts {
+			if made[slug(name, act)] != 1 {
+				t.Errorf("the trail holds %d entries of the project %s, which the pod %s made, want one", made[slug(name, act)], slug(name, act), name)
+			}
+		}
+	}
+
+	if out, content := d.browser.at(t, d.pool, ports[two]).do(t, http.MethodPost, platformURL("/auth/logout"), nil, ""); out.StatusCode >= 300 {
+		t.Fatalf("the sign-out on the pod %s answered %d: %s", two, out.StatusCode, content)
+	}
+	if me, _ := d.browser.at(t, d.pool, ports[one]).do(t, http.MethodGet, platformURL("/v1/me"), nil, ""); me.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the pod %s answers %d to a session that ended on the other, want 401", one, me.StatusCode)
+	}
+}
+
+// wholeChain reads the audit trail to its first entry and computes every hash again from what the API answers, as a tool of an
+// auditor's own does. It returns how many entries say that a project was made, by the project's slug.
+func wholeChain(t *testing.T, b *browser) (made map[string]int) {
+	t.Helper()
+	type subject struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+	}
+	type entry struct {
+		Seq     int64           `json:"seq"`
+		At      time.Time       `json:"at"`
+		Actor   subject         `json:"actor"`
+		Action  string          `json:"action"`
+		Object  subject         `json:"object"`
+		Project *subject        `json:"project"`
+		Detail  json.RawMessage `json:"detail"`
+		Hash    string          `json:"hash"`
+	}
+	var entries []entry
+	for cursor, more := "", true; more; {
+		var page struct {
+			Entries []entry `json:"entries"`
+			Next    string  `json:"next"`
+		}
+		b.getJSON(t, "/v1/audit?cursor="+cursor, &page)
+		entries = append(entries, page.Entries...)
+		cursor, more = page.Next, page.Next != ""
+	}
+	slices.Reverse(entries)
+
+	idOf := func(text string) uuid.UUID {
+		if text == "" {
+			return uuid.Nil
+		}
+		id, err := uuid.Parse(text)
+		if err != nil {
+			t.Fatalf("the trail names the id %q: %v", text, err)
+		}
+		return id
+	}
+	made = map[string]int{}
+	var before audit.Hash
+	for i, e := range entries {
+		if e.Seq != int64(i+1) {
+			t.Fatalf("the entry in the place %d is numbered %d, want one chain from 1 with no gap", i+1, e.Seq)
+		}
+		detail, err := audit.ReadDetail(e.Detail)
+		if err != nil {
+			t.Fatalf("the detail of the entry %d is %s: %v", e.Seq, e.Detail, err)
+		}
+		recorded := audit.Recorded{Seq: e.Seq, At: e.At, Prev: before, Entry: audit.Entry{
+			Actor: audit.Actor{Type: e.Actor.Type, ID: idOf(e.Actor.ID)}, Action: audit.Action(e.Action),
+			ObjectType: e.Object.Type, ObjectID: e.Object.ID, Detail: detail,
+		}}
+		if e.Project != nil {
+			recorded.Project = idOf(e.Project.ID)
+		}
+		sum, err := recorded.Sum()
+		if err != nil || hex.EncodeToString(sum[:]) != e.Hash {
+			t.Fatalf("the entry %d, %s, hashes to %x (%v), and the trail says %s: it does not follow the one before it", e.Seq, e.Action, sum, err, e.Hash)
+		}
+		before = sum
+		if recorded.Action == audit.ProjectCreated {
+			slug, _ := detail["slug"].(string)
+			made[slug]++
+		}
+	}
+	return made
 }
 
 func TestAChangeOfAccessWaitsForASignInOfTheStrengthTheChartNames(t *testing.T) {

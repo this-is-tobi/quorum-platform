@@ -7,9 +7,9 @@
 config:
   publicUrl: https://platform.e2e.example.com
   # The CI forge's Service, whose name its certificate is issued for, in place of GitHub Actions' issuer, which a
-  # kind cluster does not reach. Its port is the one the forge listens on, as the sign-in provider's is: the chart
-  # takes the network policy's egress port for it from egress.ci.port, which names the same number below. The platform
-  # trusts the throwaway authority's certificate for it as it does for the sign-in provider (oidc.caBundle).
+  # kind cluster does not reach. Its port is the one the forge listens on: the chart takes the network policy's egress
+  # port for it from egress.ci.port, which names the same number below. The platform trusts the throwaway authority's
+  # certificate for it as it does for the sign-in provider (oidc.caBundle).
   ciIssuers:
   - https://ci-test-forge.quorum-platform-e2e.svc:8443
 
@@ -18,11 +18,9 @@ image:
   pullPolicy: Never
 
 oidc:
-  # The test provider's Service, whose name its certificate is issued for. The port is the one the provider
-  # listens on, because the chart takes the network policy's egress port for the issuer from this URL, and a
-  # NetworkPolicy matches the port of the pod and not of a Service: ci/kind/oidc-test-provider.yaml gives its
-  # Service and its container the same number.
-  issuer: https://oidc-test-provider.quorum-platform-e2e.svc:8443
+  # The test provider's Service, whose name its certificate is issued for, on the port of an https address that names
+  # none. The provider's pod listens on another, which egress.oidcPort names below.
+  issuer: https://oidc-test-provider.quorum-platform-e2e.svc
   existingSecret: quorum-platform-oidc
   # The throwaway authority's certificate, which the Gateway's policy below trusts too, so one key serves both.
   caBundle:
@@ -81,6 +79,8 @@ networkPolicy:
     - podSelector:
         matchLabels:
           app.kubernetes.io/name: oidc-test-provider
+    # The port the provider's pod listens on, behind its Service's 443.
+    oidcPort: 8443
     # The CI forge's pods alone, on the port they listen on: the rule that lets the platform fetch a CI issuer's keys,
     # and the only one that selects them, so that the exchange cannot answer without it. ci-test-forge.yaml says why
     # they are not the sign-in provider's pods.

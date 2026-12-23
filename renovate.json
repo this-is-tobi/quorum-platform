@@ -41,10 +41,10 @@
     },
     {
       "customType": "regex",
-      "description": "What the kind test installs beside the chart, each pin marked with a 'renovate:' comment on the line above it in ci/kind/versions.env, which names the datasource and the dependency.",
+      "description": "What the kind test installs beside the chart, each pin marked with a 'renovate:' comment on the line above it in ci/kind/versions.env, which names the datasource and the dependency. A pin followed by its file's hash moves with it, by the datasource that finds a file's hash in the next release (github-release-attachments).",
       "managerFilePatterns": ["/^ci/kind/versions\\.env$/"],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z_]+=(?<currentValue>[^\\s]+)"
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z_]+=(?<currentValue>[^\\s]+)(?:\\n[A-Z_]+_SHA256=(?<currentDigest>[0-9a-f]{64}))?"
       ]
     },
     {

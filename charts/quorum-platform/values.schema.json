@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "quorum-platform values",
-  "description": "Every object the chart owns refuses a key it does not know, so a misspelt value is an error at install and never a setting that silently does nothing. The cnpg object is CloudNativePG's cluster chart's own, which has its schema. A value whose refusal names its fix (database.mode, image.digest and the required ones) is refused by templates/validation.yaml instead, so that its message is read.",
+  "description": "Every object the chart owns refuses a key it does not know, so a misspelt value is an error at install and never a setting that silently does nothing. The cnpg object is CloudNativePG's cluster chart's own, which has its schema. A value whose refusal names its fix (database.mode, image.digest and the required ones) is refused by templates/validation.yaml instead, so that its message is read. The security contexts take no value that loosens the pods: what the restricted pod security level asks and a root filesystem nothing writes are constants. A null that takes one of them away is validation.yaml's to refuse, since a file of your own holds to this schema by itself too, with none of the chart's defaults.",
   "type": "object",
   "additionalProperties": false,
   "definitions": {
@@ -29,7 +29,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "type": { "type": "string", "enum": ["RuntimeDefault", "Localhost", "Unconfined"] },
+        "type": { "type": "string", "enum": ["RuntimeDefault", "Localhost"] },
         "localhostProfile": { "type": "string" }
       }
     },
@@ -39,6 +39,11 @@
     },
     "port": {
       "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "portOrNone": {
+      "type": ["integer", "null"],
       "minimum": 1,
       "maximum": 65535
     }
@@ -194,7 +199,9 @@
           "additionalProperties": false,
           "properties": {
             "oidc": { "$ref": "#/definitions/peers" },
+            "oidcPort": { "$ref": "#/definitions/portOrNone" },
             "otel": { "$ref": "#/definitions/peers" },
+            "otelPort": { "$ref": "#/definitions/portOrNone" },
             "ci": {
               "type": "object",
               "additionalProperties": false,
@@ -244,8 +251,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "runAsNonRoot": { "type": "boolean" },
-        "runAsUser": { "type": "integer", "minimum": 0 },
+        "runAsNonRoot": { "const": true },
+        "runAsUser": { "type": "integer", "minimum": 1 },
         "runAsGroup": { "type": "integer", "minimum": 0 },
         "fsGroup": { "type": "integer", "minimum": 0 },
         "fsGroupChangePolicy": { "type": "string", "enum": ["OnRootMismatch", "Always"] },
@@ -257,18 +264,17 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "allowPrivilegeEscalation": { "type": "boolean" },
-        "readOnlyRootFilesystem": { "type": "boolean" },
-        "runAsNonRoot": { "type": "boolean" },
-        "runAsUser": { "type": "integer", "minimum": 0 },
+        "allowPrivilegeEscalation": { "const": false },
+        "readOnlyRootFilesystem": { "const": true },
+        "runAsNonRoot": { "const": true },
+        "runAsUser": { "type": "integer", "minimum": 1 },
         "runAsGroup": { "type": "integer", "minimum": 0 },
         "seccompProfile": { "$ref": "#/definitions/seccompProfile" },
         "capabilities": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "drop": { "type": "array", "items": { "type": "string" } },
-            "add": { "type": "array", "items": { "type": "string" } }
+            "drop": { "type": "array", "items": { "type": "string" }, "contains": { "const": "ALL" } }
           }
         }
       }

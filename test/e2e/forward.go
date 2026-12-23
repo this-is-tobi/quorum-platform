@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -37,7 +38,7 @@ const (
 	service = release
 
 	providerService = "oidc-test-provider"
-	providerPort    = 8443
+	providerPort    = 443
 
 	// The CI forge, a Deployment of its own (ci/kind/ci-test-forge.yaml) whose issuer is its Service's address: the
 	// platform fetches its keys through the network policy's egress.ci, and a job asks it for a token.
@@ -133,7 +134,7 @@ func requireKind(t *testing.T) {
 
 var forwarding = regexp.MustCompile(`Forwarding from 127\.0\.0\.1:(\d+) -> \d+`)
 
-// forward port-forwards a local port on the loopback to a port of target (`svc/name`), for the
+// forward port-forwards a local port on the loopback to a port of target (`svc/name` or `pod/name`), for the
 // test, and returns the local port.
 func forward(t *testing.T, target string, remotePort int) int {
 	t.Helper()
@@ -196,7 +197,7 @@ func authority(t *testing.T) *x509.CertPool {
 // that follows, see one issuer's URL, and a job that asks the forge for a token reaches it by the
 // name its tokens carry.
 type route struct {
-	platform, provider, forge *http.Transport
+	platform, provider, forge http.RoundTripper
 }
 
 func (r route) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -209,6 +210,29 @@ func (r route) RoundTrip(request *http.Request) (*http.Response, error) {
 		return r.forge.RoundTrip(request)
 	}
 	return nil, fmt.Errorf("e2e: the client reaches %s, %s and %s, not %s", publicHost, issuerHost(), forgeHost(), request.URL.Host)
+}
+
+// turns sends each request through the next of its ways out, as a Gateway that sends a person's requests to one pod and then to
+// another.
+type turns struct {
+	ways []http.RoundTripper
+	sent atomic.Int64
+}
+
+func (w *turns) RoundTrip(request *http.Request) (*http.Response, error) {
+	return w.ways[int(w.sent.Add(1)-1)%len(w.ways)].RoundTrip(request)
+}
+
+// throughTLS is a way out to a forwarded port, over TLS to a server of that name, which the throwaway CA vouches for. An empty name is
+// the one of the address each request names.
+func throughTLS(t *testing.T, pool *x509.CertPool, port int, name string) *http.Transport {
+	t.Helper()
+	transport := &http.Transport{
+		DialContext:     dialer(port),
+		TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: name, MinVersion: tls.VersionTLS12},
+	}
+	t.Cleanup(transport.CloseIdleConnections)
+	return transport
 }
 
 // dialer always dials the forwarded port, whatever address the request names.
@@ -235,29 +259,31 @@ func newBrowser(t *testing.T, pool *x509.CertPool, appForward, providerForward, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	platform := &http.Transport{
-		DialContext:     dialer(appForward),
-		TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: serviceHost(), MinVersion: tls.VersionTLS12},
-	}
-	provider := &http.Transport{
-		DialContext:     dialer(providerForward),
-		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
-	}
-	forge := &http.Transport{
-		DialContext:     dialer(forgeForward),
-		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
-	}
-	t.Cleanup(func() {
-		platform.CloseIdleConnections()
-		provider.CloseIdleConnections()
-		forge.CloseIdleConnections()
-	})
 	return &browser{Client: &http.Client{
-		Transport:     route{platform: platform, provider: provider, forge: forge},
+		Transport: route{
+			platform: throughTLS(t, pool, appForward, serviceHost()),
+			provider: throughTLS(t, pool, providerForward, ""),
+			forge:    throughTLS(t, pool, forgeForward, ""),
+		},
 		Jar:           jar,
 		Timeout:       30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
+}
+
+// at is the same browser, its cookies with it, whose requests for the platform go to the pods behind these forwarded ports, each in its
+// turn.
+func (b *browser) at(t *testing.T, pool *x509.CertPool, pods ...int) *browser {
+	t.Helper()
+	way := &turns{}
+	for _, port := range pods {
+		way.ways = append(way.ways, throughTLS(t, pool, port, serviceHost()))
+	}
+	elsewhere := *b.Client
+	out := elsewhere.Transport.(route)
+	out.platform = way
+	elsewhere.Transport = out
+	return &browser{Client: &elsewhere}
 }
 
 // platformURL is an address of the platform under the public URL.

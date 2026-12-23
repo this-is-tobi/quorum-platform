@@ -1,0 +1,3 @@
+podSecurityContext:
+  seccompProfile:
+    type: Unconfined

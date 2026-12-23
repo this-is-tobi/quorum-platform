@@ -125,8 +125,8 @@ func TestTheKindValuesOpenTheEgressToTheProvidersOwnPort(t *testing.T) {
 	service := provider["Service"]
 	servicePort := fmt.Sprint(at(service, "spec", "ports", "0", "port"))
 	containerPort := fmt.Sprint(at(provider["Deployment"], "spec", "template", "spec", "containers", "0", "ports", "0", "containerPort"))
-	if servicePort != containerPort {
-		t.Fatalf("the provider's Service listens on %s and its container on %s: a NetworkPolicy matches the container's port, and the issuer's URL names the Service's", servicePort, containerPort)
+	if servicePort == containerPort {
+		t.Fatalf("the provider's Service and its container both listen on %s: the port egress.oidcPort names is then the one of the issuer's URL, and a sign-in on the cluster proves nothing of it", servicePort)
 	}
 
 	policy := only(t, kindRender(t), "NetworkPolicy")
@@ -138,7 +138,7 @@ func TestTheKindValuesOpenTheEgressToTheProvidersOwnPort(t *testing.T) {
 		}
 		found = true
 		if got := fmt.Sprint(at(rule, "ports", "0", "port")); got != containerPort {
-			t.Errorf("the policy opens the egress to the provider's pods on port %s, want %s, the one they listen on and the issuer's URL names", got, containerPort)
+			t.Errorf("the policy opens the egress to the provider's pods on port %s, want %s, the one they listen on, whatever port the issuer's URL names", got, containerPort)
 		}
 	}
 	if !found {
@@ -160,11 +160,14 @@ func TestTheKindValuesNameTheIssuerOfTheNamespaceTheScriptMakes(t *testing.T) {
 	if issuer == nil {
 		t.Fatalf("%s/values.yaml names no issuer", kindDir)
 	}
-	want := "https://oidc-test-provider." + made[1] + ".svc:" + fmt.Sprint(at(providerManifest(t)["Service"], "spec", "ports", "0", "port"))
-	if issuer[1] != want {
-		t.Errorf("the issuer is %s, want %s: the provider's Service in the namespace %s the script makes, at its port", issuer[1], want, made[1])
+	if port := fmt.Sprint(at(providerManifest(t)["Service"], "spec", "ports", "0", "port")); port != "443" {
+		t.Fatalf("the provider's Service listens on %s, want 443, the port of an issuer's URL that names none", port)
 	}
-	if !strings.Contains(readFile(t, repoRoot(t), kindDir+"/oidc-test-provider.yaml"), "--issuer="+want) {
+	want := "https://oidc-test-provider." + made[1] + ".svc"
+	if issuer[1] != want {
+		t.Errorf("the issuer is %s, want %s: the provider's Service in the namespace %s the script makes", issuer[1], want, made[1])
+	}
+	if !strings.Contains(readFile(t, repoRoot(t), kindDir+"/oidc-test-provider.yaml"), "--issuer="+want+"\n") {
 		t.Errorf("the provider is not told its issuer is %s: it would name another to the platform", want)
 	}
 }
