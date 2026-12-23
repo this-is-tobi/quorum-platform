@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"syscall"
 	"time"
@@ -201,6 +202,10 @@ func serve(args []string, env func(string) (string, bool), stderr io.Writer) int
 	// format and level as the rest.
 	logger := obs.Logger(cfg, stderr)
 	slog.SetDefault(logger)
+	if limit, container := memoryLimit(os.ReadFile, env); limit > 0 {
+		debug.SetMemoryLimit(limit)
+		logger.Info("choice", "line", memoryLine(limit, container))
+	}
 	database, err := store.Open(ctx, cfg.Database)
 	if err != nil {
 		fmt.Fprintf(stderr, "serve: %v\n", err)
