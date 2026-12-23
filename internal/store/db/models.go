@@ -39,7 +39,7 @@ type Deployment struct {
 type DeviceLogin struct {
 	ID         uuid.UUID
 	OrgID      uuid.UUID
-	ProjectID  uuid.UUID
+	ProjectID  *uuid.UUID
 	DeviceHash []byte
 	UserHash   []byte
 	State      string

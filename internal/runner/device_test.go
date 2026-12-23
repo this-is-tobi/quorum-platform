@@ -252,19 +252,22 @@ func TestAFileThatCannotBeReadBeginsNoSignIn(t *testing.T) {
 	}
 }
 
-func TestAProjectThePlatformDoesNotKnowIsRefusedAtTheStart(t *testing.T) {
+// The platform does not say to a terminal that no one signed in from that a project does not exist: the page it sends the person
+// to does, and the terminal waits as it would for any project, until the code ends.
+func TestAProjectThePlatformDoesNotKnowIsSaidOnItsPageAndNotAtTheTerminal(t *testing.T) {
 	w := newTerminalWorld(t)
-
-	got := w.run(t, nil, nil, "--project", "no-such-project")
+	late := func(n int, _ string) {
+		if n == 1 {
+			w.clock.Advance(10 * time.Minute)
+		}
+	}
 
 	// A later --project is the one the flags keep.
-	want := "refused: The device sign-in request is malformed: it needs client_id quorum-runner and the resource of a project of " +
-		"this platform, each once, as RFC 8628 writes them.\n"
-	if got.code != runner.ExitRefused || got.stderr != want || got.stdout != "" {
-		t.Errorf("exit %d, stdout %q, stderr %q, want 2, nothing and %q", got.code, got.stdout, got.stderr, want)
-	}
-	if len(w.sleeps.got()) != 0 {
-		t.Errorf("the terminal waited %v after a refused start, want no wait", w.sleeps.got())
+	got := w.run(t, nil, late, "--project", "no-such-project")
+
+	shown := strings.Replace(w.shownLines(t, got.stderr), "/projects/"+project+"/", "/projects/no-such-project/", 1)
+	if want := shown + "could not submit: the code expired before it was allowed\n"; got.code != runner.ExitCouldNot || got.stderr != want || got.stdout != "" {
+		t.Errorf("exit %d, stdout %q, stderr %q, want 1, nothing and %q", got.code, got.stdout, got.stderr, want)
 	}
 }
 

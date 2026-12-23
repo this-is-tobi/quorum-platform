@@ -1,9 +1,10 @@
 -- name: InsertDeviceLogin :one
 -- A sign-in that a terminal began, kept as the hash of each of its two codes. A user code that a sign-in of the
 -- project that waits holds already is not stored and returns no row, so that the caller draws another: the unique
--- index of the waiting codes is the guard, and "do nothing" keeps the transaction usable for the next draw.
+-- index of the waiting codes is the guard, and "do nothing" keeps the transaction usable for the next draw. A sign-in
+-- with no project is one that was begun for a slug that takes no results: it waits and ends, and is never decided.
 insert into device_logins (org_id, project_id, device_hash, user_hash, created_at, expires_at)
-values (app_org(), sqlc.arg(project_id), sqlc.arg(device_hash), sqlc.arg(user_hash), sqlc.arg(created_at), sqlc.arg(expires_at))
+values (app_org(), sqlc.narg(project_id), sqlc.arg(device_hash), sqlc.arg(user_hash), sqlc.arg(created_at), sqlc.arg(expires_at))
 on conflict (project_id, user_hash) where state = 'pending' do nothing
 returning id;
 
@@ -14,7 +15,7 @@ returning id;
 -- clock, the one that began the sign-in.
 update device_logins
 set state = sqlc.arg(state), person_id = sqlc.arg(person_id)::uuid, decided_at = sqlc.arg(now)::timestamptz
-where project_id = sqlc.arg(project_id) and user_hash = sqlc.arg(user_hash) and state = 'pending' and expires_at > sqlc.arg(now)::timestamptz
+where project_id = sqlc.arg(project_id)::uuid and user_hash = sqlc.arg(user_hash) and state = 'pending' and expires_at > sqlc.arg(now)::timestamptz
 returning decided_at::timestamptz as decided_at;
 
 -- name: DeviceLoginStartedAt :one
@@ -22,7 +23,7 @@ returning decided_at::timestamptz as decided_at;
 -- what a code is before it shows what it would allow and changes nothing. What it finds is what DecideDeviceLogin
 -- would decide: a code that was decided, used or ended, or that no sign-in of this project holds, is not found.
 select created_at from device_logins
-where project_id = sqlc.arg(project_id) and user_hash = sqlc.arg(user_hash) and state = 'pending' and expires_at > sqlc.arg(now)::timestamptz;
+where project_id = sqlc.arg(project_id)::uuid and user_hash = sqlc.arg(user_hash) and state = 'pending' and expires_at > sqlc.arg(now)::timestamptz;
 
 -- name: DeviceLoginByHash :one
 -- The sign-in a device code's hash names, as it stands. It is read without a lock: what is decided from it is written
@@ -44,7 +45,7 @@ where id = sqlc.arg(id) and state = 'pending';
 -- it is returned, which is where the token's ten minutes begin.
 update device_logins set state = 'used'
 where id = sqlc.arg(id) and state = 'allowed' and expires_at > sqlc.arg(now)::timestamptz
-returning person_id, project_id, decided_at::timestamptz as decided_at;
+returning person_id, project_id::uuid as project_id, decided_at::timestamptz as decided_at;
 
 -- name: DeleteEndedDeviceLogins :execrows
 -- The sign-ins whose time ended before a time, how many there were.
