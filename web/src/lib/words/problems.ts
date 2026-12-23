@@ -1,6 +1,6 @@
 import type { ApiProblem } from '~/lib/api'
 
-/** What a refused person attempted: their role, the action in words, and the roles that can. */
+/** What a refused person attempted: their role there, empty for one who holds none in the organization, the action in words, and the roles that can. */
 export interface Denied {
   role: string
   action: string
@@ -18,9 +18,13 @@ export function rolesWords(roles: string[]): string {
 /**
  * The one sentence the app composes (PF22), for a 403 `authz.denied` when it knows what was
  * attempted: `Your role, <role>, cannot <action>: <the roles that can> can.` It is also what a
- * page says before the attempt, to a person whose role cannot make it.
+ * page says before the attempt, to a person whose role cannot make it. A person whose roles are on projects alone is told
+ * that the organization's can: they may be an admin of one.
  */
 export function deniedWords(denied: Denied): string {
+  if (denied.role === '') {
+    return `You cannot ${denied.action}: ${rolesWords(denied.can)} of the organization can.`
+  }
   return `Your role, ${denied.role}, cannot ${denied.action}: ${rolesWords(denied.can)} can.`
 }
 

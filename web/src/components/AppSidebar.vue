@@ -9,7 +9,7 @@ import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '~/components/ui/sidebar'
 import { useProjects } from '~/composables/useProjects'
-import { useSession } from '~/composables/useSession'
+import { holdsRole, useSession } from '~/composables/useSession'
 import { itemOf, navItems } from '~/lib/nav'
 import { shownText } from '~/lib/shown-text'
 import { administrationLabel, closeMenu, mainNavLabel, navTooltip, organizationLabel, platformVersion, productName, readsQuorum, undecidedHidden } from '~/lib/words/shell'
@@ -37,7 +37,7 @@ interface Group {
 }
 
 const groups = computed<Group[]>(() => {
-  if (!me.value?.role) {
+  if (!holdsRole(me.value)) {
     return []
   }
   const of = (scope: NavItem['scope']) => navItems.filter(item => item.scope === scope)
@@ -45,7 +45,7 @@ const groups = computed<Group[]>(() => {
   return [
     { key: 'org', label: organizationLabel, items: of('org'), shownAsWritten: false },
     ...(project ? [{ key: 'project', label: project.name, items: of('project'), shownAsWritten: true }] : []),
-    ...(me.value.role === 'admin' ? [{ key: 'admin', label: administrationLabel, items: of('admin'), shownAsWritten: false }] : []),
+    ...(me.value?.role === 'admin' ? [{ key: 'admin', label: administrationLabel, items: of('admin'), shownAsWritten: false }] : []),
   ]
 })
 

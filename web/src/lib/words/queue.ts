@@ -148,7 +148,15 @@ export const rowMenu = {
 /** The bulk bar, which takes the row menu's words for its actions. */
 export const bulk = {
   label: 'Bulk triage',
-  selected: (n: number) => `${count(n)} selected`,
+  /** How many are selected and, when the person may not decide them all, how many of them they cannot. */
+  selected: (n: number, deciding: number) => {
+    if (deciding === n) {
+      return `${count(n)} selected`
+    }
+    return deciding === 0
+      ? `${count(n)} selected: you cannot decide ${n === 1 ? 'it' : 'them'}.`
+      : `${count(deciding)} of ${count(n)} selected: you cannot decide ${count(n - deciding)} of them.`
+  },
   clear: 'Clear selection',
   selectAllMatching: (total: number) => `Select all ${count(total)} matching this filter`,
 } as const

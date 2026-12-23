@@ -42,6 +42,10 @@ describe('deniedWords', () => {
   it('composes the sentence of a 403 authz.denied from what was attempted, with no problem to carry it', () => {
     expect(deniedWords({ role: 'viewer', action: 'upload', can: ['triager', 'admin'] })).toBe('Your role, viewer, cannot upload: a triager or an admin can.')
   })
+
+  it('names the organization to a person whose roles are on projects alone, an admin\'s there included', () => {
+    expect(deniedWords({ role: '', action: 'read the members', can: ['admin'] })).toBe('You cannot read the members: an admin of the organization can.')
+  })
 })
 
 describe('noFigures', () => {

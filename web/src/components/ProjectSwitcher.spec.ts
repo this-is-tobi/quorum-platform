@@ -218,10 +218,10 @@ describe('projectSwitcher', () => {
     expect(link.getAttribute('href')).toBe('/projects')
   })
 
-  const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, noAdmin: false })
+  const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, projects: 0, noAdmin: false })
 
   it('offers an admin Add a project, which opens the dialog on the projects page, and anyone else nothing of the kind', async () => {
-    useSession().me.value = person(['projects.read', 'projects.write'])
+    useSession().me.value = person(['projects.read', 'projects.manage'])
     const admin = await switcher('/projects/acme-payments/findings', ['projects'])
     await open(admin.wrapper)
 
@@ -239,7 +239,7 @@ describe('projectSwitcher', () => {
   })
 
   it('closes after Add a project, and goes to the projects page with the hash that opens the dialog', async () => {
-    useSession().me.value = person(['projects.read', 'projects.write'])
+    useSession().me.value = person(['projects.read', 'projects.manage'])
     const { wrapper, router } = await switcher('/projects/acme-payments/findings', ['projects'])
     await open(wrapper)
 

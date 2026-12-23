@@ -12,7 +12,7 @@ vi.mock('~/lib/api', async (original) => {
   return { ...module, api: module.createApi(request => platform.current!(request)) }
 })
 
-const admin = { name: 'Local admin', issuerHost: '', subject: 'admin', mode: 'local', role: 'admin', permissions: [], noAdmin: false }
+const admin = { name: 'Local admin', issuerHost: '', subject: 'admin', mode: 'local', role: 'admin', permissions: [], projects: 0, noAdmin: false }
 let fake: ReturnType<typeof fakePlatform>
 
 async function page(location = '/sign-in/local') {

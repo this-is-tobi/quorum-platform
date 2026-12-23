@@ -13,7 +13,7 @@ vi.mock('~/lib/api', async (original) => {
   return { ...module, api: module.createApi(request => platform.current!(request)) }
 })
 
-const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
 const admin = person('admin', ['settings.read', 'settings.write'])
 const reader = person('viewer', ['settings.read'])
 const path = 'GET /v1/settings/triage'

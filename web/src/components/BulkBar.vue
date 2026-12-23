@@ -13,10 +13,14 @@ import { bulk } from '~/lib/words/queue'
  * up to the 100 a batch may hold, one more button selects them all. While it shows, the document keeps the bar's own height
  * (it wraps, so it is measured into `--qp-bulk`) and its 16 pixels of room as scroll padding at its foot (`has-bulk`,
  * WCAG 2.4.11), so that a focused control is never under it. When that button leaves under the focus, because every
- * finding is loaded now, the focus goes to the first action. It decides nothing: the page that holds it does.
+ * finding is loaded now, the focus goes to the first action. Across projects, a person may decide some of what is selected and
+ * not the rest: the bar says how many, its actions are about those alone, and it has none when there are none. It decides
+ * nothing: the page that holds it does.
  */
 const props = defineProps<{
   count: number
+  /** How many of the selected findings the person may decide, which the actions are about. */
+  deciding: number
   /** Whether every selected finding is resolved, which turns `Resolve` into `Reopen`. */
   allResolved: boolean
   /** Whether every row shown is selected. */
@@ -30,7 +34,7 @@ const emit = defineEmits<{ act: [action: TriageAction], clear: [], selectAll: []
 
 const shown = computed(() => props.count > 0)
 const offersAll = computed(() => props.everyShownSelected && props.matching > props.loaded && props.matching <= maxBatch)
-const actions = computed<TriageAction[]>(() => ['true', 'false', 'not-exploitable', 'undecided', props.allResolved ? 'reopen' : 'resolve'])
+const actions = computed<TriageAction[]>(() => props.deciding === 0 ? [] : ['true', 'false', 'not-exploitable', 'undecided', props.allResolved ? 'reopen' : 'resolve'])
 
 const bar = useTemplateRef<HTMLElement>('bar')
 const offer = useTemplateRef<HTMLElement>('offer')
@@ -57,8 +61,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="shown" ref="bar" data-slot="bulk-bar" role="region" :aria-label="bulk.label" class="bg-popover sticky bottom-4 z-15 mt-3 flex flex-wrap items-center gap-2 rounded-xl border py-2 pr-2 pl-4 shadow-lg max-sm:bottom-2 max-sm:pl-3">
-    <span class="mr-1 font-semibold tabular-nums">{{ bulk.selected(count) }}</span>
-    <span class="bg-border h-5 w-px" aria-hidden="true" />
+    <span data-slot="bulk-count" class="mr-1 font-semibold tabular-nums">{{ bulk.selected(count, deciding) }}</span>
+    <span v-if="actions.length > 0" class="bg-border h-5 w-px" aria-hidden="true" />
     <Button v-for="action in actions" :key="action" type="button" variant="outline" size="sm" :busy="busy" @click="emit('act', action)">
       <component :is="triageLooks[action].icon" :class="triageLooks[action].tone" aria-hidden="true" />
       {{ triageLooks[action].label }}

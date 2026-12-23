@@ -16,7 +16,7 @@ vi.mock('~/lib/api', async (original) => {
   return { ...module, api: module.createApi(request => platform.current!(request)) }
 })
 
-const ada = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada-1', mode: 'oidc' as const, role: '', permissions: [], noAdmin: false }
+const ada = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada-1', mode: 'oidc' as const, role: '', permissions: [], projects: 0, noAdmin: false }
 const triager = { ...ada, role: 'triager', permissions: ['runs.read'] }
 
 let fake: ReturnType<typeof fakePlatform>
@@ -174,6 +174,33 @@ describe('noRolePage', () => {
       expect(fake.made('GET /v1/me')).toHaveLength(1)
       expect(router.currentRoute.value.fullPath).toBe('/no-role')
       expect(button(wrapper, 'Check again').attributes('disabled')).toBeUndefined()
+    })
+
+    it('says that there is still no role, in a polite region that was there, to a person who asked and to no other', async () => {
+      useSession().me.value = ada
+      const { wrapper } = await page()
+      fake.answer('GET /v1/me', { body: ada })
+      const region = wrapper.get('[role="status"]')
+      expect(region.text()).toBe('')
+
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      expect(region.text()).toBe('')
+
+      await button(wrapper, 'Check again').trigger('click')
+      await flushPromises()
+      expect(region.text()).toBe('Still no role. An admin gives it on the Members page.')
+    })
+
+    it('goes on to the overview once a role is held on a project alone', async () => {
+      useSession().me.value = ada
+      const { wrapper, router } = await page()
+      fake.answer('GET /v1/me', { body: { ...ada, projects: 1 } })
+
+      await button(wrapper, 'Check again').trigger('click')
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/')
     })
 
     it('goes to the guard, which sends a person whose session ended to the sign-in, when nobody is signed in any more', async () => {

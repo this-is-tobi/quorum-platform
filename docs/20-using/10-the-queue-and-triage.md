@@ -137,6 +137,8 @@ An action decides the findings selected in one request, each with the decision a
 
 `/findings` is the queue of every active project the person holds a role on: the same rows with a `Project` column first, a `Project` filter, and each finding linked to its project's page. A decision is made in the project of the row, and one batch may hold findings of several projects. The numbers of two projects' findings are their own, which the project column tells apart.
 
+A person may decide on some projects and only read others. A row of a project they only read has no menu, and the bar counts what they may decide of what they selected: `3 of 5 selected: you cannot decide 2 of them.` Its actions decide those 3 and leave the others as they are. With none to decide it says `5 selected: you cannot decide them.` and offers `Clear selection` alone.
+
 ### The keys of the queue
 
 The grid is one tab stop: `Tab` enters it and leaves it, and the arrows move inside. `Up` and `Down` move a row, keeping the column; `Left` and `Right` move among a row's checkbox, claim link and menu button; `Home` and `End` go to the first and last of the row; `Ctrl+Home` and `Ctrl+End` to the first and last row; `Page Up` and `Page Down` by 10 rows, and a move past the last row loaded reads the next page and goes on. `Space` ticks the checkbox in focus, `Shift+Space` selects the row from any of its controls, and `Enter` opens the claim's finding or the menu. While a menu or a dialog is open, the keys are its own, [as the accessibility page says](./45-themes-and-accessibility.md#the-keyboard). Where a decision takes the focus's control away, as the bar a batch hides, the focus goes to the grid, and a dialog gives it back to what opened it.

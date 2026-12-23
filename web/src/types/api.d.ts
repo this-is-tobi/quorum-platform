@@ -1853,10 +1853,15 @@ export interface components {
             mode: "oidc" | "local";
             /** @description The person's name, as the identity provider gives it. */
             name: string;
-            /** @description True for a person with no role while the organization has no admin who can sign in: the first one is still to be named, as the deployment's bootstrap setting does. */
+            /** @description True for a person with no role anywhere while the organization has no admin who can sign in: the first one is still to be named, as the deployment's bootstrap setting does. */
             noAdmin: boolean;
             /** @description What the role lets the person do, empty while they have none. */
             permissions: string[];
+            /**
+             * Format: int64
+             * @description On how many projects the person holds a role of their own or a team's, the archived ones included: a person with no role in the organization reads those alone.
+             */
+            projects: number;
             /** @description The person's role in the organization, empty while they have none. */
             role: string;
             /** @description The person's subject at the issuer: what an admin gives a role to. */
@@ -2226,6 +2231,11 @@ export interface components {
             permissions?: string[] | null;
             /** @description The repository's address, https://<host>/<owner>/<name>. */
             repository: string;
+            /**
+             * @description The highest role the person who asks holds on the project: the one in the organization, their own on the project or a team's. Only the routes that list the projects and read one answer it.
+             * @enum {string}
+             */
+            role?: "viewer" | "triager" | "admin";
             /** @description The name its routes and its pages call it by: lower-case letters, digits, dots, underscores and hyphens. */
             slug: string;
             /** @description What the project holds, in numbers of one snapshot. Only the route that reads one project answers it. */

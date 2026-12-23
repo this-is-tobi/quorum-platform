@@ -83,7 +83,7 @@ const codes: Record<string, Where> = {
   'trust-binding.events-invalid': 'events',
 }
 
-const { me } = useSession()
+const { role } = useSession()
 
 const editing = computed(() => props.binding !== undefined)
 const chooses = computed(() => props.issuers.length > 1)
@@ -152,7 +152,7 @@ function refused(error: unknown): { where: Where, title: string } {
   if ((where === 'name' && editing.value) || (where === 'forge' && !chooses.value)) {
     where = 'form'
   }
-  return { where, title: problemTitle(error, { role: me.value?.role ?? '', action: manageAction, can: rolesWith('projects.write') }) }
+  return { where, title: problemTitle(error, { role: role(props.project.slug), action: manageAction, can: rolesWith('projects.write') }) }
 }
 
 // A problem is drawn under its field, which takes the focus; one that is no field's is drawn above the buttons.

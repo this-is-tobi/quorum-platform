@@ -90,10 +90,11 @@ type Sessions struct {
 	// OnSignIn runs in the transaction that writes the principal and begins the
 	// session, which it fails by failing: where the first admin is named.
 	OnSignIn func(context.Context, *db.Queries, Principal) error
-	// RoleOf is the person's role and what it lets them do, for GET /v1/me.
-	RoleOf func(context.Context, Principal) (role string, permissions []string, err error)
+	// RoleOf is the person's role in the organization, what it lets them do, and on how many projects they hold a role
+	// beside it, for GET /v1/me.
+	RoleOf func(context.Context, Principal) (role string, permissions []string, projects int, err error)
 	// NoAdmin says whether the organization has no admin who can sign in, which GET /v1/me
-	// tells a person with no role: the first admin is still to be named. Without it, never.
+	// tells a person with no role anywhere: the first admin is still to be named. Without it, never.
 	NoAdmin func(context.Context) (bool, error)
 
 	// refreshing holds the refresh under way of each session, so that the requests of

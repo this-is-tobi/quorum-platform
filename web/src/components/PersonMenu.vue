@@ -9,7 +9,7 @@ import { contrasts, densities, themes, usePreferences } from '~/composables/useP
 import { useSession } from '~/composables/useSession'
 import { useSignOut } from '~/composables/useSignOut'
 import { initials } from '~/lib/initials'
-import { announce, comfortableLabel, compactLabel, contrastLabel, darkLabel, densityLabel, identityLine, lightLabel, localSignIn, moreLabel, signOutLabel, standardLabel, systemLabel, themeLabel } from '~/lib/words/shell'
+import { announce, comfortableLabel, compactLabel, contrastLabel, darkLabel, densityLabel, identityLine, lightLabel, localSignIn, moreLabel, rolesOnProjects, signOutLabel, standardLabel, systemLabel, themeLabel } from '~/lib/words/shell'
 
 /**
  * The person's menu (Decision 16): an avatar of their initials and their name, which opens their name and how
@@ -23,7 +23,7 @@ const announcer = useAnnouncer()
 
 const me = session.me
 const name = computed(() => me.value?.name ?? '')
-const signedInWith = computed(() => me.value?.mode === 'local' ? localSignIn : identityLine(me.value?.issuerHost ?? '', me.value?.role ?? ''))
+const signedInWith = computed(() => me.value?.mode === 'local' ? localSignIn : identityLine(me.value?.issuerHost ?? '', me.value?.role || rolesOnProjects(me.value?.projects ?? 0)))
 
 interface Control<T extends string> {
   label: string

@@ -39,15 +39,15 @@ type Project = components['schemas']['Project']
 const props = defineProps<{ project: Project }>()
 
 const route = useRoute()
-const { can, me } = useSession()
+const { can, role } = useSession()
 const { say } = useAnnouncer()
 
-const mayManage = computed(() => can('projects.write'))
+const mayManage = computed(() => can('projects.write', props.project.slug))
 const archived = computed(() => props.project.archivedAt !== undefined)
 // The role is read when a refusal is worded, not when the card is drawn: the session can change under it.
 const denied = {
   get role() {
-    return me.value?.role ?? ''
+    return role(props.project.slug)
   },
   action: manageAction,
   can: rolesWith('projects.write'),

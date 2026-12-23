@@ -134,21 +134,6 @@ func TokenScope() *problem.Problem {
 		WithHeader("WWW-Authenticate", `Bearer error="insufficient_scope"`)
 }
 
-// RoleOf is the role p holds in the organization, empty when they hold none. A failure
-// of the database is returned as it is, and never read as a role.
-func (c *Checker) RoleOf(ctx context.Context, p authn.Principal) (Role, error) {
-	if c.source == nil || p.ID == uuid.Nil {
-		return "", nil
-	}
-	var role Role
-	err := c.source.WithOrgRead(ctx, func(q *db.Queries) error {
-		var err error
-		role, err = roleIn(ctx, q, p)
-		return err
-	})
-	return role, err
-}
-
 // roleIn reads p's role in the transaction q belongs to.
 func roleIn(ctx context.Context, q *db.Queries, p authn.Principal) (Role, error) {
 	relation, err := q.GetOrganizationRole(ctx, p.ID)
@@ -158,17 +143,21 @@ func roleIn(ctx context.Context, q *db.Queries, p authn.Principal) (Role, error)
 	return Role(relation), err
 }
 
-// Describe is p's role and what it lets them do, as words, which GET /v1/me shows: both
-// empty while they hold none.
-func (c *Checker) Describe(ctx context.Context, p authn.Principal) (role string, held []string, err error) {
-	r, err := c.RoleOf(ctx, p)
-	if err != nil {
-		return "", nil, err
+// Describe is what GET /v1/me shows of p's roles: the one in the organization and what it lets them do, as words, both
+// empty while they hold none, and on how many projects they hold a role of their own or a team's.
+func (c *Checker) Describe(ctx context.Context, p authn.Principal) (role string, permissions []string, projects int, err error) {
+	if c.source == nil {
+		return "", nil, 0, nil
 	}
-	for _, permission := range PermissionsOf(r) {
-		held = append(held, string(permission))
+	var held Held
+	err = c.source.WithOrgRead(ctx, func(q *db.Queries) (err error) {
+		held, err = HeldBy(ctx, q, p)
+		return err
+	})
+	for _, permission := range PermissionsOf(held.organization) {
+		permissions = append(permissions, string(permission))
 	}
-	return string(r), held, nil
+	return string(held.organization), permissions, len(held.projects), err
 }
 
 // Check says whether p may do what permission names to obj: nil when they may, a 401

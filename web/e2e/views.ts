@@ -116,6 +116,17 @@ async function selectRows(page: Page) {
   }
 }
 
+/**
+ * Ticks every row of the queue across projects, some of which the person reads and does not decide: the first, and the last with
+ * Shift, since a phone's stacked rows have no head to tick them all from.
+ */
+async function selectEveryRow(page: Page) {
+  await expect(queueGrid(page)).toBeVisible()
+  const boxes = page.getByRole('checkbox', { name: /^Select finding/ })
+  await boxes.first().click()
+  await boxes.last().click({ modifiers: ['Shift'] })
+}
+
 /** Opens the menu of the queue's first row, and with a name picks that item of it. */
 function rowMenu(item?: string) {
   return async (page: Page) => {
@@ -369,6 +380,7 @@ export const mainViews: View[] = [
   { name: 'queue-viewer', path: ({ project }) => `/projects/${project}/findings`, as: people.viewer.subject, ready: queueGrid },
   { name: 'queue-failed', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByText(/^The queue did not load/), before: refuseQueue },
   { name: 'findings', path: () => '/findings', as: people.admin.subject, ready: page => page.getByRole('grid', { name: 'Findings across projects', exact: true }) },
+  { name: 'findings-outsider', path: () => '/findings', as: people.outsider.subject, ready: page => page.getByText(/^\d+ of \d+ selected: you cannot decide \d+ of them\.$/), steps: selectEveryRow },
   { name: 'finding', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByText('the quoted code is in these lines') },
   { name: 'finding-ci', path: ({ ciRun, ciRunFinding }) => `/projects/${ciRun}/findings/${ciRunFinding}`, as: people.admin.subject, ready: page => page.getByText('View on github.com', { exact: true }) },
   { name: 'finding-public', path: ({ publicProject, publicFinding }) => `/projects/${publicProject}/findings/${publicFinding}`, as: people.admin.subject, ready: page => page.getByText('the public view withheld reasoning and the finder\'s discarded findings') },

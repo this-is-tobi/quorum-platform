@@ -16,7 +16,7 @@ vi.mock('~/lib/api', async (original) => {
 
 type Project = components['schemas']['Project']
 
-const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
 const admin = person('admin', ['projects.read', 'settings.read', 'settings.write'])
 const viewer = person('viewer', ['projects.read'])
 const project: Project = { slug: 'example-project', name: 'Example', repository: 'https://github.com/example/project', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }

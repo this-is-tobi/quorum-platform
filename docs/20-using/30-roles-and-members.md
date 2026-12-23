@@ -38,7 +38,7 @@ Each route names the permission it needs, and the permission is one of three kin
 
 ## A person with no role
 
-Anyone the identity provider lets in is written down at their first sign-in, and holds no role until an admin gives them one. They are signed in: `GET /v1/me` answers who they are with an empty `role` and no permissions, and they can sign out. Every route that asks a role of the organization is answered 403 `authz.denied`, and every route of a project 404 `project.not-found`.
+Anyone the identity provider lets in is written down at their first sign-in, and holds no role until an admin gives them one, in the organization or [on a project](./32-teams-and-projects.md). They are signed in: `GET /v1/me` answers who they are with an empty `role`, no permissions and 0 `projects`, and they can sign out. Every route that asks a role of the organization is answered 403 `authz.denied`, and every route of a project 404 `project.not-found`.
 
 They need an admin to give them one, and the admin needs to know who they are: the page tells them their identity, `<issuer host> · <subject>`, drawn whole so that one click selects it, with a `Copy` button that puts it on the clipboard. Where the browser gives no clipboard, as on a page served over plain HTTP at a network address, which is no secure context, or where it refuses, the page says `Not copied: select the identity and copy it.` beside the button, and keeps saying it until the next press, and the selected identity is copied by hand. The admin finds the same identity on [the members page](#the-members-page).
 
@@ -54,7 +54,7 @@ They need an admin to give them one, and the admin needs to know who they are: t
 | Members and the platform's choices | | | yes | `members.read`, `members.write`, `settings.read` |
 | Set how long a not exploitable judgement and a suppression hold, decide that a not exploitable judgement never expires, and set a project's rule that resolves a finding | | | yes | `settings.write` |
 
-The app does not keep this table. It reads each role and the permissions the platform holds for it from `GET /v1/config`, which answers `roles` as a list, the lowest role first, each `{ "name", "permissions" }`; a page that cannot do what a person's role cannot says which roles can, from that list: `Your role, viewer, cannot upload: a triager or an admin can.` The sidebar's `Administration` group, `Members` and `Platform`, is an admin's.
+The app does not keep this table. It reads each role and the permissions the platform holds for it from `GET /v1/config`, which answers `roles` as a list, the lowest role first, each `{ "name", "permissions" }`; a page that cannot do what a person's role cannot says which roles can, from that list: `Your role, viewer, cannot upload: a triager or an admin can.` A page of a project asks it of the role held on that project, which `GET /v1/projects` answers as each project's `role` and `permissions`. The sidebar's `Administration` group, `Members` and `Platform`, is the organization's admin's: an admin of a project alone does not see it.
 
 ## The members page
 

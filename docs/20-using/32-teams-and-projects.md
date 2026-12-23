@@ -73,6 +73,8 @@ A person who is no admin of the organization cannot change their own role on a p
 
 Nothing. Every route of the project answers 404 `project.not-found`, with the bytes a project that does not exist is answered with, and the project is in no list, no count, no graph and no search of theirs. Two people who hold different projects read different totals on the same page, and each total is of the projects its reader holds.
 
+In the app, the overview, the projects page, the switcher and `Findings` hold their projects alone. Each page offers what their role on its project lets them do, so the same person decides on one project and only reads the next. The menu under their name says `a role on 2 projects` in place of a role.
+
 A person who holds no role anywhere is signed in and [asked to wait for one](./30-roles-and-members.md#a-person-with-no-role).
 
 ## After an upgrade from 0.4.0

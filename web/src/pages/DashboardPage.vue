@@ -102,12 +102,12 @@ const firstSteps = computed(() => projects.list.value?.length === 1 && address.p
 
 // The summary says no run was read: the page then has one next step to show, and no card of what needs attention.
 const noRun = computed(() => summary.value !== undefined && lastRun.value === undefined)
-const mayUpload = computed(() => session.can('runs.upload') && !archived.value)
+const mayUpload = computed(() => session.can('runs.upload', slug.value) && !archived.value)
 const hasSettings = computed(() => router.hasRoute('project-settings'))
 // The card of the settings where a CI job's trust is set: drawn for the role that manages it, and not for an archived project,
 // which takes no result, from CI either.
 const ciTarget = computed(() => ({ name: 'project-settings', params: { project: slug.value }, hash: `#${ciAnchor}` }))
-const mayAddCi = computed(() => hasSettings.value && session.can('projects.write') && !archived.value)
+const mayAddCi = computed(() => hasSettings.value && session.can('projects.write', slug.value) && !archived.value)
 
 const runTime = computed(() => lastRun.value === undefined ? '' : relativeTime(lastRun.value.receivedAt, now.value))
 const runLine = computed(() => lastRun.value === undefined ? '' : aroundTime(lastRunLine(lastRun.value.number, lastRun.value.head, runTime.value, lastRun.value.view), runTime.value))

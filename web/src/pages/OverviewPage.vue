@@ -104,7 +104,7 @@ const tiles = computed<Tile[]>(() => {
   <FirstRun
     v-else-if="welcome && config"
     v-model:busy="adding"
-    :is-admin="can('projects.write')"
+    :is-admin="can('projects.manage')"
     :quorum="config.quorum"
     :sign-in="signIn"
   />
@@ -118,7 +118,7 @@ const tiles = computed<Tile[]>(() => {
           {{ projectsAsOf(summary.projects, summary.asOf) }}
         </p>
       </div>
-      <Button v-if="hasProjectsPage && can('projects.write')" as-child variant="outline">
+      <Button v-if="hasProjectsPage && can('projects.manage')" as-child variant="outline">
         <RouterLink :to="{ name: 'projects', hash: '#add-project' }">
           {{ addProject }}
         </RouterLink>

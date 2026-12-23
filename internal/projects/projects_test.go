@@ -339,14 +339,18 @@ func TestAProjectSaysWhatItsReaderMayDo(t *testing.T) {
 	decides := append(slices.Clone(reads), "runs.upload", "decisions.write")
 	projectAdmin := append(slices.Clone(decides), "projects.write", "settings.write", "members.read", "members.write")
 	organizationAdmin := append(slices.Clone(projectAdmin), "projects.manage", "settings.read")
+	type may struct {
+		role        string
+		permissions []string
+	}
 	for name, row := range map[string]struct {
 		cookie *http.Cookie
-		want   map[string][]string
+		want   map[string]may
 	}{
-		"the organization's admin":         {organization, map[string][]string{"alpha": organizationAdmin, "beta": organizationAdmin}},
-		"the organization's viewer":        {viewer, map[string][]string{"alpha": reads, "beta": reads}},
-		"alpha's admin":                    {own, map[string][]string{"alpha": projectAdmin}},
-		"a viewer who is a triager on one": {raised, map[string][]string{"alpha": reads, "beta": decides}},
+		"the organization's admin":         {organization, map[string]may{"alpha": {"admin", organizationAdmin}, "beta": {"admin", organizationAdmin}}},
+		"the organization's viewer":        {viewer, map[string]may{"alpha": {"viewer", reads}, "beta": {"viewer", reads}}},
+		"alpha's admin":                    {own, map[string]may{"alpha": {"admin", projectAdmin}}},
+		"a viewer who is a triager on one": {raised, map[string]may{"alpha": {"viewer", reads}, "beta": {"triager", decides}}},
 	} {
 		var listed []projects.Project
 		decode(t, p.Do(http.MethodGet, "/v1/projects", row.cookie, ""), &listed)
@@ -356,9 +360,13 @@ func TestAProjectSaysWhatItsReaderMayDo(t *testing.T) {
 		for _, project := range listed {
 			var one projects.Project
 			decode(t, p.Do(http.MethodGet, "/v1/projects/"+project.Slug, row.cookie, ""), &one)
-			for from, got := range map[string][]string{"the list": project.Permissions, "the project": one.Permissions} {
-				if got, want := slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(row.want[project.Slug])); !slices.Equal(got, want) {
+			for from, got := range map[string]projects.Project{"the list": project, "the project": one} {
+				want := row.want[project.Slug]
+				if got, want := slices.Sorted(slices.Values(got.Permissions)), slices.Sorted(slices.Values(want.permissions)); !slices.Equal(got, want) {
 					t.Errorf("%s says %s may do %q on %s, want %q", from, name, got, project.Slug, want)
+				}
+				if got.Role != want.role {
+					t.Errorf("%s says %s is %q on %s, want %q", from, name, got.Role, project.Slug, want.role)
 				}
 			}
 		}

@@ -21,7 +21,7 @@ const props = defineProps<{ project: components['schemas']['Project'] }>()
 
 const { can } = useSession()
 const { restore } = useArchiving()
-const mayRestore = computed(() => can('projects.write'))
+const mayRestore = computed(() => can('projects.manage'))
 const refusal = ref('')
 const busy = ref(false)
 

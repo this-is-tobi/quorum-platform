@@ -20,7 +20,7 @@ vi.mock('~/lib/api', async (original) => {
 })
 
 const config = (mode: 'oidc' | 'local') => ({ version: '0.1.0', mode, issuerHost: mode === 'oidc' ? 'keycloak.example.com' : '', quorum: { first: '0.18.0', last: '0.21.1' }, cspReportOnly: false })
-const person = (role: string) => ({ name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc', role, permissions: [], noAdmin: false })
+const person = (role: string) => ({ name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc', role, permissions: [], projects: 0, noAdmin: false })
 
 let fake: ReturnType<typeof fakePlatform>
 
@@ -373,6 +373,29 @@ describe('router', () => {
 
       expect(router.currentRoute.value.name).toBe('no-role')
     }
+  })
+
+  it('opens the app to a person whose one role is on a project, once what they may do there is read', async () => {
+    platformOf('oidc', '')
+    fake.answer('GET /v1/me', { body: { ...person(''), projects: 1 } })
+    fake.answer('GET /v1/projects', { body: [acme] })
+
+    for (const [path, name] of [['/', 'overview'], ['/projects/acme/findings', 'queue'], ['/sign-in', 'overview'], ['/no-role', 'overview']]) {
+      useProjects().reset()
+      const router = await go(path!)
+
+      expect(router.currentRoute.value.name, path).toBe(name)
+      expect(useProjects().list.value, path).toHaveLength(1)
+    }
+  })
+
+  it('makes a person who holds a role in the organization wait for no list', async () => {
+    platformOf('oidc', 'viewer')
+    useProjects().reset()
+
+    await go('/')
+
+    expect(fake.made('GET /v1/projects')).toHaveLength(0)
   })
 
   it('sends a person who has a role away from the sign-in pages and the no-role page', async () => {

@@ -15,7 +15,7 @@ vi.mock('~/lib/api', async (original) => {
   return { ...module, api: module.createApi(request => platform.current!(request)) }
 })
 
-const ada = { name: 'Ada Lovelace', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions: [], noAdmin: false }
+const ada = { name: 'Ada Lovelace', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions: [], projects: 0, noAdmin: false }
 
 let fake: ReturnType<typeof fakePlatform>
 const mounted: VueWrapper[] = []
@@ -78,6 +78,14 @@ describe('personMenu', () => {
     const button = menu().find('button')
 
     expect(button.text()).toBe(`A<U+202E>Ada`)
+  })
+
+  it.each([[1, 'a role on 1 project'], [3, 'a role on 3 projects']])('says on how many projects a person holds a role who holds none in the organization: %i', async (projects, words) => {
+    useSession().me.value = { ...ada, role: '', projects }
+
+    const opened = await open(menu())
+
+    expect(opened.querySelector('[data-slot="dropdown-menu-label"]')!.textContent).toBe(`Ada Lovelacesso.example.com · ${words}`)
   })
 
   it('labels its menu with the name and the host the person signed in through with their role', async () => {

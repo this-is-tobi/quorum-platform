@@ -14,10 +14,10 @@ vi.mock('~/lib/api', async (original) => {
   return { ...module, api: module.createApi(request => platform.current!(request)) }
 })
 
-const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
 const project = { slug: 'example-project', name: 'Example', repository: 'https://github.com/example/project', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
 const triager = person('triager', ['runs.upload'])
-const admin = person('admin', ['runs.upload', 'projects.write'])
+const admin = person('admin', ['runs.upload', 'projects.write', 'projects.manage'])
 const viewer = person('viewer', ['runs.read'])
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
 const stored = {
@@ -137,6 +137,29 @@ describe('uploadPage', () => {
       expect(wrapper.find('select').exists()).toBe(true)
       expect(wrapper.text()).toContain('Your role, viewer, cannot upload: a triager or an admin can.')
       expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
+    })
+
+    describe('for a person whose roles are on projects alone', () => {
+      const mayUpload = { ...project, role: 'triager', permissions: ['runs.upload'] }
+      const mayRead = { ...other, role: 'viewer', permissions: ['runs.read'] }
+
+      it('lists the projects they may upload to', async () => {
+        useSession().me.value = { ...person('', []), projects: 2 }
+        fake.answer('GET /v1/projects', { body: [mayUpload, mayRead] })
+
+        const { wrapper } = await page('/upload')
+
+        expect(wrapper.findAll('option').map(option => option.text())).toEqual(['Choose a project', 'example-project'])
+        expect(wrapper.text()).not.toContain('cannot upload')
+      })
+
+      it('says which role can while none of theirs does, and by the role held on the project of the address', async () => {
+        useSession().me.value = { ...person('', []), projects: 1 }
+        fake.answer('GET /v1/projects', { body: [mayRead] })
+
+        expect((await page('/upload')).wrapper.text()).toContain('Your role, viewer, cannot upload: a triager or an admin can.')
+        expect((await page('/projects/other-project/upload')).wrapper.text()).toContain('Your role, viewer, cannot upload: a triager or an admin can.')
+      })
     })
 
     it('goes to the projects page while every project is archived, where an admin restores one', async () => {

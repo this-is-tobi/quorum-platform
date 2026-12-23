@@ -298,6 +298,37 @@ func TestTheHighestSourceIsShownWithEveryOther(t *testing.T) {
 	}
 }
 
+// The app lets a person in on a role anywhere: the organization's or one project's.
+func TestTheSessionSaysOnHowManyProjectsAPersonHoldsARole(t *testing.T) {
+	p := platformtest.New(t, platformtest.Options{})
+	for _, slug := range []string{"alpha", "beta", "gamma"} {
+		p.AddProject(slug)
+	}
+	nobody, _ := p.SignIn("nora", "")
+	both, person := p.SignInThroughTeam("tom", "payments", authz.Triager, "alpha")
+	p.SetRoleOn(person.ID, authz.Viewer, "alpha")
+	p.SetRoleOn(person.ID, authz.Viewer, "beta")
+	viewer, viewerPerson := p.SignIn("vic", authz.Viewer)
+	p.SetRoleOn(viewerPerson.ID, authz.Admin, "gamma")
+
+	for name, row := range map[string]struct {
+		cookie      *http.Cookie
+		role        string
+		projects    int
+		permissions int
+		noAdmin     bool
+	}{
+		"a person with no role":                     {nobody, "", 0, 0, true},
+		"a person with roles on two projects alone": {both, "", 2, 0, false},
+		"a viewer who is an admin on one":           {viewer, "viewer", 1, 3, false},
+	} {
+		me := strictly[authn.Me](t, p.Do(http.MethodGet, "/v1/me", row.cookie, ""))
+		if me.Role != row.role || me.Projects != row.projects || len(me.Permissions) != row.permissions || me.NoAdmin != row.noAdmin {
+			t.Errorf("%s reads %+v, want the role %q, %d projects, %d permissions and noAdmin %t", name, me, row.role, row.projects, row.permissions, row.noAdmin)
+		}
+	}
+}
+
 func TestDeletingATeamEndsWhatItGave(t *testing.T) {
 	e := newEnv(t)
 	cookie, bob := e.SignIn("bob", "")

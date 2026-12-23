@@ -70,7 +70,7 @@ function listed(slug: string, lastRun?: { number: number }) {
     counts: { open: { count: 0 }, undecided: { count: 0 }, lastRun: lastRun === undefined ? undefined : { ...lastRun, receivedAt: '2026-12-07T10:00:00Z', status: 'read' as const } },
   }
 }
-const uploader = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', noAdmin: false, permissions: ['runs.upload'], role: 'admin', subject: 'ada' }
+const uploader = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', projects: 0, noAdmin: false, permissions: ['runs.upload'], role: 'admin', subject: 'ada' }
 
 describe('openByJudgement', () => {
   it('reads the open findings of the project\'s profiles, and titles, describes and captions them in the design\'s words', async () => {

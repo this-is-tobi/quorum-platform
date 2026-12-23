@@ -40,8 +40,8 @@ const web = listed('acme-web', 'Acme web')
 const docs = { ...listed('acme-docs', 'Acme docs'), counts: { open: { count: 0, filter: {} }, undecided: { count: 0, filter: {} } } } as Project
 const legacy = listed('acme-legacy', 'Acme legacy', { archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } })
 
-const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, noAdmin: false })
-const admin = person(['projects.read', 'projects.write'])
+const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, projects: 0, noAdmin: false })
+const admin = person(['projects.read', 'projects.manage'])
 const viewer = person(['projects.read'])
 
 let fake: ReturnType<typeof fakePlatform>
