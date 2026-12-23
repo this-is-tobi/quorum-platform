@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { returnPath, signInNotice } from './sign-in'
+import { asksToConfirm, returnPath, signInNotice } from './sign-in'
 
 describe('signInNotice', () => {
   it.each([
@@ -11,6 +11,9 @@ describe('signInNotice', () => {
     [{ failed: 'exchange' }, 'Sign-in failed: the identity provider did not exchange the code.'],
     [{ failed: 'token' }, 'Sign-in failed: the identity provider\'s token did not verify.'],
     [{ failed: 'unavailable' }, 'The identity provider did not answer: try again in a few seconds.'],
+    [{ failed: 'step-up-time' }, 'Your identity provider did not say when you signed in, or did not ask you again, so this platform cannot tell that it is you. Nothing was changed, and you are still signed in.'],
+    [{ failed: 'step-up-strength' }, 'That sign-in was not strong enough for this change: use the way your organization asks for, such as a passkey.'],
+    [{ failed: 'step-up-person' }, 'Someone else signed in. Nothing was changed.'],
     [{ ended: '1' }, 'Your session ended: sign in again.'],
   ])('words %j', (query, words) => {
     expect(signInNotice(query)).toBe(words)
@@ -29,6 +32,15 @@ describe('signInNotice', () => {
     [{ failed: 'constructor' }],
   ])('says nothing for %j', (query) => {
     expect(signInNotice(query)).toBeUndefined()
+  })
+})
+
+describe('asksToConfirm', () => {
+  it('holds for an address that says step-up=true alone', () => {
+    expect(asksToConfirm({ 'step-up': 'true' })).toBe(true)
+    for (const query of [{}, { 'step-up': '' }, { 'step-up': 'false' }, { 'step-up': ['true', 'true'] }]) {
+      expect(asksToConfirm(query), JSON.stringify(query)).toBe(false)
+    }
   })
 })
 

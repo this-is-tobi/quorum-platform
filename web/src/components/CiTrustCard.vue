@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/com
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useLoad } from '~/composables/useLoad'
 import { useSession } from '~/composables/useSession'
+import { useStepUp } from '~/composables/useStepUp'
 import { api, ApiProblem } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
 import { addBinding, bindingLine, ciAnchor, ciLead, ciOff, ciTitle, copyStep, editBinding, editName, inactiveIssuer, inactiveNoIssuer, lastSubmissionParts, manageAction, noBinding, removeBinding, removeBody, removedBinding, removeDialog, removeName, removeTitle, savedBinding, stepLabel, stepLead, stepTitle, stepYaml, theJob, waitingFirst } from '~/lib/words/ci'
@@ -41,6 +42,7 @@ const props = defineProps<{ project: Project }>()
 const route = useRoute()
 const { can, role } = useSession()
 const { say } = useAnnouncer()
+const { before } = useStepUp()
 
 const mayManage = computed(() => can('projects.write', props.project.slug))
 const archived = computed(() => props.project.archivedAt !== undefined)
@@ -255,10 +257,10 @@ watch(() => route.hash, focusHeadingWhenLinkedTo, { flush: 'post' })
               </p>
             </div>
             <div v-if="!archived" class="flex shrink-0 gap-2">
-              <Button v-if="trusting" :id="editId(binding.name)" type="button" variant="outline" size="sm" :aria-label="editName(binding.name)" @click="edit(binding)">
+              <Button v-if="trusting" :id="editId(binding.name)" type="button" variant="outline" size="sm" :aria-label="editName(binding.name)" @click="before(editId(binding.name), () => edit(binding))">
                 {{ editBinding }}
               </Button>
-              <Button :id="removeId(binding.name)" type="button" variant="outline" size="sm" :aria-label="removeName(binding.name)" @click="ask(binding)">
+              <Button :id="removeId(binding.name)" type="button" variant="outline" size="sm" :aria-label="removeName(binding.name)" @click="before(removeId(binding.name), () => ask(binding))">
                 {{ removeBinding }}
               </Button>
             </div>
@@ -266,7 +268,7 @@ watch(() => route.hash, focusHeadingWhenLinkedTo, { flush: 'post' })
         </ul>
 
         <div v-if="mayAdd">
-          <Button :id="addId" type="button" @click="add">
+          <Button :id="addId" type="button" @click="before(addId, add)">
             {{ addBinding }}
           </Button>
         </div>

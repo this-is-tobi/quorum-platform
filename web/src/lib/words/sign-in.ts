@@ -5,6 +5,13 @@ interface SignInQuery {
   ended?: unknown
 }
 
+// Why a person who was asked to sign in again was not taken at it: whole sentences, since they may be signed in still.
+const unconfirmed: Record<string, string> = {
+  'step-up-time': 'Your identity provider did not say when you signed in, or did not ask you again, so this platform cannot tell that it is you. Nothing was changed, and you are still signed in.',
+  'step-up-strength': 'That sign-in was not strong enough for this change: use the way your organization asks for, such as a passkey.',
+  'step-up-person': 'Someone else signed in. Nothing was changed.',
+}
+
 const causes: Record<string, string> = {
   expired: 'it took longer than 10 minutes, or the link was used already',
   issuer: 'the answer names another identity provider than this platform\'s',
@@ -18,8 +25,8 @@ const codeWords = new Set(['invalid_request', 'unauthorized_client', 'access_den
 
 /**
  * What the sign-in page says first: after a refused callback, `Sign-in failed: <cause>.`; when the
- * provider did not answer, the platform's own title for it; after a session ended, the words of 401
- * `auth.session-ended`. Nothing for an address that says none of them.
+ * provider did not answer, the platform's own title for it; after a step-up that did not confirm the person, why; after a
+ * session ended, the words of 401 `auth.session-ended`. Nothing for an address that says none of them.
  */
 export function signInNotice(query: SignInQuery): string | undefined {
   if (query.ended !== undefined) {
@@ -33,7 +40,15 @@ export function signInNotice(query: SignInQuery): string | undefined {
     const code = typeof query.code === 'string' && codeWords.has(query.code) ? query.code : 'an error'
     return `Sign-in failed: the identity provider refused it (${code}).`
   }
+  if (Object.hasOwn(unconfirmed, failed)) {
+    return unconfirmed[failed]
+  }
   return Object.hasOwn(causes, failed) ? `Sign-in failed: ${causes[failed]}.` : undefined
+}
+
+/** Whether a sign-in page's address asks a person who may be signed in to confirm it is them, as a step-up's does. */
+export function asksToConfirm(query: Record<string, unknown>): boolean {
+  return query['step-up'] === 'true'
 }
 
 /**

@@ -58,6 +58,30 @@ describe('localSignInPage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/upload')
   })
 
+  it('asks a person signed in to confirm it is them, and has a way back to where they were', async () => {
+    useSession().me.value = { ...admin, mode: 'local' as const }
+    fake.answer('POST /auth/local', { status: 204 })
+    fake.answer('GET /v1/me', { body: admin })
+    const { wrapper, router } = await page('/sign-in/local?step-up=true&return=%2Fsettings%2Fmembers%3Fq%3Da')
+
+    expect(wrapper.find('h1').text()).toBe('Confirm it is you')
+    expect(wrapper.text()).toContain('Enter the code the platform printed on its console.')
+    expect(wrapper.findAll('a').map(link => [link.text(), link.attributes('href')])).toEqual([['Go back', '/settings/members?q=a']])
+
+    await wrapper.find('input').setValue('ABCD-EFGH-JKMN')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/settings/members?q=a')
+  })
+
+  it('has no way back for a person signed out, who has nowhere to be', async () => {
+    const { wrapper } = await page('/sign-in/local?step-up=true&return=%2Fsettings%2Fmembers')
+
+    expect(wrapper.find('h1').text()).toBe('Sign in on this machine')
+    expect(wrapper.find('a').exists()).toBe(false)
+  })
+
   it('says a code is not valid in the platform\'s own words, and stays', async () => {
     fake.answer('POST /auth/local', problem(401, 'auth.code-invalid', 'That code is not valid: it may be used, expired or mistyped.'))
     const { wrapper, router } = await page()

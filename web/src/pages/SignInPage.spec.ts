@@ -5,7 +5,7 @@ import { useSession } from '~/composables/useSession'
 import SignInPage from './SignInPage.vue'
 
 async function page(location: string) {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/sign-in', component: SignInPage }] })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/sign-in', component: SignInPage }, { path: '/:path(.*)*', component: { render: () => null } }] })
   await router.push(location)
   const wrapper = mount(SignInPage, { global: { plugins: [router] } })
   await flushPromises()
@@ -66,6 +66,36 @@ describe('signInPage', () => {
 
     const ended = await page('/sign-in?ended=1')
     expect(ended.find('[data-slot="alert"]').classes()).not.toContain('text-destructive')
+  })
+
+  it('says to a person still signed in why they were not confirmed, and leads to another try and back to where they were', async () => {
+    useSession().me.value = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: [], projects: 0, noAdmin: false, stepUp: { secondsLeft: 0, how: 'provider' } }
+
+    const wrapper = await page('/sign-in?failed=step-up-person&step-up=true&return=%2Fsettings%2Fmembers%3Fq%3Da')
+
+    expect(wrapper.find('h1').text()).toBe('Confirm it is you')
+    expect(wrapper.text()).toContain('Changing who can do what needs a sign-in from the last 10 minutes.')
+    expect(wrapper.find('[role="alert"]').text()).toBe('Someone else signed in. Nothing was changed.')
+    expect(wrapper.findAll('a').map(link => [link.text(), link.attributes('href')])).toEqual([
+      ['Sign in again', '/auth/login?step-up=true&return=%2Fsettings%2Fmembers%3Fq%3Da'],
+      ['Go back', '/settings/members?q=a'],
+    ])
+  })
+
+  it('leads nowhere off the platform from there, whatever the address says', async () => {
+    useSession().me.value = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: [], projects: 0, noAdmin: false, stepUp: { secondsLeft: 0, how: 'provider' } }
+
+    const wrapper = await page('/sign-in?failed=step-up-time&step-up=true&return=https%3A%2F%2Fevil.example.com%2F')
+
+    expect(wrapper.findAll('a').map(link => link.attributes('href'))).toEqual(['/auth/login?step-up=true&return=%2F', '/'])
+  })
+
+  it('invites a person who is signed out to sign in, at an address of a step-up too', async () => {
+    const wrapper = await page('/sign-in?failed=refused&code=access_denied&step-up=true&return=%2Fsettings%2Fmembers')
+
+    expect(wrapper.find('h1').text()).toBe('Sign in to quorum-platform')
+    expect(wrapper.find('[role="alert"]').text()).toBe('Sign-in failed: the identity provider refused it (access_denied).')
+    expect(wrapper.findAll('a').map(link => link.attributes('href'))).toEqual(['/auth/login?return=%2Fsettings%2Fmembers'])
   })
 
   it('draws the sign-in as a button as wide as the card, and the host as the text it is', async () => {

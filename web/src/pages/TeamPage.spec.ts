@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
+import { useStepUp } from '~/composables/useStepUp'
 import { fakePlatform, platformConfig, problem } from '~/test/platform'
 import TeamPage from './TeamPage.vue'
 
@@ -58,6 +59,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   useSession().reset()
+  useStepUp().reset()
   useSession().config.value = platformConfig()
   useSession().me.value = { ...ada!, mode: 'oidc', role: 'admin', permissions: ['members.read', 'members.write'], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } }
   useProjects().reset()
@@ -226,6 +228,31 @@ describe('teamPage', () => {
 
     said('Deleted Payments.')
     expect(router.currentRoute.value.name).toBe('teams')
+  })
+
+  it('has the person confirm it is them before each change, asks the platform nothing, and gives the focus back to the control', async () => {
+    useSession().me.value = { ...useSession().me.value!, stepUp: { secondsLeft: 0, how: 'provider' } }
+    const { wrapper } = await page()
+    const asked = async (act: () => Promise<unknown>, control: Element) => {
+      useStepUp().asking.value = false
+      await act()
+      await flushPromises()
+      expect(useStepUp().asking.value).toBe(true)
+      expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull()
+      expect(useStepUp().backToControl()).toBe(true)
+      expect(document.activeElement).toBe(control)
+    }
+
+    for (const name of ['Rename', 'Delete the team', 'Remove Bob from Payments']) {
+      await asked(() => button(wrapper, name)!.trigger('click'), button(wrapper, name)!.element)
+    }
+    await labelled(wrapper, 'Add a person').setValue('3')
+    await asked(() => section(wrapper, 'People').get('form').trigger('submit'), labelled(wrapper, 'Add a person').element)
+    await labelled(wrapper, 'Give it a role on').setValue('web')
+    await asked(() => section(wrapper, 'Projects').get('form').trigger('submit'), labelled(wrapper, 'Give it a role on').element)
+
+    expect(fake.requests.filter(request => request.method !== 'GET')).toEqual([])
+    expect((labelled(wrapper, 'Add a person').element as HTMLSelectElement).value).toBe('3')
   })
 
   it('reads as words, with no control, for a role that only reads', async () => {

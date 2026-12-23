@@ -261,6 +261,21 @@ func TestTheBootstrapAdminSignsInAndUploads(t *testing.T) {
 	}
 }
 
+func TestAChangeOfAccessWaitsForASignInOfTheStrengthTheChartNames(t *testing.T) {
+	d := signedInAdmin(t)
+	team := []byte(fmt.Sprintf(`{"slug":"e2e-%d","name":"Payments"}`, time.Now().UnixNano()))
+
+	refused, content := d.browser.do(t, http.MethodPost, platformURL("/v1/teams"), team, "application/json")
+	if refused.StatusCode != http.StatusForbidden || !strings.Contains(string(content), `"auth.step-up-required"`) {
+		t.Fatalf("a team made after an ordinary sign-in answered %d, want 403 auth.step-up-required: %s", refused.StatusCode, content)
+	}
+	d.browser.confirm(t, adminSubject)
+	made, content := d.browser.do(t, http.MethodPost, platformURL("/v1/teams"), team, "application/json")
+	if made.StatusCode != http.StatusCreated {
+		t.Errorf("the same team answered %d after the admin confirmed it is them, want 201: %s", made.StatusCode, content)
+	}
+}
+
 func TestTheHTTPRouteAndTheBackendTLSPolicyNameTheirTargets(t *testing.T) {
 	requireKind(t)
 
@@ -652,6 +667,7 @@ func newForgeJob(t *testing.T, d deployment) forgeJob {
 	if err != nil {
 		t.Fatal(err)
 	}
+	d.browser.confirm(t, adminSubject)
 	if bound, content := d.browser.do(t, http.MethodPut, platformURL("/v1/projects/"+slug+"/trust-bindings/ci"), binding, "application/json"); bound.StatusCode != http.StatusCreated {
 		t.Fatalf("the admin's binding of the forge's job to %s answered %d, want 201: %s", slug, bound.StatusCode, content)
 	}

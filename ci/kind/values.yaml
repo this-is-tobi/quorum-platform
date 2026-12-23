@@ -28,6 +28,8 @@ oidc:
   caBundle:
     configMap: e2e-ca
     key: ca.crt
+  # The strength of the sign-in a change of who can do what needs, which the test provider gives the admin alone.
+  stepUpACR: "2"
 
 session:
   existingSecret: quorum-platform-session

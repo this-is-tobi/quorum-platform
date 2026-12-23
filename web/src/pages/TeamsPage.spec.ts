@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useSession } from '~/composables/useSession'
+import { useStepUp } from '~/composables/useStepUp'
 import { fakePlatform, platformConfig, problem } from '~/test/platform'
 import TeamsPage from './TeamsPage.vue'
 
@@ -33,6 +34,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   useSession().reset()
+  useStepUp().reset()
   useSession().config.value = platformConfig()
   useSession().me.value = person('admin', ['members.read', 'members.write'])
   fake.answer('GET /v1/teams', { body: teams })
@@ -85,6 +87,19 @@ describe('teamsPage', () => {
 
     expect(toast).toHaveBeenLastCalledWith('Created Web.', expect.objectContaining({ icon: expect.anything() }))
     expect(router.currentRoute.value.fullPath).toBe('/settings/teams/web')
+  })
+
+  it('has the person confirm it is them before the dialog opens, so that nothing they type is lost', async () => {
+    useSession().me.value = { ...person('admin', ['members.read', 'members.write']), stepUp: { secondsLeft: 0, how: 'provider' } }
+    const { wrapper } = await page()
+
+    await newTeam(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(useStepUp().asking.value).toBe(true)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(useStepUp().backToControl()).toBe(true)
+    expect(document.activeElement).toBe(newTeam(wrapper)!.element)
   })
 
   it('draws no button for a role that only reads', async () => {

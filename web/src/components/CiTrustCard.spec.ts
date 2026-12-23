@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useSession } from '~/composables/useSession'
+import { useStepUp } from '~/composables/useStepUp'
 import { lastSubmission as lastSubmissionLine, stepYaml } from '~/lib/words/ci'
 import { fakePlatform, platformConfig, problem } from '~/test/platform'
 import CiTrustCard from './CiTrustCard.vue'
@@ -83,6 +84,7 @@ function tab(state: 'visible' | 'hidden') {
 beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
+  useStepUp().reset()
   useSession().config.value = platformConfig()
   fake.answer(listPath, { body: listed() })
 })
@@ -591,6 +593,21 @@ describe('ciTrustCard', () => {
     beforeEach(() => {
       fake.answer(listPath, { body: listed({ items: [binding, review] }) })
       fake.answer(deletePath('review'), { status: 204 })
+    })
+
+    it('has the person confirm it is them before it, an edit or an add, and opens nothing', async () => {
+      const wrapper = await card({ me: { ...admin, stepUp: { secondsLeft: 0, how: 'provider' } } })
+
+      for (const [name, id] of [['Add a trust binding', 'ci-add'], ['Edit', 'ci-edit-ci'], ['Remove', 'ci-remove-ci']] as const) {
+        useStepUp().asking.value = false
+        press(wrapper.element.parentElement!, name)
+        await flushPromises()
+
+        expect(useStepUp().asking.value, name).toBe(true)
+        expect(dialog() ?? alertDialog(), name).toBeNull()
+        expect(useStepUp().backToControl(), name).toBe(true)
+        expect(document.activeElement?.id).toBe(id)
+      }
     })
 
     it('asks first, by name, and says what ends, with Remove and Cancel, and sends nothing until Remove', async () => {

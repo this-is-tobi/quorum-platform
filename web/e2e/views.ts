@@ -219,6 +219,19 @@ async function answerNoTeam(page: Page) {
   await page.route('**/v1/teams', route => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
 }
 
+/** Says of whoever is signed in that their sign-in is old, and how they confirm that it is them, as the platform does 10 minutes after it. */
+function signedInLongAgo(how: 'provider' | 'code') {
+  return async (page: Page) => {
+    await page.route('**/v1/me', async (route) => {
+      const answer = await route.fetch()
+      await route.fulfill({ response: answer, json: { ...await answer.json(), stepUp: { secondsLeft: 0, how } } })
+    })
+  }
+}
+
+/** The dialog that asks a person to confirm it is them, with the way on it offers. */
+const confirmation = (page: Page) => page.getByRole('dialog', { name: 'Confirm it is you', exact: true })
+
 /** The number of the newest entry of the audit log, which is drawn once its page is read. */
 const firstEntry = (page: Page) => page.locator('tbody th[scope="row"]').first()
 
@@ -479,6 +492,9 @@ export const mainViews: View[] = [
   { name: 'teams', path: () => '/settings/teams', as: people.admin.subject, ready: teamsHere },
   { name: 'teams-empty', path: () => '/settings/teams', as: people.admin.subject, ready: page => page.getByText('No team yet. Make one to give several people a role on a project at once.', { exact: true }), before: answerNoTeam },
   { name: 'teams-new', path: () => '/settings/teams', as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'New team', exact: true }), steps: askForATeam },
+  { name: 'step-up', path: () => '/settings/teams', as: people.admin.subject, ready: page => confirmation(page).getByRole('link', { name: 'Sign in again', exact: true }), before: signedInLongAgo('provider'), steps: askForATeam },
+  { name: 'step-up-code', path: () => '/settings/teams', as: people.admin.subject, ready: page => confirmation(page).getByRole('button', { name: 'Get a new code', exact: true }), before: signedInLongAgo('code'), steps: askForATeam },
+  { name: 'step-up-refused', path: () => '/sign-in?failed=step-up-strength&step-up=true&return=/settings/teams', as: people.admin.subject, ready: page => page.getByRole('link', { name: 'Go back', exact: true }) },
   { name: 'team', path: ({ team }) => `/settings/teams/${team}`, as: people.admin.subject, ready: teamProjects },
   { name: 'team-not-found', path: () => '/settings/teams/no-such-team', as: people.admin.subject, ready: heading('No such team: no-such-team.') },
   { name: 'delete-team', path: ({ team }) => `/settings/teams/${team}`, as: people.admin.subject, ready: page => page.getByRole('alertdialog', { name: /^Delete .+\?$/ }), steps: askToDeleteTeam },

@@ -6,8 +6,10 @@ import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
 import { watchPageLoads } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
 import { holdsRole, useSession } from '~/composables/useSession'
+import { placeFocusAfterStepUp } from '~/composables/useStepUp'
 import { shownText } from '~/lib/shown-text'
 import { pageNames, productName, titleJoiner } from '~/lib/words/shell'
+import { asksToConfirm } from '~/lib/words/sign-in'
 import { numbered } from '~/lib/words/values'
 
 /** One step of the breadcrumbs: what it says, and where it goes unless it is the page itself. */
@@ -183,7 +185,8 @@ const scrollAfterNavigation: RouterScrollBehavior = (to, from, saved) => {
 /**
  * A router over the app's routes, whose guard sends a person where their session says they
  * belong: the sign-in page of the platform's mode when no one is signed in, the no-role page
- * when they hold no role anywhere, and away from both once they do. What a person whose roles are on projects alone may do
+ * when they hold no role anywhere, and away from both once they do, unless the address asks them to confirm it is them and has
+ * something to say or a code to take. What a person whose roles are on projects alone may do
  * is in the list of projects, which every page then waits for, so that none says first that they cannot. When the platform did not load, the
  * frame says so, and the guard lets the navigation be. A page whose code did not load is asked for again, once,
  * and then said so in the frame.
@@ -191,6 +194,7 @@ const scrollAfterNavigation: RouterScrollBehavior = (to, from, saved) => {
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {
   const router = createRouter({ history, routes, scrollBehavior: scrollAfterNavigation })
   placeFocusAfterNavigation(router)
+  placeFocusAfterStepUp(router)
   watchPageLoads(router)
   router.beforeEach(async (to): Promise<boolean | RouteLocationRaw> => {
     const session = useSession()
@@ -201,7 +205,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
     const signInPage = session.config.value?.mode === 'local' ? 'sign-in-local' : 'sign-in'
     const me = session.me.value
     if (to.meta.public) {
-      if (me) {
+      const confirms = asksToConfirm(to.query) && (signInPage === 'sign-in-local' || to.query.failed !== undefined)
+      if (me && !confirms) {
         return holdsRole(me) ? '/' : { name: 'no-role' }
       }
       return to.name === signInPage ? true : { name: signInPage, query: to.query }

@@ -119,6 +119,10 @@ What counts is when the person signed in, as the provider says it in the ID toke
 2. The answer is checked as every sign-in's is. It is then taken when it is of the same person, when its `auth_time` is no more than a minute older than the question, which is what the two clocks may differ by, and when its `acr` is the one named, to the letter.
 3. A new session begins and the old one ends, in one transaction, and the browser goes back to `return`. [The audit trail](./40-the-audit-trail.md) records it as `session.began` with `stepUp` `true`.
 
+**The pages ask before they send.** The app counts the seconds `stepUp` gives, and for a change of who can do what with less than 30 of them left it opens a dialog in place of the request, `Confirm it is you`, whose way on is step 1's address. A refusal of the platform's opens the same dialog. The app does not repeat the change once the person is back, since they may have been away for minutes: it puts the focus on the control they had chosen, whose id and page it kept in the tab's `sessionStorage`. Neither that nor the dialog decides anything: the platform checks each change by itself.
+
+**A step-up that is refused ends on the sign-in page,** under the title `Confirm it is you`, which says why and has two ways on, `Sign in again` and `Go back`. A person who is signed in is shown that page for a refused step-up, and in the one-machine mode for the code of one, and is sent on to the app from it otherwise.
+
 **An ordinary sign-in counts too,** for ten minutes, when it is of the strength named. The words `step-up=true` in an address make no session count for more: what a session counts for is what its ID token says.
 
 **Without a strength, the platform cannot tell a passkey from a password.** It checks that the person signed in again, and takes any way the provider allowed. A provider that does not say `auth_time` leaves every sign-in with no known time, and an `auth_time` more than a minute ahead of the platform's clock is no known time either: such a change is then refused, and the step-up with `step-up-time`.

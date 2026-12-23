@@ -93,6 +93,20 @@ In the app, the overview, the projects page, the switcher and `Findings` hold th
 
 A person who holds no role anywhere is signed in and [asked to wait for one](./30-roles-and-members.md#a-person-with-no-role).
 
+## Confirming it is you
+
+Making, renaming or deleting a team, saying who is in it and giving a role, to a person or to a team, each need a sign-in from the last 10 minutes. With an older one, the page asks before it changes anything:
+
+```text
+Confirm it is you
+Changing who can do what needs a sign-in from the last 10 minutes. You come back to this page afterwards.
+                                                                     [Cancel]  [Sign in again]
+```
+
+`Sign in again` goes to your identity provider, which asks you again and brings you back to the page you were on. **Nothing is done for you meanwhile:** the focus is on the control you had chosen, and you choose it again. The next changes go through for 10 minutes. On one machine the button is `Get a new code`: the platform prints a code on its console, and you type it on the next page.
+
+When the sign-in is not taken, the page says why, with `Go back`. You are still signed in, and nothing was changed. [What counts as a recent sign-in](../30-security/30-sign-in.md#confirming-it-is-you) says the rest.
+
 ## After an upgrade from 0.4.0
 
 Every role you gave stays, on every project. To hold a person to one project, give them the role there, then take their organization role away.

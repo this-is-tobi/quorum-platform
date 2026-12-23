@@ -83,6 +83,8 @@ A role takes effect at the person's next request, and a role taken away ends the
 
 A person the organization does not know is answered 404 `member.not-found`, with the title `No such member.`
 
+An admin who signed in more than 10 minutes ago is asked to [confirm it is them](./32-teams-and-projects.md#confirming-it-is-you) first, on the page as through the API.
+
 ## The first admin
 
 The first admin is named by the deployment, in `QUORUM_PLATFORM_BOOTSTRAP_ADMIN`, as a subject at the configured issuer. At that person's sign-in, while the organization has no admin of that issuer, the platform gives them the `admin` role, whatever they held, and logs one line, which names no person, since the variable already holds the subject:
