@@ -238,7 +238,7 @@ The first line names the run's source as the web app does, and its view, `a full
 **A result stored unread**, from a release of quorum the platform does not read yet, says so, with the platform's note when it has one, and the address:
 
 ```text
-stored run #17 of acme/payments, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.x. It is read once the platform is updated.
+stored run #17 of acme/payments, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.22.x. It is read once the platform is updated.
   https://platform.example.com/projects/acme-payments/runs/17
 ```
 

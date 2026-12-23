@@ -108,19 +108,19 @@ func TestLoadHoldsEveryReleaseItVendoredAndRefusesNothing(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	first, last := c.Range()
-	if first != "0.18.0" || last != "0.21.1" {
-		t.Errorf("Range = %q to %q, want 0.18.0 to 0.21.1", first, last)
+	if first != "0.18.0" || last != "0.22.0" {
+		t.Errorf("Range = %q to %q, want 0.18.0 to 0.22.0", first, last)
 	}
-	for _, version := range []string{"0.18.0", "0.19.0", "0.20.0", "0.21.0", "0.21.1"} {
+	for _, version := range []string{"0.18.0", "0.19.0", "0.20.0", "0.21.0", "0.21.1", "0.22.0"} {
 		if got := c.Classify(version); got.Kind != Held || got.Family != "v1" {
 			t.Errorf("Classify(%s) = %+v, want held, family v1", version, got)
 		}
 	}
-	if got := c.Classify("0.21.2"); got.Kind != Held || got.Family != "v1" {
-		t.Errorf("Classify(0.21.2) = %+v, want held, family v1: a later patch of the last release", got)
+	if got := c.Classify("0.22.1"); got.Kind != Held || got.Family != "v1" {
+		t.Errorf("Classify(0.22.1) = %+v, want held, family v1: a later patch of the last release", got)
 	}
-	if got := c.Classify("0.22.0"); got.Kind != Newer {
-		t.Errorf("Classify(0.22.0) = %+v, want newer than the last held", got)
+	if got := c.Classify("0.23.0"); got.Kind != Newer {
+		t.Errorf("Classify(0.23.0) = %+v, want newer than the last held", got)
 	}
 	if again, _ := Load(); again != c {
 		t.Error("Load compiled the schemas a second time: they are compiled once")
@@ -312,8 +312,8 @@ func TestEveryFixtureIsValidAgainstItsVendoredSchema(t *testing.T) {
 				view = "public"
 			}
 			// The fixtures are written as 0.18.0 writes them, which 0.19.0 and 0.20.0 only add optional fields to,
-			// and 0.21.0 and 0.21.1 leave as 0.20.0 has them.
-			for _, version := range []string{"0.18.0", "0.19.0", "0.20.0", "0.21.0", "0.21.1"} {
+			// and 0.21.0, 0.21.1 and 0.22.0 leave as 0.20.0 has them.
+			for _, version := range []string{"0.18.0", "0.19.0", "0.20.0", "0.21.0", "0.21.1", "0.22.0"} {
 				if err := c.Validate(version, view, doc); err != nil {
 					t.Errorf("the %s schema of %s refuses %s: %v", view, version, name, err)
 				}
@@ -671,7 +671,7 @@ func TestAKeyThatBreaksARecordsRuleIsPlacedAtTheRecord(t *testing.T) {
 
 func TestSpanSaysThatEveryLaterPatchOfTheLastReleaseIsRead(t *testing.T) {
 	for _, tc := range []struct{ first, last, want string }{
-		{"0.18.0", "0.21.1", "0.18.0 to 0.21.x"},
+		{"0.18.0", "0.22.0", "0.18.0 to 0.22.x"},
 		{"0.18.0", "0.18.0", "0.18.0 to 0.18.x"},
 		{"0.9.0", "10.11.12", "0.9.0 to 10.11.x"},
 	} {

@@ -52,7 +52,7 @@ const platformRoles: components['schemas']['Role'][] = [
   { name: 'admin', permissions: ['projects.read', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write', 'projects.write', 'projects.manage', 'members.read', 'members.write', 'settings.read', 'settings.write', 'audit.read'] },
 ]
 
-/** The config of an OIDC platform that reads quorum 0.18.0 to 0.21.x, as a test of a page that reads it holds it. */
+/** The config of an OIDC platform that reads quorum 0.18.0 to 0.22.x, as a test of a page that reads it holds it. */
 export function platformConfig(given: Partial<components['schemas']['Config']> = {}): components['schemas']['Config'] {
-  return { version: '0.2.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.21.1' }, cspReportOnly: false, roles: platformRoles, ...given }
+  return { version: '0.2.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.22.0' }, cspReportOnly: false, roles: platformRoles, ...given }
 }

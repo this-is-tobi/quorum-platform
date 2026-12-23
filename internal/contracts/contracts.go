@@ -223,7 +223,7 @@ func (c *Contracts) Range() (first, last string) {
 }
 
 // Span writes the releases from first to last as the platform says them wherever it states what it reads, `0.18.0 to
-// 0.21.x`: the last by its minor, since every later patch of it is read too.
+// 0.22.x`: the last by its minor, since every later patch of it is read too.
 func Span(first, last string) string {
 	v, _ := parse(last)
 	return first + " to " + v.major + "." + v.minor + ".x"

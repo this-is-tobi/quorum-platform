@@ -38,7 +38,7 @@ beforeEach(() => {
   platform.current = fake.fetch
   signOut.mockReset()
   useSession().reset()
-  useSession().config.value = { version: '0.2.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.21.1' }, cspReportOnly: false, roles: [] }
+  useSession().config.value = { version: '0.2.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.22.0' }, cspReportOnly: false, roles: [] }
   useAnnouncer().reset()
 })
 

@@ -21,7 +21,7 @@ const api = { slug: 'acme-api', name: 'acme-api' }
 
 const items: Item[] = [
   { kind: 'run-refused', project: api, run: 9, reason: 'The result is not valid JSON.' },
-  { kind: 'run-stored-unread', project: web, run: 18, version: '0.22.0', newer: true },
+  { kind: 'run-stored-unread', project: web, run: 18, version: '0.23.0', newer: true },
   { kind: 'run-gaps', project: api, run: 7, count: 2, reason: 'review-deadline' },
   { kind: 'proposals', project: { slug: 'acme-payments', name: 'acme-payments' }, count: 3, filter: { project: 'acme-payments', q: 'status:all judgement:all identity:proposed' } },
   { kind: 'new-not-judged', project: web, run: 16, count: 3, filter: { project: 'acme-web', q: 'status:open judgement:undecided new:16' } },
@@ -70,7 +70,7 @@ describe('needsAttention', () => {
     const lines = wrapper.findAll('li')
     expect(lines.map(line => line.find('span').text())).toEqual([
       'Run #9 of acme-api was refused when read: The result is not valid JSON.',
-      'Run #18 of acme-web is stored, not read: quorum 0.22.0 is newer than this platform.',
+      'Run #18 of acme-web is stored, not read: quorum 0.23.0 is newer than this platform.',
       'Run #7 of acme-api had 2 gaps: the review reached its deadline.',
       '3 possible matches to confirm in acme-payments',
       '3 new in run #16 of acme-web, not judged yet',
@@ -98,7 +98,7 @@ describe('needsAttention', () => {
 
     expect(new URL(fake.made('GET /v1/attention')[0]!.url).searchParams.get('project')).toBe('acme-web')
     expect(wrapper.findAll('li').map(line => line.find('span').text())).toEqual([
-      'Run #18 is stored, not read: quorum 0.22.0 is newer than this platform.',
+      'Run #18 is stored, not read: quorum 0.23.0 is newer than this platform.',
       '3 new in run #16, not judged yet',
     ])
   })
@@ -156,7 +156,7 @@ describe('needsAttention', () => {
 
       expect(wrapper.findAll('li').map(line => line.find('span').text())).toEqual([
         'Run #9 was refused when read: The result is not valid JSON.',
-        'Run #18 is stored, not read: quorum 0.22.0 is newer than this platform.',
+        'Run #18 is stored, not read: quorum 0.23.0 is newer than this platform.',
         'Run #7 had 2 gaps: the review reached its deadline.',
       ])
     })

@@ -15,7 +15,7 @@ export const administrationLabel = 'Administration'
 
 /**
  * The releases of quorum the platform reads, from the first it holds to the last, wherever the platform says what it
- * reads: the last by its minor, `0.21.x`, since every later patch of it is read too. `between` joins the two.
+ * reads: the last by its minor, `0.22.x`, since every later patch of it is read too. `between` joins the two.
  */
 export function releaseRange(first: string, last: string, between = ' to '): string {
   return `${first}${between}${last.replace(/\.\d+$/, '.x')}`

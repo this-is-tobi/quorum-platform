@@ -59,7 +59,7 @@ describe('the shell\'s words', () => {
     expect(productName).toBe('quorum-platform')
     expect(organizationLabel).toBe('Organization')
     expect(administrationLabel).toBe('Administration')
-    expect(readsQuorum('0.18.0', '0.21.1')).toBe('Reads quorum 0.18.0–0.21.x')
+    expect(readsQuorum('0.18.0', '0.22.0')).toBe('Reads quorum 0.18.0–0.22.x')
     expect(platformVersion('0.2.0')).toBe('quorum-platform 0.2.0')
   })
 

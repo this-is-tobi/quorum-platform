@@ -539,7 +539,7 @@ describe('uploadPage', () => {
   })
 
   it('shows the note of a result stored unread as the platform sent it', async () => {
-    const note = 'Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.x. It is read once the platform is updated.'
+    const note = 'Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.22.x. It is read once the platform is updated.'
     fake.answer('POST /v1/projects/example-project/runs', { status: 202, body: { status: 'stored-unread', duplicate: false, run: { number: 8, quorumVersion: '9.0.0', status: 'stored-unread' }, profiles: [], note } })
     const { wrapper } = await page()
 
