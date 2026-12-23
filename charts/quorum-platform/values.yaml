@@ -263,11 +263,12 @@ otel:
   # @section -- Observability
   endpoint: ""
 
-# -- The serve container's resources. `limits.memory` holds the worst result the platform accepts: at the default cap of 16 MiB, one
+# -- The serve container's resources. `limits.memory` holds the most the platform does at once: at the default cap of 16 MiB, one
 # result leaves about 167 MiB live while it is read, four are read at once at most, and the read keeps re-encoded copies beside
-# it. It grows with `config.maxResultBytes`: one result at a cap of 256 MiB takes about 2.6 GB, so whoever raises the cap raises this
-# limit. The platform reads the limit at start and has Go collect harder from nine tenths of it, unless `extraEnv` sets `GOMEMLIMIT`;
-# memory Go does not count that takes more than the last tenth, or a live heap over the limit, still ends in the kernel's kill.
+# it. Four of the heaviest, with two exports of the largest file and the audit trail's check, peaked at 1690 MiB. It grows with
+# `config.maxResultBytes`: one result at a cap of 256 MiB takes about 2.6 GB, so whoever raises the cap raises this limit. The
+# platform reads the limit at start and has Go collect harder from nine tenths of it, unless `extraEnv` sets `GOMEMLIMIT`; memory Go
+# does not count that takes more than the last tenth, or a live heap over the limit, still ends in the kernel's kill.
 # @section -- Resources
 resources:
   requests:
@@ -275,7 +276,7 @@ resources:
     memory: 256Mi
   limits:
     cpu: 500m
-    memory: 1536Mi
+    memory: 2Gi
 
 migrations:
   # -- The init container's resources. It runs `migrate` once per pod start, and holds no result.

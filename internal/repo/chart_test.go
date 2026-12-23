@@ -407,8 +407,8 @@ func TestTheChartRendersHardenedPods(t *testing.T) {
 				t.Errorf("the chart sets GOMEMLIMIT to %+v, want it left to the binary, or to the deployer's extraEnv", e)
 			}
 		}
-		if got := serve.Resources["limits"].(map[string]any)["memory"]; got != "1536Mi" {
-			t.Errorf("the serve container's memory limit is %v, want 1536Mi", got)
+		if got := serve.Resources["limits"].(map[string]any)["memory"]; got != "2Gi" {
+			t.Errorf("the serve container's memory limit is %v, want 2Gi", got)
 		}
 		if got := pod.container(t, "migrate").Resources["limits"].(map[string]any)["memory"]; got != "256Mi" {
 			t.Errorf("the migrate container's memory limit is %v, want 256Mi", got)
