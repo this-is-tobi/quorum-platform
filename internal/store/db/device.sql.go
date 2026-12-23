@@ -15,7 +15,7 @@ import (
 const decideDeviceLogin = `-- name: DecideDeviceLogin :one
 update device_logins
 set state = $1, person_id = $2::uuid, decided_at = $3::timestamptz
-where project_id = $4 and user_hash = $5 and state = 'pending' and expires_at > $3::timestamptz
+where project_id = $4::uuid and user_hash = $5 and state = 'pending' and expires_at > $3::timestamptz
 returning decided_at::timestamptz as decided_at
 `
 
@@ -65,7 +65,7 @@ where device_hash = $1
 
 type DeviceLoginByHashRow struct {
 	ID         uuid.UUID
-	ProjectID  uuid.UUID
+	ProjectID  *uuid.UUID
 	State      string
 	PersonID   *uuid.UUID
 	IntervalS  int32
@@ -92,7 +92,7 @@ func (q *Queries) DeviceLoginByHash(ctx context.Context, deviceHash []byte) (Dev
 
 const deviceLoginStartedAt = `-- name: DeviceLoginStartedAt :one
 select created_at from device_logins
-where project_id = $1 and user_hash = $2 and state = 'pending' and expires_at > $3::timestamptz
+where project_id = $1::uuid and user_hash = $2 and state = 'pending' and expires_at > $3::timestamptz
 `
 
 type DeviceLoginStartedAtParams struct {
@@ -119,7 +119,7 @@ returning id
 `
 
 type InsertDeviceLoginParams struct {
-	ProjectID  uuid.UUID
+	ProjectID  *uuid.UUID
 	DeviceHash []byte
 	UserHash   []byte
 	CreatedAt  time.Time
@@ -128,7 +128,8 @@ type InsertDeviceLoginParams struct {
 
 // A sign-in that a terminal began, kept as the hash of each of its two codes. A user code that a sign-in of the
 // project that waits holds already is not stored and returns no row, so that the caller draws another: the unique
-// index of the waiting codes is the guard, and "do nothing" keeps the transaction usable for the next draw.
+// index of the waiting codes is the guard, and "do nothing" keeps the transaction usable for the next draw. A sign-in
+// with no project is one that was begun for a slug that takes no results: it waits and ends, and is never decided.
 func (q *Queries) InsertDeviceLogin(ctx context.Context, arg InsertDeviceLoginParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertDeviceLogin,
 		arg.ProjectID,
@@ -163,7 +164,7 @@ func (q *Queries) TouchDeviceLogin(ctx context.Context, arg TouchDeviceLoginPara
 const useDeviceLogin = `-- name: UseDeviceLogin :one
 update device_logins set state = 'used'
 where id = $1 and state = 'allowed' and expires_at > $2::timestamptz
-returning person_id, project_id, decided_at::timestamptz as decided_at
+returning person_id, project_id::uuid as project_id, decided_at::timestamptz as decided_at
 `
 
 type UseDeviceLoginParams struct {

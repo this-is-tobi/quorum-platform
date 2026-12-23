@@ -39,10 +39,10 @@ func TestMigrateSaysWhatItDid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "migrated the database from 0 to 15; organization default\n"; first != want {
+	if want := "migrated the database from 0 to 16; organization default\n"; first != want {
 		t.Errorf("the first run printed %q, want %q", first, want)
 	}
-	if want := "the database is already at 15; organization default\n"; second != want {
+	if want := "the database is already at 16; organization default\n"; second != want {
 		t.Errorf("the second run printed %q, want %q", second, want)
 	}
 }
@@ -129,7 +129,7 @@ func TestMigrateWritesTheOrganizationOnceAndRenamesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "the database is already at 15; organization Example Inc (renamed from default)\n"; out != want {
+	if want := "the database is already at 16; organization Example Inc (renamed from default)\n"; out != want {
 		t.Errorf("the renaming run printed %q, want %q", out, want)
 	}
 	if renamed, sameID := organization(); renamed != "Example Inc" || sameID != id {
@@ -251,7 +251,7 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "migrated the database down from 15 to 2\n"; out.String() != want {
+	if want := "migrated the database down from 16 to 2\n"; out.String() != want {
 		t.Errorf("MigrateDown printed %q, want %q", out.String(), want)
 	}
 	if n := tableCount(); n != 10 {
@@ -270,8 +270,55 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 	if n := tableCount(); n != 21 {
 		t.Errorf("after migrating up again the database holds %d tables, want 21", n)
 	}
-	if err := store.MigrateDown(ctx, d.OwnerConfig, 16, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is above the database's version 15") {
+	if err := store.MigrateDown(ctx, d.OwnerConfig, 17, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is above the database's version 16") {
 		t.Errorf("MigrateDown to a version above the database's returned %v, want a refusal", err)
+	}
+}
+
+// A rollback past the migration that lets a sign-in name no project deletes the sign-ins that name none, which the schema
+// before it cannot hold, and keeps the others.
+func TestMigrateDownDeletesTheSignInsOfNoProject(t *testing.T) {
+	d := dbtest.New(t)
+	ctx := context.Background()
+	owner := d.Connect(t, d.OwnerConfig)
+	var kept int
+	inTheOrg := func(sql string, dest ...any) {
+		t.Helper()
+		tx, err := owner.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, "select set_config('app.org', (select org_id::text from deployment), true)"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.QueryRow(ctx, sql).Scan(dest...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inTheOrg(`with project as (insert into projects (org_id, slug, name) values (app_org(), 'example-project', 'example-project') returning id),
+		begun as (insert into device_logins (org_id, project_id, device_hash, user_hash, expires_at)
+			select app_org(), p, sha256(n::text::bytea), sha256(n::text::bytea), now() + interval '10 minutes'
+			from (select 1 as n, id as p from project union all select 2, null) as projects_of returning 1)
+		select count(*) from begun`, &kept)
+	if kept != 2 {
+		t.Fatalf("%d sign-ins were written, want 2", kept)
+	}
+
+	if err := store.MigrateDown(ctx, d.OwnerConfig, 15, &bytes.Buffer{}); err != nil {
+		t.Fatalf("rolling back with a sign-in of no project: %v", err)
+	}
+
+	inTheOrg("select count(*) from device_logins", &kept)
+	if kept != 1 {
+		t.Errorf("%d sign-ins are left, want the project's one", kept)
+	}
+	var forced bool
+	if err := owner.QueryRow(ctx, "select relforcerowsecurity from pg_class where relname = 'device_logins'").Scan(&forced); err != nil || !forced {
+		t.Errorf("row-level security is forced: %v (%v), want it as it was", forced, err)
 	}
 }
 

@@ -29,7 +29,7 @@ make compose-up
 4. It migrates the database once, as the owner, and the migration ends.
 5. It serves the platform on `http://localhost:8080`, which your machine's loopback alone reaches.
 
-It runs in the foreground, until `make compose-down` in another terminal ends it. Each line it prints begins with the name of the container that wrote it. The migration says `migrated the database from 0 to 15; organization default` (and, on every later start, `the database is already at 15; organization default`). The first time, PostgreSQL logs one `ERROR` about the relation `goose_db_version`, which does not exist: the migration looks for its own bookkeeping table before it makes it, and nothing is wrong. The platform then logs what it chose, one record for each, and last, on its console and never as one of those records, the line that signs you in:
+It runs in the foreground, until `make compose-down` in another terminal ends it. Each line it prints begins with the name of the container that wrote it. The migration says `migrated the database from 0 to 16; organization default` (and, on every later start, `the database is already at 16; organization default`). The first time, PostgreSQL logs one `ERROR` about the relation `goose_db_version`, which does not exist: the migration looks for its own bookkeeping table before it makes it, and nothing is wrong. The platform then logs what it chose, one record for each, and last, on its console and never as one of those records, the line that signs you in:
 
 ```text
 platform-1  | sign in at http://localhost:8080/sign-in/local with the code ABCD-EFGH-JKMN (valid 10 minutes, once)
@@ -141,7 +141,7 @@ QUORUM_PLATFORM_DATABASE_PASSWORD_FILE=./owner.password \
 ```
 
 ```text
-migrated the database from 0 to 15; organization default
+migrated the database from 0 to 16; organization default
 ```
 
 `serve` connects as the app's role, and needs nothing else:

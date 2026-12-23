@@ -4143,7 +4143,7 @@
   "paths": {
     "/auth/device": {
       "post": {
-        "description": "RFC 8628's device authorization request, for quorum-runner (`client_id=quorum-runner`) on a machine with no browser: `resource` names the project, \u003cpublic URL\u003e/v1/projects/\u003cslug\u003e. The answer is a device code, which the terminal keeps, and a user code of eight letters, which it shows with the address of the project's page: a person signed in at the platform types the code there and allows it, within ten minutes. The terminal polls POST /v1/token with the device code, no faster than the interval, for the submit token of the person who allowed it. There is no verification_uri_complete: the person types the code, so that a link that carries it cannot be phished. The request carries X-Quorum-Platform: 1, as every request that changes something does, and shares the limit per source of the token service. A client other than quorum-runner, and a resource that is no project of this platform, are 400 token.invalid-request, and one that is archived 409 project.archived.",
+        "description": "RFC 8628's device authorization request, for quorum-runner (`client_id=quorum-runner`) on a machine with no browser: `resource` names the project, \u003cpublic URL\u003e/v1/projects/\u003cslug\u003e. The answer is a device code, which the terminal keeps, and a user code of eight letters, which it shows with the address of the project's page: a person signed in at the platform types the code there and allows it, within ten minutes. The terminal polls POST /v1/token with the device code, no faster than the interval, for the submit token of the person who allowed it. There is no verification_uri_complete: the person types the code, so that a link that carries it cannot be phished. The request carries X-Quorum-Platform: 1, as every request that changes something does, and shares the limit per source of the token service. A client other than quorum-runner, and a resource that is not written as a project's of this platform, are 400 token.invalid-request. A project that does not exist or is archived is answered as any other, so that the answer tells no one which projects there are: its code is one no person can allow.",
         "operationId": "start-device-sign-in",
         "requestBody": {
           "content": {
@@ -4206,16 +4206,6 @@
               }
             },
             "description": "The request is not accepted: token.invalid-request."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The project is archived, so that no sign-in could allow a code for it: project.archived."
           },
           "429": {
             "content": {

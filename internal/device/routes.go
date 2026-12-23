@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
@@ -156,7 +157,8 @@ func Register(a huma.API, reg *routes.Registry, d Deps) {
 			"interval, for the submit token of the person who allowed it. There is no verification_uri_complete: the person types the code, " +
 			"so that a link that carries it cannot be phished. The request carries X-Quorum-Platform: 1, as every request that changes " +
 			"something does, and shares the limit per source of the token service. A client other than quorum-runner, and a resource that " +
-			"is no project of this platform, are 400 token.invalid-request, and one that is archived 409 project.archived.",
+			"is not written as a project's of this platform, are 400 token.invalid-request. A project that does not exist or is archived " +
+			"is answered as any other, so that the answer tells no one which projects there are: its code is one no person can allow.",
 		Tags:            []string{"tokens"},
 		DefaultStatus:   http.StatusOK,
 		MaxBodyBytes:    maxStartForm + 1,
@@ -167,7 +169,6 @@ func Register(a huma.API, reg *routes.Registry, d Deps) {
 		RequestBody:      requestBody,
 		Responses: map[string]*huma.Response{
 			"400":     failure("The request is not accepted: token.invalid-request.", ""),
-			"409":     failure("The project is archived, so that no sign-in could allow a code for it: project.archived.", ""),
 			"429":     failure("The source has sent more requests than it may: request.throttled.", "Whole seconds until the source may try again."),
 			"default": failure("Any other problem: request.cross-site, request.wrong-host, request.timeout, request.abandoned or internal.", ""),
 		},
@@ -248,8 +249,12 @@ func tooManyWrongCodes(wait time.Duration) *problem.Problem {
 	return p
 }
 
-// start begins a sign-in: the form is read, the project it names must exist, and the two codes are drawn and kept as their
-// hashes. A user code that a sign-in of the project that waits holds already is drawn again.
+// start begins a sign-in: the form is read, and the two codes are drawn and kept as their hashes. A user code that a sign-in
+// of the project that waits holds already is drawn again.
+//
+// Anyone may ask, so the answer is the same whether the slug names a project, an archived one or none: a sign-in that is for
+// no project that takes results is kept with no project, so that its polls answer as any other's do and no person can allow
+// it. The project's page says what is wrong to the person who opens it, by what they may see.
 func (s *service) start(ctx context.Context, in *startInput) (*startOutput, error) {
 	slug, err := s.slugOf(in.RawBody)
 	if err != nil {
@@ -266,18 +271,17 @@ func (s *service) start(ctx context.Context, in *startInput) (*startOutput, erro
 			return nil, err
 		}
 		var stored bool
+		var projectID *uuid.UUID
 		err = s.Store.WithOrg(ctx, func(q *db.Queries) error {
 			project, err := q.ProjectToUpload(ctx, slug)
 			switch {
-			case errors.Is(err, store.ErrNoRows):
-				return invalidStart()
-			case err != nil:
+			case err == nil && !project.Archived:
+				projectID = &project.ID
+			case err != nil && !errors.Is(err, store.ErrNoRows):
 				return err
-			case project.Archived:
-				return archive.Problem(slug)
 			}
 			_, err = q.InsertDeviceLogin(ctx, db.InsertDeviceLoginParams{
-				ProjectID: project.ID, DeviceHash: deviceHash, UserHash: hashOf(normalized), CreatedAt: now, ExpiresAt: now.Add(CodeLifetime),
+				ProjectID: projectID, DeviceHash: deviceHash, UserHash: hashOf(normalized), CreatedAt: now, ExpiresAt: now.Add(CodeLifetime),
 			})
 			stored = err == nil
 			if errors.Is(err, store.ErrNoRows) {
@@ -295,7 +299,11 @@ func (s *service) start(ctx context.Context, in *startInput) (*startOutput, erro
 		if err != nil {
 			return nil, err
 		}
-		s.Log.InfoContext(ctx, "device sign-in started", "project", slug, "id", obs.RequestID(ctx))
+		attrs := []any{"id", obs.RequestID(ctx)}
+		if projectID != nil {
+			attrs = append([]any{"project", slug}, attrs...)
+		}
+		s.Log.InfoContext(ctx, "device sign-in started", attrs...)
 		return &startOutput{
 			CacheControl: "no-store", Pragma: "no-cache",
 			Body: DeviceSignInStarted{

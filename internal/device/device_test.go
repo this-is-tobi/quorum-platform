@@ -8,10 +8,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -94,7 +97,26 @@ func (e *env) post(path, contentType, body string) *httptest.ResponseRecorder {
 
 func (e *env) begin() *httptest.ResponseRecorder {
 	e.T.Helper()
-	return e.post(startPath, formType, e.startForm().Encode())
+	return e.beginAt(slug)
+}
+
+// beginAt begins a sign-in for the project a slug names, whether there is one or not.
+func (e *env) beginAt(name string) *httptest.ResponseRecorder {
+	e.T.Helper()
+	form := e.startForm()
+	form.Set("resource", e.Config.PublicURL.String()+"/v1/projects/"+name)
+	return e.post(startPath, formType, form.Encode())
+}
+
+// archive and restore are an admin's, through the API.
+func (e *env) archive(name string) { e.T.Helper(); e.setArchived(name, "archive") }
+func (e *env) restore(name string) { e.T.Helper(); e.setArchived(name, "restore") }
+
+func (e *env) setArchived(name, action string) {
+	e.T.Helper()
+	if rec := e.Do(http.MethodPost, "/v1/projects/"+name+"/"+action, e.admin, ""); rec.Code != http.StatusOK {
+		e.T.Fatalf("%s of %s answered %d %q, want 200", action, name, rec.Code, rec.Body)
+	}
 }
 
 // start begins a sign-in that works, and returns the platform's answer.
@@ -149,6 +171,30 @@ func (e *env) count(sql string, args ...any) int {
 	var n int
 	e.AsOwner(func(o platformtest.Owner) { o.Scan([]any{&n}, sql, args...) })
 	return n
+}
+
+// tryAsOwner runs one statement as the database's owner and returns what the database says of it, keeping nothing.
+func (e *env) tryAsOwner(sql string, args ...any) error {
+	e.T.Helper()
+	ctx := context.Background()
+	tx, err := e.DB.Connect(e.T, e.DB.OwnerConfig).Begin(ctx)
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "select set_config('app.org', $1, true)", e.Store.Org().String()); err != nil {
+		e.T.Fatal(err)
+	}
+	_, err = tx.Exec(ctx, sql, args...)
+	return err
+}
+
+// refusedPoll holds the answer of a poll to one refusal of the token service.
+func refusedPoll(t testing.TB, rec *httptest.ResponseRecorder, code string) {
+	t.Helper()
+	if body := platformtest.ProblemOf(t, rec); rec.Code != http.StatusBadRequest || body["code"] != code {
+		t.Errorf("the poll answered %d %v, want 400 %s", rec.Code, body, code)
+	}
 }
 
 func decode[T any](t testing.TB, rec *httptest.ResponseRecorder) T {
@@ -306,8 +352,6 @@ func TestTheStartTakesOnlyItsForm(t *testing.T) {
 		{"a resource that is none of a project", formType, with("resource", e.resource()+"/runs").Encode()},
 		{"a resource that is a project's with a slash", formType, with("resource", e.resource()+"/").Encode()},
 		{"a resource with a NUL in its slug", formType, with("resource", e.Config.PublicURL.String()+"/v1/projects/a\x00b").Encode()},
-		// A project that does not exist is a resource the platform does not take, as RFC 8628 has no word for it.
-		{"a project that does not exist", formType, with("resource", e.Config.PublicURL.String()+"/v1/projects/no-such-project").Encode()},
 		{"a body that is no form", formType, "client_id=%zz"},
 		{"a body of 5 KiB", formType, valid.Encode() + "&padding=" + strings.Repeat("a", 5<<10)},
 	} {
@@ -679,9 +723,7 @@ func TestADecisionOfAProjectThatIsArchivedOrMissingIsRefused(t *testing.T) {
 
 	refused(t, e.decideAt("/v1/projects/no-such-project/device-sign-ins", e.triager, started.UserCode, "allow"),
 		http.StatusNotFound, "project.not-found", titleNoProject)
-	if rec := e.Do(http.MethodPost, "/v1/projects/"+slug+"/archive", e.admin, ""); rec.Code != http.StatusOK {
-		t.Fatalf("archiving answered %d %q, want 200", rec.Code, rec.Body)
-	}
+	e.archive(slug)
 
 	refused(t, e.decide(e.triager, started.UserCode, "allow"), http.StatusConflict, "project.archived", slug+" is archived: it takes no new result.")
 	if n := e.count("select count(*) from device_logins where state = 'pending'"); n != 1 {
@@ -689,18 +731,104 @@ func TestADecisionOfAProjectThatIsArchivedOrMissingIsRefused(t *testing.T) {
 	}
 }
 
-// A terminal that begins a sign-in for an archived project is told so at once, as an upload is, and is not given a code that
-// the project's page can never allow: it would wait the code's ten minutes for nothing.
-func TestAStartForAnArchivedProjectIsRefusedAtOnce(t *testing.T) {
+// Anyone may begin a sign-in, so its answer must not say which projects the organization has: a slug that names none, an
+// archived project's and an active one's are answered alike, and the page tells the person who may see the project.
+func TestTheStartAnswersAlikeForEverySlug(t *testing.T) {
 	e := newEnv(t)
-	if rec := e.Do(http.MethodPost, "/v1/projects/"+slug+"/archive", e.admin, ""); rec.Code != http.StatusOK {
-		t.Fatalf("archiving answered %d %q, want 200", rec.Code, rec.Body)
+	e.AddProject("archived-project")
+	e.archive("archived-project")
+	type shape struct {
+		status, expiresIn, interval int
+		contentType, cache, pragma  string
+		keys                        []string
+		deviceCode, userCode        int
+	}
+	shapes := map[string]shape{}
+	for _, name := range []string{slug, "archived-project", "no-such-project"} {
+		rec := e.beginAt(name)
+		started := decode[answer](t, rec)
+		shapes[name] = shape{
+			status: rec.Code, expiresIn: started.ExpiresIn, interval: started.Interval,
+			contentType: rec.Header().Get("Content-Type"), cache: rec.Header().Get("Cache-Control"), pragma: rec.Header().Get("Pragma"),
+			keys:       slices.Sorted(maps.Keys(decode[map[string]any](t, rec))),
+			deviceCode: len(started.DeviceCode), userCode: len(started.UserCode),
+		}
+		if want := e.Config.PublicURL.String() + "/projects/" + name + "/device"; started.VerificationURI != want {
+			t.Errorf("%s: verification_uri is %q, want %q", name, started.VerificationURI, want)
+		}
+	}
+	if shapes[slug].status != http.StatusOK {
+		t.Fatalf("the start for an active project answered %d, want 200", shapes[slug].status)
+	}
+	for name, got := range shapes {
+		if !reflect.DeepEqual(got, shapes[slug]) {
+			t.Errorf("%s is answered %+v, want what an active project is: %+v", name, got, shapes[slug])
+		}
+	}
+	if n := e.count("select count(*) from device_logins where project_id is null"); n != 2 {
+		t.Errorf("%d sign-ins name no project, want the archived project's and the missing one's", n)
+	}
+}
+
+// A code that was given for no project waits as any does and ends unallowed, and stays a code of no project when the
+// project is restored or a project of that slug is added while it waits.
+func TestACodeOfNoProjectIsNeverAllowed(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// before makes the slug one that takes no result, and after makes it one that does.
+		before, after func(e *env, name string)
+	}{
+		{"an archived project, restored", func(e *env, name string) { e.AddProject(name); e.archive(name) }, func(e *env, name string) { e.restore(name) }},
+		{"a missing project, added", func(*env, string) {}, func(e *env, name string) { e.AddProject(name) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			const name = "later-project"
+			tc.before(e, name)
+			rec := e.beginAt(name)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("the start answered %d %q, want 200", rec.Code, rec.Body)
+			}
+			started := decode[answer](t, rec)
+
+			refusedPoll(t, e.poll(started.DeviceCode), "token.authorization-pending")
+			refusedPoll(t, e.poll(started.DeviceCode), "token.slow-down")
+			tc.after(e, name)
+			path := "/v1/projects/" + name + "/device-sign-ins"
+			refused(t, e.checkAt(path+"/check", e.triager, started.UserCode), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+			refused(t, e.decideAt(path, e.triager, started.UserCode, "allow"), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+			refused(t, e.decide(e.triager, started.UserCode, "allow"), http.StatusNotFound, "device.unknown-code", titleUnknownCode)
+
+			e.clock.Advance(device.CodeLifetime)
+			refusedPoll(t, e.poll(started.DeviceCode), "token.expired")
+		})
+	}
+}
+
+// The database holds that a sign-in of no project is never one a person decided, whatever the code around it does.
+func TestTheDatabaseRefusesADecidedSignInOfNoProject(t *testing.T) {
+	e := newEnv(t)
+	if rec := e.beginAt("no-such-project"); rec.Code != http.StatusOK {
+		t.Fatalf("the start answered %d %q, want 200", rec.Code, rec.Body)
 	}
 
-	refused(t, e.begin(), http.StatusConflict, "project.archived", slug+" is archived: it takes no new result.")
+	for _, state := range []string{"allowed", "denied", "used"} {
+		err := e.tryAsOwner("update device_logins set state = $1, person_id = $2, decided_at = now()", state, e.person.ID)
+		if err == nil || !strings.Contains(err.Error(), "device_logins_decided_at_a_project") {
+			t.Errorf("a sign-in of no project moved to %s gave %v, want the constraint's refusal", state, err)
+		}
+	}
+}
 
-	if n := e.count("select count(*) from device_logins"); n != 0 {
-		t.Errorf("%d sign-ins were stored for an archived project, want none", n)
+// The log says which project a sign-in is for only when it is for one, so that it holds no name a stranger made up.
+func TestTheLogNamesNoProjectForAStartOfNone(t *testing.T) {
+	e := newEnv(t)
+
+	e.beginAt(slug)
+	e.beginAt("no-such-project")
+
+	if log := e.Logs.String(); !strings.Contains(log, slug) || strings.Contains(log, "no-such-project") {
+		t.Errorf("the log is %q, want the project that exists and not the name of the one that does not", log)
 	}
 }
 
@@ -748,7 +876,7 @@ func TestTwoWaitingSignInsOfAProjectNeverShareAUserCode(t *testing.T) {
 	insert := func(q *db.Queries, project uuid.UUID, name string) error {
 		hash := sha256.Sum256([]byte(name))
 		_, err := q.InsertDeviceLogin(ctx, db.InsertDeviceLoginParams{
-			ProjectID: project, DeviceHash: hash[:], UserHash: user[:], CreatedAt: now, ExpiresAt: now.Add(device.CodeLifetime),
+			ProjectID: &project, DeviceHash: hash[:], UserHash: user[:], CreatedAt: now, ExpiresAt: now.Add(device.CodeLifetime),
 		})
 		return err
 	}
@@ -795,7 +923,7 @@ func TestTheSweepDeletesSignInsEndedAnHourAgo(t *testing.T) {
 			user := sha256.Sum256([]byte{byte(i)})
 			hashes[row.name] = deviceSum[:]
 			if _, err := q.InsertDeviceLogin(ctx, db.InsertDeviceLoginParams{
-				ProjectID: e.project, DeviceHash: deviceSum[:], UserHash: user[:], CreatedAt: now.Add(-3 * time.Hour), ExpiresAt: now.Add(row.end),
+				ProjectID: &e.project, DeviceHash: deviceSum[:], UserHash: user[:], CreatedAt: now.Add(-3 * time.Hour), ExpiresAt: now.Add(row.end),
 			}); err != nil {
 				return err
 			}
@@ -873,9 +1001,9 @@ func TestNoCodeIsWrittenToTheLog(t *testing.T) {
 	unknown := strings.Repeat("A", 43)
 	secrets = append(secrets, unknown)
 	e.poll(unknown)
-	// A start that is refused names no code, and one for a project that does not exist is refused alike.
+	// A start that is refused names no code, and one for a project that does not exist gives codes as any does.
 	e.post(startPath, formType, url.Values{"client_id": {"other"}, "resource": {e.resource()}}.Encode())
-	e.post(startPath, formType, url.Values{"client_id": {runner}, "resource": {e.Config.PublicURL.String() + "/v1/projects/no-such-project"}}.Encode())
+	remember(decode[answer](t, e.beginAt("no-such-project")))
 
 	logs := e.Logs.String()
 	for _, record := range []string{"device token", "device sign-in started", "device sign-in decided"} {
