@@ -55,7 +55,7 @@ The last card says how far the project's [labels](./34-blind-labels-and-exports.
 - how far [two people agree](./34-blind-labels-and-exports.md#how-far-two-people-agree) on the findings both answered;
 - how many disagreements wait for one more person, when there are any.
 
-It names nobody and no finding. `Label findings blind` leads whoever may label to the page where they do; a viewer and an archived project have the card without it. Before anybody answered or judged a finding, the card says `No finding is labelled yet.`
+It names nobody and no finding. `Label findings blind` leads whoever may label to the page where they do; a viewer and an archived project have the card without it. `Export` opens [the dialog of the project's files](./34-blind-labels-and-exports.md#exporting-the-findings-of-a-project), the labels' two among them, for whoever holds `findings.export`, in an archived project too. Before anybody answered or judged a finding, the card says `No finding is labelled yet.`
 
 ## Needs attention
 

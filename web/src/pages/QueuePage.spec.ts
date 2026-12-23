@@ -257,6 +257,28 @@ describe('queuePage', () => {
     expect((await page()).wrapper.find('header a').exists()).toBe(false)
   })
 
+  it('offers a project\'s exports to a person who may take them, an archived one\'s too, and across projects to nobody', async () => {
+    const exports = () => mounted!.findAll('header button').filter(button => button.text() === 'Export').length
+    useSession().me.value = person('triager', [...triager.permissions, 'findings.export'])
+    await page()
+    expect(exports()).toBe(1)
+
+    fake.answer(projectsList, { body: [{ ...payments, archivedAt: '2026-12-08T10:00:00Z' }] })
+    await useProjects().refresh()
+    await flushPromises()
+    expect(exports()).toBe(1)
+
+    useSession().me.value = triager
+    await flushPromises()
+    expect(exports()).toBe(0)
+
+    mounted!.unmount()
+    useSession().me.value = person('triager', [...triager.permissions, 'findings.export'])
+    fake.answer('GET /v1/findings', { body: queue([]) })
+    await page('/findings')
+    expect(exports()).toBe(0)
+  })
+
   it('reads the project\'s queue with no line or sort the address does not hold, and the filter the address does', async () => {
     await page()
     expect(new URL(fake.made(payment)[0]!.url).search).toBe('')

@@ -287,7 +287,7 @@ const tiles = computed<Tile[]>(() => {
         <JudgementTime :project="slug" />
       </div>
       <ClaimsHeld :project="slug" />
-      <LabelsCard :project="slug" :may-label="session.can('decisions.write', slug) && !archived" />
+      <LabelsCard :project="slug" :name="name" :may-label="session.can('decisions.write', slug) && !archived" :may-export="session.can('findings.export', slug)" />
     </template>
   </section>
 </template>
