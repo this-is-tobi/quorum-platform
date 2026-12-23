@@ -189,7 +189,7 @@ What this version does not do, and what it keeps of what was done, said where an
 ### Quorum
 
 ```text
-quorum: reads results of quorum 0.18.0 to 0.21.x (5 releases held); a newer one is stored, not read, until the platform is updated
+quorum: reads results of quorum 0.18.0 to 0.22.x (6 releases held); a newer one is stored, not read, until the platform is updated
 ```
 
 The releases of quorum whose results the platform reads, and how many it holds. The `x` is every later patch of the last release, read with the files of the last patch held. A result of an older release is refused and a result of a newer minor or major is stored, unread, byte for byte, and read once the platform is updated ([the releases it reads](../95-reference/30-quorum-releases.md)). A platform that holds no release says `reads no release of quorum: every result is stored, not read`.

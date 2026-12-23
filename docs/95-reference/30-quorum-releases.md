@@ -11,16 +11,17 @@ The platform reads a result with the contracts of the release of quorum that wro
 | 0.20.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
 | 0.21.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
 | 0.21.1 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
+| 0.22.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
 
-0.18.0 is the first release the platform reads, the one that ships the contracts. 0.19.0 adds two optional fields, `meta.budgets` in the full result alone and the `slots` of a lane in `meta.concurrency` in both views, and leaves the inert-text vectors as they were: `v1` reads it, and reads the results of 0.18.0 as it did. 0.20.0 adds one optional field, `trained`, which an entry of `meta.adaptations` holds in both views, `true` when the window it records is the model's trained context and never `false`, and it bounds the keys of `meta.budgets`, and of each profile's `lenses` inside it, at 4096 characters, counted in UTF-16 units as every bound string is. It leaves the inert-text vectors as 0.19.0 had them: `v1` reads it, and reads the results of 0.18.0 and 0.19.0 as it did. 0.21.0 and 0.21.1 change none of the three files: each is the file of 0.20.0 byte for byte, so `v1` reads their results as it reads those of 0.20.0. `internal/contracts/quorum/manifest.json` lists every release held, each with the digest of each of its files and its family. A family is a set of releases whose results one adapter reads: the cross-checks below are the adapter of `v1`, and a release that changes the shape of a result in a way `v1` cannot read gets a family and an adapter of its own.
+0.18.0 is the first release the platform reads, the one that ships the contracts. 0.19.0 adds two optional fields, `meta.budgets` in the full result alone and the `slots` of a lane in `meta.concurrency` in both views, and leaves the inert-text vectors as they were: `v1` reads it, and reads the results of 0.18.0 as it did. 0.20.0 adds one optional field, `trained`, which an entry of `meta.adaptations` holds in both views, `true` when the window it records is the model's trained context and never `false`, and it bounds the keys of `meta.budgets`, and of each profile's `lenses` inside it, at 4096 characters, counted in UTF-16 units as every bound string is. It leaves the inert-text vectors as 0.19.0 had them: `v1` reads it, and reads the results of 0.18.0 and 0.19.0 as it did. 0.21.0, 0.21.1 and 0.22.0 change none of the three files: each is the file of 0.20.0 byte for byte, so `v1` reads their results as it reads those of 0.20.0. `internal/contracts/quorum/manifest.json` lists every release held, each with the digest of each of its files and its family. A family is a set of releases whose results one adapter reads: the cross-checks below are the adapter of `v1`, and a release that changes the shape of a result in a way `v1` cannot read gets a family and an adapter of its own.
 
 When it starts, the platform says which releases it holds, on the `quorum` line of what it chose:
 
 ```text
-reads results of quorum 0.18.0 to 0.21.x (5 releases held); a newer one is stored, not read, until the platform is updated
+reads results of quorum 0.18.0 to 0.22.x (6 releases held); a newer one is stored, not read, until the platform is updated
 ```
 
-The `x` is every later patch of the last release held. `GET /v1/config` answers the first release held and the last, `quorum.first` and `quorum.last`, `0.18.0` and `0.21.1` here, from which the web app writes the same range.
+The `x` is every later patch of the last release held. `GET /v1/config` answers the first release held and the last, `quorum.first` and `quorum.last`, `0.18.0` and `0.22.0` here, from which the web app writes the same range.
 
 ## What the platform does with a version
 
@@ -29,7 +30,7 @@ A result's `meta.version` is a semantic version, or the file is no quorum result
 | The version | The platform |
 | --- | --- |
 | A release held | Reads it with that release's files. |
-| A later patch of a release held, such as `0.21.2` when `0.21.1` is held | Reads it with the files of the last patch held before it. |
+| A later patch of a release held, such as `0.22.1` when `0.22.0` is held | Reads it with the files of the last patch held before it. |
 | Older than the first held | Refuses it, 422 `upload.older-release`: review again with a release the platform reads. |
 | Newer than the last held, of a later minor or major | Stores it with its bytes, unread, and answers 202. It is read when the platform is updated to hold the release. |
 | Between two held, and a later patch of none | Stores it unread, as a newer one: it is a release the platform does not hold. |

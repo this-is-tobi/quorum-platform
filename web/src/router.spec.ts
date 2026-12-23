@@ -19,7 +19,7 @@ vi.mock('~/lib/api', async (original) => {
   return { ...module, api: module.createApi(request => platform.current!(request)) }
 })
 
-const config = (mode: 'oidc' | 'local') => ({ version: '0.1.0', mode, issuerHost: mode === 'oidc' ? 'keycloak.example.com' : '', quorum: { first: '0.18.0', last: '0.21.1' }, cspReportOnly: false })
+const config = (mode: 'oidc' | 'local') => ({ version: '0.1.0', mode, issuerHost: mode === 'oidc' ? 'keycloak.example.com' : '', quorum: { first: '0.18.0', last: '0.22.0' }, cspReportOnly: false })
 const person = (role: string) => ({ name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc', role, permissions: [], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 
 let fake: ReturnType<typeof fakePlatform>

@@ -31,8 +31,8 @@ describe('the words of what needs attention', () => {
   })
 
   it('says a run stored and not read, by whether its release is newer than the platform', () => {
-    expect(storedUnread(18, 'acme-web', '0.22.0', true)).toBe('Run #18 of acme-web is stored, not read: quorum 0.22.0 is newer than this platform.')
-    expect(storedUnread(18, undefined, '0.22.0', true)).toBe('Run #18 is stored, not read: quorum 0.22.0 is newer than this platform.')
+    expect(storedUnread(18, 'acme-web', '0.23.0', true)).toBe('Run #18 of acme-web is stored, not read: quorum 0.23.0 is newer than this platform.')
+    expect(storedUnread(18, undefined, '0.23.0', true)).toBe('Run #18 is stored, not read: quorum 0.23.0 is newer than this platform.')
     expect(storedUnread(4, undefined, '0.9.0-rc.1', false)).toBe('Run #4 is stored, not read: quorum 0.9.0-rc.1 is a release this platform does not hold.')
   })
 

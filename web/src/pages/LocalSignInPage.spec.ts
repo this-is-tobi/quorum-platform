@@ -30,7 +30,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   useSession().reset()
-  fake.answer('GET /v1/config', { body: { version: '0.1.0', mode: 'local', issuerHost: '', quorum: { first: '0.18.0', last: '0.21.1' }, cspReportOnly: false } })
+  fake.answer('GET /v1/config', { body: { version: '0.1.0', mode: 'local', issuerHost: '', quorum: { first: '0.18.0', last: '0.22.0' }, cspReportOnly: false } })
 })
 
 describe('localSignInPage', () => {

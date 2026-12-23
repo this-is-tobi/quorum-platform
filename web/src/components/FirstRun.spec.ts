@@ -15,7 +15,7 @@ vi.mock('~/lib/api', async (original) => {
 })
 
 const project = { slug: 'acme-payments', name: 'payments', repository: 'https://code.example.com/acme/payments', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
-const props = { isAdmin: true, quorum: { first: '0.18.0', last: '0.21.1' }, signIn: 'sso.example.com' }
+const props = { isAdmin: true, quorum: { first: '0.18.0', last: '0.22.0' }, signIn: 'sso.example.com' }
 
 let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined
@@ -66,7 +66,7 @@ describe('firstRun', () => {
     it('says the releases the platform reads and the person\'s sign-in at the foot', async () => {
       const { wrapper } = await page()
 
-      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.21.x · your sign-in: sso.example.com')
+      expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.22.x · your sign-in: sso.example.com')
     })
 
     it('sits as high as the mockup\'s: the layout\'s padding alone above the head, and a small foot line', async () => {

@@ -196,7 +196,7 @@ test('offers a stored-unread run\'s download', { tag: '@browsers' }, async ({ pa
 
   await open(page, people.triager.subject, `/projects/${slug}/runs/1`)
   await expect(head(page)).toHaveText('Run #1')
-  await expect(page.getByRole('alert')).toContainText('Run #1 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.x. It is read once the platform is updated.')
+  await expect(page.getByRole('alert')).toContainText('Run #1 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.22.x. It is read once the platform is updated.')
 
   // What the link names is the result, byte for byte, as an attachment.
   const link = page.getByRole('link', { name: 'Download the result' })

@@ -5,7 +5,7 @@ import { coverageLine, coverageWords, profileColumns, runPage, runTitle, runWord
 type Run = components['schemas']['RunView']
 
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
-const context = { quorum: { first: '0.18.0', last: '0.21.1' } }
+const context = { quorum: { first: '0.18.0', last: '0.22.0' } }
 
 const stages = { research: 1200, dedup: 5, panel: 2900 }
 const profileMeta = (research: object | undefined, extra: object = {}) => ({ ...research === undefined ? {} : { research }, stages, ...extra })
@@ -213,7 +213,7 @@ describe('runWords', () => {
   it('words a run stored and not read, newer than the platform, with its download', () => {
     const stored = runWords({ number: 2, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '9.0.0', status: 'stored-unread', unread: { version: '9.0.0', newer: true }, profiles: [], receivedAt: '2026-11-30T10:12:00Z' }, context)
 
-    expect(stored.head).toBe('Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.21.x. It is read once the platform is updated.')
+    expect(stored.head).toBe('Run #2 · stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.22.x. It is read once the platform is updated.')
     expect(stored.download).toBe(true)
     expect(stored.profiles).toEqual([])
     expect(stored.details).toEqual([])
@@ -223,11 +223,11 @@ describe('runWords', () => {
     const base = { number: 2, provenance: 'upload' as const, uploadedBy: 'Ada', status: 'stored-unread' as const, profiles: [], receivedAt: '2026-11-30T10:12:00Z' }
     const unread = (version: string, newer: boolean) => ({ ...base, quorumVersion: version, unread: { version, newer } })
 
-    expect(runWords(unread('0.19.0-rc.1', false), context).head).toBe('Run #2 · stored, not read: quorum 0.19.0-rc.1 is a release this platform does not hold, which reads 0.18.0 to 0.21.x. It is read once the platform is updated.')
-    expect(runWords(unread('0.22.0', true), context).head).toContain('quorum 0.22.0 is newer than this platform')
+    expect(runWords(unread('0.19.0-rc.1', false), context).head).toBe('Run #2 · stored, not read: quorum 0.19.0-rc.1 is a release this platform does not hold, which reads 0.18.0 to 0.22.x. It is read once the platform is updated.')
+    expect(runWords(unread('0.23.0', true), context).head).toContain('quorum 0.23.0 is newer than this platform')
     // The words follow the field alone: a release that looks newer to a comparison, said not to be, is not one.
-    expect(runWords(unread('0.22.0', false), context).head).toContain('quorum 0.22.0 is a release this platform does not hold')
-    expect(runWords({ ...base, quorumVersion: '0.22.0' }, context).head).toContain('is a release this platform does not hold')
+    expect(runWords(unread('0.23.0', false), context).head).toContain('quorum 0.23.0 is a release this platform does not hold')
+    expect(runWords({ ...base, quorumVersion: '0.23.0' }, context).head).toContain('is a release this platform does not hold')
   })
 
   it('words a run refused when it was read with the title of the problem, as it was sent', () => {

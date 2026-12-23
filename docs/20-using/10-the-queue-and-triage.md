@@ -173,6 +173,9 @@ Every text of a result or of a person, a summary, a path, a rule, a quote, a not
 | `code-review` | `real`, `introduced`, `consequential`, and `· advisory`, since its `failOn` is `none` |
 | `best-practices` | `asked`, `absent`, `introduced`; the rule's id (`· rule io-errors`), the result holding no rule's text; the cited line's coverage beside `absent`'s vote; `· unmeasured` |
 | `performance` | `visible`, `hot`, `unmitigated`; its rule's id; related code for `hot`; `· unmeasured` |
+| `access-control` | `unguarded`, `exposed`, `restricted`, a CWE category, related code for `unguarded` and `exposed`, and `· advisory` |
+| `ci-workflows` | `outsider`, `gains`, `unguarded`, a CWE category, and `· advisory` |
+| `llm-apps` | `steered`, `gains`, `unguarded`, a CWE category, related code for `steered` and `unguarded`, and `· advisory` |
 | A profile of the team's own | Its lenses and categories as its result writes them, and `· advisory` when its `failOn` is `none` |
 | A profile that extends another | Its own id and lenses, and nothing of its base, which a result does not record |
 | A scanner's candidate | `from the scanner <scanner>, rule <ruleId>`, then `, file-level` and `, marked suppressed in its report, which quorum does not honour` when so |
