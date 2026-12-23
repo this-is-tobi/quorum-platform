@@ -152,6 +152,31 @@ test('a pull request\'s run shows its change line', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Run #2')
 })
 
+test('says how far the labels are from what people judged and answered blind, and leads to the page where they do', async ({ page }) => {
+  const project = freshSlug('dash-labels')
+  await newProject(admin, project)
+  expect((await upload(admin, project, resultFile('all-profiles'))).status()).toBe(201)
+  const labels = page.getByRole('region', { name: 'Labels', exact: true })
+  await openDashboard(page, project)
+  await expect(labels).toContainText('No finding is labelled yet.')
+
+  const [first, second] = await queueOf(admin, project)
+  await decide(admin, project, first!.number, { axis: 'judgement', value: 'true', elapsedMs: 4000 })
+  await decide(admin, project, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
+  await labels.getByRole('link', { name: 'Label findings blind', exact: true }).click()
+  await expect(page).toHaveURL(`/projects/${project}/labels`)
+  await page.getByRole('radio', { name: /^True: / }).click()
+  await page.getByRole('button', { name: 'Answer', exact: true }).click()
+  await expect(page.locator('#label-verdict')).toBeVisible()
+
+  await page.goto(`/projects/${project}`)
+  await expect(labels.getByRole('paragraph')).toHaveText([
+    '2 findings labelled true, 1 false. 1 of the 3 labels is blind.',
+    '2 of the 150 to 170 true labels a measurement of the panel needs.',
+    'No two people answered the same finding blind with true or false yet.',
+  ])
+})
+
 test('swaps a graph between its chart and its table, and back', async ({ page }) => {
   await openDashboard(page)
   const graph = openGraph(page)

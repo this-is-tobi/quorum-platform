@@ -1,6 +1,6 @@
 # Dashboards and graphs
 
-A project's dashboard is the page you land on when you pick the project. It says in five figures where the project stands, draws five graphs of how its findings are judged, how old they are and how often the panel's claims held, and lists what needs a person first. This page is what each figure and each graph counts, what it leaves out, and how to read one back as a list.
+A project's dashboard is the page you land on when you pick the project. It says in five figures where the project stands, draws five graphs of how its findings are judged, how old they are and how often the panel's claims held, lists what needs a person first and says how far its labels are. This page is what each figure and each graph counts, what it leaves out, and how to read one back as a list.
 
 ## Every count opens the list it counts
 
@@ -45,6 +45,17 @@ Each graph has a `Chart` and a `Table` view. The table holds the same numbers as
 - **Age of undecided findings.** Four bins of whole days since a run first found the finding: 0 to 7, 8 to 30, 31 to 90 and 91 or more. The age counts from that run, not from when the code was written. The platform holds no due dates, so none is drawn.
 - **Time to a first judgement.** For each of the last 12 weeks, the median and the 90th percentile of the time from the run that first found a finding to its first judgement by a person. A week with fewer than 5 findings judged is drawn hollow. Batch decisions count here, and their time on the page does not count in the median time to decide of the tile.
 - **How often the panel's kept claims held.** For the kept findings a person judged, how many held, with the likely range of the share (a 95% Wilson interval, drawn only for a group of 5 judged or more). It can be grouped by agreement, level or profile. The kept findings nobody judged are not counted, and the caption says how many they are.
+
+## Labels
+
+The last card says how far the project's [labels](./34-blind-labels-and-exports.md#what-the-labels-say) are, in sentences and in counts:
+
+- how many findings are labelled true and how many false, and how many of those labels are blind;
+- how many true labels there are of the 150 to 170 [a measurement of the panel needs](./34-blind-labels-and-exports.md#how-many-it-takes);
+- how far [two people agree](./34-blind-labels-and-exports.md#how-far-two-people-agree) on the findings both answered;
+- how many disagreements wait for one more person, when there are any.
+
+It names nobody and no finding. `Label findings blind` leads whoever may label to the page where they do; a viewer and an archived project have the card without it. Before anybody answered or judged a finding, the card says `No finding is labelled yet.`
 
 ## Needs attention
 

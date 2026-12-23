@@ -90,6 +90,21 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 	// A person of two of the four projects, through a team: what they read is narrowed to those.
 	member, _ := p.SignInThroughTeam("mo", "payments", authz.Viewer, "acme-payments")
 	p.SetTeamRoleOn("payments", authz.Viewer, "ledger-core")
+	// Both answered every finding of acme-payments blind, which is the most a project's labels are counted from.
+	var answers int
+	p.AsOwner(func(o platformtest.Owner) {
+		o.Exec(`insert into label_answers (org_id, finding_id, occurrence_id, person_id, stage, answer)
+			select f.org_id, f.id, o.id, who.id, 'blind', case when f.number % 3 = 0 then 'false' else 'true' end
+			from findings f
+			join lateral (select id from occurrences where finding_id = f.id limit 1) o on true
+			cross join (select id from principals where subject in ('ada', 'mo')) who
+			where f.project_id = (select id from projects where slug = 'acme-payments')`)
+		o.Exec("analyze label_answers")
+		o.Scan([]any{&answers}, "select count(*) from label_answers")
+	})
+	if answers != 2000 {
+		t.Fatalf("the two people gave %d answers, want 2,000, one of each finding of acme-payments", answers)
+	}
 
 	// The dashboard of acme-payments draws the change line of a pull request's run, which costs the findings the run made and the
 	// open ones it did not see: the timing is of that path only if the project has such a run, so that the test says it has.
@@ -154,6 +169,8 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		"/v1/projects/acme-payments/findings/500?q=status%3Aall+judgement%3Aall&sort=last-seen",
 		"/v1/projects/acme-payments/findings/500?q=status%3Aopen+judgement%3Aundecided&sort=file",
 		"/v1/projects/acme-payments/findings/500/proposals",
+		"/v1/projects/acme-payments/labels",
+		"/v1/projects/acme-payments/audit-queue",
 		// The queue with the suppressed findings in it, and the page of a canonical finding, whose last occurrence is its alias's.
 		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall+suppression%3Aall&sort=level&limit=200",
 		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall+suppression%3Asuppressed&sort=level&limit=200",

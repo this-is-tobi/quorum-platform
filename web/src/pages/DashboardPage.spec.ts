@@ -58,6 +58,8 @@ const judgement = { asOf, minimum: 5, weeks: [{ weekStart: '2026-11-30', judged:
 const held = { asOf, by: 'agreement', minimum: 5, notCounted: { undecided: { count: 11 }, notByAPerson: 0 }, groups: [{ key: 'all-kept', judged: 12, held: 9, interval: { low: 0.4677, high: 0.9111 }, didNotHold: { count: 3 } }] }
 const attention = { asOf, items: [{ kind: 'new-not-judged', project: { slug: 'acme-payments', name: 'Acme payments' }, run: 16, count: 3, filter: filter('status:open judgement:undecided new:16') }] }
 
+const labels = { true: 41, false: 62, blind: 80, target: { from: 150, to: 170 }, pairs: { bothTrue: 5, bothFalse: 4, firstTrue: 2, secondTrue: 1, leftOut: 0 }, minPairs: 30, disagreements: 3 }
+
 let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined
 
@@ -69,6 +71,7 @@ function answerAll(body: Project = project) {
   fake.answer('GET /v1/stats/age', { body: age })
   fake.answer('GET /v1/stats/judgement-time', { body: judgement })
   fake.answer('GET /v1/stats/held', { body: held })
+  fake.answer('GET /v1/projects/acme-payments/labels', { body: labels })
 }
 
 // `others` are the organization's other projects: with one, the project is not its only, and no card of first steps shows.
@@ -85,6 +88,7 @@ async function page(me: Me = admin, listed: Project | null = project, others: Pr
       { path: '/projects/:project/runs/:run', name: 'run', component },
       { path: '/projects/:project/upload', name: 'upload', component },
       { path: '/projects/:project/settings', name: 'project-settings', component },
+      { path: '/projects/:project/labels', name: 'blind-labels', component },
     ],
   })
   await router.push('/projects/acme-payments')
@@ -271,6 +275,7 @@ describe('dashboardPage', () => {
       'Age of undecided findings',
       'Time to a first judgement, by week',
       'How often the panel\'s kept claims held, when a person judged them',
+      'Labels',
     ])
     expect(new URL(fake.made('GET /v1/attention')[0]!.url).searchParams.get('project')).toBe('acme-payments')
     expect(wrapper.text()).toContain('3 new in run #16, not judged yet')
@@ -464,9 +469,26 @@ describe('dashboardPage', () => {
     })
   })
 
+  it('leads whoever may decide to the blind labels, and nobody else', async () => {
+    const linked = (wrapper: VueWrapper) => wrapper.find('section[aria-label="Labels"] a[href="/projects/acme-payments/labels"]').exists()
+
+    expect(linked(await page(triager))).toBe(true)
+    mounted!.unmount()
+    const read = await page(viewer)
+    expect(read.find('section[aria-label="Labels"]').text()).toContain('41 findings labelled true, 62 false.')
+    expect(linked(read)).toBe(false)
+  })
+
   describe('an archived project', () => {
     const archived = { ...project, archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
     const refused = { kind: 'run-refused', project: { slug: 'acme-payments', name: 'Acme payments' }, run: 15, reason: 'The result is not valid JSON.' }
+
+    it('leads nobody to its blind labels, of which it has none to give', async () => {
+      const wrapper = await page(admin, archived)
+
+      expect(wrapper.find('section[aria-label="Labels"]').text()).toContain('41 findings labelled true')
+      expect(wrapper.find('section[aria-label="Labels"] a').exists()).toBe(false)
+    })
 
     it('leaves out of Needs attention the lines that ask for a decision, and keeps the runs\'', async () => {
       fake.answer('GET /v1/projects/acme-payments', { body: archived })

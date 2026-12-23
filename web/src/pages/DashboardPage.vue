@@ -8,6 +8,7 @@ import KeptPerRun from '~/components/charts/graphs/KeptPerRun.vue'
 import OpenByJudgement from '~/components/charts/graphs/OpenByJudgement.vue'
 import UndecidedAge from '~/components/charts/graphs/UndecidedAge.vue'
 import FirstSteps from '~/components/FirstSteps.vue'
+import LabelsCard from '~/components/LabelsCard.vue'
 import NeedsAttention from '~/components/NeedsAttention.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
@@ -57,7 +58,7 @@ import { count, numbered, relativeTime } from '~/lib/words/values'
 
 /**
  * A project's dashboard (the design's 5.3): five tiles read from the project's summary, the graphs of how its
- * findings are judged, how old they are and how often the panel's claims held, and what needs attention. Each
+ * findings are judged, how old they are and how often the panel's claims held, how far its labels are, and what needs attention. Each
  * tile is one link to the list it counts, with the filter the platform wrote for it; each graph and the
  * attention card load and fail on their own, so one that fails never hides the rest, and the tiles' one read says
  * its failure once. Under the tiles, a project whose newest pull request run the summary names has one line of what
@@ -286,6 +287,7 @@ const tiles = computed<Tile[]>(() => {
         <JudgementTime :project="slug" />
       </div>
       <ClaimsHeld :project="slug" />
+      <LabelsCard :project="slug" :may-label="session.can('decisions.write', slug) && !archived" />
     </template>
   </section>
 </template>

@@ -56,12 +56,41 @@ When you answered or decided on a finding in another window meanwhile, the page 
 
 A label is of the claim you read. When a later run words the finding otherwise, or a person merges it into another, your answer stays with the claim it was given for.
 
+## What the labels say
+
+A finding's **label** is what people made of its claim: true, or false. Each person has one word on a finding: what they answered blind, or what they changed that to. Someone who answered nothing has the judgement they made, while it holds. Only `true` and `false` count, so `not-exploitable` and `unsure` make no label.
+
+| What people say | The label |
+| --- | --- |
+| One person, or several who agree | What they say |
+| As many say `true` as `false` | None, until one more person says. The card counts it as a disagreement |
+| More say the one than the other | What most of them say |
+
+- **A label is blind** when the answers given before the verdict, as they were before anyone changed theirs, give the same label alone. A judgement, or a change of mind, never makes a label blind.
+- **What was said of a finding merged into another** counts for the one that is left. If somebody answered both, their first answer counts.
+- **A finding a rule resolved keeps its label:** whether its claim was true does not depend on the code still being there. What a rule decided is nobody's word.
+
+[The dashboard's card `Labels`](./15-dashboards-and-graphs.md#labels) counts them.
+
+### How far two people agree
+
+A label is worth what people agree on, so the card compares two answers wherever it can: the first two people who answered a finding blind with `true` or `false`, before any change. **Cohen's kappa** corrects that agreement for chance. It is 1 when the two always agree, 0 when they agree as often as two people who answer at random in the same proportions, and below 0 when they agree less than that.
+
+- **Under 30 pairs no kappa is given,** only the counts, since on a handful it swings on one answer: `9 of 12 pairs agree: 5 both true, 4 both false. Too few to correct for chance, which starts at 30 pairs.`
+- **When everybody gives one answer** kappa is undefined, and the card says so.
+- **With more than two people** the pair of a finding is whoever answered it first and second. Kappa then measures the team, and not any two of its people.
+
+### How many it takes
+
+Showing that a change to the panel loses no true finding, within a margin of 10 points, takes 150 to 170 findings labelled true. The card counts towards that.
+
 ## Through the API
 
 | Request | What it does |
 | --- | --- |
 | `GET /v1/projects/{project}/audit-queue` | The next finding for you, with how many you answered and how many are left. `after`, a finding's id, goes past it without an answer |
 | `POST /v1/projects/{project}/audit-answers` | Your answer, `{ "occurrence": "...", "stage": "blind", "answer": "true" }`, and the verdict in return. `"stage": "revised"` changes your mind, once |
+| `GET /v1/projects/{project}/labels` | How many findings are labelled, how many of the labels are blind, and how far two people agree. It needs `findings.read` alone |
 
 [The API](../95-reference/10-api.md#the-routes-so-far) says what each answers and how each is refused.
 

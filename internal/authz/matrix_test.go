@@ -51,6 +51,7 @@ var table = []matrixRoute{
 	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/confirm", "decisions.write", "project"},
 	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/split", "decisions.write", "project"},
 	{"GET", "/v1/projects/{project}/audit-queue", "decisions.write", "project"},
+	{"GET", "/v1/projects/{project}/labels", "findings.read", "project"},
 	{"POST", "/v1/projects/{project}/audit-answers", "decisions.write", "project"},
 	{"GET", "/v1/findings", "findings.read", "held"},
 	{"POST", "/v1/decisions", "decisions.write", "held"},
