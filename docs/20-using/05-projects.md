@@ -1,6 +1,6 @@
 # Projects
 
-A project is a repository the organization follows, and what results are uploaded to. The projects page lists them, an admin adds one, edits its details, archives it when it is retired and restores it, and anyone who holds a role reads them. The page is `Projects` in the sidebar, under `Organization`, at `/projects`.
+A project is a repository the organization follows, and what results are uploaded to. The projects page lists them, an admin adds one, edits its details, archives it when it is retired and restores it, and whoever holds a role in the organization reads them all. A person who holds one on some projects alone, their own or [a team's](./32-teams-and-projects.md), reads those and is told of no other. The page is `Projects` in the sidebar, under `Organization`, at `/projects`.
 
 ## The list
 

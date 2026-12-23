@@ -198,7 +198,7 @@ When the job names a file in `GITHUB_STEP_SUMMARY`, the runner adds a line to it
 
 ## From a terminal
 
-A person submits from their own prompt, with no CI token, and the platform takes the submission as theirs: the run is an `upload` by that person, and the page shows it as it shows any upload. The runner asks for it when its error output is a terminal and the variable `CI` is not set (a character device that is not the null device), and at no other time. A command whose error output is piped or redirected, or run where `CI` is set, ends `refused: no CI token here: ...` before it makes any request, since no one is there to read a code.
+A person submits from their own prompt, with no CI token, and the platform takes the submission as theirs: the run is an `upload` by that person, and the page shows it as it shows any upload. They need a role that uploads on that project, a triager's or an admin's, in the organization or [on the project itself](./32-teams-and-projects.md). The runner asks for it when its error output is a terminal and the variable `CI` is not set (a character device that is not the null device), and at no other time. A command whose error output is piped or redirected, or run where `CI` is set, ends `refused: no CI token here: ...` before it makes any request, since no one is there to read a code.
 
 ```text
 to submit as yourself, open https://platform.example.com/projects/acme-payments/device and enter WDJB-MJHT

@@ -100,6 +100,28 @@ func mustOpenAPI(t *testing.T) []byte {
 	return document
 }
 
+// A generated client names its types after the document's schemas. Two bodies of one name are told apart by a number, given in
+// the order the routes are registered, so that a new route would rename the type of one that stood before it.
+func TestNoTwoBodiesOfTheDocumentShareAName(t *testing.T) {
+	var document struct {
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(mustOpenAPI(t), &document); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(document.Components.Schemas) == 0 {
+		t.Fatal("the document holds no schema, which cannot be right")
+	}
+	for name := range document.Components.Schemas {
+		if first := strings.TrimRight(name, "0123456789"); first != name && document.Components.Schemas[first] != nil {
+			t.Errorf("%s is another body named %s: name one of them", name, first)
+		}
+	}
+}
+
 // A generated client reads what an operation can answer from its document, so each says that any other answer is a
 // problem: the refusals every route may give, the wrong host, the missing header and the failure the platform will not
 // describe, are in no operation's own list.

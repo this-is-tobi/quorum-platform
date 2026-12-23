@@ -20,7 +20,7 @@ Nothing needs reading in order. Pick what you came to do. Each track lists its p
 | --- | --- | --- | --- |
 | **A. Try it** | See the platform on your own machine, with a result of your own | Two pages | Have the platform running on your loopback, signed in with a code the console printed, and a project holding one run of quorum |
 | **B. Work through findings** | Add projects, read what the panel kept, decide what is real, and follow a finding across runs | Six pages | Add and archive a project, read a dashboard and open the list behind each count, decide a finding or a batch with a button and a reason that is kept, read why a run that did not see a finding resolved nothing, and read what a CI job's submission prints |
-| **C. Run it for a team** | Put it on a cluster, sign people in through your provider and give them roles | Three pages | Have a chart installed, people who sign in through your identity provider holding a viewer's, a triager's or an admin's role, and every setting known |
+| **C. Run it for a team** | Put it on a cluster, sign people in through your provider and give them roles | Four pages | Have a chart installed, people who sign in through your identity provider holding a viewer's, a triager's or an admin's role, everywhere or on the projects you name, and every setting known |
 | **D. Know what it bounds** | Decide whether to trust it with your results | Three pages, and the reference | Say what the platform holds, with the test that holds it, and what it does not hold |
 
 ### A. Try it
@@ -41,7 +41,8 @@ Nothing needs reading in order. Pick what you came to do. Each track lists its p
 
 1. [Deploy on Kubernetes](./10-getting-started/20-deploy-on-kubernetes.md) — the Keycloak client, the database, the chart and TLS to the pod.
 2. [Roles and members](./20-using/30-roles-and-members.md) — the three roles, the first admin, the last admin, and how a role is given.
-3. [Configuration](./20-using/40-configuration.md) — every setting, why secrets are files, and what the platform refuses at start.
+3. [Teams and projects](./20-using/32-teams-and-projects.md) — a role on one project, given to a person or to a team, and what an admin of one project may do and see.
+4. [Configuration](./20-using/40-configuration.md) — every setting, why secrets are files, and what the platform refuses at start.
 
 ### D. Know what it bounds
 

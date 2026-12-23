@@ -14,8 +14,8 @@ import (
 // ranks are the roles, the lowest first: each holds what the ones before it hold.
 var ranks = []Role{Viewer, Triager, Admin}
 
-// higher is the higher of two roles, where one the table does not know is none.
-func higher(a, b Role) Role {
+// Higher is the higher of two roles, where one the table does not know is none.
+func Higher(a, b Role) Role {
 	if slices.Index(ranks, b) > slices.Index(ranks, a) {
 		return b
 	}
@@ -29,9 +29,9 @@ type Roles struct{ Organization, Project Role }
 // add counts one more role, of the organization's or of the project's.
 func (r *Roles) add(role Role, organization bool) {
 	if organization {
-		r.Organization = higher(r.Organization, role)
+		r.Organization = Higher(r.Organization, role)
 	}
-	r.Project = higher(r.Project, role)
+	r.Project = Higher(r.Project, role)
 }
 
 // PermissionsOn is what the roles let a person do on the project: what the highest holds, less what is the organization's to
@@ -102,9 +102,9 @@ func HeldBy(ctx context.Context, q *db.Queries, p authn.Principal) (Held, error)
 	held := Held{projects: map[uuid.UUID]Role{}}
 	for _, row := range rows {
 		if row.ProjectID == nil {
-			held.organization = higher(held.organization, Role(row.Relation))
+			held.organization = Higher(held.organization, Role(row.Relation))
 		} else {
-			held.projects[*row.ProjectID] = higher(held.projects[*row.ProjectID], Role(row.Relation))
+			held.projects[*row.ProjectID] = Higher(held.projects[*row.ProjectID], Role(row.Relation))
 		}
 	}
 	return held, nil
@@ -112,7 +112,7 @@ func HeldBy(ctx context.Context, q *db.Queries, p authn.Principal) (Held, error)
 
 // On is the roles held on a project.
 func (h Held) On(project uuid.UUID) Roles {
-	return Roles{Organization: h.organization, Project: higher(h.organization, h.projects[project])}
+	return Roles{Organization: h.organization, Project: Higher(h.organization, h.projects[project])}
 }
 
 // Reach is the projects a permission is held on.

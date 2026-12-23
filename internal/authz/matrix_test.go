@@ -65,6 +65,16 @@ var table = []matrixRoute{
 	{"PUT", "/v1/settings/triage", "settings.write", "organization"},
 	{"GET", "/v1/admin/members", "members.read", "organization"},
 	{"PUT", "/v1/admin/members/{principal}", "members.write", "organization"},
+	{"GET", "/v1/teams", "members.read", "organization"},
+	{"POST", "/v1/teams", "members.write", "organization"},
+	{"GET", "/v1/teams/{team}", "members.read", "organization"},
+	{"PATCH", "/v1/teams/{team}", "members.write", "organization"},
+	{"DELETE", "/v1/teams/{team}", "members.write", "organization"},
+	{"PUT", "/v1/teams/{team}/members/{principal}", "members.write", "organization"},
+	{"DELETE", "/v1/teams/{team}/members/{principal}", "members.write", "organization"},
+	{"GET", "/v1/projects/{project}/members", "members.read", "project"},
+	{"PUT", "/v1/projects/{project}/members/{principal}", "members.write", "project"},
+	{"PUT", "/v1/projects/{project}/teams/{team}", "members.write", "project"},
 }
 
 // holds is Decision 21's table: what each role may do, written out the same way.
@@ -176,7 +186,7 @@ func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 			for _, project := range projects {
 				address := func(project string) string {
 					return strings.NewReplacer("{project}", project, "{principal}", uuid.NewString(), "{run}", "1", "{finding}", "1",
-						"{proposal}", uuid.NewString(), "{binding}", "ci").Replace(row.pattern)
+						"{proposal}", uuid.NewString(), "{binding}", "ci", "{team}", "no-such-team").Replace(row.pattern)
 				}
 				rows++
 				t.Run(fmt.Sprintf("%s from %s, %s %s", person.name, person.source, row.method, address(project)), func(t *testing.T) {

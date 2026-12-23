@@ -2021,6 +2021,29 @@
         ],
         "type": "object"
       },
+      "NewTeam": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The name people read, with no control character.",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$",
+            "patternDescription": "text with no control character, and more than spaces",
+            "type": "string"
+          },
+          "slug": {
+            "description": "Lower-case letters, digits, dots, underscores and hyphens, from 1 to 64 characters, starting and ending with a letter or a digit. It never changes.",
+            "pattern": "^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ],
+        "type": "object"
+      },
       "NotCounted": {
         "additionalProperties": false,
         "properties": {
@@ -2709,6 +2732,89 @@
         ],
         "type": "object"
       },
+      "ProjectMember": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The person's id in the platform, which names them in the request that sets their role.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "issuerHost": {
+            "description": "The host of the issuer they signed in through, which names it; empty for the local sign-in.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The person's name, as the identity provider gave it at their last sign-in.",
+            "type": "string"
+          },
+          "own": {
+            "description": "The role given to them on the project itself, which set-project-member sets.",
+            "enum": [
+              "viewer",
+              "triager",
+              "admin",
+              "none"
+            ],
+            "type": "string"
+          },
+          "role": {
+            "description": "The highest role they hold on the project, none while they hold none.",
+            "enum": [
+              "viewer",
+              "triager",
+              "admin",
+              "none"
+            ],
+            "type": "string"
+          },
+          "sources": {
+            "description": "Every role that reaches them on the project: the organization's, their own there, then their teams' by name.",
+            "items": {
+              "$ref": "#/components/schemas/RoleSource"
+            },
+            "type": "array"
+          },
+          "subject": {
+            "description": "The person's subject at the issuer: with the issuer, what identifies them.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "issuerHost",
+          "subject",
+          "role",
+          "own",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "ProjectMembers": {
+        "additionalProperties": false,
+        "properties": {
+          "people": {
+            "description": "Everyone who signed in, by name, those who hold no role on the project included: a role is given from this list.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectMember"
+            },
+            "type": "array"
+          },
+          "teams": {
+            "description": "Every team, by name, those that hold no role on the project included.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectTeam"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "teams"
+        ],
+        "type": "object"
+      },
       "ProjectRef": {
         "additionalProperties": false,
         "properties": {
@@ -2724,6 +2830,41 @@
         "required": [
           "slug",
           "name"
+        ],
+        "type": "object"
+      },
+      "ProjectTeam": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The team's name.",
+            "type": "string"
+          },
+          "people": {
+            "description": "How many people are in it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "role": {
+            "description": "The role it gives them on the project, none while it gives none.",
+            "enum": [
+              "viewer",
+              "triager",
+              "admin",
+              "none"
+            ],
+            "type": "string"
+          },
+          "slug": {
+            "description": "The team's slug, which names it in the request that sets its role.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "people",
+          "role"
         ],
         "type": "object"
       },
@@ -3025,6 +3166,57 @@
         "required": [
           "name",
           "permissions"
+        ],
+        "type": "object"
+      },
+      "RoleBody": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "description": "The role to give on the project, or none to take away the one given there.",
+            "enum": [
+              "viewer",
+              "triager",
+              "admin",
+              "none"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "RoleSource": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "Where the role is held.",
+            "enum": [
+              "organization",
+              "project",
+              "team"
+            ],
+            "type": "string"
+          },
+          "role": {
+            "description": "The role.",
+            "enum": [
+              "viewer",
+              "triager",
+              "admin"
+            ],
+            "type": "string"
+          },
+          "team": {
+            "$ref": "#/components/schemas/TeamRef",
+            "description": "The team that gives it, for a team's."
+          }
+        },
+        "required": [
+          "from",
+          "role"
         ],
         "type": "object"
       },
@@ -3925,6 +4117,167 @@
         },
         "required": [
           "value"
+        ],
+        "type": "object"
+      },
+      "Team": {
+        "additionalProperties": false,
+        "properties": {
+          "members": {
+            "description": "The people in it, by name.",
+            "items": {
+              "$ref": "#/components/schemas/TeamMember"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The name people read.",
+            "type": "string"
+          },
+          "projects": {
+            "description": "The projects it gives them a role on, by name, the archived ones included.",
+            "items": {
+              "$ref": "#/components/schemas/TeamProject"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "description": "The name its routes and its page call it by.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "members",
+          "projects"
+        ],
+        "type": "object"
+      },
+      "TeamChange": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The name people read, with no control character.",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$",
+            "patternDescription": "text with no control character, and more than spaces",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "TeamMember": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The person's id in the platform.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "issuerHost": {
+            "description": "The host of the issuer they signed in through, which names it; empty for the local sign-in.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The person's name, as the identity provider gave it at their last sign-in.",
+            "type": "string"
+          },
+          "subject": {
+            "description": "The person's subject at the issuer: with the issuer, what identifies them.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "issuerHost",
+          "subject"
+        ],
+        "type": "object"
+      },
+      "TeamProject": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "description": "Whether the project is archived: its roles stay and none changes.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The project's name.",
+            "type": "string"
+          },
+          "role": {
+            "description": "The role the team gives its people there.",
+            "enum": [
+              "viewer",
+              "triager",
+              "admin"
+            ],
+            "type": "string"
+          },
+          "slug": {
+            "description": "The project's slug.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "role",
+          "archived"
+        ],
+        "type": "object"
+      },
+      "TeamRef": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The team's name.",
+            "type": "string"
+          },
+          "slug": {
+            "description": "The team's slug.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ],
+        "type": "object"
+      },
+      "TeamSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The name people read.",
+            "type": "string"
+          },
+          "people": {
+            "description": "How many people are in it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "projects": {
+            "description": "On how many projects it gives them a role, the archived ones included.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "slug": {
+            "description": "The name its routes and its page call it by.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "people",
+          "projects"
         ],
         "type": "object"
       },
@@ -5603,6 +5956,112 @@
         "x-permission-of": "project"
       }
     },
+    "/v1/projects/{project}/members": {
+      "get": {
+        "description": "Everyone who signed in and every team, so that a role can be given to any of them. What they hold on another project, and when they were last seen, is not said.",
+        "operationId": "list-project-members",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMembers"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Who holds which role on a project, and where each role comes from",
+        "tags": [
+          "projects"
+        ],
+        "x-permission": "members.read",
+        "x-permission-of": "project"
+      }
+    },
+    "/v1/projects/{project}/members/{principal}": {
+      "put": {
+        "description": "The roles that reach them from the organization and from their teams stay, and the highest counts. A person who is no admin of the organization changes neither their own role nor that of a team they are in: 409 member.own-role. A project that is archived changes none: 409 project.archived.",
+        "operationId": "set-project-member",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The id of the person, as the list names it.",
+            "in": "path",
+            "name": "principal",
+            "required": true,
+            "schema": {
+              "description": "The id of the person, as the list names it.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Give a person a role of their own on a project, change it or take it away",
+        "tags": [
+          "projects"
+        ],
+        "x-permission": "members.write",
+        "x-permission-of": "project"
+      }
+    },
     "/v1/projects/{project}/restore": {
       "post": {
         "description": "The project takes results again, and the organization's totals count it. Restoring a project that is active changes nothing.",
@@ -6028,6 +6487,65 @@
           "runs"
         ],
         "x-permission": "runs.read",
+        "x-permission-of": "project"
+      }
+    },
+    "/v1/projects/{project}/teams/{team}": {
+      "put": {
+        "description": "Everyone in the team holds it from their next request. A person who is no admin of the organization changes neither their own role nor that of a team they are in: 409 member.own-role. A project that is archived changes none: 409 project.archived.",
+        "operationId": "set-project-team",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The team's slug.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "description": "The team's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Give a team a role on a project, change it or take it away",
+        "tags": [
+          "projects"
+        ],
+        "x-permission": "members.write",
         "x-permission-of": "project"
       }
     },
@@ -6706,6 +7224,318 @@
         ],
         "x-permission": "findings.read",
         "x-permission-of": "held"
+      }
+    },
+    "/v1/teams": {
+      "get": {
+        "operationId": "list-teams",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TeamSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The teams, with how many people and projects each has",
+        "tags": [
+          "teams"
+        ],
+        "x-permission": "members.read",
+        "x-permission-of": "organization"
+      },
+      "post": {
+        "description": "A slug another team has is 409 team.slug-taken.",
+        "operationId": "create-team",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTeam"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamSummary"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Make a team, with nobody in it and no role",
+        "tags": [
+          "teams"
+        ],
+        "x-permission": "members.write",
+        "x-permission-of": "organization"
+      }
+    },
+    "/v1/teams/{team}": {
+      "delete": {
+        "description": "Its people keep the roles they hold otherwise.",
+        "operationId": "delete-team",
+        "parameters": [
+          {
+            "description": "The team's slug.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "description": "The team's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a team, and end every role it gave",
+        "tags": [
+          "teams"
+        ],
+        "x-permission": "members.write",
+        "x-permission-of": "organization"
+      },
+      "get": {
+        "operationId": "get-team",
+        "parameters": [
+          {
+            "description": "The team's slug.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "description": "The team's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Team"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One team, with its people and the roles it gives them",
+        "tags": [
+          "teams"
+        ],
+        "x-permission": "members.read",
+        "x-permission-of": "organization"
+      },
+      "patch": {
+        "description": "The slug never changes.",
+        "operationId": "rename-team",
+        "parameters": [
+          {
+            "description": "The team's slug.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "description": "The team's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a team's name",
+        "tags": [
+          "teams"
+        ],
+        "x-permission": "members.write",
+        "x-permission-of": "organization"
+      }
+    },
+    "/v1/teams/{team}/members/{principal}": {
+      "delete": {
+        "description": "The roles they held through it end at their next request. A person who is not in it is 204 too.",
+        "operationId": "remove-team-member",
+        "parameters": [
+          {
+            "description": "The team's slug.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "description": "The team's slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The id of the person, as the members' list names it.",
+            "in": "path",
+            "name": "principal",
+            "required": true,
+            "schema": {
+              "description": "The id of the person, as the members' list names it.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take a person out of a team",
+        "tags": [
+          "teams"
+        ],
+        "x-permission": "members.write",
+        "x-permission-of": "organization"
+      },
+      "put": {
+        "description": "They hold the team's role on each of its projects from their next request. A person who is in it stays in it.",
+        "operationId": "add-team-member",
+        "parameters": [
+          {
+            "description": "The team's slug.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "description": "The team's slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The id of the person, as the members' list names it.",
+            "in": "path",
+            "name": "principal",
+            "required": true,
+            "schema": {
+              "description": "The id of the person, as the members' list names it.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put a person in a team",
+        "tags": [
+          "teams"
+        ],
+        "x-permission": "members.write",
+        "x-permission-of": "organization"
       }
     },
     "/v1/token": {
