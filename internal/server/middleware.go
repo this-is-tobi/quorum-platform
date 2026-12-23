@@ -5,10 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"runtime/debug"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -194,7 +192,7 @@ func recovery(next http.Handler) http.Handler {
 				if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 					panic(v)
 				}
-				problem.Write(w, obs.InternalError(r.Context(), fmt.Errorf("panic: %v\n%s", v, debug.Stack())))
+				problem.Write(w, obs.InternalError(r.Context(), obs.Panicked(v)))
 			}
 		}()
 		next.ServeHTTP(w, r)

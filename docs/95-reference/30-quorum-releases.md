@@ -87,7 +87,7 @@ When the platform starts, in the background and after it has begun to answer, it
 
 A run that fails them is set to `refused`, with the problem's `code` and `title`, which the run view shows, and **is never read again**: its bytes stay, and are downloaded back the same. A run whose release the platform still does not read stays as it is. A run is read under the cap the platform has now: one stored under a larger cap and over this one, as a lowered `QUORUM_PLATFORM_MAX_RESULT_BYTES` leaves it, is refused as an upload over the cap is, `upload.too-large`, before its bytes are unpacked, and the first pass of the fourth check counts what it holds against the cap of now.
 
-The reading runs again at every housekeeping tick, every 10 minutes, so that a result stored by a server that did not hold its release, as an older one does during a rolling update, is read by one that does. A run that cannot be read for no fault of its result, bytes that are no longer the ones it was stored with, or a row the database refuses, is never refused as the uploader's: it is logged as an error with its project and its number, the reading goes on with the next run, and the next tick tries it again.
+The reading runs again at every housekeeping tick, every 10 minutes, so that a result stored by a server that did not hold its release, as an older one does during a rolling update, is read by one that does. A run that cannot be read for no fault of its result, bytes that are no longer the ones it was stored with, a row the database refuses, or a panic of the platform's own code, is never refused as the uploader's: it is logged as an error with its project and its number, the reading goes on with the next run, and the next tick tries it again.
 
 ## A new minor, every Monday
 

@@ -400,7 +400,7 @@ func (r Run) afterRead(ctx context.Context, q *db.Queries) (Decided, error) {
 // release's, a judgment's, the schema and the cross-checks, is set to refused with the problem's code
 // and title, and is never read again; so is one stored under a larger cap and over this one, before it
 // is unpacked, as an upload over the cap is. A run whose read fails for no fault of its result, bytes
-// that are not the ones that were stored or a row the database refuses, is logged as an error with its
+// that are not the ones that were stored, a row the database refuses or a panic, is logged as an error with its
 // project and its number and left unread for the next pass, which this pass goes on without. A run
 // whose release the platform still does not read is left as it is. It returns the first failure of the
 // database that is no run's, which leaves the runs it did not reach unread for the next pass.
@@ -468,7 +468,7 @@ func readNext(ctx context.Context, d Deps, versions []string, failed *[]uuid.UUI
 		if err := q.LockProject(ctx, row.ProjectID); err != nil {
 			return err
 		}
-		if err := readRun(ctx, q, d, row, started); err != nil {
+		if err := readRecovered(func() error { return readRun(ctx, q, d, row, started) }); err != nil {
 			return &runFailure{err: err}
 		}
 		return nil
@@ -480,6 +480,17 @@ func readNext(ctx context.Context, d Deps, versions []string, failed *[]uuid.UUI
 		return true, nil
 	}
 	return more, err
+}
+
+// readRecovered is what read returned, or the panic it ended with as an error. A stored result is read again at each start, so one
+// whose read ended the process would stop every replica for as long as it is stored.
+func readRecovered(read func() error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = obs.Panicked(v)
+		}
+	}()
+	return read()
 }
 
 // readRun reads a pending run, or refuses it, in the transaction q belongs to, which holds the run's
