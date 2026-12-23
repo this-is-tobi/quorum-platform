@@ -37,7 +37,10 @@ const route = useRoute()
 const session = useSession()
 const projects = useProjects()
 const project = computed(() => String(route.params.project))
-const archived = computed(() => projects.list.value?.find(listed => listed.slug === project.value)?.archivedAt !== undefined)
+const known = computed(() => projects.list.value?.find(listed => listed.slug === project.value))
+// The project as the rest of the app names it, or its slug until the shell's list is read.
+const name = computed(() => known.value?.name ?? project.value)
+const archived = computed(() => known.value?.archivedAt !== undefined)
 const mayUpload = computed(() => session.can('runs.upload') && !archived.value)
 
 const rows = shallowRef<Page['rows']>([])
@@ -112,10 +115,10 @@ function readMore() {
   })
 }
 
-const line = computed(() => counts.value === undefined ? '' : runsLine(project.value, counts.value.total, counts.value.storedUnread, counts.value.refused))
+const line = computed(() => counts.value === undefined ? '' : runsLine(name.value, counts.value.total, counts.value.storedUnread, counts.value.refused))
 const listed = computed(() => !load.pending.value && !load.error.value)
 const none = computed(() => listed.value && rows.value.length === 0)
-const table = computed(() => runsTable(project.value))
+const table = computed(() => runsTable(name.value))
 const lines = computed(() => rows.value.map(row => ({ row, cells: runCells(row), badge: statusBadge(row.status) })))
 
 const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] uppercase'
