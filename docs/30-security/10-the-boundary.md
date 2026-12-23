@@ -4,9 +4,10 @@ A platform that says what it holds without saying what was measured asks to be b
 
 ## The short answer
 
-This version holds seven things, each by a control that a test runs against:
+This version holds eight things, each by a control that a test runs against:
 
 - **One organization's rows are not read through another's.** Row-level security is forced on every table and the role the platform connects as owns none of them, so a transaction bound to one organization reads and writes that organization's rows alone, whatever its queries ask, and one bound to none reads nothing. The aggregates of the dashboards hold to it: the view they read, `finding_state`, is `security_invoker`, so it reads each table with the caller's rights and the policies of the tables apply to every row it returns.
+- **A project is not said to exist to a person who holds no role on it.** Its routes answer as they do for a project that does not exist, and no list, count, median or batch says that something was left out: [a project](#a-project) says how, and what holds it.
 - **Text is drawn as text.** A result, a diff and a person's reason never become markup, an image or a request, under a content security policy that is enforced.
 - **No token reaches the browser.** The browser holds one cookie that no script reads, every token the provider issues stays on the server, and a session ends when idle, at its absolute end and when the provider no longer stands behind it.
 - **An upload is bounded.** A result is read through a cap, four at a time. Only a result of a release the platform holds, or of a later patch of one, is read, once it passes that release's schemas; any other is refused or stored unread, as [what the platform does with a version](../95-reference/30-quorum-releases.md#what-the-platform-does-with-a-version) says.
@@ -38,6 +39,14 @@ What each measures:
 ### Tenants' data
 
 The platform serves one organization for each deployment, and the database holds every row to it all the same, so that a defect in a query is a refusal of the database and not a leak. Row-level security is forced on every table, which binds an owner too. The role the platform connects as owns none of the tables, has no `BYPASSRLS` and is no superuser, and every query goes through one door that binds the organization for the transaction. A query with no organization bound reads nothing. The platform page's [database line](#database) says whether the database the platform found is what this paragraph says, from what it asked and not from what it was told.
+
+### A project
+
+A person holds a role in the organization, which every project inherits, or on one project, their own or through a team. One who holds none on a project is answered 404 `project.not-found` on each of its routes, with the bytes a project that does not exist is answered with, after the same two reads of the database. What spans projects, the list, the queue and its counts, the overview, the graphs, what needs attention and a batch of decisions, reads the projects they hold in the transaction of the rows it narrows, and a read that is given none shows nothing. The size of a batch counts the decisions it made on the finding's own project.
+
+One test holds it for every route that spans projects: it reads the routes' own registry, so that a route added later is in it or fails it, and wants every answer to a person of one project to be the same, to the byte, before other projects exist and once they hold runs, findings, proposals and decisions made in one batch with theirs.
+
+This is the platform's own code and not the database's policy: row-level security holds an organization's rows apart from another's, and does not know a project from the next.
 
 ### Rendered text
 

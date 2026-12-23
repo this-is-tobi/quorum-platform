@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -22,7 +23,7 @@ type ProposalStats struct {
 }
 
 type proposalsInput struct {
-	Project string `query:"project" maxLength:"64" doc:"The project's slug; every project that is not archived when it is left out."`
+	Project string `query:"project" maxLength:"64" doc:"The project's slug; every active project the person holds a role on when it is left out."`
 }
 
 type proposalsOutput struct{ Body ProposalStats }
@@ -31,12 +32,12 @@ func registerProposals(a huma.API, reg *routes.Registry, s *store.Store, clock f
 	register(a, reg, "stats-proposals", "/v1/stats/proposals", "How many proposals people confirmed, split, and have yet to answer", read,
 		func(ctx context.Context, in *proposalsInput) (*proposalsOutput, error) {
 			var out ProposalStats
-			asOf, err := snapshot(ctx, s, clock, func(q *db.Queries, now time.Time) error {
-				id, err := projectOf(ctx, q, in.Project)
+			asOf, err := snapshot(ctx, s, clock, read, func(q *db.Queries, reach authz.Reach, now time.Time) error {
+				of, err := scopeOf(ctx, q, reach, in.Project)
 				if err != nil {
 					return err
 				}
-				counts, err := q.ProposalCounts(ctx, db.ProposalCountsParams{ProjectID: id, Now: now})
+				counts, err := q.ProposalCounts(ctx, db.ProposalCountsParams{Now: now, AllProjects: of.All, Projects: of.Projects, Archived: of.archived})
 				if err != nil {
 					return err
 				}

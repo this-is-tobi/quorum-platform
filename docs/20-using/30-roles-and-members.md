@@ -113,7 +113,7 @@ The check holds when two admins lower each other at once. The platform decides t
 
 ## What this version does not hold
 
-This release holds roles at the organization's level alone: no team, no membership of a project beside the organization's role, and no step-up for the admin, a fresh sign-in asked before an admin's change. The function that decides already takes the project a request names, and answers the same for every project of the organization.
+This release holds no step-up for the admin, a fresh sign-in asked before an admin's change.
 
 Four permissions are named and granted to no role, and no route names one: `findings.export`, `proofs.view`, `keys.manage` and `audit.read`.
 

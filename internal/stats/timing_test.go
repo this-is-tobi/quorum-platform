@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,6 +87,9 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		t.Fatalf("the seed holds %d aliases, the fewest with %d occurrences, and %d suppressions of a row and %d of a file, want 20 or more aliases of 60 occurrences or more, and 50 of each", aliases, fewest, byRow, byFile)
 	}
 	admin, _ := p.SignIn("ada", authz.Admin)
+	// A person of two of the four projects, through a team: what they read is narrowed to those.
+	member, _ := p.SignInThroughTeam("mo", "payments", authz.Viewer, "acme-payments")
+	p.SetTeamRoleOn("payments", authz.Viewer, "ledger-core")
 
 	// The dashboard of acme-payments draws the change line of a pull request's run, which costs the findings the run made and the
 	// open ones it did not see: the timing is of that path only if the project has such a run, so that the test says it has.
@@ -158,31 +162,39 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		"/v1/findings?q=status%3Aall+judgement%3Aall&sort=level&limit=200",
 		"/v1/findings?q=status%3Aall+judgement%3Aall&sort=file&limit=200",
 	}
-	for _, path := range paths {
-		for range warm {
-			if rec := p.Do(http.MethodGet, path, admin, ""); rec.Code != http.StatusOK {
-				t.Fatalf("GET %s answered %d %q", path, rec.Code, rec.Body)
+	// The routes a role on some projects narrows are those that span projects: one project's own cost whoever reads it the same.
+	spanning := slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return strings.HasPrefix(path, "/v1/projects/") })
+	for _, reader := range []struct {
+		name   string
+		cookie *http.Cookie
+		paths  []string
+	}{{"the organization's admin", admin, paths}, {"a member of two projects", member, spanning}} {
+		for _, path := range reader.paths {
+			for range warm {
+				if rec := p.Do(http.MethodGet, path, reader.cookie, ""); rec.Code != http.StatusOK {
+					t.Fatalf("%s: GET %s answered %d %q", reader.name, path, rec.Code, rec.Body)
+				}
 			}
-		}
-		took := make([]time.Duration, calls)
-		for i := range took {
-			began := time.Now()
-			rec := p.Do(http.MethodGet, path, admin, "")
-			took[i] = time.Since(began)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("GET %s answered %d %q", path, rec.Code, rec.Body)
+			took := make([]time.Duration, calls)
+			for i := range took {
+				began := time.Now()
+				rec := p.Do(http.MethodGet, path, reader.cookie, "")
+				took[i] = time.Since(began)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s: GET %s answered %d %q", reader.name, path, rec.Code, rec.Body)
+				}
 			}
-		}
-		slices.Sort(took)
-		// The 95th percentile of 40 samples, by the nearest rank: the 38th.
-		p95 := took[calls*95/100-1]
-		t.Logf("%s: median %v, p95 %v", path, took[calls/2], p95)
-		limit := bound
-		if slices.Contains(atTheCap, path) {
-			limit = capBound
-		}
-		if p95 >= limit {
-			t.Errorf("%s: the 95th percentile is %v, want under %v", path, p95, limit)
+			slices.Sort(took)
+			// The 95th percentile of 40 samples, by the nearest rank: the 38th.
+			p95 := took[calls*95/100-1]
+			t.Logf("%s, %s: median %v, p95 %v", reader.name, path, took[calls/2], p95)
+			limit := bound
+			if slices.Contains(atTheCap, path) {
+				limit = capBound
+			}
+			if p95 >= limit {
+				t.Errorf("%s, %s: the 95th percentile is %v, want under %v", reader.name, path, p95, limit)
+			}
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/stats"
 )
@@ -118,5 +119,27 @@ func TestStatsCountBatchJudgementsButNotTheirTime(t *testing.T) {
 	}
 	if after.MedianDecisionMs == nil || *after.MedianDecisionMs != *before.MedianDecisionMs {
 		t.Errorf("the median is %v, want %d as it was: a batch kept no time on the page", after.MedianDecisionMs, *before.MedianDecisionMs)
+	}
+}
+
+// A median tells as much as a count of the projects it is of: it is of those the person holds.
+func TestTheMedianIsOfTheProjectsHeld(t *testing.T) {
+	e := newEnv(t, "alpha", "beta")
+	e.read("alpha", "minimal.json")
+	e.read("beta", "minimal.json")
+	e.decide("alpha", 1, judge("true", 1000))
+	e.decide("beta", 1, judge("true", 9000))
+	one := *e
+	one.viewer, _ = e.SignInThroughTeam("one", "first", authz.Viewer, "beta")
+
+	for name, row := range map[string]struct {
+		reader *env
+		judged int
+		median int64
+	}{"the organization's viewer": {e, 2, 5000}, "beta's team": {&one, 1, 9000}} {
+		got := get[stats.OrgSummary](row.reader, "/v1/stats/summary")
+		if got.JudgedLast7Days != row.judged || got.MedianDecisionMs == nil || *got.MedianDecisionMs != row.median {
+			t.Errorf("%s reads %d judged with the median %v, want %d and %d ms", name, got.JudgedLast7Days, got.MedianDecisionMs, row.judged, row.median)
+		}
 	}
 }

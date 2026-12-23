@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -104,8 +105,8 @@ func registerHeld(a huma.API, reg *routes.Registry, s *store.Store, clock func()
 	register(a, reg, "get-stats-held", "/v1/stats/held", "How often the panel's kept claims held, of the findings a person judged", read,
 		func(ctx context.Context, in *heldInput) (*heldOutput, error) {
 			out := HeldStats{Minimum: minimumJudged, By: in.By, Groups: []HeldGroup{}}
-			asOf, err := snapshot(ctx, s, clock, func(q *db.Queries, now time.Time) error {
-				id, err := requiredProjectOf(ctx, q, in.Project)
+			asOf, err := snapshot(ctx, s, clock, read, func(q *db.Queries, reach authz.Reach, now time.Time) error {
+				id, err := projectOf(ctx, q, reach, in.Project)
 				if err != nil {
 					return err
 				}

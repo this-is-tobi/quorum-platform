@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -35,7 +36,7 @@ type JudgementWeek struct {
 }
 
 type judgementTimeInput struct {
-	Project string `query:"project" maxLength:"64" doc:"The project's slug; every project when it is left out."`
+	Project string `query:"project" maxLength:"64" doc:"The project's slug; every active project the person holds a role on when it is left out."`
 	Weeks   int32  `query:"weeks" default:"12" minimum:"1" maximum:"52" doc:"How many weeks, the current one included."`
 }
 
@@ -56,13 +57,13 @@ func registerJudgementTime(a huma.API, reg *routes.Registry, s *store.Store, clo
 	register(a, reg, "get-stats-judgement-time", "/v1/stats/judgement-time", "How long findings wait for a first judgement, by the week of it", read,
 		func(ctx context.Context, in *judgementTimeInput) (*judgementTimeOutput, error) {
 			out := JudgementTimeStats{Minimum: minimumJudged, Weeks: []JudgementWeek{}}
-			asOf, err := snapshot(ctx, s, clock, func(q *db.Queries, now time.Time) error {
-				id, err := projectOf(ctx, q, in.Project)
+			asOf, err := snapshot(ctx, s, clock, read, func(q *db.Queries, reach authz.Reach, now time.Time) error {
+				of, err := scopeOf(ctx, q, reach, in.Project)
 				if err != nil {
 					return err
 				}
 				first := mondayOf(now).AddDate(0, 0, -7*int(in.Weeks-1))
-				rows, err := q.FirstJudgements(ctx, db.FirstJudgementsParams{WindowStart: first, ProjectID: id})
+				rows, err := q.FirstJudgements(ctx, db.FirstJudgementsParams{WindowStart: first, AllProjects: of.All, Projects: of.Projects, Archived: of.archived})
 				if err != nil {
 					return err
 				}

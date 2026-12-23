@@ -31,12 +31,18 @@ var heldReads = map[string]reads{
 		spans:  []string{"", "?q=" + everyFinding, "?q=" + everyFinding + "&sort=file&limit=200", "?q=project:beta", "?q=project:gamma", "?q=project:beta+" + everyFinding, "?q=identity:proposed"},
 		others: []string{"?q=project:alpha", "?q=project:no-such"},
 	},
-	"/v1/settings/triage": {others: []string{""}},
-}
-
-// notNarrowed are the routes whose answers still count every project.
-var notNarrowed = []string{
-	"/v1/attention", "/v1/stats/summary", "/v1/stats/open", "/v1/stats/runs", "/v1/stats/age", "/v1/stats/judgement-time", "/v1/stats/held", "/v1/stats/proposals",
+	"/v1/settings/triage":      {others: []string{""}},
+	"/v1/attention":            {spans: []string{"", "?project=beta"}, others: []string{"?project=alpha"}},
+	"/v1/stats/summary":        {spans: []string{""}},
+	"/v1/stats/open":           {spans: []string{"?by=project", "?by=profile&project=beta"}, others: []string{"?by=profile&project=alpha"}},
+	"/v1/stats/runs":           {spans: []string{"?project=beta"}, others: []string{"?project=alpha"}},
+	"/v1/stats/age":            {spans: []string{"", "?project=beta"}, others: []string{"?project=alpha"}},
+	"/v1/stats/judgement-time": {spans: []string{"", "?project=beta"}, others: []string{"?project=alpha"}},
+	"/v1/stats/held": {
+		spans:  []string{"?by=agreement&project=beta", "?by=level&project=beta", "?by=profile&project=beta"},
+		others: []string{"?by=agreement&project=alpha", "?by=level&project=alpha", "?by=profile&project=alpha"},
+	},
+	"/v1/stats/proposals": {spans: []string{"", "?project=beta"}, others: []string{"?project=alpha"}},
 }
 
 // projectReads are the addresses of a project's own routes, of alpha.
@@ -45,9 +51,9 @@ var projectReads = []string{
 	"/v1/projects/alpha/findings?q=" + everyFinding, "/v1/projects/alpha/findings/1", "/v1/projects/alpha/findings/2", "/v1/projects/alpha/findings/1/proposals",
 }
 
-// resultOf is minimal.json as the run n, its kept finding in one function with the fingerprint given: two such results with
-// another fingerprint each make a proposal that the findings may be one.
-func resultOf(t *testing.T, n int, fingerprint string) string {
+// resultOf is minimal.json as the run n, its kept finding in the function and with the fingerprint given: two such results of
+// one function with another fingerprint each make a proposal that the findings may be one.
+func resultOf(t *testing.T, n int, function, fingerprint string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "ingest", "testdata", "results", "minimal.json"))
 	if err != nil {
@@ -59,7 +65,7 @@ func resultOf(t *testing.T, n int, fingerprint string) string {
 	}
 	doc["meta"].(map[string]any)["durationMs"] = float64(n)
 	kept := doc["kept"].([]any)[0].(map[string]any)
-	kept["fingerprint"], kept["function"] = fingerprint, "handleUpload"
+	kept["fingerprint"], kept["function"] = fingerprint, function
 	out, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -89,9 +95,10 @@ func TestAPersonOfOneProjectLearnsNothingOfAnother(t *testing.T) {
 	}
 	fill := func(project string) {
 		t.Helper()
-		// The second result has the finding of the first under another fingerprint: a proposal.
-		for i, fingerprint := range []string{"1111111111111111:1", "2222222222222222:1"} {
-			send("/v1/projects/"+project+"/runs", resultOf(t, 1000+i, fingerprint), http.StatusCreated)
+		// The second result has the finding of the first under another fingerprint, which is a proposal, and the third a finding of
+		// its own, which nobody judges.
+		for i, found := range [][2]string{{"handleUpload", "1111111111111111:1"}, {"handleUpload", "2222222222222222:1"}, {"readToken", "3333333333333333:1"}} {
+			send("/v1/projects/"+project+"/runs", resultOf(t, 1000+i, found[0], found[1]), http.StatusCreated)
 		}
 	}
 	batch := func(project string) string {
@@ -112,7 +119,7 @@ func TestAPersonOfOneProjectLearnsNothingOfAnother(t *testing.T) {
 	others = append(others, projectReads...)
 	others = append(others, "/v1/projects/beta", "/v1/projects/beta/findings", "/v1/projects/beta/findings/1", "/v1/projects/gamma/runs/1", "/v1/me")
 	for _, route := range p.Registry.Routes() {
-		if route.Of() != routes.Held || !strings.HasPrefix(route.Pattern, "/") || route.Method != http.MethodGet || slices.Contains(notNarrowed, route.Pattern) {
+		if route.Of() != routes.Held || !strings.HasPrefix(route.Pattern, "/") || route.Method != http.MethodGet {
 			continue
 		}
 		read, known := heldReads[route.Pattern]

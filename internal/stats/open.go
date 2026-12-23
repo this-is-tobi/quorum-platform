@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -70,9 +71,9 @@ func registerOpen(a huma.API, reg *routes.Registry, s *store.Store, clock func()
 				return nil, invalid("project", "by=project reads every project")
 			}
 			out := OpenStats{By: in.By, Groups: []OpenGroup{}}
-			asOf, err := snapshot(ctx, s, clock, func(q *db.Queries, now time.Time) error {
+			asOf, err := snapshot(ctx, s, clock, read, func(q *db.Queries, reach authz.Reach, now time.Time) error {
 				if in.By == "project" {
-					rows, err := q.OrgOpenByProject(ctx, now)
+					rows, err := q.OrgOpenByProject(ctx, db.OrgOpenByProjectParams{Now: now, AllProjects: reach.All, Projects: reach.Projects})
 					if err != nil {
 						return err
 					}
@@ -81,7 +82,7 @@ func registerOpen(a huma.API, reg *routes.Registry, s *store.Store, clock func()
 					}
 					return nil
 				}
-				id, err := requiredProjectOf(ctx, q, in.Project)
+				id, err := projectOf(ctx, q, reach, in.Project)
 				if err != nil {
 					return err
 				}

@@ -48,7 +48,7 @@ type AttentionItem struct {
 }
 
 type attentionInput struct {
-	Project string `query:"project" maxLength:"64" doc:"The project's slug; every project when it is left out."`
+	Project string `query:"project" maxLength:"64" doc:"The project's slug; every active project the person holds a role on when it is left out."`
 }
 
 type attentionOutput struct{ Body Attention }
@@ -68,16 +68,16 @@ func registerAttention(a huma.API, reg *routes.Registry, s *store.Store, clock f
 	register(a, reg, "get-attention", "/v1/attention", "What needs a person's attention first: runs that failed or wait, and findings nobody judged", authz.FindingsRead,
 		func(ctx context.Context, in *attentionInput) (*attentionOutput, error) {
 			out := Attention{Items: []AttentionItem{}}
-			asOf, err := snapshot(ctx, s, clock, func(q *db.Queries, now time.Time) error {
-				id, err := projectOf(ctx, q, in.Project)
+			asOf, err := snapshot(ctx, s, clock, read, func(q *db.Queries, reach authz.Reach, now time.Time) error {
+				of, err := scopeOf(ctx, q, reach, in.Project)
 				if err != nil {
 					return err
 				}
-				runs, err := q.AttentionRuns(ctx, id)
+				runs, err := q.AttentionRuns(ctx, db.AttentionRunsParams{AllProjects: of.All, Projects: of.Projects, Archived: of.archived})
 				if err != nil {
 					return err
 				}
-				counts, err := q.AttentionCounts(ctx, db.AttentionCountsParams{Now: now, ProjectID: id})
+				counts, err := q.AttentionCounts(ctx, db.AttentionCountsParams{Now: now, AllProjects: of.All, Projects: of.Projects, Archived: of.archived})
 				if err != nil {
 					return err
 				}
