@@ -82,7 +82,7 @@ describe('membersPage', () => {
 
     expect(wrapper.findAll('h1').map(h1 => h1.text())).toEqual(['Members'])
     expect(wrapper.text()).toContain('3 people · 1 admin')
-    expect(wrapper.text()).toContain('People appear here after their first sign-in. Give each a role.')
+    expect(wrapper.text()).toContain('People appear here after their first sign-in. A role here holds on every project. To give a role on one project, open its settings.')
     expect(fake.made('GET /v1/admin/choices')).toHaveLength(0)
   })
 

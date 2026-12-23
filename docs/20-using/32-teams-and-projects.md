@@ -20,7 +20,15 @@ The role is read at each request. A role given or taken away, a person put in a 
 
 A team is a name, a slug and the people in it. It holds a role on each project it is given one on, and none in the organization. A person is in as many teams as an admin puts them in, and a team holds people who signed in at least once, never another team.
 
-An admin of the organization makes teams, renames them, deletes them and says who is in them:
+An admin of the organization makes teams, renames them, deletes them and says who is in them, on `Teams`, at `/settings/teams`, in the sidebar's `Administration` group:
+
+1. **`New team`** asks for a `Name` and a `Slug`, which is filled from the name until you write your own and never changes. `Create the team` opens the team's page.
+2. **`Add a person`**, in the card `People`, lists who signed in and is not in the team, each with their identity, since two people may have one name. `Add` puts the one you choose in it, and `Remove` on a row takes that person out.
+3. **`Give it a role on`**, in the card `Projects`, lists the active projects the team holds no role on. Choose one and a `Role`, then `Give`. The select on a project's row changes the role, and `no role` takes it away. An archived project's role is a word: restore the project to change it.
+
+`Rename` changes the name alone. `Delete the team` asks first, and says how many people lose the role it gives them, and on how many projects.
+
+The same through the API:
 
 | Request | What it does |
 | --- | --- |
@@ -36,7 +44,15 @@ An admin of the organization makes teams, renames them, deletes them and says wh
 
 ## The roles on a project
 
-An admin of a project, whether the organization, the project or a team makes them one, reads who holds what on it and gives roles there:
+An admin of a project, whether the organization, the project or a team makes them one, reads who holds what on it and gives roles there. In the app that is the project's `Settings`, then `Members`, at `/projects/<project>/settings/members`:
+
+- **`People`** lists everyone who signed in. The select under `Role here` is the role of their own on this project: `viewer`, `triager`, `admin` or `no role here`. `From` says every source that reaches them: `the organization`, `this project`, `the team Payments`. Under the select of a person who holds more from elsewhere the page says so: `They are admin from the organization, so this changes nothing.`
+- **`Teams`** lists every team with its role here, as a select too.
+- **`Search people`** filters the list by name and identity.
+
+A role takes effect at once, and a toast says what the person holds now: `Bob is given viewer on payments, and stays triager.` A refusal is shown under its select, which goes back to the role the platform holds. An admin of the project alone has no select on their own row: `This is you: another admin changes your role.` A person who is no admin of the project sees neither the link `Members` nor the list.
+
+The same through the API:
 
 | Request | What it does |
 | --- | --- |

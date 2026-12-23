@@ -18,7 +18,10 @@ const ofTheOrganization = new Map([
   ['pages/UploadPage.vue', ['projects.manage']],
   ['components/TriageSettingsCard.vue', ['settings.write']], // the organization's expiries
   ['pages/PlatformPage.vue', ['settings.read']], // what the platform chose
-  ['pages/MembersPage.vue', ['members.write']], // the roles in the organization
+  ['pages/MembersPage.vue', ['members.write']], // the roles in the organization, and the teams, as the next three are
+  ['pages/TeamsPage.vue', ['members.write']],
+  ['pages/TeamPage.vue', ['members.write']],
+  ['pages/ProjectMembersPage.vue', ['members.read', 'members.write']], // the link of a team to its page, and whose own role is theirs to change
 ])
 
 /** The permissions each file asks of the organization: a call of `can` with one argument, a text. */

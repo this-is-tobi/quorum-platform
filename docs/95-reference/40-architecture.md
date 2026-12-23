@@ -83,13 +83,16 @@ The shell answers every path that is not the API's, the sign-in's or an asset, s
 | `/projects/:project/upload` | `upload` | The upload to a project |
 | `/projects/:project/device` | `device` | Where a person allows the code a terminal shows, in two steps: the code, then what the terminal asks and `Allow` or `Deny` |
 | `/projects/:project/settings` | `project-settings` | A project's details, which an admin edits; its archive and its restore |
+| `/projects/:project/settings/members` | `project-members` | Who holds what on a project, and where each role comes from |
 | `/upload` | `upload-chooser` | The upload with no project, whose `Project` field chooses |
 | `/settings/members` | `members` | The members and their roles |
+| `/settings/teams` | `teams` | The teams, which an admin makes |
+| `/settings/teams/:team` | `team` | A team, by its slug: its people, and its role on each project |
 | `/settings/platform` | `platform` | What the platform chose |
 | `/sign-in`, `/sign-in/local`, `/no-role` | `sign-in`, `sign-in-local`, `no-role` | The pages before a role, in a bare card with no sidebar |
 | Any other path | `not-found` | `Nothing here: <path> is no page of the platform.`, inside the shell, with `Go to the overview` |
 
-The members and the platform are one page component, shown in two parts by a prop. The sign-in pages are the only routes open to a person who is not signed in; the no-role page needs a session. The guard that sends a person where their session says they belong is the one the first version had: the sign-in page of the platform's mode when no one is signed in, the no-role page when they hold no role, and the overview for a person with a role who opens any of the three.
+The sign-in pages are the only routes open to a person who is not signed in; the no-role page needs a session. The guard that sends a person where their session says they belong is the one the first version had: the sign-in page of the platform's mode when no one is signed in, the no-role page when they hold no role, and the overview for a person with a role who opens any of the three.
 
 **Addresses of the first version** keep working, each sent to its new address with its query and its hash:
 

@@ -14,6 +14,7 @@ describe('navItems', () => {
       { name: 'upload', label: 'Upload', scope: 'project', count: undefined },
       { name: 'project-settings', label: 'Settings', scope: 'project', count: undefined },
       { name: 'members', label: 'Members', scope: 'admin', count: undefined },
+      { name: 'teams', label: 'Teams', scope: 'admin', count: undefined },
       { name: 'platform', label: 'Platform', scope: 'admin', count: undefined },
     ])
   })
@@ -46,10 +47,12 @@ describe('navItems', () => {
 })
 
 describe('itemOf', () => {
-  it('gives a finding to the queue, a run to the runs and the upload with no project to the upload, and every other route to itself', () => {
+  it('gives a finding to the queue, a run to the runs, the upload with no project to the upload, a team to the teams and a project\'s members to its settings, and every other route to itself', () => {
     expect(itemOf('finding')).toBe('queue')
     expect(itemOf('run')).toBe('runs')
     expect(itemOf('upload-chooser')).toBe('upload')
+    expect(itemOf('team')).toBe('teams')
+    expect(itemOf('project-members')).toBe('project-settings')
     expect(itemOf('dashboard')).toBe('dashboard')
     expect(itemOf('not-found')).toBe('not-found')
     expect(itemOf(undefined)).toBeUndefined()

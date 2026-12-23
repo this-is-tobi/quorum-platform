@@ -5,21 +5,20 @@ import { computed, nextTick, ref } from 'vue'
 import CopyButton from '~/components/CopyButton.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
+import RoleSelect from '~/components/RoleSelect.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '~/components/ui/empty'
 import { Input } from '~/components/ui/input'
-import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
 import { TableRow as Row, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader } from '~/components/ui/table'
 import { useLoad } from '~/composables/useLoad'
 import { useSession } from '~/composables/useSession'
 import { usePageToasts } from '~/composables/useToast'
-import { api, ApiProblem } from '~/lib/api'
+import { api } from '~/lib/api'
 import { focusLost } from '~/lib/focus'
 import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
-import { failureWords, problemTitle } from '~/lib/words/problems'
-import { clearPeopleSearch, copyIdentity, identity, inviteColleagues, isNow, memberColumns, membersAction, membersLead, membersTable, membersTitle, membersWhat, noPersonMatches, peopleLine, roleAction, roleNotSent, roleOf, roleOptions, roleWord, searchPeople } from '~/lib/words/settings'
+import { clearPeopleSearch, copyIdentity, identity, inviteColleagues, isNow, memberColumns, membersAction, membersLead, membersTable, membersTitle, membersWhat, noPersonMatches, peopleLine, roleAction, roleOf, roleWord, searchPeople } from '~/lib/words/settings'
 import { isTime } from '~/lib/words/values'
 
 /**
@@ -38,10 +37,8 @@ const toasts = usePageToasts()
 const members = ref<Member[]>([])
 const query = ref('')
 const searchId = 'members-search'
-// What the last change that did not take was refused with, and for whom.
-const refusal = ref<{ id: string, words: string }>()
-// Each select that a refusal reset is a new element, since a native select keeps what a person chose.
-const resets = ref<Record<string, number>>({})
+// The select whose change was refused last.
+const refused = ref('')
 
 const denied = { role: session.me.value?.role ?? '', action: membersAction, can: rolesWith('members.read') }
 const load = useLoad(membersWhat, async () => {
@@ -63,10 +60,6 @@ const shown = computed(() => {
 })
 const alone = computed(() => members.value.length === 1)
 
-const selectId = (member: Member) => `role-${member.id}`
-const refusalId = (member: Member) => `refusal-${member.id}`
-const wordsOf = (member: Member) => refusal.value?.id === member.id ? refusal.value.words : ''
-
 const isSignedIn = (member: Member) => member.issuerHost === session.me.value?.issuerHost && member.subject === session.me.value?.subject
 
 // The platform keeps only the last admin, so an admin may lower their own role: the session asks again, so that the selects, the
@@ -79,29 +72,16 @@ async function followOwnRole() {
   }
 }
 
-async function setRole(member: Member, word: string) {
-  const role = roleOptions.find(option => option.word === word)?.role
-  if (role === undefined || role === member.role) {
-    return
+const changing = computed(() => ({ role: session.me.value?.role ?? '', action: roleAction, can: rolesWith('members.write') }))
+async function setRole(member: Member, role: Member['role']) {
+  const { data } = await api.PUT('/v1/admin/members/{principal}', { params: { path: { principal: member.id } }, body: { role } })
+  if (data === undefined) {
+    throw new Error('the platform answered the role with nothing')
   }
-  refusal.value = undefined
-  try {
-    const { data } = await api.PUT('/v1/admin/members/{principal}', { params: { path: { principal: member.id } }, body: { role } })
-    if (data === undefined) {
-      throw new Error('the platform answered the role with nothing')
-    }
-    members.value = members.value.map(held => held.id === data.id ? data : held)
-    toasts.say(shownText(isNow(data.name, data.role)))
-    if (isSignedIn(data)) {
-      await followOwnRole()
-    }
-  } catch (error) {
-    const changing = { role: session.me.value?.role ?? '', action: roleAction, can: rolesWith('members.write') }
-    refusal.value = { id: member.id, words: error instanceof ApiProblem ? problemTitle(error, changing) : failureWords(roleNotSent, error) }
-    // The select shows what the platform holds again, and keeps the focus the person had in it.
-    resets.value = { ...resets.value, [member.id]: (resets.value[member.id] ?? 0) + 1 }
-    await nextTick()
-    document.getElementById(selectId(member))?.focus()
+  members.value = members.value.map(held => held.id === data.id ? data : held)
+  toasts.say(shownText(isNow(data.name, data.role)))
+  if (isSignedIn(data)) {
+    await followOwnRole()
   }
 }
 
@@ -175,25 +155,15 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
                 </span>
               </TableCell>
               <TableCell :data-label="memberColumns.role">
-                <div v-if="mayWrite" class="flex min-w-0 flex-col items-end gap-1 sm:items-start">
-                  <NativeSelect
-                    :id="selectId(member)"
-                    :key="resets[member.id] ?? 0"
-                    :model-value="roleWord(member.role)"
-                    :aria-label="shownText(roleOf(member.name, member.role))"
-                    :aria-describedby="wordsOf(member) === '' ? undefined : refusalId(member)"
-                    :aria-invalid="wordsOf(member) === '' ? undefined : true"
-                    class="h-7 py-0"
-                    @update:model-value="setRole(member, String($event))"
-                  >
-                    <NativeSelectOption v-for="option in roleOptions" :key="option.word" :value="option.word">
-                      {{ option.word }}
-                    </NativeSelectOption>
-                  </NativeSelect>
-                  <p v-if="wordsOf(member) !== ''" :id="refusalId(member)" role="alert" class="text-destructive text-xs/4 whitespace-normal">
-                    <ShownText :text="wordsOf(member)" />
-                  </p>
-                </div>
+                <RoleSelect
+                  v-if="mayWrite"
+                  :id="`role-${member.id}`"
+                  v-model:refused="refused"
+                  :label="shownText(roleOf(member.name, member.role))"
+                  :role="member.role"
+                  :give="role => setRole(member, role)"
+                  :denied="changing"
+                />
                 <template v-else>
                   {{ roleWord(member.role) }}
                 </template>

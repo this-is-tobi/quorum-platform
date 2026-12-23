@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { editedFinding, expect, freshSlug, newProject, queueOf, reportsCounted, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { editedFinding, expect, freshSlug, newProject, newTeam, queueOf, reportsCounted, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { reachable } from './reachable'
 import { breaking, main, people, reportBound } from './server'
 
@@ -281,4 +281,28 @@ test('draws the Rules card and a refusal under its field with the link to quorum
   await page.locator('#rules-runs').press('Enter')
   await expect(page.locator('#rules-runs-error')).toBeVisible()
   expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [guide], handlers: [] })
+})
+
+// A team's name is a person's text, drawn on the teams page, on the team's own, in the question its deletion asks and among a
+// project's members: one that is markup reads as the text it is on each, and nothing of it fetches, links or runs.
+test('draws a team whose name is markup as the text it is, on the pages of the teams and of a project\'s members', async ({ page, playwright }) => {
+  const admin = await signedIn(playwright, people.admin.subject)
+  const [project, slug] = [freshSlug('policy-team'), freshSlug('policy-team')]
+  const name = `<img src="https://example.com/${slug}.png" onerror="alert(1)">`
+  await newProject(admin, project)
+  await newTeam(admin, { slug, name }, [people.admin.subject], { [project]: 'viewer' })
+  await admin.dispose()
+  const inert = async () => expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [], handlers: [] })
+
+  await signIn(page, people.admin.subject)
+  await page.goto('/settings/teams')
+  await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
+  await inert()
+  await page.goto(`/projects/${project}/settings/members`)
+  await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
+  await inert()
+  await page.goto(`/settings/teams/${slug}`)
+  await page.getByRole('button', { name: 'Delete the team', exact: true }).click()
+  await expect(page.getByRole('alertdialog', { name: `Delete ${name}?`, exact: true })).toBeVisible()
+  await inert()
 })

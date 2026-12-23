@@ -31,6 +31,14 @@ export function nameOf(repository: string): string {
 }
 
 /**
+ * A slug made of a name: in lower case, with no accent, kept to a slug's characters and at most 64, starting and ending with a
+ * letter or a digit; empty when the name holds none of them. The platform checks the slug again.
+ */
+export function slugFrom(name: string): string {
+  return name.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 64).replace(/[^a-z0-9]+$/, '')
+}
+
+/**
  * What the form prefills as a project's slug from its repository: `<owner>-<name>` in lower case,
  * kept to a slug's characters and at most 64, none when the address is not
  * `https://<host>/<owner>/<name>`. The platform checks the address and the slug again.
@@ -40,7 +48,7 @@ export function slugOf(repository: string): string {
   if (owner === undefined || name === undefined) {
     return ''
   }
-  return `${owner}-${name}`.toLowerCase().replace(/[^a-z0-9._-]/g, '-').slice(0, 64).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
+  return slugFrom(`${owner}-${name}`)
 }
 
 /** A repository's address as a link: its `href`, and the host and the path (`<owner>/<name>`) a person reads it as. */

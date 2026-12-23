@@ -15,7 +15,7 @@ describe('peopleLine', () => {
 
 describe('the members page\'s words', () => {
   it('holds the design\'s words character for character', () => {
-    expect(membersLead).toBe('People appear here after their first sign-in. Give each a role.')
+    expect(membersLead).toBe('People appear here after their first sign-in. A role here holds on every project. To give a role on one project, open its settings.')
     expect(Object.values(memberColumns)).toEqual(['Name', 'Identity', 'Role', 'Last seen'])
     expect(inviteColleagues).toBe('Invite colleagues: they appear here after their first sign-in.')
     expect(noPersonMatches).toBe('No person matches this search.')

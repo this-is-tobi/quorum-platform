@@ -12,8 +12,8 @@ export function peopleLine(people: number, admins: number): string {
   return `${count(people)} ${noun} · ${plural(admins, 'admin')}`
 }
 
-/** What the members page says under its title: how people come to be listed. */
-export const membersLead = 'People appear here after their first sign-in. Give each a role.'
+/** What the members page says under its title: how people come to be listed, and what a role given here reaches. */
+export const membersLead = 'People appear here after their first sign-in. A role here holds on every project. To give a role on one project, open its settings.'
 
 /** The members' search field. */
 export const searchPeople = 'Search people'
@@ -56,8 +56,14 @@ export function notCopied(what: string): string {
   return `Not copied: select ${what} and copy it.`
 }
 
+/** A role a select offers: the word it is said with, and the API's. */
+export interface RoleOption {
+  word: string
+  role: Role
+}
+
 /** The roles a person can hold, as the page says them: the API's `none` is `no role`. */
-export const roleOptions: readonly { word: string, role: Role }[] = [
+export const roleOptions: readonly RoleOption[] = [
   { word: 'viewer', role: 'viewer' },
   { word: 'triager', role: 'triager' },
   { word: 'admin', role: 'admin' },

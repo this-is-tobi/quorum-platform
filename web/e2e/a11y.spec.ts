@@ -2,7 +2,7 @@ import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, trustBinding, upload } from './fixtures'
+import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newProject, newTeam, queueOf, resultFile, runCFile, signedIn, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { markResolvedByRule, markRunAsCI, startStack } from './stack'
@@ -249,6 +249,7 @@ async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
   let proposedFinding = 0
   let merged = ''
   let mergedFinding = 0
+  let team = ''
   let finding = 0
   let decided = 0
   let suppressed = 0
@@ -296,6 +297,9 @@ async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
       await newProject(person, empty)
       archived = freshSlug('a11y-archived')
       await newProject(person, archived)
+      // A team of two whose role changes nothing of what they do: its page lists a project whose role is a select, and an archived one's in words.
+      team = freshSlug('a11y-team')
+      await newTeam(person, { slug: team, name: 'Payments and refunds' }, [people.viewer.subject, people.triager.subject], { [project]: 'viewer', [archived]: 'viewer' })
       await archiveProject(person, archived)
       // A project that trusts a CI job: the settings card with a binding, the job to copy and the dialogs.
       ci = freshSlug('a11y-ci')
@@ -346,7 +350,7 @@ async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
     }
     await person.dispose()
   }
-  const shared = { appURL: main.appURL, cookies, project, finding, decided, suppressed, resolvedByRule, ruled, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding }
+  const shared = { appURL: main.appURL, cookies, project, finding, decided, suppressed, resolvedByRule, ruled, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding, team }
   return { shared, longQueue, judged }
 }
 

@@ -160,6 +160,22 @@ export async function giveProjectRole(playwright: Playwright, admin: APIRequestC
   expect(given.status(), `giving ${subject} the role ${role} on ${project}: ${await given.text()}`).toBe(204)
 }
 
+/** Makes a team of the people named, who must have signed in, with a role on each project named, as an admin of the organization. */
+export async function newTeam(admin: APIRequestContext, team: { slug: string, name: string }, subjects: string[], roles: Record<string, 'viewer' | 'triager' | 'admin'>): Promise<void> {
+  await sent(await admin.post('/v1/teams', { data: team, headers: header }), `making the team ${team.slug}`)
+  const members = await sent<Array<{ id: string, subject: string }>>(await admin.get('/v1/admin/members'), 'listing the members')
+  for (const subject of subjects) {
+    const member = members.find(candidate => candidate.subject === subject)
+    expect(member, `${subject} is not a member`).toBeDefined()
+    const added = await admin.put(`/v1/teams/${team.slug}/members/${member!.id}`, { headers: header })
+    expect(added.status(), `adding ${subject} to ${team.slug}: ${await added.text()}`).toBe(204)
+  }
+  for (const [project, role] of Object.entries(roles)) {
+    const given = await admin.put(`/v1/projects/${project}/teams/${team.slug}`, { data: { role }, headers: header })
+    expect(given.status(), `giving ${team.slug} the role ${role} on ${project}: ${await given.text()}`).toBe(204)
+  }
+}
+
 /** Adds a project, as whoever the request context is signed in as, which must be an admin. */
 export async function newProject(request: APIRequestContext, slug: string): Promise<void> {
   await sent(await request.post('/v1/projects', {

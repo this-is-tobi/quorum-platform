@@ -63,6 +63,11 @@ function projectCrumb(route: RouteLocationNormalized): Crumb {
 
 const projectPage = (label: string) => (route: RouteLocationNormalized): Crumb[] => [overview, projectCrumb(route), { label }]
 
+// Who holds what on the project is a page of its settings, whose crumb leads back to them.
+function projectMembers(route: RouteLocationNormalized): Crumb[] {
+  return [overview, projectCrumb(route), { label: pageNames.settings, to: { name: 'project-settings', params: { project: String(route.params.project) } } }, { label: pageNames.members }]
+}
+
 // A page numbered within one of the project's lists: the list's crumb leads back to it, a finding's to the queue it was walked in (the filter and the sort its address carries).
 function numberedPage(list: 'queue' | 'runs', label: string, param: 'finding' | 'run') {
   return (route: RouteLocationNormalized): Crumb[] => [
@@ -97,8 +102,8 @@ async function chooseUpload(to: RouteLocationNormalized): Promise<true | RouteLo
 /**
  * The app's routes, each page loaded alone when it is first opened. The shell answers every path that is not the
  * API's, the sign-in's or an asset, so the router decides what a path shows (Decision 17): the overview, the
- * projects, the findings across projects, a project's dashboard, queue, findings, runs, upload, settings and the page where a person
- * allows a terminal's code, the upload that has no project yet, the members and the
+ * projects, the findings across projects, a project's dashboard, queue, findings, runs, upload, settings, members and the page where a person
+ * allows a terminal's code, the upload that has no project yet, the members, the teams, a team and the
  * platform of the settings, and for a path it does not know the not-found page. 0.1.0's `/projects/:project/summary`
  * and `/admin` redirect to their new addresses, with the query and the hash kept, and `/upload` to the upload of the
  * project last visited.
@@ -118,9 +123,12 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: () => import('~/pages/RunPage.vue'), meta: { layout: 'app', crumbs: numberedPage('runs', pageNames.runs, 'run') } },
   { path: '/projects/:project/upload', name: 'upload', component: () => import('~/pages/UploadPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.upload) } },
   { path: '/projects/:project/settings', name: 'project-settings', component: () => import('~/pages/ProjectSettingsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.settings) } },
+  { path: '/projects/:project/settings/members', name: 'project-members', component: () => import('~/pages/ProjectMembersPage.vue'), meta: { layout: 'app', crumbs: projectMembers } },
   { path: '/projects/:project/device', name: 'device', component: () => import('~/pages/DeviceSignInPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.device) } },
   { path: '/upload', name: 'upload-chooser', component: () => import('~/pages/UploadPage.vue'), beforeEnter: chooseUpload, meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.upload }] } },
   { path: '/settings/members', name: 'members', component: () => import('~/pages/MembersPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.members }] } },
+  { path: '/settings/teams', name: 'teams', component: () => import('~/pages/TeamsPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.teams }] } },
+  { path: '/settings/teams/:team', name: 'team', component: () => import('~/pages/TeamPage.vue'), meta: { layout: 'app', crumbs: route => [overview, { label: pageNames.teams, to: { name: 'teams' } }, { label: String(route.params.team) }] } },
   { path: '/settings/platform', name: 'platform', component: () => import('~/pages/PlatformPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.platform }] } },
   { path: '/admin', redirect: { name: 'members' } },
   { path: '/:path(.*)*', name: 'not-found', component: () => import('~/pages/NotFoundPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.nothingHere }] } },
