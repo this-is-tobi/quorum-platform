@@ -56,6 +56,35 @@ async function apiRows(slug: string, sort: string): Promise<QueueRow[]> {
   return ((await response.json()) as { rows: QueueRow[] }).rows
 }
 
+// Rows that move under a press lose the click: the line above them has its room before the list it counts from is read.
+for (const { queue, address } of [
+  { queue: 'a project\'s queue', address: (slug: string) => `/projects/${slug}/findings` },
+  { queue: 'the queue across projects', address: () => '/findings' },
+]) {
+  test(`does not move the rows of ${queue} when the list of projects arrives after them`, async ({ page }) => {
+    const slug = await projectWith('still')
+    await signIn(page, people.triager.subject)
+    let answer = () => {}
+    const asked = new Promise<void>((resolve) => {
+      answer = resolve
+    })
+    await page.route(/\/v1\/projects(?:\?|$)/, async (route) => {
+      await asked
+      await route.continue()
+    })
+    await page.goto(address(slug))
+    const box = page.getByRole('checkbox', { name: /^Select finding/ }).first()
+    await expect(box).toBeVisible()
+    const line = page.getByRole('main').getByText(/ undecided of [\d,]+ open$/).first()
+    await expect(line).toHaveCount(0)
+    const before = await box.boundingBox()
+
+    answer()
+    await expect(line).toBeVisible()
+    expect(await box.boundingBox()).toEqual(before)
+  })
+}
+
 test('writes each filter into the address, one step of the history each, and goes back through them', async ({ page }) => {
   const slug = await projectWith('filters')
   await openProject(page, slug)
