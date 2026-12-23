@@ -27,7 +27,8 @@ const progress: components['schemas']['LabelProgress'] = {
 let fake: ReturnType<typeof fakePlatform>
 const mounted: VueWrapper[] = []
 
-async function card(props: { project: string, mayLabel: boolean } = { project: 'example', mayLabel: true }) {
+async function card(given: Partial<{ project: string, name: string, mayLabel: boolean, mayExport: boolean }> = {}) {
+  const props = { project: 'example', name: 'Example', mayLabel: true, mayExport: true, ...given }
   const component = { render: () => null }
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component }, { path: '/projects/:project/labels', name: 'blind-labels', component }] })
   await router.push('/')
@@ -67,7 +68,7 @@ describe('labelsCard', () => {
 
   it('has no line for a disagreement there is none of, nor a link for who may not label', async () => {
     fake.answer(path, { body: { ...progress, disagreements: 0 } })
-    const wrapper = await card({ project: 'example', mayLabel: false })
+    const wrapper = await card({ mayLabel: false })
 
     expect(wrapper.findAll('p').map(line => line.text())).toEqual([
       expect.stringContaining('41 findings labelled true'),
@@ -75,6 +76,14 @@ describe('labelsCard', () => {
       expect.stringContaining('9 of 12 pairs agree'),
     ])
     expect(wrapper.find('a').exists()).toBe(false)
+  })
+
+  it('offers the export to whoever may take it, whether or not they may label', async () => {
+    const wrapper = await card({ mayLabel: false })
+    expect(wrapper.findAll('button').map(button => button.text())).toEqual(['Export'])
+
+    await wrapper.setProps({ mayExport: false })
+    expect(wrapper.find('button').exists()).toBe(false)
   })
 
   it('says that a disagreement waits when it is all the labels the project has', async () => {

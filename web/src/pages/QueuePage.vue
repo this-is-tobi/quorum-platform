@@ -8,6 +8,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, w
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import BulkBar from '~/components/BulkBar.vue'
 import DataTable from '~/components/DataTable.vue'
+import ExportButton from '~/components/ExportButton.vue'
 import FilterBar from '~/components/FilterBar.vue'
 import JudgementBadge from '~/components/JudgementBadge.vue'
 import LevelBadge from '~/components/LevelBadge.vue'
@@ -629,12 +630,16 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
             <ShownText v-if="heading" :text="heading" />
           </p>
         </div>
-        <Button v-if="mayUpload" as-child variant="outline">
-          <RouterLink :to="uploadTo">
-            <Upload aria-hidden="true" />
-            {{ uploadResult }}
-          </RouterLink>
-        </Button>
+        <div class="flex flex-wrap gap-2">
+          <!-- What leaves the platform is a project's, an archived one's too: across projects there is no one file. -->
+          <ExportButton v-if="slug !== undefined && holds('findings.export')" :project="slug" :name="projects.current.value?.name ?? slug" />
+          <Button v-if="mayUpload" as-child variant="outline">
+            <RouterLink :to="uploadTo">
+              <Upload aria-hidden="true" />
+              {{ uploadResult }}
+            </RouterLink>
+          </Button>
+        </div>
       </header>
 
       <section aria-label="The queue" class="rounded-xl border bg-card text-card-foreground shadow-xs">

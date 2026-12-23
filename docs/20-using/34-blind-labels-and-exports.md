@@ -100,7 +100,14 @@ Showing that a change to the panel loses no true finding, within a margin of 10 
 
 A project's open findings leave the platform as one file of SARIF 2.1.0, `<project>.sarif`, which code scanners write and other tools read. It holds what quorum's own SARIF of a review holds, the same rules, levels and messages, with what people decided since.
 
-It needs `findings.export` on the project, which [a triager and an admin hold](./30-roles-and-members.md#the-permissions): the file takes the claims about the code out of the platform. Signed in, open its address in the browser, which saves it:
+It needs `findings.export` on the project, which [a triager and an admin hold](./30-roles-and-members.md#the-permissions): the file takes the claims about the code out of the platform.
+
+1. **Press `Export`**, at the head of the project's `Findings` or in the card `Labels` of its dashboard. The dialog has a part for each kind of file: how much it would hold now, what it leaves out and why.
+2. **Press `Download the findings`.** The file is of the whole project, whatever the list is filtered by. For DefectDojo, tick `Include the 12 that people set aside` first.
+
+`Downloaded acme-payments.sarif. The audit log says who took it.` says that the file came. A refusal is said in the same place, and the button asks again.
+
+A browser that is signed in saves the file from its address too:
 
 ```text
 https://platform.example.com/v1/projects/acme-payments/exports/sarif
@@ -118,7 +125,7 @@ One result for each open finding that its last run kept or left unreviewed, or t
 | `note` | Another kept finding of `low` confidence |
 | `warning` | Every other: kept with `high` or `medium` confidence, left unreviewed, or discarded by the panel and judged `true` |
 
-- **What people set aside is left out:** a finding judged `false` or `not-exploitable`, or suppressed, while that holds. `?suppressed=true` at the end of the address includes them, each with one suppression that says why, `Judged false: wrong-claim.`, and the note its decision holds.
+- **What people set aside is left out:** a finding judged `false` or `not-exploitable`, or suppressed, while that holds. The dialog's box, or `?suppressed=true` at the end of the address, includes them, each with one suppression that says why, `Judged false: wrong-claim.`, and the note its decision holds.
 - **It names nobody,** and holds no voter's reasoning: how each lens voted, and not why.
 - **`baselineState`** is `new` for a finding that the last run on the project's default branch was the first to see, and `unchanged` for every other. That is the last run [a rule would count](./10-the-queue-and-triage.md#a-rule-that-resolves): one that CI submitted, of a push, a schedule or a manual start. `runs[0].properties.commit` is the commit it reviewed. A project whose runs are all uploaded by hand has neither.
 - **Every text in it is plain,** as quorum writes it: a mention, a reference and an address are broken, so that a viewer links none of them, and a hidden character is shown.
@@ -178,7 +185,7 @@ jobs:
 
 ### For DefectDojo
 
-Import the file as a scan of the type `SARIF`, with `?suppressed=true`: DefectDojo reads the suppressions, and records what people set aside as false positives that are not active.
+Import the file as a scan of the type `SARIF`, with [what people set aside](#what-the-file-holds) in it: DefectDojo reads the suppressions, and records what people set aside as false positives that are not active.
 
 The test type it makes is `quorum (SARIF)`. By default DefectDojo knows a finding again by its title, line, file and description, which change when a run words the claim otherwise. An instance that sets the deduplication of this test type to `unique_id_from_tool` knows it by quorum's fingerprint, which each result holds.
 
@@ -186,12 +193,12 @@ The test type it makes is `quorum (SARIF)`. By default DefectDojo knows a findin
 
 `quorum bench` measures the panel on findings whose truth is known: it hands the panel each one and counts what it keeps, with one configuration or several. A project's labels are such findings, so the platform writes them as the suite the bench reads, [a panel suite](https://github.com/this-is-tobi/quorum/blob/main/docs/20-using/70-bench.md#panel-suites).
 
-There are two files, so that what you tune is not tested on what you tuned it with:
+There are two files, so that what you tune is not tested on what you tuned it with. The dialog that [`Export`](#exporting-the-findings-of-a-project) opens has a button for each, under `Cases for quorum bench`, once there is a case to put in it:
 
-| File | What it is for | Its address |
-| --- | --- | --- |
-| `<project>-tune.yaml` | Trying prompts, guidelines, models and lenses, as often as you like | `/v1/projects/<project>/exports/bench-cases?split=tune` |
-| `<project>-held-out.yaml` | Testing what you chose, once you chose it | `/v1/projects/<project>/exports/bench-cases?split=held-out` |
+| File | What it is for | In the dialog | Its address |
+| --- | --- | --- | --- |
+| `<project>-tune.yaml` | Trying prompts, guidelines, models and lenses, as often as you like | `Download the cases to tune with` | `/v1/projects/<project>/exports/bench-cases?split=tune` |
+| `<project>-held-out.yaml` | Testing what you chose, once you chose it | `Download the held-out cases` | `/v1/projects/<project>/exports/bench-cases?split=held-out` |
 
 **The held-out file must never tune a prompt or a guideline.** Once you change something because of what it says, it tests nothing any more. It holds about one case in five, and [blind labels](#what-the-labels-say) alone.
 
