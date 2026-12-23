@@ -62,7 +62,7 @@ type putSettingsInput struct {
 // the dialogs that record a not exploitable judgement or a suppression say how long it holds, and they are a triager's.
 // Setting them needs settings.write, an admin's.
 func registerSettings(a huma.API, reg *routes.Registry, s *store.Store, failure *huma.Response) {
-	api.Register(a, reg, huma.Operation{
+	api.RegisterHeld(a, reg, huma.Operation{
 		OperationID: "get-triage-settings",
 		Method:      http.MethodGet,
 		Path:        "/v1/settings/triage",

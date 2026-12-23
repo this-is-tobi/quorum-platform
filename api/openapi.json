@@ -4367,7 +4367,8 @@
         "tags": [
           "admin"
         ],
-        "x-permission": "settings.read"
+        "x-permission": "settings.read",
+        "x-permission-of": "organization"
       }
     },
     "/v1/admin/members": {
@@ -4402,7 +4403,8 @@
         "tags": [
           "admin"
         ],
-        "x-permission": "members.read"
+        "x-permission": "members.read",
+        "x-permission-of": "organization"
       }
     },
     "/v1/admin/members/{principal}": {
@@ -4458,7 +4460,8 @@
         "tags": [
           "admin"
         ],
-        "x-permission": "members.write"
+        "x-permission": "members.write",
+        "x-permission-of": "organization"
       }
     },
     "/v1/attention": {
@@ -4503,7 +4506,8 @@
         "tags": [
           "stats"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "held"
       }
     },
     "/v1/config": {
@@ -4623,7 +4627,8 @@
         "tags": [
           "findings"
         ],
-        "x-permission": "decisions.write"
+        "x-permission": "decisions.write",
+        "x-permission-of": "held"
       }
     },
     "/v1/findings": {
@@ -4711,7 +4716,8 @@
         "tags": [
           "findings"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "held"
       }
     },
     "/v1/me": {
@@ -4797,7 +4803,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.read"
+        "x-permission": "projects.read",
+        "x-permission-of": "held"
       },
       "post": {
         "description": "The repository must read https://\u003chost\u003e/\u003cowner\u003e/\u003cname\u003e. A slug another project holds is refused.",
@@ -4838,7 +4845,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.write"
+        "x-permission": "projects.manage",
+        "x-permission-of": "organization"
       }
     },
     "/v1/projects/{project}": {
@@ -4883,7 +4891,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.read"
+        "x-permission": "projects.read",
+        "x-permission-of": "project"
       },
       "patch": {
         "description": "Each field left out is kept; at least one is needed. The slug is never changed. The repository is held to what adding a project holds it to. A project that is archived is not changed: 409 project.archived.",
@@ -4936,7 +4945,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.write"
+        "x-permission": "projects.write",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/archive": {
@@ -4981,7 +4991,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.write"
+        "x-permission": "projects.manage",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/device-sign-ins": {
@@ -5036,7 +5047,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "runs.upload"
+        "x-permission": "runs.upload",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/device-sign-ins/check": {
@@ -5091,7 +5103,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "runs.upload"
+        "x-permission": "runs.upload",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/findings": {
@@ -5189,7 +5202,8 @@
         "tags": [
           "findings"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/findings/{finding}": {
@@ -5274,7 +5288,8 @@
         "tags": [
           "findings"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/findings/{finding}/decisions": {
@@ -5358,7 +5373,8 @@
         "tags": [
           "findings"
         ],
-        "x-permission": "decisions.write"
+        "x-permission": "decisions.write",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/findings/{finding}/proposals": {
@@ -5415,7 +5431,8 @@
         "tags": [
           "findings"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/confirm": {
@@ -5493,7 +5510,8 @@
         "tags": [
           "findings"
         ],
-        "x-permission": "decisions.write"
+        "x-permission": "decisions.write",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/split": {
@@ -5571,7 +5589,8 @@
         "tags": [
           "findings"
         ],
-        "x-permission": "decisions.write"
+        "x-permission": "decisions.write",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/restore": {
@@ -5616,7 +5635,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.write"
+        "x-permission": "projects.manage",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/rules": {
@@ -5661,7 +5681,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.read"
+        "x-permission": "projects.read",
+        "x-permission-of": "project"
       },
       "put": {
         "description": "resolveAfterRuns, 2 to 20 (else 422 rules.runs-invalid), makes the rule or changes its count; null removes it. A rule resolves an open finding once that many complete runs, which are runs of CI on the project's default branch that reviewed the finding's file whole, no longer see it; a decision of a person on the finding's lifecycle always wins. It needs the project's default branch, else 422 rules.needs-default-branch. A rule that is removed leaves what it resolved resolved. A project that is archived changes none: 409 project.archived.",
@@ -5714,7 +5735,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "settings.write"
+        "x-permission": "settings.write",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/runs": {
@@ -5783,7 +5805,8 @@
         "tags": [
           "runs"
         ],
-        "x-permission": "runs.read"
+        "x-permission": "runs.read",
+        "x-permission-of": "project"
       },
       "post": {
         "description": "The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. A project that is archived takes no new result: 409 project.archived. The route takes a person's session, or a submit token as `Authorization: Bearer`, which a CI job is given at POST /v1/token and which submits to its own project alone: the run is then of the provenance `ci` and keeps the claims of the job. A request with an Authorization header is read by it alone, and a cookie beside it is not read: 401 auth.token-invalid for a token that is unknown, has ended or is none, and 403 auth.token-scope for a token of another project.",
@@ -5866,7 +5889,8 @@
         "tags": [
           "runs"
         ],
-        "x-permission": "runs.upload"
+        "x-permission": "runs.upload",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/runs/{run}": {
@@ -5922,7 +5946,8 @@
         "tags": [
           "runs"
         ],
-        "x-permission": "runs.read"
+        "x-permission": "runs.read",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/runs/{run}/result": {
@@ -5992,7 +6017,8 @@
         "tags": [
           "runs"
         ],
-        "x-permission": "runs.read"
+        "x-permission": "runs.read",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/trust-bindings": {
@@ -6037,7 +6063,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.write"
+        "x-permission": "projects.write",
+        "x-permission-of": "project"
       }
     },
     "/v1/projects/{project}/trust-bindings/{binding}": {
@@ -6085,7 +6112,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.write"
+        "x-permission": "projects.write",
+        "x-permission-of": "project"
       },
       "get": {
         "operationId": "get-trust-binding",
@@ -6137,7 +6165,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.write"
+        "x-permission": "projects.write",
+        "x-permission-of": "project"
       },
       "put": {
         "description": "A token of the issuer is trusted when its repository id and its owner id are the binding's, its event is one the binding lists and its workflow is the repository's own at the binding's path. 201 for a name the project did not hold, and 200 for one it did, which is replaced and ends every submit token it issued at once, keeping their records, so that a binding that is narrowed narrows at once and a CI token that was exchanged cannot be exchanged again. With If-None-Match: * a name the project holds is 412 trust-binding.name-taken and nothing changes: the form that adds a binding sends it, so that it never replaces another by accident. A project holds at most 8 bindings, else 409 trust-binding.too-many, and one that is archived changes none: 409 project.archived.",
@@ -6219,7 +6248,8 @@
         "tags": [
           "projects"
         ],
-        "x-permission": "projects.write"
+        "x-permission": "projects.write",
+        "x-permission-of": "project"
       }
     },
     "/v1/settings/triage": {
@@ -6252,7 +6282,8 @@
         "tags": [
           "settings"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "held"
       },
       "put": {
         "description": "Both expiries, each 1 to 3,650 days (else 422 settings.days-invalid), which replace the organization's. A decision takes the days at the time it is recorded: one made before keeps the time it expires at.",
@@ -6293,7 +6324,8 @@
         "tags": [
           "settings"
         ],
-        "x-permission": "settings.write"
+        "x-permission": "settings.write",
+        "x-permission-of": "organization"
       }
     },
     "/v1/stats/age": {
@@ -6338,7 +6370,8 @@
         "tags": [
           "stats"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "held"
       }
     },
     "/v1/stats/held": {
@@ -6400,7 +6433,8 @@
         "tags": [
           "stats"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "held"
       }
     },
     "/v1/stats/judgement-time": {
@@ -6459,7 +6493,8 @@
         "tags": [
           "stats"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "held"
       }
     },
     "/v1/stats/open": {
@@ -6519,7 +6554,8 @@
         "tags": [
           "stats"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "held"
       }
     },
     "/v1/stats/proposals": {
@@ -6564,7 +6600,8 @@
         "tags": [
           "stats"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "held"
       }
     },
     "/v1/stats/runs": {
@@ -6624,7 +6661,8 @@
         "tags": [
           "stats"
         ],
-        "x-permission": "runs.read"
+        "x-permission": "runs.read",
+        "x-permission-of": "held"
       }
     },
     "/v1/stats/summary": {
@@ -6656,7 +6694,8 @@
         "tags": [
           "stats"
         ],
-        "x-permission": "findings.read"
+        "x-permission": "findings.read",
+        "x-permission-of": "held"
       }
     },
     "/v1/token": {

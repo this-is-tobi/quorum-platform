@@ -64,6 +64,62 @@ func TestAddRefusesABearerOnARouteThatNamesNoAtom(t *testing.T) {
 	}
 }
 
+func TestARouteSaysWhatItAsksItsPermissionOf(t *testing.T) {
+	routes.Atoms("things.read")
+
+	for _, tc := range []struct {
+		name  string
+		route routes.Route
+		want  routes.Of
+	}{
+		{"an atom, with no project in the path", routes.Route{Pattern: "/v1/things", Permission: "things.read"}, routes.Organization},
+		{"an atom, with a project in the path", routes.Route{Pattern: "/v1/projects/{project}/things", Permission: "things.read"}, routes.Project},
+		{"an atom held on any project", routes.Route{Pattern: "/v1/things", Permission: "things.read", Held: true}, routes.Held},
+		{"another wildcard is no project", routes.Route{Pattern: "/v1/things/{projects}", Permission: "things.read"}, routes.Organization},
+		{"a public route", routes.Route{Pattern: "/v1/things", Permission: routes.Public}, ""},
+		{"a session's", routes.Route{Pattern: "/v1/things", Permission: routes.Session}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.route.Of(); got != tc.want {
+				t.Errorf("the route asks its permission of %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A route held on any project lets a person through on one project's role, so it can be none that asks for less, nor one
+// that is already of a single project, nor one a submit token, which holds one project, is sent to.
+func TestAddRefusesAHeldRouteThatCannotBeOne(t *testing.T) {
+	routes.Atoms("things.read")
+
+	for _, tc := range []struct {
+		name    string
+		route   routes.Route
+		refused bool
+	}{
+		{"public", routes.Route{Pattern: "/x", Permission: routes.Public}, true},
+		{"session", routes.Route{Pattern: "/x", Permission: routes.Session}, true},
+		{"a project's", routes.Route{Pattern: "/v1/projects/{project}/x", Permission: "things.read"}, true},
+		{"one that takes a bearer", routes.Route{Pattern: "/x", Permission: "things.read", Bearer: true}, true},
+		{"an atom", routes.Route{Pattern: "/x", Permission: "things.read"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reg routes.Registry
+			tc.route.Method, tc.route.Held, tc.route.Handler = "GET", true, ok
+
+			got := refusal(func() { reg.Add(tc.route) })
+
+			want := ""
+			if tc.refused {
+				want = "route GET " + tc.route.Pattern + " cannot be held on any project"
+			}
+			if got != want {
+				t.Errorf("Add panicked with %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestAddRefusesARouteWithNoPermission(t *testing.T) {
 	routes.Atoms("things.read")
 

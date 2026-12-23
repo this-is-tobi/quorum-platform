@@ -36,7 +36,7 @@ func registerArchive(a huma.API, reg *routes.Registry, s *store.Store, clock fun
 			"the organization's totals leave it out. It is read as it was. Archiving a project that is archived changes nothing: " +
 			"it keeps the time and the person of the first archive.",
 		Tags: []string{"projects"},
-	}, authz.ProjectsWrite, func(ctx context.Context, in *getInput) (*projectOutput, error) {
+	}, authz.ProjectsManage, func(ctx context.Context, in *getInput) (*projectOutput, error) {
 		actor, err := authn.Require(ctx)
 		if err != nil {
 			return nil, err
@@ -69,7 +69,7 @@ func registerArchive(a huma.API, reg *routes.Registry, s *store.Store, clock fun
 		Summary:     "Restore an archived project",
 		Description: "The project takes results again, and the organization's totals count it. Restoring a project that is active changes nothing.",
 		Tags:        []string{"projects"},
-	}, authz.ProjectsWrite, func(ctx context.Context, in *getInput) (*projectOutput, error) {
+	}, authz.ProjectsManage, func(ctx context.Context, in *getInput) (*projectOutput, error) {
 		var restored Project
 		err := s.WithOrg(ctx, func(q *db.Queries) error {
 			changed, err := q.RestoreProject(ctx, in.Project)

@@ -125,7 +125,7 @@ const read = authz.FindingsRead
 
 // register adds one GET operation of the aggregates under the permission given.
 func register[I, O any](a huma.API, reg *routes.Registry, id, path, summary string, perm routes.Permission, handler func(context.Context, *I) (*O, error)) {
-	api.Register(a, reg, huma.Operation{
+	api.RegisterHeld(a, reg, huma.Operation{
 		OperationID: id,
 		Method:      http.MethodGet,
 		Path:        path,

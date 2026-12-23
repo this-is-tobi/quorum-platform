@@ -17,7 +17,7 @@ The repository builds a second command, `quorum-runner`, which a CI job runs: `q
 
 A request to the app's port goes through the same steps whatever it asks: its id, the security headers, the trace, the metrics and the log line, the recovery of a panic, the check of the Host, the refusal of a path that is no text and the rule for requests that change something. The registry's mux then finds its route, and the route's permission is checked before its handler runs.
 
-**Every route is in one registry**, a Huma operation or a plain handler alike, with the permission it needs. The mux is built from the registry and from nothing else, so a route that is not in it does not exist. The web app has three routes there, all public: `GET /{$}` and `GET /{path...}`, which answer the shell, and `GET /assets/{file...}`, which answers the assets. A path the API or the sign-in own is theirs, and the shell never answers for it: an unknown `/v1/` path is a 404, not a page.
+**Every route is in one registry**, a Huma operation or a plain handler alike, with the permission it needs. An atom is asked of the project the path names, or of the organization; a route that spans projects says it is held on any of them (`api.RegisterHeld`), and one that spans them and does not say so is the organization's, which refuses more people and never fewer. The mux is built from the registry and from nothing else, so a route that is not in it does not exist. The web app has three routes there, all public: `GET /{$}` and `GET /{path...}`, which answer the shell, and `GET /assets/{file...}`, which answers the assets. A path the API or the sign-in own is theirs, and the shell never answers for it: an unknown `/v1/` path is a 404, not a page.
 
 ## The web app, inside
 

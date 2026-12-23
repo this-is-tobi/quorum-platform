@@ -55,21 +55,25 @@ func TestEveryRouteNamesAPermissionTheTableKnows(t *testing.T) {
 	}
 
 	// The document says what the registry says: each operation's x-permission is its route's.
-	registered := map[string]routes.Permission{}
+	registered := map[string]routes.Route{}
 	for _, route := range p.Registry.Routes() {
-		registered[route.Method+" "+route.Pattern] = route.Permission
+		registered[route.Method+" "+route.Pattern] = route
 	}
 	operations := 0
 	for path, item := range p.API.OpenAPI().Paths {
 		for method, op := range map[string]*huma.Operation{
-			http.MethodGet: item.Get, http.MethodPut: item.Put, http.MethodPost: item.Post, http.MethodDelete: item.Delete,
+			http.MethodGet: item.Get, http.MethodPut: item.Put, http.MethodPost: item.Post, http.MethodDelete: item.Delete, http.MethodPatch: item.Patch,
 		} {
 			if op == nil {
 				continue
 			}
 			operations++
-			if got := op.Extensions["x-permission"]; got != string(registered[method+" "+path]) {
-				t.Errorf("%s %s: the document says x-permission %v, the registry %q", method, path, got, registered[method+" "+path])
+			route := registered[method+" "+path]
+			if got := op.Extensions["x-permission"]; got != string(route.Permission) {
+				t.Errorf("%s %s: the document says x-permission %v, the registry %q", method, path, got, route.Permission)
+			}
+			if got, said := op.Extensions["x-permission-of"]; said != (route.Of() != "") || (said && got != string(route.Of())) {
+				t.Errorf("%s %s: the document says x-permission-of %v, the registry %q", method, path, got, route.Of())
 			}
 		}
 	}
@@ -145,7 +149,7 @@ func TestAPersonWithNoRoleReachesTheSessionRoutesAlone(t *testing.T) {
 func TestPermissionsOfEachRoleAreDecision21s(t *testing.T) {
 	viewer := []routes.Permission{"projects.read", "runs.read", "findings.read"}
 	triager := append(slices.Clone(viewer), "runs.upload", "decisions.write")
-	admin := append(slices.Clone(triager), "projects.write", "members.read", "members.write", "settings.read", "settings.write")
+	admin := append(slices.Clone(triager), "projects.write", "projects.manage", "members.read", "members.write", "settings.read", "settings.write")
 
 	for _, tc := range []struct {
 		role authz.Role

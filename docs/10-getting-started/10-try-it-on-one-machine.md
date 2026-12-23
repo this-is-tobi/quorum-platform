@@ -182,7 +182,7 @@ curl -s -b cookies.txt http://localhost:8080/v1/me
 The first answers 204 and sets the session's cookie. A code that signs no one in, wrong, used, expired or dead, is 401 `auth.code-invalid`, whichever it was; a new code asked for within a minute of the last is 429 `auth.code-too-soon`. The second answers who you are: the local admin, whose issuer is `local`, whose subject is `admin`, and who holds the `admin` role, as the one admin the organization keeps.
 
 ```json
-{"name":"Local admin","issuerHost":"","subject":"admin","mode":"local","role":"admin","permissions":["projects.read","runs.read","findings.read","runs.upload","decisions.write","projects.write","members.read","members.write","settings.read"],"noAdmin":false}
+{"name":"Local admin","issuerHost":"","subject":"admin","mode":"local","role":"admin","permissions":["projects.read","runs.read","findings.read","runs.upload","decisions.write","projects.write","projects.manage","members.read","members.write","settings.read","settings.write"],"noAdmin":false}
 ```
 
 ## Submit from a terminal

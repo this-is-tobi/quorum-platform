@@ -83,9 +83,16 @@ func New(_ *routes.Registry, version string) huma.API {
 
 // Register adds an operation to the API and its route to the registry, under the
 // permission that decides who may call it. The permission is also in the
-// document, as the operation's x-permission.
+// document, as the operation's x-permission, with what it is asked of as its
+// x-permission-of: the organization, or the project the path names.
 func Register[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, perm routes.Permission, handler func(context.Context, *I) (*O, error)) {
-	register(a, reg, op, perm, false, handler)
+	register(a, reg, op, routes.Route{Permission: perm}, handler)
+}
+
+// RegisterHeld is Register for an operation that spans projects, which a person may call who holds the permission on
+// one of them alone. The handler answers of the projects the person holds it on, which an authz.Reach says.
+func RegisterHeld[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, perm routes.Permission, handler func(context.Context, *I) (*O, error)) {
+	register(a, reg, op, routes.Route{Permission: perm, Held: true}, handler)
 }
 
 // RegisterBearer is Register for an operation that takes a submit token beside a session: the route is marked as one
@@ -94,23 +101,21 @@ func Register[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, per
 // public route or a session's.
 func RegisterBearer[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, perm routes.Permission, handler func(context.Context, *I) (*O, error)) {
 	op.Security = []map[string][]string{{CookieAuth: {}}, {BearerAuth: {}}}
-	register(a, reg, op, perm, true, handler)
+	register(a, reg, op, routes.Route{Permission: perm, Bearer: true}, handler)
 }
 
-func register[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, perm routes.Permission, bearer bool, handler func(context.Context, *I) (*O, error)) {
+func register[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, route routes.Route, handler func(context.Context, *I) (*O, error)) {
 	op.Extensions = maps.Clone(op.Extensions)
 	if op.Extensions == nil {
 		op.Extensions = map[string]any{}
 	}
-	op.Extensions["x-permission"] = string(perm)
+	route.Method, route.Pattern, route.Handler = op.Method, op.Path, http.HandlerFunc(a.Adapter().ServeHTTP)
+	op.Extensions["x-permission"] = string(route.Permission)
+	if of := route.Of(); of != "" {
+		op.Extensions["x-permission-of"] = string(of)
+	}
 	huma.Register(a, op, handler)
-	reg.Add(routes.Route{
-		Method:     op.Method,
-		Pattern:    op.Path,
-		Permission: perm,
-		Bearer:     bearer,
-		Handler:    http.HandlerFunc(a.Adapter().ServeHTTP),
-	})
+	reg.Add(route)
 }
 
 // errorFor is the error model: every error Huma raises on its own, and every
