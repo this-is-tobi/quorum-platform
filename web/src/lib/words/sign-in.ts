@@ -46,11 +46,6 @@ export function signInNotice(query: SignInQuery): string | undefined {
   return Object.hasOwn(causes, failed) ? `Sign-in failed: ${causes[failed]}.` : undefined
 }
 
-/** Whether a sign-in page's address asks a person who may be signed in to confirm it is them, as a step-up's does. */
-export function asksToConfirm(query: Record<string, unknown>): boolean {
-  return query['step-up'] === 'true'
-}
-
 /**
  * Where a sign-in sends the person back to: a path of the platform's own, or the root. The
  * server decides again, so this only keeps a link from being built that it would refuse.

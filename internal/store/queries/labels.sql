@@ -59,7 +59,7 @@ where f.id = sqlc.arg(finding)::uuid;
 -- name: LabelledOccurrence :one
 -- The occurrence an answer names, of a run of the project that was a full result, and the finding it is of: the one it was merged
 -- into, when it was. With what the panel said of it, which the answer to the person's answer holds. No row for any other.
-select o.id, c.id as finding, c.number, o.list, o.confidence
+select o.id, c.id as finding, c.number, r.number as run, o.list, o.confidence
 from occurrences o
 join runs r on r.id = o.run_id
 join findings f on f.id = o.finding_id

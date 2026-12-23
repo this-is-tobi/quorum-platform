@@ -100,7 +100,7 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
   const rows = await queueRows()
 
   // A page is inspected once it has drawn what the test is about, and not before: the view's own content, as
-  // every spec that opens the views says it, and on a finding page the input itself, drawn as text. `links` is
+  // every spec that opens the views says it, the link it may hold, and on a finding page the input itself, drawn as text. `links` is
   // the one address the page may link that is not the app's own: the repository an admin gave a project.
   const looks = (links: string[]) => ({
     fetching: [],
@@ -111,7 +111,7 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
   })
   const inspect = async (address: string, ready: Locator[], links: string[] = []) => {
     await page.goto(address)
-    for (const drawn of ready) {
+    for (const drawn of [...ready, ...links.map(link => page.locator(`a[href="${link}"]`))]) {
       await expect(drawn.first(), address).toBeVisible()
     }
     expect(await page.evaluate(reachable), address).toEqual(looks(links))
@@ -227,6 +227,46 @@ test('links a finding of a CI run to its file on the forge only as the file\'s o
     linked += 1
   }
   expect(linked).toBeGreaterThan(5)
+  expect(dialogs).toEqual([])
+  expect(offOrigin).toEqual([])
+})
+
+test('draws the claims to label and the verdicts as text, whatever a result puts in them', { tag: '@browsers' }, async ({ page, offOrigin }) => {
+  // Every finding of the hostile result, answered one after the other.
+  test.setTimeout(120_000)
+  const dialogs: string[] = []
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message())
+    void dialog.dismiss()
+  })
+  await signIn(page, people.admin.subject)
+  const waiting = (await queueOf(admin, project, 'list:all status:all judgement:all')).length
+  const main = page.getByRole('main')
+  const left = (answered: number) => main.getByText(`You answered ${answered}. ${waiting - answered} ${waiting - answered === 1 ? 'is' : 'are'} left.`, { exact: true })
+  const drawn: Array<string | null> = []
+
+  await page.goto(`/projects/${project}/labels`)
+  for (let answered = 0; answered < waiting; answered += 1) {
+    // The last claim stays, with its verdict, until the next one takes its place: the question says which of the two is there.
+    await expect(main.getByRole('button', { name: 'Answer', exact: true })).toBeVisible()
+    await expect(left(answered)).toBeVisible()
+    drawn.push(await main.locator('#label-claim + p').textContent())
+    expect(await page.evaluate(reachable), `claim ${answered}`).toEqual(noneBut([]))
+
+    await main.getByRole('radio', { name: 'I cannot tell', exact: true }).click()
+    await main.getByRole('button', { name: 'Answer', exact: true }).click()
+    await expect(main.locator('#label-verdict')).toBeVisible()
+    expect(await page.evaluate(reachable), `verdict ${answered}`).toEqual(noneBut([]))
+    await main.getByRole('button', { name: 'Next finding', exact: true }).click()
+  }
+  await expect(main.getByText('Nothing left to label', { exact: true })).toBeVisible()
+
+  for (const { name, input } of corpus.inputs) {
+    expect(drawn, name).toContain(input)
+  }
+  for (const { name, showHidden } of wellFormed) {
+    expect(drawn, name).toContain(showHidden)
+  }
   expect(dialogs).toEqual([])
   expect(offOrigin).toEqual([])
 })

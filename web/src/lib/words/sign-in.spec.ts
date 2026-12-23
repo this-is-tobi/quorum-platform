@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asksToConfirm, returnPath, signInNotice } from './sign-in'
+import { returnPath, signInNotice } from './sign-in'
 
 describe('signInNotice', () => {
   it.each([
@@ -32,15 +32,6 @@ describe('signInNotice', () => {
     [{ failed: 'constructor' }],
   ])('says nothing for %j', (query) => {
     expect(signInNotice(query)).toBeUndefined()
-  })
-})
-
-describe('asksToConfirm', () => {
-  it('holds for an address that says step-up=true alone', () => {
-    expect(asksToConfirm({ 'step-up': 'true' })).toBe(true)
-    for (const query of [{}, { 'step-up': '' }, { 'step-up': 'false' }, { 'step-up': ['true', 'true'] }]) {
-      expect(asksToConfirm(query), JSON.stringify(query)).toBe(false)
-    }
   })
 })
 

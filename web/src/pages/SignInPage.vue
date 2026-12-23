@@ -6,8 +6,9 @@ import ShownText from '~/components/ShownText.vue'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { buttonVariants } from '~/components/ui/button'
 import { useSession } from '~/composables/useSession'
+import { asksToConfirm } from '~/composables/useStepUp'
 import { firstRunWords } from '~/lib/words/first-run'
-import { asksToConfirm, returnPath, signInNotice } from '~/lib/words/sign-in'
+import { returnPath, signInNotice } from '~/lib/words/sign-in'
 import { confirmHref, stepUpWords } from '~/lib/words/step-up'
 
 /**

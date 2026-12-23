@@ -70,6 +70,7 @@ export const pageNames = {
   dashboard: 'Dashboard',
   findings: 'Findings',
   runs: 'Runs',
+  labels: 'Blind labels',
   upload: 'Upload',
   settings: 'Settings',
   device: 'Allow a submission',

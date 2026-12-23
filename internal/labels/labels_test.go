@@ -191,11 +191,14 @@ type answered struct {
 	Number  int    `json:"number"`
 	Stage   string `json:"stage"`
 	Answer  string `json:"answer"`
+	Run     int    `json:"run"`
 	Verdict struct {
 		List  string           `json:"list"`
 		Level string           `json:"level"`
 		Votes []map[string]any `json:"votes"`
 	} `json:"verdict"`
+	Judgement         map[string]any `json:"judgement"`
+	JudgementDecision string         `json:"judgementDecision"`
 }
 
 func (e *env) post(cookie *http.Cookie, occurrence, stage, answer string) (int, string) {
@@ -674,6 +677,39 @@ func TestTheVerdictComesWithTheAnswer(t *testing.T) {
 		if got.Number != e.numberOf(claim) || got.Verdict.List != want.list || got.Verdict.Level != want.level || string(votes) != want.votes {
 			t.Errorf("the answer to %s came back as %+v, want finding %d, %+v", claim, got, e.numberOf(claim), want)
 		}
+	}
+}
+
+// A judgement recorded from the answer names the run whose claim was read and follows the judgement that holds, so the answer says both.
+func TestTheAnswerSaysWhatAJudgementFollows(t *testing.T) {
+	e := newEnv(t)
+	e.upload(finding("a", kept), finding("b", kept), finding("c", kept))
+	shown := e.occurrenceOf(claimA)
+	e.upload(finding("a", kept))
+	e.decide(e.bob, e.numberOf(claimA), `{"axis":"judgement","value":"false","reason":"wrong-claim"}`)
+	e.decide(e.bob, e.numberOf(claimB), `{"axis":"judgement","value":"not-exploitable","reason":"mitigated"}`)
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Exec("update decisions set expires_at = now() - interval '1 day' where value = 'not-exploitable'")
+	})
+	heldBy := func(claim string) string {
+		var id uuid.UUID
+		e.AsOwner(func(o platformtest.Owner) {
+			o.Scan([]any{&id}, "select d.id from decisions d join findings f on f.id = d.finding_id where f.number = $1", e.numberOf(claim))
+		})
+		return id.String()
+	}
+
+	got := e.answer(e.tia, shown, "blind", "true")
+	if got.Run != 1 || got.Judgement["value"] != "false" || got.Judgement["reason"] != "wrong-claim" || got.JudgementDecision != heldBy(claimA) {
+		t.Errorf("the answer is %+v, want run 1 and the judgement false that another person made", got)
+	}
+	got = e.answer(e.tia, e.occurrenceOf(claimB), "blind", "true")
+	if got.Judgement["value"] != "undecided" || got.Judgement["expired"] == nil || got.JudgementDecision != heldBy(claimB) {
+		t.Errorf("the answer is %+v, want an expired judgement, which the next one follows", got)
+	}
+	got = e.answer(e.tia, e.occurrenceOf(claimC), "blind", "true")
+	if got.Judgement["value"] != "undecided" || got.JudgementDecision != "" {
+		t.Errorf("the answer is %+v, want no judgement and none to follow", got)
 	}
 }
 

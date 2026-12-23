@@ -6,9 +6,10 @@ import { Button, buttonVariants } from '~/components/ui/button'
 import { Field, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
 import { useSession } from '~/composables/useSession'
+import { asksToConfirm } from '~/composables/useStepUp'
 import { api, ApiProblem } from '~/lib/api'
 import { failureWords, problemTitle } from '~/lib/words/problems'
-import { asksToConfirm, returnPath, signInNotice } from '~/lib/words/sign-in'
+import { returnPath, signInNotice } from '~/lib/words/sign-in'
 import { stepUpWords } from '~/lib/words/step-up'
 
 /**

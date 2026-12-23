@@ -44,7 +44,7 @@ const groups = computed<Group[]>(() => {
   const project = projects.current.value
   return [
     { key: 'org', label: organizationLabel, items: of('org'), shownAsWritten: false },
-    ...(project ? [{ key: 'project', label: project.name, items: of('project'), shownAsWritten: true }] : []),
+    ...(project ? [{ key: 'project', label: project.name, items: of('project').filter(item => item.needs === undefined || session.can(item.needs, project.slug)), shownAsWritten: true }] : []),
     ...(me.value?.role === 'admin' ? [{ key: 'admin', label: administrationLabel, items: of('admin'), shownAsWritten: false }] : []),
   ]
 })

@@ -180,6 +180,16 @@ export interface VoteLine {
   coverage?: string
 }
 
+/** One vote as a line: the lens, `keep`, `reject` or how it failed, and its reasoning when the result holds any. */
+export function voteLine(vote: components['schemas']['Vote']): VoteLine {
+  const failed = vote.failure !== undefined || vote.error !== undefined
+  const line: VoteLine = { lens: vote.lens, answer: failed ? `failed: ${failureWords(vote.failure)}` : vote.keep ? 'keep' : 'reject' }
+  if (vote.reasoning !== undefined && vote.reasoning !== '') {
+    line.reasoning = vote.reasoning
+  }
+  return line
+}
+
 /**
  * The lines of a finding's `Votes`, one per lens in the order the result lists them. A public
  * view holds no reasoning, so a line has none; best-practices' `absent` vote carries the cited
@@ -188,10 +198,9 @@ export interface VoteLine {
 export function voteLines(page: FindingPage): VoteLine[] {
   const { occurrence } = page
   return occurrence.votes.map((vote) => {
-    const failed = vote.failure !== undefined || vote.error !== undefined
-    const line: VoteLine = { lens: vote.lens, answer: failed ? `failed: ${failureWords(vote.failure)}` : vote.keep ? 'keep' : 'reject' }
-    if (occurrence.run.view !== 'public' && vote.reasoning !== undefined && vote.reasoning !== '') {
-      line.reasoning = vote.reasoning
+    const line = voteLine(vote)
+    if (occurrence.run.view === 'public') {
+      delete line.reasoning
     }
     if (page.profile === 'best-practices' && vote.lens === 'absent' && occurrence.testCoverage !== undefined) {
       line.coverage = coverageWords(occurrence.testCoverage)
@@ -205,23 +214,19 @@ export function voteWhy(line: VoteLine): string {
   return [line.reasoning, line.coverage].filter((part): part is string => part !== undefined).join(' · ')
 }
 
-interface Excerpt {
-  file: string
-  start: number
-  end: number
-  kind: string
-  name: string
-  cut: boolean
-}
-
-function excerptsOf(related: Record<string, unknown>): Excerpt[] {
+function excerptsOf(related: Record<string, unknown>): Array<components['schemas']['LabelPlace']> {
   const listed = Array.isArray(related.excerpts) ? related.excerpts as unknown[] : []
   return listed.flatMap((excerpt) => {
     if (!isRecord(excerpt) || typeof excerpt.file !== 'string' || typeof excerpt.start !== 'number' || typeof excerpt.end !== 'number' || typeof excerpt.name !== 'string') {
       return []
     }
-    return [{ file: excerpt.file, start: excerpt.start, end: excerpt.end, kind: String(excerpt.kind), name: excerpt.name, cut: excerpt.cut === true }]
+    return [{ file: excerpt.file, start: excerpt.start, end: excerpt.end, kind: excerpt.kind === 'definition' ? 'definition' : 'caller', name: excerpt.name, cut: excerpt.cut === true }]
   })
+}
+
+/** A place of the related code: `<file>:<start>-<end>, the definition of <name>` or `, a caller of <name>`, with ` (cut)` for one cut at its cap. */
+export function excerptWords(excerpt: components['schemas']['LabelPlace']): string {
+  return `${excerpt.file}:${excerpt.start}-${excerpt.end}, ${excerpt.kind === 'definition' ? 'the definition of' : 'a caller of'} ${excerpt.name}${excerpt.cut ? ' (cut)' : ''}`
 }
 
 /** How a source names the commit related code is read at, as quorum's reports say it. */
@@ -272,7 +277,7 @@ export function relatedLines(page: FindingPage): string[] {
   if (excerpts.length === 0) {
     return typeof relatedCode.none === 'string' ? [`none: ${noneWords(relatedCode.none)}`] : []
   }
-  const lines = excerpts.map(excerpt => `${excerpt.file}:${excerpt.start}-${excerpt.end}, ${excerpt.kind === 'definition' ? 'the definition of' : 'a caller of'} ${excerpt.name}${excerpt.cut ? ' (cut)' : ''}`)
+  const lines = excerpts.map(excerptWords)
   const read = page.occurrence.run.relatedCode
   if (read?.status === 'on' && typeof read.commit === 'string') {
     const basis = relatedBasisOf(read.commit, page.occurrence.run.head)

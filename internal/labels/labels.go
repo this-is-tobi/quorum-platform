@@ -79,6 +79,12 @@ type LabelAnswer struct {
 	Stage   string       `json:"stage" enum:"blind,revised" doc:"Whether it is the first answer or the one after the verdict."`
 	Answer  string       `json:"answer" enum:"true,false,not-exploitable,unsure" doc:"What the person answered."`
 	Verdict LabelVerdict `json:"verdict" doc:"What the panel said of the claim."`
+
+	// Run, Judgement and JudgementDecision are what a person who records their answer as the judgement is shown and sends: the run
+	// whose claim they read, what holds the judgement now, and the decision theirs follows.
+	Run               int                   `json:"run" doc:"The number of the run whose claim the person read."`
+	Judgement         triage.JudgementState `json:"judgement" doc:"What holds the finding's judgement now, which no answer changes."`
+	JudgementDecision *uuid.UUID            `json:"judgementDecision,omitempty" format:"uuid" doc:"The id of the decision that holds the judgement, which the next one names in follows. Absent while none was made."`
 }
 
 func answeredAlready() *problem.Problem {
@@ -196,12 +202,15 @@ func record(ctx context.Context, q *db.Queries, person authn.Principal, project 
 		return LabelAnswer{}, err
 	}
 
-	verdict, err := verdictOf(ctx, q, read)
-	if err != nil {
+	number := int(read.Number)
+	out := LabelAnswer{Number: number, Stage: in.stage, Answer: in.answer, Run: int(read.Run)}
+	if out.Verdict, err = verdictOf(ctx, q, read); err != nil {
 		return LabelAnswer{}, err
 	}
-	number := int(read.Number)
-	return LabelAnswer{Number: number, Stage: in.stage, Answer: in.answer, Verdict: verdict}, audit.Append(ctx, q, now, audit.Entry{
+	if out.Judgement, out.JudgementDecision, err = judgementOf(ctx, q, read.Finding, now); err != nil {
+		return LabelAnswer{}, err
+	}
+	return out, audit.Append(ctx, q, now, audit.Entry{
 		Actor: person.Actor(), Action: audit.LabelAnswered, ObjectType: audit.ObjectFinding, ObjectID: strconv.Itoa(number), Project: id,
 		Detail: map[string]any{"finding": number, "stage": in.stage},
 	})
@@ -223,6 +232,18 @@ func verdictOf(ctx context.Context, q *db.Queries, claim db.LabelledOccurrenceRo
 	}
 	votes, err := findings.VotesOf(stored)
 	return LabelVerdict{List: claim.List, Level: deref(claim.Confidence), Votes: votes}, err
+}
+
+// judgementOf is what holds a finding's judgement now, and the decision that does, none while none was made.
+func judgementOf(ctx context.Context, q *db.Queries, finding uuid.UUID, now time.Time) (triage.JudgementState, *uuid.UUID, error) {
+	held, err := q.CurrentDecision(ctx, db.CurrentDecisionParams{FindingID: finding, Axis: triage.AxisJudgement})
+	if errors.Is(err, store.ErrNoRows) {
+		return triage.JudgementState{Value: triage.Undecided}, nil, nil
+	} else if err != nil {
+		return triage.JudgementState{}, nil, err
+	}
+	state, err := triage.JudgementOf(held.Value, held.Reason, held.Locations, held.ExpiresAt, held.ExpiresAt != nil && !now.Before(*held.ExpiresAt))
+	return state, &held.ID, err
 }
 
 func deref(s *string) string {
