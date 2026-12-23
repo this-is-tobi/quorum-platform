@@ -2,6 +2,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
+import { toast } from 'vue-sonner'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { usePageFailure } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
@@ -17,6 +18,19 @@ const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request
 vi.mock('~/lib/api', async (original) => {
   const module = await original<typeof import('~/lib/api')>()
   return { ...module, api: module.createApi(request => platform.current!(request)) }
+})
+
+const stepUpDialog = vi.hoisted(() => ({ reads: 0, held: undefined as undefined | Promise<void> }))
+
+vi.mock('~/lib/step-up-dialog', async (original) => {
+  const module = await original<typeof import('~/lib/step-up-dialog')>()
+  return {
+    loadStepUpDialog: async () => {
+      stepUpDialog.reads++
+      await stepUpDialog.held
+      return module.loadStepUpDialog()
+    },
+  }
 })
 
 const config = { version: '0.2.0', mode: 'oidc', issuerHost: 'sso.example.com', quorum: { first: '0.18.0', last: '0.22.0' }, cspReportOnly: false }
@@ -45,6 +59,8 @@ beforeEach(() => {
   useAnnouncer().reset()
   usePageFailure().reset()
   useStepUp().reset()
+  stepUpDialog.reads = 0
+  stepUpDialog.held = undefined
 })
 
 afterEach(() => {
@@ -158,9 +174,92 @@ describe('app', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull()
 
     await api.PUT('/v1/admin/members/{principal}', { params: { path: { principal: '2' } }, body: { role: 'viewer' } }).catch(() => undefined)
-    await flushPromises()
 
-    expect(document.querySelector('[role="dialog"] h2')!.textContent).toBe('Confirm it is you')
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe('Confirm it is you'))
+  })
+
+  describe('the dialog that asks a person to confirm it is them', () => {
+    const dialog = () => document.querySelector('[role="dialog"]')
+    const wayOn = () => [...dialog()!.querySelectorAll('a')].find(link => link.textContent?.trim() === 'Sign in again')
+
+    /** A page with a control, from which an act is asked that the sign-in is too old for. */
+    async function asked() {
+      fake.answer('GET /v1/me', { body: { ...ada, stepUp: { ...ada.stepUp, secondsLeft: 0 } } })
+      const { router } = await app('/upload')
+      const control = document.createElement('button')
+      control.id = 'role-1'
+      document.body.append(control)
+      control.focus()
+      const act = vi.fn()
+      const ask = () => useStepUp().before('role-1', act)
+      return { router, control, act, ask }
+    }
+
+    it('is read when an act first needs it, once, and holds the focus', async () => {
+      const { act, ask } = await asked()
+      expect(stepUpDialog.reads).toBe(0)
+
+      expect(ask()).toBe(false)
+      await vi.waitFor(() => expect(document.activeElement).toBe(wayOn()))
+      useStepUp().asking.value = false
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      ask()
+      await vi.waitFor(() => expect(dialog()).not.toBeNull())
+
+      expect(stepUpDialog.reads).toBe(1)
+      expect(act).not.toHaveBeenCalled()
+    })
+
+    it('says that it did not load, does nothing of the act, and asks again from Reload', async () => {
+      const { control, act, ask } = await asked()
+      stepUpDialog.held = Promise.reject(new TypeError('Failed to fetch'))
+      stepUpDialog.held.catch(() => undefined)
+      control.blur()
+
+      ask()
+
+      await vi.waitFor(() => expect(toast).toHaveBeenLastCalledWith('The dialog did not load: Failed to fetch Reload to try again.', expect.anything()))
+      expect(document.activeElement).toBe(control)
+      expect(dialog()).toBeNull()
+      stepUpDialog.held = undefined
+      const { action } = vi.mocked(toast).mock.lastCall![1]!
+      ;(action as { onClick: () => void }).onClick()
+      await vi.waitFor(() => expect(dialog()).not.toBeNull())
+      expect(act).not.toHaveBeenCalled()
+    })
+
+    it('takes the words of a load that failed away with the page', async () => {
+      const { router, ask } = await asked()
+      stepUpDialog.held = Promise.reject(new TypeError('Failed to fetch'))
+      stepUpDialog.held.catch(() => undefined)
+      vi.mocked(toast).mockReturnValueOnce('the failure')
+      ask()
+      await vi.waitFor(() => expect(toast).toHaveBeenCalled())
+      expect(toast.dismiss).not.toHaveBeenCalledWith('the failure')
+
+      await router.push('/settings/members')
+
+      await vi.waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith('the failure'))
+    })
+
+    it('is not opened over another page than the one the act was asked on', async () => {
+      const { router, ask } = await asked()
+      let loaded = () => {}
+      stepUpDialog.held = new Promise((resolve) => {
+        loaded = resolve
+      })
+      ask()
+      await flushPromises()
+
+      await router.push('/settings/members')
+      loaded()
+      await flushPromises()
+      await vi.waitFor(() => expect(stepUpDialog.reads).toBe(1))
+      await flushPromises()
+
+      expect(dialog()).toBeNull()
+      expect(useStepUp().asking.value).toBe(false)
+    })
   })
 
   it('draws a polite live region that holds what was announced', async () => {
