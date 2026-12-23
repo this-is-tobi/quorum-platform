@@ -87,7 +87,7 @@ func (q *Queries) GetOrganizationRole(ctx context.Context, subjectID uuid.UUID) 
 	return relation, err
 }
 
-const grantLocalAdmin = `-- name: GrantLocalAdmin :exec
+const grantLocalAdmin = `-- name: GrantLocalAdmin :execrows
 insert into memberships (org_id, subject_id, relation, object_type, object_id)
 select app_org(), p.id, 'admin', 'organization', app_org()
 from principals p
@@ -99,10 +99,13 @@ where memberships.relation <> 'admin'
 // The local admin holds the admin role, given at every local sign-in whatever admins the
 // organization has, since the one person who can sign in in the local mode is this one. It
 // is written for the principal of issuer local and subject admin alone, and over any lower
-// role it holds.
-func (q *Queries) GrantLocalAdmin(ctx context.Context, subjectID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, grantLocalAdmin, subjectID)
-	return err
+// role it holds: how many rows it wrote says whether it changed the role.
+func (q *Queries) GrantLocalAdmin(ctx context.Context, subjectID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, grantLocalAdmin, subjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const listMembers = `-- name: ListMembers :many

@@ -11,6 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
@@ -89,6 +91,14 @@ func lockTeam(ctx context.Context, q *db.Queries, slug string) (uuid.UUID, error
 		return uuid.Nil, teamNotFound()
 	}
 	return id, err
+}
+
+// teamAct is the entry of the audit trail for an act on a team, which names it by the slug it has too: a team that is deleted
+// later has no other.
+func teamAct(actor authn.Principal, action audit.Action, id uuid.UUID, slug string) audit.Entry {
+	return audit.Entry{
+		Actor: actor.Actor(), Action: action, ObjectType: audit.ObjectTeam, ObjectID: id.String(), Detail: map[string]any{"team": slug},
+	}
 }
 
 // requirePerson refuses an id that is no person's of the organization.

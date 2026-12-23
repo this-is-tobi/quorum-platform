@@ -5,12 +5,14 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -67,8 +69,9 @@ func ruleOf(row db.ProjectRuleRow) Rule {
 
 // Register adds the two routes of a project's rule: reading it needs projects.read, which every role holds, since the project's
 // settings say what the rule does to a person who cannot set it, and setting it needs settings.write, an admin's. The rule
-// resolves findings, which a person resolves otherwise, and the roles that decide findings do not decide that.
-func Register(a huma.API, reg *routes.Registry, s *store.Store) {
+// resolves findings, which a person resolves otherwise, and the roles that decide findings do not decide that. clock is the time
+// the audit trail dates a change by.
+func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
 	schemas := a.OpenAPI().Components.Schemas
 	failure := &huma.Response{
 		Description: "Error",
@@ -130,24 +133,54 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store) {
 			if err != nil {
 				return err
 			}
+			row, err := q.ProjectRule(ctx, id)
+			if err != nil {
+				return err
+			}
+			before := ruleOf(row)
 			out = Rule{DefaultBranch: branch}
 			if in.Body.ResolveAfterRuns == nil {
-				return q.DeleteLifecycleRule(ctx, id)
+				if err := q.DeleteLifecycleRule(ctx, id); err != nil {
+					return err
+				}
+			} else {
+				if branch == "" {
+					return needsDefaultBranch()
+				}
+				runs, err := q.UpsertLifecycleRule(ctx, db.UpsertLifecycleRuleParams{
+					ProjectID: id, ResolveAfterRuns: int32(min(max(*in.Body.ResolveAfterRuns, MinRuns), MaxRuns)), UpdatedBy: person.ID,
+				})
+				if err != nil {
+					return err
+				}
+				saved := int(runs)
+				out.ResolveAfterRuns = &saved
 			}
-			if branch == "" {
-				return needsDefaultBranch()
-			}
-			runs, err := q.UpsertLifecycleRule(ctx, db.UpsertLifecycleRuleParams{
-				ProjectID: id, ResolveAfterRuns: int32(min(max(*in.Body.ResolveAfterRuns, MinRuns), MaxRuns)), UpdatedBy: person.ID,
-			})
-			saved := int(runs)
-			out.ResolveAfterRuns = &saved
-			return err
+			return recordChange(ctx, q, person, id, before, out, clock())
 		})
 		if err != nil {
 			return nil, err
 		}
 		return &ruleOutput{Body: out}, nil
+	})
+}
+
+// recordChange writes to the audit trail how many runs the rule of a project waited for and waits for now, each left out while
+// there is no rule, and nothing when it is what it was.
+func recordChange(ctx context.Context, q *db.Queries, person authn.Principal, project uuid.UUID, before, after Rule, at time.Time) error {
+	detail := map[string]any{}
+	from, to := before.ResolveAfterRuns, after.ResolveAfterRuns
+	if from != nil {
+		detail["resolveAfterRunsFrom"] = *from
+	}
+	if to != nil {
+		detail["resolveAfterRunsTo"] = *to
+	}
+	if (from == nil && to == nil) || (from != nil && to != nil && *from == *to) {
+		return nil
+	}
+	return audit.Append(ctx, q, at, audit.Entry{
+		Actor: person.Actor(), Action: audit.RulesChanged, ObjectType: audit.ObjectProject, ObjectID: project.String(), Project: project, Detail: detail,
 	})
 }
 

@@ -25,17 +25,17 @@ import (
 // liftSuppression is the decision a rule makes after a suppression it ends: none, with the re-check that fired and the run
 // whose reading fired it, which is what the finding's page says of it. It follows the suppression it read, so that a person who
 // decided the finding at the same time, and followed the same decision, is the one whose decision is written: the rule's write
-// then returns no row, and the rule skips the finding for this run.
-func liftSuppression(ctx context.Context, q *db.Queries, suppression uuid.UUID, recheck string, run ingest.ReadRun) error {
+// then returns no row, and the rule skips the finding for this run. It returns how many suppressions it lifted, one or none.
+func liftSuppression(ctx context.Context, q *db.Queries, suppression uuid.UUID, recheck string, run ingest.ReadRun) (int, error) {
 	trigger, err := json.Marshal(triage.Trigger{Recheck: recheck, Run: int(run.Number)})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	_, err = q.InsertRuleDecision(ctx, db.InsertRuleDecisionParams{Head: suppression, Value: triage.SuppressionNone, Trigger: trigger})
 	if errors.Is(err, store.ErrNoRows) {
-		return nil
+		return 0, nil
 	} else if err != nil {
-		return fmt.Errorf("lifting the suppression %s after its %s changed in run #%d: %w", suppression, recheck, run.Number, err)
+		return 0, fmt.Errorf("lifting the suppression %s after its %s changed in run #%d: %w", suppression, recheck, run.Number, err)
 	}
-	return nil
+	return 1, nil
 }

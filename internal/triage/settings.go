@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -61,7 +64,7 @@ type putSettingsInput struct {
 // registerSettings adds the routes of the organization's expiries. Reading them needs findings.read, which every role holds:
 // the dialogs that record a not exploitable judgement or a suppression say how long it holds, and they are a triager's.
 // Setting them needs settings.write, an admin's.
-func registerSettings(a huma.API, reg *routes.Registry, s *store.Store, failure *huma.Response) {
+func registerSettings(a huma.API, reg *routes.Registry, s *store.Store, failure *huma.Response, clock func() time.Time) {
 	api.RegisterHeld(a, reg, huma.Operation{
 		OperationID: "get-triage-settings",
 		Method:      http.MethodGet,
@@ -107,15 +110,42 @@ func registerSettings(a huma.API, reg *routes.Registry, s *store.Store, failure 
 		}
 		var saved Settings
 		err = s.WithOrg(ctx, func(q *db.Queries) error {
+			held, err := q.HoldOrgSettings(ctx, db.HoldOrgSettingsParams{
+				NotExploitableDays: DefaultExpiryDays, SuppressionDays: DefaultExpiryDays, UpdatedBy: &person.ID,
+			})
+			if err != nil {
+				return err
+			}
 			row, err := q.UpsertOrgSettings(ctx, db.UpsertOrgSettingsParams{
 				NotExploitableDays: columnDays(in.Body.NotExploitableDays), SuppressionDays: columnDays(in.Body.SuppressionDays), UpdatedBy: &person.ID,
 			})
+			if err != nil {
+				return err
+			}
 			saved = Settings{NotExploitableDays: int(row.NotExploitableDays), SuppressionDays: int(row.SuppressionDays)}
-			return err
+			before := Settings{NotExploitableDays: int(held.NotExploitableDays), SuppressionDays: int(held.SuppressionDays)}
+			return recordChange(ctx, q, person, s.Org(), before, saved, clock())
 		})
 		if err != nil {
 			return nil, err
 		}
 		return &settingsOutput{Body: saved}, nil
+	})
+}
+
+// recordChange writes to the audit trail what each expiry that changed was and is now, and nothing when neither did.
+func recordChange(ctx context.Context, q *db.Queries, person authn.Principal, org uuid.UUID, before, after Settings, at time.Time) error {
+	detail := map[string]any{}
+	if before.NotExploitableDays != after.NotExploitableDays {
+		detail["notExploitableDaysFrom"], detail["notExploitableDaysTo"] = before.NotExploitableDays, after.NotExploitableDays
+	}
+	if before.SuppressionDays != after.SuppressionDays {
+		detail["suppressionDaysFrom"], detail["suppressionDaysTo"] = before.SuppressionDays, after.SuppressionDays
+	}
+	if len(detail) == 0 {
+		return nil
+	}
+	return audit.Append(ctx, q, at, audit.Entry{
+		Actor: person.Actor(), Action: audit.TriageSettingsChanged, ObjectType: audit.ObjectOrganization, ObjectID: org.String(), Detail: detail,
 	})
 }

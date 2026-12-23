@@ -9,7 +9,7 @@ select id from projects where slug = $1;
 insert into projects (org_id, slug, name, repository, default_branch, created_by)
 values (app_org(), $1, $2, $3, $4, sqlc.narg(created_by))
 on conflict (org_id, slug) do nothing
-returning slug, name, repository, default_branch, created_at;
+returning id, slug, name, repository, default_branch, created_at;
 
 -- name: ListProjects :many
 -- The projects of the organization, by slug: the active ones, or every one, or the archived ones, as the
@@ -42,7 +42,7 @@ where p.slug = $1;
 -- the row, waits for the change and a change waits for an archive: the change that reads the project
 -- active is made on a project that is active. A lock for no key update, not for share, since the
 -- transaction updates the row next: two that took a share lock each would wait for the other's.
-select id, (archived_at is not null)::boolean as archived, default_branch from projects where slug = $1 for no key update;
+select id, name, repository, default_branch, (archived_at is not null)::boolean as archived from projects where slug = $1 for no key update;
 
 -- name: UpdateProject :one
 -- What a change gives: a field it leaves out is kept. The slug is never changed.
@@ -53,18 +53,18 @@ update projects set
 where id = $1
 returning slug, name, repository, default_branch, created_at;
 
--- name: ArchiveProject :execrows
+-- name: ArchiveProject :exec
 -- The project archived by the person, at the time the caller says it is. A project archived already keeps
 -- the time and the person of the first archive, so that archiving is idempotent.
 update projects set
     archived_at = coalesce(archived_at, sqlc.arg(at)::timestamptz),
     archived_by = coalesce(archived_by, sqlc.arg(by)::uuid)
-where slug = $1;
+where id = $1;
 
--- name: RestoreProject :execrows
+-- name: RestoreProject :exec
 -- The project active again: neither who archived it nor when is kept. A project that is active already is
 -- left as it is.
-update projects set archived_at = null, archived_by = null where slug = $1;
+update projects set archived_at = null, archived_by = null where id = $1;
 
 -- name: ProjectToUpload :one
 -- The project an upload names: its id, the name its outcome calls it by, and whether it is archived, read as the

@@ -1082,7 +1082,7 @@ func TestAUploadIsHeldToItsSubmitTokenWhereTheRunIsWritten(t *testing.T) {
 	job := func(project, token uuid.UUID) authn.Principal {
 		return authn.Principal{
 			Name:  "CI of example/project",
-			Scope: &authn.Scope{Project: project, Permission: authn.SubmitTokenPermission, TokenID: token, Claims: claims},
+			Scope: &authn.Scope{Project: project, Permission: authn.SubmitTokenPermission, TokenID: token, Binding: uuid.New(), Claims: claims},
 		}
 	}
 	body := fixtureBytes(t, "minimal.json")
@@ -1142,13 +1142,13 @@ func TestTheAfterReadHooksRunInOrderOnceTheRunIsRead(t *testing.T) {
 	var order []string
 	var seen []ingest.ReadRun
 	hook := func(name string) ingest.AfterRead {
-		return func(ctx context.Context, q *db.Queries, run ingest.ReadRun) error {
+		return func(ctx context.Context, q *db.Queries, run ingest.ReadRun) (ingest.Decided, error) {
 			// The run is read and not committed: the hook sees it through the transaction it is given.
 			if row, err := q.RunByDigest(ctx, db.RunByDigestParams{ProjectID: run.ProjectID, Digest: digest[:]}); err != nil || row.Status != ingest.StatusRead {
 				t.Errorf("%s: the run is %q (%v) in the read's transaction, want it read", name, row.Status, err)
 			}
 			order, seen = append(order, name), append(seen, run)
-			return nil
+			return ingest.Decided{}, nil
 		}
 	}
 
@@ -1181,8 +1181,13 @@ func TestAnAfterReadHookThatFailsRefusesTheUploadAndKeepsNothing(t *testing.T) {
 	body := fixtureBytes(t, "minimal.json")
 	failure := errors.New("the hook failed")
 	var ran int
-	counting := func(context.Context, *db.Queries, ingest.ReadRun) error { ran++; return nil }
-	failing := func(context.Context, *db.Queries, ingest.ReadRun) error { return failure }
+	counting := func(context.Context, *db.Queries, ingest.ReadRun) (ingest.Decided, error) {
+		ran++
+		return ingest.Decided{}, nil
+	}
+	failing := func(context.Context, *db.Queries, ingest.ReadRun) (ingest.Decided, error) {
+		return ingest.Decided{}, failure
+	}
 
 	_, err := ingest.Upload(background, hookDeps(e, counting, failing, counting), e.person, "alpha", body)
 
@@ -1212,12 +1217,15 @@ func TestAnAfterReadHookIsGivenTheClaimsOfAJobsRun(t *testing.T) {
 	job := authn.Principal{
 		Name: "CI of example/project",
 		Scope: &authn.Scope{
-			Project: alpha, Permission: authn.SubmitTokenPermission, TokenID: token,
+			Project: alpha, Permission: authn.SubmitTokenPermission, TokenID: token, Binding: uuid.New(),
 			Claims: json.RawMessage(`{"forge":"github","host":"github.com","repository":"example/project","repositoryId":74,"pullRequest":7}`),
 		},
 	}
 	var seen ingest.ReadRun
-	hook := func(_ context.Context, _ *db.Queries, run ingest.ReadRun) error { seen = run; return nil }
+	hook := func(_ context.Context, _ *db.Queries, run ingest.ReadRun) (ingest.Decided, error) {
+		seen = run
+		return ingest.Decided{}, nil
+	}
 
 	if _, err := ingest.Upload(background, hookDeps(e, hook), job, "alpha", fixtureBytes(t, "minimal.json")); err != nil {
 		t.Fatal(err)

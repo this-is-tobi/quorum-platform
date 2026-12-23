@@ -63,6 +63,19 @@ const (
 	MatchSplit               Action = "match.split"
 )
 
+// What an act is done to.
+const (
+	ObjectPerson       = "person"
+	ObjectTeam         = "team"
+	ObjectProject      = "project"
+	ObjectTrustBinding = "trust-binding"
+	ObjectDeviceSignIn = "device-sign-in"
+	ObjectOrganization = "organization"
+	// ObjectRun and ObjectFinding are named by their number in the entry's project.
+	ObjectRun     = "run"
+	ObjectFinding = "finding"
+)
+
 // Kind is what a key of a detail holds.
 type Kind int
 
@@ -77,6 +90,15 @@ const (
 
 // longest is the most characters a text of a detail holds.
 const longest = 512
+
+// Cut is a text as long as a detail holds, for what an identity provider says of a sign-in: a claim of its own that runs longer
+// is no reason to refuse the person.
+func Cut(text string) string {
+	if characters := []rune(text); len(characters) > longest {
+		return string(characters[:longest])
+	}
+	return text
+}
 
 // Details is the keys each action's detail may hold, and what each is. An entry holds codes, ids, numbers and hashes: a note, a
 // claim, code, a prompt, a token or a file has no key to go in, and a key that is not listed is refused, so that one is added
@@ -96,8 +118,8 @@ var Details = map[Action]map[string]Kind{
 	ProjectChanged:           {"slug": Text, "fields": Text},
 	ProjectArchived:          {"slug": Text},
 	ProjectRestored:          {"slug": Text},
-	TrustBindingSaved:        {"binding": Text, "repositoryId": Whole},
-	TrustBindingRemoved:      {"binding": Text, "repositoryId": Whole},
+	TrustBindingSaved:        {"binding": Text, "repositoryId": Text},
+	TrustBindingRemoved:      {"binding": Text, "repositoryId": Text},
 	RulesChanged:             {"resolveAfterRunsFrom": Whole, "resolveAfterRunsTo": Whole},
 	TriageSettingsChanged: {
 		"notExploitableDaysFrom": Whole, "notExploitableDaysTo": Whole, "suppressionDaysFrom": Whole, "suppressionDaysTo": Whole,
@@ -108,7 +130,7 @@ var Details = map[Action]map[string]Kind{
 	DecisionRecorded: {
 		"finding": Whole, "axis": Text, "from": Text, "to": Text, "reason": Text, "expires": Text, "batch": Text,
 	},
-	RulesApplied:   {"run": Whole, "resolved": Whole, "unsuppressed": Whole},
+	RulesApplied:   {"run": Whole, "resolved": Whole, "reopened": Whole, "unsuppressed": Whole},
 	MatchConfirmed: {"finding": Whole, "other": Whole},
 	MatchSplit:     {"finding": Whole, "other": Whole},
 }

@@ -38,6 +38,7 @@ import (
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -710,6 +711,8 @@ func triggerOf(c choice, seen shown) ([]byte, error) {
 //
 // A decision that follows another than the one that holds its axis, or that another decision beat to the same one, is
 // an *errConflict with the decision that holds it.
+//
+// The decision's entry of the audit trail is written last, so that neither is there without the other.
 func recordOne(ctx context.Context, q *db.Queries, person authn.Principal, projectID uuid.UUID, project string, number int32, c choice, batch *uuid.UUID, now time.Time) (Decision, error) {
 	if archived, err := archive.IsArchived(ctx, q, projectID); err != nil {
 		return Decision{}, err
@@ -820,7 +823,33 @@ func recordOne(ctx context.Context, q *db.Queries, person authn.Principal, proje
 	if batch != nil {
 		out.Batch = &BatchRef{ID: *batch, Size: 1}
 	}
-	return out, nil
+	from := defaults[c.axis]
+	if holds {
+		from = head.Value
+	}
+	return out, audit.Append(ctx, q, now, decisionAct(person, projectID, number, from, out))
+}
+
+// defaults is what each axis of a finding says while no decision holds it.
+var defaults = map[string]string{AxisJudgement: Undecided, AxisLifecycle: Open, AxisSuppression: SuppressionNone}
+
+// decisionAct is the entry of the audit trail for a decision: the finding, the axis, what it said before and says now, and the
+// reason and the end the decision has. The note and the places are the decision's own, which the trail does not repeat.
+func decisionAct(person authn.Principal, project uuid.UUID, number int32, from string, d Decision) audit.Entry {
+	detail := map[string]any{"finding": int(number), "axis": d.Axis, "from": from, "to": d.Value}
+	if d.Reason != "" {
+		detail["reason"] = d.Reason
+	}
+	if d.ExpiresAt != nil {
+		detail["expires"] = d.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	if d.Batch != nil {
+		detail["batch"] = d.Batch.ID.String()
+	}
+	return audit.Entry{
+		Actor: person.Actor(), Action: audit.DecisionRecorded, ObjectType: audit.ObjectFinding, ObjectID: strconv.Itoa(int(number)),
+		Project: project, Detail: detail,
+	}
 }
 
 type recordInput struct {
@@ -834,7 +863,7 @@ type recordInput struct {
 type recordOutput struct{ Body Decision }
 
 // Register adds the routes of a decision and of a batch of decisions, which need decisions.write. checker is asked,
-// for a batch, of each project it names. clock is the time decisions are dated by.
+// for a batch, of each project it names. clock is the time decisions and the audit trail are dated by.
 func Register(a huma.API, reg *routes.Registry, s *store.Store, checker Checker, clock func() time.Time) {
 	schemas := a.OpenAPI().Components.Schemas
 	// Three refusals share the status: a decision that lost its axis carries the one that won (Conflict), and a
@@ -890,5 +919,5 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, checker Checker,
 	})
 
 	registerBatch(a, reg, s, checker, failure, clock)
-	registerSettings(a, reg, s, failure)
+	registerSettings(a, reg, s, failure, clock)
 }

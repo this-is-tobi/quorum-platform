@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -70,6 +72,15 @@ type Principal struct {
 	Issuer, Subject, Name, Email string
 	// Scope is nil for a session, which holds what its person's role does.
 	Scope *Scope
+}
+
+// Actor is who the audit trail says the principal is: the person, whether they act from a page or from a terminal they allowed,
+// or the trust binding that let a CI job submit.
+func (p Principal) Actor() audit.Actor {
+	if p.ID == uuid.Nil && p.Scope != nil {
+		return audit.Actor{Type: audit.CI, ID: p.Scope.Binding}
+	}
+	return audit.Actor{Type: audit.Person, ID: p.ID}
 }
 
 // Sessions keeps people signed in: a session per sign-in, in the database, keyed by
@@ -238,8 +249,9 @@ func accessTTL(t *oauth2.Token) time.Duration {
 	return defaultAccessTTL
 }
 
-// Begin writes the principal by its issuer and subject, runs OnSignIn, and begins a
-// session for them, in one transaction; then it sets the session's cookie, for as
+// Begin writes the principal by its issuer and subject, begins a session for them, runs
+// OnSignIn and records the sign-in in the audit trail, with how the provider says the person
+// signed in, in one transaction; then it sets the session's cookie, for as
 // long as the session's absolute life. The provider's tokens are sealed to the
 // session, under the session key. Sessions of no sign-in mode begin none.
 func (s *Sessions) Begin(ctx context.Context, w http.ResponseWriter, p Principal, mode string, token *oauth2.Token, rawIDToken string, acr string, amr []string) error {
@@ -270,19 +282,36 @@ func (s *Sessions) Begin(ctx context.Context, w http.ResponseWriter, p Principal
 		if err != nil {
 			return err
 		}
+		session.PrincipalID = p.ID
+		if err := q.CreateSession(ctx, session); err != nil {
+			return err
+		}
 		if s.OnSignIn != nil {
 			if err := s.OnSignIn(ctx, q, p); err != nil {
 				return err
 			}
 		}
-		session.PrincipalID = p.ID
-		return q.CreateSession(ctx, session)
+		return audit.Append(ctx, q, now, audit.Entry{
+			Actor: p.Actor(), Action: audit.SessionBegan, ObjectType: audit.ObjectPerson, ObjectID: p.ID.String(), Detail: signInDetail(mode, acr, amr),
+		})
 	})
 	if err != nil {
 		return err
 	}
 	http.SetCookie(w, s.cookie(base64.RawURLEncoding.EncodeToString(raw), int(s.Max/time.Second)))
 	return nil
+}
+
+// signInDetail is what the audit trail keeps of a sign-in: its mode, and how the provider says the person signed in when it says.
+func signInDetail(mode, acr string, amr []string) map[string]any {
+	detail := map[string]any{"mode": mode, "stepUp": false}
+	if acr != "" {
+		detail["acr"] = audit.Cut(acr)
+	}
+	if len(amr) > 0 {
+		detail["amr"] = audit.Cut(strings.Join(amr, " "))
+	}
+	return detail
 }
 
 // Resolve is the principal of the request's session. A request with no cookie is
@@ -359,7 +388,8 @@ func (s *Sessions) end(ctx context.Context, id []byte) error {
 // end-session URL with the ID token the session kept as its hint, or the client's id
 // in its place when no session of the provider's is left to give one: a session begun
 // under a previous issuer hands its ID token to no other. It asks the provider nothing,
-// so a person signs out while the provider does not answer too.
+// so a person signs out while the provider does not answer too. The audit trail records the sign-out of a session that was
+// still kept, and none for one that had ended by itself.
 func (s *Sessions) End(ctx context.Context, w http.ResponseWriter, r *http.Request) (endSessionURL string, err error) {
 	http.SetCookie(w, s.clearedCookie())
 	var idToken string
@@ -368,8 +398,13 @@ func (s *Sessions) End(ctx context.Context, w http.ResponseWriter, r *http.Reque
 		var deleted db.DeleteSessionRow
 		err := s.Store.WithOrg(ctx, func(q *db.Queries) error {
 			var err error
-			deleted, err = q.DeleteSession(ctx, id)
-			return err
+			if deleted, err = q.DeleteSession(ctx, id); err != nil {
+				return err
+			}
+			return audit.Append(ctx, q, s.now(), audit.Entry{
+				Actor: audit.Actor{Type: audit.Person, ID: deleted.PrincipalID}, Action: audit.SessionEnded,
+				ObjectType: audit.ObjectPerson, ObjectID: deleted.PrincipalID.String(),
+			})
 		})
 		switch {
 		case errors.Is(err, store.ErrNoRows):

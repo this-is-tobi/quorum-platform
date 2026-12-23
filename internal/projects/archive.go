@@ -7,14 +7,48 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
+
+// changeState archives a project or restores it, which write does while the project's row is held, and answers the project as it
+// then stands. The audit trail holds a project that changed, and nothing for one that was archived, or active, already.
+func changeState(ctx context.Context, s *store.Store, slug string, archived bool, action audit.Action, at time.Time,
+	write func(q *db.Queries, id uuid.UUID, actor authn.Principal) error,
+) (*projectOutput, error) {
+	actor, err := authn.Require(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out Project
+	err = s.WithOrg(ctx, func(q *db.Queries) error {
+		held, err := q.LockProjectForChange(ctx, slug)
+		if err != nil {
+			return err
+		}
+		if err := write(q, held.ID, actor); err != nil {
+			return err
+		}
+		if out, err = answered(ctx, q, slug); err != nil || held.Archived == archived {
+			return err
+		}
+		return audit.Append(ctx, q, at, act(actor, action, held.ID, slug))
+	})
+	if errors.Is(err, store.ErrNoRows) {
+		return nil, authz.ProjectNotFound()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &projectOutput{Body: out}, nil
+}
 
 // answered is a project as an archive or a restore answers it, read in the transaction that
 // changed it: the row as it stands, so that a project archived already is answered with the archive it has.
@@ -37,29 +71,10 @@ func registerArchive(a huma.API, reg *routes.Registry, s *store.Store, clock fun
 			"it keeps the time and the person of the first archive.",
 		Tags: []string{"projects"},
 	}, authz.ProjectsManage, func(ctx context.Context, in *getInput) (*projectOutput, error) {
-		actor, err := authn.Require(ctx)
-		if err != nil {
-			return nil, err
-		}
-		var archived Project
-		err = s.WithOrg(ctx, func(q *db.Queries) error {
-			changed, err := q.ArchiveProject(ctx, db.ArchiveProjectParams{Slug: in.Project, At: store.Timestamp(clock()), By: actor.ID})
-			if err != nil {
-				return err
-			}
-			if changed == 0 {
-				return store.ErrNoRows
-			}
-			archived, err = answered(ctx, q, in.Project)
-			return err
+		now := clock()
+		return changeState(ctx, s, in.Project, true, audit.ProjectArchived, now, func(q *db.Queries, id uuid.UUID, actor authn.Principal) error {
+			return q.ArchiveProject(ctx, db.ArchiveProjectParams{ID: id, At: store.Timestamp(now), By: actor.ID})
 		})
-		if errors.Is(err, store.ErrNoRows) {
-			return nil, authz.ProjectNotFound()
-		}
-		if err != nil {
-			return nil, err
-		}
-		return &projectOutput{Body: archived}, nil
 	})
 
 	api.Register(a, reg, huma.Operation{
@@ -70,24 +85,8 @@ func registerArchive(a huma.API, reg *routes.Registry, s *store.Store, clock fun
 		Description: "The project takes results again, and the organization's totals count it. Restoring a project that is active changes nothing.",
 		Tags:        []string{"projects"},
 	}, authz.ProjectsManage, func(ctx context.Context, in *getInput) (*projectOutput, error) {
-		var restored Project
-		err := s.WithOrg(ctx, func(q *db.Queries) error {
-			changed, err := q.RestoreProject(ctx, in.Project)
-			if err != nil {
-				return err
-			}
-			if changed == 0 {
-				return store.ErrNoRows
-			}
-			restored, err = answered(ctx, q, in.Project)
-			return err
+		return changeState(ctx, s, in.Project, false, audit.ProjectRestored, clock(), func(q *db.Queries, id uuid.UUID, _ authn.Principal) error {
+			return q.RestoreProject(ctx, id)
 		})
-		if errors.Is(err, store.ErrNoRows) {
-			return nil, authz.ProjectNotFound()
-		}
-		if err != nil {
-			return nil, err
-		}
-		return &projectOutput{Body: restored}, nil
 	})
 }

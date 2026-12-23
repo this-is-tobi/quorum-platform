@@ -310,8 +310,9 @@ func countsOf(raw []byte) ([]ProfileCounts, error) {
 // adapter of the run's family; then the run read, with its view, source, profiles, counts, meta and times,
 // what it says of each profile that makes its silence no evidence, and what it reviewed of each file. doc
 // has had U+0000 written as its label in every text and key, so that every value stored is one a column
-// holds.
-func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error {
+// holds. It returns what the steps that follow the read decided.
+func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) (Decided, error) {
+	none := Decided{}
 	sum := run.summary
 	if sum == nil {
 		sum = summarize(doc, viewOf(objectOf(doc["meta"])))
@@ -320,16 +321,16 @@ func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error
 	// counts the run keeps say it. The summary is shared, so the caller's outcome has them too.
 	run.summary = sum
 	if err := readFamily(ctx, q, run, doc); err != nil {
-		return err
+		return none, err
 	}
 	meta, err := marshal(sum.meta)
 	if err != nil {
-		return err
+		return none, err
 	}
 	var source []byte
 	if sum.source != nil {
 		if source, err = marshal(sum.source); err != nil {
-			return err
+			return none, err
 		}
 	}
 	stored := map[string]ProfileCounts{}
@@ -338,11 +339,11 @@ func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error
 	}
 	counts, err := marshal(stored)
 	if err != nil {
-		return err
+		return none, err
 	}
 	facts, err := marshal(sum.facts)
 	if err != nil {
-		return err
+		return none, err
 	}
 	ingestMs, _ := int32Of(min(time.Since(run.started).Milliseconds(), math.MaxInt32))
 	err = q.MarkRunRead(ctx, db.MarkRunReadParams{
@@ -350,7 +351,7 @@ func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error
 		StartedAt: sum.startedAt, DurationMs: sum.durationMs, IngestMs: &ingestMs, ProfileFacts: facts,
 	})
 	if err != nil {
-		return err
+		return none, err
 	}
 	if len(sum.files.paths) > 0 {
 		err = q.InsertRunFiles(ctx, db.InsertRunFilesParams{
@@ -358,32 +359,35 @@ func read(ctx context.Context, q *db.Queries, run Run, doc map[string]any) error
 			Reasons: sum.files.reasons, HasLeft: sum.files.hasLeft, HasGap: sum.files.hasGap, GapReasons: sum.files.gapReasons,
 		})
 		if err != nil {
-			return err
+			return none, err
 		}
 	}
 	return run.afterRead(ctx, q)
 }
 
 // afterRead runs the steps that follow the read of the run, in order, and stops at the first that fails. Each is told of the
-// run as it was read, with its own copy of what is shared with the outcome.
-func (r Run) afterRead(ctx context.Context, q *db.Queries) error {
+// run as it was read, with its own copy of what is shared with the outcome. It returns what they decided between them.
+func (r Run) afterRead(ctx context.Context, q *db.Queries) (Decided, error) {
+	var decided Decided
 	if len(r.after) == 0 {
-		return nil
+		return decided, nil
 	}
 	claims, err := claimsOf(r.claims)
 	if err != nil {
-		return fmt.Errorf("the claims of run #%d: %w", r.Number, err)
+		return decided, fmt.Errorf("the claims of run #%d: %w", r.Number, err)
 	}
 	told := ReadRun{
 		ID: r.ID, ProjectID: r.ProjectID, Number: r.Number, Provenance: r.provenance, Claims: claims,
 		Profiles: slices.Clone(r.summary.profiles), Source: maps.Clone(r.summary.source),
 	}
 	for _, step := range r.after {
-		if err := step(ctx, q, told); err != nil {
-			return err
+		did, err := step(ctx, q, told)
+		if err != nil {
+			return decided, err
 		}
+		decided = decided.plus(did)
 	}
-	return nil
+	return decided, nil
 }
 
 // ReadPending reads the runs that were stored unread whose release the platform now reads, in the
@@ -504,7 +508,11 @@ func readRun(ctx context.Context, q *db.Queries, d Deps, row db.NextPendingRunRo
 		ID: row.ID, ProjectID: row.ProjectID, Number: row.Number, Version: row.QuorumVersion, Family: class.Family,
 		provenance: row.Provenance, claims: row.Claims, after: d.AfterRead, started: started, summary: summarize(doc, viewOf(meta)),
 	}
-	if err := read(ctx, q, run, doc); err != nil {
+	decided, err := read(ctx, q, run, doc)
+	if err != nil {
+		return err
+	}
+	if err := recordRules(ctx, q, row.ProjectID, row.Number, decided, d.now()); err != nil {
 		return err
 	}
 	log.Info("a stored result was read", "project", row.ProjectID.String(), "run", row.Number)

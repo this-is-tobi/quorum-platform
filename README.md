@@ -38,7 +38,7 @@ Results of quorum 0.18.0 and later. Each release's JSON Schemas are vendored by 
 
 ## Security in short
 
-Each of these is held by a control that a test runs against: one organization's rows are not read through another's, text a result or a person wrote is drawn as text under an enforced content security policy, no token reaches the browser, an upload is bounded, a submission from CI is held to a trust binding of the project, an archived project takes no new result, and a batch of decisions is checked for every project before one is recorded. It does not hold a second proof from an admin at the action, that a result is true, a tamper-evident record of who did what, or the removal of what was uploaded. [What the platform bounds](./docs/30-security/10-the-boundary.md) says each bound with the test that holds it, and what the platform trusts without checking.
+Each of these is held by a control that a test runs against: one organization's rows are not read through another's, text a result or a person wrote is drawn as text under an enforced content security policy, no token reaches the browser, an upload is bounded, a submission from CI is held to a trust binding of the project, an archived project takes no new result, a batch of decisions is checked for every project before one is recorded, and an act and its entry in a hash-chained audit trail are written together or not at all. It does not hold a second proof from an admin at the action, that a result is true, a record that the database's owner cannot rewrite, or the removal of what was uploaded. [What the platform bounds](./docs/30-security/10-the-boundary.md) says each bound with the test that holds it, and what the platform trusts without checking.
 
 ## Documentation
 

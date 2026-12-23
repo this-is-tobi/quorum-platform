@@ -7,12 +7,13 @@ select
 from teams t
 order by lower(t.name), t.slug;
 
--- name: CreateTeam :execrows
--- A team of the organization. A slug another team has writes nothing, so that the two people who make the same team at once
--- are told apart without an error of the database.
+-- name: CreateTeam :one
+-- A team of the organization. A slug another team has writes nothing and returns no row, so that the two people who make the
+-- same team at once are told apart without an error of the database.
 insert into teams (org_id, slug, name, created_by)
 values (app_org(), $1, $2, sqlc.narg(created_by))
-on conflict (org_id, slug) do nothing;
+on conflict (org_id, slug) do nothing
+returning id;
 
 -- name: TeamBySlug :one
 -- A team, with how many people are in it and on how many projects it gives them a role.
@@ -54,13 +55,13 @@ join projects p on p.id = tp.project_id
 where tp.team_id = $1
 order by lower(p.name), p.slug;
 
--- name: AddTeamMember :exec
--- A person put in a team, once however often they are.
+-- name: AddTeamMember :execrows
+-- A person put in a team, once however often they are: how many rows it wrote says whether they were in it already.
 insert into memberships (org_id, subject_id, relation, object_type, object_id, created_by)
 values (app_org(), $1, 'member', 'team', $2, sqlc.narg(created_by))
 on conflict (org_id, subject_id, object_type, object_id) do nothing;
 
--- name: RemoveTeamMember :exec
+-- name: RemoveTeamMember :execrows
 delete from memberships where subject_id = $1 and object_type = 'team' and object_id = $2;
 
 -- name: IsInTeam :one
@@ -98,6 +99,12 @@ join memberships m on m.object_type = 'team' and m.object_id = tp.team_id
 where tp.project_id = sqlc.arg(project_id)
 order by source, team_name, team_slug;
 
+-- name: OwnProjectRole :one
+-- The role of their own a person holds on a project, none when they hold none there.
+select coalesce((
+    select relation from memberships where subject_id = $1 and object_type = 'project' and object_id = $2
+), '')::text as role;
+
 -- name: SetProjectRole :exec
 -- A person is given a role of their own on a project, or has theirs changed. created_by is who gave it first.
 insert into memberships (org_id, subject_id, relation, object_type, object_id, created_by)
@@ -106,6 +113,10 @@ on conflict (org_id, subject_id, object_type, object_id) do update set relation 
 
 -- name: DeleteProjectRole :exec
 delete from memberships where subject_id = $1 and object_type = 'project' and object_id = $2;
+
+-- name: TeamRole :one
+-- The role a team gives its people on a project, none when it gives none there.
+select coalesce((select relation from team_projects where team_id = $1 and project_id = $2), '')::text as role;
 
 -- name: SetTeamRole :exec
 -- A team is given a role on a project, or has it changed. created_by is who gave it first.

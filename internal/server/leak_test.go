@@ -187,6 +187,14 @@ func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
 		t.Fatalf("/metrics answered %d", code)
 	}
 
+	var trail string
+	platformtest.AsOwner(t, s.db, s.deps.Store, func(o platformtest.Owner) {
+		o.Scan([]any{&trail}, "select coalesce(string_agg(e::text, chr(10)), '') from audit_entries e")
+	})
+	if !strings.Contains(trail, "decision.recorded") || !strings.Contains(trail, "session.ended") {
+		t.Fatalf("the audit trail does not hold what the test did, so it was not searched:\n%s", trail)
+	}
+
 	issued := s.provider.Issued()
 	idToken := issued[len(issued)-1]
 	secrets := map[string]string{
@@ -250,6 +258,9 @@ func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
 		}
 		if strings.Contains(metrics, value) {
 			t.Errorf("/metrics holds %s", name)
+		}
+		if strings.Contains(trail, value) {
+			t.Errorf("the audit trail holds %s", name)
 		}
 	}
 	if !strings.Contains(logs.String(), `"route":"GET /auth/callback"`) {

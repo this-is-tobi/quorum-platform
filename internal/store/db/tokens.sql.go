@@ -49,7 +49,11 @@ func (q *Queries) ExpireSubmitTokensOfBinding(ctx context.Context, bindingID uui
 }
 
 const holdLiveSubmitToken = `-- name: HoldLiveSubmitToken :one
-select id from submit_tokens where id = $1 and expires_at > statement_timestamp() for share
+select coalesce(b.name, '')::text as binding
+from submit_tokens t
+left join trust_bindings b on b.id = t.binding_id
+where t.id = $1 and t.expires_at > statement_timestamp()
+for share of t
 `
 
 // A submit token by its id, held for the transaction while it lasts: a token whose time has passed, which a binding that
@@ -57,12 +61,12 @@ select id from submit_tokens where id = $1 and expires_at > statement_timestamp(
 // and the write that relies on it. It is read after the project's row is held, the order a binding's writes take them in.
 // Its time is the statement's, not the transaction's: a replace that held the project's row after this transaction began
 // ended the token at its own start, which is later than this transaction's, and a read at the transaction's start would
-// still find the token it ended.
-func (q *Queries) HoldLiveSubmitToken(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+// still find the token it ended. With the name of the binding that issued it, none for a person's token.
+func (q *Queries) HoldLiveSubmitToken(ctx context.Context, id uuid.UUID) (string, error) {
 	row := q.db.QueryRow(ctx, holdLiveSubmitToken, id)
-	var id_2 uuid.UUID
-	err := row.Scan(&id_2)
-	return id_2, err
+	var binding string
+	err := row.Scan(&binding)
+	return binding, err
 }
 
 const insertSubmitToken = `-- name: InsertSubmitToken :one

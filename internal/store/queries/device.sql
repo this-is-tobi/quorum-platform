@@ -16,7 +16,7 @@ returning id;
 update device_logins
 set state = sqlc.arg(state), person_id = sqlc.arg(person_id)::uuid, decided_at = sqlc.arg(now)::timestamptz
 where project_id = sqlc.arg(project_id)::uuid and user_hash = sqlc.arg(user_hash) and state = 'pending' and expires_at > sqlc.arg(now)::timestamptz
-returning decided_at::timestamptz as decided_at;
+returning id, decided_at::timestamptz as decided_at;
 
 -- name: DeviceLoginStartedAt :one
 -- When the terminal began the sign-in that waits under a code at a project, for the first step of the page, which asks

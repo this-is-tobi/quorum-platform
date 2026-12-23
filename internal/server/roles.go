@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
@@ -26,7 +27,7 @@ func wireRoles(cfg config.Config, deps Deps, checker *authz.Checker, issuer stri
 		s.RoleOf = checker.Describe
 	}
 	if s.OnSignIn == nil {
-		s.OnSignIn = bootstrapAtSignIn(cfg, deps.Logger)
+		s.OnSignIn = bootstrapAtSignIn(cfg, deps.Clock, deps.Logger)
 	}
 	if s.NoAdmin == nil && deps.Store != nil {
 		s.NoAdmin = noAdmin(deps.Store, issuer)
@@ -69,9 +70,9 @@ func noAdmin(st *store.Store, issuer string) func(context.Context) (bool, error)
 // another issuer who has the same subject is no one the deployment named. With no subject
 // named it does nothing and returns no function. In the local mode there is no issuer, and
 // the local admin is the one who signs in: it is given the admin role at every sign-in.
-func bootstrapAtSignIn(cfg config.Config, logger *slog.Logger) func(context.Context, *db.Queries, authn.Principal) error {
+func bootstrapAtSignIn(cfg config.Config, clock func() time.Time, logger *slog.Logger) func(context.Context, *db.Queries, authn.Principal) error {
 	if cfg.OIDC == nil {
-		return bootstrapTheLocalAdmin
+		return bootstrapTheLocalAdmin(clock)
 	}
 	if cfg.BootstrapAdmin == "" {
 		return nil
@@ -80,7 +81,7 @@ func bootstrapAtSignIn(cfg config.Config, logger *slog.Logger) func(context.Cont
 		if p.Issuer != cfg.OIDC.Issuer {
 			return nil
 		}
-		return members.Bootstrap(ctx, q, p, cfg.BootstrapAdmin, logger)
+		return members.Bootstrap(ctx, q, p, cfg.BootstrapAdmin, clock(), logger)
 	}
 }
 
@@ -90,8 +91,10 @@ func bootstrapAtSignIn(cfg config.Config, logger *slog.Logger) func(context.Cont
 // bootstrap of members.Bootstrap's kind, whose log names QUORUM_PLATFORM_BOOTSTRAP_ADMIN, which
 // is not where this subject comes from, and it says nothing: the start log's sign-in line
 // already says what the mode is.
-func bootstrapTheLocalAdmin(ctx context.Context, q *db.Queries, p authn.Principal) error {
-	return members.GrantLocalAdmin(ctx, q, p)
+func bootstrapTheLocalAdmin(clock func() time.Time) func(context.Context, *db.Queries, authn.Principal) error {
+	return func(ctx context.Context, q *db.Queries, p authn.Principal) error {
+		return members.GrantLocalAdmin(ctx, q, p, clock())
+	}
 }
 
 // signInIssuer is the issuer of the people who can sign in: the configured one, or `local` in

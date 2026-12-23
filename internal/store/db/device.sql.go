@@ -16,7 +16,7 @@ const decideDeviceLogin = `-- name: DecideDeviceLogin :one
 update device_logins
 set state = $1, person_id = $2::uuid, decided_at = $3::timestamptz
 where project_id = $4::uuid and user_hash = $5 and state = 'pending' and expires_at > $3::timestamptz
-returning decided_at::timestamptz as decided_at
+returning id, decided_at::timestamptz as decided_at
 `
 
 type DecideDeviceLoginParams struct {
@@ -27,11 +27,16 @@ type DecideDeviceLoginParams struct {
 	UserHash  []byte
 }
 
+type DecideDeviceLoginRow struct {
+	ID        uuid.UUID
+	DecidedAt time.Time
+}
+
 // A person allows or denies the sign-in that waits under a code at a project, once: a code that was decided, used or
 // ended, or that no sign-in of this project holds, is not found. The time of the decision is returned, so that the person
 // is told until when the token that an allowed sign-in gives will last: its ten minutes begin there. It is the platform's
 // clock, the one that began the sign-in.
-func (q *Queries) DecideDeviceLogin(ctx context.Context, arg DecideDeviceLoginParams) (time.Time, error) {
+func (q *Queries) DecideDeviceLogin(ctx context.Context, arg DecideDeviceLoginParams) (DecideDeviceLoginRow, error) {
 	row := q.db.QueryRow(ctx, decideDeviceLogin,
 		arg.State,
 		arg.PersonID,
@@ -39,9 +44,9 @@ func (q *Queries) DecideDeviceLogin(ctx context.Context, arg DecideDeviceLoginPa
 		arg.ProjectID,
 		arg.UserHash,
 	)
-	var decided_at time.Time
-	err := row.Scan(&decided_at)
-	return decided_at, err
+	var i DecideDeviceLoginRow
+	err := row.Scan(&i.ID, &i.DecidedAt)
+	return i, err
 }
 
 const deleteEndedDeviceLogins = `-- name: DeleteEndedDeviceLogins :execrows

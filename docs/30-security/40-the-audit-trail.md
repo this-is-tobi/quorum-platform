@@ -17,11 +17,52 @@ There is one chain an organization, in the table `audit_entries`:
 | `detail` | The keys of that action, and no other: codes, slugs, ids, whole numbers and hashes |
 | `prev_hash`, `hash` | The chain: the hash of the entry before, 32 zero bytes for the first, and the entry's own |
 
-**An entry never holds what a person or a model wrote at length:** no note, no claim, no code, no prompt, no token and no file. Each action has its list of keys, each key holds a text of at most 512 characters, a whole number or a yes or no, and an entry with anything else is refused, and its act with it.
+**An entry never holds what a person or a model wrote at length:** no note, no claim, no code, no prompt, no token and no file. Each action has [its list of keys](#what-is-recorded), each key holds a text of at most 512 characters, a whole number or a yes or no, and an entry with anything else is refused, and its act with it. The one text that comes from outside is what an identity provider says of a sign-in, `acr` and `amr`, which is cut at that length.
 
 **An entry names a person by the platform's id alone,** and refers to no other table: a name that changes leaves the chain whole, and what an entry names can go without the entry changing.
 
 **The platform only adds.** The role it connects as may read an entry and insert one, and may neither update nor delete one. Two acts at once take their numbers one after the other, whichever replica they reach, and wait for each other for the time of one commit.
+
+## What is recorded
+
+Each act below leaves one entry, whose `detail` holds the keys listed and no other. An act that changes nothing, such as a role a person holds already or a file that is a run already, leaves none.
+
+| Action | When | Keys of `detail` |
+| --- | --- | --- |
+| `session.began` | A person signed in | `mode`, `acr`, `amr`, `stepUp` |
+| `session.ended` | A person signed out | |
+| `member.role-changed` | A person was given a role in the organization, or lost it | `from`, `to`, `bootstrap` |
+| `team.created` | A team was made | `team` |
+| `team.renamed` | A team's name changed | `team` |
+| `team.deleted` | A team was deleted, with every role it gave | `team`, `people`, `projects` |
+| `team.member-added` | A person was put in a team | `team`, `person` |
+| `team.member-removed` | A person was taken out of a team | `team`, `person` |
+| `project.member-role-changed` | A person was given a role of their own on a project, or lost it | `from`, `to` |
+| `project.team-role-changed` | A team was given a role on a project, or lost it | `team`, `from`, `to` |
+| `project.created` | A project was added | `slug` |
+| `project.changed` | A project's name, repository or default branch changed | `slug`, `fields` |
+| `project.archived` | A project was archived | `slug` |
+| `project.restored` | A project was restored | `slug` |
+| `trust-binding.saved` | A trust binding was added or replaced | `binding`, `repositoryId` |
+| `trust-binding.removed` | A trust binding was taken away | `binding`, `repositoryId` |
+| `rules.changed` | A project's rule was set, changed or turned off | `resolveAfterRunsFrom`, `resolveAfterRunsTo` |
+| `triage-settings.changed` | The days a decision holds changed | `notExploitableDaysFrom`, `notExploitableDaysTo`, `suppressionDaysFrom`, `suppressionDaysTo` |
+| `run.received` | A result was uploaded or submitted | `run`, `sha256`, `provenance`, `status`, `view`, `binding` |
+| `rules.applied` | Rules decided findings after a run was read | `run`, `resolved`, `reopened`, `unsuppressed` |
+| `decision.recorded` | A person decided a finding, alone or in a batch | `finding`, `axis`, `from`, `to`, `reason`, `expires`, `batch` |
+| `match.confirmed` | A person said that a finding is an older one | `finding`, `other` |
+| `match.split` | A person said that a finding is not an older one | `finding`, `other` |
+| `device-sign-in.allowed` | A person allowed the sign-in of a terminal | |
+| `device-sign-in.denied` | A person denied the sign-in of a terminal | |
+
+- **A key is left out when it has nothing to say:** `acr` and `amr` when the provider gives neither, `expires` for a decision that holds until another, `bootstrap` for a role that a person gave.
+- **`from` and `to`** are a role, or `none`, and for a decision what the finding's axis said and says now.
+- **The object is named by its id,** and a run and a finding by their number in the entry's project.
+- **A list is one text,** its items joined by a space: `fields` is `name repository`.
+- **The platform acts by itself** when it makes the first admin that the deployment names, and when it gives the local admin their role.
+- **What rules decide is counted in one entry a run,** and each decision is on its finding's page.
+
+**What it leaves to the log, on purpose:** what people read; a sign-in or a request that was refused, which has no act to be written with and which anyone could send to fill the trail; a session that ended by itself; a stored result that was refused when it was read; and the exchange of a CI job's token, since the run it was for names its binding.
 
 ## The hash
 
@@ -36,10 +77,10 @@ This is a first entry, by a person who made another an admin:
 It hashes to `420fcb17d34cbac35be9976da3bb61548755e19dc64ec974847c449cd76bb64d`, which the second entry holds as its `prev`:
 
 ```text
-{"action":"rules.applied","actor":{"id":null,"type":"rule"},"at":"2026-01-02T03:05:00.000000Z","detail":{"resolved":3,"unsuppressed":0},"object":{"id":"12","type":"run"},"prev":"420fcb17d34cbac35be9976da3bb61548755e19dc64ec974847c449cd76bb64d","project":"5f0c9d1e-2b3a-4d5c-8f6e-7a8b9c0d1e2f","seq":2,"v":1}
+{"action":"rules.applied","actor":{"id":null,"type":"rule"},"at":"2026-01-02T03:05:00.000000Z","detail":{"reopened":0,"resolved":3,"run":12,"unsuppressed":0},"object":{"id":"12","type":"run"},"prev":"420fcb17d34cbac35be9976da3bb61548755e19dc64ec974847c449cd76bb64d","project":"5f0c9d1e-2b3a-4d5c-8f6e-7a8b9c0d1e2f","seq":2,"v":1}
 ```
 
-The second hashes to `952e2d455bebf1d15bf606b62ff0514b65df04962cb737dc1067c8671fb886a8`. A line's end is no part of what is hashed.
+The second hashes to `478f48e107674d1a6b3dff5bec0e6149addc02edcb5b181d05e6aadd8dc2ddfc`. A line's end is no part of what is hashed.
 
 ## Check it with a tool of your own
 

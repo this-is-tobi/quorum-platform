@@ -89,6 +89,34 @@ func (q *Queries) GetOrgSettings(ctx context.Context) (GetOrgSettingsRow, error)
 	return i, err
 }
 
+const holdOrgSettings = `-- name: HoldOrgSettings :one
+insert into org_settings (org_id, not_exploitable_days, suppression_days, updated_by, updated_at)
+values (app_org(), $1, $2, $3, now())
+on conflict (org_id) do update set not_exploitable_days = org_settings.not_exploitable_days
+returning not_exploitable_days, suppression_days
+`
+
+type HoldOrgSettingsParams struct {
+	NotExploitableDays int32
+	SuppressionDays    int32
+	UpdatedBy          *uuid.UUID
+}
+
+type HoldOrgSettingsRow struct {
+	NotExploitableDays int32
+	SuppressionDays    int32
+}
+
+// The organization's expiries as a change finds them, their row held until the transaction ends, so that two changes made at once
+// are made one after the other and the second reads what the first saved. An organization that never saved them gets its row
+// here, with the defaults the caller gives.
+func (q *Queries) HoldOrgSettings(ctx context.Context, arg HoldOrgSettingsParams) (HoldOrgSettingsRow, error) {
+	row := q.db.QueryRow(ctx, holdOrgSettings, arg.NotExploitableDays, arg.SuppressionDays, arg.UpdatedBy)
+	var i HoldOrgSettingsRow
+	err := row.Scan(&i.NotExploitableDays, &i.SuppressionDays)
+	return i, err
+}
+
 const insertRuleLifecycleDecisions = `-- name: InsertRuleLifecycleDecisions :many
 insert into decisions (org_id, finding_id, axis, value, decider_type, decider_id, created_at, evidence, supersedes)
 select app_org(), d.finding, 'lifecycle', d.value, 'rule', d.decider, greatest(now(), h.created_at + interval '1 microsecond'), d.evidence, d.head

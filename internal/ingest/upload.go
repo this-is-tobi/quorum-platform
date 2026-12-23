@@ -13,18 +13,21 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
@@ -105,6 +108,15 @@ type Deps struct {
 	// AfterRead are the steps that follow the read of a run, in the order they are given: the read of an upload and the read of
 	// a result that was stored unread both run them, so that no path reads a run without them.
 	AfterRead []AfterRead
+	// Clock is the time the audit trail dates a run by. Default: time.Now.
+	Clock func() time.Time
+}
+
+func (d Deps) now() time.Time {
+	if d.Clock == nil {
+		return time.Now()
+	}
+	return d.Clock()
 }
 
 // ReadRun is a run that has just been read, as the steps that follow its read are told of it.
@@ -124,8 +136,28 @@ type ReadRun struct {
 
 // AfterRead is a step that follows the read of a run. It runs in the transaction that reads the run, once the run is read,
 // through the same q: what it writes is kept with the run and given back with it, and an error it returns ends the transaction,
-// so that the upload is refused, or the stored result is left unread for the next pass, and nothing is half read.
-type AfterRead func(ctx context.Context, q *db.Queries, run ReadRun) error
+// so that the upload is refused, or the stored result is left unread for the next pass, and nothing is half read. It returns what
+// it decided by itself, which the audit trail counts.
+type AfterRead func(ctx context.Context, q *db.Queries, run ReadRun) (Decided, error)
+
+// Decided is how many findings the rules decided after the read of a run: each has its decision, and the audit trail one entry
+// for them all.
+type Decided struct{ Resolved, Reopened, Unsuppressed int }
+
+func (d Decided) plus(o Decided) Decided {
+	return Decided{Resolved: d.Resolved + o.Resolved, Reopened: d.Reopened + o.Reopened, Unsuppressed: d.Unsuppressed + o.Unsuppressed}
+}
+
+// recordRules writes to the audit trail what the rules decided after the read of a run, and nothing when they decided nothing.
+func recordRules(ctx context.Context, q *db.Queries, project uuid.UUID, number int32, decided Decided, at time.Time) error {
+	if decided == (Decided{}) {
+		return nil
+	}
+	return audit.Append(ctx, q, at, audit.Entry{
+		Actor: audit.Actor{Type: audit.Rule}, Action: audit.RulesApplied, ObjectType: audit.ObjectRun, ObjectID: strconv.Itoa(int(number)), Project: project,
+		Detail: map[string]any{"run": int(number), "resolved": decided.Resolved, "reopened": decided.Reopened, "unsuppressed": decided.Unsuppressed},
+	})
+}
 
 // Outcome is what an upload came to.
 type Outcome struct {
@@ -263,7 +295,7 @@ var errDuplicate = errors.New("the bytes are a run of the project already")
 
 // Upload takes a result: the checks of Decision 16 in their order, then, in one transaction, the run
 // with its exact bytes and, for a release the platform holds, what was read of it, and what the steps
-// that follow a read do. body is the operation's raw body, which Huma read through a limit of one byte
+// that follow a read do, and the run's entry of the audit trail. body is the operation's raw body, which Huma read through a limit of one byte
 // more than the cap.
 //
 // A refusal is a *problem.Problem and holds nothing of the document. A duplicate, a run of the project
@@ -376,7 +408,8 @@ func Upload(ctx context.Context, d Deps, p authn.Principal, project string, body
 		// A request holds the authority it was admitted with while its body is read, which may take minutes. A submit
 		// token that ended since, or whose binding was replaced or taken away, writes no run: it is asked for again
 		// here, with its row held, as the project's archive is below.
-		if err := holdToken(ctx, q, p); err != nil {
+		binding, err := holdToken(ctx, q, p)
+		if err != nil {
 			return err
 		}
 		// The row is held exclusively now, so that an archive that committed before is seen here and one that
@@ -402,20 +435,32 @@ func Upload(ctx context.Context, d Deps, p authn.Principal, project string, body
 		}
 		outcome.Run = RunRef{Number: int(number), QuorumVersion: version, Status: StatusStoredUnread}
 		outcome.Status = StatusStoredUnread
+		received := audit.Entry{
+			Actor: p.Actor(), Action: audit.RunReceived, ObjectType: audit.ObjectRun, ObjectID: strconv.Itoa(int(number)), Project: projectID,
+			Detail: map[string]any{"run": int(number), "sha256": hex.EncodeToString(digest[:]), "provenance": provenance, "status": StatusStoredUnread},
+		}
+		if binding != "" {
+			received.Detail["binding"] = binding
+		}
 		if !held {
 			outcome.Note = note(c, version, class)
-			return nil
+			return audit.Append(ctx, q, d.now(), received)
 		}
 		run := Run{
 			ID: inserted.ID, ProjectID: projectID, Number: number, Version: version, Family: class.Family,
 			provenance: provenance, claims: claims, after: d.AfterRead, started: started, summary: summed,
 		}
-		if err := read(ctx, q, run, doc.(map[string]any)); err != nil {
+		decided, err := read(ctx, q, run, doc.(map[string]any))
+		if err != nil {
 			return err
 		}
 		outcome.Run.Status, outcome.Run.View, outcome.Run.Source, outcome.Status = StatusRead, summed.view, summed.source, StatusRead
 		outcome.Profiles, outcome.Gaps = summed.counts, gapsOf(summed.meta)
-		return nil
+		received.Detail["status"], received.Detail["view"] = StatusRead, summed.view
+		if err := audit.Append(ctx, q, d.now(), received); err != nil {
+			return err
+		}
+		return recordRules(ctx, q, projectID, number, decided, d.now())
 	})
 	if errors.Is(err, errDuplicate) {
 		return duplicate(*existing, named)
@@ -431,18 +476,17 @@ func heldToAnother(p authn.Principal, project uuid.UUID) bool {
 	return p.Scope != nil && project != p.Scope.Project
 }
 
-// holdToken makes a submit token live, and holds its row, for the transaction that writes its run. A session holds no
-// scope and has no token: it is read at each request as it is.
-func holdToken(ctx context.Context, q *db.Queries, p authn.Principal) error {
+// holdToken makes a submit token live, and holds its row, for the transaction that writes its run. It returns the name of the
+// trust binding that issued it, none for a person's. A session holds no scope and has no token: it is read at each request as it is.
+func holdToken(ctx context.Context, q *db.Queries, p authn.Principal) (binding string, err error) {
 	if p.Scope == nil {
-		return nil
+		return "", nil
 	}
-	if _, err := q.HoldLiveSubmitToken(ctx, p.Scope.TokenID); errors.Is(err, store.ErrNoRows) {
-		return authn.TokenInvalid()
-	} else if err != nil {
-		return err
+	binding, err = q.HoldLiveSubmitToken(ctx, p.Scope.TokenID)
+	if errors.Is(err, store.ErrNoRows) {
+		return "", authn.TokenInvalid()
 	}
-	return nil
+	return binding, err
 }
 
 // provenanceOf is how a result reached the platform, from who sent it. A CI job's submit token makes a run of the

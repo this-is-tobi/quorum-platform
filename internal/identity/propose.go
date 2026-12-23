@@ -14,9 +14,11 @@ import (
 // read later alike.
 //
 // A finding with no function has no coarse key: profile, file and category alone match any two findings of a file.
-func Propose(ctx context.Context, q *db.Queries, run ingest.ReadRun) error {
+//
+// It decides nothing: a person answers a proposal.
+func Propose(ctx context.Context, q *db.Queries, run ingest.ReadRun) (ingest.Decided, error) {
 	if _, err := q.ProposeMatches(ctx, run.ID); err != nil {
-		return fmt.Errorf("proposing the findings run #%d made as the same as older ones: %w", run.Number, err)
+		return ingest.Decided{}, fmt.Errorf("proposing the findings run #%d made as the same as older ones: %w", run.Number, err)
 	}
-	return nil
+	return ingest.Decided{}, nil
 }

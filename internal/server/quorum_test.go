@@ -53,6 +53,16 @@ func TestTheConfigNamesTheReleasesTheServerReads(t *testing.T) {
 	}
 }
 
+// uploader is a person the platform knows, whose upload the audit trail can name.
+func uploader(p *platformtest.Platform) authn.Principal {
+	p.T.Helper()
+	var person authn.Principal
+	p.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&person.ID}, "insert into principals (org_id, issuer, subject) values (app_org(), 'local', 'admin') returning id")
+	})
+	return person
+}
+
 func TestWhatWasStoredUnreadIsReadWhenTheServerStartsHoldingItsRelease(t *testing.T) {
 	d := dbtest.New(t)
 	st := d.Store(t)
@@ -60,7 +70,7 @@ func TestWhatWasStoredUnreadIsReadWhenTheServerStartsHoldingItsRelease(t *testin
 	p.AddProject("alpha")
 	body := newerResult(t)
 	// A server that does not hold the release stores a result of 9.0.0 unread.
-	outcome, err := ingest.Upload(context.Background(), ingest.Deps{Store: st, Contracts: platformtest.ContractsHolding(t), Limit: 1 << 20}, authn.Principal{}, "alpha", body)
+	outcome, err := ingest.Upload(context.Background(), ingest.Deps{Store: st, Contracts: platformtest.ContractsHolding(t), Limit: 1 << 20}, uploader(p), "alpha", body)
 	if err != nil || outcome.Status != ingest.StatusStoredUnread {
 		t.Fatalf("Upload = %+v, %v, want the result stored unread", outcome, err)
 	}
@@ -86,7 +96,7 @@ func TestWhatWasStoredUnreadIsReadAgainAtEachHousekeepingTick(t *testing.T) {
 	st := d.Store(t)
 	p := &platformtest.Platform{T: t, DB: d, Store: st}
 	p.AddProject("alpha")
-	outcome, err := ingest.Upload(context.Background(), ingest.Deps{Store: st, Contracts: platformtest.ContractsHolding(t), Limit: 1 << 20}, authn.Principal{}, "alpha", newerResult(t))
+	outcome, err := ingest.Upload(context.Background(), ingest.Deps{Store: st, Contracts: platformtest.ContractsHolding(t), Limit: 1 << 20}, uploader(p), "alpha", newerResult(t))
 	if err != nil || outcome.Status != ingest.StatusStoredUnread {
 		t.Fatalf("Upload = %+v, %v, want the result stored unread", outcome, err)
 	}

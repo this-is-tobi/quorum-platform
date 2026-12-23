@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -151,9 +152,9 @@ func repositoryAddress(raw string) (string, bool) {
 // Register adds the routes of the projects: the admin adds one, archives one and restores one, which need
 // projects.manage, and changes one, which needs projects.write, and every role that reads lists them and reads
 // one, which needs projects.read.
-// The one project's answer carries its summary, as of the clock's time.
+// The one project's answer carries its summary, as of the clock's time, by which the audit trail dates a change too.
 func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
-	registerChange(a, reg, s)
+	registerChange(a, reg, s, clock)
 	registerArchive(a, reg, s, clock)
 
 	api.Register(a, reg, huma.Operation{
@@ -183,7 +184,10 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 			made, err = q.CreateProject(ctx, db.CreateProjectParams{
 				Slug: body.Slug, Name: body.Name, Repository: repository, DefaultBranch: body.DefaultBranch, CreatedBy: &actor.ID,
 			})
-			return err
+			if err != nil {
+				return err
+			}
+			return audit.Append(ctx, q, clock(), act(actor, audit.ProjectCreated, made.ID, made.Slug))
 		})
 		if errors.Is(err, store.ErrNoRows) {
 			return nil, slugTaken(body.Slug)

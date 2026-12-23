@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const addTeamMember = `-- name: AddTeamMember :exec
+const addTeamMember = `-- name: AddTeamMember :execrows
 insert into memberships (org_id, subject_id, relation, object_type, object_id, created_by)
 values (app_org(), $1, 'member', 'team', $2, $3)
 on conflict (org_id, subject_id, object_type, object_id) do nothing
@@ -23,16 +23,20 @@ type AddTeamMemberParams struct {
 	CreatedBy *uuid.UUID
 }
 
-// A person put in a team, once however often they are.
-func (q *Queries) AddTeamMember(ctx context.Context, arg AddTeamMemberParams) error {
-	_, err := q.db.Exec(ctx, addTeamMember, arg.SubjectID, arg.ObjectID, arg.CreatedBy)
-	return err
+// A person put in a team, once however often they are: how many rows it wrote says whether they were in it already.
+func (q *Queries) AddTeamMember(ctx context.Context, arg AddTeamMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addTeamMember, arg.SubjectID, arg.ObjectID, arg.CreatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const createTeam = `-- name: CreateTeam :execrows
+const createTeam = `-- name: CreateTeam :one
 insert into teams (org_id, slug, name, created_by)
 values (app_org(), $1, $2, $3)
 on conflict (org_id, slug) do nothing
+returning id
 `
 
 type CreateTeamParams struct {
@@ -41,14 +45,13 @@ type CreateTeamParams struct {
 	CreatedBy *uuid.UUID
 }
 
-// A team of the organization. A slug another team has writes nothing, so that the two people who make the same team at once
-// are told apart without an error of the database.
-func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) (int64, error) {
-	result, err := q.db.Exec(ctx, createTeam, arg.Slug, arg.Name, arg.CreatedBy)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// A team of the organization. A slug another team has writes nothing and returns no row, so that the two people who make the
+// same team at once are told apart without an error of the database.
+func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createTeam, arg.Slug, arg.Name, arg.CreatedBy)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const deleteProjectRole = `-- name: DeleteProjectRole :exec
@@ -163,6 +166,25 @@ func (q *Queries) LockTeam(ctx context.Context, slug string) (uuid.UUID, error) 
 	return id, err
 }
 
+const ownProjectRole = `-- name: OwnProjectRole :one
+select coalesce((
+    select relation from memberships where subject_id = $1 and object_type = 'project' and object_id = $2
+), '')::text as role
+`
+
+type OwnProjectRoleParams struct {
+	SubjectID uuid.UUID
+	ObjectID  uuid.UUID
+}
+
+// The role of their own a person holds on a project, none when they hold none there.
+func (q *Queries) OwnProjectRole(ctx context.Context, arg OwnProjectRoleParams) (string, error) {
+	row := q.db.QueryRow(ctx, ownProjectRole, arg.SubjectID, arg.ObjectID)
+	var role string
+	err := row.Scan(&role)
+	return role, err
+}
+
 const principalExists = `-- name: PrincipalExists :one
 select exists (select 1 from principals where id = $1)::boolean as is_there
 `
@@ -273,7 +295,7 @@ func (q *Queries) ProjectTeams(ctx context.Context, projectID uuid.UUID) ([]Proj
 	return items, nil
 }
 
-const removeTeamMember = `-- name: RemoveTeamMember :exec
+const removeTeamMember = `-- name: RemoveTeamMember :execrows
 delete from memberships where subject_id = $1 and object_type = 'team' and object_id = $2
 `
 
@@ -282,9 +304,12 @@ type RemoveTeamMemberParams struct {
 	ObjectID  uuid.UUID
 }
 
-func (q *Queries) RemoveTeamMember(ctx context.Context, arg RemoveTeamMemberParams) error {
-	_, err := q.db.Exec(ctx, removeTeamMember, arg.SubjectID, arg.ObjectID)
-	return err
+func (q *Queries) RemoveTeamMember(ctx context.Context, arg RemoveTeamMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeTeamMember, arg.SubjectID, arg.ObjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const renameTeam = `-- name: RenameTeam :exec
@@ -460,4 +485,21 @@ func (q *Queries) TeamProjects(ctx context.Context, teamID uuid.UUID) ([]TeamPro
 		return nil, err
 	}
 	return items, nil
+}
+
+const teamRole = `-- name: TeamRole :one
+select coalesce((select relation from team_projects where team_id = $1 and project_id = $2), '')::text as role
+`
+
+type TeamRoleParams struct {
+	TeamID    uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// The role a team gives its people on a project, none when it gives none there.
+func (q *Queries) TeamRole(ctx context.Context, arg TeamRoleParams) (string, error) {
+	row := q.db.QueryRow(ctx, teamRole, arg.TeamID, arg.ProjectID)
+	var role string
+	err := row.Scan(&role)
+	return role, err
 }

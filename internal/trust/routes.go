@@ -6,13 +6,16 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -54,6 +57,15 @@ func BindingOf(row db.TrustBinding) Binding {
 	}
 }
 
+// act is the entry of the audit trail for an act on a binding: its name, and the id of the repository it trusts, which no rename
+// of the repository changes.
+func act(actor authn.Principal, action audit.Action, of db.TrustBinding) audit.Entry {
+	return audit.Entry{
+		Actor: actor.Actor(), Action: action, ObjectType: audit.ObjectTrustBinding, ObjectID: of.ID.String(), Project: of.ProjectID,
+		Detail: map[string]any{"binding": of.Name, "repositoryId": strconv.FormatInt(of.RepositoryID, 10)},
+	}
+}
+
 // projectID is the id of the project a path names, for a read.
 func projectID(ctx context.Context, q *db.Queries, slug string) (uuid.UUID, error) {
 	id, err := q.ProjectIDBySlug(ctx, slug)
@@ -81,9 +93,9 @@ func lockProject(ctx context.Context, q *db.Queries, slug string) (uuid.UUID, er
 
 // Register adds the four routes of a project's trust bindings, all of which need projects.write: what a project
 // trusts decides who may submit to it, so a person who only reads results does not read it either. issuers are the
-// CI issuers the platform trusts, which a binding names one of, and publicURL the address a workflow that submits a
-// result is given.
-func Register(a huma.API, reg *routes.Registry, s *store.Store, issuers []string, publicURL string) {
+// CI issuers the platform trusts, which a binding names one of, publicURL the address a workflow that submits a
+// result is given, and clock the time the audit trail dates a change by.
+func Register(a huma.API, reg *routes.Registry, s *store.Store, issuers []string, publicURL string, clock func() time.Time) {
 	trusted := append([]string{}, issuers...)
 	schemas := a.OpenAPI().Components.Schemas
 	failure := &huma.Response{
@@ -216,9 +228,11 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, issuers []string
 			}
 			created = !held
 			if held {
-				return q.ExpireSubmitTokensOfBinding(ctx, written.ID)
+				if err := q.ExpireSubmitTokensOfBinding(ctx, written.ID); err != nil {
+					return err
+				}
 			}
-			return nil
+			return audit.Append(ctx, q, clock(), act(actor, audit.TrustBindingSaved, written))
 		})
 		if err != nil {
 			return nil, err
@@ -241,7 +255,11 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, issuers []string
 		Tags:          []string{"projects"},
 		DefaultStatus: http.StatusNoContent,
 	}, authz.ProjectsWrite, func(ctx context.Context, in *bindingKey) (*struct{}, error) {
-		err := s.WithOrg(ctx, func(q *db.Queries) error {
+		actor, err := authn.Require(ctx)
+		if err != nil {
+			return nil, err
+		}
+		err = s.WithOrg(ctx, func(q *db.Queries) error {
 			id, err := lockProject(ctx, q, in.Project)
 			if err != nil {
 				return err
@@ -256,8 +274,10 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, issuers []string
 			if err := q.DeleteSubmitTokensOfBinding(ctx, held.ID); err != nil {
 				return err
 			}
-			_, err = q.DeleteTrustBinding(ctx, db.DeleteTrustBindingParams{ProjectID: id, Name: in.Binding})
-			return err
+			if _, err := q.DeleteTrustBinding(ctx, db.DeleteTrustBindingParams{ProjectID: id, Name: in.Binding}); err != nil {
+				return err
+			}
+			return audit.Append(ctx, q, clock(), act(actor, audit.TrustBindingRemoved, held))
 		})
 		if err != nil {
 			return nil, err

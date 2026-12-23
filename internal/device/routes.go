@@ -17,6 +17,7 @@ import (
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
@@ -358,7 +359,10 @@ func (s *service) counted(ctx context.Context, project string, read func(person 
 // decide is a person's choice for a code: the code is looked for among the sign-ins of the project that wait, and the first
 // choice is the only one.
 func (s *service) decide(ctx context.Context, in *decideInput) (*decideOutput, error) {
-	state := map[string]string{"allow": "allowed", "deny": "denied"}[in.Body.Decision]
+	state, action := "denied", audit.DeviceSignInDenied
+	if in.Body.Decision == "allow" {
+		state, action = "allowed", audit.DeviceSignInAllowed
+	}
 	typed, shaped := Normalize(in.Body.UserCode)
 	var decided DeviceSignInDecided
 	err := s.counted(ctx, in.Project, func(person authn.Principal, now time.Time) error {
@@ -376,7 +380,7 @@ func (s *service) decide(ctx context.Context, in *decideInput) (*decideOutput, e
 			case !shaped:
 				return unknownCodeProblem()
 			}
-			decidedAt, err := q.DecideDeviceLogin(ctx, db.DecideDeviceLoginParams{
+			login, err := q.DecideDeviceLogin(ctx, db.DecideDeviceLoginParams{
 				State: state, PersonID: person.ID, Now: now, ProjectID: held.ID, UserHash: hashOf(typed),
 			})
 			if errors.Is(err, store.ErrNoRows) {
@@ -385,8 +389,10 @@ func (s *service) decide(ctx context.Context, in *decideInput) (*decideOutput, e
 			if err != nil {
 				return err
 			}
-			decided = DeviceSignInDecided{Decision: state, ExpiresAt: decidedAt.Add(tokens.Lifetime)}
-			return nil
+			decided = DeviceSignInDecided{Decision: state, ExpiresAt: login.DecidedAt.Add(tokens.Lifetime)}
+			return audit.Append(ctx, q, now, audit.Entry{
+				Actor: person.Actor(), Action: action, ObjectType: audit.ObjectDeviceSignIn, ObjectID: login.ID.String(), Project: held.ID,
+			})
 		})
 	})
 	if err != nil {

@@ -3,6 +3,8 @@ package ingest_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
@@ -591,9 +594,9 @@ func TestTheAfterReadHooksRunForARunReadLaterWithItsProvenanceAndClaims(t *testi
 	var order []string
 	var seen []ingest.ReadRun
 	hook := func(name string) ingest.AfterRead {
-		return func(ctx context.Context, q *db.Queries, run ingest.ReadRun) error {
+		return func(ctx context.Context, q *db.Queries, run ingest.ReadRun) (ingest.Decided, error) {
 			order, seen = append(order, name), append(seen, run)
-			return nil
+			return ingest.Decided{}, nil
 		}
 	}
 	deps := ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20, AfterRead: []ingest.AfterRead{hook("first"), hook("second")}}
@@ -614,12 +617,54 @@ func TestTheAfterReadHooksRunForARunReadLaterWithItsProvenanceAndClaims(t *testi
 	}
 }
 
+// A run is recorded when it is received, unread as it is, and what the rules decide of it when a later pass reads it is an entry of
+// its own, which counts what every step decided.
+func TestARunStoredUnreadIsRecordedAndSoIsWhatTheRulesDecideWhenItIsRead(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	result := fixtureBytes(t, "newer.json")
+	if rec := e.upload("alpha", result); rec.Code != http.StatusAccepted {
+		t.Fatalf("answered %d %q, want 202", rec.Code, rec.Body)
+	}
+	step := func(decided ingest.Decided) ingest.AfterRead {
+		return func(context.Context, *db.Queries, ingest.ReadRun) (ingest.Decided, error) { return decided, nil }
+	}
+	deps := ingest.Deps{
+		Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20,
+		AfterRead: []ingest.AfterRead{step(ingest.Decided{}), step(ingest.Decided{Unsuppressed: 1}), step(ingest.Decided{Resolved: 2, Reopened: 3})},
+	}
+
+	if err := ingest.ReadPending(background, deps); err != nil {
+		t.Fatalf("ReadPending: %v", err)
+	}
+
+	var trail []audit.Recorded
+	err := e.Store.WithOrgRead(background, func(q *db.Queries) (err error) {
+		trail, err = audit.Read(background, q, 0, 100)
+		return err
+	})
+	if err != nil || len(trail) < 2 {
+		t.Fatalf("the trail holds %+v (%v), want the run and what the rules decided", trail, err)
+	}
+	received, applied := trail[len(trail)-2], trail[len(trail)-1]
+	digest := sha256.Sum256(result)
+	if want := map[string]any{"run": 1, "sha256": hex.EncodeToString(digest[:]), "provenance": "upload", "status": "stored-unread"}; received.Action != audit.RunReceived ||
+		received.Actor != (audit.Actor{Type: audit.Person, ID: e.person.ID}) || fmt.Sprint(received.Detail) != fmt.Sprint(want) {
+		t.Errorf("the run left %+v, want the person's run.received with %v", received.Entry, want)
+	}
+	if want := map[string]any{"run": 1, "resolved": 2, "reopened": 3, "unsuppressed": 1}; applied.Action != audit.RulesApplied ||
+		applied.Actor != (audit.Actor{Type: audit.Rule}) || fmt.Sprint(applied.Detail) != fmt.Sprint(want) {
+		t.Errorf("the rules left %+v, want one rules.applied with %v", applied.Entry, want)
+	}
+}
+
 func TestAnAfterReadHookThatFailsLeavesTheStoredRunUnreadForTheNextPass(t *testing.T) {
 	e := newEnv(t, platformtest.Options{})
 	if rec := e.upload("alpha", fixtureBytes(t, "newer.json")); rec.Code != http.StatusAccepted {
 		t.Fatalf("answered %d %q, want 202", rec.Code, rec.Body)
 	}
-	failing := func(context.Context, *db.Queries, ingest.ReadRun) error { return errors.New("the hook failed") }
+	failing := func(context.Context, *db.Queries, ingest.ReadRun) (ingest.Decided, error) {
+		return ingest.Decided{}, errors.New("the hook failed")
+	}
 
 	deps := ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20, AfterRead: []ingest.AfterRead{failing}}
 	if err := ingest.ReadPending(background, deps); err != nil {
