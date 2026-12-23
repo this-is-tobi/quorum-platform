@@ -181,4 +181,4 @@ Keep the last number and the last hash it prints somewhere the database's owner 
 
 ## Next
 
-[How the platform is built](../95-reference/40-architecture.md)
+[The ASVS checklist](./50-asvs-checklist.md)

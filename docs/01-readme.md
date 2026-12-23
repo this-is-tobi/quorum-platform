@@ -51,6 +51,7 @@ Nothing needs reading in order. Pick what you came to do. Each track lists its p
 2. [The threat model](./30-security/20-threat-model.md) — each threat this version defends, what holds against it, and the tests that hold it.
 3. [Sign-in and the policy](./30-security/30-sign-in.md) — how a person signs in and stays signed in, and the content security policy the web app runs under.
 4. [The audit trail](./30-security/40-the-audit-trail.md) — what an entry holds and never holds, how its hash is made, and how to check the chain with a tool of your own.
+5. [The ASVS checklist](./30-security/50-asvs-checklist.md) — OWASP's standard answered line by line: what the platform does, what it leaves to the deployment, and what it does not do.
 
 The reference stands apart: [the API](./95-reference/10-api.md), [the data model](./95-reference/20-data-model.md), [the quorum releases it reads](./95-reference/30-quorum-releases.md), [how the platform is built](./95-reference/40-architecture.md) and [the glossary](./95-reference/50-glossary.md).
 

@@ -85,6 +85,10 @@ A request that changes something, of any method but `GET` and `HEAD`, must carry
 
 The time of a session's last request is written at most once a minute, so the idle time is counted to within a minute. A request of a session that has ended is answered 401 `auth.session-ended`, the session's row is deleted and its cookie cleared, and the app opens the sign-in page with `Your session ended: sign in again.` Every ten minutes the platform deletes the sessions, the sign-ins and the one-time codes that have ended.
 
+**The defaults are within what NIST asks of a sign-in with two factors.** At its second assurance level, SP 800-63B-4 asks that a session last 24 hours at most, and one hour at most without activity: 12 hours and one hour are within both. A deployment may set longer times, and nothing in the platform holds it to these.
+
+**A person may have any number of sessions at once,** one for each browser they signed in with, and no page lists them. Each ends by its own sign-out, when it is idle, at its end, or when the provider refuses its refresh. An admin who wants somebody out takes their roles away, which every session of theirs reads at its next request, and ends their sessions at the provider.
+
 ## Tokens, refresh and rotation
 
 **No token reaches the browser.** The provider's access, refresh and ID tokens are kept in the session's row, sealed with AES-256-GCM under the session key, with the hash of the session's id as associated data, so tokens moved to another session's row do not open there. The row keeps the key's id beside them, the first 8 hex digits of the key's SHA-256.
