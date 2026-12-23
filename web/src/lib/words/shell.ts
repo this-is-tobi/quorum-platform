@@ -76,6 +76,7 @@ export const pageNames = {
   members: 'Members',
   teams: 'Teams',
   platform: 'Platform',
+  audit: 'Audit log',
   nothingHere: 'Nothing here',
   signIn: 'Sign in',
   noRole: 'No role',

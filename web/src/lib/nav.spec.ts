@@ -16,6 +16,7 @@ describe('navItems', () => {
       { name: 'members', label: 'Members', scope: 'admin', count: undefined },
       { name: 'teams', label: 'Teams', scope: 'admin', count: undefined },
       { name: 'platform', label: 'Platform', scope: 'admin', count: undefined },
+      { name: 'audit-log', label: 'Audit log', scope: 'admin', count: undefined },
     ])
   })
 

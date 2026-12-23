@@ -219,6 +219,22 @@ async function answerNoTeam(page: Page) {
   await page.route('**/v1/teams', route => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
 }
 
+/** The number of the newest entry of the audit log, which is drawn once its page is read. */
+const firstEntry = (page: Page) => page.locator('tbody th[scope="row"]').first()
+
+/** Says of the trail's chain what the platform says once an entry was altered in the database, over the entries it holds. */
+async function breakTheChain(page: Page) {
+  await page.route('**/v1/audit', async (route) => {
+    const answer = await route.fetch()
+    await route.fulfill({ response: answer, json: { ...await answer.json(), check: { at: new Date().toISOString(), entries: 11, holds: false, brokenAt: 12, why: 'changed' } } })
+  })
+}
+
+/** Answers the audit log with no entry and no check, as before the platform has recorded any. */
+async function answerNoEntry(page: Page) {
+  await page.route('**/v1/audit', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"entries":[]}' }))
+}
+
 /** Asks for a new team, and leaves the dialog open with its fields. */
 async function askForATeam(page: Page) {
   await page.getByRole('button', { name: 'New team', exact: true }).click()
@@ -473,6 +489,10 @@ export const mainViews: View[] = [
   { name: 'platform-triage', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.locator('#triage-suppression-error'), steps: sendNoDays },
   { name: 'platform-triage-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The expiries did not load/), before: refuseExpiries },
   { name: 'platform-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The platform's choices did not load/), before: refuseChoices, steps: triageDrawn },
+  { name: 'audit-log', path: () => '/settings/audit', as: people.admin.subject, ready: firstEntry },
+  { name: 'audit-log-broken', path: () => '/settings/audit', as: people.admin.subject, ready: page => page.getByText('The chain is broken at entry 12', { exact: true }), before: breakTheChain },
+  { name: 'audit-log-empty', path: () => '/settings/audit', as: people.admin.subject, ready: page => page.getByText('Nothing is recorded yet.', { exact: true }), before: answerNoEntry },
+  { name: 'audit-log-no-match', path: ({ empty }) => `/settings/audit?what=runs&project=${empty}`, as: people.admin.subject, ready: page => page.getByText('Nothing recorded matches.', { exact: true }) },
   { name: 'person-menu', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('menu'), steps: openPersonMenu },
   { name: 'project-switcher', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('listbox'), steps: openSwitcher },
   { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },

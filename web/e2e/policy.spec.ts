@@ -283,9 +283,9 @@ test('draws the Rules card and a refusal under its field with the link to quorum
   expect(await page.evaluate(reachable)).toMatchObject({ fetching: [], links: [guide], handlers: [] })
 })
 
-// A team's name is a person's text, drawn on the teams page, on the team's own, in the question its deletion asks and among a
-// project's members: one that is markup reads as the text it is on each, and nothing of it fetches, links or runs.
-test('draws a team whose name is markup as the text it is, on the pages of the teams and of a project\'s members', async ({ page, playwright }) => {
+// A team's name is a person's text, drawn on the teams page, on the team's own, in the question its deletion asks, among a
+// project's members and in the audit log: one that is markup reads as the text it is on each, and nothing of it fetches, links or runs.
+test('draws a team whose name is markup as the text it is, on the pages of the teams, of a project\'s members and of the audit log', async ({ page, playwright }) => {
   const admin = await signedIn(playwright, people.admin.subject)
   const [project, slug] = [freshSlug('policy-team'), freshSlug('policy-team')]
   const name = `<img src="https://example.com/${slug}.png" onerror="alert(1)">`
@@ -300,6 +300,9 @@ test('draws a team whose name is markup as the text it is, on the pages of the t
   await inert()
   await page.goto(`/projects/${project}/settings/members`)
   await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
+  await inert()
+  await page.goto(`/settings/audit?what=roles&project=${project}`)
+  await expect(page.getByText(`gave the team ${name} the role viewer`, { exact: true })).toBeVisible()
   await inert()
   await page.goto(`/settings/teams/${slug}`)
   await page.getByRole('button', { name: 'Delete the team', exact: true }).click()
