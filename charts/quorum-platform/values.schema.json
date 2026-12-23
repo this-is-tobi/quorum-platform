@@ -90,7 +90,8 @@
             "configMap": { "type": "string" },
             "key": { "type": "string", "minLength": 1 }
           }
-        }
+        },
+        "stepUpACR": { "type": "string", "pattern": "^[!-~]{0,200}$" }
       }
     },
     "session": {

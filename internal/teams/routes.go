@@ -84,7 +84,7 @@ func registerTeams(a huma.API, reg *routes.Registry, s *store.Store, clock func(
 		return &listOutput{Body: listed}, nil
 	})
 
-	api.Register(a, reg, huma.Operation{
+	api.RegisterStepUp(a, reg, huma.Operation{
 		OperationID:   "create-team",
 		Method:        http.MethodPost,
 		Path:          "/v1/teams",
@@ -148,7 +148,7 @@ func registerTeams(a huma.API, reg *routes.Registry, s *store.Store, clock func(
 		return &teamOutput{Body: out}, nil
 	})
 
-	api.Register(a, reg, huma.Operation{
+	api.RegisterStepUp(a, reg, huma.Operation{
 		OperationID: "rename-team",
 		Method:      http.MethodPatch,
 		Path:        "/v1/teams/{team}",
@@ -181,7 +181,7 @@ func registerTeams(a huma.API, reg *routes.Registry, s *store.Store, clock func(
 		return &summaryOutput{Body: summaryOf(team)}, nil
 	})
 
-	api.Register(a, reg, huma.Operation{
+	api.RegisterStepUp(a, reg, huma.Operation{
 		OperationID:   "delete-team",
 		Method:        http.MethodDelete,
 		Path:          "/v1/teams/{team}",
@@ -242,7 +242,7 @@ func changePeople(ctx context.Context, s *store.Store, in *memberInput, action a
 
 // registerPeople adds the two routes that say who is in a team.
 func registerPeople(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
-	api.Register(a, reg, huma.Operation{
+	api.RegisterStepUp(a, reg, huma.Operation{
 		OperationID:   "add-team-member",
 		Method:        http.MethodPut,
 		Path:          "/v1/teams/{team}/members/{principal}",
@@ -259,7 +259,7 @@ func registerPeople(a huma.API, reg *routes.Registry, s *store.Store, clock func
 		})
 	})
 
-	api.Register(a, reg, huma.Operation{
+	api.RegisterStepUp(a, reg, huma.Operation{
 		OperationID:   "remove-team-member",
 		Method:        http.MethodDelete,
 		Path:          "/v1/teams/{team}/members/{principal}",

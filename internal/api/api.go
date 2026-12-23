@@ -95,6 +95,12 @@ func RegisterHeld[I, O any](a huma.API, reg *routes.Registry, op huma.Operation,
 	register(a, reg, op, routes.Route{Permission: perm, Held: true}, handler)
 }
 
+// RegisterStepUp is Register for an operation that changes who can do what, which a person may call who signed in a short
+// time ago. The document says so, as the operation's x-step-up, so that a client can ask the person to sign in again first.
+func RegisterStepUp[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, perm routes.Permission, handler func(context.Context, *I) (*O, error)) {
+	register(a, reg, op, routes.Route{Permission: perm, StepUp: true}, handler)
+}
+
 // RegisterBearer is Register for an operation that takes a submit token beside a session: the route is marked as one
 // that does, and the document says so, with the two ways in (`cookieAuth` and `bearerAuth`) as the alternatives the
 // operation has. The permission is an atom of the roles' table, which the token holds one of; the registry refuses a
@@ -113,6 +119,9 @@ func register[I, O any](a huma.API, reg *routes.Registry, op huma.Operation, rou
 	op.Extensions["x-permission"] = string(route.Permission)
 	if of := route.Of(); of != "" {
 		op.Extensions["x-permission-of"] = string(of)
+	}
+	if route.StepUp {
+		op.Extensions["x-step-up"] = true
 	}
 	huma.Register(a, op, handler)
 	reg.Add(route)

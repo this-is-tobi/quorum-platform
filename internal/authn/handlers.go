@@ -59,6 +59,10 @@ var oauthErrors = map[string]bool{
 	"invalid_scope": true, "server_error": true, "temporarily_unavailable": true,
 }
 
+// unmetRequirements is the error of a provider that cannot sign the person in as the request
+// says is essential (OpenID Connect Core Error Code unmet_authentication_requirements).
+const unmetRequirements = "unmet_authentication_requirements"
+
 // Register adds the sign-in's routes: GET /auth/login and GET /auth/callback, public,
 // which answer 404 in the local mode; POST /auth/local and POST /auth/local/code, public,
 // which answer 404 in the OIDC mode; and the operations POST /auth/logout and GET /v1/me,
@@ -88,6 +92,11 @@ func encode(raw []byte) string { return base64.RawURLEncoding.EncodeToString(raw
 // state is the hash of, and it is sent to the provider's authorization endpoint.
 // Anyone may begin one, so the rate a server begins them at and the number waiting
 // at once are bounded: past either, the sign-in is refused and writes nothing.
+//
+// With step-up=true it asks the provider to sign the person in again, whatever session it
+// holds of them, and the login keeps the session the request came with, whose person the
+// callback then holds the answer to. The parameter gives nothing by itself: what a session
+// counts for is what its ID token says, so that a request with it and no session is a sign-in.
 func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 	if !s.signsInThroughOIDC() {
 		http.NotFound(w, r)
@@ -98,12 +107,13 @@ func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, problem.New(http.StatusTooManyRequests, "request.throttled", "Too many sign-ins begin at once: try again in a second."))
 		return
 	}
+	stepUp, back := r.URL.Query().Get("step-up") == "true", returnPath(r.URL.Query().Get("return"))
 	d := s.OIDC.current()
 	if d == nil {
 		if navigates(r) {
 			// A person who followed the sign-in button is shown the page that says it, in the
 			// app's words, and not the raw problem the API answers.
-			redirect(w, "/sign-in?failed=unavailable")
+			redirect(w, refusal("unavailable", "", stepUp, back))
 			return
 		}
 		problem.Write(w, unavailable())
@@ -115,6 +125,24 @@ func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 	nonce := encode(randomBytes(32))
 	verifier := oauth2.GenerateVerifier()
 	now := s.now()
+	login := db.CreateLoginParams{
+		StateHash: hashOf([]byte(state)), Nonce: nonce, Verifier: verifier,
+		ReturnTo: back, CreatedAt: now, ExpiresAt: now.Add(loginLifetime),
+	}
+	options := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce)}
+	if stepUp {
+		options = append(options, s.OIDC.stepUpOptions()...)
+		id, session, err := s.held(ctx, r)
+		var none *problem.Problem
+		switch {
+		case errors.As(err, &none):
+		case err != nil:
+			problem.Write(w, obs.Failure(ctx, err))
+			return
+		default:
+			login.StepUpPerson, login.StepUpSession = &session.PrincipalID, id
+		}
+	}
 	err := s.Store.WithOrg(ctx, func(q *db.Queries) error {
 		waiting, err := q.CountWaitingLogins(ctx, now)
 		if err != nil {
@@ -123,10 +151,7 @@ func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 		if waiting >= maxLogins {
 			return errTooManyLogins
 		}
-		return q.CreateLogin(ctx, db.CreateLoginParams{
-			StateHash: hashOf([]byte(state)), Nonce: nonce, Verifier: verifier,
-			ReturnTo: returnPath(r.URL.Query().Get("return")), CreatedAt: now, ExpiresAt: now.Add(loginLifetime),
-		})
+		return q.CreateLogin(ctx, login)
 	})
 	switch {
 	case errors.Is(err, errTooManyLogins):
@@ -141,7 +166,20 @@ func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 		Name: loginCookie, Value: encode(binding), Path: "/", MaxAge: int(loginLifetime / time.Second),
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	redirect(w, d.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce)))
+	redirect(w, d.oauth.AuthCodeURL(state, options...))
+}
+
+// refusal is the address of the sign-in page that says why a sign-in was refused, with the provider's code when it gave one.
+// Of a step-up it says that it was one, and where the person was, since they may be signed in still.
+func refusal(cause, code string, stepUp bool, back string) string {
+	target := "/sign-in?failed=" + cause
+	if code != "" {
+		target += "&code=" + url.QueryEscape(code)
+	}
+	if stepUp {
+		target += "&step-up=true&return=" + url.QueryEscape(back)
+	}
+	return target
 }
 
 // navigates says whether the request is a browser's navigation, which asks for an HTML
@@ -178,6 +216,10 @@ func returnPath(raw string) string {
 // expired (no login of this browser's for this state, used or older than ten
 // minutes), issuer (the answer names another), refused (the provider's error),
 // exchange (the code was not exchanged), token (the ID token did not verify).
+//
+// A step-up is refused with the same words, and with three of its own (stepUpRefusal);
+// the page is then told that it was one, and where the person was. Whatever the refusal,
+// the session they had is as it was. Once taken, it begins a new session and ends that one.
 func (s *Sessions) callback(w http.ResponseWriter, r *http.Request) {
 	if !s.signsInThroughOIDC() {
 		http.NotFound(w, r)
@@ -187,6 +229,7 @@ func (s *Sessions) callback(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	// Whatever happens next, the login this browser began has served.
 	http.SetCookie(w, &http.Cookie{Name: loginCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	var login db.TakeLoginRow
 	refuse := func(cause, code string, err error) {
 		record := []any{"cause", cause}
 		if code != "" {
@@ -196,11 +239,7 @@ func (s *Sessions) callback(w http.ResponseWriter, r *http.Request) {
 			record = append(record, "error", describe(err))
 		}
 		obs.Log(ctx).Warn("a sign-in was refused", record...)
-		target := "/sign-in?failed=" + cause
-		if code != "" {
-			target += "&code=" + url.QueryEscape(code)
-		}
-		redirect(w, target)
+		redirect(w, refusal(cause, code, login.StepUpSession != nil, login.ReturnTo))
 	}
 
 	login, found, err := s.takeLogin(ctx, r, query.Get("state"))
@@ -224,6 +263,10 @@ func (s *Sessions) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if reason, sent := query["error"]; sent {
+		if login.StepUpSession != nil && len(reason) == 1 && reason[0] == unmetRequirements {
+			refuse(stepUpStrength, "", errors.New("the provider could not sign the person in as the step-up asks"))
+			return
+		}
 		code := "an error"
 		if len(reason) == 1 && oauthErrors[reason[0]] {
 			code = reason[0]
@@ -256,6 +299,8 @@ func (s *Sessions) callback(w http.ResponseWriter, r *http.Request) {
 		Email             string `json:"email"`
 		Acr               string `json:"acr"`
 		Amr               words  `json:"amr"`
+		// AuthTime is when the provider last asked the person who they are, which a session of theirs there can be older than.
+		AuthTime instant `json:"auth_time"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		refuse("token", "", err)
@@ -265,8 +310,18 @@ func (s *Sessions) callback(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = claims.PreferredUsername
 	}
-	p := Principal{Issuer: s.OIDC.issuer, Subject: idToken.Subject, Name: name, Email: claims.Email}
-	if err := s.Begin(ctx, w, p, modeOIDC, token, rawIDToken, claims.Acr, claims.Amr); err != nil {
+	p := Principal{
+		Issuer: s.OIDC.issuer, Subject: idToken.Subject, Name: name, Email: claims.Email,
+		AuthAt: claims.AuthTime.by(s.now()), ACR: claims.Acr,
+	}
+	if login.StepUpSession != nil {
+		asked := Principal{Issuer: login.StepUpIssuer, Subject: login.StepUpSubject}
+		if cause, err := s.OIDC.stepUpRefusal(asked, p, login.CreatedAt); cause != "" {
+			refuse(cause, "", err)
+			return
+		}
+	}
+	if err := s.Begin(ctx, w, p, Arrival{Mode: modeOIDC, Token: token, IDToken: rawIDToken, AMR: claims.Amr, Replaces: login.StepUpSession}); err != nil {
 		problem.Write(w, obs.Failure(ctx, err))
 		return
 	}

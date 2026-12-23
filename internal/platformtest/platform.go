@@ -157,7 +157,15 @@ func hostOf(t testing.TB, address string) string {
 	return u.Host
 }
 
-// SignIn is a person who signs in at the platform's issuer, and holds the role given, or
+// now is the platform's time.
+func (p *Platform) now() time.Time {
+	if p.Sessions.Clock != nil {
+		return p.Sessions.Clock()
+	}
+	return time.Now()
+}
+
+// SignIn is a person who signs in at the platform's issuer, at the platform's time, and holds the role given, or
 // none when it is empty. It returns the cookie their session is kept by, and who the
 // platform knows them as.
 func (p *Platform) SignIn(subject string, role authz.Role) (*http.Cookie, authn.Principal) {
@@ -173,8 +181,8 @@ func (p *Platform) SignInAt(issuer, subject string, role authz.Role) (*http.Cook
 	p.T.Helper()
 	ctx := context.Background()
 	rec := httptest.NewRecorder()
-	person := authn.Principal{Issuer: issuer, Subject: subject, Name: strings.ToUpper(subject[:1]) + subject[1:]}
-	if err := p.Sessions.Begin(ctx, rec, person, "oidc", nil, "", "", nil); err != nil {
+	person := authn.Principal{Issuer: issuer, Subject: subject, Name: strings.ToUpper(subject[:1]) + subject[1:], AuthAt: p.now()}
+	if err := p.Sessions.Begin(ctx, rec, person, authn.Arrival{Mode: "oidc"}); err != nil {
 		p.T.Fatalf("signing %s in: %v", subject, err)
 	}
 	cookies := rec.Result().Cookies()

@@ -111,13 +111,14 @@ func (l *localServer) get(path string, cookies ...*http.Cookie) answer {
 	return l.send(http.MethodGet, path, "", "", cookies...)
 }
 
-func (l *localServer) signIn(code string) answer {
+// signIn types the code on the sign-in page, in a browser that holds the cookies given.
+func (l *localServer) signIn(code string, cookies ...*http.Cookie) answer {
 	l.t.Helper()
 	body, err := json.Marshal(map[string]string{"code": code})
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	return l.send(http.MethodPost, "/auth/local", "", string(body))
+	return l.send(http.MethodPost, "/auth/local", "", string(body), cookies...)
 }
 
 func (l *localServer) askForACode() answer {

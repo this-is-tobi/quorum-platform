@@ -170,20 +170,26 @@ func normalizeCode(typed string) (string, bool) {
 // against every code still live, so that five of them end every one; a malformed code is one.
 // The code is compared with each live code's hash without stopping at the first, and no
 // answer says which of the ways it failed. On success the session begins and its cookie is
-// set. It is ErrCodeInvalid when no one is signed in by the code, and a failure to
+// set; the session the request r came with, when it holds, ends: whoever typed the code
+// confirmed that it is them. It is ErrCodeInvalid when no one is signed in by the code, and a failure to
 // reach the database as it is.
 //
 // The cookie of this mode has no __Host- prefix and no Secure, so it is set on a loopback
 // origin alone: a public URL that is none is refused, and the code is not spent.
-func (l *Local) SignIn(ctx context.Context, w http.ResponseWriter, code string) error {
+func (l *Local) SignIn(ctx context.Context, w http.ResponseWriter, r *http.Request, code string) error {
 	if !config.IsLocalName(l.publicURL.Hostname()) {
 		return errOffLoopback
+	}
+	confirmed, _, err := l.sessions.held(ctx, r)
+	var none *problem.Problem
+	if err != nil && !errors.As(err, &none) {
+		return err
 	}
 	now := l.sessions.now()
 	given, shaped := normalizeCode(code)
 	want := hashOf([]byte(given))
 	matched := false
-	err := l.sessions.Store.WithOrg(ctx, func(q *db.Queries) error {
+	err = l.sessions.Store.WithOrg(ctx, func(q *db.Queries) error {
 		live, err := q.LiveLocalCodes(ctx, db.LiveLocalCodesParams{Now: now, MaxTries: maxCodeTries})
 		if err != nil {
 			return err
@@ -210,7 +216,8 @@ func (l *Local) SignIn(ctx context.Context, w http.ResponseWriter, code string) 
 	case !matched:
 		return ErrCodeInvalid
 	}
-	return l.sessions.Begin(ctx, w, Principal{Issuer: LocalIssuer, Subject: LocalSubject, Name: localAdminName}, modeLocal, nil, "", "", nil)
+	admin := Principal{Issuer: LocalIssuer, Subject: LocalSubject, Name: localAdminName, AuthAt: now}
+	return l.sessions.Begin(ctx, w, admin, Arrival{Mode: modeLocal, Replaces: confirmed})
 }
 
 type localSignInInput struct {
@@ -250,7 +257,7 @@ func registerLocal(a huma.API, reg *routes.Registry, s *Sessions) {
 		if !ok || !s.signsInLocally() {
 			return nil, routes.NotFound()
 		}
-		switch err := s.local.SignIn(ctx, req.w, in.Body.Code); {
+		switch err := s.local.SignIn(ctx, req.w, req.r, in.Body.Code); {
 		case errors.Is(err, ErrCodeInvalid):
 			return nil, codeInvalid()
 		case err != nil:

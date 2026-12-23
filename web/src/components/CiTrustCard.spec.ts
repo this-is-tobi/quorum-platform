@@ -35,7 +35,7 @@ const binding: Binding = {
 }
 const review: Binding = { ...binding, name: 'review', repositoryId: 75, workflow: '.github/workflows/review.yml', events: ['pull_request'] }
 const listed = (given: Partial<Bindings> = {}): Bindings => ({ items: [binding], issuers: [github], project: 'example-project', submitURL: 'https://platform.example.com', ...given })
-const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 const admin = person('admin', ['projects.read', 'projects.write'])
 const triager = person('triager', ['projects.read', 'runs.upload'])
 const listPath = 'GET /v1/projects/example-project/trust-bindings'

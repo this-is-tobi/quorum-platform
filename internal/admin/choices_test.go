@@ -22,6 +22,8 @@ import (
 const (
 	oidcSignIn  = "sign-in: the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most"
 	localSignIn = "sign-in: a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"
+	anyStrength = "step-up: a change of who can do what needs a sign-in from the last 10 minutes; its strength is not checked, set QUORUM_PLATFORM_OIDC_STEP_UP_ACR to name one"
+	localStepUp = "step-up: a change of who can do what needs a sign-in from the last 10 minutes, with a new code from the console"
 	runner      = "runner: none: this version validates nothing itself; results arrive by upload or from CI"
 	custody     = "key custody: none: the platform holds no provider key in this version"
 	unchecked   = "audit: every act is recorded in a hash chain, checked each day; not checked yet"
@@ -81,7 +83,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			"an issuer, a pair, a stated volume and the policy enforced",
 			base(),
 			[]string{
-				oidcSignIn,
+				oidcSignIn, anyStrength,
 				"transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
 				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, enforced, uploads, ciGitHub,
 			},
@@ -89,13 +91,13 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 		{
 			"the local mode on this machine's loopback, nothing stated",
 			storage(local(base()), nil),
-			[]string{localSignIn, "transport: plaintext on this machine's loopback", database, unstated, runner, custody, unchecked, quorum, enforced, uploads, ciGitHub},
+			[]string{localSignIn, localStepUp, "transport: plaintext on this machine's loopback", database, unstated, runner, custody, unchecked, quorum, enforced, uploads, ciGitHub},
 		},
 		{
 			"TLS that ends in front of the platform",
 			storage(transport(base(), admin.TransportInFront, nil), &no),
 			[]string{
-				oidcSignIn, "transport: TLS ends in front of the platform: the hop to the pod is plaintext",
+				oidcSignIn, anyStrength, "transport: TLS ends in front of the platform: the hop to the pod is plaintext",
 				database, "storage: not encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, enforced, uploads, ciGitHub,
 			},
 		},
@@ -103,7 +105,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			"a policy that only reports, and reports received",
 			policy(storage(base(), &yes), false, 3),
 			[]string{
-				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
+				oidcSignIn, anyStrength, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
 				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, "policy: report-only, 3 reports since start", uploads, ciGitHub,
 			},
 		},
@@ -111,7 +113,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			"one report is a report",
 			policy(base(), true, 1),
 			[]string{
-				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
+				oidcSignIn, anyStrength, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
 				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, "policy: content security policy enforced, 1 report since start", uploads, ciGitHub,
 			},
 		},
@@ -119,7 +121,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			"the bootstrap variable, with no admin yet",
 			bootstrap(base(), 0),
 			[]string{
-				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
+				oidcSignIn, anyStrength, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
 				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, enforced, uploads, ciGitHub,
 				"first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; no admin yet",
 			},
@@ -128,7 +130,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			"the bootstrap variable, with two admins",
 			bootstrap(base(), 2),
 			[]string{
-				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
+				oidcSignIn, anyStrength, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
 				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, enforced, uploads, ciGitHub,
 				"first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; 2 admins now, so it does nothing",
 			},
@@ -137,7 +139,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			"the bootstrap variable, with one admin",
 			bootstrap(base(), 1),
 			[]string{
-				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
+				oidcSignIn, anyStrength, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
 				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, enforced, uploads, ciGitHub,
 				"first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; 1 admin now, so it does nothing",
 			},
@@ -149,6 +151,16 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 				t.Errorf("the lines are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
 			}
 		})
+	}
+}
+
+func TestTheStepUpLineNamesTheStrengthAsked(t *testing.T) {
+	named := base()
+	named.SignIn.StepUpACR = "urn:example:acr:passkey"
+
+	const want = `step-up: a change of who can do what needs a sign-in from the last 10 minutes, with the acr "urn:example:acr:passkey"`
+	if got := admin.ChoiceLines(named)[1]; got != want {
+		t.Errorf("the line is %q, want %q", got, want)
 	}
 }
 
@@ -186,7 +198,7 @@ func TestTheDatabaseLineSaysWhatTheConnectionIs(t *testing.T) {
 		{"a role that owns tables", admin.Database{Version: "17.0", Tables: 1, Role: "owner", TLS: "none"}, "database: PostgreSQL 17.0, row-level security forced on 1 table; the platform connects as owner, which owns some of them or has BYPASSRLS; TLS not used"},
 	} {
 		c.Database = &tc.database
-		if got := admin.ChoiceLines(c)[2]; got != tc.want {
+		if got := admin.ChoiceLines(c)[3]; got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -282,14 +294,14 @@ func TestTheTransportIsReadFromTheListenerAndThePair(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := choices.Lines[1]; got != tc.want {
+		if got := choices.Lines[2]; got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
 	// The name is the first DNS name, else the common name.
 	leaf.DNSNames = nil
 	choices, _ := admin.Source{Config: pod, Leaf: pair}.Choices(context.Background())
-	if got := choices.Lines[1]; got != "transport: TLS to the pod, certificate for common.example.com, expires 2027-01-02" {
+	if got := choices.Lines[2]; got != "transport: TLS to the pod, certificate for common.example.com, expires 2027-01-02" {
 		t.Errorf("a certificate with no DNS name reads %q, want its common name", got)
 	}
 }
@@ -297,6 +309,7 @@ func TestTheTransportIsReadFromTheListenerAndThePair(t *testing.T) {
 func TestTheSourceReadsTheSettingsAndTheCounters(t *testing.T) {
 	cfg := platformtest.OIDCConfig()
 	cfg.SessionIdle, cfg.SessionMax = 30*time.Minute, 8*time.Hour
+	cfg.OIDC.StepUpACR = "gold"
 	cfg.CSPReportOnly = true
 	metrics := obs.NewMetrics()
 	metrics.CountCSPReport("script-src")
@@ -310,6 +323,7 @@ func TestTheSourceReadsTheSettingsAndTheCounters(t *testing.T) {
 	}
 	want := []string{
 		"sign-in: the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 30m idle and 8h at most",
+		"step-up: a change of who can do what needs a sign-in from the last 10 minutes, with the acr \"gold\"",
 		"transport: TLS ends in front of the platform: the hop to the pod is plaintext",
 		unstated, runner, custody,
 		"quorum: reads no release of quorum: every result is stored, not read",

@@ -96,6 +96,10 @@ oidc:
     # -- The ConfigMap's key that holds the bundle.
     # @section -- OIDC
     key: ca-bundle.crt
+  # -- The `acr` a person's sign-in must be of before they change who can do what, one word of the provider's
+  # `acr_values_supported`, such as `gold`. Empty asks for a sign-in from the last 10 minutes and takes it of any strength.
+  # @section -- OIDC
+  stepUpACR: ""
 
 session:
   # -- Required. The Secret whose key `session-key` holds 32 random bytes in base64, which seal the tokens a session keeps. It

@@ -24,7 +24,7 @@ vi.mock('@vueuse/core', async (original) => {
 })
 
 const config = { version: '0.2.0', mode: 'oidc', issuerHost: 'sso.example.com', quorum: { first: '0.18.0', last: '0.21.1' }, cspReportOnly: false }
-const person = (role: string, name = 'Ada Lovelace') => ({ name, issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role, permissions: role === 'admin' ? ['projects.read', 'projects.manage'] : ['projects.read'], projects: 0, noAdmin: false })
+const person = (role: string, name = 'Ada Lovelace') => ({ name, issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role, permissions: role === 'admin' ? ['projects.read', 'projects.manage'] : ['projects.read'], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 function project(slug: string, name: string, undecided = 0) {
   return {
     slug,

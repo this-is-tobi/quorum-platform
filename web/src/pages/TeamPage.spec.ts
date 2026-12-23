@@ -59,7 +59,7 @@ beforeEach(() => {
   platform.current = fake.fetch
   useSession().reset()
   useSession().config.value = platformConfig()
-  useSession().me.value = { ...ada!, mode: 'oidc', role: 'admin', permissions: ['members.read', 'members.write'], projects: 0, noAdmin: false }
+  useSession().me.value = { ...ada!, mode: 'oidc', role: 'admin', permissions: ['members.read', 'members.write'], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } }
   useProjects().reset()
   useProjects().list.value = [project('api', 'API'), project('legacy', 'Legacy', { archivedAt: '2026-12-02T09:00:00Z' }), project('web', 'Web')]
   fake.answer(read, () => ({ body: team }))

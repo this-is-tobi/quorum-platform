@@ -309,7 +309,9 @@ func (c *Checker) access(ctx context.Context, p authn.Principal, route routes.Ro
 // Route is the registry's check of a request: the session's part, which authn answers
 // for the route, then the permission's, which decide holds for what the route asks it of.
 // A public route is served, and a session's needs the session alone, as authn says; an
-// atom needs the role that holds it.
+// atom needs the role that holds it. A route that asks for a step-up asks it last, of who
+// may do the act: anyone else is refused as on every other route, and is not sent to sign
+// in again for nothing.
 func (c *Checker) Route(r *http.Request, route routes.Route) error {
 	if err := authn.Authenticate(r, route); err != nil {
 		return err
@@ -325,5 +327,8 @@ func (c *Checker) Route(r *http.Request, route routes.Route) error {
 	if err != nil {
 		return err
 	}
-	return decide(principal, route.Permission, object, held)
+	if err := decide(principal, route.Permission, object, held); err != nil || !route.StepUp {
+		return err
+	}
+	return authn.RequireRecent(r.Context())
 }

@@ -11,7 +11,7 @@ vi.mock('~/lib/api', async (original) => {
 })
 
 const config = { version: '0.1.0', mode: 'oidc', issuerHost: 'keycloak.example.com', quorum: { first: '0.18.0', last: '0.21.1' }, cspReportOnly: false }
-const ada = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: ['runs.read'], projects: 0, noAdmin: false }
+const ada = { name: 'Ada', issuerHost: 'keycloak.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: ['runs.read'], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } }
 
 let fake: ReturnType<typeof fakePlatform>
 

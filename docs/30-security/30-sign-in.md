@@ -1,6 +1,6 @@
 # Sign-in and the policy
 
-This page is about what stands between a person's browser and the platform: how a person signs in through the identity provider and stays signed in, how a person signs in on one machine with no provider, how a person allows the sign-in of a terminal that has no browser, and the content security policy the web app runs under.
+This page is about what stands between a person's browser and the platform: how a person signs in through the identity provider and stays signed in, how they confirm that it is them before a change of who can do what, how a person signs in on one machine with no provider, how a person allows the sign-in of a terminal that has no browser, and the content security policy the web app runs under.
 
 ## Signing in
 
@@ -8,7 +8,7 @@ The platform signs people in through your OpenID Connect provider, Keycloak for 
 
 **The client is confidential.** The platform authenticates to the provider's token endpoint with its client's secret, sent as HTTP Basic (`client_secret_basic`), and uses the authorization code flow with PKCE, `S256`. It asks for `openid profile email`, and its redirect URI is the public URL's, exactly: `https://platform.example.com/auth/callback`.
 
-1. The sign-in page's button opens `GET /auth/login?return=<path>`. The platform makes a state, a nonce and a PKCE verifier, keeps them for ten minutes in the database, the state by its hash, gives the browser a cookie that binds the sign-in to it, and sends the browser to the provider's authorization endpoint. When the provider was not reached at start and the request is a browser's navigation, one that asks for an HTML page, the browser is sent to `/sign-in?failed=unavailable`, which says so in the app's words; any other caller is answered 503 `auth.unavailable` as a problem.
+1. The sign-in page's button opens `GET /auth/login?return=<path>`. The platform makes a state, a nonce and a PKCE verifier, keeps them for ten minutes in the database, the state by its hash, gives the browser a cookie that binds the sign-in to it, and sends the browser to the provider's authorization endpoint. When the provider was not reached at start and the request is a browser's navigation, one that asks for an HTML page, the browser is sent to `/sign-in?failed=unavailable`, which says so in the app's words (a [step-up](#confirming-it-is-you)'s address holds the way back too); any other caller is answered 503 `auth.unavailable` as a problem.
 2. The person signs in at the provider, which sends the browser back to `/auth/callback`.
 3. The platform reads the sign-in it began and deletes it, so a state serves once. It checks that the browser holds the binding cookie and that the answer names the platform's issuer, exchanges the code with the verifier, and verifies the ID token: its signature, issuer, audience, expiry and nonce. It writes the person by issuer and subject, begins a session, and sends the browser back to the path it started from.
 
@@ -33,6 +33,11 @@ The callback sends the browser to the sign-in page with the cause, `/sign-in?fai
 | `issuer` | The answer names another issuer than the platform's, or names none while the provider states it always does (RFC 9207's `iss`) |
 | `exchange` | The provider did not exchange the code |
 | `token` | The ID token did not verify: its signature, issuer, audience, expiry or nonce |
+| `step-up-person` | A step-up, and another person signed in |
+| `step-up-time` | A step-up, and the provider did not say when the person signed in, or said a time from before the question |
+| `step-up-strength` | A step-up, and the sign-in is not of the strength `QUORUM_PLATFORM_OIDC_STEP_UP_ACR` names, or the provider says that the person cannot reach it (`unmet_authentication_requirements`) |
+
+Whatever refuses a [step-up](#confirming-it-is-you), its address holds `step-up=true` and the `return` it was begun with too, and the session it was asked from is as it was.
 
 The log has a line for each refusal, with the cause and, for an exchange or a token, what failed. It never holds the code, the state or a token.
 
@@ -98,6 +103,28 @@ Rotation needs the provider's side too: [the Keycloak client](../10-getting-star
 
 `QUORUM_PLATFORM_SESSION_KEY_FILE` holds 32 random bytes in base64, such as `openssl rand -base64 32` writes. **A new key ends every session sealed under the old one:** their key's id is no longer the platform's, so the next request of each is answered `auth.session-ended`, and its person signs in again. That is how to sign everyone out at once, and what to do when the key may have been seen.
 
+## Confirming it is you
+
+**A change of who can do what needs a sign-in from the last ten minutes.** Such a change outlives the session that made it: a role given from a browser left open is still there once the browser is closed. Ten operations ask for it, and the document marks each with `x-step-up`:
+
+- a role in the organization (`PUT /v1/admin/members/{principal}`) or on a project (`PUT /v1/projects/{project}/members/{principal}`, `PUT /v1/projects/{project}/teams/{team}`);
+- a team made, renamed or deleted (`POST /v1/teams`, `PATCH` and `DELETE /v1/teams/{team}`), and a person put in one or taken out (`PUT` and `DELETE /v1/teams/{team}/members/{principal}`);
+- a CI trust binding saved or removed (`PUT` and `DELETE /v1/projects/{project}/trust-bindings/{binding}`).
+
+With an older sign-in each is refused, 403 `auth.step-up-required`, `Confirm it is you first: this needs a sign-in from the last 10 minutes.`, and writes nothing. The question comes last, after the role is checked, so nobody is asked to sign in again for an act they may not do. Every other act asks for the session alone.
+
+What counts is when the person signed in, as the provider says it in the ID token's `auth_time`, and not when the session began: a provider that signs a person in from a session of its own gives a new session here and an old `auth_time`. A request, a refresh and a newer `auth_time` in a refreshed ID token change nothing. `GET /v1/me` answers it as `stepUp`: `secondsLeft`, for how long such a change is still taken, and `how`, `provider` or `code`.
+
+1. `GET /auth/login?step-up=true&return=<path>` begins a sign-in that asks the provider to ask the person again, whatever session it holds of them (`prompt=login` and `max_age=0`), and, when `QUORUM_PLATFORM_OIDC_STEP_UP_ACR` names a strength, to be of it or to fail (`claims`, with `acr` as an essential claim). The platform keeps who asked and from which session with the sign-in it began, since the session's cookie is not sent with the provider's answer.
+2. The answer is checked as every sign-in's is. It is then taken when it is of the same person, when its `auth_time` is no more than a minute older than the question, which is what the two clocks may differ by, and when its `acr` is the one named, to the letter.
+3. A new session begins and the old one ends, in one transaction, and the browser goes back to `return`. [The audit trail](./40-the-audit-trail.md) records it as `session.began` with `stepUp` `true`.
+
+**An ordinary sign-in counts too,** for ten minutes, when it is of the strength named. The words `step-up=true` in an address make no session count for more: what a session counts for is what its ID token says.
+
+**Without a strength, the platform cannot tell a passkey from a password.** It checks that the person signed in again, and takes any way the provider allowed. A provider that does not say `auth_time` leaves every sign-in with no known time, and an `auth_time` more than a minute ahead of the platform's clock is no known time either: such a change is then refused, and the step-up with `step-up-time`.
+
+**On one machine** a new one-time code is the step-up: the code typed with a session open begins a new session and ends that one, and its time is the moment it was typed. `QUORUM_PLATFORM_OIDC_STEP_UP_ACR` is refused in this mode, where no provider could be asked for a strength.
+
 ## A new issuer
 
 A session belongs to the issuer its person signed in through. **When `QUORUM_PLATFORM_OIDC_ISSUER` changes, every session begun under the previous issuer ends** at its next request, `auth.session-ended`, though the session key stays, and its person signs in through the new one. Signing out of such a session names the new provider's end-session URL with the client's id and no hint: the session's ID token was issued by the previous provider, and it goes to no other.
@@ -114,7 +141,7 @@ The app opens it: the provider ends its own session and sends the person back to
 
 **A person can always sign out.** The sign-out asks for the session's cookie and nothing more, and asks the provider nothing, so it ends the session in whatever state it is: while the provider does not answer a refresh, once the session has been idle too long or reached its end, and even when its row is already gone, in which case the end-session URL names the client, `client_id=quorum-platform`, in place of the hint. The provider's own session is ended either way. A request with no session's cookie at all is answered 401 `auth.required`.
 
-`GET /v1/me` answers who is signed in: the person's `name`, the `issuerHost` they signed in through, their `subject` there, the `mode`, their `role` in the organization and its `permissions`, which stay empty while they have none there, and `projects`, on how many projects they hold a role of their own or a team's. Only for a person with no role anywhere, it answers `noAdmin`: whether the organization has no admin that this issuer signs in, which is what tells the no-role page to name the bootstrap variable. [Roles and members](../20-using/30-roles-and-members.md) says what each role holds and who gives it.
+`GET /v1/me` answers who is signed in: the person's `name`, the `issuerHost` they signed in through, their `subject` there, the `mode`, their `role` in the organization and its `permissions`, which stay empty while they have none there, `projects`, on how many projects they hold a role of their own or a team's, and `stepUp`, for how long [their sign-in is recent](#confirming-it-is-you). Only for a person with no role anywhere, it answers `noAdmin`: whether the organization has no admin that this issuer signs in, which is what tells the no-role page to name the bootstrap variable. [Roles and members](../20-using/30-roles-and-members.md) says what each role holds and who gives it.
 
 The no-role page is a card of the same kind, with the identity in monospace, so that it is copied as it is, and two buttons: `Check again`, which reads `GET /v1/me` once more and says `Still no role. An admin gives it on the Members page.` when nothing changed, and `Sign out`. The page reads it again, without a click, when its tab regains the focus, so a person an admin has just given a role, in the organization or on one project, is taken on to the overview as soon as they come back. A read of the session is not asked again while one is under way, and a session that has ended sends the person to the sign-in page.
 

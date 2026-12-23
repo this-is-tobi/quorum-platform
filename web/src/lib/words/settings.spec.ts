@@ -49,7 +49,7 @@ describe('the members page\'s words', () => {
 
 describe('the platform page\'s cards', () => {
   it('titles each line the platform sends by the design\'s words', () => {
-    expect(Object.values(choiceCards)).toEqual(['Sign-in', 'Transport', 'Database', 'Storage', 'Runner', 'Keys', 'Audit', 'quorum releases', 'Content security policy', 'Uploads', 'CI\'s trust', 'First admin'])
+    expect(Object.values(choiceCards)).toEqual(['Sign-in', 'Step-up', 'Transport', 'Database', 'Storage', 'Runner', 'Keys', 'Audit', 'quorum releases', 'Content security policy', 'Uploads', 'CI\'s trust', 'First admin'])
     expect(otherChoice).toBe('Other')
   })
 })

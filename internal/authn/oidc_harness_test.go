@@ -37,8 +37,9 @@ const (
 )
 
 var (
-	ada   = oidctest.User{Subject: "ada", Name: "Ada Lovelace", Email: "ada@example.com"}
-	grace = oidctest.User{Subject: "grace", Name: "Grace Hopper", Email: "grace@example.com"}
+	ada = oidctest.User{Subject: "ada", Name: "Ada Lovelace", Email: "ada@example.com"}
+	// Grace can sign in at the level gold, which the provider names for a stronger way than Ada's.
+	grace = oidctest.User{Subject: "grace", Name: "Grace Hopper", Email: "grace@example.com", ACR: "gold"}
 )
 
 // setup is what a test changes of the provider and the platform.
@@ -51,6 +52,12 @@ type setup struct {
 	idle, max      time.Duration
 	// tokenDelay holds each answer of the provider's token endpoint back.
 	tokenDelay time.Duration
+	// skew is how far the provider's clock is ahead of the platform's when it says that a person signed in.
+	skew time.Duration
+	// now is the time the provider says a person signed in at: newPlatform gives the platform's, moved by skew.
+	now func() time.Time
+	// stepUpACR is the strength the platform asks of a step-up, none when it is empty.
+	stepUpACR string
 }
 
 // tokenEndpoint is the test's hold on the provider's token endpoint: it counts the
@@ -137,7 +144,7 @@ func startProvider(t *testing.T, s setup, redirectURI string, token *tokenEndpoi
 	}
 	provider, err := oidctest.NewProvider("http://"+ln.Addr().String(), oidctest.Options{
 		ClientID: clientID, ClientSecret: secret, RedirectURI: redirectURI,
-		Users: []oidctest.User{ada, grace}, AccessTTL: s.accessTTL, Hostile: s.hostile,
+		Users: []oidctest.User{ada, grace}, AccessTTL: s.accessTTL, Hostile: s.hostile, Now: s.now,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -165,13 +172,14 @@ func newPlatform(t *testing.T, s setup) *platform {
 		t: t, url: &url.URL{Scheme: "http", Host: ln.Addr().String()}, clock: platformtest.NewClockWithNanoseconds(),
 		token: &tokenEndpoint{}, logs: &platformtest.LockedBuffer{},
 	}
+	s.now = func() time.Time { return p.clock.Now().Add(s.skew) }
 	p.provider = startProvider(t, s, p.url.String()+"/auth/callback", p.token)
 	p.issuer = p.provider.URL()
 	p.db = dbtest.New(t)
 	p.store = p.db.Store(t)
 	p.cfg = config.Config{
 		Listen: ln.Addr().String(), InternalListen: "127.0.0.1:0", PublicURL: p.url, Role: "api",
-		OIDC:        &config.OIDC{Issuer: p.issuer, ClientID: clientID},
+		OIDC:        &config.OIDC{Issuer: p.issuer, ClientID: clientID, StepUpACR: s.stepUpACR},
 		SessionIdle: s.idle, SessionMax: s.max,
 	}
 	p.useKey(platformtest.NewKey(t))
@@ -388,6 +396,13 @@ func (p *platform) session(b *browser) (db.GetSessionRow, bool) {
 func (p *platform) asOwner(statements func(exec func(sql string, args ...any))) {
 	p.t.Helper()
 	platformtest.AsOwner(p.t, p.db, p.store, func(o platformtest.Owner) { statements(o.Exec) })
+}
+
+// count is one number read as the database's owner.
+func (p *platform) count(query string, args ...any) (n int) {
+	p.t.Helper()
+	platformtest.AsOwner(p.t, p.db, p.store, func(o platformtest.Owner) { o.Scan([]any{&n}, query, args...) })
+	return n
 }
 
 // signInFailure is the cause the sign-in page is sent, from a redirect to it.

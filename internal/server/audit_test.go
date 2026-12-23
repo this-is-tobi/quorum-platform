@@ -490,33 +490,38 @@ func TestASignInLeavesItsEntry(t *testing.T) {
 		_ = resp.Body.Close()
 		return resp
 	}
-	signIn := func() {
+	signIn := func(path string, session []*http.Cookie) []*http.Cookie {
 		t.Helper()
-		login := send(s.cfg.PublicURL.String()+"/auth/login", nil)
+		login := send(s.cfg.PublicURL.String()+path, session)
 		callback, err := s.provider.Authorize(nil, login.Header.Get("Location"), "ada")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resp := send(callback.String(), login.Cookies()); resp.StatusCode != http.StatusFound {
+		resp := send(callback.String(), login.Cookies())
+		if resp.StatusCode != http.StatusFound {
 			t.Fatalf("the callback answered %d", resp.StatusCode)
 		}
+		return resp.Cookies()
 	}
 
-	signIn()
-	signIn()
+	signIn("/auth/login", nil)
+	session := signIn("/auth/login", nil)
+	signIn("/auth/login?step-up=true", session)
 
 	var ada uuid.UUID
 	platformtest.AsOwner(t, s.db, s.deps.Store, func(o platformtest.Owner) { o.Scan([]any{&ada}, "select id from principals where subject = 'ada'") })
 	person := audit.Actor{Type: audit.Person, ID: ada}
 	// The test provider says of every sign-in that it was of level 1, by a password.
 	began := audit.Entry{Actor: person, Action: audit.SessionBegan, ObjectType: "person", ObjectID: ada.String(), Detail: map[string]any{"mode": "oidc", "stepUp": false, "acr": "1", "amr": "pwd"}}
+	steppedUp := began
+	steppedUp.Detail = map[string]any{"mode": "oidc", "stepUp": true, "acr": "1", "amr": "pwd"}
 	want := []audit.Entry{
 		{Actor: audit.Actor{Type: audit.Platform}, Action: audit.MemberRoleChanged, ObjectType: "person", ObjectID: ada.String(), Detail: map[string]any{"from": "none", "to": "admin", "bootstrap": true}},
-		began, began,
+		began, began, steppedUp,
 	}
 	got := trailOf(t, s.deps.Store, 0)
 	if len(got) != len(want) {
-		t.Fatalf("two sign-ins left %+v, want %d entries", got, len(want))
+		t.Fatalf("two sign-ins and a step-up left %+v, want %d entries", got, len(want))
 	}
 	for i := range want {
 		if !sameEntry(got[i].Entry, want[i]) {
@@ -537,7 +542,9 @@ func TestASignInKeepsHowThePersonSignedIn(t *testing.T) {
 		{"phr", []string{"pwd", "otp"}, map[string]any{"mode": "oidc", "stepUp": false, "acr": "phr", "amr": "pwd otp"}},
 		{strings.Repeat("a", 600), nil, map[string]any{"mode": "oidc", "stepUp": false, "acr": strings.Repeat("a", 512)}},
 	} {
-		if err := a.Sessions.Begin(t.Context(), httptest.NewRecorder(), a.vic, "oidc", nil, "", tc.acr, tc.amr); err != nil {
+		vic := a.vic
+		vic.ACR = tc.acr
+		if err := a.Sessions.Begin(t.Context(), httptest.NewRecorder(), vic, authn.Arrival{Mode: "oidc", AMR: tc.amr}); err != nil {
 			t.Fatal(err)
 		}
 		if got := a.fresh(); len(got) != 1 || fmt.Sprint(got[0].Detail) != fmt.Sprint(tc.want) {
@@ -553,11 +560,14 @@ func TestALocalSignInLeavesItsEntry(t *testing.T) {
 	cfg.SessionIdle, cfg.SessionMax = time.Hour, 12*time.Hour
 	clock := platformtest.NewClock(time.Now())
 	s := platformtest.Start(t, cfg, server.Deps{Logger: platformtest.NewLogger(&logs), Store: st, Console: &console, Clock: clock.Now})
-	post := func(path, body string) {
+	post := func(path, body string, session ...*http.Cookie) []*http.Cookie {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+s.App+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
+		}
+		for _, c := range session {
+			req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
 		}
 		req.Header.Set("X-Quorum-Platform", "1")
 		req.Header.Set("Content-Type", "application/json")
@@ -569,28 +579,37 @@ func TestALocalSignInLeavesItsEntry(t *testing.T) {
 		if resp.StatusCode != http.StatusNoContent {
 			t.Fatalf("POST %s answered %d", path, resp.StatusCode)
 		}
+		return resp.Cookies()
 	}
 	printed := regexp.MustCompile(`with the code (\S+) `)
-	signIn := func() {
+	signIn := func(session ...*http.Cookie) []*http.Cookie {
 		t.Helper()
 		codes := printed.FindAllStringSubmatch(console.String(), -1)
-		post("/auth/local", fmt.Sprintf(`{"code":%q}`, codes[len(codes)-1][1]))
+		return post("/auth/local", fmt.Sprintf(`{"code":%q}`, codes[len(codes)-1][1]), session...)
+	}
+	another := func() {
+		t.Helper()
+		clock.Advance(2 * time.Minute)
+		post("/auth/local/code", "")
 	}
 
 	signIn()
-	clock.Advance(2 * time.Minute)
-	post("/auth/local/code", "")
-	signIn()
+	another()
+	session := signIn()
+	another()
+	signIn(session...)
 
 	got := trailOf(t, st, 0)
-	if len(got) != 3 {
-		t.Fatalf("two local sign-ins left %+v, want the role given once and two sessions", got)
+	if len(got) != 4 {
+		t.Fatalf("two local sign-ins and one with a session open left %+v, want the role given once and three sessions", got)
 	}
 	local := audit.Actor{Type: audit.Person, ID: got[1].Actor.ID}
 	began := audit.Entry{Actor: local, Action: audit.SessionBegan, ObjectType: "person", ObjectID: local.ID.String(), Detail: map[string]any{"mode": "local", "stepUp": false}}
+	steppedUp := began
+	steppedUp.Detail = map[string]any{"mode": "local", "stepUp": true}
 	for i, want := range []audit.Entry{
 		{Actor: audit.Actor{Type: audit.Platform}, Action: audit.MemberRoleChanged, ObjectType: "person", ObjectID: local.ID.String(), Detail: map[string]any{"from": "none", "to": "admin"}},
-		began, began,
+		began, began, steppedUp,
 	} {
 		if !sameEntry(got[i].Entry, want) {
 			t.Errorf("entry %d is\n%+v, want\n%+v", i+1, got[i].Entry, want)

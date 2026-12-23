@@ -545,6 +545,27 @@ func assertSecrets(t *testing.T, pod podSpec, name string, want map[string][]str
 	}
 }
 
+// The strength a step-up asks for is a word of the provider's, which the schema refuses where the platform would not start.
+func TestTheStepUpStrengthReachesThePlatform(t *testing.T) {
+	const variable = "QUORUM_PLATFORM_OIDC_STEP_UP_ACR"
+	strength := func(values string) (string, bool) {
+		return asDeployment(t, render(t, values)).Spec.Template.Spec.container(t, "serve").env(variable)
+	}
+	if got, set := strength("oidc:\n  stepUpACR: gold\n"); got != "gold" || !set {
+		t.Errorf("with oidc.stepUpACR gold, $%s is %q, want gold", variable, got)
+	}
+	if got, set := strength(""); set {
+		t.Errorf("with oidc.stepUpACR left as it is, $%s is set to %q, want it unset", variable, got)
+	}
+	for _, refused := range []string{"silver gold", strings.Repeat("a", 201)} {
+		_, stderr, err := helm(t, append(templateArgs(t), "--set", "oidc.stepUpACR="+refused)...)
+		requireDependency(t, stderr)
+		if err == nil || !strings.Contains(stderr, "stepUpACR") {
+			t.Errorf("helm template took oidc.stepUpACR %q (%v): %s", refused, err, stderr)
+		}
+	}
+}
+
 func TestTheProbesUseTheInternalPort(t *testing.T) {
 	serve := asDeployment(t, render(t, "")).Spec.Template.Spec.container(t, "serve")
 

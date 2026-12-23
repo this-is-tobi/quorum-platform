@@ -33,7 +33,7 @@ beforeEach(() => {
   fake.answer('GET /v1/projects', { body: [] })
   useSession().reset()
   useSession().config.value = platformConfig()
-  useSession().me.value = { name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc', role: 'viewer', permissions: ['findings.read'], projects: 0, noAdmin: false }
+  useSession().me.value = { name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc', role: 'viewer', permissions: ['findings.read'], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } }
   useProjects().reset()
   shown = { run: 4, judgementDecision: 'older', lifecycleDecision: 'opened', since: Date.now() - 4_000 }
 })

@@ -574,6 +574,14 @@ func TestAnIssuerOfAPrivateCAIsReachedThroughTheCAFile(t *testing.T) {
 		if navigation.cookie("__Host-Http-qp-login") != nil {
 			t.Error("a sign-in that never began set a login cookie")
 		}
+
+		// A step-up is told that it was one, with the way back, so that a person still signed in is shown the page: never off the origin.
+		for back, want := range map[string]string{"/settings/members?q=a": "%2Fsettings%2Fmembers%3Fq%3Da", "https://evil.example.com/": "%2F"} {
+			stepUp := platformWith(o).browser().do(http.MethodGet, "/auth/login?step-up=true&return="+url.QueryEscape(back), map[string]string{"Accept": "text/html"})
+			if want := "/sign-in?failed=unavailable&step-up=true&return=" + want; stepUp.status != http.StatusFound || stepUp.location() != want {
+				t.Errorf("a step-up from %s answered %d to %q, want 302 to %s", back, stepUp.status, stepUp.location(), want)
+			}
+		}
 	})
 
 	t.Run("with it, a person signs in", func(t *testing.T) {

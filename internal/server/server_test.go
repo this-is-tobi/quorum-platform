@@ -1214,16 +1214,16 @@ func TestReadyzFollowsTheDatabaseTheServerServesFrom(t *testing.T) {
 	}
 
 	// A rollback of the platform leaves a schema newer than the binary's.
-	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (19, true)"); err != nil {
+	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (20, true)"); err != nil {
 		t.Fatal(err)
 	}
 	platformtest.WaitFor(t, func() bool {
 		code, body := readyz()
 		return code == http.StatusServiceUnavailable &&
-			body == "not ready: the database's schema 0019 is newer than this binary's 0018: roll the platform forward"
+			body == "not ready: the database's schema 0020 is newer than this binary's 0019: roll the platform forward"
 	})
 
-	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 19"); err != nil {
+	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 20"); err != nil {
 		t.Fatal(err)
 	}
 	platformtest.WaitFor(t, func() bool { code, body := readyz(); return code == http.StatusOK && body == "ready" })

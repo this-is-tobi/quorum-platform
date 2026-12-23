@@ -42,7 +42,7 @@ beforeEach(() => {
   platform.current = fake.fetch
   useSession().reset()
   useSession().config.value = platformConfig()
-  useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'triager', permissions: [], projects: 0, noAdmin: false }
+  useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'triager', permissions: [], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } }
   fake.answer('POST /v1/teams', { status: 201, body: payments })
 })
 

@@ -104,7 +104,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, issuer string, c
 		return &listOutput{Body: listed}, nil
 	})
 
-	api.Register(a, reg, huma.Operation{
+	api.RegisterStepUp(a, reg, huma.Operation{
 		OperationID: "set-member-role",
 		Method:      http.MethodPut,
 		Path:        "/v1/admin/members/{principal}",

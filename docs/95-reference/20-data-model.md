@@ -1,6 +1,6 @@
 # The data model
 
-The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by eighteen migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
+The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by nineteen migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
 
 **Every table forces row-level security, and the role the server connects as owns none of them.** A query that forgets to name its organization reads nothing and writes nothing, whatever the code around it does.
 
@@ -28,6 +28,7 @@ Every table but `organizations` holds an `org_id`. Identifiers are `uuid`s from 
 | `00016_device_start` | `device_logins` | A sign-in begun for a project that does not exist, or that is archived, is kept with no project, since the start answers every caller alike: `project_id` holds null for it, and a check, `device_logins_decided_at_a_project`, says that such a sign-in is never decided. It waits, ends and is deleted as any other. The rollback deletes the sign-ins of no project |
 | `00017_teams` | `teams`, `team_projects`, `memberships` | Roles on one project. A team has a slug, unique in the organization, and a name, and `team_projects` is the role it gives its people on a project, one for each team and project, which goes with the team. A person is in a team by a row of `memberships` whose object is the `team` and whose relation is `member`, and a check holds the two together: no one is a `member` of anything else, and no one holds a role on a team. A person's own role on a project is a row whose object is the `project`. Both new tables force row-level security with the `tenant` policy. The rollback deletes the members of the teams with the teams |
 | `00018_audit_trail` | `audit_entries`, `audit_checks` | The organization's audit trail, one chain: each entry has a number, `seq`, from 1 with no gap, who acted, what was done to what, a `detail` of codes, ids and numbers, the hash of the entry before it and its own ([the audit trail](../30-security/40-the-audit-trail.md) says how a hash is made and checked). An entry refers to no person, binding or project by a foreign key, so that the trail outlives what it names, and a check holds that a person and a CI job have an id and that a rule and the platform have none. `audit_checks` holds what [each check of the chain](../30-security/40-the-audit-trail.md#the-daily-check) found: the number and the hash of the last entry that held, and the first that did not with why, `changed`, `unlinked` or `missing`, both set or both null. Both force row-level security with the `tenant` policy. The rollback deletes the trail |
+| `00019_step_up` | `sessions`, `logins` | How recent a sign-in is. `sessions` gains `auth_at`, when the person signed in, by the provider's word or as the code of one machine was typed: a session begun before it, or whose provider does not say, holds none, and its person signs in again before they [change who can do what](../30-security/30-sign-in.md#confirming-it-is-you). `logins` gains `step_up_person` and `step_up_session`, whom a sign-in begun to confirm a person must be of and the hash of the session it ends, both set or both null. The rollback drops the three columns |
 
 Each migration has its `-- +goose Down`, which drops what it made. A down migration is run by hand and never by the platform.
 
@@ -107,10 +108,10 @@ quorum-platform migrate down-to <version>  # by hand: back to a version, 0 for n
 ```
 
 ```text
-migrated the database from 0 to 18; organization default
+migrated the database from 0 to 19; organization default
 ```
 
-`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 18; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
+`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 19; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
 
 A database that does not answer is waited for, every second, for five minutes. After that `migrate` exits with code 1:
 
@@ -132,8 +133,8 @@ The server looks at the database every five seconds, and `/readyz` answers 503 w
 | Reason | When |
 | --- | --- |
 | `the database did not answer` | The database cannot be reached, or does not answer within three seconds. It is ready again as soon as it answers |
-| `the database's schema 0017 is older than this binary's 0018: run quorum-platform migrate` | The migration was not run |
-| `the database's schema 0019 is newer than this binary's 0018: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
+| `the database's schema 0018 is older than this binary's 0019: run quorum-platform migrate` | The migration was not run |
+| `the database's schema 0020 is newer than this binary's 0019: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
 
 The words keep to the kind of failure. What the database said, a timeout, a refused connection or a grant that was taken away, is in the log, on the record that says the database is not ready, under `cause`.
 

@@ -47,6 +47,8 @@ type OIDC struct {
 	ClientID         string
 	ClientSecretFile string
 	SessionKeyFile   string
+	// StepUpACR is the acr a person's sign-in must be of before they change who can do what, empty when any is taken.
+	StepUpACR string
 }
 
 // IssuerHost is the issuer's host: the name people know the provider by, which
@@ -205,7 +207,7 @@ func Variables() []string {
 		"LISTEN", "INTERNAL_LISTEN", "PUBLIC_URL", "TLS_CERT_FILE", "TLS_KEY_FILE", "ROLE",
 		"DATABASE_URL", "DATABASE_PASSWORD_FILE", "ORGANIZATION",
 		"OIDC_ISSUER", "OIDC_CA_FILE", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET_FILE", "SESSION_KEY_FILE",
-		"SESSION_IDLE", "SESSION_MAX", "BOOTSTRAP_ADMIN", "LOCAL_PUBLISHED_ON_LOOPBACK",
+		"OIDC_STEP_UP_ACR", "SESSION_IDLE", "SESSION_MAX", "BOOTSTRAP_ADMIN", "LOCAL_PUBLISHED_ON_LOOPBACK",
 		"MAX_RESULT_BYTES", "CI_ISSUERS", "CSP_REPORT_ONLY", "STORAGE_ENCRYPTED", "LOG_FORMAT", "LOG_LEVEL",
 	}
 	for i, name := range names {
@@ -569,6 +571,9 @@ func (l *loader) oidc(listen string) *OIDC {
 		}
 		l.refuseSecretInEnvironment(prefix+"OIDC_CLIENT_SECRET", "OIDC_CLIENT_SECRET_FILE")
 		l.refuseSecretInEnvironment(prefix+"SESSION_KEY", "SESSION_KEY_FILE")
+		if l.get("OIDC_STEP_UP_ACR") != "" {
+			l.fail("OIDC_STEP_UP_ACR", "names a strength to ask an identity provider for, and none is set", "set an OIDC issuer, or remove it")
+		}
 		return nil
 	}
 
@@ -597,7 +602,16 @@ func (l *loader) oidc(listen string) *OIDC {
 	o.ClientSecretFile = l.file("OIDC_CLIENT_SECRET_FILE", true, "an issuer needs its client's secret")
 	l.refuseSecretInEnvironment(prefix+"SESSION_KEY", "SESSION_KEY_FILE")
 	o.SessionKeyFile = l.file("SESSION_KEY_FILE", true, "an issuer needs the key that seals what a session keeps")
+	if o.StepUpACR = l.get("OIDC_STEP_UP_ACR"); !visible(o.StepUpACR, 200) {
+		l.fail("OIDC_STEP_UP_ACR", "is no acr: it holds a space, a character that is not visible ASCII, or more than 200 characters",
+			"set it to one value of your provider's acr_values_supported, such as gold")
+	}
 	return o
+}
+
+// visible says whether s is at most the characters given, each of them visible ASCII and none a space.
+func visible(s string, most int) bool {
+	return len(s) <= most && !strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' || r > '~' })
 }
 
 // ShortDuration writes a duration as people do: 1h, not 1h0m0s, and 5m, not 5m0s.

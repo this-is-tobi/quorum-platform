@@ -50,7 +50,7 @@ function listed(slug: string, undecided: number, withRun = true): Project {
   }
 }
 
-const person = (role: string, permissions: string[]): Me => ({ issuerHost: 'sso.example.com', mode: 'oidc', name: 'Ada', projects: 0, noAdmin: false, permissions, role, subject: 'ada' })
+const person = (role: string, permissions: string[]): Me => ({ issuerHost: 'sso.example.com', mode: 'oidc', name: 'Ada', projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const }, permissions, role, subject: 'ada' })
 const admin = person('admin', ['projects.read', 'projects.manage', 'runs.read', 'findings.read', 'runs.upload', 'decisions.write'])
 const viewer = person('viewer', ['projects.read', 'runs.read', 'findings.read'])
 

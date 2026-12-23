@@ -14,7 +14,7 @@ vi.mock('~/lib/api', async (original) => {
   return { ...module, api: module.createApi(request => platform.current!(request)) }
 })
 
-const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 const teams = [{ slug: 'core', name: 'Core', people: 0, projects: 0 }, { slug: 'payments', name: 'Payments', people: 4, projects: 2 }]
 let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined

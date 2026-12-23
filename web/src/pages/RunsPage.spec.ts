@@ -43,7 +43,7 @@ function row(number: number, extra: Partial<Row> = {}): Row {
 const unread = (number: number): Row => row(number, { status: 'stored-unread', source: undefined, view: undefined, quorumVersion: '9.0.0', kept: 0, new: 0, gaps: undefined, durationMs: undefined, tokensIn: undefined, tokensOut: undefined })
 const counts = (total: number, storedUnread = 0, refused = 0): Counts => ({ total, storedUnread, refused })
 
-const person = (role: string, permissions: string[]): Me => ({ issuerHost: 'sso.example.com', mode: 'oidc', name: 'Ada', projects: 0, noAdmin: false, permissions, role, subject: 'ada' })
+const person = (role: string, permissions: string[]): Me => ({ issuerHost: 'sso.example.com', mode: 'oidc', name: 'Ada', projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const }, permissions, role, subject: 'ada' })
 const admin = person('admin', ['projects.read', 'runs.read', 'runs.upload'])
 const viewer = person('viewer', ['projects.read', 'runs.read'])
 

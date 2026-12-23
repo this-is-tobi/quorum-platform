@@ -87,6 +87,38 @@ func TestARouteSaysWhatItAsksItsPermissionOf(t *testing.T) {
 	}
 }
 
+// A step-up is asked of a person who may do the act, once their permission is held: a public route and a session's have none to
+// hold, and a token is of no person who could sign in again.
+func TestAddRefusesAStepUpOnARouteThatCannotAskForOne(t *testing.T) {
+	routes.Atoms("things.read")
+
+	for _, tc := range []struct {
+		name    string
+		route   routes.Route
+		refused bool
+	}{
+		{"public", routes.Route{Permission: routes.Public}, true},
+		{"session", routes.Route{Permission: routes.Session}, true},
+		{"one that takes a bearer", routes.Route{Permission: "things.read", Bearer: true}, true},
+		{"an atom", routes.Route{Permission: "things.read"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reg routes.Registry
+			tc.route.Method, tc.route.Pattern, tc.route.StepUp, tc.route.Handler = "PUT", "/x", true, ok
+
+			got := refusal(func() { reg.Add(tc.route) })
+
+			want := ""
+			if tc.refused {
+				want = "route PUT /x cannot ask for a step-up"
+			}
+			if got != want {
+				t.Errorf("Add panicked with %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // A route held on any project lets a person through on one project's role, so it can be none that asks for less, nor one
 // that is already of a single project, nor one a submit token, which holds one project, is sent to.
 func TestAddRefusesAHeldRouteThatCannotBeOne(t *testing.T) {

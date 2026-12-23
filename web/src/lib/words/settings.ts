@@ -108,6 +108,7 @@ export const platformAction = 'open the platform page'
  */
 export const choiceCards: Readonly<Record<string, string>> = {
   'sign-in': 'Sign-in',
+  'step-up': 'Step-up',
   transport: 'Transport',
   database: 'Database',
   storage: 'Storage',

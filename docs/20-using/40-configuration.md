@@ -41,6 +41,7 @@ Each `_FILE` is checked at start: it must name a file the platform can open. On 
 | `QUORUM_PLATFORM_OIDC_CLIENT_ID` | `quorum-platform` | The confidential client |
 | `QUORUM_PLATFORM_OIDC_CLIENT_SECRET_FILE` | required with an issuer | The file that holds the client's secret |
 | `QUORUM_PLATFORM_SESSION_KEY_FILE` | required with an issuer | The file that holds 32 random bytes, base64, which seal the tokens a session keeps |
+| `QUORUM_PLATFORM_OIDC_STEP_UP_ACR` | unset: the strength is not checked | The `acr` a person's sign-in must be of before they change who can do what, one word of the provider's `acr_values_supported`, such as `gold`: at most 200 visible characters, with no space. Refused with no issuer. See [confirming it is you](../30-security/30-sign-in.md#confirming-it-is-you) |
 | `QUORUM_PLATFORM_SESSION_IDLE` | `1h` | How long a session lives without a request: 5 minutes to 24 hours, and no longer than `QUORUM_PLATFORM_SESSION_MAX` |
 | `QUORUM_PLATFORM_SESSION_MAX` | `12h` | How long a session lives at most: the idle time to 7 days (`168h`) |
 | `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` | unset | The subject at the issuer who becomes the first admin, at their sign-in and while the organization has no admin of the issuer. Once an admin of the issuer exists it does nothing, and the local mode does not read it. See [roles and members](./30-roles-and-members.md#the-first-admin) |
@@ -106,6 +107,7 @@ An admin reads what the platform chose on the platform page, `/settings/platform
 | Card | What it says | The setting that changes it |
 | --- | --- | --- |
 | `Sign-in` | The identity provider's host and PKCE, and how long a session lives; or the one-time code of the local mode | `QUORUM_PLATFORM_OIDC_ISSUER`, `QUORUM_PLATFORM_SESSION_IDLE`, `QUORUM_PLATFORM_SESSION_MAX` |
+| `Step-up` | That a change of who can do what needs a sign-in from the last 10 minutes, and the strength it must be of, if one is named | `QUORUM_PLATFORM_OIDC_STEP_UP_ACR` |
 | `Transport` | How the hop to the pod is served: TLS with its certificate and expiry, TLS ended in front, or the loopback | `QUORUM_PLATFORM_TLS_CERT_FILE`, `QUORUM_PLATFORM_TLS_KEY_FILE`, `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` |
 | `Database` | The server's version, the tables under forced row-level security, the role the platform connects as and its TLS | `QUORUM_PLATFORM_DATABASE_URL` |
 | `Storage` | What the deployer stated of the volume's encryption, or that nothing was stated | `QUORUM_PLATFORM_STORAGE_ENCRYPTED` |
@@ -124,10 +126,11 @@ The page reads nothing else and holds no secret: no database address or password
 
 ## What the platform prints at start
 
-Its choices, one log record each, named `choice` and holding the one line that says it, before it serves: the role, when one is set, and the address it is opened at and the port of its probes, then the lines [the platform page](#where-each-setting-is-shown) draws, which are the same words written once: how people sign in, how the hop to the pod is served, how it is connected to the database, what it was told about the volume's encryption, what it does not do in this version, the releases of quorum it reads ([the releases page](../95-reference/30-quorum-releases.md#the-releases-read) says which), what the content security policy does, what an upload may hold, which CI issuers it trusts and, when it is set, how the first admin is named. A record beside them names the organization it serves. With an issuer, the sign-in's line names its host and the session's lifetimes:
+Its choices, one log record each, named `choice` and holding the one line that says it, before it serves: the role, when one is set, and the address it is opened at and the port of its probes, then the lines [the platform page](#where-each-setting-is-shown) draws, which are the same words written once: how people sign in, what a change of who can do what asks of them, how the hop to the pod is served, how it is connected to the database, what it was told about the volume's encryption, what it does not do in this version, the releases of quorum it reads ([the releases page](../95-reference/30-quorum-releases.md#the-releases-read) says which), what the content security policy does, what an upload may hold, which CI issuers it trusts and, when it is set, how the first admin is named. A record beside them names the organization it serves. With an issuer, the sign-in's line names its host and the session's lifetimes:
 
 ```text
 sign-in: the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most
+step-up: a change of who can do what needs a sign-in from the last 10 minutes; its strength is not checked, set QUORUM_PLATFORM_OIDC_STEP_UP_ACR to name one
 ```
 
 In the local mode the sign-in's line says what is different there, and the code itself follows the records on the console, as one line of its own and never one of the log's records:

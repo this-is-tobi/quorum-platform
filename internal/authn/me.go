@@ -20,6 +20,7 @@ type Me struct {
 	Role        string   `json:"role" doc:"The person's role in the organization, empty while they have none."`
 	Permissions []string `json:"permissions" nullable:"false" doc:"What the role lets the person do, empty while they have none."`
 	Projects    int      `json:"projects" doc:"On how many projects the person holds a role of their own or a team's, the archived ones included: a person with no role in the organization reads those alone."`
+	StepUp      StepUp   `json:"stepUp" doc:"How recent the person's sign-in is, which a change of who can do what asks."`
 	NoAdmin     bool     `json:"noAdmin" doc:"True for a person with no role anywhere while the organization has no admin who can sign in: the first one is still to be named, as the deployment's bootstrap setting does."`
 }
 
@@ -41,7 +42,7 @@ func registerMe(a huma.API, reg *routes.Registry, s *Sessions) {
 		}
 		me := Me{
 			Name: p.Name, IssuerHost: config.OIDC{Issuer: p.Issuer}.IssuerHost(), Subject: p.Subject,
-			Mode: s.mode(), Permissions: []string{},
+			Mode: s.mode(), Permissions: []string{}, StepUp: s.stepUp(p),
 		}
 		if s.RoleOf != nil {
 			role, permissions, projects, err := s.RoleOf(ctx, p)

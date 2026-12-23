@@ -79,7 +79,7 @@ func TestSessionsOfNoSignInModeBeginAndResolveNothing(t *testing.T) {
 	rec := httptest.NewRecorder()
 	person := authn.Principal{Issuer: "https://keycloak.example.com/realms/example", Subject: ada.Subject, Name: ada.Name}
 
-	beginErr := sessions.Begin(ctx, rec, person, "oidc", nil, "", "", nil)
+	beginErr := sessions.Begin(ctx, rec, person, authn.Arrival{Mode: "oidc"})
 
 	if beginErr == nil || !strings.Contains(beginErr.Error(), "no sign-in mode") {
 		t.Errorf("Begin returned %v, want the refusal that names the missing sign-in mode", beginErr)

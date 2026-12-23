@@ -147,6 +147,7 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 			"QUORUM_PLATFORM_ORGANIZATION":                "acme",
 			"QUORUM_PLATFORM_OIDC_CA_FILE":                "/run/ca/ca.crt",
 			"QUORUM_PLATFORM_OIDC_CLIENT_ID":              "platform",
+			"QUORUM_PLATFORM_OIDC_STEP_UP_ACR":            "urn:example:acr:passkey",
 			"QUORUM_PLATFORM_SESSION_IDLE":                "30m",
 			"QUORUM_PLATFORM_SESSION_MAX":                 "8h",
 			"QUORUM_PLATFORM_BOOTSTRAP_ADMIN":             "subject-1",
@@ -184,6 +185,7 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 			ClientID:         "platform",
 			ClientSecretFile: "/run/secrets/client-secret",
 			SessionKeyFile:   "/run/secrets/session-key",
+			StepUpACR:        "urn:example:acr:passkey",
 		}
 		if cfg.OIDC == nil || *cfg.OIDC != wantOIDC {
 			t.Errorf("OIDC %+v, want %+v", cfg.OIDC, wantOIDC)
@@ -786,6 +788,42 @@ func TestLoadRefusesALocalSignInOffLoopback(t *testing.T) {
 				"set QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK=true)"
 			if len(problems) != 1 || problems[0].String() != want {
 				t.Fatalf("problems %v, want exactly %q", problems, want)
+			}
+		})
+	}
+}
+
+// The value goes to the provider in an address and is compared with what it answers, so it is one word of visible characters;
+// and in the local mode, which no provider signs anyone in to, it would promise a check nothing makes.
+func TestLoadRefusesAStepUpStrengthThatNamesNone(t *testing.T) {
+	const variable = "QUORUM_PLATFORM_OIDC_STEP_UP_ACR"
+	const noWord = variable + ": is no acr: it holds a space, a character that is not visible ASCII, or more than 200 characters: " +
+		"set it to one value of your provider's acr_values_supported, such as gold"
+
+	for name, tc := range map[string]struct {
+		vars map[string]string
+		want string
+	}{
+		"a word":                     {oidcEnv(map[string]string{variable: "gold"}), ""},
+		"200 characters":             {oidcEnv(map[string]string{variable: strings.Repeat("a", 200)}), ""},
+		"201 characters":             {oidcEnv(map[string]string{variable: strings.Repeat("a", 201)}), noWord},
+		"two words":                  {oidcEnv(map[string]string{variable: "silver gold"}), noWord},
+		"a tab":                      {oidcEnv(map[string]string{variable: "silver\tgold"}), noWord},
+		"a letter that is not ASCII": {oidcEnv(map[string]string{variable: "doré"}), noWord},
+		"no provider to ask it of": {map[string]string{variable: "gold"}, variable + ": names a strength to ask an identity provider for, and none is set: " +
+			"set an OIDC issuer, or remove it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, problems := Load(env(tc.vars), anyFile, noRead)
+
+			if tc.want == "" {
+				if len(problems) != 0 || cfg.OIDC == nil || cfg.OIDC.StepUpACR != tc.vars[variable] {
+					t.Fatalf("problems %v and OIDC %+v, want the value taken", problems, cfg.OIDC)
+				}
+				return
+			}
+			if len(problems) != 1 || problems[0].String() != tc.want {
+				t.Fatalf("problems %v, want exactly %q", problems, tc.want)
 			}
 		})
 	}

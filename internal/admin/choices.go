@@ -18,6 +18,7 @@ import (
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/audit"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
@@ -44,6 +45,7 @@ type SignIn struct {
 	IssuerHost  string `json:"issuerHost,omitempty" doc:"The host of the identity provider, which names it. Absent in the local mode."`
 	IdleSeconds int64  `json:"idleSeconds,omitempty" doc:"How long a session may sit unused before it ends, in seconds. Absent in the local mode."`
 	MaxSeconds  int64  `json:"maxSeconds,omitempty" doc:"How long a session may last at most, in seconds. Absent in the local mode."`
+	StepUpACR   string `json:"stepUpAcr,omitempty" doc:"The acr a sign-in must be of before a change of who can do what. Absent when the operator names none, and its strength is then not checked."`
 }
 
 // Certificate is the pair the app's port serves.
@@ -130,6 +132,18 @@ func (c Choices) signInLine() string {
 	}
 	idle, max := idleAndMax(c.SignIn)
 	return fmt.Sprintf("the identity provider at %s, a confidential client with PKCE S256; sessions end after %s idle and %s at most", c.SignIn.IssuerHost, idle, max)
+}
+
+func (c Choices) stepUpLine() string {
+	line := "a change of who can do what needs a sign-in from the last " + plural(int(authn.StepUpFor/time.Minute), "minute")
+	switch {
+	case c.SignIn.Mode == SignInLocal:
+		return line + ", with a new code from the console"
+	case c.SignIn.StepUpACR == "":
+		return line + "; its strength is not checked, set QUORUM_PLATFORM_OIDC_STEP_UP_ACR to name one"
+	default:
+		return fmt.Sprintf("%s, with the acr %q", line, c.SignIn.StepUpACR)
+	}
 }
 
 func (c Choices) transportLine() string {
@@ -238,6 +252,7 @@ func (b Bootstrap) line() string {
 func ChoiceLines(c Choices) []string {
 	lines := []string{
 		"sign-in: " + c.signInLine(),
+		"step-up: " + c.stepUpLine(),
 		"transport: " + c.transportLine(),
 	}
 	if c.Database != nil {
@@ -321,6 +336,7 @@ func (s Source) signIn() SignIn {
 	return SignIn{
 		Mode: SignInOIDC, IssuerHost: s.Config.OIDC.IssuerHost(),
 		IdleSeconds: int64(s.Config.SessionIdle / time.Second), MaxSeconds: int64(s.Config.SessionMax / time.Second),
+		StepUpACR: s.Config.OIDC.StepUpACR,
 	}
 }
 

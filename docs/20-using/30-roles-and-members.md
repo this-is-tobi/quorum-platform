@@ -114,8 +114,6 @@ The check holds when two admins lower each other at once. The platform decides t
 
 ## What this version does not hold
 
-This release holds no step-up for the admin, a fresh sign-in asked before an admin's change.
-
 Three permissions are named and granted to no role, and no route names one: `findings.export`, `proofs.view` and `keys.manage`.
 
 ## Next
