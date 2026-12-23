@@ -1,6 +1,6 @@
 # The audit trail
 
-The audit trail is the organization's record of who did what. An entry is written in the same transaction as the act it is about, so that neither is there without the other, and each entry holds the hash of its content and of the entry before it, so that a change of one shows in every one after it. This page says what an entry holds and never holds, how its hash is made, how the platform checks the chain each day and how to check it with a tool of your own, and what the chain does not bound.
+The audit trail is the organization's record of who did what. An entry is written in the same transaction as the act it is about, so that neither is there without the other, and each entry holds the hash of its content and of the entry before it, so that a change of one shows in every one after it. This page says what an entry holds and never holds, where an admin reads it, how its hash is made, how the platform checks the chain each day and how to check it with a tool of your own, and what the chain does not bound.
 
 ## An entry
 
@@ -64,6 +64,16 @@ Each act below leaves one entry, whose `detail` holds the keys listed and no oth
 
 **What it leaves to the log, on purpose:** what people read; a sign-in or a request that was refused, which has no act to be written with and which anyone could send to fill the trail; a session that ended by itself; a stored result that was refused when it was read; and the exchange of a CI job's token, since the run it was for names its binding.
 
+## The Audit log page
+
+An admin of the organization reads the trail on `Audit log`, at `/settings/audit`, in the sidebar's `Administration` group; any other role that opens the address is told which role can. The page holds, from the top:
+
+- **What the last check found:** `The chain holds`, with how many entries it read and when, or `The chain is broken at entry 812`, with why. The entries are shown in both cases.
+- **Two filters,** by what was done (`Roles and teams`, `Projects and settings`, `Decisions`, `Runs` or `Sign-ins`) and by project. Both are in the address, `/settings/audit?what=roles&project=example`, so a filtered log is a link to send.
+- **The entries,** newest first, 50 at a time: the number, when, who, what was done in words, and the project or the organization it was done on. A run and a finding lead to their pages.
+
+A name is the one the person, the team or the project has today, since an entry holds an id alone; a team that was deleted is said by the slug it had.
+
 ## The hash
 
 An entry's hash is the SHA-256 of its canonical JSON, written as [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) says: no space, the keys in order, and one way to write each string. It has exactly nine members: `v`, which is 1, `seq`, `at` in UTC with six decimals, `actor`, `action`, `object`, `project`, `detail` and `prev`, the hash of the entry before in lower-case hexadecimal digits. An id that is none is `null`.
@@ -86,8 +96,9 @@ The second hashes to `478f48e107674d1a6b3dff5bec0e6149addc02edcb5b181d05e6aadd8d
 
 The platform reads the chain from its first entry and computes every hash again when it starts, and then once a day: a check is due when the last one is 24 hours old, which each server looks at every ten minutes, and one server makes it, whatever their number. No act waits for a check. It reads 100,000 entries in under a second.
 
-What it finds is kept in the table `audit_checks`, and is said in four places:
+What it finds is kept in the table `audit_checks`, and is said in five places:
 
+- **[The Audit log page](#the-audit-log-page),** above the entries.
 - **The platform page and the start log,** in [their line `audit`](./10-the-boundary.md#runner-key-custody-and-audit).
 - **The log,** as an error, `the audit trail's chain is broken`, with the `entry` and `why`, once for each check that finds it so.
 - **The metrics,** on every server: `quorum_platform_audit_chain_broken`, 1 when the last check found the chain broken, and `quorum_platform_audit_checked_timestamp_seconds`, when that was, 0 before the first. An alert on the second catches a check that no longer runs.

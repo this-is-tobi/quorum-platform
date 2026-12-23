@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { ChartColumn, FolderGit, History, LayoutDashboard, ListChecks, ServerCog, Settings, Upload, Users, UsersRound } from '@lucide/vue'
+import { ChartColumn, FolderGit, History, LayoutDashboard, ListChecks, ScrollText, ServerCog, Settings, Upload, Users, UsersRound } from '@lucide/vue'
 import { pageNames } from '~/lib/words/shell'
 
 /** One entry of the sidebar: the route it names, its words and icon, and which group it belongs to. */
@@ -29,6 +29,7 @@ export const navItems: readonly NavItem[] = [
   { name: 'members', label: pageNames.members, icon: Users, scope: 'admin' },
   { name: 'teams', label: pageNames.teams, icon: UsersRound, scope: 'admin' },
   { name: 'platform', label: pageNames.platform, icon: ServerCog, scope: 'admin' },
+  { name: 'audit-log', label: pageNames.audit, icon: ScrollText, scope: 'admin' },
 ]
 
 // A page that belongs to another's item: a finding is the queue's, a run is the runs', the upload that has no project yet is the

@@ -98,7 +98,7 @@ describe('appShell', () => {
     expect(groups(wrapper)).toEqual([
       { label: 'Organization', items: ['Overview', 'Projects', 'Findings'] },
       { label: 'Acme payments', items: ['Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings'] },
-      { label: 'Administration', items: ['Members', 'Teams', 'Platform'] },
+      { label: 'Administration', items: ['Members', 'Teams', 'Platform', 'Audit log'] },
     ])
   })
 
@@ -158,6 +158,7 @@ describe('appShell', () => {
       '/settings/members',
       '/settings/teams',
       '/settings/platform',
+      '/settings/audit',
     ])
   })
 
@@ -180,6 +181,7 @@ describe('appShell', () => {
     ['/projects', 'Projects'],
     ['/settings/members', 'Members'],
     ['/settings/platform', 'Platform'],
+    ['/settings/audit', 'Audit log'],
   ])('marks the item of %s as the current page', async (path, label) => {
     const { wrapper } = await shell(path)
 
@@ -288,7 +290,7 @@ describe('appShell', () => {
 
       const sheet = document.body.querySelector('[role="dialog"]')!
       expect(document.getElementById(sheet.getAttribute('aria-labelledby')!)?.textContent).toBe('Sidebar')
-      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Projects', 'Findings', 'Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings', 'Members', 'Teams', 'Platform'])
+      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Projects', 'Findings', 'Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings', 'Members', 'Teams', 'Platform', 'Audit log'])
     })
 
     it('closes the sheet on a choice of a link, and on its own button', async () => {

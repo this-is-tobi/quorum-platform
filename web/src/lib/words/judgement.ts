@@ -16,7 +16,8 @@ const reasons = new Map([
   ['mitigated', 'mitigated'],
 ])
 
-const reasonWords = (reason: string) => reasons.get(reason) ?? reason
+/** The words of a reason, or the code itself of one a later version adds. */
+export const reasonWords = (reason: string) => reasons.get(reason) ?? reason
 
 /**
  * A judgement in the words of Decision 34: `undecided`, `true`, `false: wrong claim`,

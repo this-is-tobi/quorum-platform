@@ -99,6 +99,14 @@ test.describe('on the shared server, as the admin', () => {
     await opensHeading(page, 'What the platform chose')
   })
 
+  test('opens the audit log of the settings, filtered as its address says', async ({ page }) => {
+    await page.goto('/settings/audit?what=sign-ins')
+
+    await endsAt(page, '/settings/audit?what=sign-ins')
+    await opensHeading(page, 'Audit log')
+    await expect(page.getByRole('combobox', { name: 'What', exact: true })).toHaveValue('sign-ins')
+  })
+
   test('says an address that no route owns is no page of the platform, inside the shell', async ({ page }) => {
     await page.goto('/nothing/here')
 

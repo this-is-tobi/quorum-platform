@@ -103,8 +103,8 @@ async function chooseUpload(to: RouteLocationNormalized): Promise<true | RouteLo
  * The app's routes, each page loaded alone when it is first opened. The shell answers every path that is not the
  * API's, the sign-in's or an asset, so the router decides what a path shows (Decision 17): the overview, the
  * projects, the findings across projects, a project's dashboard, queue, findings, runs, upload, settings, members and the page where a person
- * allows a terminal's code, the upload that has no project yet, the members, the teams, a team and the
- * platform of the settings, and for a path it does not know the not-found page. 0.1.0's `/projects/:project/summary`
+ * allows a terminal's code, the upload that has no project yet, the members, the teams, a team, the
+ * platform and the audit log of the settings, and for a path it does not know the not-found page. 0.1.0's `/projects/:project/summary`
  * and `/admin` redirect to their new addresses, with the query and the hash kept, and `/upload` to the upload of the
  * project last visited.
  */
@@ -130,6 +130,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/settings/teams', name: 'teams', component: () => import('~/pages/TeamsPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.teams }] } },
   { path: '/settings/teams/:team', name: 'team', component: () => import('~/pages/TeamPage.vue'), meta: { layout: 'app', crumbs: route => [overview, { label: pageNames.teams, to: { name: 'teams' } }, { label: String(route.params.team) }] } },
   { path: '/settings/platform', name: 'platform', component: () => import('~/pages/PlatformPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.platform }] } },
+  { path: '/settings/audit', name: 'audit-log', component: () => import('~/pages/AuditLogPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.audit }] } },
   { path: '/admin', redirect: { name: 'members' } },
   { path: '/:path(.*)*', name: 'not-found', component: () => import('~/pages/NotFoundPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.nothingHere }] } },
 ]

@@ -121,6 +121,7 @@ describe('router', () => {
 
     expect((await go('/settings/members')).currentRoute.value.name).toBe('members')
     expect((await go('/settings/platform')).currentRoute.value.name).toBe('platform')
+    expect((await go('/settings/audit')).currentRoute.value.name).toBe('audit-log')
 
     expect((await go('/projects')).currentRoute.value.name).toBe('projects')
     const settings = await go('/projects/example/settings')
@@ -530,6 +531,7 @@ describe('route meta', () => {
     ['/settings/teams', ['Overview', 'Teams']],
     ['/settings/teams/payments', ['Overview', 'Teams', 'payments']],
     ['/settings/platform', ['Overview', 'Platform']],
+    ['/settings/audit', ['Overview', 'Audit log']],
     ['/nothing/here', ['Overview', 'Nothing here']],
   ])('names the crumbs of %s', async (path, labels) => {
     expect((await crumbsAt(path)).map(crumb => crumb.label)).toEqual(labels)
@@ -583,6 +585,7 @@ describe('routes', () => {
 
   it('names the routes of Decision 17 that have a page, each once', () => {
     expect(routes.map(route => route.name).filter(Boolean).sort()).toEqual([
+      'audit-log',
       'dashboard',
       'device',
       'finding',
