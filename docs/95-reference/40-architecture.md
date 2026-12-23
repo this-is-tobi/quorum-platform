@@ -29,6 +29,7 @@ make build        # builds the app, then the binary that embeds it
 make web-lint     # ESLint, vue-tsc and knip
 make web-test     # Vitest
 make e2e-web      # Playwright, in Chromium, Firefox and WebKit, against bin/quorum-platform; needs Docker
+make e2e-web-parts   # the same suite in six parts side by side, for a machine of ten cores or more
 make docs-screenshots   # writes the README's two screenshots from the suite's fixture, on purpose and never in CI; needs Docker
 ```
 
