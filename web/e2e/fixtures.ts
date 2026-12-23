@@ -118,9 +118,13 @@ async function signInRequest(request: APIRequestContext, subject: string, appURL
   expect(done.headers().location).not.toContain('/sign-in')
 }
 
-/** Signs `subject` in the page's browser, which then opens the app signed in. */
-export function signIn(page: Page, subject: string, appURL = main.appURL): Promise<void> {
-  return signInRequest(page.request, subject, appURL)
+/**
+ * Signs `subject` in the page's browser, which then opens the app signed in. The browser first forgets who was signed in:
+ * the platform begins no sign-in for a person who has a session.
+ */
+export async function signIn(page: Page, subject: string, appURL = main.appURL): Promise<void> {
+  await page.context().clearCookies()
+  await signInRequest(page.request, subject, appURL)
 }
 
 /** The body of a response that succeeded, as the caller says it is read: a response that did not fails the test with what it said. */

@@ -45,6 +45,8 @@ The sign-in page is a card in the middle of the screen, with the platform's mark
 
 **A sign-in is bound to its browser.** `GET /auth/login` gives the browser a cookie, `__Host-Http-qp-login`, whose value only that browser holds: the state sent to the provider is its hash. A callback opened in a browser that does not hold it is refused as `expired`, so nobody can send a person a callback of their own and sign them in to someone else's account. That cookie is `SameSite=Lax`, the only one that is, since the callback is a navigation from the provider's site; it lives ten minutes and is cleared at the callback.
 
+**A sign-in begins when the person asks for it.** A provider that holds a session of theirs may sign them in without a word, so when the browser says that a page of another site opened `GET /auth/login` (`Sec-Fetch-Site`), the person is sent to the sign-in page instead, with their `return`, and its button begins it. A person who is signed in already is sent to their `return` and begins nothing, since a second session would leave the first one alive with no browser that holds it: only a [step-up](#confirming-it-is-you) begins another, and it ends the one it was asked from.
+
 **Beginning a sign-in is bounded.** Anyone may begin one before signing in, and each writes a row, so a server begins at most ten a second, after a burst of ten, and the eleventh within the second is refused, 429 `request.throttled` with `Retry-After: 1`. At most 10 000 sign-ins wait for their callback at once, whichever server began them: past that a sign-in is refused, 503 `auth.unavailable`, `Too many sign-ins are under way: try again in a few minutes.`, and the log names the cap. Neither writes anything.
 
 ## The session's cookie

@@ -97,9 +97,18 @@ func encode(raw []byte) string { return base64.RawURLEncoding.EncodeToString(raw
 // holds of them, and the login keeps the session the request came with, whose person the
 // callback then holds the answer to. The parameter gives nothing by itself: what a session
 // counts for is what its ID token says, so that a request with it and no session is a sign-in.
+//
+// A provider that holds a session of the person may answer without asking them anything. So a sign-in that another site's page
+// begins is sent to the sign-in page, whose button asks for it. And a person who is signed in goes where they were going,
+// unless it is a step-up: a second session would leave the first alive with no browser that holds it.
 func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 	if !s.signsInThroughOIDC() {
 		http.NotFound(w, r)
+		return
+	}
+	stepUp, back := r.URL.Query().Get("step-up") == "true", returnPath(r.URL.Query().Get("return"))
+	if fromAnotherSite(r) {
+		redirect(w, "/sign-in?return="+url.QueryEscape(back))
 		return
 	}
 	if !s.loginAllowance().Allow() {
@@ -107,7 +116,6 @@ func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, problem.New(http.StatusTooManyRequests, "request.throttled", "Too many sign-ins begin at once: try again in a second."))
 		return
 	}
-	stepUp, back := r.URL.Query().Get("step-up") == "true", returnPath(r.URL.Query().Get("return"))
 	d := s.OIDC.current()
 	if d == nil {
 		if navigates(r) {
@@ -120,6 +128,17 @@ func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	id, session, err := s.held(ctx, r)
+	var none *problem.Problem
+	signedIn := err == nil
+	switch {
+	case err != nil && !errors.As(err, &none):
+		problem.Write(w, obs.Failure(ctx, err))
+		return
+	case signedIn && !stepUp:
+		redirect(w, back)
+		return
+	}
 	binding := randomBytes(32)
 	state := encode(hashOf(binding))
 	nonce := encode(randomBytes(32))
@@ -132,18 +151,11 @@ func (s *Sessions) login(w http.ResponseWriter, r *http.Request) {
 	options := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce)}
 	if stepUp {
 		options = append(options, s.OIDC.stepUpOptions()...)
-		id, session, err := s.held(ctx, r)
-		var none *problem.Problem
-		switch {
-		case errors.As(err, &none):
-		case err != nil:
-			problem.Write(w, obs.Failure(ctx, err))
-			return
-		default:
+		if signedIn {
 			login.StepUpPerson, login.StepUpSession = &session.PrincipalID, id
 		}
 	}
-	err := s.Store.WithOrg(ctx, func(q *db.Queries) error {
+	err = s.Store.WithOrg(ctx, func(q *db.Queries) error {
 		waiting, err := q.CountWaitingLogins(ctx, now)
 		if err != nil {
 			return err
@@ -180,6 +192,16 @@ func refusal(cause, code string, stepUp bool, back string) string {
 		target += "&step-up=true&return=" + url.QueryEscape(back)
 	}
 	return target
+}
+
+// fromAnotherSite says whether a browser says that a page of another origin sent it here. A browser that does not say is taken
+// at its request, as is an address the person typed or kept.
+func fromAnotherSite(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+		return false
+	}
+	return true
 }
 
 // navigates says whether the request is a browser's navigation, which asks for an HTML
