@@ -9,8 +9,10 @@ package obs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"runtime/debug"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -81,6 +83,9 @@ func InternalError(ctx context.Context, cause error) *problem.Problem {
 	Log(ctx).Error("internal error", "id", id, "error", cause)
 	return problem.Internal(id)
 }
+
+// Panicked is the cause of a failure that was a panic: the value it was given and the stack. It is called where the panic is recovered.
+func Panicked(value any) error { return fmt.Errorf("panic: %v\n%s", value, debug.Stack()) }
 
 // Failure is the problem a request that failed on the platform's side answers with (PF87). A request its client
 // abandoned, whose cause is context.Canceled while its own context is done, is no failure of the platform's: it

@@ -463,20 +463,23 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		stopBackground()
 		background.Wait()
 	}()
+	inBackground := func(every time.Duration, task string, run func()) {
+		background.Go(func() { keepRunning(backgroundCtx, deps.Logger, every, task, run) })
+	}
 	if deps.Store != nil {
-		background.Go(func() { watchDatabase(backgroundCtx, deps, database) })
-		background.Go(func() { keepTokenHouse(backgroundCtx, deps) })
-		background.Go(func() { keepAuditChecked(backgroundCtx, deps) })
+		inBackground(deps.ReadyEvery, "watching the database", func() { watchDatabase(backgroundCtx, deps, &database) })
+		inBackground(deps.HousekeepEvery, "deleting the tokens that ended", func() { keepTokenHouse(backgroundCtx, deps) })
+		inBackground(deps.HousekeepEvery, "checking the audit trail", func() { keepAuditChecked(backgroundCtx, deps) })
 		// What was stored unread for a release the platform now holds is read in the background, so that
 		// the probes and the sign-in never wait for a long list, and again at each housekeeping tick: a
 		// failure leaves the runs unread for the next pass.
-		background.Go(func() { readPending(backgroundCtx, cfg, deps) })
+		inBackground(deps.HousekeepEvery, "reading the results stored unread", func() { readPending(backgroundCtx, cfg, deps) })
 	}
 	if deps.Sessions != nil {
 		if issuerAway != nil {
-			background.Go(func() { watchIssuer(backgroundCtx, deps, issuerAway) })
+			inBackground(deps.IssuerRetryEvery, "looking for the issuer", func() { watchIssuer(backgroundCtx, deps, issuerAway) })
 		}
-		background.Go(func() {
+		inBackground(deps.HousekeepEvery, "deleting the sessions that ended", func() {
 			deps.Sessions.KeepHouse(backgroundCtx, deps.HousekeepEvery, func(err error) {
 				deps.Logger.Warn("deleting the sessions, logins and codes that ended failed", "error", err.Error())
 			})
@@ -591,6 +594,31 @@ func openDatabase(ctx context.Context, cfg config.Config, deps Deps, probes *int
 	}
 }
 
+// keepRunning runs a task of the background, which returns when it is done or when ctx ends. One that panics is logged and begun again
+// after every: nothing else recovers a goroutine of the server's own, so a panic there would end the process and every request it
+// answers.
+func keepRunning(ctx context.Context, logger *slog.Logger, every time.Duration, task string, run func()) {
+	for panics(logger, task, run) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
+// panics runs the task, and says whether it ended with a panic, which it logs.
+func panics(logger *slog.Logger, task string, run func()) (did bool) {
+	defer func() {
+		if v := recover(); v != nil {
+			did = true
+			logger.Error("a task of the platform's own failed, and is begun again", "task", task, "error", obs.Panicked(v).Error())
+		}
+	}()
+	run()
+	return false
+}
+
 // databaseStart is what the server found of its database before it bound a port.
 type databaseStart struct {
 	// ready and reason are what /readyz started from.
@@ -631,8 +659,8 @@ func prepareDatabase(ctx context.Context, deps Deps) (databaseStart, error) {
 // watchDatabase keeps /readyz in step with the database until ctx ends: it looks
 // every ReadyEvery, and when the answer changes it tells readiness and the log.
 // It says nothing while the answer stays, so that what else tells readiness
-// something is not undone at each look.
-func watchDatabase(ctx context.Context, deps Deps, last databaseStart) {
+// something is not undone at each look. The last answer is kept in last.
+func watchDatabase(ctx context.Context, deps Deps, last *databaseStart) {
 	ticker := time.NewTicker(deps.ReadyEvery)
 	defer ticker.Stop()
 	for {

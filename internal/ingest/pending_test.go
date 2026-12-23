@@ -515,6 +515,41 @@ func TestAPendingRunThatCannotBeReadIsSkippedAndTheNextIsRead(t *testing.T) {
 	}
 }
 
+// A stored result is read again at each start: one whose read panicked, and took the process with it, would stop every replica for as
+// long as it is stored.
+func TestAPendingRunWhoseReadPanicsIsLeftUnreadAndTheNextIsRead(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	for n := 1; n <= 2; n++ {
+		if rec := e.upload("alpha", distinct(t, "newer.json", n)); rec.Code != http.StatusAccepted {
+			t.Fatalf("upload %d answered %d %q", n, rec.Code, rec.Body)
+		}
+	}
+	panicking := func(_ context.Context, _ *db.Queries, run ingest.ReadRun) (ingest.Decided, error) {
+		if run.Number == 1 {
+			panic("no such verdict")
+		}
+		return ingest.Decided{}, nil
+	}
+	logs := &platformtest.LockedBuffer{}
+	ctx := obs.WithRequest(background, "", slog.New(slog.NewJSONHandler(logs, nil)))
+
+	deps := ingest.Deps{Store: e.Store, Contracts: holding(t, "9.0.0"), Limit: 1 << 20, AfterRead: []ingest.AfterRead{panicking}}
+	if err := ingest.ReadPending(ctx, deps); err != nil {
+		t.Fatalf("ReadPending = %v, want nil: a run whose read panics is no failure of the pass", err)
+	}
+
+	if status, _, _ := e.run("alpha", 1); status != "stored-unread" {
+		t.Errorf("the run whose read panicked is %q, want it left stored unread", status)
+	}
+	if status, _, _ := e.run("alpha", 2); status != "read" {
+		t.Errorf("the run after it is %q, want it read", status)
+	}
+	failed := logRecords(t, logs.String(), "a stored result could not be read")
+	if len(failed) != 1 || failed[0]["run"] != 1.0 || !strings.Contains(fmt.Sprint(failed[0]["error"]), "panic: no such verdict\n") {
+		t.Errorf("the log holds %v, want one error that names the run and the panic", failed)
+	}
+}
+
 func TestAPendingRunOverTheCapIsRefusedBeforeItIsUnpacked(t *testing.T) {
 	e := newEnv(t, platformtest.Options{})
 	if rec := e.upload("alpha", fixtureBytes(t, "newer.json")); rec.Code != http.StatusAccepted {
