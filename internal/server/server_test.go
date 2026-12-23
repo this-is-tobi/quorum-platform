@@ -447,6 +447,8 @@ func TestTheRoutersOwnRefusalsAreProblemsWithTheHeadersEveryResponseCarries(t *t
 	}{
 		{"a path nothing holds", server.Deps{Registry: &reg}, "GET", "/nowhere", nil, 404, "route.not-found", "", true},
 		{"a method a path does not take", server.Deps{Registry: &reg}, "PUT", "/fine", sameOrigin, 405, "route.method-not-allowed", "GET, HEAD", true},
+		{"a TRACE, which would answer the request's own headers", server.Deps{Registry: &reg}, "TRACE", "/fine", sameOrigin, 405, "route.method-not-allowed", "GET, HEAD", true},
+		{"a TRACE of the web app", server.Deps{Web: app}, "TRACE", "/", sameOrigin, 405, "route.method-not-allowed", "GET, HEAD", true},
 		{"a method the web app's paths do not take", server.Deps{Web: app}, "PUT", "/v1/nothing", sameOrigin, 405, "route.method-not-allowed", "GET, HEAD", true},
 		{"a GET of the web app's own that finds nothing under /v1/", server.Deps{Web: app}, "GET", "/v1/nothing", nil, 404, "", "", false},
 		{"a GET of the web app's own that finds nothing under /auth/", server.Deps{Web: app}, "GET", "/auth/nothing", nil, 404, "", "", false},
