@@ -40,6 +40,7 @@ type Project struct {
 	CreatedAt     time.Time      `json:"createdAt" doc:"When the project was added."`
 	ArchivedAt    *time.Time     `json:"archivedAt,omitempty" doc:"When the project was archived: it takes no new result. Absent while it is active."`
 	ArchivedBy    *Person        `json:"archivedBy,omitempty" doc:"Who archived it, as a decision names its decider. Absent while it is active."`
+	Permissions   []string       `json:"permissions,omitempty" doc:"What the person who asks may do on the project, in the words of the roles' table: the highest of their role in the organization, their own on the project and their teams'. Only the routes that list the projects and read one answer it."`
 	Summary       *Summary       `json:"summary,omitempty" doc:"What the project holds, in numbers of one snapshot. Only the route that reads one project answers it."`
 	Counts        *ProjectCounts `json:"counts,omitempty" doc:"What the list says of the project, in numbers of one snapshot. Only the route that lists the projects answers it."`
 }
@@ -84,6 +85,15 @@ func (p Project) archivedAs(at *time.Time, by string) Project {
 		p.ArchivedBy = &Person{Name: by}
 	}
 	return p
+}
+
+// words is a list of permissions as the API says them.
+func words(permissions []routes.Permission) []string {
+	out := make([]string, len(permissions))
+	for i, permission := range permissions {
+		out[i] = string(permission)
+	}
+	return out
 }
 
 func slugTaken(slug string) *problem.Problem {
@@ -187,18 +197,27 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		OperationID: "list-projects",
 		Method:      http.MethodGet,
 		Path:        "/v1/projects",
-		Summary:     "The projects of the organization, by slug, each with its counts",
-		Description: "The projects that are archived are left out unless archived says include or only.",
+		Summary:     "The projects the person holds a role on, by slug, each with its counts",
+		Description: "A role in the organization is held on every project. The projects that are archived are left out unless archived says include or only.",
 		Tags:        []string{"projects"},
 	}, authz.ProjectsRead, func(ctx context.Context, in *listInput) (*listOutput, error) {
+		person, err := authn.Require(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var held authz.Held
 		var rows []db.ListProjectsRow
 		var counts map[string]ProjectCounts
-		err := s.WithOrgSnapshot(ctx, func(q *db.Queries) error {
+		err = s.WithOrgSnapshot(ctx, func(q *db.Queries) error {
 			var err error
-			if rows, err = q.ListProjects(ctx, in.Archived); err != nil {
+			if held, err = authz.HeldBy(ctx, q, person); err != nil {
 				return err
 			}
-			counts, err = countsOf(ctx, q, store.Timestamp(clock()))
+			reach := held.Reach(authz.ProjectsRead)
+			if rows, err = q.ListProjects(ctx, db.ListProjectsParams{Archived: in.Archived, AllProjects: reach.All, Projects: reach.Projects}); err != nil {
+				return err
+			}
+			counts, err = countsOf(ctx, q, reach, store.Timestamp(clock()))
 			return err
 		})
 		if err != nil {
@@ -209,6 +228,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 			listed[i] = projectOf(r.Slug, r.Name, r.Repository, r.DefaultBranch, r.CreatedAt).archivedAs(r.ArchivedAt, r.ArchivedBy)
 			c := counts[r.Slug]
 			listed[i].Counts = &c
+			listed[i].Permissions = words(authz.PermissionsOn(held.On(r.ID)))
 		}
 		return &listOutput{Body: listed}, nil
 	})
@@ -221,15 +241,23 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		Description: "The summary counts the open findings by profile, what the judgements say, how long a person takes to decide, the age of the oldest open finding and the trend of the last runs, all of one snapshot of the database.",
 		Tags:        []string{"projects"},
 	}, authz.ProjectsRead, func(ctx context.Context, in *getInput) (*projectOutput, error) {
+		person, err := authn.Require(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var held authz.Roles
 		var row db.GetProjectRow
 		var summary Summary
-		err := s.WithOrgSnapshot(ctx, func(q *db.Queries) error {
+		err = s.WithOrgSnapshot(ctx, func(q *db.Queries) error {
 			var err error
 			if row, err = q.GetProject(ctx, in.Project); err != nil {
 				return err
 			}
 			id, err := q.ProjectIDBySlug(ctx, in.Project)
 			if err != nil {
+				return err
+			}
+			if held, err = authz.RolesOn(ctx, q, person, id); err != nil {
 				return err
 			}
 			summary, err = summaryOf(ctx, q, id, in.Project, store.Timestamp(clock()))
@@ -242,6 +270,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 			return nil, err
 		}
 		project := projectOf(row.Slug, row.Name, row.Repository, row.DefaultBranch, row.CreatedAt).archivedAs(row.ArchivedAt, row.ArchivedBy)
+		project.Permissions = words(authz.PermissionsOn(held))
 		project.Summary = &summary
 		return &projectOutput{Body: project}, nil
 	})

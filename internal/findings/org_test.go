@@ -1,12 +1,14 @@
 package findings_test
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"testing"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/findings"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 )
@@ -202,5 +204,71 @@ func TestACursorWalksTheQueueAcrossProjectsWithoutRepeatOrGapWhenProjectsTie(t *
 				t.Errorf("by %s the pages repeat or skip a finding: %v", sort, joined)
 			}
 		})
+	}
+}
+
+// A person of some projects has a queue across those, and every number under it is theirs.
+func TestTheQueueCountsTheProjectsHeld(t *testing.T) {
+	e := withThreeProjects(t)
+	own, _ := e.SignInOn("one", authz.Viewer, "beta")
+	team, _ := e.SignInThroughTeam("two", "reviewers", authz.Triager, "alpha")
+	e.SetTeamRoleOn("reviewers", authz.Viewer, "gamma")
+
+	for _, row := range []struct {
+		name, q              string
+		cookie               *http.Cookie
+		slugs                map[string]int
+		total, runs, discard int
+	}{
+		{"beta's viewer, everything", everything, own, map[string]int{"beta": 1}, 1, 1, 0},
+		{"beta's viewer, alpha by its name", everything + " project:alpha", own, map[string]int{}, 0, 0, 0},
+		{"alpha's team, everything", everything, team, map[string]int{"alpha": 9}, 9, 2, 0},
+		{"alpha's team, the archived gamma by its name", everything + " project:gamma", team, map[string]int{"gamma": 1}, 1, 1, 0},
+		{"the organization's viewer, everything", everything, e.viewer, map[string]int{"alpha": 9, "beta": 1}, 10, 3, 0},
+		{"beta's viewer, with the discarded hidden", "status:all judgement:all", own, map[string]int{"beta": 1}, 1, 1, 0},
+		{"alpha's team, with the discarded hidden", "status:all judgement:all", team, map[string]int{"alpha": 7}, 9, 2, 2},
+	} {
+		rec := e.Do(http.MethodGet, "/v1/findings?limit=200&q="+url.QueryEscape(row.q), row.cookie, "")
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: answered %d %q", row.name, rec.Code, rec.Body)
+			continue
+		}
+		queue := decoded[findings.Queue](t, rec)
+		shown := 0
+		for _, n := range row.slugs {
+			shown += n
+		}
+		if got := slugsOf(t, queue); !maps.Equal(got, row.slugs) || queue.Shown != shown || queue.Total != row.total || queue.ReadRuns != row.runs || queue.DiscardedHidden != row.discard {
+			t.Errorf("%s: lists %v, says %d of %d, %d runs read and %d discarded hidden, want %v, %d of %d, %d and %d",
+				row.name, got, queue.Shown, queue.Total, queue.ReadRuns, queue.DiscardedHidden, row.slugs, shown, row.total, row.runs, row.discard)
+		}
+	}
+
+	// The findings suppressed in a project they do not hold are not said to be hidden.
+	if rec := e.Do(http.MethodPost, "/v1/projects/alpha/findings/1/decisions", e.triager, `{"axis":"suppression","value":"suppressed","recheck":"file"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("suppressing answered %d %q", rec.Code, rec.Body)
+	}
+	for name, row := range map[string]struct {
+		cookie *http.Cookie
+		want   int
+	}{"beta's viewer": {own, 0}, "the organization's viewer": {e.viewer, 1}} {
+		queue := decoded[findings.Queue](t, e.Do(http.MethodGet, "/v1/findings?limit=200&q="+url.QueryEscape(everything), row.cookie, ""))
+		if queue.Hidden.Suppressed != row.want {
+			t.Errorf("%s is told of %d suppressed findings hidden, want %d", name, queue.Hidden.Suppressed, row.want)
+		}
+	}
+}
+
+// The word project never says that a project the person does not hold exists.
+func TestTheProjectWordOfAHiddenProjectListsNothing(t *testing.T) {
+	e := withThreeProjects(t)
+	own, _ := e.SignInOn("one", authz.Viewer, "alpha")
+
+	absent := e.Do(http.MethodGet, "/v1/findings?q=project:no-such", own, "")
+	for _, slug := range []string{"beta", "gamma"} {
+		rec := e.Do(http.MethodGet, "/v1/findings?q=project:"+slug, own, "")
+		if rec.Code != http.StatusOK || rec.Code != absent.Code || rec.Body.String() != absent.Body.String() {
+			t.Errorf("project:%s answers %d %q, want what a slug no project holds answers: %d %q", slug, rec.Code, rec.Body, absent.Code, absent.Body)
+		}
 	}
 }

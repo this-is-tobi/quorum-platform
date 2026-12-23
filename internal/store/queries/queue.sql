@@ -4,7 +4,8 @@
 -- judgement whose time has come is read as undecided, at the time the caller says it is.
 --
 -- The scope is a project (its id), every active project (neither a project nor a slug), or the project a slug
--- names, archived or not: the queue across projects leaves archived projects out unless its filter names one.
+-- names, archived or not: the queue across projects leaves archived projects out unless its filter names one. It is never more
+-- than the projects the caller holds: every one, or those listed, and none for a caller that names neither.
 -- The filter is the caller's: the status and the judgement, either of which may be all; a profile, empty for
 -- all; part of the file's path; the words of free text, each of which the finding's file, category, rule,
 -- function or summary holds; the list, which is empty for the kept and the unreviewed findings, all, or one of
@@ -75,7 +76,8 @@ with base as (
         (case sqlc.arg(sort)::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
     join projects p on p.id = fs.project_id
-    where (sqlc.narg(project_id)::uuid is null or fs.project_id = sqlc.narg(project_id)::uuid)
+    where (sqlc.arg(all_projects)::boolean or fs.project_id = any(sqlc.arg(projects)::uuid[]))
+      and (sqlc.narg(project_id)::uuid is null or fs.project_id = sqlc.narg(project_id)::uuid)
       and (sqlc.narg(project_slug)::text is null or p.slug = sqlc.narg(project_slug)::text)
       and (sqlc.narg(project_id)::uuid is not null or sqlc.narg(project_slug)::text is not null or p.archived_at is null)
       and (fs.merged_into is null or fs.number = sqlc.narg(number)::int)
@@ -158,7 +160,8 @@ with base as (
         (case sqlc.arg(sort)::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
     join projects p on p.id = fs.project_id
-    where (sqlc.narg(project_id)::uuid is null or fs.project_id = sqlc.narg(project_id)::uuid)
+    where (sqlc.arg(all_projects)::boolean or fs.project_id = any(sqlc.arg(projects)::uuid[]))
+      and (sqlc.narg(project_id)::uuid is null or fs.project_id = sqlc.narg(project_id)::uuid)
       and (sqlc.narg(project_slug)::text is null or p.slug = sqlc.narg(project_slug)::text)
       and (sqlc.narg(project_id)::uuid is not null or sqlc.narg(project_slug)::text is not null or p.archived_at is null)
       and fs.merged_into is null
@@ -190,11 +193,12 @@ select
 
 -- name: QueueReadRuns :one
 -- How many runs were read in the queue's scope, as QueueRows reads the scope: a project's, or every active
--- project's, or the project a slug names.
+-- project's, or the project a slug names, and never more than the projects the caller holds.
 select count(*)::int as read_runs
 from runs r
 join projects p on p.id = r.project_id
 where r.status = 'read'
+  and (sqlc.arg(all_projects)::boolean or r.project_id = any(sqlc.arg(projects)::uuid[]))
   and (sqlc.narg(project_id)::uuid is null or r.project_id = sqlc.narg(project_id)::uuid)
   and (sqlc.narg(project_slug)::text is null or p.slug = sqlc.narg(project_slug)::text)
   and (sqlc.narg(project_id)::uuid is not null or sqlc.narg(project_slug)::text is not null or p.archived_at is null);

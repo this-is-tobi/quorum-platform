@@ -193,19 +193,20 @@ with base as (
         (case $14::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
     join projects p on p.id = fs.project_id
-    where ($15::uuid is null or fs.project_id = $15::uuid)
-      and ($16::text is null or p.slug = $16::text)
-      and ($15::uuid is not null or $16::text is not null or p.archived_at is null)
+    where ($15::boolean or fs.project_id = any($16::uuid[]))
+      and ($17::uuid is null or fs.project_id = $17::uuid)
+      and ($18::text is null or p.slug = $18::text)
+      and ($17::uuid is not null or $18::text is not null or p.archived_at is null)
       and fs.merged_into is null
 ), m as (
     select base.number, base.list, base.suppression, base.matched_aside, base.listed, base.k1, base.k2, base.k3, base.k4,
-        base.matched_aside and (case $17::text when 'all' then true when 'suppressed' then base.suppression = 'suppressed'
+        base.matched_aside and (case $19::text when 'all' then true when 'suppressed' then base.suppression = 'suppressed'
                                 else base.suppression = 'none' end) as matched
     from base
 ), shown as (
     select number, list, suppression, matched_aside, listed, k1, k2, k3, k4, matched from m where matched and listed
 ), me as (
-    select number, list, suppression, matched_aside, listed, k1, k2, k3, k4, matched from m where m.number = $18::int
+    select number, list, suppression, matched_aside, listed, k1, k2, k3, k4, matched from m where m.number = $20::int
 )
 select
     (select count(*) from m)::int as total,
@@ -239,6 +240,8 @@ type QueueCountsParams struct {
 	Identity    string
 	List        string
 	Sort        string
+	AllProjects bool
+	Projects    []uuid.UUID
 	ProjectID   *uuid.UUID
 	ProjectSlug *string
 	Suppression string
@@ -283,6 +286,8 @@ func (q *Queries) QueueCounts(ctx context.Context, arg QueueCountsParams) (Queue
 		arg.Identity,
 		arg.List,
 		arg.Sort,
+		arg.AllProjects,
+		arg.Projects,
 		arg.ProjectID,
 		arg.ProjectSlug,
 		arg.Suppression,
@@ -326,20 +331,28 @@ select count(*)::int as read_runs
 from runs r
 join projects p on p.id = r.project_id
 where r.status = 'read'
-  and ($1::uuid is null or r.project_id = $1::uuid)
-  and ($2::text is null or p.slug = $2::text)
-  and ($1::uuid is not null or $2::text is not null or p.archived_at is null)
+  and ($1::boolean or r.project_id = any($2::uuid[]))
+  and ($3::uuid is null or r.project_id = $3::uuid)
+  and ($4::text is null or p.slug = $4::text)
+  and ($3::uuid is not null or $4::text is not null or p.archived_at is null)
 `
 
 type QueueReadRunsParams struct {
+	AllProjects bool
+	Projects    []uuid.UUID
 	ProjectID   *uuid.UUID
 	ProjectSlug *string
 }
 
 // How many runs were read in the queue's scope, as QueueRows reads the scope: a project's, or every active
-// project's, or the project a slug names.
+// project's, or the project a slug names, and never more than the projects the caller holds.
 func (q *Queries) QueueReadRuns(ctx context.Context, arg QueueReadRunsParams) (int32, error) {
-	row := q.db.QueryRow(ctx, queueReadRuns, arg.ProjectID, arg.ProjectSlug)
+	row := q.db.QueryRow(ctx, queueReadRuns,
+		arg.AllProjects,
+		arg.Projects,
+		arg.ProjectID,
+		arg.ProjectSlug,
+	)
 	var read_runs int32
 	err := row.Scan(&read_runs)
 	return read_runs, err
@@ -391,13 +404,14 @@ with base as (
         (case $22::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
     join projects p on p.id = fs.project_id
-    where ($23::uuid is null or fs.project_id = $23::uuid)
-      and ($24::text is null or p.slug = $24::text)
-      and ($23::uuid is not null or $24::text is not null or p.archived_at is null)
+    where ($23::boolean or fs.project_id = any($24::uuid[]))
+      and ($25::uuid is null or fs.project_id = $25::uuid)
+      and ($26::text is null or p.slug = $26::text)
+      and ($25::uuid is not null or $26::text is not null or p.archived_at is null)
       and (fs.merged_into is null or fs.number = $1::int)
 ), m as (
     select base.id, base.number, base.profile, base.file, base.category, base.last_seen_at, base.fingerprint, base.function, base.first_run, base.last_run, base.occurrences, base.first_seen_at, base.occurrence_id, base.list, base.line, base.rule, base.summary, base.confidence, base.kept_votes, base.total_votes, base.rank, base.judgement_id, base.judgement, base.judgement_reason, base.judgement_locations, base.judgement_expires_at, base.lifecycle_id, base.project_slug, base.project_name, base.judgement_expired, base.lifecycle, base.suppression_value, base.suppression_expires_at, base.suppression_expired, base.suppression, base.matched_aside, base.listed, base.k1, base.k2, base.k3, base.k4,
-        base.matched_aside and (case $25::text when 'all' then true when 'suppressed' then base.suppression = 'suppressed'
+        base.matched_aside and (case $27::text when 'all' then true when 'suppressed' then base.suppression = 'suppressed'
                                 else base.suppression = 'none' end) as matched
     from base
 )
@@ -449,6 +463,8 @@ type QueueRowsParams struct {
 	Identity    string
 	List        string
 	Sort        string
+	AllProjects bool
+	Projects    []uuid.UUID
 	ProjectID   *uuid.UUID
 	ProjectSlug *string
 	Suppression string
@@ -500,7 +516,8 @@ type QueueRowsRow struct {
 // judgement whose time has come is read as undecided, at the time the caller says it is.
 //
 // The scope is a project (its id), every active project (neither a project nor a slug), or the project a slug
-// names, archived or not: the queue across projects leaves archived projects out unless its filter names one.
+// names, archived or not: the queue across projects leaves archived projects out unless its filter names one. It is never more
+// than the projects the caller holds: every one, or those listed, and none for a caller that names neither.
 // The filter is the caller's: the status and the judgement, either of which may be all; a profile, empty for
 // all; part of the file's path; the words of free text, each of which the finding's file, category, rule,
 // function or summary holds; the list, which is empty for the kept and the unreviewed findings, all, or one of
@@ -550,6 +567,8 @@ func (q *Queries) QueueRows(ctx context.Context, arg QueueRowsParams) ([]QueueRo
 		arg.Identity,
 		arg.List,
 		arg.Sort,
+		arg.AllProjects,
+		arg.Projects,
 		arg.ProjectID,
 		arg.ProjectSlug,
 		arg.Suppression,

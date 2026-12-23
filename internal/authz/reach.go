@@ -81,34 +81,56 @@ type Reach struct {
 // Holds says whether the reach holds a project.
 func (r Reach) Holds(project uuid.UUID) bool { return r.All || slices.Contains(r.Projects, project) }
 
-// ReachOf is the projects p holds a permission on, read in the transaction q belongs to, which is the one that reads what
-// it narrows: a role taken away and a project's rows are then of one moment. A submit token has none: the one project it
-// names is asked by the route it is for.
-func ReachOf(ctx context.Context, q *db.Queries, p authn.Principal, permission routes.Permission) (Reach, error) {
+// Held is every role a person holds: the one in the organization, and the highest of their own and their teams' on each
+// project. Its zero value is no role at all.
+type Held struct {
+	organization Role
+	projects     map[uuid.UUID]Role
+}
+
+// HeldBy reads every role p holds, in the transaction q belongs to, which is the one that reads what it narrows: a role taken
+// away and a project's rows are then of one moment. A submit token holds none: the one project it names is asked by the route
+// it is for.
+func HeldBy(ctx context.Context, q *db.Queries, p authn.Principal) (Held, error) {
 	if p.ID == uuid.Nil || p.Scope != nil {
-		return Reach{}, nil
+		return Held{}, nil
 	}
 	rows, err := q.RolesHeld(ctx, p.ID)
 	if err != nil {
-		return Reach{}, err
+		return Held{}, err
 	}
-	var organization Role
-	held := map[uuid.UUID]Role{}
+	held := Held{projects: map[uuid.UUID]Role{}}
 	for _, row := range rows {
 		if row.ProjectID == nil {
-			organization = higher(organization, Role(row.Relation))
+			held.organization = higher(held.organization, Role(row.Relation))
 		} else {
-			held[*row.ProjectID] = higher(held[*row.ProjectID], Role(row.Relation))
+			held.projects[*row.ProjectID] = higher(held.projects[*row.ProjectID], Role(row.Relation))
 		}
 	}
-	if slices.Contains(permissions[organization], permission) {
-		return Reach{All: true}, nil
+	return held, nil
+}
+
+// On is the roles held on a project.
+func (h Held) On(project uuid.UUID) Roles {
+	return Roles{Organization: h.organization, Project: higher(h.organization, h.projects[project])}
+}
+
+// Reach is the projects a permission is held on.
+func (h Held) Reach(permission routes.Permission) Reach {
+	if slices.Contains(permissions[h.organization], permission) {
+		return Reach{All: true}
 	}
 	var reach Reach
-	for project, role := range held {
-		if slices.Contains(PermissionsOn(Roles{Organization: organization, Project: role}), permission) {
+	for project := range h.projects {
+		if slices.Contains(PermissionsOn(h.On(project)), permission) {
 			reach.Projects = append(reach.Projects, project)
 		}
 	}
-	return reach, nil
+	return reach
+}
+
+// ReachOf is the projects p holds a permission on, read as HeldBy reads them.
+func ReachOf(ctx context.Context, q *db.Queries, p authn.Principal, permission routes.Permission) (Reach, error) {
+	held, err := HeldBy(ctx, q, p)
+	return held.Reach(permission), err
 }

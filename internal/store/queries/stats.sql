@@ -433,7 +433,7 @@ join projects p on p.id = mp.project_id
 where (sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid;
 
 -- name: ProjectCountsAll :many
--- What the project list says of every project, in one statement: how many findings are open and how many of
+-- What the project list says of every project the caller holds, in one statement: how many findings are open and how many of
 -- those undecided and not suppressed, the days the oldest of them has been seen, and the last run received, of any status.
 -- A project with no run reads run 0, and one with no undecided finding reads no days: the columns are
 -- never null, so the caller reads the counts to know.
@@ -459,10 +459,12 @@ left join (
             age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
         from finding_state fs
         where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
+          and (sqlc.arg(all_projects)::boolean or fs.project_id = any(sqlc.arg(projects)::uuid[]))
     ) s
     group by s.project_id
 ) c on c.project_id = p.id
 left join lateral (
     select number, received_at, status, meta from runs where project_id = p.id order by number desc limit 1
 ) lr on true
+where sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])
 order by p.slug;

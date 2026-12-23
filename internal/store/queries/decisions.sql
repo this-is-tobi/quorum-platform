@@ -18,12 +18,15 @@ select number from findings where id = $1;
 -- The decision that holds one axis of a finding now: the one no other decision follows. Each axis is
 -- one chain, since a decision is followed by at most one and a chain has one first decision, so
 -- there is at most one. The decider is the name the person signed in under, or their subject when the
--- provider gave no name. A decision of a batch names it, and how many decisions the batch holds.
+-- provider gave no name. A decision of a batch names it, and how many decisions it made on the finding's own project:
+-- the whole number would tell a person of one project that the batch reached others.
 select d.id, d.axis, d.value, d.reason, d.locations, d.note, d.created_at, d.expires_at, d.supersedes,
        coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
-       d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size,
+       d.batch, (select count(*) from decisions b join findings bf on bf.id = b.finding_id
+                 where b.batch = d.batch and bf.project_id = f.project_id)::int as batch_size,
        d.decider_type, d.trigger, (case when d.decider_type = 'rule' then d.evidence end)::jsonb as rule_evidence
 from decisions d
+join findings f on f.id = d.finding_id
 left join principals p on p.id = d.decider_id
 where d.finding_id = $1 and d.axis = $2 and not exists (select 1 from decisions s where s.supersedes = d.id);
 
@@ -59,12 +62,14 @@ returning id;
 
 -- name: FindingDecisions :many
 -- Every decision of a finding on every axis, the newest first, with the name of the person who made it, and
--- for a decision of a batch the batch's id and how many decisions it holds.
+-- for a decision of a batch the batch's id and how many decisions it made on the finding's own project.
 select d.id, d.axis, d.value, d.reason, d.locations, d.note, d.created_at, d.expires_at, d.supersedes,
        coalesce(nullif(p.name, ''), p.subject, '')::text as decider,
-       d.batch, (select count(*) from decisions b where b.batch = d.batch)::int as batch_size,
+       d.batch, (select count(*) from decisions b join findings bf on bf.id = b.finding_id
+                 where b.batch = d.batch and bf.project_id = f.project_id)::int as batch_size,
        d.decider_type, d.trigger, (case when d.decider_type = 'rule' then d.evidence end)::jsonb as rule_evidence
 from decisions d
+join findings f on f.id = d.finding_id
 left join principals p on p.id = d.decider_id
 where d.finding_id = $1
 order by d.created_at desc, d.id;

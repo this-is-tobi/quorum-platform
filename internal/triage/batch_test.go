@@ -386,3 +386,71 @@ func TestABatchOfMoreThan100IsRefused(t *testing.T) {
 		t.Errorf("a batch of 100 recorded %d of %d, want 3 of 100", result.Recorded, len(result.Outcomes))
 	}
 }
+
+// An item of a project the person does not hold is answered as an item of a project that does not exist, and the others are
+// decided: neither the answer nor what it leaves undone says the project is there.
+func TestABatchSaysNothingOfAHiddenProjectsItem(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	e.AddProject("beta")
+	e.upload(findingsOf(t, 2))
+	e.uploadTo("beta", findingsOf(t, 2))
+	cookie, _ := e.SignInOn("one", authz.Triager, "alpha")
+
+	rec := e.batch(cookie, []map[string]any{item("alpha", 1), item("beta", 1), item("no-such", 1), item("alpha", 2)}, nil)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the batch answered %d %q, want 200", rec.Code, rec.Body)
+	}
+	result := decoded[batchResult](t, rec)
+	outcomes := make([]string, len(result.Outcomes))
+	for i, out := range result.Outcomes {
+		outcomes[i] = out.Outcome
+		if out.Outcome == "not-found" && (out.Decision != nil || out.Current != nil) {
+			t.Errorf("item %d of %s says %+v, want nothing but that it is not found", i, out.Project, out)
+		}
+	}
+	if want := []string{"recorded", "not-found", "not-found", "recorded"}; !slices.Equal(outcomes, want) || result.Recorded != 2 {
+		t.Errorf("the outcomes are %q with %d recorded, want %q with 2", outcomes, result.Recorded, want)
+	}
+	if got := e.count("select count(*) from decisions d join findings f on f.id = d.finding_id join projects p on p.id = f.project_id where p.slug = 'beta'"); got != 0 {
+		t.Errorf("beta holds %d decisions, want none", got)
+	}
+}
+
+// A decision says how many decisions its batch made on its own project, and never that it reached another: the whole
+// number would tell a person of one project that there are others.
+func TestABatchsSizeIsItsProjectsOwn(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	e.AddProject("beta")
+	e.upload(findingsOf(t, 2))
+	e.uploadTo("beta", findingsOf(t, 3))
+	items := []map[string]any{item("alpha", 1), item("alpha", 2), item("beta", 1), item("beta", 2), item("beta", 3)}
+
+	result := e.batched(items, nil)
+
+	own, _ := e.SignInOn("one", authz.Viewer, "alpha")
+	for name, row := range map[string]struct {
+		cookie  *http.Cookie
+		project string
+		want    int
+	}{
+		"alpha's viewer":               {own, "alpha", 2},
+		"the organization's, of alpha": {e.admin, "alpha", 2},
+		"the organization's, of beta":  {e.admin, "beta", 3},
+	} {
+		rec := e.Do(http.MethodGet, "/v1/projects/"+row.project+"/findings/1", row.cookie, "")
+		page := decoded[struct {
+			Decisions []decision `json:"decisions"`
+		}](t, rec)
+		if rec.Code != http.StatusOK || len(page.Decisions) != 1 || page.Decisions[0].Batch == nil || page.Decisions[0].Batch.ID != result.Batch || page.Decisions[0].Batch.Size != row.want {
+			t.Errorf("%s: the page answered %d with the decisions %+v, want one of the batch %s, which made %d here", name, rec.Code, page.Decisions, result.Batch, row.want)
+		}
+	}
+	// The answer to who recorded it says the same.
+	for i, out := range result.Outcomes {
+		want := map[string]int{"alpha": 2, "beta": 3}[out.Project]
+		if out.Decision == nil || out.Decision.Batch == nil || out.Decision.Batch.Size != want {
+			t.Errorf("item %d of %s says %+v, want a batch of %d", i, out.Project, out.Decision, want)
+		}
+	}
+}

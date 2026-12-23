@@ -117,11 +117,12 @@ func (q *Queries) GetProject(ctx context.Context, slug string) (GetProjectRow, e
 
 const listProjects = `-- name: ListProjects :many
 select
-    p.slug, p.name, p.repository, p.default_branch, p.created_at, p.archived_at,
+    p.id, p.slug, p.name, p.repository, p.default_branch, p.created_at, p.archived_at,
     coalesce(nullif(a.name, ''), a.subject, '')::text as archived_by
 from projects p
 left join principals a on a.id = p.archived_by
-where case $1::text
+where ($1::boolean or p.id = any($2::uuid[]))
+  and case $3::text
     when 'include' then true
     when 'only' then p.archived_at is not null
     else p.archived_at is null
@@ -129,7 +130,14 @@ end
 order by p.slug
 `
 
+type ListProjectsParams struct {
+	AllProjects bool
+	Projects    []uuid.UUID
+	Archived    string
+}
+
 type ListProjectsRow struct {
+	ID            uuid.UUID
 	Slug          string
 	Name          string
 	Repository    string
@@ -140,10 +148,10 @@ type ListProjectsRow struct {
 }
 
 // The projects of the organization, by slug: the active ones, or every one, or the archived ones, as the
-// caller's archived says (exclude, include or only). An archived project names who archived it as a
-// decision names its decider.
-func (q *Queries) ListProjects(ctx context.Context, archived string) ([]ListProjectsRow, error) {
-	rows, err := q.db.Query(ctx, listProjects, archived)
+// caller's archived says (exclude, include or only), of those the caller holds: every one, or those listed.
+// An archived project names who archived it as a decision names its decider.
+func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]ListProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listProjects, arg.AllProjects, arg.Projects, arg.Archived)
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +160,7 @@ func (q *Queries) ListProjects(ctx context.Context, archived string) ([]ListProj
 	for rows.Next() {
 		var i ListProjectsRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Slug,
 			&i.Name,
 			&i.Repository,

@@ -268,7 +268,7 @@
             "type": "string"
           },
           "size": {
-            "description": "How many decisions the batch recorded.",
+            "description": "How many decisions the batch recorded on the finding's project. A batch may reach other projects, which this says nothing of.",
             "format": "int64",
             "type": "integer"
           }
@@ -2592,6 +2592,16 @@
             "description": "The name people read, as the admin who added it wrote it.",
             "type": "string"
           },
+          "permissions": {
+            "description": "What the person who asks may do on the project, in the words of the roles' table: the highest of their role in the organization, their own on the project and their teams'. Only the routes that list the projects and read one answer it.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "repository": {
             "description": "The repository's address, https://\u003chost\u003e/\u003cowner\u003e/\u003cname\u003e.",
             "type": "string"
@@ -4633,7 +4643,7 @@
     },
     "/v1/findings": {
       "get": {
-        "description": "The same queue as a project's, with each row naming its project. Archived projects are left out unless the filter names one, project:\u003cslug\u003e; a slug no project holds lists nothing.",
+        "description": "The same queue as a project's, with each row naming its project. Archived projects are left out unless the filter names one, project:\u003cslug\u003e; a slug no project holds, or whose project the person holds no role on, lists nothing. Every count is of the same projects.",
         "operationId": "list-org-findings",
         "parameters": [
           {
@@ -4712,7 +4722,7 @@
             "description": "Error"
           }
         },
-        "summary": "The queue across projects: the findings of every active project, as the filter keeps them",
+        "summary": "The queue across projects: the findings of every active project the person holds a role on, as the filter keeps them",
         "tags": [
           "findings"
         ],
@@ -4754,7 +4764,7 @@
     },
     "/v1/projects": {
       "get": {
-        "description": "The projects that are archived are left out unless archived says include or only.",
+        "description": "A role in the organization is held on every project. The projects that are archived are left out unless archived says include or only.",
         "operationId": "list-projects",
         "parameters": [
           {
@@ -4799,7 +4809,7 @@
             "description": "Error"
           }
         },
-        "summary": "The projects of the organization, by slug, each with its counts",
+        "summary": "The projects the person holds a role on, by slug, each with its counts",
         "tags": [
           "projects"
         ],

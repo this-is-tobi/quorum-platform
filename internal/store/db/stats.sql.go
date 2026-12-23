@@ -709,14 +709,22 @@ left join (
             age_days(fs.first_seen_at, $1::timestamptz) as age
         from finding_state fs
         where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
+          and ($2::boolean or fs.project_id = any($3::uuid[]))
     ) s
     group by s.project_id
 ) c on c.project_id = p.id
 left join lateral (
     select number, received_at, status, meta from runs where project_id = p.id order by number desc limit 1
 ) lr on true
+where $2::boolean or p.id = any($3::uuid[])
 order by p.slug
 `
+
+type ProjectCountsAllParams struct {
+	Now         time.Time
+	AllProjects bool
+	Projects    []uuid.UUID
+}
 
 type ProjectCountsAllRow struct {
 	Slug                string
@@ -729,12 +737,12 @@ type ProjectCountsAllRow struct {
 	LastGaps            int32
 }
 
-// What the project list says of every project, in one statement: how many findings are open and how many of
+// What the project list says of every project the caller holds, in one statement: how many findings are open and how many of
 // those undecided and not suppressed, the days the oldest of them has been seen, and the last run received, of any status.
 // A project with no run reads run 0, and one with no undecided finding reads no days: the columns are
 // never null, so the caller reads the counts to know.
-func (q *Queries) ProjectCountsAll(ctx context.Context, now time.Time) ([]ProjectCountsAllRow, error) {
-	rows, err := q.db.Query(ctx, projectCountsAll, now)
+func (q *Queries) ProjectCountsAll(ctx context.Context, arg ProjectCountsAllParams) ([]ProjectCountsAllRow, error) {
+	rows, err := q.db.Query(ctx, projectCountsAll, arg.Now, arg.AllProjects, arg.Projects)
 	if err != nil {
 		return nil, err
 	}
