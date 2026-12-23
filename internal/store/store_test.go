@@ -513,7 +513,7 @@ func TestASnapshotReadsOneStateWhateverIsCommittedMeanwhile(t *testing.T) {
 	owner := d.Connect(t, d.OwnerConfig)
 	ctx := context.Background()
 	count := func(q *db.Queries) (int, error) {
-		projects, err := q.ListProjects(ctx, "include")
+		projects, err := q.ListProjects(ctx, db.ListProjectsParams{Archived: "include", AllProjects: true})
 		return len(projects), err
 	}
 

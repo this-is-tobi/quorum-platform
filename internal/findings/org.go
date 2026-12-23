@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
@@ -20,15 +21,16 @@ type orgInput struct {
 	Limit  int32  `query:"limit" default:"50" minimum:"1" maximum:"200" doc:"How many findings a page holds."`
 }
 
-// registerOrg adds the queue across projects, which needs findings.read of the organization.
+// registerOrg adds the queue across projects, which needs findings.read of any project and shows those it is held on.
 func registerOrg(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
 	api.RegisterHeld(a, reg, huma.Operation{
 		OperationID: "list-org-findings",
 		Method:      http.MethodGet,
 		Path:        "/v1/findings",
-		Summary:     "The queue across projects: the findings of every active project, as the filter keeps them",
+		Summary:     "The queue across projects: the findings of every active project the person holds a role on, as the filter keeps them",
 		Description: "The same queue as a project's, with each row naming its project. Archived projects are left out unless the filter " +
-			"names one, project:<slug>; a slug no project holds lists nothing.",
+			"names one, project:<slug>; a slug no project holds, or whose project the person holds no role on, lists nothing. Every count is " +
+			"of the same projects.",
 		Tags: []string{"findings"},
 	}, authz.FindingsRead, func(ctx context.Context, in *orgInput) (*queueOutput, error) {
 		filter, err := ParseOrgFilter(in.Q)
@@ -39,7 +41,11 @@ func registerOrg(a huma.API, reg *routes.Registry, s *store.Store, clock func() 
 		if err != nil {
 			return nil, err
 		}
-		queue, err := queueOf(ctx, s, "", filter, in.Sort, after, in.Limit, store.Timestamp(clock()))
+		person, err := authn.Require(ctx)
+		if err != nil {
+			return nil, err
+		}
+		queue, err := queueOf(ctx, s, person, "", filter, in.Sort, after, in.Limit, store.Timestamp(clock()))
 		if err != nil {
 			return nil, err
 		}

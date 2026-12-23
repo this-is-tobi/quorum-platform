@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/stats"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
@@ -28,10 +29,10 @@ type ProjectLastRun struct {
 	Gaps       *int      `json:"gaps,omitempty" doc:"The gaps a read run's result lists."`
 }
 
-// countsOf reads the counts of every project at once, by slug, in the snapshot q belongs to: one statement for
+// countsOf reads the counts of every project of the reach at once, by slug, in the snapshot q belongs to: one statement for
 // the organization, never one for each project.
-func countsOf(ctx context.Context, q *db.Queries, now time.Time) (map[string]ProjectCounts, error) {
-	rows, err := q.ProjectCountsAll(ctx, now)
+func countsOf(ctx context.Context, q *db.Queries, reach authz.Reach, now time.Time) (map[string]ProjectCounts, error) {
+	rows, err := q.ProjectCountsAll(ctx, db.ProjectCountsAllParams{Now: now, AllProjects: reach.All, Projects: reach.Projects})
 	if err != nil {
 		return nil, err
 	}

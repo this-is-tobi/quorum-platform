@@ -13,14 +13,15 @@ returning slug, name, repository, default_branch, created_at;
 
 -- name: ListProjects :many
 -- The projects of the organization, by slug: the active ones, or every one, or the archived ones, as the
--- caller's archived says (exclude, include or only). An archived project names who archived it as a
--- decision names its decider.
+-- caller's archived says (exclude, include or only), of those the caller holds: every one, or those listed.
+-- An archived project names who archived it as a decision names its decider.
 select
-    p.slug, p.name, p.repository, p.default_branch, p.created_at, p.archived_at,
+    p.id, p.slug, p.name, p.repository, p.default_branch, p.created_at, p.archived_at,
     coalesce(nullif(a.name, ''), a.subject, '')::text as archived_by
 from projects p
 left join principals a on a.id = p.archived_by
-where case sqlc.arg(archived)::text
+where (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[]))
+  and case sqlc.arg(archived)::text
     when 'include' then true
     when 'only' then p.archived_at is not null
     else p.archived_at is null

@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
@@ -287,18 +288,25 @@ func rowOf(r db.QueueRowsRow, across bool) (FindingRow, error) {
 }
 
 // scope is the findings a queue reads: a project's, every active project's, or the project a filter names, archived
-// or not (the queue across projects leaves an archived project out unless it is named).
+// or not (the queue across projects leaves an archived project out unless it is named), and of those the ones of the
+// projects in reach alone. Its zero value reads nothing.
 type scope struct {
+	reach   authz.Reach
 	project *uuid.UUID
 	slug    *string
 }
 
-// scopeOf is the scope of a queue across projects, from its filter.
-func scopeOf(f Filter) scope {
+// acrossProjects is the scope of a queue across the projects in reach, from its filter.
+func acrossProjects(reach authz.Reach, f Filter) scope {
 	if f.Project == "" {
-		return scope{}
+		return scope{reach: reach}
 	}
-	return scope{slug: &f.Project}
+	return scope{reach: reach, slug: &f.Project}
+}
+
+// ofProject is the scope of one project's queue, whose route was asked the permission of that project.
+func ofProject(id uuid.UUID) scope {
+	return scope{reach: authz.Reach{Projects: []uuid.UUID{id}}, project: &id}
 }
 
 // queueParams is what a filter and a sort ask of the queue's queries, in a scope and as of now.
@@ -308,7 +316,7 @@ func queueParams(in scope, f Filter, sort Sort, now time.Time) db.QueueRowsParam
 		texts = []string{}
 	}
 	return db.QueueRowsParams{
-		ProjectID: in.project, ProjectSlug: in.slug, Now: now, Status: f.Status, Judgement: f.Judgement, Profile: f.Profile, File: f.File, Texts: texts,
+		AllProjects: in.reach.All, Projects: in.reach.Projects, ProjectID: in.project, ProjectSlug: in.slug, Now: now, Status: f.Status, Judgement: f.Judgement, Profile: f.Profile, File: f.File, Texts: texts,
 		List: f.List, Level: f.Level, Run: f.Run, NewIn: f.New, AgeFrom: f.AgeFrom, AgeTo: f.AgeTo, Identity: f.Identity,
 		Suppression: suppressionOf(f), Sort: string(sort),
 	}
@@ -325,6 +333,7 @@ func suppressionOf(f Filter) string {
 // countsParams is the same filter, sort and scope, asked of the query that counts and places a finding.
 func countsParams(p db.QueueRowsParams) db.QueueCountsParams {
 	return db.QueueCountsParams{
+		AllProjects: p.AllProjects, Projects: p.Projects,
 		Status: p.Status, Judgement: p.Judgement, Now: p.Now, Profile: p.Profile, File: p.File, Texts: p.Texts, Level: p.Level, Run: p.Run,
 		NewIn: p.NewIn, AgeFrom: p.AgeFrom, AgeTo: p.AgeTo, Identity: p.Identity, Suppression: p.Suppression, List: p.List, Sort: p.Sort,
 		ProjectID: p.ProjectID, ProjectSlug: p.ProjectSlug, Number: p.Number,
@@ -332,13 +341,13 @@ func countsParams(p db.QueueRowsParams) db.QueueCountsParams {
 }
 
 // queueOf reads a page of a queue as the filter keeps it, in the sort and as of now. project is the slug of the project
-// whose queue it is, or empty for the queue across projects. It answers the rows, how many the filter shows over
-// every page, how many findings the scope holds, how many discarded ones the filter hides, the runs that were read,
-// the latest of them for a project's queue, and the cursor of the next page.
-func queueOf(ctx context.Context, s *store.Store, project string, f Filter, sort Sort, after *cursor, limit int32, now time.Time) (Queue, error) {
+// whose queue it is, or empty for the queue across the projects the person holds findings.read on. It answers the rows,
+// how many the filter shows over every page, how many findings the scope holds, how many discarded ones the filter
+// hides, the runs that were read, the latest of them for a project's queue, and the cursor of the next page.
+func queueOf(ctx context.Context, s *store.Store, person authn.Principal, project string, f Filter, sort Sort, after *cursor, limit int32, now time.Time) (Queue, error) {
 	out := Queue{Rows: []FindingRow{}}
 	err := s.WithOrgRead(ctx, func(q *db.Queries) error {
-		in := scopeOf(f)
+		var in scope
 		var id uuid.UUID
 		if project != "" {
 			var err error
@@ -347,7 +356,13 @@ func queueOf(ctx context.Context, s *store.Store, project string, f Filter, sort
 			} else if err != nil {
 				return err
 			}
-			in = scope{project: &id}
+			in = ofProject(id)
+		} else {
+			reach, err := authz.ReachOf(ctx, q, person, authz.FindingsRead)
+			if err != nil {
+				return err
+			}
+			in = acrossProjects(reach, f)
 		}
 		params := queueParams(in, f, sort, now)
 		// One row more than the page, to know whether another page follows.
@@ -381,7 +396,9 @@ func queueOf(ctx context.Context, s *store.Store, project string, f Filter, sort
 			}
 			out.Rows = append(out.Rows, row)
 		}
-		read, err := q.QueueReadRuns(ctx, db.QueueReadRunsParams{ProjectID: params.ProjectID, ProjectSlug: params.ProjectSlug})
+		read, err := q.QueueReadRuns(ctx, db.QueueReadRunsParams{
+			AllProjects: params.AllProjects, Projects: params.Projects, ProjectID: params.ProjectID, ProjectSlug: params.ProjectSlug,
+		})
 		if err != nil {
 			return err
 		}
@@ -477,7 +494,7 @@ func pageOf(ctx context.Context, s *store.Store, project string, number int32, f
 		} else if err != nil {
 			return err
 		}
-		params := queueParams(scope{project: &id}, Filter{Status: all, Judgement: all, List: all, Suppression: all}, SortLevel, now)
+		params := queueParams(ofProject(id), Filter{Status: all, Judgement: all, List: all, Suppression: all}, SortLevel, now)
 		params.Number, params.RowLimit = &number, 1
 		rows, err := q.QueueRows(ctx, params)
 		if err != nil {
@@ -491,7 +508,7 @@ func pageOf(ctx context.Context, s *store.Store, project string, number int32, f
 		if err != nil {
 			return err
 		}
-		placed := queueParams(scope{project: &id}, f, sort, now)
+		placed := queueParams(ofProject(id), f, sort, now)
 		placed.Number = &number
 		counts, err := q.QueueCounts(ctx, countsParams(placed))
 		if err != nil {
@@ -599,7 +616,11 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		if err != nil {
 			return nil, err
 		}
-		queue, err := queueOf(ctx, s, in.Project, filter, in.Sort, after, in.Limit, store.Timestamp(clock()))
+		person, err := authn.Require(ctx)
+		if err != nil {
+			return nil, err
+		}
+		queue, err := queueOf(ctx, s, person, in.Project, filter, in.Sort, after, in.Limit, store.Timestamp(clock()))
 		if err != nil {
 			return nil, err
 		}

@@ -168,14 +168,13 @@ func readable(ctx context.Context, s *store.Store, checker Checker, person authn
 		return nil, err
 	}
 	for _, slug := range slugs {
+		// Asked of a project that does not exist too, whose id is none: the two are told apart by no time either.
 		id, exists := known[slug]
-		if !exists {
-			continue
+		err := checker.Check(ctx, person, authz.ProjectsRead, authz.Object{Kind: authz.KindProject, ID: id})
+		if err != nil && !isDenied(err) {
+			return nil, err
 		}
-		if err := checker.Check(ctx, person, authz.ProjectsRead, authz.Object{Kind: authz.KindProject, ID: id}); err != nil {
-			if !isDenied(err) {
-				return nil, err
-			}
+		if err != nil || !exists {
 			delete(known, slug)
 		}
 	}
@@ -254,10 +253,16 @@ func RecordBatch(ctx context.Context, s *store.Store, checker Checker, person au
 			result.Recorded++
 		}
 	}
-	// A decision's batch says how many decisions it holds, which is known when the last item was tried.
+	// A decision's batch says how many decisions it made on the finding's project, which is known when the last item was tried.
+	made := map[string]int{}
 	for _, out := range result.Outcomes {
 		if out.Decision != nil {
-			out.Decision.Batch.Size = result.Recorded
+			made[out.Project]++
+		}
+	}
+	for _, out := range result.Outcomes {
+		if out.Decision != nil {
+			out.Decision.Batch.Size = made[out.Project]
 		}
 	}
 	return result, nil
@@ -271,7 +276,7 @@ type batchInput struct {
 
 type batchOutput struct{ Body DecisionBatchResult }
 
-// registerBatch adds the batch's route. The route holds decisions.write of the organization; RecordBatch asks it of each project.
+// registerBatch adds the batch's route. The route asks decisions.write of any project; RecordBatch asks it of each project.
 func registerBatch(a huma.API, reg *routes.Registry, s *store.Store, checker Checker, failure *huma.Response, clock func() time.Time) {
 	api.RegisterHeld(a, reg, huma.Operation{
 		OperationID: "record-decisions",

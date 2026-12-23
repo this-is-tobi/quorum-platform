@@ -220,8 +220,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The queue across projects: the findings of every active project, as the filter keeps them
-         * @description The same queue as a project's, with each row naming its project. Archived projects are left out unless the filter names one, project:<slug>; a slug no project holds lists nothing.
+         * The queue across projects: the findings of every active project the person holds a role on, as the filter keeps them
+         * @description The same queue as a project's, with each row naming its project. Archived projects are left out unless the filter names one, project:<slug>; a slug no project holds, or whose project the person holds no role on, lists nothing. Every count is of the same projects.
          */
         get: operations["list-org-findings"];
         put?: never;
@@ -257,8 +257,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The projects of the organization, by slug, each with its counts
-         * @description The projects that are archived are left out unless archived says include or only.
+         * The projects the person holds a role on, by slug, each with its counts
+         * @description A role in the organization is held on every project. The projects that are archived are left out unless archived says include or only.
          */
         get: operations["list-projects"];
         put?: never;
@@ -928,7 +928,7 @@ export interface components {
             id: string;
             /**
              * Format: int64
-             * @description How many decisions the batch recorded.
+             * @description How many decisions the batch recorded on the finding's project. A batch may reach other projects, which this says nothing of.
              */
             size: number;
         };
@@ -2086,6 +2086,8 @@ export interface components {
             defaultBranch: string;
             /** @description The name people read, as the admin who added it wrote it. */
             name: string;
+            /** @description What the person who asks may do on the project, in the words of the roles' table: the highest of their role in the organization, their own on the project and their teams'. Only the routes that list the projects and read one answer it. */
+            permissions?: string[] | null;
             /** @description The repository's address, https://<host>/<owner>/<name>. */
             repository: string;
             /** @description The name its routes and its pages call it by: lower-case letters, digits, dots, underscores and hyphens. */

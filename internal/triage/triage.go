@@ -165,10 +165,10 @@ type RuleEvidence struct {
 	FoundIn  int           `json:"foundIn,omitempty"`
 }
 
-// BatchRef names the batch a decision was recorded in, and how many decisions it holds.
+// BatchRef names the batch a decision was recorded in, and how many decisions it made on the same project.
 type BatchRef struct {
 	ID   uuid.UUID `json:"id" format:"uuid" doc:"The batch's id, one for the request that recorded it."`
-	Size int       `json:"size" doc:"How many decisions the batch recorded."`
+	Size int       `json:"size" doc:"How many decisions the batch recorded on the finding's project. A batch may reach other projects, which this says nothing of."`
 }
 
 // Expired says when a not exploitable judgement, or a suppression, stopped holding.

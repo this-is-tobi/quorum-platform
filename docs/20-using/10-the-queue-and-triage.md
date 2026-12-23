@@ -43,10 +43,10 @@ With no filter the queue is the open findings nobody judged, of every profile, k
 
 The answer holds, besides the rows:
 
-- **`shown`**, how many findings the filter keeps, over every page, and **`total`**, how many the project holds (across projects, the active projects together; on a filter that names a project, that project's, archived or not).
+- **`shown`**, how many findings the filter keeps, over every page, and **`total`**, how many the project holds (across projects, the active projects the person holds a role on together; on a filter that names a project, that project's, archived or not).
 - **`discardedHidden`**, how many discarded findings the filter hides: those that the rest of the filter keeps and the `list` it asks for leaves out. Discarded findings are hidden unless asked for, and counted, so that a person who sees none knows that some are there; unreviewed findings are never hidden by default.
 - **`hidden`**, `{ "suppressed" }`: how many suppressed findings the filter leaves out, those the rest of the filter keeps and whose [suppression](#suppression) holds now, which the queue says under its list. It is none when the filter asks for them, with `suppression:suppressed` or `suppression:all`.
-- **`readRuns`**, how many runs of the project were read so far, which tells a project no run reached from one whose runs left it no finding (across projects, the runs of every active project).
+- **`readRuns`**, how many runs of the project were read so far, which tells a project no run reached from one whose runs left it no finding (across projects, the runs of every active project the person holds a role on).
 - **`lastRun`**, the latest run that was read, with its number, its `view` (`full` or `public`) and the commit its review's diff ended at, `head`, when its source names one. It is absent until a run was read.
 
 ### Pages
@@ -135,7 +135,7 @@ An action decides the findings selected in one request, each with the decision a
 
 ### Across projects
 
-`/findings` is the queue of every active project: the same rows with a `Project` column first, a `Project` filter, and each finding linked to its project's page. A decision is made in the project of the row, and one batch may hold findings of several projects. The numbers of two projects' findings are their own, which the project column tells apart.
+`/findings` is the queue of every active project the person holds a role on: the same rows with a `Project` column first, a `Project` filter, and each finding linked to its project's page. A decision is made in the project of the row, and one batch may hold findings of several projects. The numbers of two projects' findings are their own, which the project column tells apart.
 
 ### The keys of the queue
 
@@ -159,7 +159,7 @@ The cards of the wide column are:
 - **Votes · kept by <k> of <t>**, one for each lens: `reachability  keep  <its reasoning>`, `reject`, or `failed: <quorum's words>`, a reasoning cut after six lines with `Show all`.
 - **Context**, with **Coverage** when the result measured it, `the cited line: partial`; **Related**, the code the voters were shown beside it: `src/db/client.ts:10-24, the definition of query`, `src/routes/items.ts:31-40, a caller of runQuery (cut)`, and `(read at <commit>, <the merge base | HEAD | the reviewed commit>)` for where it was read, taken from the page's own fields, or `none: <quorum's words>`; and **Proof**, `not validated: no validator runs on this platform yet`.
 
-Beside them, or under the head on a phone, come the triage card, **Decisions**, the newest first, each as `<what it decided> · <who> · <how long ago>`, then `· expires <date>` for a not exploitable one (`· never expires` where an admin decided it has no date) and `· in a batch of <n>` for a decision a batch made, with its note under it, or `None yet.`; a suppression says itself, `Suppressed by <name> · until <date> · re-check when its row changes · <how long ago>` (`never expires` where it has no date), its lifting `Suppression lifted by <name>` or `Suppression lifted by the rule: its row changed in run #<n>`, and one that ran out of its days has `Suppression expired on <date>` over them, with no time; and **History · <r> runs**, [the history](./20-runs-and-history.md#the-history-line), newest first, each run's `#<n>` a link to that run and each path in a monospaced face, the first ten and `Show all <r> runs` for the rest, among them `#14 not seen, the run had a gap (<reason>), so no evidence`, `#13 not seen, the profile asked its finder nothing, so no evidence` and `#15 not seen, no <scanner> report was read, so no evidence`.
+Beside them, or under the head on a phone, come the triage card, **Decisions**, the newest first, each as `<what it decided> · <who> · <how long ago>`, then `· expires <date>` for a not exploitable one (`· never expires` where an admin decided it has no date) and `· in a batch of <n>` for a decision a batch made, `<n>` counting those it made on this project, with its note under it, or `None yet.`; a suppression says itself, `Suppressed by <name> · until <date> · re-check when its row changes · <how long ago>` (`never expires` where it has no date), its lifting `Suppression lifted by <name>` or `Suppression lifted by the rule: its row changed in run #<n>`, and one that ran out of its days has `Suppression expired on <date>` over them, with no time; and **History · <r> runs**, [the history](./20-runs-and-history.md#the-history-line), newest first, each run's `#<n>` a link to that run and each path in a monospaced face, the first ten and `Show all <r> runs` for the rest, among them `#14 not seen, the run had a gap (<reason>), so no evidence`, `#13 not seen, the profile asked its finder nothing, so no evidence` and `#15 not seen, no <scanner> report was read, so no evidence`.
 
 Every text of a result or of a person, a summary, a path, a rule, a quote, a note, is drawn as text and never read as markup.
 

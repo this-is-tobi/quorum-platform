@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
+	"github.com/this-is-tobi/quorum-platform/internal/projects"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 )
 
@@ -319,5 +321,46 @@ func TestAProjectIsMadeByThePersonWhoAddedIt(t *testing.T) {
 
 	if by != person.ID.String() {
 		t.Errorf("created_by = %s, want %s", by, person.ID)
+	}
+}
+
+// A project says what the person who reads it may do there, which is what a page draws its controls by.
+func TestAProjectSaysWhatItsReaderMayDo(t *testing.T) {
+	p := platformtest.New(t, platformtest.Options{})
+	p.AddProject("alpha")
+	p.AddProject("beta")
+	organization, _ := p.SignIn("ada", authz.Admin)
+	viewer, _ := p.SignIn("vic", authz.Viewer)
+	own, _ := p.SignInOn("one", authz.Admin, "alpha")
+	raised, raisedPerson := p.SignIn("two", authz.Viewer)
+	p.SetRoleOn(raisedPerson.ID, authz.Triager, "beta")
+
+	reads := []string{"projects.read", "runs.read", "findings.read"}
+	decides := append(slices.Clone(reads), "runs.upload", "decisions.write")
+	projectAdmin := append(slices.Clone(decides), "projects.write", "settings.write", "members.read", "members.write")
+	organizationAdmin := append(slices.Clone(projectAdmin), "projects.manage", "settings.read")
+	for name, row := range map[string]struct {
+		cookie *http.Cookie
+		want   map[string][]string
+	}{
+		"the organization's admin":         {organization, map[string][]string{"alpha": organizationAdmin, "beta": organizationAdmin}},
+		"the organization's viewer":        {viewer, map[string][]string{"alpha": reads, "beta": reads}},
+		"alpha's admin":                    {own, map[string][]string{"alpha": projectAdmin}},
+		"a viewer who is a triager on one": {raised, map[string][]string{"alpha": reads, "beta": decides}},
+	} {
+		var listed []projects.Project
+		decode(t, p.Do(http.MethodGet, "/v1/projects", row.cookie, ""), &listed)
+		if len(listed) != len(row.want) {
+			t.Errorf("%s is listed %d projects, want %d", name, len(listed), len(row.want))
+		}
+		for _, project := range listed {
+			var one projects.Project
+			decode(t, p.Do(http.MethodGet, "/v1/projects/"+project.Slug, row.cookie, ""), &one)
+			for from, got := range map[string][]string{"the list": project.Permissions, "the project": one.Permissions} {
+				if got, want := slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(row.want[project.Slug])); !slices.Equal(got, want) {
+					t.Errorf("%s says %s may do %q on %s, want %q", from, name, got, project.Slug, want)
+				}
+			}
+		}
 	}
 }
