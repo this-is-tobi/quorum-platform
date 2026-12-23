@@ -624,8 +624,9 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
           <h1 class="text-xl font-semibold tracking-tight">
             {{ pageNames.findings }}
           </h1>
-          <p v-if="heading" class="mt-1 text-sm text-muted-foreground">
-            <ShownText :text="heading" />
+          <!-- The line has its room before the list of projects it counts from is read, so that the rows stay where they are. -->
+          <p class="mt-1 min-h-5 text-sm text-muted-foreground">
+            <ShownText v-if="heading" :text="heading" />
           </p>
         </div>
         <Button v-if="mayUpload" as-child variant="outline">
