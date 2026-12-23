@@ -155,6 +155,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The audit trail, newest first
+         * @description Who did what, on what and when, 50 entries a page, with what the last check of the chain found. An entry holds ids, and the names are the ones those ids have now.
+         */
+        get: operations["list-audit-entries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/config": {
         parameters: {
             query?: never;
@@ -1013,6 +1033,63 @@ export interface components {
             /** @description The quorum release of a run stored, not read. */
             version?: string;
         };
+        AuditEntry: {
+            /**
+             * @description What was done.
+             * @enum {string}
+             */
+            action: "decision.recorded" | "device-sign-in.allowed" | "device-sign-in.denied" | "match.confirmed" | "match.split" | "member.role-changed" | "project.archived" | "project.changed" | "project.created" | "project.member-role-changed" | "project.restored" | "project.team-role-changed" | "rules.applied" | "rules.changed" | "run.received" | "session.began" | "session.ended" | "team.created" | "team.deleted" | "team.member-added" | "team.member-removed" | "team.renamed" | "triage-settings.changed" | "trust-binding.removed" | "trust-binding.saved";
+            /** @description Who acted. */
+            actor: components["schemas"]["AuditSubject"];
+            /**
+             * Format: date-time
+             * @description When it was recorded.
+             */
+            at: string;
+            /** @description The keys of the action, each a text, a whole number or a yes or no. */
+            detail: {
+                [key: string]: unknown;
+            };
+            /** @description The entry's hash, in hexadecimal digits. */
+            hash: string;
+            /** @description What it was done to. */
+            object: components["schemas"]["AuditSubject"];
+            /** @description The person the detail names beside the object, as the one put in a team. */
+            person?: components["schemas"]["AuditSubject"];
+            /** @description The project it was done on. Absent for an act of the organization. */
+            project?: components["schemas"]["AuditProject"];
+            /**
+             * Format: int64
+             * @description The entry's number, from 1 with no gap.
+             */
+            seq: number;
+        };
+        AuditPage: {
+            /** @description What the last check of the chain found. Absent before the first. */
+            check?: components["schemas"]["ChainCheck"];
+            /** @description The entries, newest first. */
+            entries: components["schemas"]["AuditEntry"][];
+            /** @description The cursor that reads the next page. Absent on the last. */
+            next?: string;
+        };
+        AuditProject: {
+            /** @description The project's id. */
+            id: string;
+            /** @description The name the project has now. */
+            name?: string;
+            /** @description The project's slug. */
+            slug?: string;
+        };
+        AuditSubject: {
+            /** @description Its id, and for a run or a finding its number in the project. A ci job has its trust binding's. Absent for a rule and the platform. */
+            id?: string;
+            /** @description For a person, the host of the issuer they signed in through. Absent for the local sign-in. */
+            issuerHost?: string;
+            /** @description The name it has now, and for a ci job the name its trust binding had. Absent when the platform holds none: the entry names what was there, which may be gone. */
+            name?: string;
+            /** @description What it is. Who acted is a person, a ci job, a rule or the platform. What was acted on is a person, a team, a project, a trust-binding, a device-sign-in, the organization, a run or a finding. */
+            type: string;
+        };
         BatchItem: {
             /**
              * Format: int64
@@ -1191,6 +1268,30 @@ export interface components {
             /** @description The name the certificate is for. */
             name: string;
         };
+        ChainCheck: {
+            /**
+             * Format: date-time
+             * @description When the chain was read.
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description The number of the first entry that does not hold. Absent when all do.
+             */
+            brokenAt?: number;
+            /**
+             * Format: int64
+             * @description How many entries hold, from the first: all of them, unless the chain is broken.
+             */
+            entries: number;
+            /** @description Whether every entry is what was recorded, as far as the chain can say: it has no key, so whoever owns the database can write one that holds. */
+            holds: boolean;
+            /**
+             * @description What is wrong there. changed: the entry is not what was recorded. unlinked: it does not follow the entry before it. missing: there is no entry of that number.
+             * @enum {string}
+             */
+            why?: "changed" | "unlinked" | "missing";
+        };
         ChangeLine: {
             /**
              * Format: int64
@@ -1219,6 +1320,8 @@ export interface components {
             run: number;
         };
         Choices: {
+            /** @description What the last check of the audit trail's chain found. Absent before the first, and with no database. */
+            audit?: components["schemas"]["ChainCheck"];
             /** @description The first admin's variable, when it is set. */
             bootstrap?: components["schemas"]["Bootstrap"];
             /** @description What the platform trusts of CI. */
@@ -3463,6 +3566,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Attention"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-audit-entries": {
+        parameters: {
+            query?: {
+                /** @description The next of a page before, as that page gave it. */
+                cursor?: string;
+                /** @description The actions to list, separated by commas: each an action, such as member.role-changed, or what comes before its dot for every action of its kind, such as team. Default: all. */
+                action?: string[];
+                /** @description A project's slug. One that no project holds lists nothing. */
+                project?: string;
+                /** @description A person's id: what they did, and what was done to them. */
+                person?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
                 };
             };
             /** @description Error */

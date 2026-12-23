@@ -111,7 +111,7 @@ An admin reads what the platform chose on the platform page, `/settings/platform
 | `Storage` | What the deployer stated of the volume's encryption, or that nothing was stated | `QUORUM_PLATFORM_STORAGE_ENCRYPTED` |
 | `Runner` | None in this version: it validates nothing itself, and results arrive by upload or from CI | None |
 | `Keys` | None in this version: the platform holds no provider key | None |
-| `Audit` | None in this version: the log has a line for each request, with no person and no content | `QUORUM_PLATFORM_LOG_FORMAT`, `QUORUM_PLATFORM_LOG_LEVEL` |
+| `Audit` | That every act is recorded in [the audit trail](../30-security/40-the-audit-trail.md), and what the last check of its chain found | None |
 | `quorum releases` | The releases of quorum it reads, and how many it holds | None: the releases are vendored in the binary |
 | `Content security policy` | Whether it is enforced, and the reports received since the start | `QUORUM_PLATFORM_CSP_REPORT_ONLY` |
 | `Uploads` | The largest result and how many are read at once | `QUORUM_PLATFORM_MAX_RESULT_BYTES` |
@@ -120,7 +120,7 @@ An admin reads what the platform chose on the platform page, `/settings/platform
 
 After `Uploads` the page draws a card of its own, `Triage`, which is no line of the log: the organization's expiries, `Not exploitable holds for` and `A suppression holds for`, in days, 180 each until an admin sets others, with `Save`. An admin (`settings.write`) edits them; a role that reads the page and may not write reads `A not exploitable judgement holds 180 days; a suppression 180 days.`, with the days the organization holds. The days are an organization's choice that the database keeps, [not a setting of the deployment](./10-the-queue-and-triage.md#when-a-judgement-expires).
 
-The page reads nothing else and holds no secret: no database address or password, no client secret and no session key. A card of a choice the platform makes no line for, such as the database's with no database, is not drawn. The page is an admin's (`settings.read`); another role that opens it is told which role can. The sidebar shows it, as `Platform` under `Administration`, to an admin alone.
+The page reads nothing else and holds no secret: no database address or password, no client secret and no session key. A card of a choice the platform makes no line for, such as the database's and the audit trail's with no database, is not drawn. The page is an admin's (`settings.read`); another role that opens it is told which role can. The sidebar shows it, as `Platform` under `Administration`, to an admin alone.
 
 ## What the platform prints at start
 

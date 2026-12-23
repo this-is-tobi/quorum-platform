@@ -31,10 +31,11 @@ Each route names the permission it needs, and the permission is one of three kin
 | `settings.write` | Setting the organization's expiries, the days a not exploitable judgement and a suppression hold, in [the platform page's `Triage` card](./10-the-queue-and-triage.md#when-a-judgement-expires), deciding that a not exploitable judgement never expires, and setting a project's [rule that resolves](./10-the-queue-and-triage.md#a-rule-that-resolves) a finding | no | no | yes |
 | `members.read` | The list of members and their roles, the teams, and who holds what on a project | no | no | yes |
 | `members.write` | Giving a member a role, changing it or taking it away, making a team and saying who is in it, and giving a person or a team a role on a project | no | no | yes |
+| `audit.read` | [The audit trail](../30-security/40-the-audit-trail.md): who did what | no | no | yes |
 
 [The API](../95-reference/10-api.md#the-routes-so-far) names the permission of each route it holds, and the document's `x-permission` names it on each operation, with what it is asked of as its `x-permission-of`. The routes of the projects, the runs, the findings and the decisions are each under the permission above. The organization's expiries are read under `findings.read`, so that every role reads the days the dialogs that record a judgement say, and set under `settings.write`. A project's rule is read under `projects.read` and set under `settings.write`.
 
-**A request is refused, never guessed.** A request with no session is answered 401 `auth.required`. A request whose person's role does not hold the permission is answered 403 `authz.denied`, with the title `Your role cannot do this.`. A person who holds no role on a project is answered 404 `project.not-found` on each of its routes, with the bytes a project that does not exist is answered with: they are not told it is there. Two permissions are the organization's alone, `projects.manage` and `settings.read`: no role on a project holds them, an admin's included. A role that cannot be read, because the database did not answer, is a 500 and never a role.
+**A request is refused, never guessed.** A request with no session is answered 401 `auth.required`. A request whose person's role does not hold the permission is answered 403 `authz.denied`, with the title `Your role cannot do this.`. A person who holds no role on a project is answered 404 `project.not-found` on each of its routes, with the bytes a project that does not exist is answered with: they are not told it is there. Three permissions are the organization's alone, `projects.manage`, `settings.read` and `audit.read`: no role on a project holds them, an admin's included. A role that cannot be read, because the database did not answer, is a 500 and never a role.
 
 ## A person with no role
 
@@ -51,7 +52,7 @@ They need an admin to give them one, and the admin needs to know who they are: t
 | Triage a finding or a batch, confirm or split a proposal | | yes | yes | `decisions.write` |
 | Edit a project, and set what its CI may submit | | | yes | `projects.write` |
 | Add a project, archive it and restore it | | | yes | `projects.manage` |
-| Members and the platform's choices | | | yes | `members.read`, `members.write`, `settings.read` |
+| Members, the platform's choices and the audit trail | | | yes | `members.read`, `members.write`, `settings.read`, `audit.read` |
 | Set how long a not exploitable judgement and a suppression hold, decide that a not exploitable judgement never expires, and set a project's rule that resolves a finding | | | yes | `settings.write` |
 
 The app does not keep this table. It reads each role and the permissions the platform holds for it from `GET /v1/config`, which answers `roles` as a list, the lowest role first, each `{ "name", "permissions" }`; a page that cannot do what a person's role cannot says which roles can, from that list: `Your role, viewer, cannot upload: a triager or an admin can.` A page of a project asks it of the role held on that project, which `GET /v1/projects` answers as each project's `role` and `permissions`. The sidebar's `Administration` group, `Members`, `Teams` and `Platform`, is the organization's admin's: an admin of a project alone does not see it.
@@ -115,7 +116,7 @@ The check holds when two admins lower each other at once. The platform decides t
 
 This release holds no step-up for the admin, a fresh sign-in asked before an admin's change.
 
-Four permissions are named and granted to no role, and no route names one: `findings.export`, `proofs.view`, `keys.manage` and `audit.read`.
+Three permissions are named and granted to no role, and no route names one: `findings.export`, `proofs.view` and `keys.manage`.
 
 ## Next
 

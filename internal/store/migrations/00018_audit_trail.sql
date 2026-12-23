@@ -26,8 +26,8 @@ create policy tenant on audit_entries for all
     using (org_id = app_org()) with check (org_id = app_org());
 grant select, insert on audit_entries to quorum_platform_app;
 
--- What each check of the chain found: the last entry it read, whose number and hash the later checks compare the chain with,
--- since a chain cut short holds as one that was never longer. An entry that does not hold is named with why.
+-- What each check of the chain found: the last entry that held, and the first that did not with why. The later checks compare
+-- the chain with where the last whole one ended, since a chain cut short holds as one that was never longer.
 create table audit_checks (
     org_id uuid not null references organizations (id),
     at timestamptz not null,

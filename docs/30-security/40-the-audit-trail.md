@@ -1,6 +1,6 @@
 # The audit trail
 
-The audit trail is the organization's record of who did what. An entry is written in the same transaction as the act it is about, so that neither is there without the other, and each entry holds the hash of its content and of the entry before it, so that a change of one shows in every one after it. This page says what an entry holds and never holds, how its hash is made, how to check the chain with a tool of your own, and what the chain does not bound.
+The audit trail is the organization's record of who did what. An entry is written in the same transaction as the act it is about, so that neither is there without the other, and each entry holds the hash of its content and of the entry before it, so that a change of one shows in every one after it. This page says what an entry holds and never holds, how its hash is made, how the platform checks the chain each day and how to check it with a tool of your own, and what the chain does not bound.
 
 ## An entry
 
@@ -82,6 +82,35 @@ It hashes to `420fcb17d34cbac35be9976da3bb61548755e19dc64ec974847c449cd76bb64d`,
 
 The second hashes to `478f48e107674d1a6b3dff5bec0e6149addc02edcb5b181d05e6aadd8dc2ddfc`. A line's end is no part of what is hashed.
 
+## The daily check
+
+The platform reads the chain from its first entry and computes every hash again when it starts, and then once a day: a check is due when the last one is 24 hours old, which each server looks at every ten minutes, and one server makes it, whatever their number. No act waits for a check. It reads 100,000 entries in under a second.
+
+What it finds is kept in the table `audit_checks`, and is said in four places:
+
+- **The platform page and the start log,** in [their line `audit`](./10-the-boundary.md#runner-key-custody-and-audit).
+- **The log,** as an error, `the audit trail's chain is broken`, with the `entry` and `why`, once for each check that finds it so.
+- **The metrics,** on every server: `quorum_platform_audit_chain_broken`, 1 when the last check found the chain broken, and `quorum_platform_audit_checked_timestamp_seconds`, when that was, 0 before the first. An alert on the second catches a check that no longer runs.
+- **The API:** `GET /v1/audit` answers it as `check`, beside [the entries](../95-reference/10-api.md#the-routes-so-far).
+
+A check compares the chain with where the last check that found it whole ended, too. That is how it sees that the last entries are gone, or that one was changed and every hash after it computed again: each of the two leaves a chain that holds by itself.
+
+## When the chain is broken
+
+A check stops at the first entry that does not hold, and says its number and one word:
+
+| Word | What is there |
+| --- | --- |
+| `changed` | The entry is not what was recorded: its hash is not its content's, or an earlier check read another hash at that number |
+| `unlinked` | The entry does not follow the one before it, which was changed with its own hash computed again |
+| `missing` | There is no entry of that number: it was deleted, or the chain now ends before an entry that an earlier check read |
+
+**Nothing stops.** The platform goes on, and the trail takes the acts that follow: refusing them would let whoever broke the chain stop the platform.
+
+**What broke it had the database's own access,** since the role the platform connects as can neither change nor delete an entry. Find who held the owner's credentials, and compare the table `audit_entries` with a backup from before the last check that held, whose date is in `audit_checks`.
+
+**Each check says it again until the rows are what they were.** Putting them back from the backup is what makes the chain hold: a check that found it broken changes nothing of what the next compares. When the last entries were taken away, the acts recorded since took their numbers, and the two cannot both be in the chain: keep a copy of the table before you put the rows back.
+
 ## Check it with a tool of your own
 
 Nothing in the chain is secret, so a check needs the entries and a SHA-256. Read the entries with `psql`, as a role that may read the table, with the organization bound as [every read is](../95-reference/20-data-model.md#tenancy):
@@ -130,9 +159,9 @@ Keep the last number and the last hash it prints somewhere the database's owner 
 
 ## What it does not bound
 
-**The chain has no key.** Whoever owns the database can rewrite an entry and every hash after it, and the chain then holds. It bounds the application, whose role can only add, and a hand edit that did not compute the rest again.
+**The chain has no key.** Whoever owns the database can rewrite an entry, every hash after it and the checks kept, and the chain then holds. It bounds the application, whose role can only add, and a hand edit that did not compute the rest again.
 
-**A chain cut short holds.** The entries that are left are numbered from 1 and follow one another, so the chain alone does not say that its last ones are gone: the last hash you kept does.
+**What was recorded since the last check can go unseen.** The entries that are left are numbered from 1 and follow one another, so when the last ones are taken away before a check read them, no check says so: a last hash that you kept yourself does. Nor does a check say that the whole database was put back to an earlier day, since the checks kept went back with it.
 
 **It says what was done through the platform,** and nothing of what was done to the database or to the cluster beside it.
 

@@ -50,21 +50,23 @@ const (
 	SettingsWrite  routes.Permission = "settings.write"
 	MembersRead    routes.Permission = "members.read"
 	MembersWrite   routes.Permission = "members.write"
+	// AuditRead reads the audit trail.
+	AuditRead routes.Permission = "audit.read"
 )
 
-// permissions are what each role holds. findings.export, proofs.view, keys.manage and
-// audit.read are reserved for the versions that need them and are granted to no role:
+// permissions are what each role holds. findings.export, proofs.view and
+// keys.manage are reserved for the versions that need them and are granted to no role:
 // they are not atoms either, so a route cannot name one before its version registers it.
 var permissions = func() map[Role][]routes.Permission {
 	viewer := []routes.Permission{ProjectsRead, RunsRead, FindingsRead}
 	triager := append(slices.Clone(viewer), RunsUpload, DecisionsWrite)
-	admin := append(slices.Clone(triager), ProjectsWrite, ProjectsManage, MembersRead, MembersWrite, SettingsRead, SettingsWrite)
+	admin := append(slices.Clone(triager), ProjectsWrite, ProjectsManage, MembersRead, MembersWrite, SettingsRead, SettingsWrite, AuditRead)
 	return map[Role][]routes.Permission{Viewer: viewer, Triager: triager, Admin: admin}
 }()
 
 // organizationAlone are the permissions no role on a project holds, however high: adding and archiving projects, and reading
-// what the platform chose, are the organization's.
-var organizationAlone = []routes.Permission{ProjectsManage, SettingsRead}
+// what the platform chose and what everyone did, are the organization's.
+var organizationAlone = []routes.Permission{ProjectsManage, SettingsRead, AuditRead}
 
 // init makes the atoms known to the registry of routes, which refuses a route that
 // names a permission nothing defines. Whatever names one of these constants imports

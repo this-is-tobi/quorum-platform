@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/quorum-platform/internal/admin"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
@@ -23,7 +24,7 @@ const (
 	localSignIn = "sign-in: a one-time code printed on the console, for this machine alone; the session cookie of this machine has no __Host- prefix"
 	runner      = "runner: none: this version validates nothing itself; results arrive by upload or from CI"
 	custody     = "key custody: none: the platform holds no provider key in this version"
-	audit       = "audit: no audit store in this version; the log has a line for each request, with no person and no content"
+	unchecked   = "audit: every act is recorded in a hash chain, checked each day; not checked yet"
 	quorum      = "quorum: reads results of quorum 0.18.0 to 0.21.x (5 releases held); a newer one is stored, not read, until the platform is updated"
 	database    = "database: PostgreSQL 16.4, row-level security forced on 15 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS not used"
 	unstated    = "storage: the volume's encryption is not stated: set QUORUM_PLATFORM_STORAGE_ENCRYPTED (the chart's config.storageEncrypted)"
@@ -82,20 +83,20 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			[]string{
 				oidcSignIn,
 				"transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads, ciGitHub,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, enforced, uploads, ciGitHub,
 			},
 		},
 		{
 			"the local mode on this machine's loopback, nothing stated",
 			storage(local(base()), nil),
-			[]string{localSignIn, "transport: plaintext on this machine's loopback", database, unstated, runner, custody, audit, quorum, enforced, uploads, ciGitHub},
+			[]string{localSignIn, "transport: plaintext on this machine's loopback", database, unstated, runner, custody, unchecked, quorum, enforced, uploads, ciGitHub},
 		},
 		{
 			"TLS that ends in front of the platform",
 			storage(transport(base(), admin.TransportInFront, nil), &no),
 			[]string{
 				oidcSignIn, "transport: TLS ends in front of the platform: the hop to the pod is plaintext",
-				database, "storage: not encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads, ciGitHub,
+				database, "storage: not encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, enforced, uploads, ciGitHub,
 			},
 		},
 		{
@@ -103,7 +104,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			policy(storage(base(), &yes), false, 3),
 			[]string{
 				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, "policy: report-only, 3 reports since start", uploads, ciGitHub,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, "policy: report-only, 3 reports since start", uploads, ciGitHub,
 			},
 		},
 		{
@@ -111,7 +112,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			policy(base(), true, 1),
 			[]string{
 				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, "policy: content security policy enforced, 1 report since start", uploads, ciGitHub,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, "policy: content security policy enforced, 1 report since start", uploads, ciGitHub,
 			},
 		},
 		{
@@ -119,7 +120,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			bootstrap(base(), 0),
 			[]string{
 				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads, ciGitHub,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, enforced, uploads, ciGitHub,
 				"first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; no admin yet",
 			},
 		},
@@ -128,7 +129,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			bootstrap(base(), 2),
 			[]string{
 				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads, ciGitHub,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, enforced, uploads, ciGitHub,
 				"first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; 2 admins now, so it does nothing",
 			},
 		},
@@ -137,7 +138,7 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 			bootstrap(base(), 1),
 			[]string{
 				oidcSignIn, "transport: TLS to the pod, certificate for platform.example.com, expires 2027-03-01",
-				database, "storage: encrypted at rest, as the deployer states", runner, custody, audit, quorum, enforced, uploads, ciGitHub,
+				database, "storage: encrypted at rest, as the deployer states", runner, custody, unchecked, quorum, enforced, uploads, ciGitHub,
 				"first admin: named by QUORUM_PLATFORM_BOOTSTRAP_ADMIN until an admin exists; 1 admin now, so it does nothing",
 			},
 		},
@@ -148,6 +149,28 @@ func TestTheChoicesSayWhatThisDeploymentChose(t *testing.T) {
 				t.Errorf("the lines are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
 			}
 		})
+	}
+}
+
+func TestTheAuditLineSaysWhatTheLastCheckFound(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	const kept = "audit: every act is recorded in a hash chain, checked each day; "
+	for _, tc := range []struct {
+		name  string
+		check *audit.ChainCheck
+		want  string
+	}{
+		{"no check yet", nil, unchecked},
+		{"a chain that holds", &audit.ChainCheck{At: at, Entries: 1204, Holds: true}, kept + "checked 2026-01-02 03:04 UTC, 1204 entries, the chain holds"},
+		{"one entry", &audit.ChainCheck{At: at, Entries: 1, Holds: true}, kept + "checked 2026-01-02 03:04 UTC, 1 entry, the chain holds"},
+		{"no entry", &audit.ChainCheck{At: at, Holds: true}, kept + "checked 2026-01-02 03:04 UTC, 0 entries, the chain holds"},
+		{"a broken chain", &audit.ChainCheck{At: at, Entries: 811, BrokenAt: 812, Why: audit.Changed}, kept + "checked 2026-01-02 03:04 UTC: the chain is broken at entry 812 (changed)"},
+	} {
+		c := base()
+		c.Audit = tc.check
+		if got := admin.ChoiceLines(c); !slices.Contains(got, tc.want) {
+			t.Errorf("%s: the lines are\n%s\nwant among them\n%s", tc.name, strings.Join(got, "\n"), tc.want)
+		}
 	}
 }
 
@@ -169,7 +192,7 @@ func TestTheDatabaseLineSaysWhatTheConnectionIs(t *testing.T) {
 	}
 	c.Database = nil
 	for _, line := range admin.ChoiceLines(c) {
-		if strings.HasPrefix(line, "database:") {
+		if strings.HasPrefix(line, "database:") || strings.HasPrefix(line, "audit:") {
 			t.Errorf("with no database a line still says %q", line)
 		}
 	}
@@ -288,7 +311,7 @@ func TestTheSourceReadsTheSettingsAndTheCounters(t *testing.T) {
 	want := []string{
 		"sign-in: the identity provider at keycloak.example.com, a confidential client with PKCE S256; sessions end after 30m idle and 8h at most",
 		"transport: TLS ends in front of the platform: the hop to the pod is plaintext",
-		unstated, runner, custody, audit,
+		unstated, runner, custody,
 		"quorum: reads no release of quorum: every result is stored, not read",
 		"policy: report-only, 2 reports since start",
 		"uploads: results up to 16.0 MiB, 4 read at once",
@@ -319,6 +342,9 @@ func TestTheAdminReadsWhatThePlatformChoseAndNoOneElseDoes(t *testing.T) {
 	}
 	if choices.Database == nil || choices.Database.Tables != 25 || !choices.Database.OwnsNone || choices.Database.Role != "quorum_platform_app" {
 		t.Errorf("the database is %+v, want the app's role under 25 forced tables", choices.Database)
+	}
+	if choices.Audit != nil {
+		t.Errorf("the audit trail was checked as %+v, want no check before the first", choices.Audit)
 	}
 	if choices.Bootstrap == nil || choices.Bootstrap.Admins != 1 {
 		t.Errorf("the bootstrap is %+v, want the variable set and the one admin of the issuer counted", choices.Bootstrap)

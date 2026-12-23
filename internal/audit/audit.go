@@ -61,19 +61,29 @@ func Read(ctx context.Context, q *db.Queries, after int64, page int32) ([]Record
 	}
 	read := make([]Recorded, len(rows))
 	for i, row := range rows {
-		detail, err := readDetail(row.Detail)
-		if err != nil {
-			return nil, fmt.Errorf("the detail of entry %d of the audit trail: %w", row.Seq, err)
-		}
-		read[i] = Recorded{
-			Entry: Entry{
-				Actor: Actor{Type: row.ActorType, ID: idOf(row.ActorID)}, Action: Action(row.Action),
-				ObjectType: row.ObjectType, ObjectID: row.ObjectID, Project: idOf(row.ProjectID), Detail: detail,
-			},
-			Seq: row.Seq, At: row.At, Prev: Hash(row.PrevHash), Hash: Hash(row.Hash),
+		if read[i], err = recorded(row); err != nil {
+			return nil, err
 		}
 	}
 	return read, nil
+}
+
+// recorded is a row of the chain as the entry it is, and an error for one that no append wrote.
+func recorded(row db.ReadAuditChainRow) (Recorded, error) {
+	detail, err := ReadDetail(row.Detail)
+	if err != nil {
+		return Recorded{}, fmt.Errorf("the detail of entry %d of the audit trail: %w", row.Seq, err)
+	}
+	if len(row.PrevHash) != len(Hash{}) || len(row.Hash) != len(Hash{}) {
+		return Recorded{}, fmt.Errorf("entry %d of the audit trail holds a hash that is none", row.Seq)
+	}
+	return Recorded{
+		Entry: Entry{
+			Actor: Actor{Type: row.ActorType, ID: idOf(row.ActorID)}, Action: Action(row.Action),
+			ObjectType: row.ObjectType, ObjectID: row.ObjectID, Project: idOf(row.ProjectID), Detail: detail,
+		},
+		Seq: row.Seq, At: row.At, Prev: Hash(row.PrevHash), Hash: Hash(row.Hash),
+	}, nil
 }
 
 func detailOf(detail map[string]any) ([]byte, error) {
@@ -83,8 +93,8 @@ func detailOf(detail map[string]any) ([]byte, error) {
 	return Canonical(detail)
 }
 
-// readDetail reads what jsonb gives back, each number whole as it was written.
-func readDetail(written []byte) (map[string]any, error) {
+// ReadDetail reads what jsonb gives back of a detail, each number whole as it was written.
+func ReadDetail(written []byte) (map[string]any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(written))
 	decoder.UseNumber()
 	var detail map[string]any
