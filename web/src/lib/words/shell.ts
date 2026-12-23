@@ -199,6 +199,9 @@ export function projectsFailed(title: string): string {
 /** The button that asks for the projects again. */
 export const reloadLabel = 'Reload'
 
+/** What the dialog that asks a person to confirm it is them is called while its code loads, and when it did not. */
+export const stepUpDialogName = 'the dialog'
+
 /** The breadcrumbs' separator, which the breadcrumb draws as an icon. */
 export const crumbSeparator = '›'
 
