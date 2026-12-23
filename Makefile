@@ -236,6 +236,9 @@ compose-check: ## Build and start the Compose stack under its own name, sign the
 	GOTOOLCHAIN=auto $(GOBUILD) -o $(BUILDDIR)/quorum-runner ./cmd/quorum-runner
 	sh ci/compose/check.sh
 
+exports-check: ## Fetch the newest quorum release the platform reads, verify its attestation and have it read a project's cases
+	sh ci/exports/bench.sh
+
 ##@ Generate
 
 OPENAPI := api/openapi.json
@@ -395,4 +398,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test compose-secrets compose-up compose-down compose-check generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web e2e-web-parts fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean
+.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test compose-secrets compose-up compose-down compose-check exports-check generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web e2e-web-parts fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean

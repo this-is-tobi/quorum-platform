@@ -511,6 +511,42 @@ jobs:
     - name: Check Compose
       run: make compose-check
 
+  # quorum itself reading the cases the platform writes for `quorum bench`: the
+  # schema the suite holds them to cannot say that quorum finds, in a clone, the
+  # code each case is about. The script fetches the newest quorum release the
+  # platform holds the contracts of, runs it only once its attestation says that
+  # quorum's workflow built it, and asks for a dry run, which calls no model.
+  # `gh` needs a token to ask, the job's own, which reads this repository's
+  # contents and nothing more, and which the script gives to nothing after gh.
+  test-exports:
+    name: Test exports
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+    - name: Checks-out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # Nothing here pushes, and the test runs the pull request's own code: a
+        # token left in .git/config is one more thing that code could read.
+        persist-credentials: false
+
+    - name: Set up Go
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+        # The Go jobs share setup-go's one cache key, as chart-test says: this job
+        # compiles one test, and its snapshot must never be the one kept.
+        cache: false
+
+    - name: Have quorum read the cases
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: make exports-check
+
   # The tests that read prose, for every pull request the test job skips.
   #
   # internal/repo holds the tests that hold the docs to the repository: every
@@ -608,6 +644,7 @@ jobs:
     - lint-chart-schema
     - chart-test
     - test-compose
+    - test-exports
     - test-kind
     - test-prose
     - scan-secrets
