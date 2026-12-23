@@ -106,73 +106,106 @@ func TestTheTableNamesEveryRouteThatNeedsAnAtom(t *testing.T) {
 	}
 }
 
+// organizationAlone is what no role on a project holds, however high: the organization's admin's.
+var organizationAlone = []routes.Permission{"projects.manage", "settings.read"}
+
+// The three ways a person comes to hold a role on a project.
+const (
+	fromTheOrganization = "the organization"
+	fromTheProject      = "the project"
+	fromATeam           = "a team"
+)
+
+// What a request of the matrix is answered.
+const (
+	reached = "reached"
+	denied  = "denied"
+	hidden  = "hidden"
+)
+
+// expected is the answer the table asks for a request: a role of the organization's reaches both projects, and one held
+// on alpha, by the person or through a team, reaches alpha and is told nothing of beta.
+func expected(role authz.Role, source string, row matrixRoute, project string) string {
+	held := slices.Contains(holds[role], row.permission)
+	ofTheOrganization := role != "" && source == fromTheOrganization
+	switch row.of {
+	case routes.Project:
+		if !ofTheOrganization && (role == "" || project != "alpha") {
+			return hidden
+		}
+		held = held && (ofTheOrganization || !slices.Contains(organizationAlone, row.permission))
+	case routes.Organization:
+		held = held && ofTheOrganization
+	}
+	if held {
+		return reached
+	}
+	return denied
+}
+
 func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 	p := platformtest.New(t, platformtest.Options{})
 	p.AddProject("alpha")
 	p.AddProject("beta")
 
-	people := map[authz.Role]struct {
-		cookie *http.Cookie
-		name   string
-	}{}
-	for _, role := range []authz.Role{authz.Viewer, authz.Triager, authz.Admin, ""} {
-		name := string(role)
-		if role == "" {
-			name = "norole"
-		}
-		cookie, _ := p.SignIn(name, role)
-		people[role] = struct {
-			cookie *http.Cookie
-			name   string
-		}{cookie, name}
+	type person struct {
+		role         authz.Role
+		source, name string
+		cookie       *http.Cookie
+	}
+	nobody, _ := p.SignIn("norole", "")
+	people := []person{{"", fromTheOrganization, "norole", nobody}}
+	for _, role := range []authz.Role{authz.Viewer, authz.Triager, authz.Admin} {
+		organization, _ := p.SignIn(string(role), role)
+		project, _ := p.SignInOn("project-"+string(role), role, "alpha")
+		team, _ := p.SignInThroughTeam("team-"+string(role), "the-"+string(role)+"s", role, "alpha")
+		people = append(people,
+			person{role, fromTheOrganization, string(role), organization},
+			person{role, fromTheProject, "project-" + string(role), project},
+			person{role, fromATeam, "team-" + string(role), team})
 	}
 
-	rows := 0
-	for _, role := range []authz.Role{authz.Viewer, authz.Triager, authz.Admin, ""} {
-		person := people[role]
+	rows, want := 0, 0
+	for _, person := range people {
 		for _, row := range table {
 			projects := []string{""}
 			if row.of == routes.Project {
 				projects = []string{"alpha", "beta"}
 			}
-			allowed := slices.Contains(holds[role], row.permission)
-			var statuses []int
+			want += len(projects)
 			for _, project := range projects {
-				path := strings.NewReplacer("{project}", project, "{principal}", uuid.NewString(), "{run}", "1", "{finding}", "1", "{proposal}", uuid.NewString(), "{binding}", "ci").Replace(row.pattern)
-				name := fmt.Sprintf("%s, %s %s", person.name, row.method, path)
+				address := func(project string) string {
+					return strings.NewReplacer("{project}", project, "{principal}", uuid.NewString(), "{run}", "1", "{finding}", "1",
+						"{proposal}", uuid.NewString(), "{binding}", "ci").Replace(row.pattern)
+				}
 				rows++
-				t.Run(name, func(t *testing.T) {
-					rec := p.Do(row.method, path, person.cookie, "{}")
-					statuses = append(statuses, rec.Code)
+				t.Run(fmt.Sprintf("%s from %s, %s %s", person.name, person.source, row.method, address(project)), func(t *testing.T) {
+					rec := p.Do(row.method, address(project), person.cookie, "{}")
 
-					if !allowed {
-						if rec.Code != http.StatusForbidden {
-							t.Fatalf("answered %d %q, want 403: %s does not hold %s", rec.Code, rec.Body, person.name, row.permission)
+					switch expected(person.role, person.source, row, project) {
+					case reached:
+						if rec.Code == http.StatusForbidden || rec.Code == http.StatusUnauthorized {
+							t.Fatalf("answered %d %q, want the route reached: they hold %s", rec.Code, rec.Body, row.permission)
 						}
-						if body := platformtest.ProblemOf(t, rec); body["code"] != "authz.denied" {
-							t.Errorf("problem %v, want authz.denied", body)
+					case denied:
+						if body := platformtest.ProblemOf(t, rec); rec.Code != http.StatusForbidden || body["code"] != "authz.denied" {
+							t.Fatalf("answered %d %v, want 403 authz.denied: they do not hold %s", rec.Code, body, row.permission)
 						}
-						return
-					}
-					if rec.Code == http.StatusForbidden || rec.Code == http.StatusUnauthorized {
-						t.Fatalf("answered %d %q, want the route reached: %s holds %s", rec.Code, rec.Body, person.name, row.permission)
+					case hidden:
+						if body := platformtest.ProblemOf(t, rec); rec.Code != http.StatusNotFound || body["code"] != "project.not-found" {
+							t.Fatalf("answered %d %v, want 404 project.not-found: they hold nothing there", rec.Code, body)
+						}
+						// What a project that does not exist is answered, to the byte.
+						if absent := p.Do(row.method, address("no-such-project"), person.cookie, "{}"); absent.Code != rec.Code || absent.Body.String() != rec.Body.String() {
+							t.Errorf("a hidden project is answered %d %q and an absent one %d %q, want the two alike",
+								rec.Code, rec.Body, absent.Code, absent.Body)
+						}
 					}
 				})
 			}
-			// A project inherits the organization's role: one answer for both.
-			if len(statuses) == 2 && (statuses[0] == http.StatusForbidden) != (statuses[1] == http.StatusForbidden) {
-				t.Errorf("%s, %s %s: %v for the two projects, want the same answer", person.name, row.method, row.pattern, statuses)
-			}
 		}
 	}
-	want := 0
-	for _, row := range table {
-		want += len(people)
-		if row.of == routes.Project {
-			want += len(people)
-		}
-	}
-	if rows != want {
-		t.Errorf("ran %d rows, want %d: one for each role and route, two for each route of a project", rows, want)
+	if rows != want || rows < len(people)*len(table) {
+		t.Errorf("ran %d rows, want %d: one for each person and route, two for each route of a project", rows, want)
 	}
 }

@@ -139,9 +139,9 @@ func TestAViewerReadsButCannotSetTheRule(t *testing.T) {
 			t.Errorf("%s reading the rule got %d %q, want 200", name, rec.Code, rec.Body)
 		}
 	}
-	// A person with no role reads nothing of a project.
+	// A person with no role on a project is not told it exists.
 	noRole, _ := e.SignIn("nora", "")
-	requireProblem(t, e.read(noRole), http.StatusForbidden, "authz.denied", "")
+	requireProblem(t, e.read(noRole), http.StatusNotFound, "project.not-found", "")
 	for _, cookie := range []*http.Cookie{e.viewer, e.triager} {
 		requireProblem(t, e.put(cookie, `{"resolveAfterRuns":null}`), http.StatusForbidden, "authz.denied", "")
 		requireProblem(t, e.put(cookie, `{"resolveAfterRuns":9}`), http.StatusForbidden, "authz.denied", "")

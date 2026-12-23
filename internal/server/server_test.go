@@ -1214,16 +1214,16 @@ func TestReadyzFollowsTheDatabaseTheServerServesFrom(t *testing.T) {
 	}
 
 	// A rollback of the platform leaves a schema newer than the binary's.
-	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (17, true)"); err != nil {
+	if _, err := owner.Exec(ctx, "insert into goose_db_version (version_id, is_applied) values (18, true)"); err != nil {
 		t.Fatal(err)
 	}
 	platformtest.WaitFor(t, func() bool {
 		code, body := readyz()
 		return code == http.StatusServiceUnavailable &&
-			body == "not ready: the database's schema 0017 is newer than this binary's 0016: roll the platform forward"
+			body == "not ready: the database's schema 0018 is newer than this binary's 0017: roll the platform forward"
 	})
 
-	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 17"); err != nil {
+	if _, err := owner.Exec(ctx, "delete from goose_db_version where version_id = 18"); err != nil {
 		t.Fatal(err)
 	}
 	platformtest.WaitFor(t, func() bool { code, body := readyz(); return code == http.StatusOK && body == "ready" })
@@ -1298,7 +1298,7 @@ func TestTheStartLogSaysWhatTheDatabaseIs(t *testing.T) {
 	}
 	if !slices.ContainsFunc(choices, func(line string) bool {
 		return strings.HasPrefix(line, "database: PostgreSQL ") &&
-			strings.HasSuffix(line, ", row-level security forced on 21 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS not used")
+			strings.HasSuffix(line, ", row-level security forced on 23 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS not used")
 	}) {
 		t.Errorf("the choices are %q, want a database line of Decision 31", choices)
 	}

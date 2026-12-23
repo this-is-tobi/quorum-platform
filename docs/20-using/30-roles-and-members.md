@@ -4,7 +4,7 @@ Signing in says who a person is. What they may do is their role, which the organ
 
 ## The three roles
 
-A person holds one role at most, at the organization's level, and every project of the organization inherits it. Each role holds what the one before it does.
+A person holds a role in the organization, which every project inherits, or on one project: their own there, or the one a team they are in holds there. On a project the highest of them counts, so a role on a project adds to what the organization gives and never takes from it. Each role holds what the one before it does.
 
 | Role | What it lets a person do |
 | --- | --- |
@@ -34,11 +34,11 @@ Each route names the permission it needs, and the permission is one of three kin
 
 [The API](../95-reference/10-api.md#the-routes-so-far) names the permission of each route it holds, and the document's `x-permission` names it on each operation, with what it is asked of as its `x-permission-of`. The routes of the projects, the runs, the findings and the decisions are each under the permission above. The organization's expiries are read under `findings.read`, so that every role reads the days the dialogs that record a judgement say, and set under `settings.write`. A project's rule is read under `projects.read` and set under `settings.write`.
 
-**A request is refused, never guessed.** A request with no session is answered 401 `auth.required`. A request whose person's role does not hold the permission is answered 403 `authz.denied`, with the title `Your role cannot do this.`, and the same for every project of the organization, since a project inherits the role. A role that cannot be read, because the database did not answer, is a 500 and never a role.
+**A request is refused, never guessed.** A request with no session is answered 401 `auth.required`. A request whose person's role does not hold the permission is answered 403 `authz.denied`, with the title `Your role cannot do this.`. A person who holds no role on a project is answered 404 `project.not-found` on each of its routes, with the bytes a project that does not exist is answered with: they are not told it is there. Two permissions are the organization's alone, `projects.manage` and `settings.read`: no role on a project holds them, an admin's included. A role that cannot be read, because the database did not answer, is a 500 and never a role.
 
 ## A person with no role
 
-Anyone the identity provider lets in is written down at their first sign-in, and holds no role until an admin gives them one. They are signed in: `GET /v1/me` answers who they are with an empty `role` and no permissions, and they can sign out. Every route that needs a role is answered 403 `authz.denied`.
+Anyone the identity provider lets in is written down at their first sign-in, and holds no role until an admin gives them one. They are signed in: `GET /v1/me` answers who they are with an empty `role` and no permissions, and they can sign out. Every route that asks a role of the organization is answered 403 `authz.denied`, and every route of a project 404 `project.not-found`.
 
 They need an admin to give them one, and the admin needs to know who they are: the page tells them their identity, `<issuer host> · <subject>`, drawn whole so that one click selects it, with a `Copy` button that puts it on the clipboard. Where the browser gives no clipboard, as on a page served over plain HTTP at a network address, which is no secure context, or where it refuses, the page says `Not copied: select the identity and copy it.` beside the button, and keeps saying it until the next press, and the selected identity is copied by hand. The admin finds the same identity on [the members page](#the-members-page).
 

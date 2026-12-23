@@ -323,7 +323,7 @@ func Register(a huma.API, reg *routes.Registry, d Deps) {
 			return err
 		})
 		if errors.Is(err, store.ErrNoRows) {
-			return nil, projectNotFound()
+			return nil, authz.ProjectNotFound()
 		}
 		if err != nil {
 			return nil, err
@@ -435,7 +435,7 @@ func notFoundOf(ctx context.Context, s *store.Store, project string) error {
 	})
 	switch {
 	case errors.Is(err, store.ErrNoRows):
-		return projectNotFound()
+		return authz.ProjectNotFound()
 	case err != nil:
 		return err
 	}

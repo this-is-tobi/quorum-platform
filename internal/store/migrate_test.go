@@ -39,10 +39,10 @@ func TestMigrateSaysWhatItDid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "migrated the database from 0 to 16; organization default\n"; first != want {
+	if want := "migrated the database from 0 to 17; organization default\n"; first != want {
 		t.Errorf("the first run printed %q, want %q", first, want)
 	}
-	if want := "the database is already at 16; organization default\n"; second != want {
+	if want := "the database is already at 17; organization default\n"; second != want {
 		t.Errorf("the second run printed %q, want %q", second, want)
 	}
 }
@@ -129,7 +129,7 @@ func TestMigrateWritesTheOrganizationOnceAndRenamesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "the database is already at 16; organization Example Inc (renamed from default)\n"; out != want {
+	if want := "the database is already at 17; organization Example Inc (renamed from default)\n"; out != want {
 		t.Errorf("the renaming run printed %q, want %q", out, want)
 	}
 	if renamed, sameID := organization(); renamed != "Example Inc" || sameID != id {
@@ -242,8 +242,8 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 		}
 		return n
 	}
-	if n := tableCount(); n != 21 {
-		t.Fatalf("a migrated database holds %d tables, want 21", n)
+	if n := tableCount(); n != 23 {
+		t.Fatalf("a migrated database holds %d tables, want 23", n)
 	}
 
 	var out bytes.Buffer
@@ -251,7 +251,7 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := "migrated the database down from 16 to 2\n"; out.String() != want {
+	if want := "migrated the database down from 17 to 2\n"; out.String() != want {
 		t.Errorf("MigrateDown printed %q, want %q", out.String(), want)
 	}
 	if n := tableCount(); n != 10 {
@@ -267,10 +267,10 @@ func TestMigrateDownRollsBackToTheVersionAskedAndUpRestoresIt(t *testing.T) {
 	if _, err := migrateAs(t, d.OwnerConfig, "default"); err != nil {
 		t.Fatalf("migrating up again after a rollback: %v", err)
 	}
-	if n := tableCount(); n != 21 {
-		t.Errorf("after migrating up again the database holds %d tables, want 21", n)
+	if n := tableCount(); n != 23 {
+		t.Errorf("after migrating up again the database holds %d tables, want 23", n)
 	}
-	if err := store.MigrateDown(ctx, d.OwnerConfig, 17, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is above the database's version 16") {
+	if err := store.MigrateDown(ctx, d.OwnerConfig, 18, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is above the database's version 17") {
 		t.Errorf("MigrateDown to a version above the database's returned %v, want a refusal", err)
 	}
 }
@@ -351,4 +351,32 @@ func hostOf(t *testing.T, raw string) string {
 		t.Fatal(err)
 	}
 	return net.JoinHostPort(cfg.Host, strconv.Itoa(int(cfg.Port)))
+}
+
+// Going back before the teams takes the memberships of teams with them, which the older table does not know, and leaves
+// every role there was.
+func TestMigrateDownDeletesTheMembershipsOfTeams(t *testing.T) {
+	d := dbtest.New(t)
+	org := d.Store(t).Org()
+	seed(t, d, org)
+	ctx := context.Background()
+	owner := d.Connect(t, d.OwnerConfig)
+	if n := countBound(t, owner, org, "select count(*) from memberships"); n != 2 {
+		t.Fatalf("the seed wrote %d memberships, want the organization's and the team's", n)
+	}
+
+	if err := store.MigrateDown(ctx, d.OwnerConfig, 16, &bytes.Buffer{}); err != nil {
+		t.Fatalf("rolling back with a team that has a member: %v", err)
+	}
+
+	if n := countBound(t, owner, org, "select count(*) from memberships where object_type = 'organization' and relation = 'admin'"); n != 1 {
+		t.Errorf("%d roles in the organization are left, want the one there was", n)
+	}
+	if n := countBound(t, owner, org, "select count(*) from memberships"); n != 1 {
+		t.Errorf("%d memberships are left, want the organization's alone", n)
+	}
+	var forced bool
+	if err := owner.QueryRow(ctx, "select relforcerowsecurity from pg_class where relname = 'memberships'").Scan(&forced); err != nil || !forced {
+		t.Errorf("row-level security is forced: %v (%v), want it as it was", forced, err)
+	}
 }

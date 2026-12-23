@@ -133,10 +133,11 @@ func checkedItems(items []BatchItem, base choice) ([]checkedItem, *problem.Probl
 	return checked, nil
 }
 
-// isDenied says whether an answer of the checker is its refusal of the person, which is no failure of the platform.
+// isDenied says whether an answer of the checker is its refusal of the person, which is no failure of the platform: their
+// role does not hold the permission, or they hold none on the project, which is answered as if it did not exist.
 func isDenied(err error) bool {
 	var refusal *problem.Problem
-	return errors.As(err, &refusal) && refusal.Status == http.StatusForbidden
+	return errors.As(err, &refusal) && (refusal.Status == http.StatusForbidden || refusal.Status == http.StatusNotFound)
 }
 
 // readable is the projects of the batch that exist and that the person may read, by slug, with the id of each. It asks

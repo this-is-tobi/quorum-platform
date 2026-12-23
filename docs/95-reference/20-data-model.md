@@ -1,6 +1,6 @@
 # The data model
 
-The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by sixteen migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
+The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by seventeen migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
 
 **Every table forces row-level security, and the role the server connects as owns none of them.** A query that forgets to name its organization reads nothing and writes nothing, whatever the code around it does.
 
@@ -26,6 +26,7 @@ Every table but `organizations` holds an `org_id`. Identifiers are `uuid`s from 
 | `00014_findings_coarse_index` | `findings` | Two indexes of the findings. The first is of a project's findings by their coarse key, their profile, file, category and function, each by its SHA-256 as `00006_digest_keys` keys a file's coverage: a key of the database holds 2704 bytes, and a path of 4 KiB is past it. Findings with no function are left out, since profile, file and category alone match any two findings of a file. The second, `findings_by_merged_into`, is a partial index of the findings that are merged, which finds a finding's aliases. Both are built concurrently, so that no upload waits for the build, which is why this migration runs in no transaction; a build that failed leaves an index of the name that no query reads, and the migration drops it before it builds again |
 | `00015_triage_rules` | `org_settings`, `lifecycle_rules`, `finding_state`, `effective_suppression` | The organization's expiries and the rule that resolves a finding. `org_settings` is one row for the organization, `not_exploitable_days` and `suppression_days`, each 1 to 3,650 and 180 by default, with who saved them and when: an organization that never saved them has no row and the defaults, which [the platform page's `Triage` card](../20-using/40-configuration.md#where-each-setting-is-shown) sets. A decision keeps the time it expires at, taken from the days when it was recorded, so a change reaches no decision made before it. `lifecycle_rules` is a project's rule to resolve a finding that complete runs on the default branch no longer see, `resolve_after_runs`, 2 to 20 of them, one for each project, with who set it and when. A decision the rule makes has `decider_type` `rule` and the rule's id as its `decider_id`, and keeps what it relied on as its evidence: `{ "after", "branch", "absences": [{ "run", "file" }] }` for a resolving, and `{ "foundIn" }` for the reopening that follows a finding found again ([a rule that resolves](../20-using/10-the-queue-and-triage.md#a-rule-that-resolves)). Both force row-level security with the `tenant` policy; the app's role selects, inserts and updates the first, and also deletes the second. The view `finding_state` is made again with the four columns of a finding's suppression after the lifecycle's: `suppression_id`, `suppression_value` (`none` for a finding no one suppressed), `suppression_expires_at` and `suppression_trigger`, read from the suppression decision no other follows as the judgement and the lifecycle are, and with the rest of the view as `00013_match_proposals` left it. `effective_suppression(value, expires_at, at)` reads a suppression whose time has come as `none` at the time the caller names, as `effective_judgement` does for a judgement |
 | `00016_device_start` | `device_logins` | A sign-in begun for a project that does not exist, or that is archived, is kept with no project, since the start answers every caller alike: `project_id` holds null for it, and a check, `device_logins_decided_at_a_project`, says that such a sign-in is never decided. It waits, ends and is deleted as any other. The rollback deletes the sign-ins of no project |
+| `00017_teams` | `teams`, `team_projects`, `memberships` | Roles on one project. A team has a slug, unique in the organization, and a name, and `team_projects` is the role it gives its people on a project, one for each team and project, which goes with the team. A person is in a team by a row of `memberships` whose object is the `team` and whose relation is `member`, and a check holds the two together: no one is a `member` of anything else, and no one holds a role on a team. A person's own role on a project is a row whose object is the `project`. Both new tables force row-level security with the `tenant` policy. The rollback deletes the members of the teams with the teams |
 
 Each migration has its `-- +goose Down`, which drops what it made. A down migration is run by hand and never by the platform.
 
@@ -70,7 +71,7 @@ What the app's role may do is what each table's migration grants it, and no more
 | Grant | Tables |
 | --- | --- |
 | select, insert, update | `principals`, `projects`, `runs`, `findings`, `match_proposals` |
-| select, insert, update, delete | `memberships`, `sessions`, `local_codes`, `trust_bindings`, `device_logins` |
+| select, insert, update, delete | `memberships`, `teams`, `team_projects`, `sessions`, `local_codes`, `trust_bindings`, `device_logins` |
 | select, insert, delete | `logins`, `submit_tokens` |
 | select, insert | `run_files`, `occurrences`, `votes`, `decisions` |
 | select | `organizations`, `deployment`, `validations`, and goose's version table |
@@ -103,10 +104,10 @@ quorum-platform migrate down-to <version>  # by hand: back to a version, 0 for n
 ```
 
 ```text
-migrated the database from 0 to 16; organization default
+migrated the database from 0 to 17; organization default
 ```
 
-`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 16; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
+`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 17; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
 
 A database that does not answer is waited for, every second, for five minutes. After that `migrate` exits with code 1:
 
@@ -128,8 +129,8 @@ The server looks at the database every five seconds, and `/readyz` answers 503 w
 | Reason | When |
 | --- | --- |
 | `the database did not answer` | The database cannot be reached, or does not answer within three seconds. It is ready again as soon as it answers |
-| `the database's schema 0015 is older than this binary's 0016: run quorum-platform migrate` | The migration was not run |
-| `the database's schema 0017 is newer than this binary's 0016: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
+| `the database's schema 0016 is older than this binary's 0017: run quorum-platform migrate` | The migration was not run |
+| `the database's schema 0018 is newer than this binary's 0017: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
 
 The words keep to the kind of failure. What the database said, a timeout, a refused connection or a grant that was taken away, is in the log, on the record that says the database is not ready, under `cause`.
 
@@ -144,7 +145,7 @@ not ready: the database did not answer; the OIDC issuer did not answer
 One line, in the order of the other choices, says how the platform is connected, after `database: `, as the platform page draws it ([the boundary](../30-security/10-the-boundary.md#database)):
 
 ```text
-PostgreSQL 18.7, row-level security forced on 21 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified
+PostgreSQL 18.7, row-level security forced on 23 tables; the platform connects as quorum_platform_app, which owns none of them and has no BYPASSRLS; TLS verified
 ```
 
 The last word is `verified` when the connection is encrypted and the server's certificate is checked (`sslmode=verify-full` or `verify-ca`), `used, not verified` when it is encrypted and not checked, and `not used` when it is neither. A record beside it names the organization the server serves.

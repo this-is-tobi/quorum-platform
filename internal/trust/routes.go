@@ -58,7 +58,7 @@ func BindingOf(row db.TrustBinding) Binding {
 func projectID(ctx context.Context, q *db.Queries, slug string) (uuid.UUID, error) {
 	id, err := q.ProjectIDBySlug(ctx, slug)
 	if errors.Is(err, store.ErrNoRows) {
-		return uuid.Nil, projectNotFound()
+		return uuid.Nil, authz.ProjectNotFound()
 	}
 	return id, err
 }
@@ -70,7 +70,7 @@ func lockProject(ctx context.Context, q *db.Queries, slug string) (uuid.UUID, er
 	held, err := q.LockProjectForChange(ctx, slug)
 	switch {
 	case errors.Is(err, store.ErrNoRows):
-		return uuid.Nil, projectNotFound()
+		return uuid.Nil, authz.ProjectNotFound()
 	case err != nil:
 		return uuid.Nil, err
 	case held.Archived:

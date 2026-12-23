@@ -205,6 +205,97 @@ func (q *Queries) OrganizationHasAdmin(ctx context.Context, issuer string) (bool
 	return has_admin, err
 }
 
+const rolesHeld = `-- name: RolesHeld :many
+select null::uuid as project_id, m.relation
+from memberships m
+where m.subject_id = $1 and m.object_type = 'organization' and m.object_id = app_org()
+union all
+select m.object_id, m.relation
+from memberships m
+where m.subject_id = $1 and m.object_type = 'project'
+union all
+select tp.project_id, tp.relation
+from memberships m
+join team_projects tp on tp.team_id = m.object_id
+where m.subject_id = $1 and m.object_type = 'team'
+`
+
+type RolesHeldRow struct {
+	ProjectID *uuid.UUID
+	Relation  string
+}
+
+// Every role a principal holds anywhere: in the organization, with no project, and on each
+// project, their own and their teams'. A project may come more than once.
+func (q *Queries) RolesHeld(ctx context.Context, subjectID uuid.UUID) ([]RolesHeldRow, error) {
+	rows, err := q.db.Query(ctx, rolesHeld, subjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RolesHeldRow
+	for rows.Next() {
+		var i RolesHeldRow
+		if err := rows.Scan(&i.ProjectID, &i.Relation); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rolesOnProject = `-- name: RolesOnProject :many
+select 'organization'::text as source, m.relation
+from memberships m
+where m.subject_id = $1 and m.object_type = 'organization' and m.object_id = app_org()
+union all
+select 'project'::text, m.relation
+from memberships m
+where m.subject_id = $1 and m.object_type = 'project' and m.object_id = $2
+union all
+select 'team'::text, tp.relation
+from memberships m
+join team_projects tp on tp.team_id = m.object_id and tp.project_id = $2
+where m.subject_id = $1 and m.object_type = 'team'
+`
+
+type RolesOnProjectParams struct {
+	SubjectID uuid.UUID
+	ProjectID uuid.UUID
+}
+
+type RolesOnProjectRow struct {
+	Source   string
+	Relation string
+}
+
+// Every role that reaches a principal on a project, each with where it comes from: the
+// organization's, which every project inherits, their own on the project, and the one each of
+// their teams holds there. The highest is theirs, which the checked function says: the order of
+// the roles is written there and nowhere in the SQL.
+func (q *Queries) RolesOnProject(ctx context.Context, arg RolesOnProjectParams) ([]RolesOnProjectRow, error) {
+	rows, err := q.db.Query(ctx, rolesOnProject, arg.SubjectID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RolesOnProjectRow
+	for rows.Next() {
+		var i RolesOnProjectRow
+		if err := rows.Scan(&i.Source, &i.Relation); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setOrganizationRole = `-- name: SetOrganizationRole :exec
 insert into memberships (org_id, subject_id, relation, object_type, object_id, created_by)
 values (app_org(), $1, $2, 'organization', app_org(), $3)
