@@ -164,8 +164,8 @@ describe('projectTable, as the overview\'s card', () => {
 })
 
 describe('projectTable, as the projects page\'s list', () => {
-  const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, noAdmin: false })
-  const admin = person(['projects.read', 'projects.write'])
+  const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, projects: 0, noAdmin: false })
+  const admin = person(['projects.read', 'projects.manage'])
   const legacy: Project = { ...project('acme-legacy', 2, {}, { number: 58, receivedAt: ago(40 * days), status: 'read', gaps: 0 }, 9), archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
   const rows = [projects[0]!, projects[3]!]
 

@@ -6,7 +6,7 @@ import BulkBar from './BulkBar.vue'
 let mounted: VueWrapper | undefined
 
 function bar(props: Record<string, unknown> = {}) {
-  mounted = mount(BulkBar, { attachTo: document.body, props: { count: 2, allResolved: false, everyShownSelected: false, loaded: 50, matching: 50, ...props } })
+  mounted = mount(BulkBar, { attachTo: document.body, props: { count: 2, deciding: 2, allResolved: false, everyShownSelected: false, loaded: 50, matching: 50, ...props } })
   return mounted
 }
 
@@ -33,6 +33,18 @@ describe('bulkBar', () => {
     expect(wrapper.find('[role="region"]').attributes('aria-label')).toBe('Bulk triage')
     expect(wrapper.text()).toContain('2 selected')
     expect(buttons()).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Resolve', 'Clear selection'])
+  })
+
+  it.each([
+    [{ count: 5, deciding: 3 }, '3 of 5 selected: you cannot decide 2 of them.'],
+    [{ count: 5, deciding: 0 }, '5 selected: you cannot decide them.'],
+    [{ count: 1, deciding: 0 }, '1 selected: you cannot decide it.'],
+    [{ count: 5, deciding: 5 }, '5 selected'],
+  ])('says how many of those selected the person may decide: %o', (props, words) => {
+    const wrapper = bar(props)
+
+    expect(wrapper.find('[data-slot="bulk-count"]').text()).toBe(words)
+    expect(buttons()).toEqual(props.deciding === 0 ? ['Clear selection'] : ['Mark true', 'Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Resolve', 'Clear selection'])
   })
 
   it('says what a button does with the action it names', async () => {

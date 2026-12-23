@@ -2,7 +2,7 @@ import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, trustBinding, upload } from './fixtures'
+import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { markResolvedByRule, markRunAsCI, startStack } from './stack'
@@ -261,7 +261,7 @@ async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
   await giveRole(playwright, admin, people.viewer.subject, 'viewer')
   // The triager is told which role opens the members page.
   await giveRole(playwright, admin, people.triager.subject, 'triager')
-  for (const { subject } of [people.admin, people.viewer, people.triager, people.newcomer]) {
+  for (const { subject } of [people.admin, people.viewer, people.triager, people.newcomer, people.outsider]) {
     const person = subject === people.admin.subject ? admin : await signedIn(playwright, subject)
     cookies[subject] = (await person.storageState()).cookies
     if (subject === people.admin.subject) {
@@ -312,6 +312,9 @@ async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
       const submitted = await upload(person, ciRun, resultFile('all-profiles'))
       expect(submitted.status(), await submitted.text()).toBe(201)
       markRunAsCI(ciRun, 1, githubJob)
+      // A person with no role in the organization decides on one project and reads another: the queue across the two.
+      await giveProjectRole(playwright, person, project, people.outsider.subject, 'triager')
+      await giveProjectRole(playwright, person, ciRun, people.outsider.subject, 'viewer')
       ciRunFinding = (await queueOf(person, ciRun))[0]!.number
       // A second run of it, a pull request's, which the dashboard's change line is of.
       const pullRequest = await upload(person, ciRun, resultFile('minimal'))

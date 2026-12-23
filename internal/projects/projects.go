@@ -40,6 +40,7 @@ type Project struct {
 	CreatedAt     time.Time      `json:"createdAt" doc:"When the project was added."`
 	ArchivedAt    *time.Time     `json:"archivedAt,omitempty" doc:"When the project was archived: it takes no new result. Absent while it is active."`
 	ArchivedBy    *Person        `json:"archivedBy,omitempty" doc:"Who archived it, as a decision names its decider. Absent while it is active."`
+	Role          string         `json:"role,omitempty" enum:"viewer,triager,admin" doc:"The highest role the person who asks holds on the project: the one in the organization, their own on the project or a team's. Only the routes that list the projects and read one answer it."`
 	Permissions   []string       `json:"permissions,omitempty" doc:"What the person who asks may do on the project, in the words of the roles' table: the highest of their role in the organization, their own on the project and their teams'. Only the routes that list the projects and read one answer it."`
 	Summary       *Summary       `json:"summary,omitempty" doc:"What the project holds, in numbers of one snapshot. Only the route that reads one project answers it."`
 	Counts        *ProjectCounts `json:"counts,omitempty" doc:"What the list says of the project, in numbers of one snapshot. Only the route that lists the projects answers it."`
@@ -228,7 +229,8 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 			listed[i] = projectOf(r.Slug, r.Name, r.Repository, r.DefaultBranch, r.CreatedAt).archivedAs(r.ArchivedAt, r.ArchivedBy)
 			c := counts[r.Slug]
 			listed[i].Counts = &c
-			listed[i].Permissions = words(authz.PermissionsOn(held.On(r.ID)))
+			on := held.On(r.ID)
+			listed[i].Role, listed[i].Permissions = string(on.Project), words(authz.PermissionsOn(on))
 		}
 		return &listOutput{Body: listed}, nil
 	})
@@ -270,7 +272,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 			return nil, err
 		}
 		project := projectOf(row.Slug, row.Name, row.Repository, row.DefaultBranch, row.CreatedAt).archivedAs(row.ArchivedAt, row.ArchivedBy)
-		project.Permissions = words(authz.PermissionsOn(held))
+		project.Role, project.Permissions = string(held.Project), words(authz.PermissionsOn(held))
 		project.Summary = &summary
 		return &projectOutput{Body: project}, nil
 	})

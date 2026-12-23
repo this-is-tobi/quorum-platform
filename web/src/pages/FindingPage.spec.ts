@@ -19,7 +19,7 @@ vi.mock('~/lib/api', async (original) => {
 type Page = components['schemas']['FindingPage']
 type Decision = components['schemas']['Decision']
 
-const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
 const triager = person('triager', ['findings.read', 'decisions.write'])
 const commit = '0c41d7e'.padEnd(40, '0')
 

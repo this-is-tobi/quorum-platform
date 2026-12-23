@@ -33,7 +33,7 @@ const props = defineProps<{ projects: Project[], variant: 'overview' | 'list', l
 const emit = defineEmits<{ archive: [project: Project], restore: [project: Project] }>()
 const router = useRouter()
 const now = useNow()
-const mayWrite = computed(() => useSession().can('projects.write'))
+const mayWrite = computed(() => useSession().can('projects.manage'))
 
 const shown = computed(() => {
   if (props.variant === 'list') {

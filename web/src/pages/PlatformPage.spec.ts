@@ -15,7 +15,7 @@ const roles = [
   { name: 'viewer', permissions: ['projects.read'] },
   { name: 'admin', permissions: ['projects.read', 'members.read', 'members.write', 'settings.read', 'settings.write'] },
 ]
-const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
 
 // Decision 31's lines, as the platform writes them: a name, a colon and what it says.
 const lines = [

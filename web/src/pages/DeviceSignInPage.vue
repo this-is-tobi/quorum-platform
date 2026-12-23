@@ -38,7 +38,7 @@ type Phase
     | { step: 'decided', words: string }
 
 const route = useRoute()
-const { me, can } = useSession()
+const { me, can, role } = useSession()
 const projects = useProjects()
 const now = useNow()
 
@@ -46,8 +46,8 @@ const slug = computed(() => String(route.params.project))
 const address = useAddressProject(slug)
 const project = address.project
 const archived = computed(() => project.value?.archivedAt !== undefined)
-const canUpload = computed(() => can('runs.upload'))
-const refused = computed(() => ({ role: me.value?.role ?? '', action: deviceWords.action, can: rolesWith('runs.upload') }))
+const canUpload = computed(() => can('runs.upload', slug.value))
+const refused = computed(() => ({ role: role(slug.value), action: deviceWords.action, can: rolesWith('runs.upload') }))
 // What the page holds a form for: a project that takes sign-ins and a person who may allow one.
 const takesSignIns = computed(() => project.value !== undefined && canUpload.value && !archived.value)
 

@@ -19,7 +19,8 @@ type Me struct {
 	Mode        string   `json:"mode" enum:"oidc,local" doc:"How the person signed in: through an OIDC provider, or with a one-time code on one machine."`
 	Role        string   `json:"role" doc:"The person's role in the organization, empty while they have none."`
 	Permissions []string `json:"permissions" nullable:"false" doc:"What the role lets the person do, empty while they have none."`
-	NoAdmin     bool     `json:"noAdmin" doc:"True for a person with no role while the organization has no admin who can sign in: the first one is still to be named, as the deployment's bootstrap setting does."`
+	Projects    int      `json:"projects" doc:"On how many projects the person holds a role of their own or a team's, the archived ones included: a person with no role in the organization reads those alone."`
+	NoAdmin     bool     `json:"noAdmin" doc:"True for a person with no role anywhere while the organization has no admin who can sign in: the first one is still to be named, as the deployment's bootstrap setting does."`
 }
 
 type meOutput struct{ Body Me }
@@ -43,16 +44,16 @@ func registerMe(a huma.API, reg *routes.Registry, s *Sessions) {
 			Mode: s.mode(), Permissions: []string{},
 		}
 		if s.RoleOf != nil {
-			role, permissions, err := s.RoleOf(ctx, p)
+			role, permissions, projects, err := s.RoleOf(ctx, p)
 			if err != nil {
 				return nil, err
 			}
-			me.Role = role
+			me.Role, me.Projects = role, projects
 			if permissions != nil {
 				me.Permissions = permissions
 			}
 		}
-		if me.Role == "" && s.NoAdmin != nil {
+		if me.Role == "" && me.Projects == 0 && s.NoAdmin != nil {
 			noAdmin, err := s.NoAdmin(ctx)
 			if err != nil {
 				return nil, err

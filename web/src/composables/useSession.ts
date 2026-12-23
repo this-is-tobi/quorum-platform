@@ -1,5 +1,6 @@
 import type { components } from '~/types/api'
 import { shallowRef } from 'vue'
+import { listedProject, someActive } from '~/composables/useProjects'
 import { api, ApiProblem } from '~/lib/api'
 import { problemTitle } from '~/lib/words/problems'
 
@@ -11,6 +12,18 @@ const config = shallowRef<Config | null>(null)
 const me = shallowRef<Me | null>(null)
 const failure = shallowRef<string>()
 let loaded = false
+
+/** Whether a person holds a role anywhere, in the organization or on a project: the app has nothing to show one who holds none. */
+export function holdsRole(person: Me | null): boolean {
+  return person !== null && (person.role !== '' || person.projects > 0)
+}
+
+// The organization's role reaches every project, so what it holds is held before the list of projects is read; what a role on
+// a project adds is what the list says of it.
+function can(permission: string, project?: string): boolean {
+  return (me.value?.permissions.includes(permission) ?? false)
+    || (project !== undefined && (listedProject(project)?.permissions?.includes(permission) ?? false))
+}
 
 async function whoIsSignedIn(): Promise<Me | null> {
   try {
@@ -57,8 +70,15 @@ export function useSession() {
     load: () => load(),
     /** Asks again who is signed in, after a sign-in or a change of role. */
     reload: () => load(true),
-    /** Whether the person's role holds a permission. */
-    can: (permission: string) => me.value?.permissions.includes(permission) ?? false,
+    /**
+     * Whether the person holds a permission on a project, named by its slug, or in the organization when none is. A page of a
+     * project always names it: a role on it gives nothing in the organization (`can.spec.ts` lists the calls that name none).
+     */
+    can,
+    /** Whether the person holds a permission on a project that takes results, whichever: what a page across projects asks. */
+    canSomewhere: (permission: string) => can(permission) || someActive(project => can(permission, project.slug)),
+    /** The highest role the person holds on a project, or the one in the organization when none is named; empty for none. */
+    role: (project?: string): string => (project === undefined ? undefined : listedProject(project)?.role) ?? me.value?.role ?? '',
     /** Signs out here, and gives the address the browser goes to next: the provider's end-session. */
     async signOut(): Promise<string> {
       const { data } = await api.POST('/auth/logout')

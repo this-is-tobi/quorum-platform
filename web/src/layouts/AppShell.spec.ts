@@ -24,7 +24,7 @@ vi.mock('@vueuse/core', async (original) => {
 })
 
 const config = { version: '0.2.0', mode: 'oidc', issuerHost: 'sso.example.com', quorum: { first: '0.18.0', last: '0.21.1' }, cspReportOnly: false }
-const person = (role: string, name = 'Ada Lovelace') => ({ name, issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role, permissions: role === 'admin' ? ['projects.read', 'projects.write'] : ['projects.read'], noAdmin: false })
+const person = (role: string, name = 'Ada Lovelace') => ({ name, issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role, permissions: role === 'admin' ? ['projects.read', 'projects.manage'] : ['projects.read'], projects: 0, noAdmin: false })
 function project(slug: string, name: string, undecided = 0) {
   return {
     slug,
@@ -39,8 +39,8 @@ function project(slug: string, name: string, undecided = 0) {
 let fake: ReturnType<typeof fakePlatform>
 const mounted: VueWrapper[] = []
 
-async function shell(path: string, role = 'admin') {
-  fake.answer('GET /v1/me', { body: person(role) })
+async function shell(path: string, role = 'admin', projects = 0) {
+  fake.answer('GET /v1/me', { body: { ...person(role), ...(role === '' ? { permissions: [] } : {}), projects } })
   const router = createAppRouter(createMemoryHistory())
   await router.push(path)
   const wrapper = mount(AppShell, { slots: { default: () => h('p', 'the page') }, attachTo: document.body, global: { plugins: [router] } })
@@ -106,6 +106,24 @@ describe('appShell', () => {
     const { wrapper } = await shell('/projects/acme-payments/findings', 'viewer')
 
     expect(groups(wrapper).map(group => group.label)).toEqual(['Organization', 'Acme payments'])
+  })
+
+  it('draws the organization\'s pages and the project\'s for a person whose one role is on a project, and no administration', async () => {
+    fake.answer('GET /v1/projects', { body: [{ ...project('acme-payments', 'Acme payments', 12), role: 'admin', permissions: ['projects.read', 'projects.manage', 'members.read'] }] })
+
+    const { wrapper } = await shell('/projects/acme-payments/findings', '', 1)
+
+    expect(groups(wrapper).map(group => group.label)).toEqual(['Organization', 'Acme payments'])
+  })
+
+  it('asks who is signed in again, and leaves for the no-role page, when the last project a person held is gone from the list', async () => {
+    const { router } = await shell('/', '', 1)
+    fake.answer('GET /v1/projects', { body: [] })
+    fake.answer('GET /v1/me', { body: { ...person(''), permissions: [] } })
+
+    await useProjects().refresh()
+
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('no-role'))
   })
 
   it('names the project\'s group as its name is written, and upper-cases it by style alone', async () => {

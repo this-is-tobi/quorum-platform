@@ -48,7 +48,7 @@ type Phase
 
 const router = useRouter()
 const route = useRoute()
-const { me, can } = useSession()
+const { can, canSomewhere, role } = useSession()
 const projects = useProjects()
 const { restore } = useArchiving()
 
@@ -58,8 +58,9 @@ const routed = computed(() => typeof route.params.project === 'string' ? route.p
 const address = useAddressProject(routed)
 const project = address.project
 const archived = computed(() => project.value?.archivedAt !== undefined)
-// What the chooser offers: the projects that take results.
-const slugs = computed(() => projects.active.value.map(listed => listed.slug))
+// What the chooser offers: the projects that take results, and of those the ones the person may upload to, when there are any.
+const active = computed(() => projects.active.value.map(listed => listed.slug))
+const slugs = computed(() => canSomewhere('runs.upload') ? active.value.filter(slug => can('runs.upload', slug)) : active.value)
 
 watch([() => projects.list.value, routed], ([list, wanted]) => {
   if (list === null) {
@@ -82,10 +83,10 @@ watch(picked, (slug) => {
   }
 })
 
-const canUpload = computed(() => can('runs.upload'))
+const canUpload = computed(() => routed.value === undefined ? canSomewhere('runs.upload') : can('runs.upload', routed.value))
 // What the page holds a zone for: a project that takes results, and a person who may send one.
 const takesResults = computed(() => project.value !== undefined && canUpload.value && !archived.value)
-const denied = computed(() => ({ role: me.value?.role ?? '', action: 'upload', can: rolesWith('runs.upload') }))
+const denied = computed(() => ({ role: role(routed.value ?? active.value[0]), action: 'upload', can: rolesWith('runs.upload') }))
 const deniedWords = computed(() => deniedSentence(denied.value))
 
 const phase = ref<Phase>({ state: 'idle' })
@@ -249,7 +250,7 @@ async function restoreProject() {
         <p class="min-w-0 flex-1">
           <ShownText :text="archivedUpload(project.name)" />
         </p>
-        <Button v-if="can('projects.write')" type="button" variant="outline" size="sm" :busy="restoring" @click="restoreProject">
+        <Button v-if="can('projects.manage')" type="button" variant="outline" size="sm" :busy="restoring" @click="restoreProject">
           {{ restoreAction }}
         </Button>
         <p v-if="restoreRefusal" role="alert" class="basis-full">

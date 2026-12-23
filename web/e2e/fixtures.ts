@@ -149,6 +149,17 @@ export async function giveRole(playwright: Playwright, admin: APIRequestContext,
   await sent(await admin.put(`/v1/admin/members/${member!.id}`, { data: { role }, headers: header }), `giving ${subject} the role ${role}`)
 }
 
+/** Gives `subject` a role of their own on one project, as an admin of it does, once the person has signed in. */
+export async function giveProjectRole(playwright: Playwright, admin: APIRequestContext, project: string, subject: string, role: 'viewer' | 'triager' | 'admin'): Promise<void> {
+  const person = await signedIn(playwright, subject)
+  await person.dispose()
+  const { people } = await sent<{ people: Array<{ id: string, subject: string }> }>(await admin.get(`/v1/projects/${project}/members`), `listing who holds what on ${project}`)
+  const member = people.find(candidate => candidate.subject === subject)
+  expect(member, `${subject} never signed in`).toBeDefined()
+  const given = await admin.put(`/v1/projects/${project}/members/${member!.id}`, { data: { role }, headers: header })
+  expect(given.status(), `giving ${subject} the role ${role} on ${project}: ${await given.text()}`).toBe(204)
+}
+
 /** Adds a project, as whoever the request context is signed in as, which must be an admin. */
 export async function newProject(request: APIRequestContext, slug: string): Promise<void> {
   await sent(await request.post('/v1/projects', {

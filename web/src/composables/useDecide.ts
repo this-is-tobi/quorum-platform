@@ -37,7 +37,7 @@ export type Outcome
  * ends) is told no answer: nothing it records or refuses is the page's any more.
  */
 export function useDecide(target: Target) {
-  const { me } = useSession()
+  const { role } = useSession()
   const projects = useProjects()
   const recording = ref<TriageAction | 'undo' | ''>('')
   const refusal = ref('')
@@ -74,7 +74,7 @@ export function useDecide(target: Target) {
       if (error instanceof ApiProblem && error.code === 'decision.conflict') {
         return { kind: 'conflict', current: error.current }
       }
-      const denied = { role: me.value?.role ?? '', action: triageCard.action, can: rolesWith('decisions.write') }
+      const denied = { role: role(target.project()), action: triageCard.action, can: rolesWith('decisions.write') }
       refusal.value = shownText(error instanceof ApiProblem ? problemTitle(error, denied) : failureWords('The decision did not reach the platform', error))
       return { kind: 'refused', words: refusal.value, ...(error instanceof ApiProblem ? { code: error.code } : {}) }
     } finally {

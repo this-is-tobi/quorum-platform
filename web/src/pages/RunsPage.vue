@@ -41,7 +41,7 @@ const known = computed(() => projects.list.value?.find(listed => listed.slug ===
 // The project as the rest of the app names it, or its slug until the shell's list is read.
 const name = computed(() => known.value?.name ?? project.value)
 const archived = computed(() => known.value?.archivedAt !== undefined)
-const mayUpload = computed(() => session.can('runs.upload') && !archived.value)
+const mayUpload = computed(() => session.can('runs.upload', project.value) && !archived.value)
 
 const rows = shallowRef<Page['rows']>([])
 const next = ref<string>()

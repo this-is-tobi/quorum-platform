@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, useTemplateRef, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppSidebar from '~/components/AppSidebar.vue'
 import PersonMenu from '~/components/PersonMenu.vue'
 import ShownText from '~/components/ShownText.vue'
@@ -12,7 +12,7 @@ import { SidebarProvider } from '~/components/ui/sidebar'
 import { useDocumentTitle } from '~/composables/useDocumentTitle'
 import { useProjects } from '~/composables/useProjects'
 import { useRefreshWhenStale } from '~/composables/useRefreshWhenStale'
-import { useSession } from '~/composables/useSession'
+import { holdsRole, useSession } from '~/composables/useSession'
 import { breadcrumbLabel, earlierPages, skipToPage } from '~/lib/words/shell'
 import { crumbsOf } from '~/router'
 
@@ -30,6 +30,7 @@ import { crumbsOf } from '~/router'
 const ArchiveBanner = defineAsyncComponent(() => import('~/components/ArchiveBanner.vue'))
 
 const route = useRoute()
+const router = useRouter()
 const session = useSession()
 const projects = useProjects()
 const main = useTemplateRef<HTMLElement>('main')
@@ -37,15 +38,26 @@ const main = useTemplateRef<HTMLElement>('main')
 useDocumentTitle()
 
 // The projects the person may read name the frame; a person with no role reads none.
-watch(() => session.me.value?.role, (role) => {
-  if (role) {
+watch(() => holdsRole(session.me.value), (holds) => {
+  if (holds) {
     void projects.load()
   }
 }, { immediate: true })
 
+// A person whose roles were on projects alone, and whose list has none left, may have lost the last: who is signed in is
+// asked again, and the guard sends one who holds nothing any more to the page that says so.
+watch(projects.list, async (list) => {
+  if (list?.length === 0 && session.me.value?.role === '') {
+    await session.reload()
+    if (!holdsRole(session.me.value)) {
+      await router.replace({ name: 'no-role' })
+    }
+  }
+})
+
 // Revalidated as SWR and TanStack Query do: on each page reached and when the tab comes back, keeping what is shown.
 watch(() => route.path, () => {
-  if (session.me.value?.role) {
+  if (holdsRole(session.me.value)) {
     void projects.refresh()
   }
 })

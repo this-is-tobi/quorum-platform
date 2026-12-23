@@ -11,7 +11,7 @@ import { noRunInAnyProject } from '~/lib/words/graphs'
  * loaded and while it holds no such project. A list that says no run
  * while it is read again is not known to say it still (a run may have come since): it is false, never true, until
  * the new list is there, so that no `No run yet` flashes over a summary with figures. `empty` is the words of
- * a card in that state, with the upload for a person whose role may upload, as a project's own dashboard has it.
+ * a card in that state, with the upload for a person who may upload to one of them, as a project's own dashboard has it.
  */
 export function useNoRunYet() {
   const projects = useProjects()
@@ -20,7 +20,7 @@ export function useNoRunYet() {
     const list = projects.active.value
     return !projects.refreshing.value && projects.list.value !== null && list.length > 0 && list.every(project => project.counts !== undefined && project.counts.lastRun === undefined)
   })
-  const empty = computed(() => session.can('runs.upload')
+  const empty = computed(() => session.canSomewhere('runs.upload')
     ? { title: noRunInAnyProject, action: { label: uploadResult, to: { name: 'upload-chooser' } } }
     : { title: noRunInAnyProject })
   return { noRun, empty }

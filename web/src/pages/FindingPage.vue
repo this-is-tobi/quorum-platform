@@ -122,7 +122,10 @@ const related = computed(() => page.value ? relatedLines(page.value) : [])
 const levelIcons: Record<string, Component> = { high: SignalHigh, medium: SignalMedium, low: SignalLow }
 const pipOf = (answer: string) => answer.startsWith('failed') ? 'failed' : answer === 'keep' ? 'keep' : 'reject'
 
-const canDecide = computed(() => session.can('decisions.write'))
+// The finding the page shows, whose project the address may have left already.
+const shownProject = computed(() => answer.value?.project ?? project.value)
+const canDecide = computed(() => session.can('decisions.write', shownProject.value))
+const role = computed(() => session.role(shownProject.value))
 const archived = computed(() => projects.current.value?.archivedAt !== undefined)
 
 const card = 'rounded-xl border bg-card p-5 text-card-foreground shadow-xs'
@@ -228,11 +231,11 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
       <div v-if="page.proposal" :inert="!current" :class="!current && 'opacity-60'">
         <ProposalCard
           :key="`${answer?.project}/${answer?.number}/${page.proposal.id}`"
-          :project="answer?.project ?? project"
+          :project="shownProject"
           :finding="page.number"
           :proposal="page.proposal"
           :can-decide="canDecide"
-          :role="session.me.value?.role ?? ''"
+          :role="role"
           :archived="archived"
           @answered="load.reload()"
         />
@@ -305,10 +308,10 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
             <TriagePanel
               :key="`${answer?.project}/${answer?.number}`"
               :finding="page"
-              :project="answer?.project ?? project"
+              :project="shownProject"
               :stale="!current"
               :can-decide="canDecide"
-              :role="session.me.value?.role ?? ''"
+              :role="role"
               :archived="archived"
               :merged="page.mergedInto !== undefined"
               @decided="load.reload()"

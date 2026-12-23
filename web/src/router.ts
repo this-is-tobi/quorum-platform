@@ -5,7 +5,7 @@ import { nextTick } from 'vue'
 import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
 import { watchPageLoads } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
-import { useSession } from '~/composables/useSession'
+import { holdsRole, useSession } from '~/composables/useSession'
 import { shownText } from '~/lib/shown-text'
 import { pageNames, productName, titleJoiner } from '~/lib/words/shell'
 import { numbered } from '~/lib/words/values'
@@ -174,7 +174,8 @@ const scrollAfterNavigation: RouterScrollBehavior = (to, from, saved) => {
 /**
  * A router over the app's routes, whose guard sends a person where their session says they
  * belong: the sign-in page of the platform's mode when no one is signed in, the no-role page
- * when they hold no role, and away from both once they do. When the platform did not load, the
+ * when they hold no role anywhere, and away from both once they do. What a person whose roles are on projects alone may do
+ * is in the list of projects, which every page then waits for, so that none says first that they cannot. When the platform did not load, the
  * frame says so, and the guard lets the navigation be. A page whose code did not load is asked for again, once,
  * and then said so in the frame.
  */
@@ -192,15 +193,18 @@ export function createAppRouter(history: RouterHistory = createWebHistory()): Ro
     const me = session.me.value
     if (to.meta.public) {
       if (me) {
-        return me.role ? '/' : { name: 'no-role' }
+        return holdsRole(me) ? '/' : { name: 'no-role' }
       }
       return to.name === signInPage ? true : { name: signInPage, query: to.query }
     }
     if (!me) {
       return { name: signInPage, query: to.fullPath === '/' ? {} : { return: to.fullPath } }
     }
-    if (!me.role) {
+    if (!holdsRole(me)) {
       return to.name === 'no-role' ? true : { name: 'no-role' }
+    }
+    if (me.role === '') {
+      await useProjects().load()
     }
     return to.name === 'no-role' ? '/' : true
   })

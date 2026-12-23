@@ -28,7 +28,7 @@ import { goToOverview } from '~/lib/words/shell'
  * read-only for anyone else and for an archived project, which the platform refuses to change, then the card of the
  * project's CI trust (`CiTrustCard`), drawn for every role, since it tells the ones that may not manage it which role
  * can, then the card of the project's rule (`RulesCard`), which resolves a finding that complete runs no longer see and is drawn for
- * every role as well, and, for an admin of an active project, the card that archives it after the alert dialog's question. A refusal
+ * every role as well, and, for an active project, for an admin of the organization, the card that archives it after the alert dialog's question. A refusal
  * of the platform is shown as its title: under the repository for a repository it does not accept, else under the
  * fields. A project the list does not hold is said, never another in its place.
  */
@@ -44,7 +44,10 @@ const address = useAddressProject(slug)
 const project = address.project
 const failed = computed(() => projects.failure.value !== null)
 
-const editable = computed(() => can('projects.write') && project.value !== undefined && project.value.archivedAt === undefined && !failed.value)
+const active = computed(() => project.value !== undefined && project.value.archivedAt === undefined && !failed.value)
+const editable = computed(() => active.value && can('projects.write', slug.value))
+// An admin of this project alone edits it and does not archive it: that is the organization's.
+const archivable = computed(() => active.value && can('projects.manage'))
 
 // The fields are the person's while they edit: the list read again behind them never replaces what is typed.
 const draft = reactive({ name: '', repository: '', defaultBranch: '' })
@@ -269,7 +272,7 @@ const readOnlyRows = computed(() => project.value === undefined
       <!-- Keyed too, and before the archive card: what a rule resolves is changed by the same person who archives. -->
       <RulesCard :key="project.slug" :project="project" class="max-w-3xl" />
 
-      <Card v-if="editable" role="region" :aria-label="settingsWords.archive" class="max-w-3xl">
+      <Card v-if="archivable" role="region" :aria-label="settingsWords.archive" class="max-w-3xl">
         <CardHeader>
           <CardTitle>
             <h2>{{ settingsWords.archive }}</h2>

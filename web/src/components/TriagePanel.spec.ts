@@ -609,6 +609,23 @@ describe('triagePanel', () => {
       expect(document.activeElement).toBe(wrapper.get('button[data-action="lift"]').element)
     })
 
+    it.each([['suppress'], ['not-exploitable']])('offers a decision that never expires to an admin of the finding\'s project alone, in the dialog of %s', async (action) => {
+      const { me } = useSession()
+      const { list } = useProjects()
+      const project = { slug: 'example-project', name: 'Example project', defaultBranch: 'main', role: 'admin' as const, permissions: ['settings.write'] }
+      me.value = { name: 'Olga', issuerHost: 'sso.example.com', subject: 'olga', mode: 'oidc', role: '', permissions: [], projects: 2, noAdmin: false }
+      list.value = [project, { ...project, slug: 'other', role: 'viewer', permissions: [] }] as typeof list.value
+
+      const wrapper = await panel()
+      await press(wrapper, action)
+      await flushPromises()
+      expect(dialog()!.textContent).toContain('Never expire')
+
+      list.value = [{ ...project, role: 'triager', permissions: [] }, { ...project, slug: 'other' }] as typeof list.value
+      await flushPromises()
+      expect(dialog()!.textContent).not.toContain('Never expire')
+    })
+
     it('keeps the dialog open, with the platform\'s words under the re-checks, when the platform refuses', async () => {
       fake.answer(post, problem(403, 'decision.never-needs-admin', 'Only an admin decides that a decision never expires.'))
       const wrapper = await panel()

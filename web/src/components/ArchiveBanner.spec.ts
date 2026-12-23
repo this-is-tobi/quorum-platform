@@ -20,7 +20,7 @@ type Project = components['schemas']['Project']
 
 const active: Project = { slug: 'acme-legacy', name: 'Acme legacy', repository: 'https://code.example.com/acme/legacy', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
 const archived: Project = { ...active, archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
-const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, noAdmin: false })
+const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, projects: 0, noAdmin: false })
 
 let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined
@@ -47,7 +47,7 @@ afterEach(() => {
 
 describe('archiveBanner', () => {
   it('says the project reads as it was and takes no new result, with Restore for an admin', () => {
-    const wrapper = banner(['projects.read', 'projects.write'])
+    const wrapper = banner(['projects.read', 'projects.manage'])
 
     expect(wrapper.text()).toBe('This project is archived: it reads as it was and takes no new result.Restore')
     expect(wrapper.find('button').text()).toBe('Restore')
@@ -62,7 +62,7 @@ describe('archiveBanner', () => {
   })
 
   it('restores the project on Restore, says Restored <project>. and reads the projects again, which no longer hold it archived', async () => {
-    const wrapper = banner(['projects.read', 'projects.write'])
+    const wrapper = banner(['projects.read', 'projects.manage'])
     fake.answer('GET /v1/projects', { body: [active] })
 
     await wrapper.find('button').trigger('click')
@@ -83,7 +83,7 @@ describe('archiveBanner', () => {
   })
 
   it('puts the focus on the page\'s heading when the banner and the button that held it have left', async () => {
-    useSession().me.value = person(['projects.read', 'projects.write'])
+    useSession().me.value = person(['projects.read', 'projects.manage'])
     await useProjects().load()
     mounted = mount(page(), { attachTo: document.body })
     fake.answer('GET /v1/projects', { body: [active] })
@@ -100,7 +100,7 @@ describe('archiveBanner', () => {
   })
 
   it('leaves the focus where the person has put it, when it was not lost', async () => {
-    useSession().me.value = person(['projects.read', 'projects.write'])
+    useSession().me.value = person(['projects.read', 'projects.manage'])
     await useProjects().load()
     mounted = mount(page(), { attachTo: document.body })
     fake.answer('GET /v1/projects', { body: [active] })
@@ -114,7 +114,7 @@ describe('archiveBanner', () => {
   })
 
   it('shows the title of a refusal as the text it is, and says no restore', async () => {
-    const wrapper = banner(['projects.read', 'projects.write'])
+    const wrapper = banner(['projects.read', 'projects.manage'])
     fake.answer('POST /v1/projects/acme-legacy/restore', problem(403, 'authz.denied', `Your role${String.fromCharCode(0x202E)} cannot do this.`))
 
     await wrapper.find('button').trigger('click')

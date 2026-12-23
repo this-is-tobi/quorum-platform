@@ -1891,7 +1891,7 @@
             "type": "string"
           },
           "noAdmin": {
-            "description": "True for a person with no role while the organization has no admin who can sign in: the first one is still to be named, as the deployment's bootstrap setting does.",
+            "description": "True for a person with no role anywhere while the organization has no admin who can sign in: the first one is still to be named, as the deployment's bootstrap setting does.",
             "type": "boolean"
           },
           "permissions": {
@@ -1900,6 +1900,11 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "projects": {
+            "description": "On how many projects the person holds a role of their own or a team's, the archived ones included: a person with no role in the organization reads those alone.",
+            "format": "int64",
+            "type": "integer"
           },
           "role": {
             "description": "The person's role in the organization, empty while they have none.",
@@ -1917,6 +1922,7 @@
           "mode",
           "role",
           "permissions",
+          "projects",
           "noAdmin"
         ],
         "type": "object"
@@ -2627,6 +2633,15 @@
           },
           "repository": {
             "description": "The repository's address, https://\u003chost\u003e/\u003cowner\u003e/\u003cname\u003e.",
+            "type": "string"
+          },
+          "role": {
+            "description": "The highest role the person who asks holds on the project: the one in the organization, their own on the project or a team's. Only the routes that list the projects and read one answer it.",
+            "enum": [
+              "viewer",
+              "triager",
+              "admin"
+            ],
             "type": "string"
           },
           "slug": {

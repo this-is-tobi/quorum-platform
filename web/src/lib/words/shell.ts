@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { shownText } from '~/lib/shown-text'
-import { count, relativeTime } from '~/lib/words/values'
+import { count, plural, relativeTime } from '~/lib/words/values'
 
 type LastRun = Pick<components['schemas']['ProjectLastRun'], 'receivedAt' | 'status'>
 
@@ -159,12 +159,20 @@ export const signOutLabel = 'Sign out'
 /** The no-role page's button, which reads who is signed in again once an admin may have given the role. */
 export const checkAgainLabel = 'Check again'
 
+/** What the no-role page says once the person asked and still holds none. */
+export const stillNoRole = 'Still no role. An admin gives it on the Members page.'
+
 /** What the person's menu says of who signed in with the local mode's one-time code. */
 export const localSignIn = 'a one-time code on this machine · admin'
 
 /** What the person's menu says of who signed in through an identity provider: its host and their role. */
 export function identityLine(host: string, role: string): string {
   return `${host} · ${role}`
+}
+
+/** What the person's menu says in place of a role of who holds none in the organization, and on how many projects they do. */
+export function rolesOnProjects(projects: number): string {
+  return `a role on ${plural(projects, 'project')}`
 }
 
 /** What a screen reader hears when a display choice changes. */

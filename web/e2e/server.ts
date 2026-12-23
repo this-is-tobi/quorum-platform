@@ -54,6 +54,8 @@ export const people = {
   triager: { subject: 'triager', name: 'Tess Triager', email: 'tess@example.com' },
   viewer: { subject: 'viewer', name: 'Vic Viewer', email: 'vic@example.com' },
   newcomer: { subject: 'newcomer', name: 'Nora Newcomer', email: 'nora@example.com' },
+  // Holds no role in the organization: a spec gives them one on the projects it names, and none elsewhere.
+  outsider: { subject: 'outsider', name: 'Olga Outsider', email: 'olga@example.com' },
 }
 
 const first = Number(process.env.QP_E2E_PORT ?? '18080')

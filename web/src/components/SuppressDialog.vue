@@ -26,6 +26,8 @@ import { localDate } from '~/lib/words/values'
  * the focus goes when it closes is the page's to say (`closeAutoFocus`).
  */
 const props = defineProps<{
+  /** The finding's project, whose admin may choose that it never expires. */
+  project?: string
   /** The finding's number, for the title. */
   number: number
   /** Whether a decision is being recorded: the dialog waits. */
@@ -37,7 +39,7 @@ const emit = defineEmits<{ record: [draft: Draft], closeAutoFocus: [event: Event
 const open = defineModel<boolean>('open', { default: false })
 
 const { can } = useSession()
-const mayNever = computed(() => can('settings.write'))
+const mayNever = computed(() => can('settings.write', props.project))
 const id = useId()
 const recheck = ref<'row' | 'file' | 'date'>('row')
 const never = ref(false)

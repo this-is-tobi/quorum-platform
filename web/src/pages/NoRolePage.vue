@@ -5,17 +5,18 @@ import { useRouter } from 'vue-router'
 import CopyButton from '~/components/CopyButton.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { useSession } from '~/composables/useSession'
+import { holdsRole, useSession } from '~/composables/useSession'
 import { useSignOut } from '~/composables/useSignOut'
 import { copyYourIdentity, identity } from '~/lib/words/settings'
-import { checkAgainLabel, signOutLabel } from '~/lib/words/shell'
+import { checkAgainLabel, signOutLabel, stillNoRole } from '~/lib/words/shell'
 
 /**
  * Where a person who is signed in and holds no role is shown who they are, and what an
  * admin needs to give them one (the design's 5.10). The page has no menu around it, so it holds the way out. An admin
  * may give the role while the page is open: `Check again`, and the tab regaining the focus, read who is signed in
  * again, and the page is left for the overview once a role is held (or for the sign-in, which the router's guard
- * picks, when the session ended). A read that is under way is not asked again. The identity is whole and selectable with
+ * picks, when the session ended). A person who asked is told when there is still none, and one who came back to the tab is
+ * not. A read that is under way is not asked again. The identity is whole and selectable with
  * one click, with a `Copy` for the person to hand it to the admin.
  */
 const router = useRouter()
@@ -25,17 +26,21 @@ const { signOut } = useSignOut()
 
 let checking = false
 const busy = ref(false)
+const answer = ref('')
 
-async function checkAgain() {
+async function checkAgain(asked: boolean) {
   if (checking) {
     return
   }
   checking = true
   busy.value = true
+  answer.value = ''
   try {
     await session.reload()
-    if (me.value === null || me.value.role !== '') {
+    if (me.value === null || holdsRole(me.value)) {
       await router.push('/')
+    } else if (asked) {
+      answer.value = stillNoRole
     }
   } finally {
     checking = false
@@ -44,8 +49,9 @@ async function checkAgain() {
 }
 
 // The focus comes back to the window when a person returns from the admin who gave the role, or from another tab.
-onMounted(() => window.addEventListener('focus', checkAgain))
-onBeforeUnmount(() => window.removeEventListener('focus', checkAgain))
+const onFocus = () => void checkAgain(false)
+onMounted(() => window.addEventListener('focus', onFocus))
+onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 </script>
 
 <template>
@@ -64,12 +70,15 @@ onBeforeUnmount(() => window.removeEventListener('focus', checkAgain))
       <span>No admin exists yet: whoever deploys the platform names the first one with QUORUM_PLATFORM_BOOTSTRAP_ADMIN (the chart's bootstrapAdmin.subject).</span>
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button type="button" :busy="busy" @click="checkAgain">
+      <Button type="button" :busy="busy" @click="checkAgain(true)">
         {{ checkAgainLabel }}
       </Button>
       <Button type="button" variant="outline" @click="signOut">
         {{ signOutLabel }}
       </Button>
     </div>
+    <p role="status" class="text-muted-foreground min-h-5 text-sm">
+      {{ answer }}
+    </p>
   </section>
 </template>

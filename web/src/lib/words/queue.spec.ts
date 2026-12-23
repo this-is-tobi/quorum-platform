@@ -118,7 +118,10 @@ describe('the queue\'s words', () => {
 
   it('words the bulk bar and the dialogs\' titles for a batch', () => {
     expect(bulk.label).toBe('Bulk triage')
-    expect(bulk.selected(3)).toBe('3 selected')
+    expect(bulk.selected(3, 3)).toBe('3 selected')
+    expect(bulk.selected(1200, 1000)).toBe('1,000 of 1,200 selected: you cannot decide 200 of them.')
+    expect(bulk.selected(3, 0)).toBe('3 selected: you cannot decide them.')
+    expect(bulk.selected(1, 0)).toBe('1 selected: you cannot decide it.')
     expect(bulk.clear).toBe('Clear selection')
     expect(bulk.selectAllMatching(80)).toBe('Select all 80 matching this filter')
     expect(batchTitle('Why false?', 3)).toBe('Why false? (3 findings)')

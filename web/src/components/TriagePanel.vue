@@ -346,6 +346,7 @@ function setDialog(kind: 'false' | 'not-exploitable' | 'suppress', open: boolean
       <component
         :is="reasonDialogs.loaded.value.whyFalse"
         :open="dialog === 'false'"
+        :project="project"
         :busy="busy"
         :refusal="deciding.refusal.value"
         @update:open="setDialog('false', $event)"
@@ -355,6 +356,7 @@ function setDialog(kind: 'false' | 'not-exploitable' | 'suppress', open: boolean
       <component
         :is="reasonDialogs.loaded.value.whyNotExploitable"
         :open="dialog === 'not-exploitable'"
+        :project="project"
         :busy="busy"
         :refusal="deciding.refusal.value"
         @update:open="setDialog('not-exploitable', $event)"
@@ -366,6 +368,7 @@ function setDialog(kind: 'false' | 'not-exploitable' | 'suppress', open: boolean
       :is="suppressDialog.loaded.value"
       v-if="suppressDialog.loaded.value"
       :open="dialog === 'suppress'"
+      :project="project"
       :number="finding.number"
       :busy="busy"
       :refusal="deciding.refusal.value"

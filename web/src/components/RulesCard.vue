@@ -33,16 +33,17 @@ type Project = components['schemas']['Project']
 
 const props = defineProps<{ project: Project }>()
 
-const { can, me } = useSession()
+const { can, role } = useSession()
 const { say } = useToast()
 
 const archived = computed(() => props.project.archivedAt !== undefined)
 const branch = computed(() => props.project.defaultBranch)
-const mayWrite = computed(() => can('settings.write') && !archived.value)
+const holds = computed(() => can('settings.write', props.project.slug))
+const mayWrite = computed(() => holds.value && !archived.value)
 // The role is read when a refusal is worded, not when the card is drawn: the session can change under it.
 const denied = {
   get role() {
-    return me.value?.role ?? ''
+    return role(props.project.slug)
   },
   action: rulesCard.action,
   can: rolesWith('settings.write'),
@@ -60,7 +61,7 @@ const load = useLoad(rulesCard.what, read, denied)
 
 // The role that cannot set the rule is told which can, once the rule is told (or none to tell): an archived project takes no
 // change from any role, so none is blamed.
-const showsRole = computed(() => !can('settings.write') && !archived.value && (branch.value === '' || load.data.value !== undefined))
+const showsRole = computed(() => !holds.value && !archived.value && (branch.value === '' || load.data.value !== undefined))
 
 // The checkbox and the count the person edits: a rule turned off keeps the count it had, so that turning it on offers it again.
 const on = ref(false)

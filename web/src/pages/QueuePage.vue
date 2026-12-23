@@ -163,6 +163,7 @@ watch(load.error, (failure) => {
 const reasonDialogs = useOnDemandDialog(loadingWhat.dialog, loadReasonDialogs, { fail, partly, dismiss: dismissToast })
 const dialog = ref<Dialog>()
 const dialogCount = ref<number>()
+const dialogProject = ref<string>()
 const refusal = ref('')
 let returnFocus: (() => HTMLElement | null | undefined) | undefined
 
@@ -226,9 +227,12 @@ const failed = computed(() => load.error.value !== undefined && filterProblem.va
 const loading = computed(() => meta.value === undefined && load.error.value === undefined)
 
 const archived = computed(() => scope.value === 'project' && projects.current.value?.archivedAt !== undefined)
-const mayUpload = computed(() => session.can('runs.upload') && !archived.value)
-const mayDecide = computed(() => session.can('decisions.write') && !archived.value)
-const denied = computed(() => ({ role: session.me.value?.role ?? '', action: 'decide', can: rolesWith('decisions.write') }))
+// In a project, what the person may do there; across projects, what they may do on any of them, and a row or a selection asks
+// again for the projects it is of.
+const holds = (permission: string) => slug.value === undefined ? session.canSomewhere(permission) : session.can(permission, slug.value)
+const mayUpload = computed(() => holds('runs.upload') && !archived.value)
+const mayDecide = computed(() => holds('decisions.write') && !archived.value)
+const decides = (row: Row) => mayDecide.value && session.can('decisions.write', projectOf(row))
 
 const heading = computed(() => {
   if (scope.value === 'org') {
@@ -279,6 +283,7 @@ function sortBy(column: string) {
 }
 
 const selectedRows = computed(() => rows.value.filter(row => selected.value.has(rowKey(row))))
+const decidableRows = computed(() => selectedRows.value.filter(decides))
 const everyShownSelected = computed(() => rows.value.length > 0 && selectedRows.value.length === rows.value.length)
 
 async function more(then?: (page: Queue) => void) {
@@ -353,8 +358,10 @@ function applyBatch(targets: Row[], result: BatchResult) {
   patch(next)
 }
 
-function refusalWords(error: unknown): string {
-  return shownText(error instanceof ApiProblem ? problemTitle(error, denied.value) : failureWords('The decision did not reach the platform', error))
+// A decision of one finding is refused to the role on its project; a batch across projects, to the one in the organization.
+function refusalWords(error: unknown, project = slug.value): string {
+  const denied = { role: session.role(project), action: 'decide', can: rolesWith('decisions.write') }
+  return shownText(error instanceof ApiProblem ? problemTitle(error, denied) : failureWords('The decision did not reach the platform', error))
 }
 
 // Someone decided the finding first: the row says what holds now, as its page reads it (0.1.0).
@@ -405,7 +412,7 @@ async function undoRow(row: Row, made: Decision, replaced: Replaced | undefined,
       fail(conflictToast)
       await rereadFinding(row, mine)
     } else {
-      fail(refusalWords(error))
+      fail(refusalWords(error, project))
     }
   }
   void settleFocus()
@@ -462,7 +469,7 @@ async function recordOne(row: Row, draft: Draft, mine: number): Promise<boolean>
       await rereadFinding(row, mine)
       return true
     }
-    report(error)
+    report(error, project)
     return false
   }
 }
@@ -490,8 +497,8 @@ async function recordMany(targets: Row[], draft: Draft, mine: number): Promise<b
 }
 
 // A refusal is said under the field of the dialog that is open, else as a toast.
-function report(error: unknown) {
-  const words = refusalWords(error)
+function report(error: unknown, project?: string) {
+  const words = refusalWords(error, project)
   if (dialog.value === undefined) {
     fail(words)
   } else {
@@ -524,6 +531,7 @@ function ask(asked: Dialog, count: number | undefined, back: typeof returnFocus)
     returnFocus = back
     refusal.value = ''
     dialogCount.value = count
+    dialogProject.value = asked.single ? projectOf(asked.rows[0]!) : undefined
     dialog.value = asked
   }, () => focusBack(back))
 }
@@ -718,7 +726,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
               <VotePips v-else-if="column.key === 'votes'" :votes="row.votes" :class="scope === 'org' && 'sm:max-xl:[&_[data-pips]]:hidden'" />
               <JudgementBadge v-else-if="column.key === 'triage'" :judgement="row.judgement" :lifecycle="row.lifecycle" class="border-transparent px-0" />
               <span v-else-if="column.key === 'seen'" class="text-muted-foreground">{{ seenCell(row.firstRun, row.run, row.runs) }}</span>
-              <DropdownMenu v-else-if="column.key === 'menu'" :modal="false">
+              <DropdownMenu v-else-if="column.key === 'menu' && decides(row)" :modal="false">
                 <DropdownMenuTrigger as-child>
                   <Button type="button" variant="ghost" size="icon-sm" :aria-label="rowMenu.label(row.number)">
                     <Ellipsis aria-hidden="true" />
@@ -768,19 +776,20 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
       <BulkBar
         v-if="mayDecide && meta"
         :count="selected.size"
-        :all-resolved="selectedRows.length > 0 && selectedRows.every(row => row.lifecycle === 'resolved')"
+        :deciding="decidableRows.length"
+        :all-resolved="decidableRows.length > 0 && decidableRows.every(row => row.lifecycle === 'resolved')"
         :every-shown-selected="everyShownSelected"
         :loaded="rows.length"
         :matching="meta.shown"
         :busy="recording"
-        @act="start($event, selectedRows, false)"
+        @act="start($event, decidableRows, false)"
         @clear="clearSelection"
         @select-all="selectAllMatching"
       />
 
       <template v-if="reasonDialogs.loaded.value">
-        <component :is="reasonDialogs.loaded.value.whyFalse" v-model:open="falseOpen" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
-        <component :is="reasonDialogs.loaded.value.whyNotExploitable" v-model:open="notExploitableOpen" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+        <component :is="reasonDialogs.loaded.value.whyFalse" v-model:open="falseOpen" :project="dialogProject" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+        <component :is="reasonDialogs.loaded.value.whyNotExploitable" v-model:open="notExploitableOpen" :project="dialogProject" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
       </template>
     </section>
   </TooltipProvider>

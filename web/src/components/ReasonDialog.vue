@@ -36,6 +36,8 @@ import { batchTitle } from '~/lib/words/queue'
 const props = defineProps<{
   value: 'false' | 'not-exploitable'
   words: typeof whyFalse | typeof whyNotExploitable
+  /** The finding's project, whose admin may choose that the decision never expires; none for a batch, which has no such choice. */
+  project?: string
   /** How many findings a batch decides; none for a finding's own decision. */
   count?: number
   /** Whether a decision is being recorded: the dialog waits. */
@@ -57,7 +59,7 @@ const never = ref(false)
 
 const title = computed(() => props.count === undefined ? props.words.title : batchTitle(props.words.title, props.count))
 const asksLocations = computed(() => 'locations' in props.words && reason.value === 'checked-elsewhere')
-const mayNever = computed(() => props.count === undefined && 'never' in props.words && can('settings.write'))
+const mayNever = computed(() => props.count === undefined && 'never' in props.words && can('settings.write', props.project))
 const neverWords = computed(() => never.value && 'neverExpires' in props.words ? props.words.neverExpires : '')
 const tooMany = computed(() => asksLocations.value && locationsOf(locations.value).length > maxLocations)
 // The refusal belongs to the field the person last filled in the dialog: the places' when it asks for them, else the reasons'.

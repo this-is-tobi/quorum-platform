@@ -13,7 +13,7 @@ vi.mock('~/lib/api', async (original) => {
   return { ...module, api: module.createApi(request => platform.current!(request)) }
 })
 
-const ada = { name: 'Ada Lovelace', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: '', permissions: [], noAdmin: false }
+const ada = { name: 'Ada Lovelace', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: '', permissions: [], projects: 0, noAdmin: false }
 
 let fake: ReturnType<typeof fakePlatform>
 const assign = vi.fn()

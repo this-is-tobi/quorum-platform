@@ -77,11 +77,12 @@ An archived project reads as it was: its dashboard, findings, runs, decisions an
 | Read the projects, the settings page, dashboards, findings, runs and graphs | yes | yes | yes |
 | Upload a result | | yes | yes |
 | Decide a finding | | yes | yes |
-| Add a project, edit it, archive it and restore it, and set what its CI may submit | | | yes |
+| Edit a project, and set what its CI may submit | | | yes |
+| Add a project, archive it and restore it | | | the organization's |
 | Set the rule that resolves a finding | | | yes |
 | The members and what the platform chose | | | yes |
 
-The permissions behind each row are in [roles and members](./30-roles-and-members.md#the-permissions). The page draws no control that a role cannot use: the platform checks every request again, and refuses one a role does not hold with 403 `authz.denied`.
+The role is the one held on the project, except in the row that says otherwise: an admin of one project alone does not add, archive or restore one. The permissions behind each row are in [roles and members](./30-roles-and-members.md#the-permissions). The page draws no control that a role cannot use: the platform checks every request again, and refuses one a role does not hold with 403 `authz.denied`.
 
 From a terminal, the same operations are `POST /v1/projects`, `PATCH /v1/projects/{project}`, `POST /v1/projects/{project}/archive` and `POST /v1/projects/{project}/restore`, CI's trust with `/v1/projects/{project}/trust-bindings`, and the rule with `/v1/projects/{project}/rules`, which [the API page](../95-reference/10-api.md) lists with their permissions.
 

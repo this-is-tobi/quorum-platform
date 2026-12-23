@@ -45,7 +45,7 @@ const refusal = ref('')
 const failed = computed(() => projects.failure.value !== null)
 const loading = computed(() => !failed.value && projects.list.value === null)
 const slow = useSlowAfter(() => loading.value)
-const mayAdd = computed(() => !failed.value && projects.list.value !== null && can('projects.write'))
+const mayAdd = computed(() => !failed.value && projects.list.value !== null && can('projects.manage'))
 const none = computed(() => projects.list.value?.length === 0)
 
 const inTab = computed(() => (tab.value === 'active' ? projects.active.value : projects.archived.value).toSorted((a, b) => a.name.localeCompare(b.name)))

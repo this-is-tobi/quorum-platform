@@ -79,6 +79,12 @@ function refresh(): Promise<void> {
   return refreshed
 }
 
+/** The project the shell's list holds under a slug, for what is no component and reads no address; none while it holds none. */
+export const listedProject = (slug: string): Project | undefined => list.value?.find(project => project.slug === slug)
+
+/** Whether any project that takes results is one `keeps` keeps. */
+export const someActive = (keeps: (project: Project) => boolean): boolean => active.value.some(keeps)
+
 /**
  * The organization's projects, shared by the whole app: the shell loads them once and the pages read them. A
  * load that fails does not throw: `failure` holds the problem's title, the list stays `null`, and the shell and

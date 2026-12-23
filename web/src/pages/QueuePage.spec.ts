@@ -40,7 +40,7 @@ type Row = components['schemas']['FindingRow']
 type Queue = components['schemas']['Queue']
 type Project = components['schemas']['Project']
 
-const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
 const triager = person('triager', ['findings.read', 'decisions.write', 'runs.upload'])
 const viewer = person('viewer', ['findings.read'])
 
@@ -458,6 +458,63 @@ describe('queuePage', () => {
       expect(bulkBar()).toBeNull()
       expect(wrapper.findAll('thead th').map(th => th.text())).toEqual(['Level', 'Finding', 'Profile', 'Votes', 'Triage', 'Seen'])
       expect(wrapper.find('a[href="/projects/acme-payments/findings/1"]').exists()).toBe(true)
+    })
+  })
+
+  describe('a person whose roles are on projects alone', () => {
+    const reads = ['projects.read', 'runs.read', 'findings.read']
+    const olga = { ...person('', []), projects: 2 }
+    const held = [
+      { ...payments, role: 'triager' as const, permissions: [...reads, 'runs.upload', 'decisions.write'] },
+      { ...web, role: 'viewer' as const, permissions: reads },
+    ]
+    const across = [row(1, { project: { slug: 'acme-payments', name: 'Acme payments' } }), row(2, { project: { slug: 'acme-web', name: 'Acme web' } }), row(3, { project: { slug: 'acme-payments', name: 'Acme payments' } })]
+
+    beforeEach(() => {
+      useSession().me.value = olga
+      useProjects().list.value = held
+      fake.answer(projectsList, { body: held })
+      fake.answer('GET /v1/findings', { body: queue(across) })
+      fake.answer(queueOf('acme-web'), { body: queue([row(2)]) })
+    })
+
+    it('decides on the project where they are a triager, and reads the one where they are not', async () => {
+      const { wrapper } = await page()
+      expect(wrapper.find('button[aria-label="Triage #1"]').exists()).toBe(true)
+      wrapper.unmount()
+
+      const { wrapper: other } = await page('/projects/acme-web/findings')
+      expect(other.find('button[aria-label^="Triage"]').exists()).toBe(false)
+      expect(other.findAll('[role="checkbox"]')).toHaveLength(0)
+    })
+
+    it('has across projects a menu on the rows they may decide alone', async () => {
+      const { wrapper } = await page('/findings')
+
+      expect(wrapper.findAll('button[aria-label^="Triage"]').map(found => found.attributes('aria-label'))).toEqual(['Triage #1', 'Triage #3'])
+    })
+
+    it('counts in the bar what they may decide of what is selected, and decides that alone', async () => {
+      fake.answer(batch, { body: { batch: 'b1', recorded: 2, outcomes: [1, 3].map(n => ({ outcome: 'recorded', project: 'acme-payments', finding: n, decision: decision(`n${n}`, 'judgement', 'true') })) } })
+      const { wrapper } = await page('/findings')
+
+      await select(wrapper, 1, 2, 3)
+      expect(bulkBar()!.textContent).toContain('2 of 3 selected: you cannot decide 1 of them.')
+      button(bulkBar()!, 'Mark true')!.click()
+      await flushPromises()
+
+      expect((await fake.made(batch)[0]!.json() as { items: unknown[] }).items).toEqual([{ project: 'acme-payments', finding: 1, run: 4 }, { project: 'acme-payments', finding: 3, run: 4 }])
+    })
+
+    it('offers a judgement that never expires on the project where they are an admin', async () => {
+      useProjects().list.value = [{ ...held[0]!, role: 'admin' as const, permissions: [...held[0]!.permissions, 'settings.write'] }, held[1]!]
+      const { wrapper } = await page('/findings')
+
+      await openMenu(wrapper, 1)
+      menuItem('Mark not exploitable…').click()
+      await flushPromises()
+
+      expect(dialog()!.textContent).toContain('Never expire')
     })
   })
 

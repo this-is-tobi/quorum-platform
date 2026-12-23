@@ -75,7 +75,7 @@ beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   useSession().config.value = platformConfig()
-  useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: ['projects.write'], noAdmin: false }
+  useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: ['projects.write'], projects: 0, noAdmin: false }
   fake.answer(putPath(), { status: 201, body: saved })
   opener = document.createElement('button')
   opener.id = 'ci-add'
@@ -466,7 +466,7 @@ describe('trustBindingForm', () => {
 
     it('says which role can, in the sentence of the app, when the platform refuses the role', async () => {
       fake.answer(putPath(), problem(403, 'authz.denied', 'Your role cannot do this.'))
-      useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'triager', permissions: ['runs.upload'], noAdmin: false }
+      useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'triager', permissions: ['runs.upload'], projects: 0, noAdmin: false }
       await form()
       await fill()
 
