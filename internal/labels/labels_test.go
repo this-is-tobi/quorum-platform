@@ -818,3 +818,100 @@ func TestNobodyIsShownAnothersAnswer(t *testing.T) {
 		t.Errorf("once another answered the finding's page says %s, and said %s", after, pageBefore)
 	}
 }
+
+// progress is what the platform says of a project's labels to a person.
+func (e *env) progress(cookie *http.Cookie) string {
+	e.T.Helper()
+	rec := e.Do(http.MethodGet, "/v1/projects/alpha/labels", cookie, "")
+	if rec.Code != http.StatusOK {
+		e.T.Fatalf("the labels were answered %d %q, want 200", rec.Code, rec.Body)
+	}
+	return strings.TrimSpace(rec.Body.String())
+}
+
+// progressed is the answer that holds the counts, as the platform writes it: with the target, the fewest pairs and no kappa.
+func progressed(yes, no, blind int, pairs string, disagreements int) string {
+	return fmt.Sprintf(`{"true":%d,"false":%d,"blind":%d,"target":{"from":150,"to":170},"pairs":%s,"minPairs":30,"disagreements":%d}`, yes, no, blind, pairs, disagreements)
+}
+
+const noPairs = `{"bothTrue":0,"bothFalse":0,"firstTrue":0,"secondTrue":0,"leftOut":0}`
+
+func TestTheLabelsOfAProjectAreCountedFromWhatPeopleSaid(t *testing.T) {
+	e := newEnv(t)
+	vic, _ := e.SignIn("vic", authz.Viewer)
+	e.upload(finding("a", kept), finding("b", discarded), finding("c", unreviewed), finding("d", kept))
+	if got, want := e.progress(vic), progressed(0, 0, 0, noPairs, 0); got != want {
+		t.Fatalf("a project nobody labelled answers %s, want %s", got, want)
+	}
+
+	e.answer(e.tia, e.occurrenceOf(claimA), "blind", "true")
+	e.answer(e.bob, e.occurrenceOf(claimA), "blind", "true")
+	e.answer(e.tia, e.occurrenceOf(claimB), "blind", "true")
+	e.answer(e.bob, e.occurrenceOf(claimB), "blind", "false")
+	e.answer(e.tia, e.occurrenceOf(claimC), "blind", "false")
+	if got, want := e.progress(vic), progressed(1, 1, 2, `{"bothTrue":1,"bothFalse":0,"firstTrue":1,"secondTrue":0,"leftOut":0}`, 1); got != want {
+		t.Errorf("the answers are counted %s, want %s", got, want)
+	}
+
+	// A judgement of someone who did not answer is a word, the one that holds alone; one of not exploitable is none.
+	number := e.numberOf("The claim about d.")
+	e.decide(e.bob, number, `{"axis":"judgement","value":"true"}`)
+	if got, want := e.progress(vic), progressed(2, 1, 2, `{"bothTrue":1,"bothFalse":0,"firstTrue":1,"secondTrue":0,"leftOut":0}`, 1); got != want {
+		t.Errorf("with a judgement they are counted %s, want %s", got, want)
+	}
+	var held string
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Scan([]any{&held}, "select d.id::text from decisions d join findings f on f.id = d.finding_id where f.number = $1 and d.axis = 'judgement'", number)
+	})
+	// The judgement that follows it is the one that holds, whoever made the first.
+	e.decide(e.tia, number, fmt.Sprintf(`{"axis":"judgement","value":"false","reason":"wrong-claim","follows":%q}`, held))
+	if got, want := e.progress(vic), progressed(1, 2, 2, `{"bothTrue":1,"bothFalse":0,"firstTrue":1,"secondTrue":0,"leftOut":0}`, 1); got != want {
+		t.Errorf("with the judgement changed they are counted %s, want %s", got, want)
+	}
+
+	// What a rule or a model decided is nobody's word, and a finding that was resolved keeps its label.
+	e.AsOwner(func(o platformtest.Owner) {
+		o.Exec("update decisions set decider_type = 'model', decider_id = null where axis = 'judgement'")
+		o.Exec(`insert into decisions (org_id, finding_id, axis, value, decider_type)
+			select f.org_id, f.id, 'lifecycle', 'resolved', 'rule' from findings f where f.number = $1`, e.numberOf(claimA))
+	})
+	if got, want := e.progress(vic), progressed(1, 1, 2, `{"bothTrue":1,"bothFalse":0,"firstTrue":1,"secondTrue":0,"leftOut":0}`, 1); got != want {
+		t.Errorf("with a model's judgement and a rule's resolution they are counted %s, want %s", got, want)
+	}
+
+	// The answers of an alias count for the finding it was merged into: the two people agree on neither now, and are one pair.
+	e.merge(claimB, claimA)
+	if got, want := e.progress(vic), progressed(1, 1, 2, `{"bothTrue":1,"bothFalse":0,"firstTrue":0,"secondTrue":0,"leftOut":0}`, 0); got != want {
+		t.Errorf("with a finding merged into another they are counted %s, want %s", got, want)
+	}
+}
+
+func TestTheJudgementOfAnAliasCountsForTheFindingItWasMergedInto(t *testing.T) {
+	e := newEnv(t)
+	e.upload(finding("a", kept), finding("b", kept))
+	e.decide(e.bob, e.numberOf(claimA), `{"axis":"judgement","value":"true"}`)
+	e.answer(e.tia, e.occurrenceOf(claimB), "blind", "false")
+	if got, want := e.progress(e.tia), progressed(1, 1, 1, noPairs, 0); got != want {
+		t.Fatalf("the two findings are counted %s, want %s", got, want)
+	}
+	e.merge(claimA, claimB)
+	if got, want := e.progress(e.tia), progressed(0, 0, 0, noPairs, 1); got != want {
+		t.Errorf("with the one merged into the other they are counted %s, want %s", got, want)
+	}
+}
+
+func TestTheLabelsAreOfTheProjectAlone(t *testing.T) {
+	e := newEnv(t)
+	e.AddProject("beta")
+	e.upload(finding("a", kept))
+	// Answered before the other project holds the same claim, by which the finding is looked up.
+	e.answer(e.tia, e.occurrenceOf(claimA), "blind", "true")
+	e.uploadTo("beta", e.result(nil, finding("a", kept)))
+
+	if rec := e.Do(http.MethodGet, "/v1/projects/beta/labels", e.tia, ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != progressed(0, 0, 0, noPairs, 0) {
+		t.Errorf("another project's labels are answered %d %s, want none", rec.Code, rec.Body)
+	}
+	if rec := e.Do(http.MethodGet, "/v1/projects/nothing/labels", e.tia, ""); rec.Code != http.StatusNotFound {
+		t.Errorf("the labels of a project that is not there are answered %d, want 404", rec.Code)
+	}
+}

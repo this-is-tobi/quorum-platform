@@ -31,6 +31,12 @@ type LabelAnswerInput struct {
 	ElapsedMs  *int64 `json:"elapsedMs,omitempty" doc:"How long the person took, from the claim being shown to the answer, in milliseconds. Kept from 0 to 86,400,000."`
 }
 
+type progressInput struct {
+	Project string `path:"project" doc:"The project's slug."`
+}
+
+type progressOutput struct{ Body LabelProgress }
+
 type answerInput struct {
 	Project string `path:"project" doc:"The project's slug."`
 	Body    LabelAnswerInput
@@ -38,7 +44,8 @@ type answerInput struct {
 
 type answerOutput struct{ Body LabelAnswer }
 
-// Register adds the two routes of blind labels, which need decisions.write on the project. clock is the time answers and the audit
+// Register adds the routes of labels: the two of a person who labels blind, which need decisions.write on the project, and how far its
+// labels are, which findings.read reads. clock is the time answers and the audit
 // trail are dated by.
 func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
 	api.Register(a, reg, huma.Operation{
@@ -107,5 +114,26 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 			return nil, err
 		}
 		return &answerOutput{Body: out}, nil
+	})
+
+	api.Register(a, reg, huma.Operation{
+		OperationID: "get-labels",
+		Method:      http.MethodGet,
+		Path:        "/v1/projects/{project}/labels",
+		Summary:     "How far a project's labels are",
+		Description: "How many findings people labelled true and false, from their blind answers and their judgements, how many of those labels are " +
+			"blind, and how far the first two people who answered the same findings agree. It names no person and no finding.",
+		Tags: []string{"labels"},
+	}, authz.FindingsRead, func(ctx context.Context, in *progressInput) (*progressOutput, error) {
+		var out LabelProgress
+		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
+			var err error
+			out, err = progress(ctx, q, in.Project)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return &progressOutput{Body: out}, nil
 	})
 }

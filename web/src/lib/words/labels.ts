@@ -3,6 +3,7 @@ import { commitWords, count, numbered, plural } from './values'
 
 type LabelQueue = components['schemas']['LabelQueue']
 type LabelVerdict = components['schemas']['LabelVerdict']
+type LabelProgress = components['schemas']['LabelProgress']
 
 /** What a person may answer of a claim, as the platform names it. */
 export type LabelValue = components['schemas']['LabelAnswer']['answer']
@@ -90,4 +91,60 @@ export function nothingToLabel({ answered, publicViews }: Pick<LabelQueue, 'answ
       ? 'You answered or decided on every finding of a full result.'
       : 'No finding of a full result waits for you: the project has none, or you decided on each.',
   }
+}
+
+/** What the dashboard's card says beside its sentences. */
+export const labelsCard = {
+  title: 'Labels',
+  loading: 'the labels',
+  none: 'A label says whether a finding\'s claim is true: what people answer before they see the verdict, or judge after.',
+  go: 'Label findings blind',
+} as const
+
+/** How many findings are labelled each way: `41 findings labelled true, 62 false. 80 of the 103 labels are blind.` */
+export function labelledWords({ true: yes, false: no, blind }: Pick<LabelProgress, 'true' | 'false' | 'blind'>): string {
+  const all = yes + no
+  if (all === 0) {
+    return 'No finding is labelled yet.'
+  }
+  const which = all === 1
+    ? `The label is ${blind === 1 ? '' : 'not '}blind.`
+    : `${count(blind)} of the ${count(all)} labels ${blind === 1 ? 'is' : 'are'} blind.`
+  return `${count(yes)} ${yes === 1 ? 'finding' : 'findings'} labelled true, ${count(no)} false. ${which}`
+}
+
+/** How far the labels are from what a measurement of the panel needs: `41 of the 150 to 170 true labels a measurement of the panel needs.` */
+export function targetWords({ true: yes, target }: Pick<LabelProgress, 'true' | 'target'>): string {
+  return yes < target.from
+    ? `${count(yes)} of the ${target.from} to ${target.to} true labels a measurement of the panel needs.`
+    : `${count(yes)} true labels, enough for a measurement of the panel, which needs ${target.from} to ${target.to}.`
+}
+
+/**
+ * How far two people agree on the findings they both answered blind, as counts: `35 of 50 pairs agree: 20 both true, 15 both false.`
+ * Kappa, their agreement beyond chance, is said from as many pairs as the platform gives it, and what stands in its place when it gives none.
+ */
+export function agreementOfTwo({ pairs, minPairs, kappa }: Pick<LabelProgress, 'pairs' | 'minPairs' | 'kappa'>): string {
+  const agree = pairs.bothTrue + pairs.bothFalse
+  const all = agree + pairs.firstTrue + pairs.secondTrue
+  const out = pairs.leftOut === 0
+    ? ''
+    : ` ${count(pairs.leftOut)} ${pairs.leftOut === 1 ? 'finding two people answered is no pair' : 'findings two people answered are no pairs'}: they did not both say true or false.`
+  if (all === 0) {
+    return `No two people answered the same finding blind with true or false yet.${out}`
+  }
+  const agreed = `${count(agree)} of ${count(all)} ${all === 1 ? 'pair agrees' : 'pairs agree'}`
+  const both = `${count(pairs.bothTrue)} both true, ${count(pairs.bothFalse)} both false`
+  if (all < minPairs) {
+    return `${agreed}: ${both}. Too few to correct for chance, which starts at ${minPairs} pairs.${out}`
+  }
+  if (kappa === undefined) {
+    return `${agreed}, all ${pairs.bothTrue > 0 ? 'true' : 'false'}. Kappa says nothing when everybody gives one answer.${out}`
+  }
+  return `${agreed}: ${both}. Kappa ${kappa.toFixed(2)}.${out}`
+}
+
+/** How many findings as many people say are true as false: `3 disagreements wait for one more person.`, and nothing at none. */
+export function disagreementWords(disagreements: number): string {
+  return disagreements === 0 ? '' : `${count(disagreements)} ${disagreements === 1 ? 'disagreement waits' : 'disagreements wait'} for one more person.`
 }

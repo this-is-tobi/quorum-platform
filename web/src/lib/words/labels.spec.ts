@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { labelWords, nothingToLabel, progressWords, verdictWords } from './labels'
+import { agreementOfTwo, disagreementWords, labelledWords, labelWords, nothingToLabel, progressWords, targetWords, verdictWords } from './labels'
 
 const vote = (keep: boolean, failed = false) => ({ lens: 'real', keep, ...(failed ? { failure: { kind: 'timeout' } } : {}) })
 
@@ -51,5 +51,55 @@ describe('labelWords', () => {
     expect(labelWords.question).toBe('Is the claim true?')
     expect(labelWords.answers.map(answer => answer.value)).toEqual(['true', 'false', 'not-exploitable', 'unsure'])
     expect(labelWords.open(128)).toBe('Open finding #128')
+  })
+})
+
+describe('the words of a project\'s labels', () => {
+  const counts = { true: 41, false: 62, blind: 80, target: { from: 150, to: 170 }, pairs: { bothTrue: 0, bothFalse: 0, firstTrue: 0, secondTrue: 0, leftOut: 0 }, minPairs: 30, disagreements: 0 }
+  const agreement = (pairs: Partial<typeof counts.pairs>, kappa?: number) => agreementOfTwo({ ...counts, pairs: { ...counts.pairs, ...pairs }, kappa })
+
+  it('says how many findings are labelled each way, and how many of the labels are blind', () => {
+    expect(labelledWords(counts)).toBe('41 findings labelled true, 62 false. 80 of the 103 labels are blind.')
+    expect(labelledWords({ ...counts, true: 1, false: 0, blind: 1 })).toBe('1 finding labelled true, 0 false. The label is blind.')
+    expect(labelledWords({ ...counts, true: 0, false: 1, blind: 0 })).toBe('0 findings labelled true, 1 false. The label is not blind.')
+    expect(labelledWords({ ...counts, true: 2, false: 1, blind: 1 })).toBe('2 findings labelled true, 1 false. 1 of the 3 labels is blind.')
+    expect(labelledWords({ ...counts, true: 1200, false: 1, blind: 0 })).toBe('1,200 findings labelled true, 1 false. 0 of the 1,201 labels are blind.')
+    expect(labelledWords({ ...counts, true: 0, false: 0, blind: 0 })).toBe('No finding is labelled yet.')
+  })
+
+  it('says how far the labels are from what a measurement of the panel needs, and that they are enough once they are', () => {
+    expect(targetWords(counts)).toBe('41 of the 150 to 170 true labels a measurement of the panel needs.')
+    expect(targetWords({ ...counts, true: 149 })).toBe('149 of the 150 to 170 true labels a measurement of the panel needs.')
+    expect(targetWords({ ...counts, true: 150 })).toBe('150 true labels, enough for a measurement of the panel, which needs 150 to 170.')
+  })
+
+  it('gives the counts alone under 30 pairs, since kappa on a few swings on one answer', () => {
+    expect(agreement({})).toBe('No two people answered the same finding blind with true or false yet.')
+    expect(agreement({ bothTrue: 1 })).toBe('1 of 1 pair agrees: 1 both true, 0 both false. Too few to correct for chance, which starts at 30 pairs.')
+    expect(agreement({ bothTrue: 5, bothFalse: 4, firstTrue: 2, secondTrue: 1 })).toBe('9 of 12 pairs agree: 5 both true, 4 both false. Too few to correct for chance, which starts at 30 pairs.')
+  })
+
+  it('gives kappa from 30 pairs, and says when it says nothing', () => {
+    expect(agreement({ bothTrue: 20, firstTrue: 5, secondTrue: 10, bothFalse: 15 }, 0.4)).toBe('35 of 50 pairs agree: 20 both true, 15 both false. Kappa 0.40.')
+    expect(agreement({ bothTrue: 10, firstTrue: 10, secondTrue: 10 }, -0.4999)).toBe('10 of 30 pairs agree: 10 both true, 0 both false. Kappa -0.50.')
+    expect(agreement({ bothTrue: 31 })).toBe('31 of 31 pairs agree, all true. Kappa says nothing when everybody gives one answer.')
+    expect(agreement({ bothFalse: 30 })).toBe('30 of 30 pairs agree, all false. Kappa says nothing when everybody gives one answer.')
+  })
+
+  it('counts beside the pairs the findings two people answered that make none', () => {
+    expect(agreement({ leftOut: 1 })).toBe('No two people answered the same finding blind with true or false yet. 1 finding two people answered is no pair: they did not both say true or false.')
+    expect(agreement({ bothTrue: 2, leftOut: 3 })).toContain(' 3 findings two people answered are no pairs: they did not both say true or false.')
+  })
+
+  it('says how many disagreements wait, and nothing of none', () => {
+    expect(disagreementWords(0)).toBe('')
+    expect(disagreementWords(1)).toBe('1 disagreement waits for one more person.')
+    expect(disagreementWords(3)).toBe('3 disagreements wait for one more person.')
+  })
+
+  it('says no percentage of anything, at any count of pairs', () => {
+    for (const pairs of [0, 1, 12, 30, 50]) {
+      expect(agreement({ bothTrue: pairs }, pairs >= 30 ? 0.62 : undefined)).not.toMatch(/%|percent/)
+    }
   })
 })

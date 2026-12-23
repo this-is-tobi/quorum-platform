@@ -537,6 +537,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How far a project's labels are
+         * @description How many findings people labelled true and false, from their blind answers and their judgements, how many of those labels are blind, and how far the first two people who answered the same findings agree. It names no person and no finding.
+         */
+        get: operations["get-labels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project}/members": {
         parameters: {
             query?: never;
@@ -2061,6 +2081,33 @@ export interface components {
             /** @description The rule it was found under, when one. */
             rule?: string;
         };
+        LabelPairs: {
+            /**
+             * Format: int64
+             * @description Both said false.
+             */
+            bothFalse: number;
+            /**
+             * Format: int64
+             * @description Both said true.
+             */
+            bothTrue: number;
+            /**
+             * Format: int64
+             * @description The first said true and the second false.
+             */
+            firstTrue: number;
+            /**
+             * Format: int64
+             * @description The findings two people or more answered blind and fewer than two of them with true or false, which are no pair.
+             */
+            leftOut: number;
+            /**
+             * Format: int64
+             * @description The first said false and the second true.
+             */
+            secondTrue: number;
+        };
         LabelPlace: {
             /** @description Whether it was cut to fit. */
             cut?: boolean;
@@ -2084,6 +2131,42 @@ export interface components {
              */
             start: number;
         };
+        LabelProgress: {
+            /**
+             * Format: int64
+             * @description How many of both are blind: the answers given before the verdict was shown give the same label alone.
+             */
+            blind: number;
+            /**
+             * Format: int64
+             * @description How many findings as many people say are true as false, which have no label until one more person says.
+             */
+            disagreements: number;
+            /**
+             * Format: int64
+             * @description How many are labelled false.
+             */
+            false: number;
+            /**
+             * Format: double
+             * @description Cohen's kappa of the pairs, from -1 to 1: their agreement beyond what chance gives. Absent for fewer pairs than minPairs, and when everybody gave one answer, where it is undefined.
+             */
+            kappa?: number;
+            /**
+             * Format: int64
+             * @description 30: with fewer pairs there is no kappa.
+             */
+            minPairs: number;
+            /** @description The findings two people or more answered blind, by what the first two of them said before any change. */
+            pairs: components["schemas"]["LabelPairs"];
+            /** @description How many findings labelled true a measurement of the panel needs. */
+            target: components["schemas"]["LabelTarget"];
+            /**
+             * Format: int64
+             * @description How many findings are labelled true: more of the people who answered or judged them say so than say false.
+             */
+            true: number;
+        };
         LabelQueue: {
             /**
              * Format: int64
@@ -2102,6 +2185,18 @@ export interface components {
              * @description How many findings are left out because the last run that found them is a public view, which withholds what was discarded.
              */
             publicViews: number;
+        };
+        LabelTarget: {
+            /**
+             * Format: int64
+             * @description The fewest.
+             */
+            from: number;
+            /**
+             * Format: int64
+             * @description The most it needs.
+             */
+            to: number;
         };
         LabelVerdict: {
             /**
@@ -4519,6 +4614,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Proposal"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelProgress"];
                 };
             };
             /** @description Error */

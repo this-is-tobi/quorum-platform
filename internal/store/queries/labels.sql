@@ -89,3 +89,21 @@ insert into label_answers (org_id, finding_id, occurrence_id, person_id, stage, 
 values (app_org(), $1, $2, $3, $4, $5, sqlc.narg(answer_ms), $6)
 on conflict do nothing
 returning id;
+
+-- name: LabelWords :many
+-- What people said of whether the claims of a project are true, finding by finding: every answer they gave, and the judgement that
+-- holds when a person made it. What was said of a finding merged into another counts for that one, and said_of keeps which it was.
+-- Only true and false are read of the judgements: one of not exploitable is no word, so that one that expired is none either.
+with said as (
+    select coalesce(f.merged_into, f.id) as finding, f.id as said_of, a.id, a.person_id as person, a.stage, a.answer, a.created_at as at
+    from label_answers a join findings f on f.id = a.finding_id
+    where f.project_id = sqlc.arg(project)::uuid
+    union all
+    select coalesce(f.merged_into, f.id), f.id, d.id, d.decider_id, 'judged', d.value, d.created_at
+    from decisions d join findings f on f.id = d.finding_id
+    where f.project_id = sqlc.arg(project)::uuid and d.axis = 'judgement' and d.decider_type = 'person' and d.value in ('true', 'false')
+      and not exists (select 1 from decisions s where s.supersedes = d.id)
+)
+select finding::uuid as finding, said_of::uuid as said_of, id::uuid as id, person::uuid as person, stage::text as stage, answer::text as answer, at::timestamptz as at
+from said
+order by finding, at, id;

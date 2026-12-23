@@ -200,6 +200,63 @@ func (q *Queries) LabelQueue(ctx context.Context, arg LabelQueueParams) (LabelQu
 	return i, err
 }
 
+const labelWords = `-- name: LabelWords :many
+with said as (
+    select coalesce(f.merged_into, f.id) as finding, f.id as said_of, a.id, a.person_id as person, a.stage, a.answer, a.created_at as at
+    from label_answers a join findings f on f.id = a.finding_id
+    where f.project_id = $1::uuid
+    union all
+    select coalesce(f.merged_into, f.id), f.id, d.id, d.decider_id, 'judged', d.value, d.created_at
+    from decisions d join findings f on f.id = d.finding_id
+    where f.project_id = $1::uuid and d.axis = 'judgement' and d.decider_type = 'person' and d.value in ('true', 'false')
+      and not exists (select 1 from decisions s where s.supersedes = d.id)
+)
+select finding::uuid as finding, said_of::uuid as said_of, id::uuid as id, person::uuid as person, stage::text as stage, answer::text as answer, at::timestamptz as at
+from said
+order by finding, at, id
+`
+
+type LabelWordsRow struct {
+	Finding uuid.UUID
+	SaidOf  uuid.UUID
+	ID      uuid.UUID
+	Person  uuid.UUID
+	Stage   string
+	Answer  string
+	At      time.Time
+}
+
+// What people said of whether the claims of a project are true, finding by finding: every answer they gave, and the judgement that
+// holds when a person made it. What was said of a finding merged into another counts for that one, and said_of keeps which it was.
+// Only true and false are read of the judgements: one of not exploitable is no word, so that one that expired is none either.
+func (q *Queries) LabelWords(ctx context.Context, project uuid.UUID) ([]LabelWordsRow, error) {
+	rows, err := q.db.Query(ctx, labelWords, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LabelWordsRow
+	for rows.Next() {
+		var i LabelWordsRow
+		if err := rows.Scan(
+			&i.Finding,
+			&i.SaidOf,
+			&i.ID,
+			&i.Person,
+			&i.Stage,
+			&i.Answer,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const labelledOccurrence = `-- name: LabelledOccurrence :one
 select o.id, c.id as finding, c.number, r.number as run, o.list, o.confidence
 from occurrences o
