@@ -11,6 +11,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '~/components/ui/empt
 import { TableRow as Row, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader } from '~/components/ui/table'
 import { useLoad } from '~/composables/useLoad'
 import { useSession } from '~/composables/useSession'
+import { useStepUp } from '~/composables/useStepUp'
 import { useToast } from '~/composables/useToast'
 import { api } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
@@ -25,6 +26,7 @@ import { count } from '~/lib/words/values'
 const router = useRouter()
 const session = useSession()
 const toasts = useToast()
+const { before } = useStepUp()
 
 const load = useLoad(teamsWhat, async () => {
   const { data } = await api.GET('/v1/teams')
@@ -35,6 +37,7 @@ const load = useLoad(teamsWhat, async () => {
 }, { role: session.role(), action: teamsAction, can: rolesWith('members.read') })
 const teams = computed(() => load.error.value === undefined ? load.data.value : undefined)
 
+const newTeamId = 'team-new'
 const making = ref(false)
 async function made(team: components['schemas']['TeamSummary']) {
   // The toast is the app's and not the page's: it stays while the team's page opens.
@@ -56,7 +59,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
           {{ teamsLead }}
         </p>
       </div>
-      <Button v-if="teams !== undefined && session.can('members.write')" type="button" @click="making = true">
+      <Button v-if="teams !== undefined && session.can('members.write')" :id="newTeamId" type="button" @click="before(newTeamId, () => making = true)">
         <Plus aria-hidden="true" />
         {{ newTeam }}
       </Button>

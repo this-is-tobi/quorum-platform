@@ -107,6 +107,8 @@ export interface Settings {
   bootstrapAdmin?: string
   /** The CI issuers the platform trusts, as `QUORUM_PLATFORM_CI_ISSUERS` writes them: GitHub Actions' alone when none. */
   ciIssuers?: string[]
+  /** The strength the platform asks of a sign-in before a change of who can do what (`acr`): any when none is named. */
+  stepUpACR?: string
 }
 
 /** A word the shell reads whole, whatever it holds: a path with a space in it is one word. */
@@ -147,12 +149,18 @@ export function environment(settings: Settings): Record<string, string> {
     if (settings.bootstrapAdmin) {
       env.QUORUM_PLATFORM_BOOTSTRAP_ADMIN = settings.bootstrapAdmin
     }
+    if (settings.stepUpACR) {
+      env.QUORUM_PLATFORM_OIDC_STEP_UP_ACR = settings.stepUpACR
+    }
   }
   return env
 }
 
-/** The test provider's command line, for the platform that listens on the app port it is given. */
-export function providerArguments(ports: Pick<Ports, 'app' | 'provider'>): string[] {
+/**
+ * The test provider's command line, for the platform that listens on the app port it is given. With an `acr` it signs everyone in at
+ * that strength, whatever a platform asks for.
+ */
+export function providerArguments(ports: Pick<Ports, 'app' | 'provider'>, acr?: string): string[] {
   return [
     '--listen',
     `127.0.0.1:${ports.provider}`,
@@ -167,6 +175,7 @@ export function providerArguments(ports: Pick<Ports, 'app' | 'provider'>): strin
     '--tls-key-file',
     tls.key,
     ...Object.values(people).flatMap(person => ['--user', `${person.subject}:${person.name}:${person.email}`]),
+    ...(acr === undefined ? [] : ['--acr', acr]),
   ]
 }
 

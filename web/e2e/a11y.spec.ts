@@ -2,7 +2,7 @@ import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newProject, newTeam, queueOf, resultFile, runCFile, signedIn, trustBinding, upload } from './fixtures'
+import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newProject, newTeam, queueOf, resultFile, runCFile, signedIn, signIn, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { markResolvedByRule, markRunAsCI, startStack } from './stack'
@@ -17,8 +17,8 @@ import { mainViews, membersAlone, overviewNoRun, signInLocal, viewNamed, welcome
 // header or the bulk bar (2.4.11), no control under 24 by 24 pixels unless the criterion's spacing exception holds
 // (2.5.8), the charts' patterns under forced colours, and nothing moving under reduced motion.
 //
-// The views of the shared server are seeded once in each worker; each test takes its sign-in as a cookie, so that none
-// signs in or clicks a control it is not about, and the display choices as the two the app keeps (Decision 32),
+// The views of the shared server are seeded once in each worker; the tests of a person share one sign-in, taken as a cookie,
+// and each takes the display choices as the two the app keeps (Decision 32), so that none clicks a control it is not about,
 // set before the app starts. A view that needs a platform of its own (the first run, one person's members, the local
 // sign-in, a project no run reached) has one, started once for its eight tests.
 
@@ -32,8 +32,24 @@ type Playwright = PlaywrightWorkerArgs['playwright']
 
 interface Seed extends Where {
   appURL: string
-  /** The people's session cookies, by subject. */
-  cookies: Record<string, Cookie[]>
+  /** The people's sessions, by subject: the cookies, and when they signed in. The first view of a person fills theirs. */
+  sessions: Record<string, { cookies: Cookie[], at: number }>
+}
+
+// A change of who can do what needs a sign-in from the last 10 minutes, and the views that ask for one draw another dialog without it:
+// a session is shared for less than that, and a run of the whole suite takes longer.
+const sharedFor = 8 * 60_000
+
+/** Gives the page the person's session, which is begun when there is none or it is old. */
+async function holdSession(page: Page, subject: string, seed: Seed) {
+  const held = seed.sessions[subject]
+  if (held !== undefined && Date.now() - held.at < sharedFor) {
+    await page.context().addCookies(held.cookies)
+    return
+  }
+  const at = Date.now()
+  await signIn(page, subject, seed.appURL)
+  seed.sessions[subject] = { at, cookies: await page.context().cookies(seed.appURL) }
 }
 
 /** What a viewport of the width is: the phone's is taller than it is wide. */
@@ -44,7 +60,7 @@ async function visit(page: Page, view: View, seed: Seed) {
   // A page that has opened another view still holds the routes and the scripts that one asked for.
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   if (view.as !== null) {
-    await page.context().addCookies(seed.cookies[view.as]!)
+    await holdSession(page, view.as, seed)
   }
   await view.before?.(page)
   await page.goto(`${seed.appURL}${view.path(seed)}`)
@@ -239,121 +255,94 @@ interface SharedServer {
 
 /** Seeds the shared server with a project of each state the views open. */
 async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
-  const cookies: Seed['cookies'] = {}
-  let project = ''
-  let longQueue = ''
-  let judged = ''
-  let empty = ''
-  let archived = ''
-  let ci = ''
-  let ciRun = ''
-  let ciRunFinding = 0
-  let proposed = ''
-  let proposedFinding = 0
-  let merged = ''
-  let mergedFinding = 0
-  let team = ''
-  let finding = 0
-  let decided = 0
-  let suppressed = 0
-  let resolvedByRule = 0
-  let ruled = ''
-  let publicProject = ''
-  let publicFinding = 0
   const admin = await signedIn(playwright, people.admin.subject)
   // The viewer reads the projects and a project's settings without the admin's controls.
   await giveRole(playwright, admin, people.viewer.subject, 'viewer')
   // The triager is told which role opens the members page.
   await giveRole(playwright, admin, people.triager.subject, 'triager')
-  for (const { subject } of [people.admin, people.viewer, people.triager, people.newcomer, people.outsider]) {
-    const person = subject === people.admin.subject ? admin : await signedIn(playwright, subject)
-    cookies[subject] = (await person.storageState()).cookies
-    if (subject === people.admin.subject) {
-      project = freshSlug('a11y')
-      await newProject(person, project)
-      for (const name of ['all-profiles', 'public-view']) {
-        const stored = await upload(person, project, resultFile(name))
-        expect(stored.status(), await stored.text()).toBe(201)
-      }
-      // A run of a release the platform does not hold, which it stores and does not read: run 3, for the views of a run stored and not read.
-      const unread = await upload(person, project, resultFile('newer'))
-      expect(unread.status(), await unread.text()).toBe(202)
-      const rows = await queueOf(person, project)
-      finding = rows[0]!.number
-      // The last finding of the queue, judged false and resolved: the card that offers Reopen, and a decisions list with two.
-      decided = rows.at(-1)!.number
-      await decide(person, project, decided, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
-      await decide(person, project, decided, { axis: 'lifecycle', value: 'resolved', elapsedMs: 4000 })
-      // The second finding of the queue, suppressed with a re-check on its row: the page that says so, which leaves the list, and the lines that count it.
-      suppressed = rows[1]!.number
-      await decide(person, project, suppressed, { axis: 'suppression', value: 'suppressed', recheck: 'row', elapsedMs: 4000 })
-      // The second to last finding of the queue, resolved by the rule after three complete runs on main: the decisions' line that says so.
-      resolvedByRule = rows.at(-2)!.number
-      markResolvedByRule(project, resolvedByRule, { after: 3, branch: 'main', absences: [{ run: 4, file: 'src/handler.ts' }, { run: 5, file: 'src/handler.ts' }, { run: 6, file: 'src/handler.ts' }] })
-      // A project of its own for the public view, whose finding says once that the reasoning was withheld.
-      publicProject = freshSlug('a11y-public')
-      await newProject(person, publicProject)
-      const publicUpload = await upload(person, publicProject, resultFile('public-view'))
-      expect(publicUpload.status(), await publicUpload.text()).toBe(201)
-      publicFinding = (await queueOf(person, publicProject))[0]!.number
-      empty = freshSlug('a11y-empty')
-      await newProject(person, empty)
-      archived = freshSlug('a11y-archived')
-      await newProject(person, archived)
-      // A team of two whose role changes nothing of what they do: its page lists a project whose role is a select, and an archived one's in words.
-      team = freshSlug('a11y-team')
-      await newTeam(person, { slug: team, name: 'Payments and refunds' }, [people.viewer.subject, people.triager.subject], { [project]: 'viewer', [archived]: 'viewer' })
-      await archiveProject(person, archived)
-      // A project that trusts a CI job: the settings card with a binding, the job to copy and the dialogs.
-      ci = freshSlug('a11y-ci')
-      await newProject(person, ci)
-      await trustBinding(person, ci)
-      // A project whose rule is on: the Rules card with its count in the field.
-      ruled = freshSlug('a11y-ruled')
-      await newProject(person, ruled)
-      const turnedOn = await person.put(`/v1/projects/${ruled}/rules`, { data: { resolveAfterRuns: 3 }, headers: { 'X-Quorum-Platform': '1' } })
-      expect(turnedOn.status(), await turnedOn.text()).toBe(200)
-      // A project whose first run a CI job of GitHub submitted: the run's line with its links, and the finding's link to its file.
-      ciRun = freshSlug('a11y-ci-run')
-      await newProject(person, ciRun)
-      const submitted = await upload(person, ciRun, resultFile('all-profiles'))
-      expect(submitted.status(), await submitted.text()).toBe(201)
-      markRunAsCI(ciRun, 1, githubJob)
-      // A person with no role in the organization decides on one project and reads another: the queue across the two.
-      await giveProjectRole(playwright, person, project, people.outsider.subject, 'triager')
-      await giveProjectRole(playwright, person, ciRun, people.outsider.subject, 'viewer')
-      ciRunFinding = (await queueOf(person, ciRun))[0]!.number
-      // A second run of it, a pull request's, which the dashboard's change line is of.
-      const pullRequest = await upload(person, ciRun, resultFile('minimal'))
-      expect(pullRequest.status(), await pullRequest.text()).toBe(201)
-      markRunAsCI(ciRun, 2, { ...githubJob, event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231 })
-      // A project whose newest finding an edit moved, proposed as the older one: the card of the two, with its two answers.
-      proposed = freshSlug('a11y-proposed')
-      await newProject(person, proposed)
-      proposedFinding = (await editedFinding(person, proposed)).fresh
-      // Another of them, whose proposal was confirmed: the newest finding is an alias, and its page says where it went.
-      merged = freshSlug('a11y-merged')
-      await newProject(person, merged)
-      mergedFinding = (await editedFinding(person, merged)).fresh
-      await confirmProposal(person, merged, mergedFinding)
-      // The long queue of the focus check: more rows than a screen holds, ten of which it selects.
-      longQueue = freshSlug('a11y-long')
-      await newProject(person, longQueue)
-      const long = await upload(person, longQueue, runCFile())
-      expect(long.status(), await long.text()).toBe(201)
-      // Every judgement the charts draw: true, false, not exploitable, and the rest undecided.
-      judged = freshSlug('a11y-judged')
-      await newProject(person, judged)
-      const stored = await upload(person, judged, resultFile('all-profiles'))
-      expect(stored.status(), await stored.text()).toBe(201)
-      const [first, second, third] = await queueOf(person, judged)
-      await decide(person, judged, first!.number, { axis: 'judgement', value: 'true', elapsedMs: 4000 })
-      await decide(person, judged, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
-      await decide(person, judged, third!.number, { axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path', elapsedMs: 4000 })
-    }
-    await person.dispose()
+  const project = freshSlug('a11y')
+  await newProject(admin, project)
+  for (const name of ['all-profiles', 'public-view']) {
+    const stored = await upload(admin, project, resultFile(name))
+    expect(stored.status(), await stored.text()).toBe(201)
   }
-  const shared = { appURL: main.appURL, cookies, project, finding, decided, suppressed, resolvedByRule, ruled, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding, team }
+  // A run of a release the platform does not hold, which it stores and does not read: run 3, for the views of a run stored and not read.
+  const unread = await upload(admin, project, resultFile('newer'))
+  expect(unread.status(), await unread.text()).toBe(202)
+  const rows = await queueOf(admin, project)
+  const finding = rows[0]!.number
+  // The last finding of the queue, judged false and resolved: the card that offers Reopen, and a decisions list with two.
+  const decided = rows.at(-1)!.number
+  await decide(admin, project, decided, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
+  await decide(admin, project, decided, { axis: 'lifecycle', value: 'resolved', elapsedMs: 4000 })
+  // The second finding of the queue, suppressed with a re-check on its row: the page that says so, which leaves the list, and the lines that count it.
+  const suppressed = rows[1]!.number
+  await decide(admin, project, suppressed, { axis: 'suppression', value: 'suppressed', recheck: 'row', elapsedMs: 4000 })
+  // The second to last finding of the queue, resolved by the rule after three complete runs on main: the decisions' line that says so.
+  const resolvedByRule = rows.at(-2)!.number
+  markResolvedByRule(project, resolvedByRule, { after: 3, branch: 'main', absences: [{ run: 4, file: 'src/handler.ts' }, { run: 5, file: 'src/handler.ts' }, { run: 6, file: 'src/handler.ts' }] })
+  // A project of its own for the public view, whose finding says once that the reasoning was withheld.
+  const publicProject = freshSlug('a11y-public')
+  await newProject(admin, publicProject)
+  const publicUpload = await upload(admin, publicProject, resultFile('public-view'))
+  expect(publicUpload.status(), await publicUpload.text()).toBe(201)
+  const publicFinding = (await queueOf(admin, publicProject))[0]!.number
+  const empty = freshSlug('a11y-empty')
+  await newProject(admin, empty)
+  const archived = freshSlug('a11y-archived')
+  await newProject(admin, archived)
+  // A team of two whose role changes nothing of what they do: its page lists a project whose role is a select, and an archived one's in words.
+  const team = freshSlug('a11y-team')
+  await newTeam(admin, { slug: team, name: 'Payments and refunds' }, [people.viewer.subject, people.triager.subject], { [project]: 'viewer', [archived]: 'viewer' })
+  await archiveProject(admin, archived)
+  // A project that trusts a CI job: the settings card with a binding, the job to copy and the dialogs.
+  const ci = freshSlug('a11y-ci')
+  await newProject(admin, ci)
+  await trustBinding(admin, ci)
+  // A project whose rule is on: the Rules card with its count in the field.
+  const ruled = freshSlug('a11y-ruled')
+  await newProject(admin, ruled)
+  const turnedOn = await admin.put(`/v1/projects/${ruled}/rules`, { data: { resolveAfterRuns: 3 }, headers: { 'X-Quorum-Platform': '1' } })
+  expect(turnedOn.status(), await turnedOn.text()).toBe(200)
+  // A project whose first run a CI job of GitHub submitted: the run's line with its links, and the finding's link to its file.
+  const ciRun = freshSlug('a11y-ci-run')
+  await newProject(admin, ciRun)
+  const submitted = await upload(admin, ciRun, resultFile('all-profiles'))
+  expect(submitted.status(), await submitted.text()).toBe(201)
+  markRunAsCI(ciRun, 1, githubJob)
+  // A person with no role in the organization decides on one project and reads another: the queue across the two.
+  await giveProjectRole(playwright, admin, project, people.outsider.subject, 'triager')
+  await giveProjectRole(playwright, admin, ciRun, people.outsider.subject, 'viewer')
+  const ciRunFinding = (await queueOf(admin, ciRun))[0]!.number
+  // A second run of it, a pull request's, which the dashboard's change line is of.
+  const pullRequest = await upload(admin, ciRun, resultFile('minimal'))
+  expect(pullRequest.status(), await pullRequest.text()).toBe(201)
+  markRunAsCI(ciRun, 2, { ...githubJob, event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231 })
+  // A project whose newest finding an edit moved, proposed as the older one: the card of the two, with its two answers.
+  const proposed = freshSlug('a11y-proposed')
+  await newProject(admin, proposed)
+  const proposedFinding = (await editedFinding(admin, proposed)).fresh
+  // Another of them, whose proposal was confirmed: the newest finding is an alias, and its page says where it went.
+  const merged = freshSlug('a11y-merged')
+  await newProject(admin, merged)
+  const mergedFinding = (await editedFinding(admin, merged)).fresh
+  await confirmProposal(admin, merged, mergedFinding)
+  // The long queue of the focus check: more rows than a screen holds, ten of which it selects.
+  const longQueue = freshSlug('a11y-long')
+  await newProject(admin, longQueue)
+  const long = await upload(admin, longQueue, runCFile())
+  expect(long.status(), await long.text()).toBe(201)
+  // Every judgement the charts draw: true, false, not exploitable, and the rest undecided.
+  const judged = freshSlug('a11y-judged')
+  await newProject(admin, judged)
+  const stored = await upload(admin, judged, resultFile('all-profiles'))
+  expect(stored.status(), await stored.text()).toBe(201)
+  const [first, second, third] = await queueOf(admin, judged)
+  await decide(admin, judged, first!.number, { axis: 'judgement', value: 'true', elapsedMs: 4000 })
+  await decide(admin, judged, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
+  await decide(admin, judged, third!.number, { axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path', elapsedMs: 4000 })
+  await admin.dispose()
+  const shared = { appURL: main.appURL, sessions: {}, project, finding, decided, suppressed, resolvedByRule, ruled, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding, team }
   return { shared, longQueue, judged }
 }
 
@@ -655,15 +644,16 @@ function expectFocusIn(dialog: Locator) {
 
 /**
  * Views that need a platform no one has used, which a spec starts for them: the eight tests of each, and the check of its
- * targets. `seed` makes the people's cookies of that platform.
+ * targets. `seed` puts there what the views draw.
  */
-function onAPlatformOfItsOwn(title: string, views: View[], options: { mode: 'oidc' | 'local', bootstrapAdmin?: string }, seed: (stack: Stack, playwright: Playwright) => Promise<Seed['cookies']>) {
+function onAPlatformOfItsOwn(title: string, views: View[], options: { mode: 'oidc' | 'local', bootstrapAdmin?: string }, seed?: (stack: Stack, playwright: Playwright) => Promise<void>) {
   test.describe(`${title}, on a platform of its own`, () => {
     let stack: Stack | undefined
     let own: Seed
     test.beforeAll(async ({ playwright }) => {
       stack = await startStack(options)
-      own = { appURL: stack.appURL, cookies: await seed(stack, playwright), project: '', finding: 0 }
+      await seed?.(stack, playwright)
+      own = { appURL: stack.appURL, sessions: {}, project: '', finding: 0 }
     })
     test.afterAll(async () => {
       // A stack whose start failed is unset, and its start cleaned up after itself.
@@ -680,32 +670,20 @@ function onAPlatformOfItsOwn(title: string, views: View[], options: { mode: 'oid
   })
 }
 
-/** The cookies of a person signed in to the platform, and the person's request context closed. */
-async function cookiesOf(playwright: Playwright, subject: string, appURL: string) {
-  const person = await signedIn(playwright, subject, appURL)
-  const { cookies } = await person.storageState()
-  await person.dispose()
-  return { [subject]: cookies }
-}
-
 onAPlatformOfItsOwn('the first run page', [welcome, welcomeViewer], { mode: 'oidc', bootstrapAdmin: people.admin.subject }, async (stack, playwright) => {
   const admin = await signedIn(playwright, people.admin.subject, stack.appURL)
   await giveRole(playwright, admin, people.viewer.subject, 'viewer', stack.appURL)
-  const cookies = { ...await cookiesOf(playwright, people.admin.subject, stack.appURL), ...await cookiesOf(playwright, people.viewer.subject, stack.appURL) }
   await admin.dispose()
-  return cookies
 })
 
-onAPlatformOfItsOwn('the members of one person', [membersAlone], { mode: 'oidc', bootstrapAdmin: people.admin.subject }, (stack, playwright) => cookiesOf(playwright, people.admin.subject, stack.appURL))
+onAPlatformOfItsOwn('the members of one person', [membersAlone], { mode: 'oidc', bootstrapAdmin: people.admin.subject })
 
-onAPlatformOfItsOwn('the sign-in page of the local mode', [signInLocal], { mode: 'local' }, async () => ({}))
+onAPlatformOfItsOwn('the sign-in page of the local mode', [signInLocal], { mode: 'local' })
 
 onAPlatformOfItsOwn('the overview of projects no run has reached', [overviewNoRun], { mode: 'oidc', bootstrapAdmin: people.admin.subject }, async (stack, playwright) => {
   const person = await signedIn(playwright, people.admin.subject, stack.appURL)
   for (const slug of [freshSlug('a11y-awaiting'), freshSlug('a11y-waiting')]) {
     await newProject(person, slug)
   }
-  const { cookies } = await person.storageState()
   await person.dispose()
-  return { [people.admin.subject]: cookies }
 })

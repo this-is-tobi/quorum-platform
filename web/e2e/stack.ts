@@ -18,8 +18,12 @@ export interface Stack {
   appURL: string
   /** The ports the operating system gave this platform, its internal one, its provider's and its CI forge's. */
   ports: Ports & { forge: number }
-  /** The one-time code the platform printed on its console, in the local mode. */
+  /** The newest one-time code the platform printed on its console since it last started, in the local mode. */
   code: () => Promise<string>
+  /** Makes the sign-in of every session as old as this, as if the people had signed in then and worked since. */
+  ageSignIns: (minutes: number) => void
+  /** Stops the platform and starts it again over the same database: the sessions hold, and in the local mode it prints another code. */
+  restart: () => Promise<void>
   /** The CI forge the platform trusts, when the spec asked for one. */
   forge?: Forge
   /** Runs `quorum-runner submit` of the result file to the project at a terminal, with no CI token, as a person does. */
@@ -53,6 +57,8 @@ export interface StackOptions {
   bootstrapAdmin?: string
   /** The claims of the tokens of a CI forge, which the platform then trusts as its one CI issuer, in place of GitHub Actions'. */
   ci?: { claims: ForgeClaims }
+  /** The strength the platform asks of a sign-in before a change of who can do what, and the one its provider signs everyone in at. */
+  strength?: { asked: string, given: string }
 }
 
 const execute = promisify(execFile)
@@ -299,7 +305,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
   const ports = await freePorts()
   const database = `quorum_platform_e2e_${randomBytes(4).toString('hex')}`
   sql(`create database "${database}"`)
-  const settings = { ports, mode: options.mode, database, bootstrapAdmin: options.bootstrapAdmin, ciIssuers: options.ci === undefined ? undefined : [forgeIssuer(ports.forge)] }
+  const settings = { ports, mode: options.mode, database, bootstrapAdmin: options.bootstrapAdmin, ciIssuers: options.ci === undefined ? undefined : [forgeIssuer(ports.forge)], stepUpACR: options.strength?.asked }
   // The pages of the spec may ask its platform, and reach its provider by the sign-in's redirects, while it runs.
   const own = { app: new URL(appURL(settings)).origin, provider: new URL(providerURL(ports.provider)).origin }
   origins.apps.add(own.app)
@@ -338,7 +344,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
     })
 
     if (options.mode === 'oidc') {
-      const provider = spawn(binaries.provider, providerArguments(ports), { stdio: ['ignore', 'ignore', 'pipe'] })
+      const provider = spawn(binaries.provider, providerArguments(ports, options.strength?.given), { stdio: ['ignore', 'ignore', 'pipe'] })
       children.push(provider)
       let said = ''
       provider.stderr.on('data', (chunk: Buffer) => (said += chunk.toString()))
@@ -352,11 +358,16 @@ export async function startStack(options: StackOptions): Promise<Stack> {
       })
     }
 
-    const platform = spawn(binaries.platform, ['serve'], { env: { PATH: process.env.PATH ?? '', ...environment(settings) }, stdio: ['ignore', 'ignore', 'pipe'] })
-    children.push(platform)
     let printed = ''
-    platform.stderr.on('data', (chunk: Buffer) => (printed += chunk.toString()))
-    await waitForReady(ports.internal, platform, () => printed)
+    const startPlatform = async () => {
+      const platform = spawn(binaries.platform, ['serve'], { env: { PATH: process.env.PATH ?? '', ...environment(settings) }, stdio: ['ignore', 'ignore', 'pipe'] })
+      children.push(platform)
+      printed = ''
+      platform.stderr.on('data', (chunk: Buffer) => (printed += chunk.toString()))
+      await waitForReady(ports.internal, platform, () => printed)
+      return platform
+    }
+    let platform = await startPlatform()
 
     return {
       appURL: appURL(settings),
@@ -366,13 +377,20 @@ export async function startStack(options: StackOptions): Promise<Stack> {
       async code() {
         const deadline = Date.now() + 10_000
         while (Date.now() < deadline) {
-          const found = /with the code ([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(printed)
-          if (found) {
-            return found[1]!
+          const newest = [...printed.matchAll(/with the code ([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/g)].at(-1)
+          if (newest) {
+            return newest[1]!
           }
           await new Promise(resolve => setTimeout(resolve, 50))
         }
         throw new Error(`the platform printed no code: ${printed}`)
+      },
+      // The image's superuser ages them, as `refuseRun` says why.
+      ageSignIns: minutes => sql(`update sessions set auth_at = now() - make_interval(mins => ${Number(minutes)})`, database, 'postgres'),
+      async restart() {
+        platform.kill('SIGKILL')
+        await exited(platform)
+        platform = await startPlatform()
       },
       stop,
     }

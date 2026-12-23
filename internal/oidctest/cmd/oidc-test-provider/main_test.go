@@ -135,21 +135,14 @@ func discovery(t *testing.T, client *http.Client, issuer string) map[string]any 
 	return document
 }
 
-func TestTheCommandServesTheSameProvider(t *testing.T) {
-	issuer, log, _ := serve(t, validArgs(t))
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+// noFollow is a client that reads a redirect instead of following it.
+func noFollow() *http.Client {
+	return &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
 
-	document := discovery(t, client, issuer)
-
-	if document["issuer"] != issuer {
-		t.Errorf("the discovery issuer is %v, want the logged %s", document["issuer"], issuer)
-	}
-	if methods, _ := document["code_challenge_methods_supported"].([]any); len(methods) != 1 || methods[0] != "S256" {
-		t.Errorf("code_challenge_methods_supported is %v, want [S256]", document["code_challenge_methods_supported"])
-	}
-
-	// A whole sign-in as the second user, with the secret the file holds.
-	verifier := strings.Repeat("v", 43)
+// authorize asks the provider to sign a person in, for the claims when there are any, and returns its answer.
+func authorize(t *testing.T, client *http.Client, document map[string]any, person, verifier, claims string) *http.Response {
+	t.Helper()
 	digest := sha256.Sum256([]byte(verifier))
 	query := url.Values{
 		"response_type":         {"code"},
@@ -158,15 +151,27 @@ func TestTheCommandServesTheSameProvider(t *testing.T) {
 		"scope":                 {"openid profile email"},
 		"state":                 {"state-1"},
 		"nonce":                 {"nonce-1"},
-		"login_hint":            {"user-bob"},
+		"login_hint":            {person},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(digest[:])},
 		"code_challenge_method": {"S256"},
 	}
-	redirect, err := client.Get(document["authorization_endpoint"].(string) + "?" + query.Encode())
+	if claims != "" {
+		query.Set("claims", claims)
+	}
+	response, err := client.Get(document["authorization_endpoint"].(string) + "?" + query.Encode())
 	if err != nil {
 		t.Fatal(err)
 	}
-	redirect.Body.Close()
+	response.Body.Close()
+	return response
+}
+
+// idToken is a whole sign-in as the person, with the secret the file holds: the claims of the ID token it ends with.
+func idToken(t *testing.T, client *http.Client, issuer, person, claims string) map[string]any {
+	t.Helper()
+	document := discovery(t, client, issuer)
+	verifier := strings.Repeat("v", 43)
+	redirect := authorize(t, client, document, person, verifier, claims)
 	callback, err := url.Parse(redirect.Header.Get("Location"))
 	if err != nil || redirect.StatusCode != http.StatusFound {
 		t.Fatalf("the authorization endpoint answered %d to %q (%v), want 302 to the redirect URI", redirect.StatusCode, redirect.Header.Get("Location"), err)
@@ -203,9 +208,28 @@ func TestTheCommandServesTheSameProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var claims struct{ Sub string }
-	if err := json.Unmarshal(payload, &claims); err != nil || claims.Sub != "user-bob" {
-		t.Errorf("the ID token's claims are %s, want the subject user-bob", payload)
+	var held map[string]any
+	if err := json.Unmarshal(payload, &held); err != nil {
+		t.Fatalf("the ID token's claims are %s: %v", payload, err)
+	}
+	return held
+}
+
+func TestTheCommandServesTheSameProvider(t *testing.T) {
+	issuer, log, _ := serve(t, validArgs(t))
+	client := noFollow()
+
+	document := discovery(t, client, issuer)
+
+	if document["issuer"] != issuer {
+		t.Errorf("the discovery issuer is %v, want the logged %s", document["issuer"], issuer)
+	}
+	if methods, _ := document["code_challenge_methods_supported"].([]any); len(methods) != 1 || methods[0] != "S256" {
+		t.Errorf("code_challenge_methods_supported is %v, want [S256]", document["code_challenge_methods_supported"])
+	}
+
+	if claims := idToken(t, client, issuer, "user-bob", ""); claims["sub"] != "user-bob" {
+		t.Errorf("the ID token's claims are %v, want the subject user-bob", claims)
 	}
 
 	if strings.Contains(log.String(), clientSecret) {
@@ -215,6 +239,32 @@ func TestTheCommandServesTheSameProvider(t *testing.T) {
 		if !strings.Contains(log.String(), word) {
 			t.Errorf("the log does not name %q:\n%s", word, log)
 		}
+	}
+}
+
+// essential asks for a sign-in of the level, as a client that needs it does.
+const essential = `{"id_token":{"acr":{"essential":true,"values":["2"]}}}`
+
+func TestAPersonReachesTheLevelTheirWordsName(t *testing.T) {
+	issuer, _, _ := serve(t, append(validArgs(t), "--user", "user-carol:Carol Example:carol@example.com:2"))
+	client := noFollow()
+
+	if claims := idToken(t, client, issuer, "user-carol", essential); claims["acr"] != "2" || claims["email"] != "carol@example.com" {
+		t.Errorf("the ID token's claims are %v, want the level 2 and the email alone", claims)
+	}
+	if claims := idToken(t, client, issuer, "user-carol", ""); claims["acr"] != "1" {
+		t.Errorf("a sign-in that asks for no level is of the level %v, want 1", claims["acr"])
+	}
+	if answer := authorize(t, client, discovery(t, client, issuer), "user-bob", strings.Repeat("v", 43), essential); answer.StatusCode != http.StatusBadRequest {
+		t.Errorf("a person with no level of their own is answered %d, want the provider's own 400", answer.StatusCode)
+	}
+}
+
+func TestTheCommandMaySignEveryoneInAtOneLevelWhateverIsAsked(t *testing.T) {
+	issuer, _, _ := serve(t, append(validArgs(t), "--acr", "1"))
+
+	if claims := idToken(t, noFollow(), issuer, "user-bob", essential); claims["acr"] != "1" {
+		t.Errorf("the ID token's level is %v, want 1 though 2 was asked for", claims["acr"])
 	}
 }
 
@@ -437,7 +487,12 @@ func TestTheCommandRefusesWhatItCannotServeAndSaysEachFix(t *testing.T) {
 		{
 			name:   "a user with no name or email",
 			change: func(args []string) []string { return append(args, "--user", "user-carol") },
-			want:   []string{`--user "user-carol": want <subject>:<name>:<email>`},
+			want:   []string{`--user "user-carol": want <subject>:<name>:<email>[:<acr>]`},
+		},
+		{
+			name:   "a user whose level is empty",
+			change: func(args []string) []string { return append(args, "--user", "user-carol:Carol:carol@example.com:") },
+			want:   []string{`--user "user-carol:Carol:carol@example.com:": want <subject>:<name>:<email>[:<acr>]`},
 		},
 		{
 			name:   "an issuer that is no address",

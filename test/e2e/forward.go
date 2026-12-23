@@ -301,10 +301,23 @@ func (b *browser) do(t *testing.T, method, address string, body []byte, contentT
 // answers at once for the person login_hint names, and the callback sets the session's cookie.
 func (b *browser) signIn(t *testing.T, subject string) {
 	t.Helper()
-	login, _ := b.do(t, http.MethodGet, platformURL("/auth/login"), nil, "")
+	b.throughTheIssuer(t, "/auth/login", subject)
+}
+
+// confirm has subject, who is signed in, sign in again at the strength the chart names (oidc.stepUpACR), as
+// the platform asks before a change of who can do what.
+func (b *browser) confirm(t *testing.T, subject string) {
+	t.Helper()
+	b.throughTheIssuer(t, "/auth/login?step-up=true&return=/settings/teams", subject)
+}
+
+// throughTheIssuer follows a sign-in that the path begins, to the page it ends at.
+func (b *browser) throughTheIssuer(t *testing.T, path, subject string) {
+	t.Helper()
+	login, _ := b.do(t, http.MethodGet, platformURL(path), nil, "")
 	authorize, err := url.Parse(login.Header.Get("Location"))
 	if login.StatusCode != http.StatusFound || err != nil {
-		t.Fatalf("GET /auth/login answered %d with Location %q, want a 302 to the issuer", login.StatusCode, login.Header.Get("Location"))
+		t.Fatalf("GET %s answered %d with Location %q, want a 302 to the issuer", path, login.StatusCode, login.Header.Get("Location"))
 	}
 	if authorize.Hostname() != issuerHost() {
 		t.Fatalf("the platform sends people to %s, want the issuer %s", authorize.Host, issuerHost())

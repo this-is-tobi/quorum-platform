@@ -48,6 +48,8 @@ ci: acme/payments (repository id 74, owner id 65) · .github/workflows/review.ym
 Waiting for a first submission
 ```
 
+`Add a trust binding`, `Edit` and `Remove` ask an admin who signed in more than 10 minutes ago to [confirm it is them](./32-teams-and-projects.md#confirming-it-is-you) first.
+
 `Add a trust binding` and `Edit` open one form. A name the project already holds is refused and never replaced, so an add cannot overwrite a binding by accident, and an edit keeps the name, which is the binding's address. Each field is the member of the binding it is named for:
 
 | Field | What to write |

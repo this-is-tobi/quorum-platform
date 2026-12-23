@@ -48,6 +48,16 @@ export function onSessionEnded(handler: ((problem: ApiProblem) => void) | undefi
   sessionEnded = handler
 }
 
+let stepUpRequired: (() => void) | undefined
+
+/**
+ * What to do when the platform refuses a change of who can do what for want of a recent sign-in, 403 `auth.step-up-required`,
+ * which the app sets once: it asks the person to confirm it is them. Called with nothing, it forgets it.
+ */
+export function onStepUpRequired(handler: (() => void) | undefined): void {
+  stepUpRequired = handler
+}
+
 const platform: Middleware = {
   onRequest({ request }) {
     // The custom header the server asks of every request that changes something:
@@ -62,6 +72,9 @@ const platform: Middleware = {
       const problem = await problemOf(response)
       if (problem.status === 401 && (problem.code === 'auth.session-ended' || problem.code === 'auth.required')) {
         sessionEnded?.(problem)
+      }
+      if (problem.status === 403 && problem.code === 'auth.step-up-required') {
+        stepUpRequired?.()
       }
       throw problem
     }

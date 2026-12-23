@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiProblem, createApi, onSessionEnded } from './api'
+import { ApiProblem, createApi, onSessionEnded, onStepUpRequired } from './api'
 
 function answering(response: () => Response) {
   const requests: Request[] = []
@@ -19,6 +19,7 @@ function problem(status: number, code: string, title: string) {
 
 afterEach(() => {
   onSessionEnded(undefined)
+  onStepUpRequired(undefined)
 })
 
 describe('the api client', () => {
@@ -80,6 +81,20 @@ describe('the api client', () => {
 
     expect(ended.mock.calls.map(([told]) => (told as ApiProblem).code)).toEqual(['auth.session-ended', 'auth.required'])
     expect(failure).toMatchObject({ code: 'auth.session-ended' })
+  })
+
+  it('tells what listens of an act that needs a recent sign-in, and of no other refusal, and still throws it', async () => {
+    const required = vi.fn()
+    onStepUpRequired(required)
+
+    await answering(problem(403, 'authz.denied', 'Your role cannot do this.')).api.GET('/v1/config').catch(() => undefined)
+    await answering(problem(401, 'auth.required', 'Sign in first.')).api.GET('/v1/config').catch(() => undefined)
+    expect(required).not.toHaveBeenCalled()
+
+    const failure = await answering(problem(403, 'auth.step-up-required', 'Confirm it is you first: this needs a sign-in from the last 10 minutes.')).api.GET('/v1/config').catch((error: unknown) => error)
+
+    expect(required).toHaveBeenCalledOnce()
+    expect(failure).toMatchObject({ status: 403, code: 'auth.step-up-required' })
   })
 
   it('sends a body as it is given, with the platform\'s header, for an upload', async () => {

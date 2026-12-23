@@ -6,6 +6,8 @@ import { useAnnouncer } from '~/composables/useAnnouncer'
 import { usePageFailure } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
+import { useStepUp } from '~/composables/useStepUp'
+import { api, onStepUpRequired } from '~/lib/api'
 import { fakePlatform } from '~/test/platform'
 import App from './App.vue'
 import { createAppRouter } from './router'
@@ -42,12 +44,14 @@ beforeEach(() => {
   useProjects().reset()
   useAnnouncer().reset()
   usePageFailure().reset()
+  useStepUp().reset()
 })
 
 afterEach(() => {
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.replaceChildren()
   document.title = ''
+  onStepUpRequired(undefined)
 })
 
 describe('app', () => {
@@ -146,6 +150,17 @@ describe('app', () => {
     expect(wrapper.find('main [role="alert"] a').attributes('href')).toBe('/')
     expect(assign).not.toHaveBeenCalled()
     assign.mockRestore()
+  })
+
+  it('asks the person to confirm it is them when the platform refuses an act for want of a recent sign-in', async () => {
+    await app('/settings/members')
+    fake.answer('PUT /v1/admin/members/2', { status: 403, body: { type: 'about:blank', title: 'Confirm it is you first: this needs a sign-in from the last 10 minutes.', status: 403, code: 'auth.step-up-required' } })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    await api.PUT('/v1/admin/members/{principal}', { params: { path: { principal: '2' } }, body: { role: 'viewer' } }).catch(() => undefined)
+    await flushPromises()
+
+    expect(document.querySelector('[role="dialog"] h2')!.textContent).toBe('Confirm it is you')
   })
 
   it('draws a polite live region that holds what was announced', async () => {

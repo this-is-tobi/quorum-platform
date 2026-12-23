@@ -28,7 +28,7 @@ import (
 )
 
 const usage = "usage: oidc-test-provider --client-secret-file <file> --redirect-uri <uri> " +
-	"--user <subject>:<name>:<email> [--user ...] [--listen <address>] [--issuer <url>] [--client-id <id>] " +
+	"--user <subject>:<name>:<email>[:<acr>] [--user ...] [--acr <level>] [--listen <address>] [--issuer <url>] [--client-id <id>] " +
 	"[--tls-cert-file <file> --tls-key-file <file>] [--ci-request-token-file <file> --ci-claims-file <file>]\n"
 
 func main() {
@@ -54,8 +54,9 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	keyFile := flags.String("tls-key-file", "", "the key of --tls-cert-file")
 	ciTokenFile := flags.String("ci-request-token-file", "", "make the provider a CI forge: the file that holds the request token a job asks for its ID token with")
 	ciClaimsFile := flags.String("ci-claims-file", "", "the JSON file of the claims a CI forge's tokens carry, as the field names of oidctest.CIClaims write them")
+	acr := flags.String("acr", "", "sign everyone in at this level, whatever level a client asks for, as a provider that ignores the question does")
 	var userWords []string
-	flags.Func("user", "a person to sign in, as <subject>:<name>:<email>; repeatable, the first is the default", func(word string) error {
+	flags.Func("user", "a person to sign in, as "+userForm+", with the strongest level they can reach when a client asks for it; repeatable, the first is the default", func(word string) error {
 		userWords = append(userWords, word)
 		return nil
 	})
@@ -108,7 +109,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	provider, err := oidctest.NewProvider(issuer, oidctest.Options{
 		ClientID: *clientID, ClientSecret: secret, RedirectURI: *redirectURI, Users: people,
-		CIRequestToken: ciToken, CIDefaults: ciClaims,
+		CIRequestToken: ciToken, CIDefaults: ciClaims, Hostile: oidctest.Hostile{OtherACR: *acr},
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "oidc-test-provider: %v\n", err)
@@ -276,17 +277,24 @@ func checkListenNamesAnIssuer(listen string) string {
 		"give --issuer the address people reach the provider at", listen)
 }
 
+// userForm is how a --user names a person.
+const userForm = "<subject>:<name>:<email>[:<acr>]"
+
 func parseUsers(words []string) (people []oidctest.User, problems []string) {
 	if len(words) == 0 {
-		return nil, []string{"--user: at least one is required: <subject>:<name>:<email>"}
+		return nil, []string{"--user: at least one is required: " + userForm}
 	}
 	for _, word := range words {
-		parts := strings.SplitN(word, ":", 3)
-		if len(parts) != 3 || parts[0] == "" {
-			problems = append(problems, fmt.Sprintf("--user %q: want <subject>:<name>:<email>", word))
+		parts := strings.SplitN(word, ":", 4)
+		if len(parts) < 3 || parts[0] == "" || (len(parts) == 4 && parts[3] == "") {
+			problems = append(problems, fmt.Sprintf("--user %q: want %s", word, userForm))
 			continue
 		}
-		people = append(people, oidctest.User{Subject: parts[0], Name: parts[1], Email: parts[2]})
+		user := oidctest.User{Subject: parts[0], Name: parts[1], Email: parts[2]}
+		if len(parts) == 4 {
+			user.ACR = parts[3]
+		}
+		people = append(people, user)
 	}
 	return people, problems
 }

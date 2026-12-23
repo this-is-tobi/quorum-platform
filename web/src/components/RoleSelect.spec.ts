@@ -1,6 +1,8 @@
 import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSession } from '~/composables/useSession'
+import { useStepUp } from '~/composables/useStepUp'
 import { ApiProblem } from '~/lib/api'
 import RoleSelect from './RoleSelect.vue'
 
@@ -11,12 +13,18 @@ function select(props: Record<string, unknown> = {}) {
   mounted = mount(RoleSelect, { attachTo: document.body, props: { id: 'role-1', label: 'Role of Ada: viewer', role: 'viewer', give: async () => undefined, denied, ...props } })
   return mounted
 }
+const admin = (secondsLeft: number) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions: ['members.write'], projects: 0, noAdmin: false, stepUp: { secondsLeft, how: 'provider' as const } })
 const native = () => document.querySelector<HTMLSelectElement>('select')!
 async function choose(wrapper: VueWrapper, word: string) {
   await wrapper.get('select').setValue(word)
   await flushPromises()
 }
 const refusal = (code: string, title: string) => new ApiProblem(409, code, title)
+
+beforeEach(() => {
+  useSession().me.value = admin(600)
+  useStepUp().reset()
+})
 
 afterEach(() => {
   mounted?.unmount()
@@ -62,6 +70,21 @@ describe('roleSelect', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(native().hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('asks for nothing before the person has confirmed it is them, and shows the role that holds, with no refusal', async () => {
+    useSession().me.value = admin(0)
+    const give = vi.fn(async () => undefined)
+    const wrapper = select({ give })
+
+    await choose(wrapper, 'admin')
+
+    expect(give).not.toHaveBeenCalled()
+    expect(useStepUp().asking.value).toBe(true)
+    expect(native().value).toBe('viewer')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(useStepUp().backToControl()).toBe(true)
+    expect(document.activeElement).toBe(native())
   })
 
   it('is described by a note under it, and by the refusal first when there is one', async () => {

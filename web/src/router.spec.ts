@@ -410,6 +410,38 @@ describe('router', () => {
     }
   })
 
+  it.each([
+    ['oidc', '/sign-in?failed=step-up-time&step-up=true&return=/settings/members', 'sign-in'],
+    ['oidc', '/sign-in?failed=refused&code=access_denied&step-up=true&return=/settings/members', 'sign-in'],
+    ['local', '/sign-in/local?step-up=true&return=/settings/members', 'sign-in-local'],
+  ] as const)('lets a person signed in in the %s mode reach %s, which asks them to confirm it is them', async (mode, path, name) => {
+    platformOf(mode, 'admin')
+
+    const router = await go(path)
+
+    expect(router.currentRoute.value.name).toBe(name)
+    expect(router.currentRoute.value.query.return).toBe('/settings/members')
+  })
+
+  it.each([
+    ['oidc', '/sign-in?failed=step-up-time'],
+    ['oidc', '/sign-in?step-up=true&return=/settings/members'],
+    ['local', '/sign-in/local?return=/settings/members'],
+  ] as const)('sends a person signed in in the %s mode away from %s, which has nothing to say to them', async (mode, path) => {
+    platformOf(mode, 'admin')
+
+    expect((await go(path)).currentRoute.value.name).toBe('overview')
+  })
+
+  it('takes a person at the other mode\'s sign-in page to the one of the platform\'s mode when it asks them to confirm', async () => {
+    platformOf('local', 'admin')
+
+    const router = await go('/sign-in?failed=expired&step-up=true&return=/settings/members')
+
+    expect(router.currentRoute.value.name).toBe('sign-in-local')
+    expect(router.currentRoute.value.query).toEqual({ failed: 'expired', 'step-up': 'true', return: '/settings/members' })
+  })
+
   it('lets the navigation be when the platform did not load, for the frame to say so', async () => {
     fake.answer('GET /v1/config', problem(503, 'auth.unavailable', 'The identity provider did not answer: try again in a few seconds.'))
 

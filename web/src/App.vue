@@ -4,24 +4,29 @@ import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import ChartPatterns from '~/components/ChartPatterns.vue'
 import ShownText from '~/components/ShownText.vue'
+import StepUpDialog from '~/components/StepUpDialog.vue'
 import { Button } from '~/components/ui/button'
 import { Toaster } from '~/components/ui/sonner'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { isOwnAddress, loadAfresh, usePageFailure } from '~/composables/usePageFailure'
 import { useSession } from '~/composables/useSession'
+import { useStepUp } from '~/composables/useStepUp'
 import AppShell from '~/layouts/AppShell.vue'
 import BareLayout from '~/layouts/BareLayout.vue'
+import { onStepUpRequired } from '~/lib/api'
 import { goToOverview, pageFailed, pageFailedOffSite, reloadLabel } from '~/lib/words/shell'
 
 /**
  * The app: the layout the route names (`meta.layout`), the page in it, or in the page's place what the
  * platform said when it did not load, or that the page's code did not load twice; the toasts; the chart
- * patterns, once, and for a page that did not load at an address off this site, no reload but the way back to the overview; and the polite live region that says what a display choice did to a screen reader.
+ * patterns and the dialog that asks a person to confirm it is them, once each; for a page that did not load at an address off this
+ * site, no reload but the way back to the overview; and the polite live region that says what a display choice did to a screen reader.
  */
 const route = useRoute()
 const session = useSession()
 const { message } = useAnnouncer()
 const { failure: pageFailure } = usePageFailure()
+onStepUpRequired(useStepUp().ask)
 
 // Nothing is drawn until the first navigation has settled on a route that names its layout, unless a page failed
 // to load: the frame of the page it was going to says so, never a blank one.
@@ -71,6 +76,7 @@ const nonce = (document.querySelector('meta[property="csp-nonce"]') as HTMLMetaE
     <div role="status" class="sr-only">
       {{ message }}
     </div>
+    <StepUpDialog />
     <Toaster position="bottom-right" />
   </ConfigProvider>
 </template>

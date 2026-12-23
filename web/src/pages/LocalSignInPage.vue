@@ -1,22 +1,27 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ShownText from '~/components/ShownText.vue'
-import { Button } from '~/components/ui/button'
+import { Button, buttonVariants } from '~/components/ui/button'
 import { Field, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
 import { useSession } from '~/composables/useSession'
 import { api, ApiProblem } from '~/lib/api'
 import { failureWords, problemTitle } from '~/lib/words/problems'
-import { returnPath, signInNotice } from '~/lib/words/sign-in'
+import { asksToConfirm, returnPath, signInNotice } from '~/lib/words/sign-in'
+import { stepUpWords } from '~/lib/words/step-up'
 
 /**
  * The sign-in page of the single-machine mode (Decision 34): the code the platform printed
- * on its console signs the one local admin in, and another can be printed once a minute.
+ * on its console signs the one local admin in, and another can be printed once a minute. The admin signed in already is asked
+ * for one to confirm it is them, and has a way back to where they were.
  */
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
+
+const back = computed(() => returnPath(route.query.return))
+const confirms = computed(() => session.me.value !== null && asksToConfirm(route.query))
 
 const code = ref('')
 const busy = ref(false)
@@ -34,7 +39,7 @@ async function signIn() {
   try {
     await api.POST('/auth/local', { body: { code: code.value } })
     await session.reload()
-    await router.push(returnPath(route.query.return))
+    await router.push(back.value)
   } catch (error) {
     message.value = words(error)
   } finally {
@@ -55,7 +60,7 @@ async function printNewCode() {
 <template>
   <section>
     <h1 class="text-xl font-semibold tracking-tight">
-      Sign in on this machine
+      {{ confirms ? stepUpWords.title : 'Sign in on this machine' }}
     </h1>
     <p class="mt-1 text-sm text-muted-foreground">
       Enter the code the platform printed on its console.
@@ -74,6 +79,9 @@ async function printNewCode() {
         <Button type="button" variant="secondary" @click="printNewCode">
           Print a new code
         </Button>
+        <RouterLink v-if="confirms" :to="back" class="hover:no-underline" :class="[buttonVariants({ variant: 'outline' })]">
+          {{ stepUpWords.goBack }}
+        </RouterLink>
       </div>
     </form>
     <!-- The region is there before its words, so that a screen reader announces them; it holds no room until it has some. -->

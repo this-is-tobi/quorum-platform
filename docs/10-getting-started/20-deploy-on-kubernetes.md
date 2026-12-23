@@ -30,6 +30,22 @@ A refresh token is then used once. The platform keeps the one each refresh rotat
 
 The issuer is the realm's address, `https://keycloak.example.com/realms/example`, which `QUORUM_PLATFORM_OIDC_ISSUER` names exactly. A Keycloak whose certificate chains to a cluster's own CA is reached through a PEM bundle, such as trust-manager distributes: put it in a ConfigMap of the platform's namespace and name it in the chart's `oidc.caBundle.configMap`, with the key that holds it in `oidc.caBundle.key`, `ca-bundle.crt` unless you say otherwise. The ConfigMap that `tls.caConfigMap` names [below](#tls-to-the-pod) can serve both, with `oidc.caBundle.key: ca.crt`. Outside the chart the setting is `QUORUM_PLATFORM_OIDC_CA_FILE`. Without it the platform does not become ready, and its log says `certificate signed by unknown authority`.
 
+### The step-up
+
+Before a person changes who can do what, the platform has Keycloak sign them in again: [confirming it is you](../30-security/30-sign-in.md#confirming-it-is-you). This section was checked against the documentation of Keycloak 26.8.4.
+
+**A recent sign-in needs nothing more than Keycloak's defaults,** which are two client scopes, `basic` and `acr`, both of the kind `Default` under the client's `Client scopes`. `basic` puts `auth_time`, when the person signed in, in the token, and `acr` how strongly. When a person is told `Your identity provider did not say when you signed in`, look at `basic` first: Keycloak adds it to every client since its release 25, except in a realm that had a client scope of that name already. There, add the mapper of `auth_time` to one of the client's scopes yourself.
+
+**To ask for a strength as well,** such as a security key, give the sign-in a second level, which Keycloak asks for only when a client wants it:
+
+1. In `Authentication`, make a browser flow with two sub-flows, each `Conditional` and each beginning with the condition `Conditional - Level Of Authentication`, set to `Required`. The first is of level `1` and asks for the password. The second is of level `2` and asks for what you choose, `WebAuthn Authenticator` for one. Keycloak's guide builds this flow step by step, under [Creating a browser login flow with step-up mechanism](https://www.keycloak.org/docs/latest/server_admin/index.html#_step-up-flow).
+2. Set the second condition's `Max Age` to `0`: the level then holds for the one sign-in that reached it, so Keycloak asks for the key each time.
+3. Bind the flow as the realm's browser flow.
+4. To name the level by a word, map the word to its number in the realm's general settings, under the ACR to LoA mapping: `gold` to `2`.
+5. Set the chart's `oidc.stepUpACR` to the word, or to the number when you mapped none. Outside the chart it is `QUORUM_PLATFORM_OIDC_STEP_UP_ACR`.
+
+The platform asks for that level as one the sign-in must be of, and checks the token that comes back. A person who cannot reach it ends on an error page of Keycloak's own, and not on the platform's: they go back with the browser, still signed in, and nothing was changed. What Keycloak does with a person who has no key yet is your flow's to decide, so have your admins register theirs before you set the strength.
+
 ## The two secrets
 
 The platform reads the client's secret and its session key from files, each mounted from a Secret, and never from the environment. A pod mounts the Secrets of its own namespace alone, so each is made in the namespace the chart is installed in, `quorum-platform` on this page:

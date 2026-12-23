@@ -15,6 +15,7 @@ import { TableRow as Row, Table, TableBody, TableCaption, TableCell, TableHead, 
 import { useLoad } from '~/composables/useLoad'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
+import { useStepUp } from '~/composables/useStepUp'
 import { useToast } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
 import { focusLost } from '~/lib/focus'
@@ -39,6 +40,7 @@ const router = useRouter()
 const session = useSession()
 const projects = useProjects()
 const toasts = useToast()
+const { before } = useStepUp()
 
 const slug = computed(() => String(route.params.team))
 const mayWrite = computed(() => session.can('members.write'))
@@ -120,6 +122,10 @@ async function change(where: keyof typeof refusals, ask: () => Promise<unknown>,
   }
 }
 
+const renameId = 'team-rename'
+const deleteId = 'team-delete'
+const personId = 'team-person'
+const projectId = 'team-project'
 const selectId = (project: string) => `team-role-${project}`
 const removeId = (id: string) => `team-remove-${id}`
 
@@ -205,10 +211,10 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
         </p>
       </div>
       <div v-if="team !== undefined && mayWrite" class="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" @click="renaming = true">
+        <Button :id="renameId" type="button" variant="outline" @click="before(renameId, () => renaming = true)">
           {{ teamWords.rename }}
         </Button>
-        <Button type="button" variant="outline" @click="deleting = true">
+        <Button :id="deleteId" type="button" variant="outline" @click="before(deleteId, () => deleting = true)">
           {{ teamWords.delete }}
         </Button>
       </div>
@@ -257,7 +263,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
                     <ShownText :text="identity(member.issuerHost, member.subject)" class="font-mono text-[13px]/5 wrap-anywhere whitespace-normal select-all" />
                   </TableCell>
                   <TableCell v-if="mayWrite" class="text-right">
-                    <Button :id="removeId(member.id)" type="button" variant="outline" size="sm" :aria-label="shownText(removeFrom(member.name, team.name))" @click="removePerson(member)">
+                    <Button :id="removeId(member.id)" type="button" variant="outline" size="sm" :aria-label="shownText(removeFrom(member.name, team.name))" @click="before(removeId(member.id), () => void removePerson(member))">
                       {{ teamWords.remove }}
                     </Button>
                   </TableCell>
@@ -272,13 +278,13 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
               <p v-if="others.length === 0" class="text-muted-foreground text-sm">
                 {{ teamWords.everyone }}
               </p>
-              <form v-else class="grid max-w-xl gap-3" @submit.prevent="addPerson">
+              <form v-else class="grid max-w-xl gap-3" @submit.prevent="before(personId, () => void addPerson())">
                 <Field>
-                  <FieldLabel for="team-person">
+                  <FieldLabel :for="personId">
                     {{ teamWords.addPerson }}
                   </FieldLabel>
                   <NativeSelect
-                    id="team-person"
+                    :id="personId"
                     v-model="person"
                     required
                     class="w-full"
@@ -362,14 +368,14 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
               <p v-if="free.length === 0" class="text-muted-foreground text-sm">
                 {{ teamWords.everyProject }}
               </p>
-              <form v-else class="grid max-w-xl gap-3" @submit.prevent="addProject">
+              <form v-else class="grid max-w-xl gap-3" @submit.prevent="before(projectId, () => void addProject())">
                 <div class="grid gap-3 sm:grid-cols-[1fr_auto]">
                   <Field>
-                    <FieldLabel for="team-project">
+                    <FieldLabel :for="projectId">
                       {{ teamWords.giveRoleOn }}
                     </FieldLabel>
                     <NativeSelect
-                      id="team-project"
+                      :id="projectId"
                       v-model="project.slug"
                       required
                       class="w-full"

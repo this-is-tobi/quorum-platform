@@ -93,7 +93,7 @@ The shell answers every path that is not the API's, the sign-in's or an asset, s
 | `/sign-in`, `/sign-in/local`, `/no-role` | `sign-in`, `sign-in-local`, `no-role` | The pages before a role, in a bare card with no sidebar |
 | Any other path | `not-found` | `Nothing here: <path> is no page of the platform.`, inside the shell, with `Go to the overview` |
 
-The sign-in pages are the only routes open to a person who is not signed in; the no-role page needs a session. The guard that sends a person where their session says they belong is the one the first version had: the sign-in page of the platform's mode when no one is signed in, the no-role page when they hold no role, and the overview for a person with a role who opens any of the three.
+The sign-in pages are the only routes open to a person who is not signed in; the no-role page needs a session. The guard sends a person where their session says they belong: the sign-in page of the platform's mode when no one is signed in, the no-role page when they hold no role, and the overview for a person with a role who opens any of the three. One case is left alone, the sign-in page that asks a person who is signed in to [confirm it is them](../30-security/30-sign-in.md#confirming-it-is-you).
 
 **Addresses of the first version** keep working, each sent to its new address with its query and its hash:
 

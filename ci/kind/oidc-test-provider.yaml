@@ -45,7 +45,8 @@ spec:
         - --redirect-uri=https://platform.e2e.example.com/auth/callback
         - --tls-cert-file=/run/secrets/tls/tls.crt
         - --tls-key-file=/run/secrets/tls/tls.key
-        - --user=e2e-admin:Ada Admin:ada@example.com
+        # The admin signs in at the level 1, and at the level 2 when the platform asks for it (oidc.stepUpACR).
+        - --user=e2e-admin:Ada Admin:ada@example.com:2
         - --user=e2e-viewer:Vic Viewer:vic@example.com
         ports:
         - name: https
