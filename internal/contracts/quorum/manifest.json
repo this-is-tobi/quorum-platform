@@ -50,6 +50,7 @@
       "family": "v1",
       "files": {
         "inert-text.vectors.json": "f9fcc8e10369f92210c8d1c636f7687f7b89ef91d347a852780834e9031c0792",
+        "panel-suite.schema.json": "0748250b26c121952af893e2f9c6ec491823e0e396df0ef38c5b690bef4a0078",
         "public-view.schema.json": "36c07f1f3d90001f64ba4d34cf55f992edf44049d911c849cae1447dd719745d",
         "result.schema.json": "10a8ed33382db7ec60d7e6441e42510258a0a0d47b04bc56934a04bd1709df80"
       }

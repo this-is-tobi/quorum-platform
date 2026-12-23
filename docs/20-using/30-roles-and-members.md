@@ -25,7 +25,7 @@ Each route names the permission it needs, and the permission is one of three kin
 | `findings.read` | A project's findings and each finding | yes | yes | yes |
 | `runs.upload` | Uploading a result to a project | no | yes | yes |
 | `decisions.write` | Recording a decision on a finding, confirming or splitting a proposal, and [labelling a finding blind](./34-blind-labels-and-exports.md) | no | yes | yes |
-| `findings.export` | [A project's findings as a file](./34-blind-labels-and-exports.md#exporting-the-findings-of-a-project) for another tool | no | yes | yes |
+| `findings.export` | [A project's findings as a file](./34-blind-labels-and-exports.md#exporting-the-findings-of-a-project) for another tool, and [its labels](./34-blind-labels-and-exports.md#exporting-the-labels-for-quorum-bench) as cases for `quorum bench` | no | yes | yes |
 | `projects.write` | Changing a project, and reading and setting what its CI may submit | no | no | yes |
 | `projects.manage` | Adding a project, archiving it and restoring it | no | no | yes |
 | `settings.read` | What the platform chose, which [the platform page](./40-configuration.md#where-each-setting-is-shown), `/settings/platform`, shows | no | no | yes |

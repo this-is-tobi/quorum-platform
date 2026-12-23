@@ -1,4 +1,4 @@
-// Command vendor-quorum vendors a quorum release's contracts: it downloads the three files the
+// Command vendor-quorum vendors a quorum release's contracts: it downloads the files the
 // platform reads and the release's SHA256SUMS, checks each file against the sums, and only then
 // writes the files under internal/contracts/quorum/<version>/ and the release's entry in the
 // manifest. A file that does not match its sum stops it before anything is written.
@@ -91,7 +91,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "vendor-quorum: %v\n", err)
 		return 1
 	}
-	for _, name := range contracts.Files {
+	for _, name := range contracts.Vendored {
 		fmt.Fprintf(stdout, "%s %s\n", name, vendored[name].digest)
 	}
 	fmt.Fprintf(stdout, "vendored quorum %s into %s: run gh attestation verify on each file before committing\n", *version, filepath.Join(*root, *version))
@@ -122,7 +122,7 @@ type file struct {
 	digest  string
 }
 
-// fetch downloads SHA256SUMS and the three files, and checks each file against the sums: one
+// fetch downloads SHA256SUMS and the files, and checks each file against the sums: one
 // that does not match, or that the sums do not list, is an error, and the files already fetched
 // are dropped with it.
 func fetch(ctx context.Context, client *http.Client, base, version string) (map[string]file, error) {
@@ -135,7 +135,7 @@ func fetch(ctx context.Context, client *http.Client, base, version string) (map[
 		return nil, fmt.Errorf("SHA256SUMS of quorum %s is unreadable (%w)", version, err)
 	}
 	vendored := map[string]file{}
-	for _, name := range contracts.Files {
+	for _, name := range contracts.Vendored {
 		content, err := download(ctx, client, base+name)
 		if err != nil {
 			return nil, err
@@ -213,7 +213,7 @@ func write(root, version, family string, vendored map[string]file) error {
 		return err
 	}
 	entry := contracts.Entry{Version: version, Family: family, Files: map[string]string{}}
-	for _, name := range contracts.Files {
+	for _, name := range contracts.Vendored {
 		if err := replace(filepath.Join(dir, name), vendored[name].content); err != nil {
 			return err
 		}

@@ -1,6 +1,6 @@
 # The quorum releases it reads
 
-The platform reads a result with the contracts of the release of quorum that wrote it: the JSON Schemas of a result and of its public view, and the inert-text vectors, vendored by release with the SHA-256 of each file. They are embedded in the binary and checked when the platform starts. **No contract is fetched while the platform runs**, the platform never imports quorum's code and never runs quorum: a result is a file, read with the files of the release its `meta.version` names, or of the last patch held before it.
+The platform reads a result with the contracts of the release of quorum that wrote it: the JSON Schemas of a result and of its public view, and the inert-text vectors, vendored by release with the SHA-256 of each file. From 0.22.0 it also holds the schema of a panel suite, which [the cases it writes for `quorum bench`](../20-using/34-blind-labels-and-exports.md#exporting-the-labels-for-quorum-bench) are held to. They are embedded in the binary and checked when the platform starts. **No contract is fetched while the platform runs**, the platform never imports quorum's code and never runs quorum: a result is a file, read with the files of the release its `meta.version` names, or of the last patch held before it.
 
 ## The releases read
 
@@ -11,9 +11,9 @@ The platform reads a result with the contracts of the release of quorum that wro
 | 0.20.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
 | 0.21.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
 | 0.21.1 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
-| 0.22.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json` |
+| 0.22.0 | `v1` | `result.schema.json`, `public-view.schema.json`, `inert-text.vectors.json`, `panel-suite.schema.json` |
 
-0.18.0 is the first release the platform reads, the one that ships the contracts. 0.19.0 adds two optional fields, `meta.budgets` in the full result alone and the `slots` of a lane in `meta.concurrency` in both views, and leaves the inert-text vectors as they were: `v1` reads it, and reads the results of 0.18.0 as it did. 0.20.0 adds one optional field, `trained`, which an entry of `meta.adaptations` holds in both views, `true` when the window it records is the model's trained context and never `false`, and it bounds the keys of `meta.budgets`, and of each profile's `lenses` inside it, at 4096 characters, counted in UTF-16 units as every bound string is. It leaves the inert-text vectors as 0.19.0 had them: `v1` reads it, and reads the results of 0.18.0 and 0.19.0 as it did. 0.21.0, 0.21.1 and 0.22.0 change none of the three files: each is the file of 0.20.0 byte for byte, so `v1` reads their results as it reads those of 0.20.0. `internal/contracts/quorum/manifest.json` lists every release held, each with the digest of each of its files and its family. A family is a set of releases whose results one adapter reads: the cross-checks below are the adapter of `v1`, and a release that changes the shape of a result in a way `v1` cannot read gets a family and an adapter of its own.
+0.18.0 is the first release the platform reads, the one that ships the contracts. 0.19.0 adds two optional fields, `meta.budgets` in the full result alone and the `slots` of a lane in `meta.concurrency` in both views, and leaves the inert-text vectors as they were: `v1` reads it, and reads the results of 0.18.0 as it did. 0.20.0 adds one optional field, `trained`, which an entry of `meta.adaptations` holds in both views, `true` when the window it records is the model's trained context and never `false`, and it bounds the keys of `meta.budgets`, and of each profile's `lenses` inside it, at 4096 characters, counted in UTF-16 units as every bound string is. It leaves the inert-text vectors as 0.19.0 had them: `v1` reads it, and reads the results of 0.18.0 and 0.19.0 as it did. 0.21.0, 0.21.1 and 0.22.0 change none of the three files a result is read with: each is the file of 0.20.0 byte for byte, so `v1` reads their results as it reads those of 0.20.0. 0.22.0 adds the fourth, `panel-suite.schema.json`, with which no result is read: the platform holds what it writes to the newest one it has. `internal/contracts/quorum/manifest.json` lists every release held, each with the digest of each of its files and its family. A family is a set of releases whose results one adapter reads: the cross-checks below are the adapter of `v1`, and a release that changes the shape of a result in a way `v1` cannot read gets a family and an adapter of its own.
 
 When it starts, the platform says which releases it holds, on the `quorum` line of what it chose:
 
@@ -112,19 +112,20 @@ The workflow above does this for each new minor or major on its own. By hand, a 
 1. **Check the files** the release attaches. The sums come from the same release as the files, so they catch a damaged download and not a swapped one; the attestation of each file does, as a signed record that GitHub Actions in quorum's repository built it:
 
    ```bash
-   gh release download v0.18.0 --repo this-is-tobi/quorum --pattern result.schema.json --pattern public-view.schema.json --pattern inert-text.vectors.json
+   gh release download v0.22.0 --repo this-is-tobi/quorum --pattern result.schema.json --pattern public-view.schema.json --pattern inert-text.vectors.json --pattern panel-suite.schema.json
    gh attestation verify result.schema.json --repo this-is-tobi/quorum
    gh attestation verify public-view.schema.json --repo this-is-tobi/quorum
    gh attestation verify inert-text.vectors.json --repo this-is-tobi/quorum
+   gh attestation verify panel-suite.schema.json --repo this-is-tobi/quorum
    ```
 
 2. **Vendor it**, with the release's version, which is quorum's and not this repository's:
 
    ```bash
-   make vendor-quorum VERSION=0.18.0
+   make vendor-quorum VERSION=0.22.0
    ```
 
-   The command downloads the three files and the release's `SHA256SUMS`, checks each file against the sums, and only then writes the files under `internal/contracts/quorum/<version>/` and the release's entry in the manifest, with the digest of each file and the family `v1`. A file that does not match stops it before anything is written: `<file> does not match SHA256SUMS of quorum <version>: nothing was written`, and the exit is 1.
+   The command downloads the four files, which every release from 0.22.0 attaches, and the release's `SHA256SUMS`, checks each file against the sums, and only then writes the files under `internal/contracts/quorum/<version>/` and the release's entry in the manifest, with the digest of each file and the family `v1`. A file that does not match stops it before anything is written: `<file> does not match SHA256SUMS of quorum <version>: nothing was written`, and the exit is 1.
 
 3. **Change the code only if the family needs it.** A release whose results `v1` reads is held with the entry alone. One that changes the shape of a result in a way `v1` cannot read gets a new family and its adapter, and its entry names the family.
 

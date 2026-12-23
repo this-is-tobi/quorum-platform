@@ -88,11 +88,11 @@ func Kappa(a, b, c, d int) (float64, bool) {
 }
 
 // ProgressOf counts the labels of findings, each by every word said of it.
-func ProgressOf(findings [][]Word) LabelProgress {
+func ProgressOf(findings []Said) LabelProgress {
 	out := LabelProgress{Target: LabelTarget{From: targetFrom, To: targetTo}, MinPairs: MinPairs}
-	for _, words := range findings {
-		out.Pairs.add(words)
-		label, ok := Of(words)
+	for _, said := range findings {
+		out.Pairs.add(said.Words)
+		label, ok := Of(said.Words)
 		switch {
 		case ok && label.True:
 			out.True++
@@ -113,25 +113,39 @@ func ProgressOf(findings [][]Word) LabelProgress {
 	return out
 }
 
+// Said is a finding with every word people said of it.
+type Said struct {
+	Finding uuid.UUID
+	Words   []Word
+}
+
+// SaidIn is what people said of the findings of a project, a finding each that somebody spoke of.
+func SaidIn(ctx context.Context, q *db.Queries, project uuid.UUID) ([]Said, error) {
+	rows, err := q.LabelWords(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	// The rows come finding by finding.
+	var findings []Said
+	for _, row := range rows {
+		if len(findings) == 0 || findings[len(findings)-1].Finding != row.Finding {
+			findings = append(findings, Said{Finding: row.Finding})
+		}
+		last := &findings[len(findings)-1]
+		last.Words = append(last.Words, Word{ID: row.ID, Person: row.Person, Finding: row.SaidOf, Stage: row.Stage, Answer: row.Answer, At: row.At})
+	}
+	return findings, nil
+}
+
 // progress is how far a project's labels are.
 func progress(ctx context.Context, q *db.Queries, project string) (LabelProgress, error) {
 	id, err := projectOf(ctx, q, project)
 	if err != nil {
 		return LabelProgress{}, err
 	}
-	rows, err := q.LabelWords(ctx, id)
+	said, err := SaidIn(ctx, q, id)
 	if err != nil {
 		return LabelProgress{}, err
 	}
-	// The rows come finding by finding.
-	var findings [][]Word
-	var of uuid.UUID
-	for _, row := range rows {
-		if len(findings) == 0 || row.Finding != of {
-			findings, of = append(findings, nil), row.Finding
-		}
-		last := len(findings) - 1
-		findings[last] = append(findings[last], Word{ID: row.ID, Person: row.Person, Finding: row.SaidOf, Stage: row.Stage, Answer: row.Answer, At: row.At})
-	}
-	return ProgressOf(findings), nil
+	return ProgressOf(said), nil
 }

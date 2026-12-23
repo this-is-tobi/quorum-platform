@@ -437,17 +437,22 @@ func words(list []string) string {
 // first, short enough to keep and with no control character in it.
 func allLocations(places []string) bool {
 	for _, place := range places {
-		m := location.FindStringSubmatch(place)
-		if m == nil || len(place) > maxLocationBytes || strings.IndexFunc(place, unicode.IsControl) >= 0 {
-			return false
-		}
-		start, _ := strconv.Atoi(m[2])
-		end, _ := strconv.Atoi(m[3])
-		if start < 1 || end < start {
+		if _, _, _, ok := Location(place); !ok {
 			return false
 		}
 	}
 	return true
+}
+
+// Location reads a place that a checked elsewhere judgement names: the path, its first line and its last.
+func Location(place string) (file string, start, end int, ok bool) {
+	m := location.FindStringSubmatch(place)
+	if m == nil || len(place) > maxLocationBytes || strings.IndexFunc(place, unicode.IsControl) >= 0 {
+		return "", 0, 0, false
+	}
+	start, _ = strconv.Atoi(m[2])
+	end, _ = strconv.Atoi(m[3])
+	return m[1], start, end, start >= 1 && end >= start
 }
 
 // evidenceVote is a vote as the person was shown it: the lens, its answer and why it gave none.

@@ -213,7 +213,7 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	findings.Register(a, reg, deps.Store, deps.Clock)
 	identity.Register(a, reg, deps.Store, deps.Clock)
 	labels.Register(a, reg, deps.Store, deps.Clock)
-	exports.Register(a, reg, deps.Store, deps.Clock, deps.Version)
+	exports.Register(a, reg, deps.Store, deps.Clock, deps.Contracts, deps.Version)
 	stats.Register(a, reg, deps.Store, deps.Clock, deps.Contracts)
 	admin.Register(a, reg, choicesSource(cfg, deps, issuer))
 	auditlog.Register(a, reg, deps.Store)

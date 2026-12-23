@@ -1,11 +1,13 @@
 package contracts
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -79,7 +81,29 @@ func (c *Contracts) Validate(version, view string, doc any) error {
 	if err != nil {
 		return err
 	}
-	err = schema.Validate(doc)
+	return validate(schema, version, doc)
+}
+
+// CheckSuite holds a panel suite, as JSON, to the schema of the newest release held that has one, and answers as Validate does. The
+// schema leaves some of quorum's rules to its code, which whoever writes a suite follows by itself.
+func (c *Contracts) CheckSuite(suite []byte) error {
+	if c != nil {
+		for _, r := range slices.Backward(c.releases) {
+			if r.suite == nil {
+				continue
+			}
+			doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(suite))
+			if err != nil {
+				return fmt.Errorf("contracts: the suite is no JSON: %w", err)
+			}
+			return validate(r.suite, r.version, doc)
+		}
+	}
+	return errors.New("contracts: no release held has " + PanelSuiteSchema)
+}
+
+func validate(schema *jsonschema.Schema, version string, doc any) error {
+	err := schema.Validate(doc)
 	if err == nil {
 		return nil
 	}

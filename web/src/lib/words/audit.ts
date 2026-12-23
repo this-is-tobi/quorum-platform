@@ -162,6 +162,10 @@ const formats = new Map([['sarif', 'SARIF']])
 
 function exported(entry: AuditEntry): string {
   const [results, format] = [whole(entry, 'results'), text(entry, 'format')]
+  if (format === 'bench-cases') {
+    const cases = results === undefined ? 'cases' : plural(results, 'case')
+    return `exported ${cases} for quorum bench, ${text(entry, 'split') === 'held-out' ? 'held out' : 'to tune with'}`
+  }
   const as = format === '' ? '' : ` as ${formats.get(format) ?? format}`
   return `exported ${results === undefined ? 'findings' : plural(results, 'finding')}${as}${entry.detail.suppressed === true ? ', with those set aside' : ''}`
 }
