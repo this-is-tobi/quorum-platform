@@ -11,6 +11,7 @@ describe('navItems', () => {
       { name: 'dashboard', label: 'Dashboard', scope: 'project', count: undefined },
       { name: 'queue', label: 'Findings', scope: 'project', count: 'undecided' },
       { name: 'runs', label: 'Runs', scope: 'project', count: undefined },
+      { name: 'blind-labels', label: 'Blind labels', scope: 'project', count: undefined },
       { name: 'upload', label: 'Upload', scope: 'project', count: undefined },
       { name: 'project-settings', label: 'Settings', scope: 'project', count: undefined },
       { name: 'members', label: 'Members', scope: 'admin', count: undefined },

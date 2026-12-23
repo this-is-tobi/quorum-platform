@@ -119,3 +119,8 @@ export function placeFocusAfterStepUp(router: Router): void {
     drawn.observe(document.body, { childList: true, subtree: true })
   })
 }
+
+/** Whether a sign-in page's address asks a person who may be signed in to confirm it is them, as a step-up's does. */
+export function asksToConfirm(query: Record<string, unknown>): boolean {
+  return query['step-up'] === 'true'
+}

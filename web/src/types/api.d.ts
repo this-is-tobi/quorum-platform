@@ -1974,11 +1974,23 @@ export interface components {
              * @enum {string}
              */
             answer: "true" | "false" | "not-exploitable" | "unsure";
+            /** @description What holds the finding's judgement now, which no answer changes. */
+            judgement: components["schemas"]["JudgementState"];
+            /**
+             * Format: uuid
+             * @description The id of the decision that holds the judgement, which the next one names in follows. Absent while none was made.
+             */
+            judgementDecision?: string;
             /**
              * Format: int64
              * @description The finding's number in the project, which its page is opened by.
              */
             number: number;
+            /**
+             * Format: int64
+             * @description The number of the run whose claim the person read.
+             */
+            run: number;
             /**
              * @description Whether it is the first answer or the one after the verdict.
              * @enum {string}

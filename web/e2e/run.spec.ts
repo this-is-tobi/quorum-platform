@@ -295,7 +295,7 @@ test('leads to the runs, a run and the dashboard from the frame and from the upl
 
   await open(page, people.admin.subject, `/projects/${slug}/findings`)
   const views = page.getByRole('navigation', { name: 'Main' })
-  await expect(views.getByRole('link')).toHaveText(['Overview', 'Projects', 'Findings', 'Dashboard', /^Findings/, 'Runs', 'Upload', 'Settings', 'Members', 'Teams', 'Platform', 'Audit log'])
+  await expect(views.getByRole('link')).toHaveText(['Overview', 'Projects', 'Findings', 'Dashboard', /^Findings/, 'Runs', 'Blind labels', 'Upload', 'Settings', 'Members', 'Teams', 'Platform', 'Audit log'])
   // What was moved off the summary: the queue says that no proof was validated.
   await expect(page.getByText('Proof: none validated, no validator runs on this platform yet.')).toBeVisible()
 

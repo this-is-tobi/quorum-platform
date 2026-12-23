@@ -4,7 +4,6 @@ import type { RouteLocationRaw } from 'vue-router'
 import { ChevronLeft, ChevronRight, ExternalLink, FileCode, GitMerge, SearchX, SignalHigh, SignalLow, SignalMedium } from '@lucide/vue'
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import ClampedText from '~/components/ClampedText.vue'
 import DecisionList from '~/components/DecisionList.vue'
 import EvidenceRows from '~/components/EvidenceRows.vue'
 import HistoryList from '~/components/HistoryList.vue'
@@ -15,7 +14,7 @@ import TriagePanel from '~/components/TriagePanel.vue'
 import { Button } from '~/components/ui/button'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '~/components/ui/empty'
 import { Skeleton } from '~/components/ui/skeleton'
-import VotePip from '~/components/VotePip.vue'
+import VoteList from '~/components/VoteList.vue'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useLoad } from '~/composables/useLoad'
 import { useProjects } from '~/composables/useProjects'
@@ -23,7 +22,7 @@ import { useSession } from '~/composables/useSession'
 import { api, ApiProblem } from '~/lib/api'
 import { parseSort } from '~/lib/filters'
 import { focusLost } from '~/lib/focus'
-import { announceFinding, cards, coverageWords, fileOf, findingHead, headSeparator, loadingFinding, noSuchFinding, pager, relatedLines, voteLines, voteWhy, whereParts, withheldWords } from '~/lib/words/finding'
+import { announceFinding, cards, coverageWords, fileOf, findingHead, headSeparator, loadingFinding, noSuchFinding, pager, relatedLines, voteLines, whereParts, withheldWords } from '~/lib/words/finding'
 import { viewOnForge } from '~/lib/words/forge'
 import { historyHeading } from '~/lib/words/history'
 import { identityWords, mergedBanner, openCanonical } from '~/lib/words/identity'
@@ -120,7 +119,6 @@ const votes = computed(() => page.value ? voteLines(page.value) : [])
 const related = computed(() => page.value ? relatedLines(page.value) : [])
 
 const levelIcons: Record<string, Component> = { high: SignalHigh, medium: SignalMedium, low: SignalLow }
-const pipOf = (answer: string) => answer.startsWith('failed') ? 'failed' : answer === 'keep' ? 'keep' : 'reject'
 
 // The finding the page shows, whose project the address may have left already.
 const shownProject = computed(() => answer.value?.project ?? project.value)
@@ -257,20 +255,7 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
             <p v-if="withheld" class="mb-3 text-sm text-muted-foreground">
               <ShownText :text="withheld" />
             </p>
-            <ul>
-              <li
-                v-for="vote in votes"
-                :key="vote.lens"
-                class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 border-t py-3 first:border-t-0 first:pt-0 last:pb-0 sm:grid-cols-[7.5rem_7rem_minmax(0,1fr)]"
-              >
-                <span class="font-medium"><ShownText :text="vote.lens" /></span>
-                <span class="inline-flex items-center gap-2 self-center justify-self-end sm:justify-self-start">
-                  <VotePip :kind="pipOf(vote.answer)" />
-                  <ShownText :text="vote.answer" />
-                </span>
-                <ClampedText v-if="voteWhy(vote) !== ''" :text="voteWhy(vote)" class="col-span-2 sm:col-span-1" />
-              </li>
-            </ul>
+            <VoteList :votes="votes" wide />
           </section>
 
           <section :class="card" aria-labelledby="context-title">

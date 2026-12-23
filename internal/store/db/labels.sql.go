@@ -201,7 +201,7 @@ func (q *Queries) LabelQueue(ctx context.Context, arg LabelQueueParams) (LabelQu
 }
 
 const labelledOccurrence = `-- name: LabelledOccurrence :one
-select o.id, c.id as finding, c.number, o.list, o.confidence
+select o.id, c.id as finding, c.number, r.number as run, o.list, o.confidence
 from occurrences o
 join runs r on r.id = o.run_id
 join findings f on f.id = o.finding_id
@@ -218,6 +218,7 @@ type LabelledOccurrenceRow struct {
 	ID         uuid.UUID
 	Finding    uuid.UUID
 	Number     int32
+	Run        int32
 	List       string
 	Confidence *string
 }
@@ -231,6 +232,7 @@ func (q *Queries) LabelledOccurrence(ctx context.Context, arg LabelledOccurrence
 		&i.ID,
 		&i.Finding,
 		&i.Number,
+		&i.Run,
 		&i.List,
 		&i.Confidence,
 	)

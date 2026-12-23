@@ -248,6 +248,40 @@ async function answerNoEntry(page: Page) {
   await page.route('**/v1/audit', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"entries":[]}' }))
 }
 
+// The page of the blind labels is done once it draws a claim.
+const claimToLabel = (page: Page) => page.locator('#label-claim')
+
+/** Answers an answer with a verdict of its own and keeps none, since an answer is given once and a view is opened many times. */
+async function answerNoAnswer(page: Page) {
+  await page.route('**/v1/projects/*/audit-answers', route => route.fulfill({
+    status: 201,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      number: 1,
+      run: 1,
+      stage: 'blind',
+      answer: 'false',
+      judgement: { value: 'undecided' },
+      verdict: {
+        list: 'kept',
+        level: 'medium',
+        votes: [
+          { lens: 'reachability', keep: true, reasoning: 'The handler is a route of the public API.' },
+          { lens: 'impact', keep: true, reasoning: 'The row it writes is another person\'s.' },
+          { lens: 'defenses', keep: false, reasoning: 'The caller checks the owner first.' },
+        ],
+      },
+    }),
+  }))
+}
+
+/** Answers the claim shown, whose verdict then takes the question's place. */
+async function answerTheClaim(page: Page) {
+  await expect(claimToLabel(page)).toBeVisible()
+  await page.getByRole('radio', { name: /^False: / }).click()
+  await page.getByRole('button', { name: 'Answer', exact: true }).click()
+}
+
 /** Asks for a new team, and leaves the dialog open with its fields. */
 async function askForATeam(page: Page) {
   await page.getByRole('button', { name: 'New team', exact: true }).click()
@@ -446,6 +480,10 @@ export const mainViews: View[] = [
   { name: 'finding-proposal-confirm', path: ({ proposed, proposedFinding }) => `/projects/${proposed}/findings/${proposedFinding}`, as: people.admin.subject, ready: page => page.locator('[role="alertdialog"]'), steps: askToConfirm },
   { name: 'finding-merged', path: ({ merged, mergedFinding }) => `/projects/${merged}/findings/${mergedFinding}`, as: people.admin.subject, ready: page => page.locator('[data-slot="merged-banner"]') },
   { name: 'finding-not-found', path: ({ project }) => `/projects/${project}/findings/999999`, as: people.admin.subject, ready: page => page.getByText('No such finding.', { exact: true }) },
+  { name: 'blind-label', path: ({ project }) => `/projects/${project}/labels`, as: people.admin.subject, ready: claimToLabel },
+  { name: 'blind-label-revealed', path: ({ project }) => `/projects/${project}/labels`, as: people.admin.subject, ready: page => page.getByText('You said false. The panel kept it with medium confidence, 2 votes of 3.', { exact: true }), before: answerNoAnswer, steps: answerTheClaim },
+  { name: 'blind-label-empty', path: ({ empty }) => `/projects/${empty}/labels`, as: people.admin.subject, ready: page => page.getByText('Nothing to label', { exact: true }) },
+  { name: 'blind-label-viewer', path: ({ project }) => `/projects/${project}/labels`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot label findings: a triager or an admin can.', { exact: true }) },
   { name: 'run', path: ({ project }) => `/projects/${project}/runs/1`, as: people.admin.subject, ready: page => page.getByText('Coverage', { exact: true }) },
   { name: 'run-ci', path: ({ ciRun }) => `/projects/${ciRun}/runs/1`, as: people.admin.subject, ready: page => page.getByText('What CI says it ran: the platform checked which job submitted, not what it ran.', { exact: true }) },
   { name: 'run-public', path: ({ project }) => `/projects/${project}/runs/2`, as: people.admin.subject, ready: page => page.getByText('withheld from a public view').first() },

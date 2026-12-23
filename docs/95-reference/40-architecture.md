@@ -79,6 +79,7 @@ The shell answers every path that is not the API's, the sign-in's or an asset, s
 | `/findings` | `findings` | The queue across projects: the findings of every active project, each row naming its project |
 | `/projects/:project/findings` | `queue` | A project's queue |
 | `/projects/:project/findings/:finding` | `finding` | A finding, by its number |
+| `/projects/:project/labels` | `blind-labels` | The claims of a project a person labels before they see the verdict, one at a time |
 | `/projects/:project/runs` | `runs` | A project's runs |
 | `/projects/:project/runs/:run` | `run` | A run, by its number |
 | `/projects/:project/upload` | `upload` | The upload to a project |
@@ -90,6 +91,7 @@ The shell answers every path that is not the API's, the sign-in's or an asset, s
 | `/settings/teams` | `teams` | The teams, which an admin makes |
 | `/settings/teams/:team` | `team` | A team, by its slug: its people, and its role on each project |
 | `/settings/platform` | `platform` | What the platform chose |
+| `/settings/audit` | `audit-log` | The audit trail, which an admin of the organization reads |
 | `/sign-in`, `/sign-in/local`, `/no-role` | `sign-in`, `sign-in-local`, `no-role` | The pages before a role, in a bare card with no sidebar |
 | Any other path | `not-found` | `Nothing here: <path> is no page of the platform.`, inside the shell, with `Go to the overview` |
 

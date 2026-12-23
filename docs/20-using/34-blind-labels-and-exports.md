@@ -28,16 +28,31 @@ Other people's labels are shown to nobody, before you answer or after.
 
 ## Answering
 
-| Answer | It says |
-| --- | --- |
-| `true` | The claim is true |
-| `false` | The claim is false |
-| `not-exploitable` | The claim is true, and nobody can exploit it there |
-| `unsure` | You cannot tell from what you were shown |
+Open `Blind labels`, in the sidebar under the project's name, at `/projects/<project>/labels`. It shows one claim, and how far you are: `You answered 12. 31 are left.`
 
-**The first answer is kept as you gave it.** The panel's verdict comes back with it: the list, the level, and each vote with its reason. You may then change your mind once, which is kept beside the first answer and not in its place, since the first alone is blind.
+1. **Read the claim**, the code it cites and, for a run of a CI job on GitHub, the file at that commit, through `View on github.com`.
+2. **Choose an answer**, then `Answer`:
 
-**A label is no decision.** It moves neither the judgement nor the lifecycle, and nobody who triages the finding is told of it. [The audit trail](../30-security/40-the-audit-trail.md#what-is-recorded) says that you labelled a finding, and not what you answered.
+   | On the page | In the API | Choose it when |
+   | --- | --- | --- |
+   | `True: the code does what the claim says` | `true` | The claim is true |
+   | `False: the code does not` | `false` | The claim is false |
+   | `True, and not exploitable here` | `not-exploitable` | The claim is true, and nobody can exploit it there |
+   | `I cannot tell` | `unsure` | What you were shown does not settle it |
+
+   `Skip` goes to the next finding and keeps nothing. The one you skipped comes again after the last.
+3. **Read the verdict**, which takes the question's place: `You said false. The panel kept it with high confidence, 3 votes of 4.` Under it are each vote with its reason, and the judgement the finding holds. `Open finding #128` leads to its page.
+4. **`Next finding`** brings the next claim, with nothing of this one left on the page.
+
+No keyboard shortcut answers, since a key pressed by mistake would be kept as your blind answer.
+
+**The first answer is kept as you gave it.** `Change my answer` lets you change your mind once, now that you have read the verdict. The change is kept beside the first answer and not in its place, since the first alone is blind.
+
+**A label is no decision.** It moves neither the judgement nor the lifecycle, and nobody who triages the finding is told of it. When you want what you said to be the finding's judgement, press `Record it as the judgement`: it is then [a decision](./10-the-queue-and-triage.md#a-decision) like any other, with a reason for `false` and `not exploitable`. The button is not there when you cannot tell, or when the finding holds that judgement already.
+
+When you answered or decided on a finding in another window meanwhile, the page says so and goes on to the next.
+
+[The audit trail](../30-security/40-the-audit-trail.md#what-is-recorded) says that you labelled a finding, and not what you answered.
 
 A label is of the claim you read. When a later run words the finding otherwise, or a person merges it into another, your answer stays with the claim it was given for.
 

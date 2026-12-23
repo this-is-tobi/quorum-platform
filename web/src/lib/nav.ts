@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { ChartColumn, FolderGit, History, LayoutDashboard, ListChecks, ScrollText, ServerCog, Settings, Upload, Users, UsersRound } from '@lucide/vue'
+import { ChartColumn, EyeOff, FolderGit, History, LayoutDashboard, ListChecks, ScrollText, ServerCog, Settings, Upload, Users, UsersRound } from '@lucide/vue'
 import { pageNames } from '~/lib/words/shell'
 
 /** One entry of the sidebar: the route it names, its words and icon, and which group it belongs to. */
@@ -12,6 +12,8 @@ export interface NavItem {
   scope: 'org' | 'project' | 'admin'
   /** The figure drawn beside the label: the project's findings that no judgement holds. */
   count?: 'undecided'
+  /** What a person must hold on the project to be shown the item; none for a page every role reads something on. */
+  needs?: string
 }
 
 /**
@@ -24,6 +26,7 @@ export const navItems: readonly NavItem[] = [
   { name: 'dashboard', label: pageNames.dashboard, icon: ChartColumn, scope: 'project' },
   { name: 'queue', label: pageNames.findings, icon: ListChecks, scope: 'project', count: 'undecided' },
   { name: 'runs', label: pageNames.runs, icon: History, scope: 'project' },
+  { name: 'blind-labels', label: pageNames.labels, icon: EyeOff, scope: 'project', needs: 'decisions.write' },
   { name: 'upload', label: pageNames.upload, icon: Upload, scope: 'project' },
   { name: 'project-settings', label: pageNames.settings, icon: Settings, scope: 'project' },
   { name: 'members', label: pageNames.members, icon: Users, scope: 'admin' },

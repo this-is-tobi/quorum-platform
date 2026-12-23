@@ -115,6 +115,10 @@ describe('router', () => {
     expect(dashboard.currentRoute.value.name).toBe('dashboard')
     expect(dashboard.currentRoute.value.params).toEqual({ project: 'example' })
 
+    const labels = await go('/projects/example/labels')
+    expect(labels.currentRoute.value.name).toBe('blind-labels')
+    expect(labels.currentRoute.value.params).toEqual({ project: 'example' })
+
     const upload = await go('/projects/example/upload')
     expect(upload.currentRoute.value.name).toBe('upload')
     expect(upload.currentRoute.value.params).toEqual({ project: 'example' })
@@ -552,6 +556,7 @@ describe('route meta', () => {
     ['/projects/acme/findings/12', ['Overview', 'acme', 'Findings', '#12']],
     ['/projects/acme/runs', ['Overview', 'acme', 'Runs']],
     ['/projects/acme/runs/3', ['Overview', 'acme', 'Runs', '#3']],
+    ['/projects/acme/labels', ['Overview', 'acme', 'Blind labels']],
     ['/projects/acme/upload', ['Overview', 'acme', 'Upload']],
     ['/projects/acme/settings', ['Overview', 'acme', 'Settings']],
     ['/projects/acme/device', ['Overview', 'acme', 'Allow a submission']],
@@ -618,6 +623,7 @@ describe('routes', () => {
   it('names the routes of Decision 17 that have a page, each once', () => {
     expect(routes.map(route => route.name).filter(Boolean).sort()).toEqual([
       'audit-log',
+      'blind-labels',
       'dashboard',
       'device',
       'finding',

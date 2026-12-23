@@ -24,7 +24,7 @@ vi.mock('@vueuse/core', async (original) => {
 })
 
 const config = { version: '0.2.0', mode: 'oidc', issuerHost: 'sso.example.com', quorum: { first: '0.18.0', last: '0.22.0' }, cspReportOnly: false }
-const person = (role: string, name = 'Ada Lovelace') => ({ name, issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role, permissions: role === 'admin' ? ['projects.read', 'projects.manage'] : ['projects.read'], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
+const person = (role: string, name = 'Ada Lovelace') => ({ name, issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role, permissions: role === 'admin' ? ['projects.read', 'projects.manage', 'decisions.write'] : ['projects.read'], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 function project(slug: string, name: string, undecided = 0) {
   return {
     slug,
@@ -97,7 +97,7 @@ describe('appShell', () => {
 
     expect(groups(wrapper)).toEqual([
       { label: 'Organization', items: ['Overview', 'Projects', 'Findings'] },
-      { label: 'Acme payments', items: ['Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings'] },
+      { label: 'Acme payments', items: ['Dashboard', 'Findings12 undecided', 'Runs', 'Blind labels', 'Upload', 'Settings'] },
       { label: 'Administration', items: ['Members', 'Teams', 'Platform', 'Audit log'] },
     ])
   })
@@ -106,6 +106,16 @@ describe('appShell', () => {
     const { wrapper } = await shell('/projects/acme-payments/findings', 'viewer')
 
     expect(groups(wrapper).map(group => group.label)).toEqual(['Organization', 'Acme payments'])
+  })
+
+  it('draws the page of the blind labels for who may label on the project, wherever their role comes from', async () => {
+    const labelling = async () => groups((await shell('/projects/acme-payments/findings', 'viewer')).wrapper)[1]!.items.includes('Blind labels')
+
+    expect(await labelling()).toBe(false)
+    useSession().reset()
+    useProjects().reset()
+    fake.answer('GET /v1/projects', { body: [{ ...project('acme-payments', 'Acme payments'), role: 'triager', permissions: ['projects.read', 'decisions.write'] }] })
+    expect(await labelling()).toBe(true)
   })
 
   it('draws the organization\'s pages and the project\'s for a person whose one role is on a project, and no administration', async () => {
@@ -153,6 +163,7 @@ describe('appShell', () => {
       '/projects/acme-web',
       '/projects/acme-web/findings',
       '/projects/acme-web/runs',
+      '/projects/acme-web/labels',
       '/projects/acme-web/upload',
       '/projects/acme-web/settings',
       '/settings/members',
@@ -290,7 +301,7 @@ describe('appShell', () => {
 
       const sheet = document.body.querySelector('[role="dialog"]')!
       expect(document.getElementById(sheet.getAttribute('aria-labelledby')!)?.textContent).toBe('Sidebar')
-      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Projects', 'Findings', 'Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings', 'Members', 'Teams', 'Platform', 'Audit log'])
+      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Projects', 'Findings', 'Dashboard', 'Findings12 undecided', 'Runs', 'Blind labels', 'Upload', 'Settings', 'Members', 'Teams', 'Platform', 'Audit log'])
     })
 
     it('closes the sheet on a choice of a link, and on its own button', async () => {

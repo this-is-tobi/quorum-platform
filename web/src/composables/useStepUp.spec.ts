@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useSession } from './useSession'
-import { placeFocusAfterStepUp, useStepUp } from './useStepUp'
+import { asksToConfirm, placeFocusAfterStepUp, useStepUp } from './useStepUp'
 
 const person = (secondsLeft: number, how: 'provider' | 'code' = 'provider'): components['schemas']['Me'] => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: how === 'code' ? 'local' : 'oidc', role: 'admin', permissions: ['members.write'], projects: 0, noAdmin: false, stepUp: { secondsLeft, how } })
 
@@ -198,6 +198,15 @@ describe('placeFocusAfterStepUp', () => {
     } finally {
       get.mockRestore()
       set.mockRestore()
+    }
+  })
+})
+
+describe('asksToConfirm', () => {
+  it('holds for an address that says step-up=true alone', () => {
+    expect(asksToConfirm({ 'step-up': 'true' })).toBe(true)
+    for (const query of [{}, { 'step-up': '' }, { 'step-up': 'false' }, { 'step-up': ['true', 'true'] }]) {
+      expect(asksToConfirm(query), JSON.stringify(query)).toBe(false)
     }
   })
 })

@@ -6,10 +6,9 @@ import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
 import { watchPageLoads } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
 import { holdsRole, useSession } from '~/composables/useSession'
-import { placeFocusAfterStepUp } from '~/composables/useStepUp'
+import { asksToConfirm, placeFocusAfterStepUp } from '~/composables/useStepUp'
 import { shownText } from '~/lib/shown-text'
 import { pageNames, productName, titleJoiner } from '~/lib/words/shell'
-import { asksToConfirm } from '~/lib/words/sign-in'
 import { numbered } from '~/lib/words/values'
 
 /** One step of the breadcrumbs: what it says, and where it goes unless it is the page itself. */
@@ -104,7 +103,7 @@ async function chooseUpload(to: RouteLocationNormalized): Promise<true | RouteLo
 /**
  * The app's routes, each page loaded alone when it is first opened. The shell answers every path that is not the
  * API's, the sign-in's or an asset, so the router decides what a path shows (Decision 17): the overview, the
- * projects, the findings across projects, a project's dashboard, queue, findings, runs, upload, settings, members and the page where a person
+ * projects, the findings across projects, a project's dashboard, queue, findings, runs, blind labels, upload, settings, members and the page where a person
  * allows a terminal's code, the upload that has no project yet, the members, the teams, a team, the
  * platform and the audit log of the settings, and for a path it does not know the not-found page. 0.1.0's `/projects/:project/summary`
  * and `/admin` redirect to their new addresses, with the query and the hash kept, and `/upload` to the upload of the
@@ -123,6 +122,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: () => import('~/pages/FindingPage.vue'), meta: { layout: 'app', crumbs: numberedPage('queue', pageNames.findings, 'finding') } },
   { path: '/projects/:project/runs', name: 'runs', component: () => import('~/pages/RunsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.runs) } },
   { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: () => import('~/pages/RunPage.vue'), meta: { layout: 'app', crumbs: numberedPage('runs', pageNames.runs, 'run') } },
+  { path: '/projects/:project/labels', name: 'blind-labels', component: () => import('~/pages/BlindLabelsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.labels) } },
   { path: '/projects/:project/upload', name: 'upload', component: () => import('~/pages/UploadPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.upload) } },
   { path: '/projects/:project/settings', name: 'project-settings', component: () => import('~/pages/ProjectSettingsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.settings) } },
   { path: '/projects/:project/settings/members', name: 'project-members', component: () => import('~/pages/ProjectMembersPage.vue'), meta: { layout: 'app', crumbs: projectMembers } },

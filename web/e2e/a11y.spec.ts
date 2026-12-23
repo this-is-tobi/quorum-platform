@@ -233,13 +233,14 @@ async function axeProblems(page: Page, name: string) {
 // `platform-failed` never crashed in 10 until the page drew the same card under the failure of its choices, and then
 // crashed 7 times in 10; `audit-log` never crashed in 10, then crashed 19 times in the next 30, `audit-log-empty` 5 in 10 and
 // `audit-log-no-match` 4, while `audit-log-broken` never did in 30, so the rule holds that page's every view
-// too; and the databases of the bisection were not emptied between its invocations, so that its counts do not say that the amount of work the scan does is what crashes Firefox. Chromium scans every view in every combination
+// too; `blind-label` crashed 2 times in 10 and `blind-label-revealed` once, which draw the cited code as a finding does, and `blind-label-empty`
+// and `blind-label-viewer`, which draw none, never did; and the databases of the bisection were not emptied between its invocations, so that its counts do not say that the amount of work the scan does is what crashes Firefox. Chromium scans every view in every combination
 // and WebKit once. Lift this once a Playwright release passes 50 repeats in a row of each, on a database emptied before
 // each. The rule is the view's name, so a view that a later task adds to the same pages is covered; the list of
 // findings is no such view, and the page that finds no finding draws none.
 function crashesFirefox(view: View) {
   return (/^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found')
-    || ['run', 'run-public', 'run-ci'].includes(view.name)
+    || ['run', 'run-public', 'run-ci', 'blind-label', 'blind-label-revealed'].includes(view.name)
     || /^(?:project-settings|settings-)/.test(view.name)
     || /^(?:platform|audit-log)(?:-|$)/.test(view.name)
 }
@@ -371,7 +372,7 @@ function matrix(views: View[], seed: () => Seed) {
             const everywhere = width === 1280 && theme === 'light' && contrast === 'standard'
             const which = `${view.name}, ${theme} theme, ${contrast} contrast, ${width} px`
             test(`finds no WCAG 2.2 AA violation on ${which}`, everywhere ? { tag: '@browsers' } : {}, async ({ page, browserName }) => {
-              test.fixme(everywhere && browserName === 'firefox' && crashesFirefox(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding, a run, a project\'s settings, the platform page or the audit log')
+              test.fixme(everywhere && browserName === 'firefox' && crashesFirefox(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding, a claim to label, a run, a project\'s settings, the platform page or the audit log')
               await open(page, view, seed(), theme, contrast)
               await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
               await settle(page, which)

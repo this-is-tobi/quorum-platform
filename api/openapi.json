@@ -2037,8 +2037,22 @@
             ],
             "type": "string"
           },
+          "judgement": {
+            "$ref": "#/components/schemas/JudgementState",
+            "description": "What holds the finding's judgement now, which no answer changes."
+          },
+          "judgementDecision": {
+            "description": "The id of the decision that holds the judgement, which the next one names in follows. Absent while none was made.",
+            "format": "uuid",
+            "type": "string"
+          },
           "number": {
             "description": "The finding's number in the project, which its page is opened by.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "run": {
+            "description": "The number of the run whose claim the person read.",
             "format": "int64",
             "type": "integer"
           },
@@ -2059,7 +2073,9 @@
           "number",
           "stage",
           "answer",
-          "verdict"
+          "verdict",
+          "run",
+          "judgement"
         ],
         "type": "object"
       },
