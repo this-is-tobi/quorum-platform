@@ -1,6 +1,6 @@
 import type { Stack } from './stack'
 import { beginSignIn, expect, giveRole, signedIn, signIn, test } from './fixtures'
-import { mainPorts, people, providerURL } from './server'
+import { breaking, main, mainPorts, people, providerURL } from './server'
 import { startStack } from './stack'
 import { copyFailure, refuseTheClipboard } from './views'
 
@@ -49,6 +49,17 @@ test.describe('the refused callbacks, on the server every spec shares', { tag: '
       await expect(page.getByRole('link', { name: `Sign in with localhost:${mainPorts.provider}` })).toBeVisible()
     })
   }
+})
+
+test('waits for the person when a page of another origin begins their sign-in', { tag: '@browsers' }, async ({ page }) => {
+  await page.goto(`${breaking.appURL}/sign-in/local`)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.evaluate(address => location.assign(address), `${main.appURL}/auth/login?return=/projects`)
+
+  // The provider would answer at once, so the browser would have come back signed in.
+  await expect(page).toHaveURL(`${main.appURL}/sign-in?return=%2Fprojects`)
+  await page.getByRole('link', { name: `Sign in with localhost:${mainPorts.provider}` }).click()
+  await expect(page).toHaveURL(`${main.appURL}/projects`)
 })
 
 // The first run page and the person with no role need a platform no one has used, so

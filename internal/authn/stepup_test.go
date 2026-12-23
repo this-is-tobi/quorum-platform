@@ -134,7 +134,7 @@ func TestTheStepUpAsksTheProviderToSignInAgain(t *testing.T) {
 			b := p.browser()
 			b.signedIn(ada.Subject)
 
-			ordinary, err := url.Parse(b.login(backTo))
+			ordinary, err := url.Parse(p.browser().login(backTo))
 			if err != nil {
 				t.Fatal(err)
 			}

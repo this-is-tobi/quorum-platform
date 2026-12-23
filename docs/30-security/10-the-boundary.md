@@ -70,7 +70,7 @@ The three kinds of link, each a navigation a person follows and never a request 
 
 ### Sessions and sign-in
 
-People sign in through the identity provider, which the platform asks as a confidential client with PKCE `S256`, and the platform keeps every token it gets: the browser holds a cookie that names a session, `HttpOnly`, `SameSite=Strict` and, with a provider, `Secure` and held to the platform's own origin by the `__Host-` prefix. A session ends when idle, at its absolute end and when the provider no longer stands behind it. A request that changes something carries a header that only the platform's own page adds. On one machine a one-time code signs in the one local admin, and the platform answers on the loopback's names alone. [Sign-in and the policy](./30-sign-in.md) is the whole account.
+People sign in through the identity provider, which the platform asks as a confidential client with PKCE `S256`, and the platform keeps every token it gets: the browser holds a cookie that names a session, `HttpOnly`, `SameSite=Strict` and, with a provider, `Secure` and held to the platform's own origin by the `__Host-` prefix. A sign-in begins when the person asks for one, and not when a page of another site does. A session ends when idle, at its absolute end and when the provider no longer stands behind it. A request that changes something carries a header that only the platform's own page adds. On one machine a one-time code signs in the one local admin, and the platform answers on the loopback's names alone. [Sign-in and the policy](./30-sign-in.md) is the whole account.
 
 ### Uploads
 

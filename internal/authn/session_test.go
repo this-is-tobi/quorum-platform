@@ -604,7 +604,7 @@ func TestHousekeepingDeletesExpiredSessionsAndLogins(t *testing.T) {
 	idle, old, fresh := p.browser(), p.browser(), p.browser()
 	old.signedIn(ada.Subject)
 	idle.signedIn(grace.Subject)
-	idle.login("") // a sign-in begun and never finished
+	p.browser().login("") // a sign-in begun and never finished
 	p.asOwner(func(exec func(string, ...any)) {
 		exec("insert into local_codes (code_hash, org_id, created_at, expires_at) values ($1, app_org(), $2, $3)",
 			[]byte("a code's hash"), p.clock.Now(), p.clock.Now().Add(10*time.Minute))
@@ -620,7 +620,7 @@ func TestHousekeepingDeletesExpiredSessionsAndLogins(t *testing.T) {
 	}
 	p.clock.Advance(72 * time.Minute)
 	fresh.signedIn(grace.Subject)
-	fresh.login("")
+	p.browser().login("")
 
 	if err := p.sessions.Housekeep(ctx); err != nil {
 		t.Fatal(err)

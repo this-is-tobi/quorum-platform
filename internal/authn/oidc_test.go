@@ -483,6 +483,77 @@ func TestAReturnPathOffTheOriginBecomesTheRoot(t *testing.T) {
 	}
 }
 
+// A provider that still holds a session of the person signs them in with no word of theirs, so a sign-in another site begins would
+// be one they never asked for: they are shown the page that asks, with the way they were sent.
+func TestAnotherSiteCannotBeginASignIn(t *testing.T) {
+	p := newPlatform(t, setup{})
+	for _, tc := range []struct {
+		site, target, want string
+	}{
+		{"cross-site", "/auth/login?return=%2Fruns%3Fpage%3D2", "/sign-in?return=%2Fruns%3Fpage%3D2"},
+		{"same-site", "/auth/login", "/sign-in?return=%2F"},
+		{"cross-site", "/auth/login?return=https%3A%2F%2Fevil.example.com", "/sign-in?return=%2F"},
+		{"cross-site", "/auth/login?step-up=true&return=%2Fruns", "/sign-in?return=%2Fruns"},
+	} {
+		t.Run(tc.site+" "+tc.target, func(t *testing.T) {
+			a := p.browser().do(http.MethodGet, tc.target, map[string]string{"Sec-Fetch-Site": tc.site})
+
+			if a.status != http.StatusFound || a.location() != tc.want || a.cookie("__Host-Http-qp-login") != nil {
+				t.Errorf("GET %s from a %s page answered %d to %q, want 302 to %s and no sign-in begun", tc.target, tc.site, a.status, a.location(), tc.want)
+			}
+		})
+	}
+	if n := p.count("select count(*) from logins"); n != 0 {
+		t.Errorf("%d sign-ins wait for their callback, want none", n)
+	}
+
+	// The platform's own page, an address the person typed, and a browser that does not say.
+	for _, header := range []map[string]string{{"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}, nil} {
+		if a := p.browser().do(http.MethodGet, "/auth/login", header); !strings.HasPrefix(a.location(), p.issuer+"/authorize?") {
+			t.Errorf("GET /auth/login with %v answered %d to %q, want the provider's authorization endpoint", header, a.status, a.location())
+		}
+	}
+}
+
+// A second sign-in would leave the first session alive behind it, with no browser that holds it.
+func TestASignInWithASessionOpenBeginsNoOther(t *testing.T) {
+	p := newPlatform(t, setup{})
+	b := p.browser()
+	b.signedIn(ada.Subject)
+
+	a := b.get("/auth/login?return=%2Fruns")
+
+	if a.status != http.StatusFound || a.location() != "/runs" {
+		t.Errorf("GET /auth/login of a person signed in answered %d to %q, want 302 to where they were going", a.status, a.location())
+	}
+	if n := p.count("select count(*) from logins"); n != 0 {
+		t.Errorf("%d sign-ins wait for their callback, want none", n)
+	}
+
+	p.clock.Advance(13 * time.Hour)
+	if a := b.get("/auth/login"); !strings.HasPrefix(a.location(), p.issuer+"/authorize?") {
+		t.Errorf("once the session ended, GET /auth/login answered %d to %q, want the provider's authorization endpoint", a.status, a.location())
+	}
+	if n := p.count("select count(*) from sessions"); n != 0 {
+		t.Errorf("%d sessions are kept, want the one that ended gone", n)
+	}
+}
+
+// Whether a session is open could not be read: to begin a sign-in would be to say that there is none.
+func TestASignInWhoseSessionCannotBeReadBeginsNothing(t *testing.T) {
+	p := newPlatform(t, setup{})
+	b := p.browser()
+	b.signedIn(ada.Subject)
+	p.asOwner(func(exec func(string, ...any)) { exec("revoke select on sessions from quorum_platform_app") })
+
+	if a := b.get("/auth/login"); a.status != http.StatusInternalServerError || a.location() != "" {
+		t.Errorf("GET /auth/login answered %d to %q, want 500", a.status, a.location())
+	}
+	if n := p.count("select count(*) from logins"); n != 0 {
+		t.Errorf("%d sign-ins wait for their callback, want none", n)
+	}
+}
+
 // writeCA makes a throwaway certificate authority and a certificate it signs for
 // 127.0.0.1, and returns the authority's PEM file and the server's pair.
 func writeCA(t *testing.T) (caFile string, pair tls.Certificate) {
