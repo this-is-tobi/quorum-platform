@@ -62,6 +62,7 @@ const (
 	MatchConfirmed           Action = "match.confirmed"
 	MatchSplit               Action = "match.split"
 	LabelAnswered            Action = "label.answered"
+	ExportMade               Action = "export.made"
 )
 
 // What an act is done to.
@@ -136,6 +137,7 @@ var Details = map[Action]map[string]Kind{
 	MatchSplit:     {"finding": Whole, "other": Whole},
 	// What the person answered is not here: who reads the trail labels too.
 	LabelAnswered: {"finding": Whole, "stage": Text},
+	ExportMade:    {"format": Text, "suppressed": Flag, "results": Whole, "leftOut": Whole, "sha256": Text},
 }
 
 // Entry is one act, as the code that did it says it.

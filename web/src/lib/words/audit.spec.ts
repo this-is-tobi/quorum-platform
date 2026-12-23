@@ -69,6 +69,8 @@ describe('what an entry of the audit trail says', () => {
     ['said finding #9 is finding #3', line('match.confirmed', { object: { type: 'finding', id: '9' }, project: acme, detail: { finding: 9, other: 3 } })],
     ['said finding #9 is not finding #3', line('match.split', { object: { type: 'finding', id: '9' }, project: acme, detail: { finding: 9, other: 3 } })],
     ['labelled finding #3 blind', line('label.answered', { object: finding, project: acme, detail: { finding: 3, stage: 'blind' } })],
+    ['exported 41 findings as SARIF', line('export.made', { object: { type: 'project', id: 'x' }, project: acme, detail: { format: 'sarif', suppressed: false, results: 41, leftOut: 3, sha256: '0'.repeat(64) } })],
+    ['exported 1 finding as SARIF, with those set aside', line('export.made', { object: { type: 'project', id: 'x' }, project: acme, detail: { format: 'sarif', suppressed: true, results: 1, leftOut: 0, sha256: '0'.repeat(64) } })],
     ['changed their label of finding #3', line('label.answered', { object: finding, project: acme, detail: { finding: 3, stage: 'revised' } })],
   ])('%s', (words, written) => {
     expect(written).toBe(words)
@@ -120,7 +122,7 @@ describe('the filter by what was done', () => {
   it('lists each action under one filter and no other', () => {
     const [everything, ...others] = auditFilters
     expect(everything).toEqual({ value: '', label: 'Everything', actions: [] })
-    expect(others.map(filter => filter.label)).toEqual(['Roles and teams', 'Projects and settings', 'Decisions', 'Labels', 'Runs', 'Sign-ins'])
+    expect(others.map(filter => filter.label)).toEqual(['Roles and teams', 'Projects and settings', 'Decisions', 'Labels', 'Runs', 'Exports', 'Sign-ins'])
     for (const action of recorded) {
       expect(others.filter(filter => lists(filter.actions, action)).map(filter => filter.value), action).toHaveLength(1)
     }

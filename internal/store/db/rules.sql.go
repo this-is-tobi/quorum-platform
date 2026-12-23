@@ -152,6 +152,44 @@ func (q *Queries) InsertRuleLifecycleDecisions(ctx context.Context, decisions []
 	return items, nil
 }
 
+const lastCountingRun = `-- name: LastCountingRun :one
+select r.number,
+    coalesce(r.source ->> 'kind', '')::text as source_kind,
+    coalesce(r.source ->> 'head', '')::text as head,
+    coalesce(r.source ->> 'commit', '')::text as source_commit
+from runs r
+where r.project_id = $1::uuid and r.status = 'read' and r.provenance = 'ci'
+  and r.claims ->> 'ref' = $2::text and r.claims ->> 'event' = any($3::text[])
+order by r.number desc
+limit 1
+`
+
+type LastCountingRunParams struct {
+	ProjectID uuid.UUID
+	Ref       string
+	Events    []string
+}
+
+type LastCountingRunRow struct {
+	Number       int32
+	SourceKind   string
+	Head         string
+	SourceCommit string
+}
+
+// The newest of the runs CountingRuns lists of a project, with the source that names the commit it read. No row when there is none.
+func (q *Queries) LastCountingRun(ctx context.Context, arg LastCountingRunParams) (LastCountingRunRow, error) {
+	row := q.db.QueryRow(ctx, lastCountingRun, arg.ProjectID, arg.Ref, arg.Events)
+	var i LastCountingRunRow
+	err := row.Scan(
+		&i.Number,
+		&i.SourceKind,
+		&i.Head,
+		&i.SourceCommit,
+	)
+	return i, err
+}
+
 const projectRule = `-- name: ProjectRule :one
 select p.default_branch, r.id as rule_id, r.resolve_after_runs
 from projects p

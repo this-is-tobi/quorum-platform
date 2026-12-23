@@ -46,6 +46,8 @@ const (
 	RunsUpload     routes.Permission = "runs.upload"
 	FindingsRead   routes.Permission = "findings.read"
 	DecisionsWrite routes.Permission = "decisions.write"
+	// FindingsExport takes the findings of a project out of the platform, in one file.
+	FindingsExport routes.Permission = "findings.export"
 	SettingsRead   routes.Permission = "settings.read"
 	SettingsWrite  routes.Permission = "settings.write"
 	MembersRead    routes.Permission = "members.read"
@@ -54,12 +56,12 @@ const (
 	AuditRead routes.Permission = "audit.read"
 )
 
-// permissions are what each role holds. findings.export, proofs.view and
-// keys.manage are reserved for the versions that need them and are granted to no role:
-// they are not atoms either, so a route cannot name one before its version registers it.
+// permissions are what each role holds. proofs.view and keys.manage are reserved for the
+// versions that need them and are granted to no role: they are not atoms either, so a
+// route cannot name one before its version registers it.
 var permissions = func() map[Role][]routes.Permission {
 	viewer := []routes.Permission{ProjectsRead, RunsRead, FindingsRead}
-	triager := append(slices.Clone(viewer), RunsUpload, DecisionsWrite)
+	triager := append(slices.Clone(viewer), RunsUpload, DecisionsWrite, FindingsExport)
 	admin := append(slices.Clone(triager), ProjectsWrite, ProjectsManage, MembersRead, MembersWrite, SettingsRead, SettingsWrite, AuditRead)
 	return map[Role][]routes.Permission{Viewer: viewer, Triager: triager, Admin: admin}
 }()

@@ -115,6 +115,18 @@ where r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and r.prov
 order by r.number desc
 limit sqlc.arg(row_limit)::int;
 
+-- name: LastCountingRun :one
+-- The newest of the runs CountingRuns lists of a project, with the source that names the commit it read. No row when there is none.
+select r.number,
+    coalesce(r.source ->> 'kind', '')::text as source_kind,
+    coalesce(r.source ->> 'head', '')::text as head,
+    coalesce(r.source ->> 'commit', '')::text as source_commit
+from runs r
+where r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and r.provenance = 'ci'
+  and r.claims ->> 'ref' = sqlc.arg(ref)::text and r.claims ->> 'event' = any(sqlc.arg(events)::text[])
+order by r.number desc
+limit 1;
+
 -- name: RuleOpenFindings :many
 -- The findings of a project that the rule may resolve: the lifecycle is open and the last occurrence was kept or unreviewed, as
 -- OpenFindings and the queue say it, and merged into none, since an alias is no finding and the rule writes no decision of one. With the

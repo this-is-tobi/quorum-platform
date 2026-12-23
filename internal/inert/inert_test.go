@@ -1,6 +1,7 @@
 package inert_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -24,9 +25,13 @@ type vector struct {
 	Input      string `json:"input"`
 	WellFormed bool   `json:"wellFormed"`
 	InertLine  string `json:"inertLine"`
+	InertPlain string `json:"inertPlain"`
+	// Max is the limit of a vector that has one of its own, in place of the file's.
+	Max int `json:"max"`
 }
 
-func TestLineMatchesEveryHeldReleasesVectors(t *testing.T) {
+// The vectors of a release, each through both functions: a text as a line of a log, and as plain text a viewer may link.
+func TestTheTextMatchesEveryHeldReleasesVectors(t *testing.T) {
 	held, err := contracts.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +45,8 @@ func TestLineMatchesEveryHeldReleasesVectors(t *testing.T) {
 			t.Fatalf("the platform holds quorum %s and has no vectors of it", version)
 		}
 		var file struct {
-			Vectors []vector `json:"vectors"`
+			Vectors  []vector `json:"vectors"`
+			PlainMax int      `json:"plainMax"`
 		}
 		if err := json.Unmarshal(raw, &file); err != nil {
 			t.Fatalf("the vectors of quorum %s: %v", version, err)
@@ -58,11 +64,45 @@ func TestLineMatchesEveryHeldReleasesVectors(t *testing.T) {
 				if got := inert.Line(v.Input); got != v.InertLine {
 					t.Errorf("Line(%q) = %q, want %q", v.Input, got, v.InertLine)
 				}
+				limit := cmp.Or(v.Max, file.PlainMax)
+				if got := inert.Plain(v.Input, limit); got != v.InertPlain {
+					t.Errorf("Plain(%q, %d) = %q, want %q", v.Input, limit, got, v.InertPlain)
+				}
 			})
 		}
 		if checked < 30 {
 			t.Errorf("quorum %s: %d vectors checked of %d, which cannot be right", version, checked, len(file.Vectors))
 		}
+	}
+}
+
+func TestPlainBreaksWhatAViewerLinksAndNothingElse(t *testing.T) {
+	for _, tc := range []struct {
+		name, in string
+		limit    int
+		want     string
+	}{
+		{"a mention", "ask @octocat", 100, "ask <U+0040>octocat"},
+		{"a mention at the start", "@octocat", 100, "<U+0040>octocat"},
+		{"a mention after a letter that is not ASCII", "é@octocat", 100, "é<U+0040>octocat"},
+		{"two mentions side by side", "@@octocat", 100, "<U+0040><U+0040>octocat"},
+		{"an address, which is no mention", "ada@example.com", 100, "ada@example.com"},
+		{"an underscore before", "a_@example", 100, "a_@example"},
+		{"a reference", "fixes #12", 100, "fixes <U+0023>12"},
+		{"a heading, which is no reference", "# title #a", 100, "# title #a"},
+		{"a link", "see https://example.com", 100, "see https<U+003A>//example.com"},
+		{"a hidden character", "a" + string(rune(0x202E)) + "b", 100, "a<U+202E>b"},
+		{"a text as long as the limit", "abc", 3, "abc"},
+		{"a text over the limit", "abcd", 3, "abc…"},
+		{"a limit that counts code points, and what was given", string(rune(0x1F600)) + string(rune(0x202E)) + "ab", 2, string(rune(0x1F600)) + "<U+202E>…"},
+		{"no room at all", "a", 0, "…"},
+		{"nothing", "", 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := inert.Plain(tc.in, tc.limit); got != tc.want {
+				t.Errorf("Plain(%q, %d) = %q, want %q", tc.in, tc.limit, got, tc.want)
+			}
+		})
 	}
 }
 

@@ -115,4 +115,4 @@ In that order they lose nothing on the project in between.
 
 ## Next
 
-[Blind labels](./34-blind-labels-and-exports.md)
+[Blind labels and exports](./34-blind-labels-and-exports.md)
