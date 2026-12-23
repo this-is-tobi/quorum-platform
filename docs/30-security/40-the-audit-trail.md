@@ -53,6 +53,7 @@ Each act below leaves one entry, whose `detail` holds the keys listed and no oth
 | `match.confirmed` | A person said that a finding is an older one | `finding`, `other` |
 | `match.split` | A person said that a finding is not an older one | `finding`, `other` |
 | `label.answered` | A person [labelled a finding blind](../20-using/34-blind-labels-and-exports.md), or changed their mind after | `finding`, `stage` |
+| `export.made` | A person took [a project's findings](../20-using/34-blind-labels-and-exports.md#exporting-the-findings-of-a-project) out of the platform as a file. `suppressed` says whether those people set aside are in it, and `sha256` is the file's | `format`, `suppressed`, `results`, `leftOut`, `sha256` |
 | `device-sign-in.allowed` | A person allowed the sign-in of a terminal | |
 | `device-sign-in.denied` | A person denied the sign-in of a terminal | |
 
@@ -64,14 +65,14 @@ Each act below leaves one entry, whose `detail` holds the keys listed and no oth
 - **The platform acts by itself** when it makes the first admin that the deployment names, and when it gives the local admin their role.
 - **What rules decide is counted in one entry a run,** and each decision is on its finding's page.
 
-**What it leaves to the log, on purpose:** what people read; a sign-in or a request that was refused, which has no act to be written with and which anyone could send to fill the trail; a session that ended by itself; a stored result that was refused when it was read; and the exchange of a CI job's token, since the run it was for names its binding.
+**What it leaves to the log, on purpose:** what people read on the pages and through the API, but for a file they export; a sign-in or a request that was refused, which has no act to be written with and which anyone could send to fill the trail; a session that ended by itself; a stored result that was refused when it was read; and the exchange of a CI job's token, since the run it was for names its binding.
 
 ## The Audit log page
 
 An admin of the organization reads the trail on `Audit log`, at `/settings/audit`, in the sidebar's `Administration` group; any other role that opens the address is told which role can. The page holds, from the top:
 
 - **What the last check found:** `The chain holds`, with how many entries it read and when, or `The chain is broken at entry 812`, with why. The entries are shown in both cases.
-- **Two filters,** by what was done (`Roles and teams`, `Projects and settings`, `Decisions`, `Labels`, `Runs` or `Sign-ins`) and by project. Both are in the address, `/settings/audit?what=roles&project=example`, so a filtered log is a link to send.
+- **Two filters,** by what was done (`Roles and teams`, `Projects and settings`, `Decisions`, `Labels`, `Runs`, `Exports` or `Sign-ins`) and by project. Both are in the address, `/settings/audit?what=roles&project=example`, so a filtered log is a link to send.
 - **The entries,** newest first, 50 at a time: the number, when, who, what was done in words, and the project or the organization it was done on. A run and a finding lead to their pages.
 
 A name is the one the person, the team or the project has today, since an entry holds an id alone; a team that was deleted is said by the slug it had.

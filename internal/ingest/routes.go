@@ -174,20 +174,10 @@ func runNotFound() *problem.Problem {
 // gate lets four uploads through at once and answers the fifth 429 upload.busy, before its body
 // is read: the platform holds at most four results in memory, whatever is asked of it.
 func gate(metrics *obs.Metrics) func(huma.Context, func(huma.Context)) {
-	places := make(chan struct{}, Concurrent)
-	return func(ctx huma.Context, next func(huma.Context)) {
-		select {
-		case places <- struct{}{}:
-			defer func() { <-places }()
-			next(ctx)
-		default:
-			metrics.Uploads.WithLabelValues(outcomeBusy).Inc()
-			ctx.SetHeader("Retry-After", "5")
-			ctx.SetHeader("Content-Type", "application/problem+json")
-			ctx.SetStatus(http.StatusTooManyRequests)
-			_ = json.NewEncoder(ctx.BodyWriter()).Encode(busy())
-		}
-	}
+	return api.AtMost(Concurrent, func() *problem.Problem {
+		metrics.Uploads.WithLabelValues(outcomeBusy).Inc()
+		return busy().WithHeader("Retry-After", "5")
+	})
 }
 
 // outcomeLabel is the label an upload's result counts under, from the closed set.

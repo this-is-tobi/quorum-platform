@@ -336,7 +336,7 @@ func TestAProjectSaysWhatItsReaderMayDo(t *testing.T) {
 	p.SetRoleOn(raisedPerson.ID, authz.Triager, "beta")
 
 	reads := []string{"projects.read", "runs.read", "findings.read"}
-	decides := append(slices.Clone(reads), "runs.upload", "decisions.write")
+	decides := append(slices.Clone(reads), "runs.upload", "decisions.write", "findings.export")
 	projectAdmin := append(slices.Clone(decides), "projects.write", "settings.write", "members.read", "members.write")
 	organizationAdmin := append(slices.Clone(projectAdmin), "projects.manage", "settings.read", "audit.read")
 	type may struct {

@@ -173,6 +173,8 @@ The first sign-in is the one `bootstrapAdmin.subject` names: while the organizat
 
 The serve container's memory limit is 1536 MiB, and it is the largest value you are likely to change. A result is read in memory, and the platform reads four at once at most: at the default cap of 16 MiB, one result leaves about 167 MiB live while it is read, and the read keeps re-encoded copies beside it. The platform reads the limit when it starts and has Go collect harder from nine tenths of it, which the start log says; the last tenth is for memory Go does not count. More than that, or a live heap over the limit, still ends in the kernel's kill. A `GOMEMLIMIT` in `extraEnv` is used as it is. `config.maxResultBytes` raises the cap up to 256 MiB, at which one result takes about 2.6 GB: whoever raises the cap raises `resources.limits.memory` with it.
 
+An export is made in memory too, two at once at most: a file is 64 MiB or less, and up to 192 MiB is live while one that large is written. The default limit has room for both beside four uploads.
+
 An upload takes one of the four read places before its body arrives, and the body may take 2 minutes to arrive. Four slow uploads can hold every place for that long. An upload that comes after them does not wait for one to free: it is answered `429` `upload.busy`, with `Retry-After: 5`, at once and before its body is read, and its sender sends it again.
 
 ## Next

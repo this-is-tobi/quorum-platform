@@ -52,6 +52,7 @@ var table = []matrixRoute{
 	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/split", "decisions.write", "project"},
 	{"GET", "/v1/projects/{project}/audit-queue", "decisions.write", "project"},
 	{"GET", "/v1/projects/{project}/labels", "findings.read", "project"},
+	{"GET", "/v1/projects/{project}/exports/sarif", "findings.export", "project"},
 	{"POST", "/v1/projects/{project}/audit-answers", "decisions.write", "project"},
 	{"GET", "/v1/findings", "findings.read", "held"},
 	{"POST", "/v1/decisions", "decisions.write", "held"},
@@ -84,9 +85,9 @@ var table = []matrixRoute{
 // holds is Decision 21's table: what each role may do, written out the same way.
 var holds = map[authz.Role][]routes.Permission{
 	authz.Viewer:  {"projects.read", "runs.read", "findings.read"},
-	authz.Triager: {"projects.read", "runs.read", "findings.read", "runs.upload", "decisions.write"},
+	authz.Triager: {"projects.read", "runs.read", "findings.read", "runs.upload", "decisions.write", "findings.export"},
 	authz.Admin: {
-		"projects.read", "runs.read", "findings.read", "runs.upload", "decisions.write",
+		"projects.read", "runs.read", "findings.read", "runs.upload", "decisions.write", "findings.export",
 		"projects.write", "projects.manage", "members.read", "members.write", "settings.read", "settings.write", "audit.read",
 	},
 	"": {},

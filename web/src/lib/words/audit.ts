@@ -34,6 +34,7 @@ export const auditFilters: readonly AuditFilter[] = [
   { value: 'decisions', label: 'Decisions', actions: ['decision', 'rules.applied', 'match'] },
   { value: 'labels', label: 'Labels', actions: ['label'] },
   { value: 'runs', label: 'Runs', actions: ['run'] },
+  { value: 'exports', label: 'Exports', actions: ['export'] },
   { value: 'sign-ins', label: 'Sign-ins', actions: ['session', 'device-sign-in'] },
 ]
 
@@ -157,6 +158,14 @@ function rulesApplied(entry: AuditEntry): string {
   return `${did.length === 0 ? 'decided' : listed(did)} after ${numberOf('run', whole(entry, 'run'))}`
 }
 
+const formats = new Map([['sarif', 'SARIF']])
+
+function exported(entry: AuditEntry): string {
+  const [results, format] = [whole(entry, 'results'), text(entry, 'format')]
+  const as = format === '' ? '' : ` as ${formats.get(format) ?? format}`
+  return `exported ${results === undefined ? 'findings' : plural(results, 'finding')}${as}${entry.detail.suppressed === true ? ', with those set aside' : ''}`
+}
+
 const match = (entry: AuditEntry, is: string) => `said ${numberOf('finding', whole(entry, 'finding'))} ${is} ${numberOf('finding', whole(entry, 'other'))}`
 
 /** What each action did, in words that follow who acted. */
@@ -189,6 +198,7 @@ const words: Readonly<Record<Action, (entry: AuditEntry) => string>> = {
   'label.answered': entry => text(entry, 'stage') === 'revised'
     ? `changed their label of ${numberOf('finding', whole(entry, 'finding'))}`
     : `labelled ${numberOf('finding', whole(entry, 'finding'))} blind`,
+  'export.made': exported,
 }
 
 /** Every action the page has words for. */

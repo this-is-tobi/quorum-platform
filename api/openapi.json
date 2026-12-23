@@ -195,6 +195,7 @@
               "decision.recorded",
               "device-sign-in.allowed",
               "device-sign-in.denied",
+              "export.made",
               "label.answered",
               "match.confirmed",
               "match.split",
@@ -6294,6 +6295,76 @@
           "projects"
         ],
         "x-permission": "runs.upload",
+        "x-permission-of": "project"
+      }
+    },
+    "/v1/projects/{project}/exports/sarif": {
+      "get": {
+        "description": "One run with a result for each open finding whose last run kept it or left it unreviewed, or that a person judged true, in quorum's own rules, levels and messages. A finding people set aside is left out unless `suppressed` asks for it, and then carries a suppression that says why and names nobody. The file holds at most 25,000 results and stays under the 10 MB GitHub takes, gzipped: the lowest levels are left out first, and `properties.leftOut` counts everything that is. The audit trail keeps who exported what, with the file's SHA-256. Two files are made at once, and a third request is answered 503 export.busy. The file of an archived project is of the project as it was archived.",
+        "operationId": "export-sarif",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Whether to include the findings people set aside, judged false or not exploitable or suppressed, each with why.",
+            "explode": false,
+            "in": "query",
+            "name": "suppressed",
+            "schema": {
+              "description": "Whether to include the findings people set aside, judged false or not exploitable or suppressed, each with why.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/sarif+json": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file, as an attachment named after the project.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The open findings of a project as SARIF 2.1.0",
+        "tags": [
+          "exports"
+        ],
+        "x-permission": "findings.export",
         "x-permission-of": "project"
       }
     },

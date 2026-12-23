@@ -9,7 +9,7 @@ A person holds a role in the organization, which every project inherits, or on o
 | Role | What it lets a person do |
 | --- | --- |
 | `viewer` | Read the projects, their runs and their findings |
-| `triager` | A viewer's, and upload a result, and decide a finding |
+| `triager` | A viewer's, and upload a result, decide a finding, and export a project's findings |
 | `admin` | A triager's, and add a project, read and set the members' roles, and read what the platform chose |
 
 A person who holds none is signed in and nothing more: see [a person with no role](#a-person-with-no-role).
@@ -25,6 +25,7 @@ Each route names the permission it needs, and the permission is one of three kin
 | `findings.read` | A project's findings and each finding | yes | yes | yes |
 | `runs.upload` | Uploading a result to a project | no | yes | yes |
 | `decisions.write` | Recording a decision on a finding, confirming or splitting a proposal, and [labelling a finding blind](./34-blind-labels-and-exports.md) | no | yes | yes |
+| `findings.export` | [A project's findings as a file](./34-blind-labels-and-exports.md#exporting-the-findings-of-a-project) for another tool | no | yes | yes |
 | `projects.write` | Changing a project, and reading and setting what its CI may submit | no | no | yes |
 | `projects.manage` | Adding a project, archiving it and restoring it | no | no | yes |
 | `settings.read` | What the platform chose, which [the platform page](./40-configuration.md#where-each-setting-is-shown), `/settings/platform`, shows | no | no | yes |
@@ -116,7 +117,7 @@ The check holds when two admins lower each other at once. The platform decides t
 
 ## What this version does not hold
 
-Three permissions are named and granted to no role, and no route names one: `findings.export`, `proofs.view` and `keys.manage`.
+Two permissions are named and granted to no role, and no route names one: `proofs.view` and `keys.manage`.
 
 ## Next
 

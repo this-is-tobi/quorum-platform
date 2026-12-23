@@ -84,7 +84,7 @@ func TestEveryRouteNamesAPermissionTheTableKnows(t *testing.T) {
 		t.Error("the document describes no operation, which cannot be right")
 	}
 
-	for _, reserved := range []routes.Permission{"findings.export", "proofs.view", "keys.manage"} {
+	for _, reserved := range []routes.Permission{"proofs.view", "keys.manage"} {
 		if routes.KnownPermission(reserved) {
 			t.Errorf("%s is known, but it is reserved for a later version: a route naming it would be served to nobody", reserved)
 		}
@@ -156,7 +156,7 @@ func TestAPersonWithNoRoleReachesTheSessionRoutesAlone(t *testing.T) {
 
 func TestPermissionsOfEachRoleAreDecision21s(t *testing.T) {
 	viewer := []routes.Permission{"projects.read", "runs.read", "findings.read"}
-	triager := append(slices.Clone(viewer), "runs.upload", "decisions.write")
+	triager := append(slices.Clone(viewer), "runs.upload", "decisions.write", "findings.export")
 	admin := append(slices.Clone(triager), "projects.write", "projects.manage", "members.read", "members.write", "settings.read", "settings.write", "audit.read")
 
 	for _, tc := range []struct {
@@ -190,7 +190,7 @@ func TestPermissionsOfEachRoleAreDecision21s(t *testing.T) {
 
 	t.Run("a reserved name is granted to no role", func(t *testing.T) {
 		for _, role := range []authz.Role{authz.Viewer, authz.Triager, authz.Admin} {
-			for _, reserved := range []routes.Permission{"findings.export", "proofs.view", "keys.manage"} {
+			for _, reserved := range []routes.Permission{"proofs.view", "keys.manage"} {
 				if slices.Contains(authz.PermissionsOf(role), reserved) {
 					t.Errorf("%s holds %s, which is reserved for a later version", role, reserved)
 				}
@@ -275,7 +275,7 @@ func TestCheckDecidesEachPermissionAsItsNamesItAndFailsClosed(t *testing.T) {
 		{"an atom, of a project, to a person with no role", checker, nobody, authz.ProjectsRead, project, 404, "project.not-found"},
 		{"an atom, of a project, with no database", authz.New(nil), admin, authz.ProjectsRead, project, 404, "project.not-found"},
 		{"an atom an admin holds", checker, admin, authz.MembersWrite, organization, 0, ""},
-		{"a permission no route may name", checker, admin, "findings.export", organization, 403, "authz.denied"},
+		{"a permission no route may name", checker, admin, "keys.manage", organization, 403, "authz.denied"},
 		{"an empty permission", checker, admin, "", organization, 403, "authz.denied"},
 		{"an object of no known kind", checker, admin, authz.ProjectsRead, authz.Object{Kind: "team", ID: uuid.New()}, 403, "authz.denied"},
 		{"an object of no kind", checker, admin, authz.ProjectsRead, authz.Object{}, 403, "authz.denied"},

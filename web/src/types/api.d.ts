@@ -417,6 +417,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/exports/sarif": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The open findings of a project as SARIF 2.1.0
+         * @description One run with a result for each open finding whose last run kept it or left it unreviewed, or that a person judged true, in quorum's own rules, levels and messages. A finding people set aside is left out unless `suppressed` asks for it, and then carries a suppression that says why and names nobody. The file holds at most 25,000 results and stays under the 10 MB GitHub takes, gzipped: the lowest levels are left out first, and `properties.leftOut` counts everything that is. The audit trail keeps who exported what, with the file's SHA-256. Two files are made at once, and a third request is answered 503 export.busy. The file of an archived project is of the project as it was archived.
+         */
+        get: operations["export-sarif"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project}/findings": {
         parameters: {
             query?: never;
@@ -1098,7 +1118,7 @@ export interface components {
              * @description What was done.
              * @enum {string}
              */
-            action: "decision.recorded" | "device-sign-in.allowed" | "device-sign-in.denied" | "label.answered" | "match.confirmed" | "match.split" | "member.role-changed" | "project.archived" | "project.changed" | "project.created" | "project.member-role-changed" | "project.restored" | "project.team-role-changed" | "rules.applied" | "rules.changed" | "run.received" | "session.began" | "session.ended" | "team.created" | "team.deleted" | "team.member-added" | "team.member-removed" | "team.renamed" | "triage-settings.changed" | "trust-binding.removed" | "trust-binding.saved";
+            action: "decision.recorded" | "device-sign-in.allowed" | "device-sign-in.denied" | "export.made" | "label.answered" | "match.confirmed" | "match.split" | "member.role-changed" | "project.archived" | "project.changed" | "project.created" | "project.member-role-changed" | "project.restored" | "project.team-role-changed" | "rules.applied" | "rules.changed" | "run.received" | "session.began" | "session.ended" | "team.created" | "team.deleted" | "team.member-added" | "team.member-removed" | "team.renamed" | "triage-settings.changed" | "trust-binding.removed" | "trust-binding.saved";
             /** @description Who acted. */
             actor: components["schemas"]["AuditSubject"];
             /**
@@ -4376,6 +4396,43 @@ export interface operations {
                 };
             };
             /** @description Any problem: authz.denied, project.not-found, device.unknown-code, project.archived, request.throttled or request.invalid. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "export-sarif": {
+        parameters: {
+            query?: {
+                /** @description Whether to include the findings people set aside, judged false or not exploitable or suppressed, each with why. */
+                suppressed?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, as an attachment named after the project. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/sarif+json": string;
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

@@ -33,6 +33,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/config"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
 	"github.com/this-is-tobi/quorum-platform/internal/device"
+	"github.com/this-is-tobi/quorum-platform/internal/exports"
 	"github.com/this-is-tobi/quorum-platform/internal/findings"
 	"github.com/this-is-tobi/quorum-platform/internal/identity"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
@@ -212,6 +213,7 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	findings.Register(a, reg, deps.Store, deps.Clock)
 	identity.Register(a, reg, deps.Store, deps.Clock)
 	labels.Register(a, reg, deps.Store, deps.Clock)
+	exports.Register(a, reg, deps.Store, deps.Clock, deps.Version)
 	stats.Register(a, reg, deps.Store, deps.Clock, deps.Contracts)
 	admin.Register(a, reg, choicesSource(cfg, deps, issuer))
 	auditlog.Register(a, reg, deps.Store)

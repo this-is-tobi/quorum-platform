@@ -1,4 +1,6 @@
-# Blind labels
+# Blind labels and exports
+
+This page says how to measure the panel with labels, and how to take [a project's findings to another tool](#exporting-the-findings-of-a-project).
 
 How often is the panel right? The decisions of a project cannot say: whoever decides a finding has read its level and its votes, and reads the claim in their light. A **blind label** is what a person says of a finding's claim before the platform shows them what the panel said of it, so the two can be compared.
 
@@ -93,6 +95,92 @@ Showing that a change to the panel loses no true finding, within a margin of 10 
 | `GET /v1/projects/{project}/labels` | How many findings are labelled, how many of the labels are blind, and how far two people agree. It needs `findings.read` alone |
 
 [The API](../95-reference/10-api.md#the-routes-so-far) says what each answers and how each is refused.
+
+## Exporting the findings of a project
+
+A project's open findings leave the platform as one file of SARIF 2.1.0, `<project>.sarif`, which code scanners write and other tools read. It holds what quorum's own SARIF of a review holds, the same rules, levels and messages, with what people decided since.
+
+It needs `findings.export` on the project, which [a triager and an admin hold](./30-roles-and-members.md#the-permissions): the file takes the claims about the code out of the platform. Signed in, open its address in the browser, which saves it:
+
+```text
+https://platform.example.com/v1/projects/acme-payments/exports/sarif
+```
+
+[The audit trail](../30-security/40-the-audit-trail.md#what-is-recorded) says who exported what and when, with the file's SHA-256. A file that the trail has no entry of was never sent.
+
+### What the file holds
+
+One result for each open finding that its last run kept or left unreviewed, or that a person judged `true`, whichever branch that run was of. The highest levels come first, and then the last seen.
+
+| Level | Which findings |
+| --- | --- |
+| `error` | A kept finding at or above the level its profile fails a review at, `failOn`, in the last run that saw it |
+| `note` | Another kept finding of `low` confidence |
+| `warning` | Every other: kept with `high` or `medium` confidence, left unreviewed, or discarded by the panel and judged `true` |
+
+- **What people set aside is left out:** a finding judged `false` or `not-exploitable`, or suppressed, while that holds. `?suppressed=true` at the end of the address includes them, each with one suppression that says why, `Judged false: wrong-claim.`, and the note its decision holds.
+- **It names nobody,** and holds no voter's reasoning: how each lens voted, and not why.
+- **`baselineState`** is `new` for a finding that the last run on the project's default branch was the first to see, and `unchanged` for every other. That is the last run [a rule would count](./10-the-queue-and-triage.md#a-rule-that-resolves): one that CI submitted, of a push, a schedule or a manual start. `runs[0].properties.commit` is the commit it reviewed. A project whose runs are all uploaded by hand has neither.
+- **Every text in it is plain,** as quorum writes it: a mention, a reference and an address are broken, so that a viewer links none of them, and a hidden character is shown.
+
+**What is left out is counted,** in `runs[0].properties.leftOut`:
+
+| Key | How many findings |
+| --- | --- |
+| `set-aside` | People set them aside, and the file was not asked for them |
+| `no-path` | Their file is no place in a repository, `../x.js` or a name that begins with `/`: one such place makes GitHub refuse a whole file |
+| `over-bounds` | They were past what a file holds: 25,000 results, 9.5 MB once gzipped, or 64 MiB as it is sent. The lowest levels go first |
+
+In a project with [public views](./20-runs-and-history.md#the-run-view), `runs[0].properties.publicViews` says how many of its runs withhold their discarded findings.
+
+Two files are made at once. A third request is answered `503` `export.busy`: try it again in a few seconds.
+
+### For GitHub code scanning
+
+Each result becomes an alert of the repository, under `Security`. Leave out what people set aside: GitHub reads no suppression, and would open an alert for each finding somebody dismissed.
+
+The platform sends nothing to GitHub, and no job's token can take the file. A person saves it where a job can read it, and the job uploads it:
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit that the file names
+        required: true
+permissions: {}
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      with:
+        ref: ${{ inputs.commit }}
+        persist-credentials: false
+    - name: Fetch the file from where your team keeps it
+      run: ./ci/fetch-findings.sh acme-payments.sarif
+    - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      with:
+        sarif_file: acme-payments.sarif
+        category: quorum
+        ref: refs/heads/main
+        sha: ${{ inputs.commit }}
+```
+
+- **Check out the commit that the file names.** GitHub knows an alert again by a hash of the line it is on, which the action computes from the checkout. Of another commit the hashes are of other lines, and a later upload opens the same alerts anew.
+- **Keep the file as private as the code it speaks of.** It says where the code is weak.
+- **`category: quorum`** is what quorum-action uploads a pull request's findings under, so that GitHub compares the pull request with these. Upload the default branch's from here, and leave pull requests to the action.
+- **Two projects of one repository take a category each,** `quorum-<project>`: of two files of one category, the later takes the earlier's place, and the alerts of the other project close.
+- **An alert dismissed on GitHub is dismissed there alone,** and a decision made here changes the alerts at the next upload.
+
+### For DefectDojo
+
+Import the file as a scan of the type `SARIF`, with `?suppressed=true`: DefectDojo reads the suppressions, and records what people set aside as false positives that are not active.
+
+The test type it makes is `quorum (SARIF)`. By default DefectDojo knows a finding again by its title, line, file and description, which change when a run words the claim otherwise. An instance that sets the deduplication of this test type to `unique_id_from_tool` knows it by quorum's fingerprint, which each result holds.
 
 ## Next
 

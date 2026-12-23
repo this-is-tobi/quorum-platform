@@ -3,6 +3,7 @@ package rules
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
+	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 	"github.com/this-is-tobi/quorum-platform/internal/triage"
 )
@@ -31,6 +33,19 @@ func branchRef(branch string) string { return "refs/heads/" + branch }
 func Counts(run ingest.ReadRun, defaultBranch string) bool {
 	return defaultBranch != "" && run.Provenance == provenanceCI && run.Claims != nil &&
 		run.Claims.Ref == branchRef(defaultBranch) && slices.Contains(countingEvents, run.Claims.Event)
+}
+
+// LastCounting is the last run of a project that Counts on its default branch, which says what the branch holds, or nil when there is
+// none.
+func LastCounting(ctx context.Context, q *db.Queries, project uuid.UUID, defaultBranch string) (*db.LastCountingRunRow, error) {
+	if defaultBranch == "" {
+		return nil, nil
+	}
+	run, err := q.LastCountingRun(ctx, db.LastCountingRunParams{ProjectID: project, Ref: branchRef(defaultBranch), Events: countingEvents})
+	if errors.Is(err, store.ErrNoRows) {
+		return nil, nil
+	}
+	return &run, err
 }
 
 // ruleDecision is one lifecycle decision of a rule, as InsertRuleLifecycleDecisions reads it: the finding, the decision of its
