@@ -32,6 +32,8 @@ export interface Where {
   /** A project whose newest finding was confirmed as an older one, and the number of that alias, for the view of one. */
   merged?: string
   mergedFinding?: number
+  /** A team of two people, with a role on the project and on the archived one, for the views of a team. */
+  team?: string
 }
 
 /** A view of the app, as the specs that open every view say it. */
@@ -206,6 +208,25 @@ async function searchNobody(page: Page) {
 async function lowerTheOneAdmin(page: Page) {
   await expect(membersTable(page)).toBeVisible()
   await page.getByRole('combobox', { name: new RegExp(`^Role of ${people.admin.name}: `) }).selectOption('viewer')
+}
+
+// A team's page is done once its projects are listed, and a project's members once its teams are.
+const teamProjects = (page: Page) => page.getByRole('table', { name: 'Projects' })
+const teamsHere = (page: Page) => page.getByRole('table', { name: 'Teams' })
+
+/** Answers the read of the teams with none, so that the page says what a team is for. */
+async function answerNoTeam(page: Page) {
+  await page.route('**/v1/teams', route => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
+}
+
+/** Asks for a new team, and leaves the dialog open with its fields. */
+async function askForATeam(page: Page) {
+  await page.getByRole('button', { name: 'New team', exact: true }).click()
+}
+
+/** Asks to delete the team, and leaves the question open. */
+async function askToDeleteTeam(page: Page) {
+  await page.getByRole('button', { name: 'Delete the team', exact: true }).click()
 }
 
 /** The words a refused copy draws beside the button (the live region says them too, which is not them). */
@@ -439,6 +460,15 @@ export const mainViews: View[] = [
   { name: 'members-copy-refused', path: () => '/settings/members', as: people.admin.subject, ready: copyFailure, before: refuseTheClipboard, steps: pressCopy },
   { name: 'members-triager', path: () => '/settings/members', as: people.triager.subject, ready: page => page.getByText(/^The members did not load: Your role, triager, cannot open the members page/) },
   { name: 'members-failed', path: () => '/settings/members', as: people.admin.subject, ready: page => page.getByText(/^The members did not load/), before: refuseMembers },
+  { name: 'teams', path: () => '/settings/teams', as: people.admin.subject, ready: teamsHere },
+  { name: 'teams-empty', path: () => '/settings/teams', as: people.admin.subject, ready: page => page.getByText('No team yet. Make one to give several people a role on a project at once.', { exact: true }), before: answerNoTeam },
+  { name: 'teams-new', path: () => '/settings/teams', as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'New team', exact: true }), steps: askForATeam },
+  { name: 'team', path: ({ team }) => `/settings/teams/${team}`, as: people.admin.subject, ready: teamProjects },
+  { name: 'team-not-found', path: () => '/settings/teams/no-such-team', as: people.admin.subject, ready: heading('No such team: no-such-team.') },
+  { name: 'delete-team', path: ({ team }) => `/settings/teams/${team}`, as: people.admin.subject, ready: page => page.getByRole('alertdialog', { name: /^Delete .+\?$/ }), steps: askToDeleteTeam },
+  { name: 'project-members', path: ({ project }) => `/projects/${project}/settings/members`, as: people.admin.subject, ready: teamsHere },
+  { name: 'project-members-viewer', path: ({ project }) => `/projects/${project}/settings/members`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot see who can do what on this project: an admin can.', { exact: true }) },
+  { name: 'project-members-archived', path: ({ archived }) => `/projects/${archived}/settings/members`, as: people.admin.subject, ready: teamsHere },
   { name: 'platform', path: () => '/settings/platform', as: people.admin.subject, ready: triageField },
   { name: 'platform-triage', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.locator('#triage-suppression-error'), steps: sendNoDays },
   { name: 'platform-triage-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The expiries did not load/), before: refuseExpiries },

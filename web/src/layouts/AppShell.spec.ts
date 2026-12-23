@@ -98,7 +98,7 @@ describe('appShell', () => {
     expect(groups(wrapper)).toEqual([
       { label: 'Organization', items: ['Overview', 'Projects', 'Findings'] },
       { label: 'Acme payments', items: ['Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings'] },
-      { label: 'Administration', items: ['Members', 'Platform'] },
+      { label: 'Administration', items: ['Members', 'Teams', 'Platform'] },
     ])
   })
 
@@ -156,6 +156,7 @@ describe('appShell', () => {
       '/projects/acme-web/upload',
       '/projects/acme-web/settings',
       '/settings/members',
+      '/settings/teams',
       '/settings/platform',
     ])
   })
@@ -287,7 +288,7 @@ describe('appShell', () => {
 
       const sheet = document.body.querySelector('[role="dialog"]')!
       expect(document.getElementById(sheet.getAttribute('aria-labelledby')!)?.textContent).toBe('Sidebar')
-      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Projects', 'Findings', 'Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings', 'Members', 'Platform'])
+      expect([...sheet.querySelectorAll('a')].map(link => link.textContent?.trim())).toEqual(['quorum-platform', 'Overview', 'Projects', 'Findings', 'Dashboard', 'Findings12 undecided', 'Runs', 'Upload', 'Settings', 'Members', 'Teams', 'Platform'])
     })
 
     it('closes the sheet on a choice of a link, and on its own button', async () => {

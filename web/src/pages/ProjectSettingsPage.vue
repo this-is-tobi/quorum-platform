@@ -1,26 +1,22 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
 import { computed, reactive, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
 import ArchiveDialog from '~/components/ArchiveDialog.vue'
 import CiTrustCard from '~/components/CiTrustCard.vue'
-import ProblemNotice from '~/components/ProblemNotice.vue'
-import ProjectsFailed from '~/components/ProjectsFailed.vue'
+import ProjectSettingsFrame from '~/components/ProjectSettingsFrame.vue'
 import RulesCard from '~/components/RulesCard.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card'
 import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
-import { Skeleton } from '~/components/ui/skeleton'
 import { useAddressProject } from '~/composables/useAddressProject'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
-import { lookingForProject, projectUnchecked, unknownProject } from '~/lib/words/dashboard'
 import { failureWords, problemTitle } from '~/lib/words/problems'
 import { settingsWords } from '~/lib/words/projects'
-import { goToOverview } from '~/lib/words/shell'
 
 /**
  * A project's settings (the design's 5.2): its details, which an admin edits and saves (the name, the repository and
@@ -30,7 +26,7 @@ import { goToOverview } from '~/lib/words/shell'
  * can, then the card of the project's rule (`RulesCard`), which resolves a finding that complete runs no longer see and is drawn for
  * every role as well, and, for an active project, for an admin of the organization, the card that archives it after the alert dialog's question. A refusal
  * of the platform is shown as its title: under the repository for a repository it does not accept, else under the
- * fields. A project the list does not hold is said, never another in its place.
+ * fields. What the address may name in place of a project that is there is the frame's to say (`ProjectSettingsFrame`).
  */
 type Project = components['schemas']['Project']
 
@@ -39,7 +35,6 @@ const projects = useProjects()
 const { can } = useSession()
 
 const slug = computed(() => String(route.params.project))
-// A project the list does not hold yet is waited for before it is said unknown, as the dashboard does.
 const address = useAddressProject(slug)
 const project = address.project
 const failed = computed(() => projects.failure.value !== null)
@@ -145,45 +140,8 @@ const readOnlyRows = computed(() => project.value === undefined
 </script>
 
 <template>
-  <section class="flex flex-col gap-6">
-    <ProjectsFailed v-if="failed" :title="projects.failure.value ?? ''" />
-
-    <section v-else-if="address.state.value === 'unknown'" class="flex flex-col items-start gap-3">
-      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
-        <ShownText :text="unknownProject(slug)" />
-      </h1>
-      <Button as-child variant="outline" size="sm">
-        <RouterLink :to="{ name: 'overview' }">
-          {{ goToOverview }}
-        </RouterLink>
-      </Button>
-    </section>
-
-    <section v-else-if="address.state.value === 'unread'" class="flex flex-col gap-3">
-      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
-        <ShownText :text="slug" />
-      </h1>
-      <ProblemNotice :message="projectUnchecked(slug)" @reload="address.check()" />
-    </section>
-
-    <section v-else-if="address.state.value === 'looking'" class="flex flex-col gap-3">
-      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
-        <ShownText :text="slug" />
-      </h1>
-      <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
-      <p role="status" class="min-h-5 text-sm text-muted-foreground">
-        <ShownText v-if="address.slow.value" :text="lookingForProject(slug)" />
-      </p>
-      <Skeleton v-if="address.slow.value" class="h-24 w-full max-w-3xl" />
-    </section>
-
-    <Skeleton v-else-if="address.state.value === 'loading' && address.slow.value" class="h-40 w-full max-w-3xl" />
-
-    <template v-else-if="project !== undefined">
-      <h1 class="text-xl font-semibold tracking-tight">
-        {{ settingsWords.title }}
-      </h1>
-
+  <ProjectSettingsFrame :slug="slug" :address="address">
+    <template v-if="project !== undefined">
       <Card role="region" :aria-label="settingsWords.details" class="max-w-3xl">
         <CardHeader>
           <CardTitle>
@@ -287,5 +245,5 @@ const readOnlyRows = computed(() => project.value === undefined
       </Card>
       <ArchiveDialog v-model:open="asking" :project="project" @close-auto-focus="focusAfterQuestion" />
     </template>
-  </section>
+  </ProjectSettingsFrame>
 </template>

@@ -1,9 +1,10 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { changedResult, decisionsOf, expect, freshSlug, giveProjectRole, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
-import { people } from './server'
+import { changedResult, decisionsOf, expect, freshSlug, giveProjectRole, newProject, newTeam, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { main, people } from './server'
 
 // A person whose roles are on projects alone, in Chromium: each page shows what they may do of the project it shows, and says
 // nothing of a project they hold no role on. The admin adds projects of its own to each test and gives the roles through the API.
+// The last test gives and takes a role through a team, on the pages, in the three engines.
 
 let admin: APIRequestContext
 
@@ -100,4 +101,82 @@ test('decides across projects the findings a person may, and leaves the others a
   await expect(page.getByRole('region', { name: /Notifications/ }).getByText('Recorded true on 3 findings.', { exact: true })).toBeVisible()
   expect(await queueOf(admin, decided, 'judgement:true')).toHaveLength(3)
   expect(await queueOf(admin, readAlone, 'judgement:undecided')).toHaveLength(2)
+})
+
+test('cuts a team\'s long slug short in the breadcrumb at 375 px, where it runs over nothing', async ({ page }) => {
+  const slug = `${freshSlug('team-of-a-long-name')}-that-no-phone-is-wide-enough-for`.slice(0, 64)
+  await newTeam(admin, { slug, name: 'Payments' }, [], {})
+  await page.setViewportSize({ width: 375, height: 800 })
+  await signIn(page, people.admin.subject)
+  await page.goto(`/settings/teams/${slug}`)
+  const trail = page.getByRole('navigation', { name: 'Breadcrumb' })
+  const last = trail.locator('[data-slot="breadcrumb-page"]')
+  await expect(last).toHaveText(slug)
+
+  const right = async (box: ReturnType<typeof page.locator>) => box.evaluate(element => element.getBoundingClientRect().right)
+  const left = async (box: ReturnType<typeof page.locator>) => box.evaluate(element => element.getBoundingClientRect().left)
+  expect(await right(last)).toBeLessThanOrEqual(await left(page.getByRole('button', { name: people.admin.name })))
+  expect(await right(trail.getByRole('link', { name: 'Teams', exact: true }))).toBeLessThanOrEqual(await left(last))
+  expect(await last.evaluate(element => element.scrollWidth > element.clientWidth), 'the slug is cut short').toBe(true)
+})
+
+test('gives a person a project through a team, and takes it away with the team', { tag: '@browsers' }, async ({ page, browser, playwright }) => {
+  const project = freshSlug('team-project')
+  await newProject(admin, project)
+  // A person is there to be added once they signed in.
+  await (await signedIn(playwright, people.outsider.subject)).dispose()
+  const slug = freshSlug('team')
+  const name = `Payments ${slug}`
+  const toast = (words: string) => page.getByRole('region', { name: /Notifications/ }).getByText(words, { exact: true })
+  const card = (label: string) => page.getByRole('region', { name: label, exact: true })
+
+  await signIn(page, people.admin.subject)
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Teams', exact: true }).click()
+  await page.getByRole('button', { name: 'New team', exact: true }).click()
+  await expect(page.getByLabel('Name', { exact: true })).toBeFocused()
+  await page.keyboard.type(name)
+  await expect(page.getByLabel('Slug', { exact: true })).toHaveValue(`payments-${slug}`)
+  await page.getByLabel('Slug', { exact: true }).fill(slug)
+  await page.keyboard.press('Enter')
+  await expect(toast(`Created ${name}.`)).toBeVisible()
+  await expect(page).toHaveURL(`/settings/teams/${slug}`)
+
+  const person = page.getByLabel('Add a person', { exact: true })
+  await person.selectOption({ label: (await person.locator('option', { hasText: people.outsider.name }).textContent())!.trim() })
+  await card('People').getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(toast(`${people.outsider.name} is in ${name} now.`)).toBeVisible()
+  await expect(card('People').getByRole('rowheader', { name: people.outsider.name, exact: true })).toBeVisible()
+  await page.getByLabel('Give it a role on', { exact: true }).selectOption(project)
+  await card('Projects').getByRole('button', { name: 'Give', exact: true }).click()
+  await expect(toast(`${name} is now viewer on ${project}.`)).toBeVisible()
+  await expect(page.getByText('1 person · 1 project', { exact: true })).toBeVisible()
+
+  // The project says where the role comes from.
+  await page.goto(`/projects/${project}/settings`)
+  await page.getByRole('link', { name: 'Members', exact: true }).and(page.locator(`[href="/projects/${project}/settings/members"]`)).click()
+  const row = card('People').getByRole('row', { name: people.outsider.name })
+  await expect(row).toContainText(`the team ${name}`)
+  await expect(row.getByRole('combobox')).toHaveValue('no role here')
+
+  const theirs = await browser.newContext({ baseURL: main.appURL })
+  try {
+    const other = await theirs.newPage()
+    await signIn(other, people.outsider.subject)
+    await other.goto(`/projects/${project}`)
+    await expect(other.getByRole('main').getByText('Awaiting first run', { exact: true })).toBeVisible()
+
+    await page.goto(`/settings/teams/${slug}`)
+    await page.getByRole('button', { name: 'Delete the team', exact: true }).click()
+    const question = page.getByRole('alertdialog', { name: `Delete ${name}?`, exact: true })
+    await expect(question).toContainText('1 person loses the role it gives them on 1 project. The roles they hold otherwise stay.')
+    await question.getByRole('button', { name: 'Delete the team', exact: true }).click()
+    await expect(toast(`Deleted ${name}.`)).toBeVisible()
+    await expect(page).toHaveURL('/settings/teams')
+
+    await other.goto(`/projects/${project}`)
+    await expect(other.getByRole('main').getByText(/^No such project: /)).toBeVisible()
+  } finally {
+    await theirs.close()
+  }
 })

@@ -525,7 +525,10 @@ describe('route meta', () => {
     ['/projects', ['Overview', 'Projects']],
     ['/findings', ['Overview', 'Findings']],
     ['/upload', ['Overview', 'Upload']],
+    ['/projects/acme/settings/members', ['Overview', 'acme', 'Settings', 'Members']],
     ['/settings/members', ['Overview', 'Members']],
+    ['/settings/teams', ['Overview', 'Teams']],
+    ['/settings/teams/payments', ['Overview', 'Teams', 'payments']],
     ['/settings/platform', ['Overview', 'Platform']],
     ['/nothing/here', ['Overview', 'Nothing here']],
   ])('names the crumbs of %s', async (path, labels) => {
@@ -589,6 +592,7 @@ describe('routes', () => {
       'not-found',
       'overview',
       'platform',
+      'project-members',
       'project-settings',
       'projects',
       'queue',
@@ -596,6 +600,8 @@ describe('routes', () => {
       'runs',
       'sign-in',
       'sign-in-local',
+      'team',
+      'teams',
       'upload',
       'upload-chooser',
     ])

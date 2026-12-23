@@ -74,6 +74,7 @@ export const pageNames = {
   settings: 'Settings',
   device: 'Allow a submission',
   members: 'Members',
+  teams: 'Teams',
   platform: 'Platform',
   nothingHere: 'Nothing here',
   signIn: 'Sign in',

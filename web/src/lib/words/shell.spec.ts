@@ -94,6 +94,7 @@ describe('the shell\'s words', () => {
       settings: 'Settings',
       device: 'Allow a submission',
       members: 'Members',
+      teams: 'Teams',
       platform: 'Platform',
       nothingHere: 'Nothing here',
       signIn: 'Sign in',

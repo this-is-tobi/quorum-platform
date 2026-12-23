@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { ChartColumn, FolderGit, History, LayoutDashboard, ListChecks, ServerCog, Settings, Upload, Users } from '@lucide/vue'
+import { ChartColumn, FolderGit, History, LayoutDashboard, ListChecks, ServerCog, Settings, Upload, Users, UsersRound } from '@lucide/vue'
 import { pageNames } from '~/lib/words/shell'
 
 /** One entry of the sidebar: the route it names, its words and icon, and which group it belongs to. */
@@ -27,11 +27,13 @@ export const navItems: readonly NavItem[] = [
   { name: 'upload', label: pageNames.upload, icon: Upload, scope: 'project' },
   { name: 'project-settings', label: pageNames.settings, icon: Settings, scope: 'project' },
   { name: 'members', label: pageNames.members, icon: Users, scope: 'admin' },
+  { name: 'teams', label: pageNames.teams, icon: UsersRound, scope: 'admin' },
   { name: 'platform', label: pageNames.platform, icon: ServerCog, scope: 'admin' },
 ]
 
-// A page that belongs to another's item: a finding is the queue's, a run is the runs', and the upload that has no project yet is the upload's.
-const owners: Readonly<Record<string, string>> = { finding: 'queue', run: 'runs', 'upload-chooser': 'upload' }
+// A page that belongs to another's item: a finding is the queue's, a run is the runs', the upload that has no project yet is the
+// upload's, a team is the teams', and a project's members are its settings'.
+const owners: Readonly<Record<string, string>> = { finding: 'queue', run: 'runs', 'upload-chooser': 'upload', team: 'teams', 'project-members': 'project-settings' }
 
 /** The item a route belongs to: its own, or the one whose page it opens from. */
 export function itemOf(routeName: unknown): string | undefined {

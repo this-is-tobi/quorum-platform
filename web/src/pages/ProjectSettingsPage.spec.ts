@@ -41,6 +41,7 @@ async function page(options: { me?: ReturnType<typeof person>, slug?: string, li
     routes: [
       { path: '/', name: 'overview', component },
       { path: '/projects/:project/settings', name: 'project-settings', component: ProjectSettingsPage },
+      { path: '/projects/:project/settings/members', name: 'project-members', component },
     ],
   })
   await router.push(`/projects/${options.slug ?? 'acme-payments'}/settings`)
@@ -90,6 +91,18 @@ describe('projectSettingsPage', () => {
     expect(wrapper.get('section[aria-labelledby="rules-title"]').find('[role="checkbox"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Add a trust binding')
     expect(card(wrapper, 'Archive')).toBeUndefined()
+  })
+
+  it('links the project\'s members to a role that can read them, and draws no link to one that cannot', async () => {
+    const theirs = { ...payments, role: 'admin' as const, permissions: ['projects.read', 'members.read'] }
+    const wrapper = await page({ me: { ...person([]), role: '', projects: 1 }, list: [theirs] })
+    expect(wrapper.get('nav').findAll('a').map(link => [link.text(), link.attributes('href'), link.attributes('aria-current')])).toEqual([
+      ['Details', '/projects/acme-payments/settings', 'page'],
+      ['Members', '/projects/acme-payments/settings/members', undefined],
+    ])
+    wrapper.unmount()
+
+    expect((await page({ me: viewer })).find('nav').exists()).toBe(false)
   })
 
   it('titles the page Settings, with the card Details holding the four fields', async () => {

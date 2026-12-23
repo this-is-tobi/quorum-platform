@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nameOf, repositoryLink, slugOf } from './repository'
+import { nameOf, repositoryLink, slugFrom, slugOf } from './repository'
 
 describe('nameOf', () => {
   it.each([
@@ -24,6 +24,22 @@ describe('nameOf', () => {
 
   it('keeps to the 100 characters of a name', () => {
     expect(nameOf(`https://code.example.com/acme/${'a'.repeat(150)}`)).toHaveLength(100)
+  })
+})
+
+describe('slugFrom', () => {
+  it.each([
+    ['Payments', 'payments'],
+    ['Payments & refunds', 'payments-refunds'],
+    ['Équipe Sécurité', 'equipe-securite'],
+    [' -Core_v2.1- ', 'core_v2.1'],
+    ['支付', ''],
+  ])('makes a slug of %s: %s', (name, slug) => {
+    expect(slugFrom(name)).toBe(slug)
+  })
+
+  it('keeps at most 64 characters, and ends with a letter or a digit', () => {
+    expect(slugFrom(`${'a'.repeat(63)} b`)).toBe('a'.repeat(63))
   })
 })
 

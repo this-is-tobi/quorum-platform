@@ -128,7 +128,9 @@ function skip() {
             </BreadcrumbItem>
             <template v-for="(crumb, index) in crumbs" :key="index">
               <BreadcrumbSeparator v-if="index > 0" :class="index < folded && 'max-sm:hidden'" />
-              <BreadcrumbItem :class="[index < folded ? 'min-w-0 max-sm:hidden' : 'min-w-0', index === crumbs.length - 1 && 'shrink-0']">
+              <!-- The page's word stays whole beside a long name before it, but for a name as long as the trail itself: that leaves
+                   the room the ellipsis, the separators and the least of the crumb before it take. -->
+              <BreadcrumbItem :class="[index < folded ? 'min-w-0 max-sm:hidden' : 'min-w-0', index === crumbs.length - 1 && 'max-w-[calc(100%-6.25rem)] shrink-0']">
                 <BreadcrumbLink v-if="crumb.to" as-child>
                   <RouterLink :to="crumb.to" class="text-muted-foreground hover:text-foreground inline-flex min-h-6 min-w-6 items-center truncate hover:no-underline">
                     <ShownText :text="crumb.label" />
