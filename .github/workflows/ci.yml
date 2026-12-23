@@ -181,25 +181,32 @@ jobs:
       RUNTIME_VERSION: 1.4.5
       TEST_PRECOMMAND: bun run generate && git diff --exit-code src/types/api.d.ts && bun run compile && bun run knip
 
-  # The policy's spec, in the three browsers the app runs in, one job each:
-  # Chromium, Firefox and WebKit differ on Trusted Types and on what a report
-  # holds. It runs against the binary, so the job builds it first, the web app
-  # included; Go is the version go.mod names, which the toolchain fetches when
-  # the runner's is older. The runner's own Firefox and Chrome steps in the
-  # catalogue are not the browsers under test: Playwright installs its own.
+  # The browser suite, in the three browsers the app runs in: Chromium, Firefox
+  # and WebKit differ on Trusted Types and on what a report holds. It runs
+  # against the binary, so the job builds it first, the web app included; Go is
+  # the version go.mod names, which the toolchain fetches when the runner's is
+  # older. The browser under test is the one Playwright installs.
+  #
+  # A browser's tests are split over jobs, `chromium-2-of-5` being the second of
+  # Chromium's five parts: in one job each, Chromium's 913 tests took 16 minutes,
+  # and every other job waited for them. Each job has a server and a database of
+  # its own, which the tests of a part share as those of the whole suite did.
+  # The catalogue makes a job of each name and hands it over in $BROWSER, from
+  # which the command reads the browser and the part. A name left out is a part
+  # that runs nowhere: TestEveryPartOfTheBrowserSuiteHasAJob holds the list.
   #
   # The binary serves from a database, so the job starts the test one and migrates
   # it as its owner before the browsers run, the two make targets the suite's own
   # configuration runs again before each server, which is safe to repeat.
   #
   # Each job installs its own browser alone, with the system packages it needs, in
-  # the test command, the one the catalogue hands the matrix's $BROWSER. Those
-  # packages come from the runner's Ubuntu mirror, which some runners reach at a
-  # few hundred kB/s: a job then waited 13 minutes, and once more than 20, for
-  # what takes seconds. `timeout` ends such an install at 15 minutes (killing it
-  # 30 seconds later if it is still there), failing the job for a re-run rather
-  # than holding it for the six hours a job may run; the catalogue's gate then
-  # reports it as the tests failing, and the step's log shows the install cut off.
+  # the test command. Those packages come from the runner's Ubuntu mirror, which
+  # some runners reach at a few hundred kB/s: a job then waited 13 minutes, and
+  # once more than 20, for what takes seconds. `timeout` ends such an install at
+  # 15 minutes (killing it 30 seconds later if it is still there), failing the job
+  # for a re-run rather than holding it for the six hours a job may run; the
+  # catalogue's gate then reports it as the tests failing, and the step's log shows
+  # the install cut off.
   e2e-web:
     name: Test web in browsers
     needs: changes
@@ -209,10 +216,13 @@ jobs:
       contents: read
     with:
       WORKING_DIRECTORY: web
-      BROWSERS: chromium,firefox,webkit
+      BROWSERS: chromium-1-of-5,chromium-2-of-5,chromium-3-of-5,chromium-4-of-5,chromium-5-of-5,firefox-1-of-1,webkit-1-of-2,webkit-2-of-2
       RUNTIME_VERSION: 1.4.5
       PRE_COMMAND: GOTOOLCHAIN=auto make -C .. build && make -C .. test-db-up test-db-migrate
-      TEST_COMMAND: timeout -k 30s 15m bunx playwright install --with-deps "$BROWSER" && bunx playwright test --project="$BROWSER"
+      TEST_COMMAND: |
+        browser=${BROWSER%%-*} part=${BROWSER#*-}
+        timeout -k 30s 15m bunx playwright install --with-deps "$browser" &&
+        bunx playwright test --project="$browser" --shard="${part%%-*}/${part##*-}"
       ARTIFACT_PATH: web/test-results/
 
   # The image a release publishes, built from the Dockerfile that release builds
