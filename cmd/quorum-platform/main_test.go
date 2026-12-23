@@ -378,6 +378,7 @@ func TestServeExitsWith1AndSaysWhatToDoWhenTheDatabaseIsNotThere(t *testing.T) {
 			code := run([]string{"serve"}, envOf(databaseEnv(tc.cfg(), map[string]string{
 				"QUORUM_PLATFORM_LISTEN":          freeAddress(t),
 				"QUORUM_PLATFORM_INTERNAL_LISTEN": freeAddress(t),
+				"QUORUM_PLATFORM_DATABASE_WAIT":   "0",
 			})), &stdout, &stderr)
 
 			if code != 1 || !strings.HasPrefix(stderr.String(), tc.want) {

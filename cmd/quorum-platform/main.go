@@ -206,13 +206,8 @@ func serve(args []string, env func(string) (string, bool), stderr io.Writer) int
 		debug.SetMemoryLimit(limit)
 		logger.Info("choice", "line", memoryLine(limit, container))
 	}
-	database, err := store.Open(ctx, cfg.Database)
-	if err != nil {
-		fmt.Fprintf(stderr, "serve: %v\n", err)
-		return 1
-	}
-	defer database.Close()
-	err = server.Run(ctx, cfg, server.Deps{Logger: logger, Version: version, DrainDelay: drainDelay, Store: database, Secrets: secrets, Console: stderr})
+	open := func(ctx context.Context) (*store.Store, error) { return store.Open(ctx, cfg.Database) }
+	err = server.Run(ctx, cfg, server.Deps{Logger: logger, Version: version, DrainDelay: drainDelay, Open: open, Secrets: secrets, Console: stderr})
 	var problem config.Problem
 	switch {
 	case err == nil:

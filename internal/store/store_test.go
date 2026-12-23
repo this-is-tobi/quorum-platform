@@ -411,6 +411,26 @@ func TestReadyKeepsTheCauseThePublicReasonLeavesOut(t *testing.T) {
 	}
 }
 
+func TestADatabaseThatStartsOrStopsDidNotAnswerAndOneThatRefusesDid(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"nothing listens":         {errors.New("dial tcp 127.0.0.1:5432: connect: connection refused"), true},
+		"the server is starting":  {&pgconn.PgError{Code: "57P03"}, true},
+		"the server is stopping":  {fmt.Errorf("connecting: %w", &pgconn.PgError{Code: "57P01"}), true},
+		"the password is wrong":   {fmt.Errorf("connecting: %w", &pgconn.PgError{Code: "28P01"}), false},
+		"there is no such base":   {&pgconn.PgError{Code: "3D000"}, false},
+		"the role may not log in": {&pgconn.PgError{Code: "28000"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := store.NoAnswer(tc.err); got != tc.want {
+				t.Errorf("%v is taken for a database that did not answer: %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestReadyzWaitsForTheDatabase(t *testing.T) {
 	d := dbtest.New(t)
 	ctx := context.Background()

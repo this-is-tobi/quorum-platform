@@ -15,11 +15,14 @@ const (
 	// SourceOIDC is the source that tells Readiness whether the identity provider has
 	// answered, in the OIDC mode.
 	SourceOIDC = "oidc"
+	// SourceStart is the source that tells Readiness the platform is not serving yet,
+	// when its probes answer before its app does: while it waits for its database.
+	SourceStart = "start"
 )
 
 // sourceOrder is the order /readyz names the platform's own sources in; any other
 // source follows them, in alphabetical order.
-var sourceOrder = []string{SourceDatabase, SourceOIDC}
+var sourceOrder = []string{SourceDatabase, SourceOIDC, SourceStart}
 
 // Readiness is what /readyz answers. The zero value is ready. Whatever can make
 // the platform unfit to serve, the database, the schema, the identity provider,

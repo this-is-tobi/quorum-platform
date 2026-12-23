@@ -99,6 +99,9 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 		if cfg.Database != (Database{}) {
 			t.Errorf("database %+v, want the empty one: libpq's PG variables", cfg.Database)
 		}
+		if cfg.DatabaseWait != time.Minute {
+			t.Errorf("the database is awaited %s, want 1m", cfg.DatabaseWait)
+		}
 		if cfg.Organization != "default" {
 			t.Errorf("organization %q, want default", cfg.Organization)
 		}
@@ -144,6 +147,7 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 			"QUORUM_PLATFORM_ROLE":                        "api",
 			"QUORUM_PLATFORM_DATABASE_URL":                "postgres://app@db.example.com:5432/quorum_platform?sslmode=verify-full",
 			"QUORUM_PLATFORM_DATABASE_PASSWORD_FILE":      "/run/secrets/db-password",
+			"QUORUM_PLATFORM_DATABASE_WAIT":               "90s",
 			"QUORUM_PLATFORM_ORGANIZATION":                "acme",
 			"QUORUM_PLATFORM_OIDC_CA_FILE":                "/run/ca/ca.crt",
 			"QUORUM_PLATFORM_OIDC_CLIENT_ID":              "platform",
@@ -175,6 +179,9 @@ func TestLoadReadsEveryVariableWithItsDefault(t *testing.T) {
 		want := Database{URL: "postgres://app@db.example.com:5432/quorum_platform?sslmode=verify-full", PasswordFile: "/run/secrets/db-password"}
 		if cfg.Database != want {
 			t.Errorf("database %+v, want %+v", cfg.Database, want)
+		}
+		if cfg.DatabaseWait != 90*time.Second {
+			t.Errorf("the database is awaited %s, want 1m30s", cfg.DatabaseWait)
 		}
 		if cfg.Organization != "acme" {
 			t.Errorf("organization %q", cfg.Organization)
@@ -660,6 +667,11 @@ func TestLoadBoundsTheSessionsAndTheCap(t *testing.T) {
 		wantOK   bool
 		wantSays []string
 	}{
+		{name: "wait 0", variable: "QUORUM_PLATFORM_DATABASE_WAIT", value: "0", wantOK: true},
+		{name: "wait 10m", variable: "QUORUM_PLATFORM_DATABASE_WAIT", value: "10m", wantOK: true},
+		{name: "wait 10m1s", variable: "QUORUM_PLATFORM_DATABASE_WAIT", value: "10m1s", wantSays: []string{"0", "10m"}},
+		{name: "wait less than none", variable: "QUORUM_PLATFORM_DATABASE_WAIT", value: "-1s", wantSays: []string{"0", "10m"}},
+		{name: "wait 60, with no unit", variable: "QUORUM_PLATFORM_DATABASE_WAIT", value: "60", wantSays: []string{"0", "10m"}},
 		{name: "idle 4m", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "4m", wantSays: []string{"5m", "24h"}},
 		{name: "idle 25h", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "25h", wantSays: []string{"5m", "24h"}},
 		{name: "idle 5m", variable: "QUORUM_PLATFORM_SESSION_IDLE", value: "5m", wantOK: true},
