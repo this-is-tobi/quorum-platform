@@ -8,7 +8,7 @@
 #
 # Every secret is a file, mounted under /run/secrets and named by a setting that ends in _FILE: none is in an
 # environment. The database is reached without TLS on this file's private network, which no port of the host
-# reaches, and the admin page says so (PGSSLMODE).
+# reaches, and the platform page says so (PGSSLMODE).
 name: quorum-platform
 
 # What the platform and its migration share: the image built from this directory, and a container that

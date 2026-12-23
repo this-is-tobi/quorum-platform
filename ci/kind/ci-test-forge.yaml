@@ -6,8 +6,8 @@
 # egress.ci, so that no test of egress.ci would fail when it was wrong. Only the rule of egress.ci
 # (ci/kind/values.yaml) selects these pods.
 #
-# Its Service and its container listen on the same port, 8443, for the reason oidc-test-provider.yaml gives: the
-# issuer's URL names the Service's port, and a NetworkPolicy matches the pod's.
+# Its Service and its container listen on the same port, 8443, which the issuer's URL names and egress.ci.port opens: a
+# NetworkPolicy matches the pod's port and not the Service's.
 #
 # The provider's command still asks for the sign-in's client secret, redirect URI and a user, which a forge never uses:
 # they are given throwaway values, the secret a file of the Secret deploy.sh makes of this forge's own, so that it holds

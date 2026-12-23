@@ -59,7 +59,7 @@ done
 # shellcheck source=versions.env
 . "$here/versions.env"
 
-for tool in kubectl helm openssl; do
+for tool in kubectl helm openssl curl; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is not on the PATH"
 done
 
@@ -68,9 +68,15 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM
 
 # The Gateway API's CRDs, the standard channel: the chart's HTTPRoute and BackendTLSPolicy are objects of them. No
-# Gateway controller runs in kind, so the objects are accepted by the API server and served by nothing.
+# Gateway controller runs in kind, so the objects are accepted by the API server and served by nothing. The file is
+# the one whose hash versions.env pins, or nothing is applied: a release's file can be replaced under its name.
 say "applying the Gateway API $GATEWAY_API_VERSION's standard channel"
-kubectl apply --server-side --filename "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API_VERSION/standard-install.yaml" >/dev/null
+curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 120 --output "$work/gateway-api.yaml" \
+  "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API_VERSION/standard-install.yaml"
+hash=$(openssl dgst -sha256 -r "$work/gateway-api.yaml" | cut -d ' ' -f 1)
+[ "$hash" = "$GATEWAY_CRDS_SHA256" ] ||
+  die "the Gateway API's file has the SHA-256 $hash, and GATEWAY_CRDS_SHA256 in ci/kind/versions.env is $GATEWAY_CRDS_SHA256: nothing of it was applied"
+kubectl apply --server-side --filename "$work/gateway-api.yaml" >/dev/null
 kubectl wait --for=condition=Established --timeout=60s \
   crd/httproutes.gateway.networking.k8s.io crd/backendtlspolicies.gateway.networking.k8s.io >/dev/null
 

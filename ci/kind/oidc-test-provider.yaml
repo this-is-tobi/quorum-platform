@@ -2,10 +2,9 @@
 # test here may use. It serves TLS with a certificate of the throwaway authority for its Service's names, and
 # names its issuer as the Service's address, which is what the platform and the test's client both call it.
 #
-# Its Service and its container listen on the same port, 8443. The issuer's URL (ci/kind/values.yaml's
-# oidc.issuer) names that port, the chart opens the platform's egress to it, and a NetworkPolicy matches the port
-# of the pod after the Service has translated it: with two numbers, the policy would admit the one the URL names
-# and the connection would go to the other.
+# Its Service listens on 443 and its container on 8443, as an issuer behind a Service or a Gateway does: the issuer's URL
+# (ci/kind/values.yaml's oidc.issuer) names the first, and a NetworkPolicy matches the second, the port of the pod after the
+# Service has translated it. The chart is told it by networkPolicy.egress.oidcPort, without which nobody signs in here.
 #
 # The namespace is the one deploy.sh makes, which enforces the restricted pod security level: the pod passes it.
 # @PROVIDER_IMAGE@ is the image deploy.sh was given, which the node holds and never pulls.
@@ -39,7 +38,7 @@ spec:
         imagePullPolicy: Never
         args:
         - --listen=0.0.0.0:8443
-        - --issuer=https://oidc-test-provider.quorum-platform-e2e.svc:8443
+        - --issuer=https://oidc-test-provider.quorum-platform-e2e.svc
         - --client-id=quorum-platform
         - --client-secret-file=/run/secrets/oidc/client-secret
         - --redirect-uri=https://platform.e2e.example.com/auth/callback
@@ -99,5 +98,5 @@ spec:
     app.kubernetes.io/name: oidc-test-provider
   ports:
   - name: https
-    port: 8443
+    port: 443
     targetPort: https

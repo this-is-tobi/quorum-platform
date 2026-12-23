@@ -211,15 +211,22 @@ networkPolicy:
   # @section -- Network policy
   metricsFrom: []
   egress:
-    # -- The peers the pods reach the issuer at, on the port of the issuer's URL. With none, nobody can sign in. A NetworkPolicy matches
-    # the port the peer's pod listens on, so an issuer in the cluster behind a Service or a Gateway whose port differs from its pod's
-    # needs a policy of your own beside this one: policies add up.
+    # -- The peers the pods reach the issuer at, on the port of the issuer's URL unless `egress.oidcPort` names another. With none, nobody
+    # can sign in.
     # @section -- Network policy
     oidc: []
-    # -- The peers the pods reach the OTLP endpoint at, on the port of the endpoint's URL, which a NetworkPolicy matches as for
-    # `egress.oidc`. Read with `otel.endpoint`.
+    # -- The port the issuer's peers listen on, when it is not the one of the issuer's URL. A NetworkPolicy matches the port of the pod
+    # that answers, so an issuer in the cluster behind a Service or a Gateway whose port differs from its pod's needs it, and so does a
+    # proxy that `HTTPS_PROXY` names in `extraEnv`.
+    # @section -- Network policy
+    oidcPort:
+    # -- The peers the pods reach the OTLP endpoint at, on the port of the endpoint's URL unless `egress.otelPort` names another. Read with
+    # `otel.endpoint`.
     # @section -- Network policy
     otel: []
+    # -- The port the OTLP endpoint's peers listen on, when it is not the one of the endpoint's URL, as for `egress.oidcPort`.
+    # @section -- Network policy
+    otelPort:
     # -- The peers the pods reach the CI issuers' discovery documents and keys at, and the port they are reached on: the proxy's, when
     # `HTTPS_PROXY` is set. It is `{peers, port}` where `egress.oidc` is a list of peers, since several issuers, or a proxy they all go
     # through, share no one URL's port, which `egress.oidc` reads from the issuer's URL. With no peers, or with `config.ciIssuers`
@@ -281,7 +288,8 @@ migrations:
       cpu: 500m
       memory: 256Mi
 
-# -- The pod's security context: no root, the nonroot user and group of the image, and the group a mounted Secret is readable by.
+# -- The pod's security context: no root, the nonroot user and group of the image, and the group a mounted Secret is readable by. A
+# value that loosens it is refused: `runAsNonRoot` is `true`, `runAsUser` is not 0, and `seccompProfile.type` is `RuntimeDefault` or `Localhost`.
 # @section -- Security
 podSecurityContext:
   runAsNonRoot: true
@@ -291,7 +299,8 @@ podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
 
-# -- Each container's security context: nothing is writable, nothing is gained, and no capability is kept.
+# -- Each container's security context: nothing is writable, nothing is gained, and no capability is kept. A value that loosens it is
+# refused: `allowPrivilegeEscalation` is `false`, `readOnlyRootFilesystem` is `true`, `capabilities.drop` holds `ALL` and nothing is added.
 # @section -- Security
 securityContext:
   allowPrivilegeEscalation: false

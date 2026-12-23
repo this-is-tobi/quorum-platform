@@ -28,10 +28,10 @@ Do not run `helm test` on a release of this chart: its one test is the CloudNati
 | extraObjects | object | `{}` | Extra objects to render, a map of name to a manifest, either written as YAML or as a string that may use `tpl`. |
 | fullnameOverride | string | `""` | String to fully override the names of the release's objects. |
 | nameOverride | string | `""` | Provide a name in place of the chart's name. |
-| podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | The pod's security context: no root, the nonroot user and group of the image, and the group a mounted Secret is readable by. |
+| podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | The pod's security context: no root, the nonroot user and group of the image, and the group a mounted Secret is readable by. A value that loosens it is refused: `runAsNonRoot` is `true`, `runAsUser` is not 0, and `seccompProfile.type` is `RuntimeDefault` or `Localhost`. |
 | replicaCount | int | `2` | How many pods serve. There is no HorizontalPodAutoscaler in this release: two pods behind the disruption budget, and one autoscaler arrives with the runners' load. |
 | resources | object | `{"limits":{"cpu":"500m","memory":"1536Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | The serve container's resources. `limits.memory` holds the worst result the platform accepts: at the default cap of 16 MiB, one result leaves about 167 MiB live while it is read, four are read at once at most, and the read keeps re-encoded copies beside it. It grows with `config.maxResultBytes`: one result at a cap of 256 MiB takes about 2.6 GB, so whoever raises the cap raises this limit. The platform reads the limit at start and has Go collect harder from nine tenths of it, unless `extraEnv` sets `GOMEMLIMIT`; memory Go does not count that takes more than the last tenth, or a live heap over the limit, still ends in the kernel's kill. |
-| securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Each container's security context: nothing is writable, nothing is gained, and no capability is kept. |
+| securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Each container's security context: nothing is writable, nothing is gained, and no capability is kept. A value that loosens it is refused: `allowPrivilegeEscalation` is `false`, `readOnlyRootFilesystem` is `true`, `capabilities.drop` holds `ALL` and nothing is added. |
 
 ### BootstrapAdmin
 
@@ -156,8 +156,10 @@ Do not run `helm test` on a release of this chart: its one test is the CloudNati
 |-----|------|---------|-------------|
 | networkPolicy.egress.ci | object | `{"peers":[],"port":443}` | The peers the pods reach the CI issuers' discovery documents and keys at, and the port they are reached on: the proxy's, when `HTTPS_PROXY` is set. It is `{peers, port}` where `egress.oidc` is a list of peers, since several issuers, or a proxy they all go through, share no one URL's port, which `egress.oidc` reads from the issuer's URL. With no peers, or with `config.ciIssuers` empty, no rule is rendered, and no CI token can be checked. |
 | networkPolicy.egress.dns | bool | `true` | Whether the pods reach the cluster's DNS, port 53. |
-| networkPolicy.egress.oidc | list | `[]` | The peers the pods reach the issuer at, on the port of the issuer's URL. With none, nobody can sign in. A NetworkPolicy matches the port the peer's pod listens on, so an issuer in the cluster behind a Service or a Gateway whose port differs from its pod's needs a policy of your own beside this one: policies add up. |
-| networkPolicy.egress.otel | list | `[]` | The peers the pods reach the OTLP endpoint at, on the port of the endpoint's URL, which a NetworkPolicy matches as for `egress.oidc`. Read with `otel.endpoint`. |
+| networkPolicy.egress.oidc | list | `[]` | The peers the pods reach the issuer at, on the port of the issuer's URL unless `egress.oidcPort` names another. With none, nobody can sign in. |
+| networkPolicy.egress.oidcPort | string | `nil` | The port the issuer's peers listen on, when it is not the one of the issuer's URL. A NetworkPolicy matches the port of the pod that answers, so an issuer in the cluster behind a Service or a Gateway whose port differs from its pod's needs it, and so does a proxy that `HTTPS_PROXY` names in `extraEnv`. |
+| networkPolicy.egress.otel | list | `[]` | The peers the pods reach the OTLP endpoint at, on the port of the endpoint's URL unless `egress.otelPort` names another. Read with `otel.endpoint`. |
+| networkPolicy.egress.otelPort | string | `nil` | The port the OTLP endpoint's peers listen on, when it is not the one of the endpoint's URL, as for `egress.oidcPort`. |
 
 ### Oidc
 
