@@ -10,6 +10,31 @@ import (
 	"github.com/google/uuid"
 )
 
+type AuditCheck struct {
+	OrgID     uuid.UUID
+	At        time.Time
+	LastSeq   int64
+	LastHash  []byte
+	BrokenSeq *int64
+	Why       *string
+	TookMs    int32
+}
+
+type AuditEntry struct {
+	OrgID      uuid.UUID
+	Seq        int64
+	At         time.Time
+	ActorType  string
+	ActorID    *uuid.UUID
+	Action     string
+	ObjectType string
+	ObjectID   string
+	ProjectID  *uuid.UUID
+	Detail     []byte
+	PrevHash   []byte
+	Hash       []byte
+}
+
 type Decision struct {
 	ID          uuid.UUID
 	OrgID       uuid.UUID

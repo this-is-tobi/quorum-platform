@@ -69,6 +69,7 @@ Each of these is held by a control that a test runs against: one organization's 
 - [The boundary](./docs/30-security/10-the-boundary.md) *- What was measured, what the platform bounds and what it does not, and what the platform page states of the deployment, line by line*
 - [The threat model](./docs/30-security/20-threat-model.md) *- Each threat this version defends, what holds against it and the tests that hold it, and the threats it does not hold*
 - [Sign-in and the policy](./docs/30-security/30-sign-in.md) *- How a person signs in through the identity provider, the session's cookie, the tokens kept on the server, their refresh and the lifetimes; and the content security policy the web app runs under*
+- [The audit trail](./docs/30-security/40-the-audit-trail.md) *- What an entry holds and never holds, how its hash is made, how to check the chain with a tool of your own, and what the chain does not bound*
 
 *Reference*
 - [The API](./docs/95-reference/10-api.md) *- The OpenAPI document, the permission of every route, and the problem every refusal is*

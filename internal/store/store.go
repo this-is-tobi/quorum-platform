@@ -182,9 +182,10 @@ func (s *Store) Org() uuid.UUID { return s.org }
 
 // WithOrg runs fn in a transaction bound to the deployment's organization, and
 // commits it when fn returns nil; any error, or a panic, rolls it back. It is the
-// one way to write.
+// one way to write. It reads what is committed, whatever the database's own default:
+// an act that waited for another at the end of the audit trail then sees its entry.
 func (s *Store) WithOrg(ctx context.Context, fn func(*db.Queries) error) error {
-	return s.within(ctx, pgx.TxOptions{}, fn)
+	return s.within(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, fn)
 }
 
 // WithOrgRead is WithOrg in a read-only transaction: whatever fn tries to write

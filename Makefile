@@ -52,8 +52,8 @@ TEST_FLAGS := -race -shuffle=on -count=1 -p 2
 # What `make test-perf` runs: the timing tests, which are built only without the race detector (the build
 # tag !race) and are named here, as a pattern of the test names, so that they run with nothing else. They run
 # verbose (-v) so that CI's log shows each call's median and 95th percentile, not only whether it passed.
-PERF_TESTS := TestIngestOfRunCSize|TestSubmitOfRunCSize|TestStatsAnswerWithinTheirBounds
-PERF_PKGS := ./internal/ingest/ ./internal/rules/ ./internal/stats/ ./internal/tokens/
+PERF_TESTS := TestIngestOfRunCSize|TestSubmitOfRunCSize|TestStatsAnswerWithinTheirBounds|TestAuditedActsWithinTheirBoundUnderContention
+PERF_PKGS := ./internal/audit/ ./internal/ingest/ ./internal/rules/ ./internal/stats/ ./internal/tokens/
 
 # The linter, at the version CI's reusable lint workflow is told to install
 # (GOLANGCI_LINT_VERSION in ci.yml), so a finding here is a finding there and
