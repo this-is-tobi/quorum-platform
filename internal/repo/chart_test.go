@@ -396,19 +396,12 @@ func TestTheChartRendersHardenedPods(t *testing.T) {
 
 	t.Run("the memory", func(t *testing.T) {
 		serve := pod.container(t, "serve")
-		var limit string
+		// A field reference can give the container's limit whole and no part of it, which leaves nothing for what Go
+		// does not count: the binary reads the limit itself.
 		for _, e := range serve.Env {
-			if e.Name != "GOMEMLIMIT" {
-				continue
+			if e.Name == "GOMEMLIMIT" {
+				t.Errorf("the chart sets GOMEMLIMIT to %+v, want it left to the binary, or to the deployer's extraEnv", e)
 			}
-			field, _ := e.ValueFrom["resourceFieldRef"].(map[string]any)
-			if field["resource"] != "limits.memory" || e.Value != "" {
-				t.Errorf("GOMEMLIMIT is %+v, want it read from the container's limits.memory", e)
-			}
-			limit = "set"
-		}
-		if limit == "" {
-			t.Error("the serve container has no GOMEMLIMIT: Go would collect only when the kernel kills it")
 		}
 		if got := serve.Resources["limits"].(map[string]any)["memory"]; got != "1536Mi" {
 			t.Errorf("the serve container's memory limit is %v, want 1536Mi", got)
