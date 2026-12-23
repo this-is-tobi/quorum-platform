@@ -225,11 +225,6 @@ func (c Conflict) MarshalJSON() ([]byte, error) {
 	}{c.Type, c.Title, c.Status, c.Code, c.Detail, c.Current})
 }
 
-// ProjectNotFound is the answer for a project no one added.
-func ProjectNotFound() *problem.Problem {
-	return problem.New(http.StatusNotFound, "project.not-found", "No such project.")
-}
-
 // FindingNotFound is the answer for a finding the project does not hold.
 func FindingNotFound() *problem.Problem {
 	return problem.New(http.StatusNotFound, "finding.not-found", "No such finding.")
@@ -636,7 +631,7 @@ func Record(ctx context.Context, s *store.Store, person authn.Principal, project
 	err := s.WithOrg(ctx, func(q *db.Queries) error {
 		projectID, err := q.ProjectIDBySlug(ctx, project)
 		if errors.Is(err, store.ErrNoRows) {
-			return ProjectNotFound()
+			return authz.ProjectNotFound()
 		} else if err != nil {
 			return err
 		}
@@ -737,7 +732,7 @@ func recordOne(ctx context.Context, q *db.Queries, person authn.Principal, proje
 	finding := found.ID
 
 	if c.never {
-		if mayDecideNever, err := authz.HoldsIn(ctx, q, person, authz.SettingsWrite); err != nil {
+		if mayDecideNever, err := authz.HoldsIn(ctx, q, person, authz.SettingsWrite, projectID); err != nil {
 			return Decision{}, err
 		} else if !mayDecideNever {
 			return Decision{}, NeverNeedsAdmin()

@@ -5,6 +5,40 @@
 select relation from memberships
 where subject_id = $1 and object_type = 'organization' and object_id = app_org();
 
+-- name: RolesOnProject :many
+-- Every role that reaches a principal on a project, each with where it comes from: the
+-- organization's, which every project inherits, their own on the project, and the one each of
+-- their teams holds there. The highest is theirs, which the checked function says: the order of
+-- the roles is written there and nowhere in the SQL.
+select 'organization'::text as source, m.relation
+from memberships m
+where m.subject_id = sqlc.arg(subject_id) and m.object_type = 'organization' and m.object_id = app_org()
+union all
+select 'project'::text, m.relation
+from memberships m
+where m.subject_id = sqlc.arg(subject_id) and m.object_type = 'project' and m.object_id = sqlc.arg(project_id)
+union all
+select 'team'::text, tp.relation
+from memberships m
+join team_projects tp on tp.team_id = m.object_id and tp.project_id = sqlc.arg(project_id)
+where m.subject_id = sqlc.arg(subject_id) and m.object_type = 'team';
+
+-- name: RolesHeld :many
+-- Every role a principal holds anywhere: in the organization, with no project, and on each
+-- project, their own and their teams'. A project may come more than once.
+select null::uuid as project_id, m.relation
+from memberships m
+where m.subject_id = sqlc.arg(subject_id) and m.object_type = 'organization' and m.object_id = app_org()
+union all
+select m.object_id, m.relation
+from memberships m
+where m.subject_id = sqlc.arg(subject_id) and m.object_type = 'project'
+union all
+select tp.project_id, tp.relation
+from memberships m
+join team_projects tp on tp.team_id = m.object_id
+where m.subject_id = sqlc.arg(subject_id) and m.object_type = 'team';
+
 -- name: SetOrganizationRole :exec
 -- A principal is given a role in the organization, or has theirs changed: the one
 -- relation they hold to it. created_by is the principal who gave it, and is left as

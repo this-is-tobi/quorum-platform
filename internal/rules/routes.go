@@ -48,10 +48,6 @@ type putInput struct {
 
 type ruleOutput struct{ Body Rule }
 
-func projectNotFound() *problem.Problem {
-	return problem.New(http.StatusNotFound, "project.not-found", "No such project.")
-}
-
 func runsInvalid() *problem.Problem {
 	return problem.New(http.StatusUnprocessableEntity, "rules.runs-invalid", "A rule resolves after 2 to 20 complete runs.")
 }
@@ -93,7 +89,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store) {
 		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
 			id, err := q.ProjectIDBySlug(ctx, in.Project)
 			if errors.Is(err, store.ErrNoRows) {
-				return projectNotFound()
+				return authz.ProjectNotFound()
 			}
 			if err != nil {
 				return err
@@ -162,7 +158,7 @@ func lockProject(ctx context.Context, q *db.Queries, slug string) (uuid.UUID, st
 	held, err := q.LockProjectForChange(ctx, slug)
 	switch {
 	case errors.Is(err, store.ErrNoRows):
-		return uuid.Nil, "", projectNotFound()
+		return uuid.Nil, "", authz.ProjectNotFound()
 	case err != nil:
 		return uuid.Nil, "", err
 	case held.Archived:

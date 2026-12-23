@@ -297,6 +297,24 @@ type SubmitToken struct {
 	ExpiresAt time.Time
 }
 
+type Team struct {
+	ID        uuid.UUID
+	OrgID     uuid.UUID
+	Slug      string
+	Name      string
+	CreatedAt time.Time
+	CreatedBy *uuid.UUID
+}
+
+type TeamProject struct {
+	OrgID     uuid.UUID
+	TeamID    uuid.UUID
+	ProjectID uuid.UUID
+	Relation  string
+	CreatedAt time.Time
+	CreatedBy *uuid.UUID
+}
+
 type TrustBinding struct {
 	ID           uuid.UUID
 	OrgID        uuid.UUID

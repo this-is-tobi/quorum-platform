@@ -24,7 +24,6 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
-	"github.com/this-is-tobi/quorum-platform/internal/triage"
 )
 
 // QueueFilter is the queue a count opens: the project's queue at Q, or every project's when Project is empty.
@@ -62,9 +61,6 @@ const (
 // attentionItemsAtMost is the most items the attention list holds.
 const attentionItemsAtMost = 8
 
-// notFound is the answer for a project the organization does not hold.
-func notFound() *problem.Problem { return triage.ProjectNotFound() }
-
 // invalid is the answer for a request whose parameters do not go together: a rule of the field.
 func invalid(field, rule string) *problem.Problem {
 	return problem.New(http.StatusUnprocessableEntity, "request.invalid", "The request is not valid: "+field+": "+rule+".")
@@ -78,7 +74,7 @@ func projectOf(ctx context.Context, q *db.Queries, slug string) (*uuid.UUID, err
 	}
 	id, err := q.ProjectIDBySlug(ctx, slug)
 	if errors.Is(err, store.ErrNoRows) {
-		return nil, notFound()
+		return nil, authz.ProjectNotFound()
 	}
 	if err != nil {
 		return nil, err

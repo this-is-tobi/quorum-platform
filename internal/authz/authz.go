@@ -2,9 +2,9 @@
 // needs, and one function, Check, answers for each of them before the route's
 // handler runs: the handler never decides access itself.
 //
-// A role is held at the organization's level, and a project inherits it. Check takes
-// the project the request names all the same, so that the project memberships a later
-// version adds change what Check reads and none of its callers.
+// A role is held in the organization, which every project inherits, or on one project, by
+// the person or through a team they are in: the highest counts. A person who holds none on
+// a project is told nothing of it, not that it exists.
 package authz
 
 import (
@@ -22,7 +22,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
 
-// Role is what an organization lets a person do, as a whole.
+// Role is what a person may do, in the organization or on a project.
 type Role string
 
 const (
@@ -30,7 +30,8 @@ const (
 	Viewer Role = "viewer"
 	// Triager is a viewer who also uploads results and decides findings.
 	Triager Role = "triager"
-	// Admin is a triager who also adds projects and gives the roles.
+	// Admin is a triager who also changes a project, its rules and what it trusts of CI, and gives the roles on it. In
+	// the organization they add and archive projects too, and read what the platform chose.
 	Admin Role = "admin"
 )
 
@@ -61,6 +62,10 @@ var permissions = func() map[Role][]routes.Permission {
 	return map[Role][]routes.Permission{Viewer: viewer, Triager: triager, Admin: admin}
 }()
 
+// organizationAlone are the permissions no role on a project holds, however high: adding and archiving projects, and reading
+// what the platform chose, are the organization's.
+var organizationAlone = []routes.Permission{ProjectsManage, SettingsRead}
+
 // init makes the atoms known to the registry of routes, which refuses a route that
 // names a permission nothing defines. Whatever names one of these constants imports
 // this package, so the atoms are registered by the time the route is added.
@@ -73,15 +78,17 @@ func PermissionsOf(role Role) []routes.Permission {
 	return slices.Clone(permissions[role])
 }
 
-// The kinds of object a permission is asked of.
+// The kinds of object a permission is asked of, which are what a route may ask it of.
 const (
-	KindOrganization = "organization"
-	KindProject      = "project"
+	KindOrganization = routes.Organization
+	KindProject      = routes.Project
+	// KindHeld is any project the person holds the permission on, and names none.
+	KindHeld = routes.Held
 )
 
-// Object is what a permission is asked of: the organization, or one of its projects.
+// Object is what a permission is asked of: the organization, one of its projects, or any.
 type Object struct {
-	Kind string
+	Kind routes.Of
 	ID   uuid.UUID
 }
 
@@ -112,6 +119,12 @@ func required() *problem.Problem {
 
 func denied() *problem.Problem {
 	return problem.New(http.StatusForbidden, "authz.denied", "Your role cannot do this.")
+}
+
+// ProjectNotFound is the refusal of a person who holds no role on a project, which is the answer for a project that does
+// not exist: the two are told apart by nothing.
+func ProjectNotFound() *problem.Problem {
+	return problem.New(http.StatusNotFound, "project.not-found", "No such project.")
 }
 
 // TokenScope is the refusal of a submit token asked for what it does not hold, with the challenge RFC 6750 section 3
@@ -145,21 +158,6 @@ func roleIn(ctx context.Context, q *db.Queries, p authn.Principal) (Role, error)
 	return Role(relation), err
 }
 
-// HoldsIn says whether the role p holds in the organization, read in the transaction q belongs to, holds the permission. It
-// is for a handler that decides on what a person may do inside a transaction of its own, which Check could not be asked from
-// without taking a second connection of the pool while it holds the first. A submit token holds one permission over one
-// project and a CI job has no role, so neither holds one here. A read that fails is an error and never a refusal read as a role.
-func HoldsIn(ctx context.Context, q *db.Queries, p authn.Principal, permission routes.Permission) (bool, error) {
-	if p.ID == uuid.Nil || p.Scope != nil {
-		return false, nil
-	}
-	role, err := roleIn(ctx, q, p)
-	if err != nil {
-		return false, err
-	}
-	return slices.Contains(permissions[role], permission), nil
-}
-
 // Describe is p's role and what it lets them do, as words, which GET /v1/me shows: both
 // empty while they hold none.
 func (c *Checker) Describe(ctx context.Context, p authn.Principal) (role string, held []string, err error) {
@@ -174,11 +172,11 @@ func (c *Checker) Describe(ctx context.Context, p authn.Principal) (role string,
 }
 
 // Check says whether p may do what permission names to obj: nil when they may, a 401
-// problem when no one is signed in, a 403 when their role does not hold it.
+// problem when no one is signed in, a 404 when they hold no role on the project obj names,
+// as for one that does not exist, and a 403 when their role does not hold it.
 //
-// A public permission and a session's are answered alone: neither reads a role. An atom
-// is held when the principal's role at the organization holds it, and what is not known
-// is refused: a permission no role holds, an object of no kind this version reads, and
+// A public permission and a session's are answered alone: neither reads a role. What is not
+// known is refused: a permission no role holds, an object of no kind this version reads, and
 // every atom when there is no store to read a role from.
 //
 // A principal with a scope, a submit token's, is held to it first: it holds the permission its scope names, over the
@@ -195,24 +193,56 @@ func (c *Checker) Check(ctx context.Context, p authn.Principal, permission route
 			return nil
 		}
 	}
-	if !knownKind(obj.Kind) {
-		return denied()
+	var held Roles
+	if c.source != nil {
+		if err := c.source.WithOrgRead(ctx, func(q *db.Queries) (err error) {
+			held, err = rolesFor(ctx, q, p, obj)
+			return err
+		}); err != nil {
+			return err
+		}
 	}
-	role, err := c.RoleOf(ctx, p)
-	if err != nil {
-		return err
-	}
-	return decide(p, permission, obj, role)
+	return decide(p, permission, obj, held)
 }
 
-// decide is what Check and Route answer once the role is read: the one place a permission
+// rolesFor reads the roles p holds that count for an object, in the transaction q belongs to. Of any project, the
+// project's is the highest they hold on one: since a role holds what every lower one does, it holds a permission exactly
+// when they hold it on some project.
+func rolesFor(ctx context.Context, q *db.Queries, p authn.Principal, obj Object) (Roles, error) {
+	var held Roles
+	// A CI job has no row, and so no role to read.
+	if p.ID == uuid.Nil {
+		return held, nil
+	}
+	switch obj.Kind {
+	case KindProject:
+		return RolesOn(ctx, q, p, obj.ID)
+	case KindHeld:
+		rows, err := q.RolesHeld(ctx, p.ID)
+		for _, row := range rows {
+			held.add(Role(row.Relation), row.ProjectID == nil)
+		}
+		return held, err
+	case KindOrganization:
+		role, err := roleIn(ctx, q, p)
+		held.add(role, true)
+		return held, err
+	default:
+		return held, nil
+	}
+}
+
+// decide is what Check and Route answer once the roles are read: the one place a permission
 // is held or not, so that the two never read a table differently.
 //
 // A scope is read before the person is: a submit token holds what its scope names and no more, and a CI job has no
 // person to read a role of. With a scope, the permission must be the scope's, the object a project, and the project
 // the scope's own; a project that does not exist has no id, which no scope names. The scope of a person's token also
-// needs the role that holds the permission, and a CI job's needs none.
-func decide(p authn.Principal, permission routes.Permission, obj Object, role Role) error {
+// needs a role on the project that holds the permission, and a CI job's needs none.
+//
+// A person who holds no role on a project is answered as for one that does not exist, before anything else is said of the
+// request: a 403 would say the project is there.
+func decide(p authn.Principal, permission routes.Permission, obj Object, held Roles) error {
 	switch {
 	case permission == routes.Public:
 		return nil
@@ -228,37 +258,44 @@ func decide(p authn.Principal, permission routes.Permission, obj Object, role Ro
 	case permission == routes.Session:
 		return nil
 	}
-	if !knownKind(obj.Kind) || !slices.Contains(permissions[role], permission) {
+	var holds []routes.Permission
+	switch obj.Kind {
+	case KindOrganization:
+		holds = permissions[held.Organization]
+	case KindProject:
+		if held.Project == "" {
+			return ProjectNotFound()
+		}
+		holds = PermissionsOn(held)
+	case KindHeld:
+		holds = PermissionsOn(held)
+	}
+	if !slices.Contains(holds, permission) {
 		return denied()
 	}
 	return nil
 }
 
-func knownKind(kind string) bool { return kind == KindOrganization || kind == KindProject }
-
-// access is what a request asks its permission of and the role the person holds, read in
-// one transaction: the project the route's path names, or the organization, and the role at
-// the organization, which a project inherits. They are one snapshot, so a role and a project
-// that changed between two reads are never decided on together, and a project request costs
-// one read here and not two. A project that does not exist is the project all the same, with
-// no id: its handler answers 404, and a request that would not be allowed is refused first.
+// access is what a request asks its permission of and the roles the person holds there, read in
+// one transaction: the project the route's path names, the organization, or any project, and the
+// roles that count for it. They are one snapshot, so a role and a project that changed between two
+// reads are never decided on together, and a project request costs one read transaction here and not
+// two. A project that does not exist is the project all the same, with no id, and the roles are read
+// for it as for any: whoever holds a role in the organization reaches its handler, which answers
+// 404, and whoever holds none is answered the same here.
 //
 // A read that fails is an error and never a role: the request is refused, not allowed.
-func (c *Checker) access(ctx context.Context, p authn.Principal, route routes.Route, slug string) (Object, Role, error) {
-	inProject := route.Of() == routes.Project
-	object := Object{Kind: KindOrganization}
-	if inProject {
-		object.Kind = KindProject
-	}
+func (c *Checker) access(ctx context.Context, p authn.Principal, route routes.Route, slug string) (Object, Roles, error) {
+	object := Object{Kind: route.Of()}
 	if c.source == nil {
-		return object, "", nil
+		return object, Roles{}, nil
 	}
-	if !inProject {
+	if object.Kind == KindOrganization {
 		object.ID = c.source.Org()
 	}
-	var role Role
+	var held Roles
 	err := c.source.WithOrgRead(ctx, func(q *db.Queries) error {
-		if inProject && slug != "" {
+		if object.Kind == KindProject && slug != "" {
 			id, err := q.ProjectIDBySlug(ctx, slug)
 			switch {
 			case errors.Is(err, store.ErrNoRows):
@@ -268,24 +305,20 @@ func (c *Checker) access(ctx context.Context, p authn.Principal, route routes.Ro
 				object.ID = id
 			}
 		}
-		// A CI job has no row, and so no role to read.
-		if p.ID == uuid.Nil {
-			return nil
-		}
 		var err error
-		role, err = roleIn(ctx, q, p)
+		held, err = rolesFor(ctx, q, p, object)
 		return err
 	})
 	if err != nil {
-		return Object{}, "", err
+		return Object{}, Roles{}, err
 	}
-	return object, role, nil
+	return object, held, nil
 }
 
 // Route is the registry's check of a request: the session's part, which authn answers
-// for the route, then the permission's, which decide holds for the organization or the
-// project the path names. A public route is served, and a session's needs the session
-// alone, as authn says; an atom needs the role that holds it.
+// for the route, then the permission's, which decide holds for what the route asks it of.
+// A public route is served, and a session's needs the session alone, as authn says; an
+// atom needs the role that holds it.
 func (c *Checker) Route(r *http.Request, route routes.Route) error {
 	if err := authn.Authenticate(r, route); err != nil {
 		return err
@@ -297,9 +330,9 @@ func (c *Checker) Route(r *http.Request, route routes.Route) error {
 	if err != nil {
 		return err
 	}
-	object, role, err := c.access(r.Context(), principal, route, r.PathValue("project"))
+	object, held, err := c.access(r.Context(), principal, route, r.PathValue("project"))
 	if err != nil {
 		return err
 	}
-	return decide(principal, route.Permission, object, role)
+	return decide(principal, route.Permission, object, held)
 }

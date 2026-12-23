@@ -23,7 +23,7 @@ const versionTable = "goose_db_version"
 var knownTables = []string{
 	"decisions", "deployment", "device_logins", "findings", "lifecycle_rules", "local_codes", "logins", "match_proposals", "memberships",
 	"occurrences", "org_settings", "organizations", "principals", "projects", "run_files", "runs",
-	"sessions", "submit_tokens", "trust_bindings", "validations", "votes",
+	"sessions", "submit_tokens", "team_projects", "teams", "trust_bindings", "validations", "votes",
 }
 
 // every view the migrations make, for the same reason: the walk finds a view without the hold,
@@ -148,7 +148,7 @@ func seed(t *testing.T, d *dbtest.DB, org uuid.UUID) {
 	ctx := context.Background()
 	owner := d.Connect(t, d.OwnerConfig)
 	id := func() string { return uuid.NewString() }
-	principal, project, run, finding, candidate, occurrence, binding := id(), id(), id(), id(), id(), id(), id()
+	principal, project, run, finding, candidate, occurrence, binding, team := id(), id(), id(), id(), id(), id(), id(), id()
 	digest := strings.ReplaceAll(id(), "-", "")
 	statements := []string{
 		fmt.Sprintf(`insert into principals (id, org_id, issuer, subject) values ('%s', '%s', 'https://issuer.example.com', 'subject-%s')`, principal, org, principal),
@@ -187,6 +187,10 @@ func seed(t *testing.T, d *dbtest.DB, org uuid.UUID) {
 			values ('%s', 90, 30, '%s', now())`, org, principal),
 		fmt.Sprintf(`insert into lifecycle_rules (org_id, project_id, resolve_after_runs, updated_by) values ('%s', '%s', 3, '%s')`,
 			org, project, principal),
+		fmt.Sprintf(`insert into teams (id, org_id, slug, name, created_by) values ('%s', '%s', 'example', 'Example', '%s')`, team, org, principal),
+		fmt.Sprintf(`insert into team_projects (org_id, team_id, project_id, relation, created_by) values ('%s', '%s', '%s', 'viewer', '%s')`,
+			org, team, project, principal),
+		fmt.Sprintf(`insert into memberships (org_id, subject_id, relation, object_type, object_id) values ('%s', '%s', 'member', 'team', '%s')`, org, principal, team),
 	}
 	err := bound(t, owner, org, func(tx pgx.Tx) error {
 		for _, statement := range statements {
@@ -518,6 +522,10 @@ var appGrants = map[string][]string{
 	// A finding a run made that may be the same as one an edit moved: proposed when the run is read, decided by a person.
 	"match_proposals": {"INSERT", "SELECT", "UPDATE"},
 
+	// A team and the roles it gives on projects: an admin makes, renames and deletes one, and gives and takes a role.
+	"teams":         {"DELETE", "INSERT", "SELECT", "UPDATE"},
+	"team_projects": {"DELETE", "INSERT", "SELECT", "UPDATE"},
+
 	// The organization's expiries, one row written by the first save and changed by the next; and a project's rule to resolve
 	// a finding that runs no longer find, which a person sets, changes and removes.
 	"org_settings":    {"INSERT", "SELECT", "UPDATE"},
@@ -637,5 +645,39 @@ func TestTheAppRoleHoldsExactlyTheGrantsOfTheMatrix(t *testing.T) {
 		if _, err := app.Exec(ctx, statement, org); err == nil || !strings.Contains(err.Error(), "permission denied for table deployment") {
 			t.Errorf("%q with no organization bound: %v, want permission denied", statement, err)
 		}
+	}
+}
+
+// A person is a member of a team and holds a role on a project or in the organization, and the table takes neither for the
+// other: a role on a team would be a role nothing reads, and a member of a project a relation that is no role.
+func TestATeamMembershipIsNoRole(t *testing.T) {
+	d := dbtest.New(t)
+	org := d.Store(t).Org()
+	seed(t, d, org)
+	app := d.Connect(t, d.AppConfig)
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		relation, object string
+		held             bool
+	}{
+		{"member", "team", true},
+		{"viewer", "team", false},
+		{"admin", "team", false},
+		{"member", "project", false},
+		{"member", "organization", false},
+		{"viewer", "project", true},
+		{"owner", "project", false},
+	} {
+		t.Run(tc.relation+" of a "+tc.object, func(t *testing.T) {
+			err := bound(t, app, org, func(tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, `insert into memberships (org_id, subject_id, relation, object_type, object_id)
+					select app_org(), id, $1, $2, gen_random_uuid() from principals`, tc.relation, tc.object)
+				return err
+			})
+			if held := err == nil; held != tc.held {
+				t.Errorf("written: %v (%v), want %v", held, err, tc.held)
+			}
+		})
 	}
 }

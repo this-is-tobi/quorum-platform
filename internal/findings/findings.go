@@ -343,7 +343,7 @@ func queueOf(ctx context.Context, s *store.Store, project string, f Filter, sort
 		if project != "" {
 			var err error
 			if id, err = q.ProjectIDBySlug(ctx, project); errors.Is(err, store.ErrNoRows) {
-				return triage.ProjectNotFound()
+				return authz.ProjectNotFound()
 			} else if err != nil {
 				return err
 			}
@@ -473,7 +473,7 @@ func pageOf(ctx context.Context, s *store.Store, project string, number int32, f
 	err := s.WithOrgRead(ctx, func(q *db.Queries) error {
 		id, err := q.ProjectIDBySlug(ctx, project)
 		if errors.Is(err, store.ErrNoRows) {
-			return triage.ProjectNotFound()
+			return authz.ProjectNotFound()
 		} else if err != nil {
 			return err
 		}

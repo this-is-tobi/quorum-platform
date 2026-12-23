@@ -133,11 +133,16 @@ func TestAPersonWithNoRoleReachesTheSessionRoutesAlone(t *testing.T) {
 				}
 				return
 			}
-			if rec.Code != http.StatusForbidden {
-				t.Fatalf("%s answered %d %q to a person with no role, want 403", route.Permission, rec.Code, rec.Body)
+			status, code, title := http.StatusForbidden, "authz.denied", "Your role cannot do this."
+			if route.Of() == routes.Project {
+				// They hold nothing on any project, so none is there for them.
+				status, code, title = http.StatusNotFound, "project.not-found", "No such project."
 			}
-			if body := platformtest.ProblemOf(t, rec); body["code"] != "authz.denied" || body["title"] != "Your role cannot do this." {
-				t.Errorf("problem %v, want authz.denied with Decision 34's title", body)
+			if rec.Code != status {
+				t.Fatalf("%s answered %d %q to a person with no role, want %d", route.Permission, rec.Code, rec.Body, status)
+			}
+			if body := platformtest.ProblemOf(t, rec); body["code"] != code || body["title"] != title {
+				t.Errorf("problem %v, want %s: %s", body, code, title)
 			}
 		})
 	}
@@ -264,6 +269,8 @@ func TestCheckDecidesEachPermissionAsItsNamesItAndFailsClosed(t *testing.T) {
 		{"an atom a viewer does not hold", checker, viewer, authz.MembersWrite, organization, 403, "authz.denied"},
 		{"an atom a viewer does not hold, of a project", checker, viewer, authz.RunsUpload, project, 403, "authz.denied"},
 		{"an atom, to a person with no role", checker, nobody, authz.ProjectsRead, organization, 403, "authz.denied"},
+		{"an atom, of a project, to a person with no role", checker, nobody, authz.ProjectsRead, project, 404, "project.not-found"},
+		{"an atom, of a project, with no database", authz.New(nil), admin, authz.ProjectsRead, project, 404, "project.not-found"},
 		{"an atom an admin holds", checker, admin, authz.MembersWrite, organization, 0, ""},
 		{"a permission no route may name", checker, admin, "findings.export", organization, 403, "authz.denied"},
 		{"an empty permission", checker, admin, "", organization, 403, "authz.denied"},
@@ -284,6 +291,7 @@ func TestCheckDecidesEachPermissionAsItsNamesItAndFailsClosed(t *testing.T) {
 		{"a CI scope, for what anyone may do", checker, ci(project.ID, authz.RunsUpload), routes.Public, organization, 0, ""},
 		{"a person's scope, whose role holds its permission", checker, scoped(triager, project.ID, authz.RunsUpload), authz.RunsUpload, project, 0, ""},
 		{"a person's scope, whose role does not", checker, scoped(viewer, project.ID, authz.RunsUpload), authz.RunsUpload, project, 403, "authz.denied"},
+		{"a person's scope, who holds nothing on its project", checker, scoped(nobody, project.ID, authz.RunsUpload), authz.RunsUpload, project, 404, "project.not-found"},
 		{"a person's scope, over another project", checker, scoped(triager, uuid.New(), authz.RunsUpload), authz.RunsUpload, project, 403, "auth.token-scope"},
 		{"a person's scope, for a permission their role holds and the scope does not", checker, scoped(admin, project.ID, authz.RunsUpload), authz.MembersWrite, organization, 403, "auth.token-scope"},
 	}
@@ -381,13 +389,13 @@ func TestTheObjectOfARouteIsTheOrganizationOrTheProjectItsPathNames(t *testing.T
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, role, err := checker.Access(ctx, viewer, routes.Route{Method: "GET", Pattern: tc.pattern}, tc.slug)
+			got, held, err := checker.Access(ctx, viewer, routes.Route{Method: "GET", Pattern: tc.pattern}, tc.slug)
 
 			if err != nil || got != tc.want {
 				t.Errorf("Access = %+v, %v, want %+v", got, err, tc.want)
 			}
-			if role != authz.Viewer {
-				t.Errorf("Access read the role %q, want viewer: the person's role at the organization, whatever the object", role)
+			if held.Organization != authz.Viewer || (got.Kind == authz.KindProject && held.Project != authz.Viewer) {
+				t.Errorf("Access read the roles %+v, want viewer in the organization and on any project", held)
 			}
 		})
 	}
@@ -419,10 +427,10 @@ func TestARouteOfAProjectReadsTheProjectAndTheRoleInOneTransaction(t *testing.T)
 		t.Run(name, func(t *testing.T) {
 			counted.reads.Store(0)
 
-			object, role, err := checker.Access(ctx, triager, route, "alpha")
+			object, held, err := checker.Access(ctx, triager, route, "alpha")
 
-			if err != nil || role != authz.Triager || (object.Kind == authz.KindProject && object.ID != project) {
-				t.Fatalf("Access = %+v, %q, %v, want the object and the triager's role", object, role, err)
+			if err != nil || held.Organization != authz.Triager || (object.Kind == authz.KindProject && object.ID != project) {
+				t.Fatalf("Access = %+v, %q, %v, want the object and the triager's role", object, held, err)
 			}
 			if got := counted.reads.Load(); got != 1 {
 				t.Errorf("the check opened %d read transactions, want one for the project and the role together", got)
@@ -443,10 +451,10 @@ func TestARouteWhoseProjectAndRoleCannotBeReadIsNeverAnOpenDoor(t *testing.T) {
 
 	// The database goes away between the sign-in and the next request.
 	p.Store.Close()
-	object, role, err := checker.Access(context.Background(), admin, route, "alpha")
+	object, held, err := checker.Access(context.Background(), admin, route, "alpha")
 
 	if err == nil {
-		t.Fatalf("Access answered %+v and the role %q for a request whose project and role it could not read", object, role)
+		t.Fatalf("Access answered %+v and the roles %+v for a request whose project and role it could not read", object, held)
 	}
 	var refusal interface{ GetStatus() int }
 	if asStatus(err, &refusal) {

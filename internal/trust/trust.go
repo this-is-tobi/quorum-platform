@@ -202,7 +202,3 @@ func eventsInvalid() *problem.Problem {
 func tooMany() *problem.Problem {
 	return problem.New(http.StatusConflict, "trust-binding.too-many", fmt.Sprintf("A project holds at most %d trust bindings.", MaxBindings))
 }
-
-func projectNotFound() *problem.Problem {
-	return problem.New(http.StatusNotFound, "project.not-found", "No such project.")
-}

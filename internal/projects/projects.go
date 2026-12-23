@@ -86,10 +86,6 @@ func (p Project) archivedAs(at *time.Time, by string) Project {
 	return p
 }
 
-func notFound() *problem.Problem {
-	return problem.New(http.StatusNotFound, "project.not-found", "No such project.")
-}
-
 func slugTaken(slug string) *problem.Problem {
 	return problem.New(http.StatusConflict, "project.slug-taken", "Another project of the organization is called "+slug+".")
 }
@@ -240,7 +236,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 			return err
 		})
 		if errors.Is(err, store.ErrNoRows) {
-			return nil, notFound()
+			return nil, authz.ProjectNotFound()
 		}
 		if err != nil {
 			return nil, err

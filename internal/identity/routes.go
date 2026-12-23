@@ -142,7 +142,7 @@ func answer(ctx context.Context, s *store.Store, person authn.Principal, project
 	err := s.WithOrg(ctx, func(q *db.Queries) error {
 		projectID, err := q.ProjectIDBySlug(ctx, project)
 		if errors.Is(err, store.ErrNoRows) {
-			return triage.ProjectNotFound()
+			return authz.ProjectNotFound()
 		} else if err != nil {
 			return err
 		}
@@ -269,7 +269,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		err := s.WithOrgRead(ctx, func(q *db.Queries) error {
 			projectID, err := q.ProjectIDBySlug(ctx, in.Project)
 			if errors.Is(err, store.ErrNoRows) {
-				return triage.ProjectNotFound()
+				return authz.ProjectNotFound()
 			} else if err != nil {
 				return err
 			}

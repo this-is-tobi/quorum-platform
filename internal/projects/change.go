@@ -73,7 +73,7 @@ func registerChange(a huma.API, reg *routes.Registry, s *store.Store) {
 			return err
 		})
 		if errors.Is(err, store.ErrNoRows) {
-			return nil, notFound()
+			return nil, authz.ProjectNotFound()
 		}
 		if err != nil {
 			return nil, err

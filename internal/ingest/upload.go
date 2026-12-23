@@ -180,10 +180,6 @@ func notValid(version string, invalid *contracts.ValidationError) *problem.Probl
 	return problem.New(http.StatusUnprocessableEntity, "upload.not-valid", title+".")
 }
 
-func projectNotFound() *problem.Problem {
-	return problem.New(http.StatusNotFound, "project.not-found", "No such project.")
-}
-
 // decode reads the bytes as JSON the way a browser reads them, numbers as doubles, so that a
 // document is held to the values quorum's own JSON.parse would see. Text after the document is no
 // JSON, and neither is a number no double holds.
@@ -314,7 +310,7 @@ func Upload(ctx context.Context, d Deps, p authn.Principal, project string, body
 	})
 	switch {
 	case errors.Is(err, store.ErrNoRows):
-		return Outcome{}, projectNotFound()
+		return Outcome{}, authz.ProjectNotFound()
 	case err != nil:
 		return Outcome{}, err
 	case existing != nil:

@@ -235,10 +235,6 @@ func unknownCodeProblem() *problem.Problem {
 	return problem.New(http.StatusNotFound, unknownCode, "No sign-in waits for this code at this project: check the code on your terminal, or start again.")
 }
 
-func projectNotFound() *problem.Problem {
-	return problem.New(http.StatusNotFound, "project.not-found", "No such project.")
-}
-
 // tooManyWrongCodes is the answer for a person who typed MaxWrongCodes wrong codes in ten minutes, with the time that the
 // oldest of them has left.
 func tooManyWrongCodes(wait time.Duration) *problem.Problem {
@@ -372,7 +368,7 @@ func (s *service) decide(ctx context.Context, in *decideInput) (*decideOutput, e
 			held, err := q.LockProjectForChange(ctx, in.Project)
 			switch {
 			case errors.Is(err, store.ErrNoRows):
-				return projectNotFound()
+				return authz.ProjectNotFound()
 			case err != nil:
 				return err
 			case held.Archived:
@@ -411,7 +407,7 @@ func (s *service) check(ctx context.Context, in *checkInput) (*checkOutput, erro
 			held, err := q.ProjectToUpload(ctx, in.Project)
 			switch {
 			case errors.Is(err, store.ErrNoRows):
-				return projectNotFound()
+				return authz.ProjectNotFound()
 			case err != nil:
 				return err
 			case held.Archived:

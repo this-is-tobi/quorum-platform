@@ -925,8 +925,8 @@ func TestTheQueueAndThePageAreRead(t *testing.T) {
 		{"a project no one added", "/v1/projects/nowhere/findings", e.viewer, http.StatusNotFound, "project.not-found", "No such project."},
 		{"a finding of a project no one added", "/v1/projects/nowhere/findings/1", e.viewer, http.StatusNotFound, "project.not-found", "No such project."},
 		{"a finding the project does not hold", "/v1/projects/alpha/findings/2", e.viewer, http.StatusNotFound, "finding.not-found", "No such finding."},
-		{"the queue, with no role", "/v1/projects/alpha/findings", none, http.StatusForbidden, "authz.denied", "Your role cannot do this."},
-		{"the page, with no role", "/v1/projects/alpha/findings/1", none, http.StatusForbidden, "authz.denied", "Your role cannot do this."},
+		{"the queue, with no role", "/v1/projects/alpha/findings", none, http.StatusNotFound, "project.not-found", "No such project."},
+		{"the page, with no role", "/v1/projects/alpha/findings/1", none, http.StatusNotFound, "project.not-found", "No such project."},
 		{"the queue, with no session", "/v1/projects/alpha/findings", nil, http.StatusUnauthorized, "auth.required", "Sign in first."},
 	} {
 		rec := e.Do(http.MethodGet, row.target, row.cookie, "")

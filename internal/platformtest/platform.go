@@ -211,6 +211,66 @@ func (p *Platform) SetRole(principal uuid.UUID, role authz.Role) {
 	}
 }
 
+// SignInOn is a person who signs in and holds a role on one project alone, and none in the organization.
+func (p *Platform) SignInOn(subject string, role authz.Role, project string) (*http.Cookie, authn.Principal) {
+	p.T.Helper()
+	cookie, person := p.SignIn(subject, "")
+	p.SetRoleOn(person.ID, role, project)
+	return cookie, person
+}
+
+// SignInThroughTeam is SignInOn for a person whose role on the project is their team's, which is made when there is
+// none of the slug.
+func (p *Platform) SignInThroughTeam(subject, team string, role authz.Role, project string) (*http.Cookie, authn.Principal) {
+	p.T.Helper()
+	cookie, person := p.SignIn(subject, "")
+	p.JoinTeam(person.ID, team)
+	p.SetTeamRoleOn(team, role, project)
+	return cookie, person
+}
+
+// SetRoleOn gives a person a role of their own on a project, round the API, or takes it away when it is empty.
+func (p *Platform) SetRoleOn(person uuid.UUID, role authz.Role, project string) {
+	p.T.Helper()
+	p.AsOwner(func(o Owner) {
+		o.Exec(`delete from memberships where subject_id = $1 and object_type = 'project' and object_id = (select id from projects where slug = $2)`, person, project)
+		if role != "" {
+			o.Exec(`insert into memberships (org_id, subject_id, relation, object_type, object_id)
+				select app_org(), $1, $2, 'project', id from projects where slug = $3`, person, string(role), project)
+		}
+	})
+}
+
+// JoinTeam puts a person in a team, round the API, which is made when there is none of the slug.
+func (p *Platform) JoinTeam(person uuid.UUID, team string) {
+	p.T.Helper()
+	p.AsOwner(func(o Owner) {
+		o.Exec(`insert into teams (org_id, slug, name) values (app_org(), $1, $1) on conflict do nothing`, team)
+		o.Exec(`insert into memberships (org_id, subject_id, relation, object_type, object_id)
+			select app_org(), $1, 'member', 'team', id from teams where slug = $2 on conflict do nothing`, person, team)
+	})
+}
+
+// LeaveTeam takes a person out of a team, round the API.
+func (p *Platform) LeaveTeam(person uuid.UUID, team string) {
+	p.T.Helper()
+	p.AsOwner(func(o Owner) {
+		o.Exec(`delete from memberships where subject_id = $1 and object_type = 'team' and object_id = (select id from teams where slug = $2)`, person, team)
+	})
+}
+
+// SetTeamRoleOn gives a team a role on a project, round the API, or takes it away when it is empty.
+func (p *Platform) SetTeamRoleOn(team string, role authz.Role, project string) {
+	p.T.Helper()
+	p.AsOwner(func(o Owner) {
+		o.Exec(`delete from team_projects where team_id = (select id from teams where slug = $1) and project_id = (select id from projects where slug = $2)`, team, project)
+		if role != "" {
+			o.Exec(`insert into team_projects (org_id, team_id, project_id, relation)
+				select app_org(), t.id, p.id, $2 from teams t, projects p where t.slug = $1 and p.slug = $3`, team, string(role), project)
+		}
+	})
+}
+
 // Do sends a request to the app's port as the platform's own page would, with the cookie
 // and the JSON body given, either of which may be empty.
 func (p *Platform) Do(method, target string, cookie *http.Cookie, body string) *httptest.ResponseRecorder {
@@ -330,7 +390,10 @@ type Owner struct {
 func AsOwner(t testing.TB, d *dbtest.DB, s *store.Store, statements func(o Owner)) {
 	t.Helper()
 	ctx := context.Background()
-	tx, err := d.Connect(t, d.OwnerConfig).Begin(ctx)
+	conn := d.Connect(t, d.OwnerConfig)
+	// Closed here and not at the test's end: a test that calls this many times would hold every connection the server has.
+	defer func() { _ = conn.Close(ctx) }()
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
