@@ -36,6 +36,8 @@ async function openDashboard(page: Page, project = slug) {
   await signIn(page, people.admin.subject)
   await page.goto(`/projects/${project}`)
   await expect(openGraph(page).getByRole('figure')).toBeVisible()
+  // The tiles read the project's own answer, which can come after a graph's: until 300 ms have passed they say nothing of it.
+  await expect(page.locator('[data-tile] .text-2xl')).toHaveCount(5)
   await expectSettled(page)
 }
 
