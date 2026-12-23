@@ -2104,6 +2104,10 @@
             "description": "The person's role in the organization, empty while they have none.",
             "type": "string"
           },
+          "stepUp": {
+            "$ref": "#/components/schemas/StepUp",
+            "description": "How recent the person's sign-in is, which a change of who can do what asks."
+          },
           "subject": {
             "description": "The person's subject at the issuer: what an admin gives a role to.",
             "type": "string"
@@ -2117,6 +2121,7 @@
           "role",
           "permissions",
           "projects",
+          "stepUp",
           "noAdmin"
         ],
         "type": "object"
@@ -4106,6 +4111,10 @@
               "local"
             ],
             "type": "string"
+          },
+          "stepUpAcr": {
+            "description": "The acr a sign-in must be of before a change of who can do what. Absent when the operator names none, and its strength is then not checked.",
+            "type": "string"
           }
         },
         "required": [
@@ -4174,6 +4183,30 @@
         "required": [
           "count",
           "of"
+        ],
+        "type": "object"
+      },
+      "StepUp": {
+        "additionalProperties": false,
+        "properties": {
+          "how": {
+            "description": "How they sign in again: at the identity provider, through GET /auth/login?step-up=true, or with a new one-time code on one machine.",
+            "enum": [
+              "provider",
+              "code"
+            ],
+            "type": "string"
+          },
+          "secondsLeft": {
+            "description": "For how many more seconds the person may change who can do what, counted from the answer. At 0 they sign in again first: such a change is refused with 403 auth.step-up-required.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "secondsLeft",
+          "how"
         ],
         "type": "object"
       },
@@ -5033,7 +5066,8 @@
           "admin"
         ],
         "x-permission": "members.write",
-        "x-permission-of": "organization"
+        "x-permission-of": "organization",
+        "x-step-up": true
       }
     },
     "/v1/attention": {
@@ -6351,7 +6385,8 @@
           "projects"
         ],
         "x-permission": "members.write",
-        "x-permission-of": "project"
+        "x-permission-of": "project",
+        "x-step-up": true
       }
     },
     "/v1/projects/{project}/restore": {
@@ -6838,7 +6873,8 @@
           "projects"
         ],
         "x-permission": "members.write",
-        "x-permission-of": "project"
+        "x-permission-of": "project",
+        "x-step-up": true
       }
     },
     "/v1/projects/{project}/trust-bindings": {
@@ -6933,7 +6969,8 @@
           "projects"
         ],
         "x-permission": "projects.write",
-        "x-permission-of": "project"
+        "x-permission-of": "project",
+        "x-step-up": true
       },
       "get": {
         "operationId": "get-trust-binding",
@@ -7069,7 +7106,8 @@
           "projects"
         ],
         "x-permission": "projects.write",
-        "x-permission-of": "project"
+        "x-permission-of": "project",
+        "x-step-up": true
       }
     },
     "/v1/settings/triage": {
@@ -7593,7 +7631,8 @@
           "teams"
         ],
         "x-permission": "members.write",
-        "x-permission-of": "organization"
+        "x-permission-of": "organization",
+        "x-step-up": true
       }
     },
     "/v1/teams/{team}": {
@@ -7632,7 +7671,8 @@
           "teams"
         ],
         "x-permission": "members.write",
-        "x-permission-of": "organization"
+        "x-permission-of": "organization",
+        "x-step-up": true
       },
       "get": {
         "operationId": "get-team",
@@ -7729,7 +7769,8 @@
           "teams"
         ],
         "x-permission": "members.write",
-        "x-permission-of": "organization"
+        "x-permission-of": "organization",
+        "x-step-up": true
       }
     },
     "/v1/teams/{team}/members/{principal}": {
@@ -7779,7 +7820,8 @@
           "teams"
         ],
         "x-permission": "members.write",
-        "x-permission-of": "organization"
+        "x-permission-of": "organization",
+        "x-step-up": true
       },
       "put": {
         "description": "They hold the team's role on each of its projects from their next request. A person who is in it stays in it.",
@@ -7827,7 +7869,8 @@
           "teams"
         ],
         "x-permission": "members.write",
-        "x-permission-of": "organization"
+        "x-permission-of": "organization",
+        "x-step-up": true
       }
     },
     "/v1/token": {

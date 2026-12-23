@@ -64,7 +64,7 @@ beforeEach(() => {
   useSession().reset()
   useSession().config.value = platformConfig()
   // An admin of the project alone: the page is theirs as much as the organization's admin's.
-  useSession().me.value = { name: 'Olga', issuerHost: 'sso.example.com', subject: 'olga', mode: 'oidc', role: '', permissions: [], projects: 1, noAdmin: false }
+  useSession().me.value = { name: 'Olga', issuerHost: 'sso.example.com', subject: 'olga', mode: 'oidc', role: '', permissions: [], projects: 1, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } }
   useProjects().reset()
   useProjects().list.value = [project('api', 'API', { role: 'admin', permissions: admins }), project('web', 'Web', { role: 'admin', permissions: admins })]
   fake.answer(read, () => ({ body: held }))
@@ -141,7 +141,7 @@ describe('projectMembersPage', () => {
   })
 
   it('lets the organization\'s admin change their own, which takes nothing from them', async () => {
-    useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: admins, projects: 0, noAdmin: false }
+    useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: admins, projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } }
 
     expect(selectOf((await page()).wrapper, 'Ada').element.value).toBe('viewer')
   })

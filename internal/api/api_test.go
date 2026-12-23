@@ -396,6 +396,25 @@ func TestRegisterNamesThePermissionInTheDocumentAndTheRegistry(t *testing.T) {
 	}
 }
 
+func TestRegisterStepUpSaysSoInTheDocumentAndTheRegistry(t *testing.T) {
+	routes.Atoms("things.read")
+	a, reg := newAPI()
+	handler := func(context.Context, *struct{}) (*okOutput, error) { return &okOutput{}, nil }
+	api.RegisterStepUp(a, reg, huma.Operation{OperationID: "change", Method: http.MethodPut, Path: "/things"}, "things.read", handler)
+	api.Register(a, reg, huma.Operation{OperationID: "read", Method: http.MethodGet, Path: "/things"}, "things.read", handler)
+
+	item := a.OpenAPI().Paths["/things"]
+	if got := item.Put.Extensions["x-step-up"]; got != true {
+		t.Errorf("the document says x-step-up %v of the operation that asks for one, want true", got)
+	}
+	if got, said := item.Get.Extensions["x-step-up"]; said {
+		t.Errorf("the document says x-step-up %v of an operation that asks for none, want nothing", got)
+	}
+	if found := reg.Routes(); len(found) != 2 || !found[0].StepUp || found[1].StepUp || found[0].Permission != "things.read" {
+		t.Errorf("registry holds %+v, want the first to ask for a step-up and the second not", found)
+	}
+}
+
 func TestRegisterHeldSaysSoInTheDocumentAndTheRegistry(t *testing.T) {
 	routes.Atoms("things.read")
 	a, reg := newAPI()

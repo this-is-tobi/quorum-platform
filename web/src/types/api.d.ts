@@ -1967,6 +1967,8 @@ export interface components {
             projects: number;
             /** @description The person's role in the organization, empty while they have none. */
             role: string;
+            /** @description How recent the person's sign-in is, which a change of who can do what asks. */
+            stepUp: components["schemas"]["StepUp"];
             /** @description The person's subject at the issuer: what an admin gives a role to. */
             subject: string;
         };
@@ -3017,6 +3019,8 @@ export interface components {
              * @enum {string}
              */
             mode: "oidc" | "local";
+            /** @description The acr a sign-in must be of before a change of who can do what. Absent when the operator names none, and its strength is then not checked. */
+            stepUpAcr?: string;
         };
         SignOut: {
             /** @description Where the app sends the browser next: the identity provider's end-session endpoint, which signs the person out there too and sends them back to the platform's root. */
@@ -3045,6 +3049,18 @@ export interface components {
             of: number;
             /** @description The queue that lists the findings the count is of. */
             ofFilter?: components["schemas"]["QueueFilter"];
+        };
+        StepUp: {
+            /**
+             * @description How they sign in again: at the identity provider, through GET /auth/login?step-up=true, or with a new one-time code on one machine.
+             * @enum {string}
+             */
+            how: "provider" | "code";
+            /**
+             * Format: int64
+             * @description For how many more seconds the person may change who can do what, counted from the answer. At 0 they sign in again first: such a change is refused with 403 auth.step-up-required.
+             */
+            secondsLeft: number;
         };
         SubmissionRef: {
             /**

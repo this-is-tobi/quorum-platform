@@ -40,7 +40,7 @@ type Row = components['schemas']['FindingRow']
 type Queue = components['schemas']['Queue']
 type Project = components['schemas']['Project']
 
-const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 const triager = person('triager', ['findings.read', 'decisions.write', 'runs.upload'])
 const viewer = person('viewer', ['findings.read'])
 

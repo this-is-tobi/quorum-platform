@@ -83,6 +83,10 @@ spec:
         {{- end }}
         - name: QUORUM_PLATFORM_SESSION_KEY_FILE
           value: /run/secrets/session/session-key
+        {{- with .Values.oidc.stepUpACR }}
+        - name: QUORUM_PLATFORM_OIDC_STEP_UP_ACR
+          value: {{ . | quote }}
+        {{- end }}
         - name: QUORUM_PLATFORM_SESSION_IDLE
           value: {{ .Values.config.sessionIdle | quote }}
         - name: QUORUM_PLATFORM_SESSION_MAX

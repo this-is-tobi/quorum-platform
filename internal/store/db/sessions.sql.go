@@ -26,20 +26,23 @@ func (q *Queries) CountWaitingLogins(ctx context.Context, expiresAt time.Time) (
 }
 
 const createLogin = `-- name: CreateLogin :exec
-insert into logins (state_hash, org_id, nonce, verifier, return_to, created_at, expires_at)
-values ($1, app_org(), $2, $3, $4, $5, $6)
+insert into logins (state_hash, org_id, nonce, verifier, return_to, created_at, expires_at, step_up_person, step_up_session)
+values ($1, app_org(), $2, $3, $4, $5, $6, $7, $8)
 `
 
 type CreateLoginParams struct {
-	StateHash []byte
-	Nonce     string
-	Verifier  string
-	ReturnTo  string
-	CreatedAt time.Time
-	ExpiresAt time.Time
+	StateHash     []byte
+	Nonce         string
+	Verifier      string
+	ReturnTo      string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	StepUpPerson  *uuid.UUID
+	StepUpSession []byte
 }
 
-// A sign-in begun: what binds the provider's answer to this browser, for ten minutes.
+// A sign-in begun: what binds the provider's answer to this browser, for ten minutes, and the
+// person and the session a step-up is of.
 func (q *Queries) CreateLogin(ctx context.Context, arg CreateLoginParams) error {
 	_, err := q.db.Exec(ctx, createLogin,
 		arg.StateHash,
@@ -48,13 +51,15 @@ func (q *Queries) CreateLogin(ctx context.Context, arg CreateLoginParams) error 
 		arg.ReturnTo,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.StepUpPerson,
+		arg.StepUpSession,
 	)
 	return err
 }
 
 const createSession = `-- name: CreateSession :exec
-insert into sessions (id_hash, org_id, principal_id, mode, created_at, last_seen_at, expires_at, tokens, key_id, access_expires_at, acr, amr)
-values ($1, app_org(), $2, $3, $4, $4, $5, $6, $7, $8, $9, $10)
+insert into sessions (id_hash, org_id, principal_id, mode, created_at, last_seen_at, expires_at, tokens, key_id, access_expires_at, acr, amr, auth_at)
+values ($1, app_org(), $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type CreateSessionParams struct {
@@ -68,6 +73,7 @@ type CreateSessionParams struct {
 	AccessExpiresAt *time.Time
 	Acr             *string
 	Amr             []string
+	AuthAt          *time.Time
 }
 
 // A session begins: its key is the hash of the cookie's value, which the
@@ -84,6 +90,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.AccessExpiresAt,
 		arg.Acr,
 		arg.Amr,
+		arg.AuthAt,
 	)
 	return err
 }
@@ -151,7 +158,7 @@ func (q *Queries) DeleteSession(ctx context.Context, idHash []byte) (DeleteSessi
 
 const getSession = `-- name: GetSession :one
 select s.id_hash, s.principal_id, s.mode, s.created_at, s.last_seen_at, s.expires_at, s.tokens, s.key_id,
-       s.access_expires_at, p.issuer, p.subject, p.name, p.email
+       s.access_expires_at, s.acr, s.auth_at, p.issuer, p.subject, p.name, p.email
 from sessions s
 join principals p on p.id = s.principal_id
 where s.id_hash = $1
@@ -167,6 +174,8 @@ type GetSessionRow struct {
 	Tokens          []byte
 	KeyID           *string
 	AccessExpiresAt *time.Time
+	Acr             *string
+	AuthAt          *time.Time
 	Issuer          string
 	Subject         string
 	Name            string
@@ -187,6 +196,8 @@ func (q *Queries) GetSession(ctx context.Context, idHash []byte) (GetSessionRow,
 		&i.Tokens,
 		&i.KeyID,
 		&i.AccessExpiresAt,
+		&i.Acr,
+		&i.AuthAt,
 		&i.Issuer,
 		&i.Subject,
 		&i.Name,
@@ -215,18 +226,30 @@ func (q *Queries) LockSessionTokens(ctx context.Context, idHash []byte) (LockSes
 }
 
 const takeLogin = `-- name: TakeLogin :one
-delete from logins where state_hash = $1 returning nonce, verifier, return_to, expires_at
+with taken as (
+    delete from logins where state_hash = $1
+    returning nonce, verifier, return_to, created_at, expires_at, step_up_person, step_up_session
+)
+select taken.nonce, taken.verifier, taken.return_to, taken.created_at, taken.expires_at, taken.step_up_session,
+       coalesce(p.issuer, '')::text as step_up_issuer, coalesce(p.subject, '')::text as step_up_subject
+from taken
+left join principals p on p.id = taken.step_up_person
 `
 
 type TakeLoginRow struct {
-	Nonce     string
-	Verifier  string
-	ReturnTo  string
-	ExpiresAt time.Time
+	Nonce         string
+	Verifier      string
+	ReturnTo      string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	StepUpSession []byte
+	StepUpIssuer  string
+	StepUpSubject string
 }
 
 // A sign-in's answer arrived: the login is read and deleted at once, so a state is
-// used once whatever happens next.
+// used once whatever happens next. A step-up's comes with who the person it is of is at
+// their issuer, which is how the provider's answer names them, and any other with no one.
 func (q *Queries) TakeLogin(ctx context.Context, stateHash []byte) (TakeLoginRow, error) {
 	row := q.db.QueryRow(ctx, takeLogin, stateHash)
 	var i TakeLoginRow
@@ -234,7 +257,11 @@ func (q *Queries) TakeLogin(ctx context.Context, stateHash []byte) (TakeLoginRow
 		&i.Nonce,
 		&i.Verifier,
 		&i.ReturnTo,
+		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.StepUpSession,
+		&i.StepUpIssuer,
+		&i.StepUpSubject,
 	)
 	return i, err
 }

@@ -14,7 +14,7 @@ function project(slug: string, lastRun?: { number: number }) {
     counts: { open: counted, undecided: counted, lastRun: lastRun === undefined ? undefined : { ...lastRun, receivedAt: '2026-12-07T10:00:00Z', status: 'read' as const } },
   }
 }
-const person = (permissions: string[]) => ({ issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', projects: 0, noAdmin: false, permissions, role: 'admin', subject: 'ada' })
+const person = (permissions: string[]) => ({ issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const }, permissions, role: 'admin', subject: 'ada' })
 
 afterEach(() => {
   useProjects().reset()

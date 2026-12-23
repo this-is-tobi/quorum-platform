@@ -170,7 +170,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, issuers []string
 		return &bindingOutput{Body: BindingOf(row)}, nil
 	})
 
-	api.Register(a, reg, huma.Operation{
+	api.RegisterStepUp(a, reg, huma.Operation{
 		OperationID: "put-trust-binding",
 		Method:      http.MethodPut,
 		Path:        "/v1/projects/{project}/trust-bindings/{binding}",
@@ -244,7 +244,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, issuers []string
 		return &putOutput{Status: status, Body: BindingOf(written)}, nil
 	})
 
-	api.Register(a, reg, huma.Operation{
+	api.RegisterStepUp(a, reg, huma.Operation{
 		OperationID: "delete-trust-binding",
 		Method:      http.MethodDelete,
 		Path:        "/v1/projects/{project}/trust-bindings/{binding}",

@@ -155,13 +155,15 @@ type LocalCode struct {
 }
 
 type Login struct {
-	StateHash []byte
-	OrgID     uuid.UUID
-	Nonce     string
-	Verifier  string
-	ReturnTo  string
-	CreatedAt time.Time
-	ExpiresAt time.Time
+	StateHash     []byte
+	OrgID         uuid.UUID
+	Nonce         string
+	Verifier      string
+	ReturnTo      string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	StepUpPerson  *uuid.UUID
+	StepUpSession []byte
 }
 
 type MatchProposal struct {
@@ -306,6 +308,7 @@ type Session struct {
 	AccessExpiresAt *time.Time
 	Acr             *string
 	Amr             []string
+	AuthAt          *time.Time
 }
 
 type SubmitToken struct {

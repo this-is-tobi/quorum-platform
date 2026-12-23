@@ -613,7 +613,7 @@ describe('triagePanel', () => {
       const { me } = useSession()
       const { list } = useProjects()
       const project = { slug: 'example-project', name: 'Example project', defaultBranch: 'main', role: 'admin' as const, permissions: ['settings.write'] }
-      me.value = { name: 'Olga', issuerHost: 'sso.example.com', subject: 'olga', mode: 'oidc', role: '', permissions: [], projects: 2, noAdmin: false }
+      me.value = { name: 'Olga', issuerHost: 'sso.example.com', subject: 'olga', mode: 'oidc', role: '', permissions: [], projects: 2, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } }
       list.value = [project, { ...project, slug: 'other', role: 'viewer', permissions: [] }] as typeof list.value
 
       const wrapper = await panel()

@@ -168,6 +168,7 @@ Do not run `helm test` on a release of this chart: its one test is the CloudNati
 | oidc.clientId | string | `"quorum-platform"` | The confidential client's ID at the provider. |
 | oidc.existingSecret | string | `""` | Required. The Secret whose key `client-secret` holds the client's secret. It is mounted as a file in the serve container alone. |
 | oidc.issuer | string | `""` | Required. The OpenID Connect provider's issuer, such as `https://keycloak.example.com/realms/example`. A pod never listens on the loopback, so it never signs people in with the one-machine code: it signs them in through a provider. |
+| oidc.stepUpACR | string | `""` | The `acr` a person's sign-in must be of before they change who can do what, one word of the provider's `acr_values_supported`, such as `gold`. Empty asks for a sign-in from the last 10 minutes and takes it of any strength. |
 
 #### CaBundle
 

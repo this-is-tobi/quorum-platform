@@ -6,8 +6,13 @@
 // 9207's iss; a token endpoint that holds the code grant to the exact redirect
 // URI and PKCE S256 and the refresh grant to rotation, a refresh token presented
 // twice revoking its family; an end-session endpoint; and switches that make it
-// answer as a mixed-up, a downgraded or a forged provider would, or as one that
-// issues no refresh token (Hostile).
+// answer as a mixed-up, a downgraded or a forged provider would, as one that
+// issues no refresh token, or as one whose word on a sign-in's time or strength
+// is worth nothing (Hostile).
+//
+// Every visit to the authorization endpoint is a new sign-in, at the moment
+// auth_time says and at the level 1, or at the one the claims parameter says is
+// essential for a person who reaches it.
 //
 // With a request token it is also the forge of a CI system, one that issues a job
 // the ID token GitHub Actions would (CIToken), signed by the same key set, and that
@@ -72,10 +77,13 @@ var (
 // User is a person the provider signs in.
 type User struct {
 	Subject, Name, Email string
+	// ACR is the strongest way the person can sign in, as the provider names it, which a client gets by asking for it;
+	// empty is the level 1 every sign-in is of.
+	ACR string
 }
 
 // Hostile makes the provider answer as a mixed-up, a downgraded or a forged one
-// would, one attack of T2 at a time, or as one that issues no refresh token. Each
+// would, one attack of T2 or T3 at a time, or as one that issues no refresh token. Each
 // switch changes one thing and leaves the rest of the provider honest.
 type Hostile struct {
 	// WrongIssuerInDiscovery makes the discovery document name another issuer
@@ -104,6 +112,17 @@ type Hostile struct {
 	// ForeignSigningKey signs the ID token with a key the key set does not hold,
 	// under the kid of the one it does: only the signature is wrong.
 	ForeignSigningKey bool
+	// NoAuthTime leaves auth_time out of the ID token, as Keycloak does for a client without its scope basic.
+	NoAuthTime bool
+	// StaleAuthTime makes auth_time an hour old, as a provider would that answers from its own session whatever
+	// prompt and max_age ask.
+	StaleAuthTime bool
+	// OtherACR is the level every sign-in is of, whatever level the request says is essential.
+	OtherACR string
+	// NoACR leaves acr out of the ID token.
+	NoACR bool
+	// FreshAuthTimeOnRefresh makes the auth_time of a refreshed ID token the time of the refresh.
+	FreshAuthTimeOnRefresh bool
 }
 
 // Options is the one client the provider knows and the people it signs in.
@@ -114,6 +133,9 @@ type Options struct {
 	// minutes.
 	AccessTTL time.Duration
 	Hostile   Hostile
+	// Now is the time the provider says a person signed in at. Default: the real time, which every token is issued
+	// and expires by whatever Now says.
+	Now func() time.Time
 	// CIRequestToken, when set, makes the provider a CI forge as well: GET /actions/token?audience=<a>, with
 	// the header Authorization: bearer <CIRequestToken>, answers {"value": <a token of CIDefaults for the
 	// audience a>}, as the runner service of GitHub Actions answers a job; any other bearer is refused with 401.
@@ -150,8 +172,15 @@ type Provider struct {
 // code is an authorization code, and what it was issued for.
 type code struct {
 	subject, redirectURI, challenge, nonce, scope string
+	signedIn                                      signedIn
 	used                                          bool
 	family                                        string
+}
+
+// signedIn is when a person signed in and at which level, as the ID tokens of that sign-in say.
+type signedIn struct {
+	at  time.Time
+	acr string
 }
 
 // refreshToken belongs to a family, the chain one sign-in's rotation makes.
@@ -162,6 +191,7 @@ type refreshToken struct {
 
 type family struct {
 	subject, scope string
+	signedIn       signedIn
 	revoked        bool
 }
 
@@ -207,6 +237,9 @@ func NewProvider(issuer string, options Options) (*Provider, error) {
 	}
 	if options.AccessTTL <= 0 {
 		options.AccessTTL = defaultAccessTTL
+	}
+	if options.Now == nil {
+		options.Now = time.Now
 	}
 	users := make(map[string]User, len(options.Users))
 	for _, user := range options.Users {
@@ -405,7 +438,7 @@ func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 		"subject_types_supported":                        []string{"public"},
 		"id_token_signing_alg_values_supported":          []string{"RS256"},
 		"scopes_supported":                               []string{"openid", "profile", "email"},
-		"claims_supported":                               []string{"iss", "sub", "aud", "exp", "iat", "nonce", "name", "email", "acr", "amr"},
+		"claims_supported":                               []string{"iss", "sub", "aud", "exp", "iat", "nonce", "name", "email", "acr", "amr", "auth_time"},
 		"token_endpoint_auth_methods_supported":          []string{"client_secret_basic"},
 		"code_challenge_methods_supported":               methods,
 		"authorization_response_iss_parameter_supported": true,
@@ -448,14 +481,21 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 		refuse("invalid_request", "PKCE is required, with the method S256 and a challenge of 43 base64url characters")
 	default:
 		p.mu.Lock()
-		_, known := p.users[subject]
+		user, known := p.users[subject]
 		disabled := p.disabled[subject]
+		acr, reached := p.level(user, query.Get("claims"))
+		if known && !disabled && !reached {
+			p.mu.Unlock()
+			// Keycloak shows this on a page of its own, and sends the person nowhere.
+			http.Error(w, "this person cannot sign in at the level the client says is essential", http.StatusBadRequest)
+			return
+		}
 		var authorization string
 		if known && !disabled {
 			authorization = random()
 			p.codes[authorization] = &code{
 				subject: subject, redirectURI: p.options.RedirectURI, challenge: query.Get("code_challenge"),
-				nonce: query.Get("nonce"), scope: query.Get("scope"),
+				nonce: query.Get("nonce"), scope: query.Get("scope"), signedIn: signedIn{at: p.options.Now(), acr: acr},
 			}
 			p.issued = append(p.issued, authorization)
 		}
@@ -466,6 +506,31 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 		}
 		p.sendBack(w, r, state, url.Values{"code": {authorization}})
 	}
+}
+
+// level is the acr of the user's sign-in for the claims a request asked for, and whether they reach it: the level 1, or
+// the one the request says is essential, when it is the user's.
+func (p *Provider) level(user User, claims string) (acr string, reached bool) {
+	const first = "1"
+	var asked struct {
+		IDToken struct {
+			ACR struct {
+				Essential bool     `json:"essential"`
+				Values    []string `json:"values"`
+			} `json:"acr"`
+		} `json:"id_token"`
+	}
+	_ = json.Unmarshal([]byte(claims), &asked) // No claims, or none that can be read, ask for nothing.
+	wanted := asked.IDToken.ACR
+	switch {
+	case p.options.Hostile.OtherACR != "":
+		return p.options.Hostile.OtherACR, true
+	case !wanted.Essential || len(wanted.Values) == 0 || p.options.Hostile.NoACR || slices.Contains(wanted.Values, first):
+		return first, true
+	case user.ACR != "" && slices.Contains(wanted.Values, user.ACR):
+		return user.ACR, true
+	}
+	return "", false
 }
 
 // sendBack redirects the person to the redirect URI with params, the state and,
@@ -560,7 +625,7 @@ func (p *Provider) codeGrant(w http.ResponseWriter, form url.Values) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the user is disabled")
 	default:
 		authorization.family = random()
-		p.families[authorization.family] = &family{subject: authorization.subject, scope: authorization.scope}
+		p.families[authorization.family] = &family{subject: authorization.subject, scope: authorization.scope, signedIn: authorization.signedIn}
 		p.respondWithTokens(w, p.users[authorization.subject], authorization.family, authorization.nonce)
 	}
 }
@@ -590,6 +655,9 @@ func (p *Provider) refreshGrant(w http.ResponseWriter, form url.Values) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the user is disabled")
 	default:
 		presented.used = true
+		if p.options.Hostile.FreshAuthTimeOnRefresh {
+			session.signedIn.at = p.options.Now()
+		}
 		p.respondWithTokens(w, p.users[session.subject], presented.family, "")
 	}
 }
@@ -598,7 +666,7 @@ func (p *Provider) refreshGrant(w http.ResponseWriter, form url.Values) {
 // the family, and writes them as the token endpoint does; under NoRefreshToken it
 // issues no refresh token. Its caller holds the lock.
 func (p *Provider) respondWithTokens(w http.ResponseWriter, user User, familyID, nonce string) {
-	idToken, err := p.idToken(user, nonce)
+	idToken, err := p.idToken(user, nonce, p.families[familyID].signedIn)
 	if err != nil {
 		oauthError(w, http.StatusInternalServerError, "server_error", "the ID token could not be signed")
 		return
@@ -628,7 +696,7 @@ func expiresIn(ttl time.Duration) int {
 	return max(1, int(math.Ceil(ttl.Seconds())))
 }
 
-func (p *Provider) idToken(user User, nonce string) (string, error) {
+func (p *Provider) idToken(user User, nonce string, in signedIn) (string, error) {
 	issuer := p.issuer
 	if p.options.Hostile.WrongIssuerInToken {
 		issuer = otherIssuer
@@ -636,7 +704,16 @@ func (p *Provider) idToken(user User, nonce string) (string, error) {
 	if p.options.Hostile.WrongNonce && nonce != "" {
 		nonce = "a-nonce-nobody-sent"
 	}
-	extra := map[string]any{"name": user.Name, "email": user.Email, "acr": "1", "amr": []string{"pwd"}}
+	extra := map[string]any{"name": user.Name, "email": user.Email, "acr": in.acr, "amr": []string{"pwd"}, "auth_time": in.at.Unix()}
+	if p.options.Hostile.NoACR {
+		delete(extra, "acr")
+	}
+	switch {
+	case p.options.Hostile.NoAuthTime:
+		delete(extra, "auth_time")
+	case p.options.Hostile.StaleAuthTime:
+		extra["auth_time"] = in.at.Add(-time.Hour).Unix()
+	}
 	if nonce != "" {
 		extra["nonce"] = nonce
 	}

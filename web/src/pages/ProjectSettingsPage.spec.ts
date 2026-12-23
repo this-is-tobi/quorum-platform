@@ -23,7 +23,7 @@ const payments: Project = { slug: 'acme-payments', name: 'Acme payments', reposi
 const web: Project = { ...payments, slug: 'acme-web', name: 'Acme web', repository: 'https://code.example.com/acme/web', defaultBranch: 'trunk' }
 const legacy: Project = { ...payments, slug: 'acme-legacy', name: 'Acme legacy', archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
 
-const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, projects: 0, noAdmin: false })
+const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 const admin = person(['projects.read', 'projects.write', 'projects.manage', 'settings.write'])
 const viewer = person(['projects.read'])
 const github = 'https://token.actions.githubusercontent.com'

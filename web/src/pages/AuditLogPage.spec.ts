@@ -55,7 +55,7 @@ beforeEach(() => {
   platform.current = fake.fetch
   useSession().reset()
   useSession().config.value = platformConfig()
-  useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: ['audit.read'], projects: 0, noAdmin: false }
+  useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: ['audit.read'], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } }
   useProjects().list.value = [listed('zeta', 'Zeta'), listed('acme', 'Acme')]
 })
 

@@ -72,11 +72,14 @@ const (
 // project and not in the organization: its handler answers of the projects the
 // person holds and of no other. A route that spans projects and does not say so
 // is the organization's, which only refuses more people.
+//
+// A route that changes who can do what asks for a step-up: the person who holds its
+// permission signed in a short time ago, or signs in again before it is served.
 type Route struct {
-	Method, Pattern string
-	Permission      Permission
-	Bearer, Held    bool
-	Handler         http.Handler
+	Method, Pattern      string
+	Permission           Permission
+	Bearer, Held, StepUp bool
+	Handler              http.Handler
 }
 
 // Of is what the route asks its permission of, nothing for a public route and a session's.
@@ -104,7 +107,8 @@ type Registry struct {
 // A route that takes a bearer names an atom: a token holds one permission of the roles'
 // table, and a public route or a session's is answered with no look at what the token holds.
 // A held route names an atom too, no project in its path, and takes no bearer, whose one
-// project it would not be told.
+// project it would not be told. A route that asks for a step-up names an atom and takes no
+// bearer: the question is for a person who may do the act and can sign in again.
 func (r *Registry) Add(route Route) {
 	if !KnownPermission(route.Permission) {
 		panic("route " + route.Method + " " + route.Pattern + " names no permission")
@@ -114,6 +118,9 @@ func (r *Registry) Add(route Route) {
 	}
 	if route.Held && (route.Of() != Held || route.Bearer || strings.Contains(route.Pattern, "{project}")) {
 		panic("route " + route.Method + " " + route.Pattern + " cannot be held on any project")
+	}
+	if route.StepUp && (route.Of() == "" || route.Bearer) {
+		panic("route " + route.Method + " " + route.Pattern + " cannot ask for a step-up")
 	}
 	r.routes = append(r.routes, route)
 }

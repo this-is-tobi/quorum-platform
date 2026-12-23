@@ -15,11 +15,12 @@ const roles = [
   { name: 'viewer', permissions: ['projects.read'] },
   { name: 'admin', permissions: ['projects.read', 'members.read', 'members.write', 'settings.read', 'settings.write'] },
 ]
-const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 
 // Decision 31's lines, as the platform writes them: a name, a colon and what it says.
 const lines = [
   'sign-in: the identity provider at sso.example.com, a confidential client with PKCE S256; sessions end after 1h idle and 12h at most',
+  'step-up: a change of who can do what needs a sign-in from the last 10 minutes; its strength is not checked, set QUORUM_PLATFORM_OIDC_STEP_UP_ACR to name one',
   'transport: TLS to the pod, certificate for code.example.com, expires 2027-01-02',
   'database: PostgreSQL 17.2, row-level security forced on 9 tables; the platform connects as quorum_app, which owns none of them and has no BYPASSRLS; TLS verified',
   'storage: the volume\'s encryption is not stated: set QUORUM_PLATFORM_STORAGE_ENCRYPTED (the chart\'s config.storageEncrypted)',
@@ -80,18 +81,19 @@ describe('platformPage', () => {
 
     expect(cards(wrapper)).toEqual([
       { title: 'Sign-in', lines: [lines[0]!.slice('sign-in: '.length)] },
-      { title: 'Transport', lines: [lines[1]!.slice('transport: '.length)] },
-      { title: 'Database', lines: [lines[2]!.slice('database: '.length)] },
-      { title: 'Storage', lines: [lines[3]!.slice('storage: '.length)] },
+      { title: 'Step-up', lines: [lines[1]!.slice('step-up: '.length)] },
+      { title: 'Transport', lines: [lines[2]!.slice('transport: '.length)] },
+      { title: 'Database', lines: [lines[3]!.slice('database: '.length)] },
+      { title: 'Storage', lines: [lines[4]!.slice('storage: '.length)] },
       { title: 'Runner', lines: ['none: this version validates nothing itself; results arrive by upload or from CI'] },
       { title: 'Keys', lines: ['none: the platform holds no provider key in this version'] },
-      { title: 'Audit', lines: [lines[6]!.slice('audit: '.length)] },
-      { title: 'quorum releases', lines: [lines[7]!.slice('quorum: '.length)] },
-      { title: 'Content security policy', lines: [lines[8]!.slice('policy: '.length)] },
+      { title: 'Audit', lines: [lines[7]!.slice('audit: '.length)] },
+      { title: 'quorum releases', lines: [lines[8]!.slice('quorum: '.length)] },
+      { title: 'Content security policy', lines: [lines[9]!.slice('policy: '.length)] },
       { title: 'Uploads', lines: ['results up to 16.0 MiB, 4 read at once'] },
       triage,
-      { title: 'CI\'s trust', lines: [lines[10]!.slice('ci: '.length)] },
-      { title: 'First admin', lines: [lines[11]!.slice('first admin: '.length)] },
+      { title: 'CI\'s trust', lines: [lines[11]!.slice('ci: '.length)] },
+      { title: 'First admin', lines: [lines[12]!.slice('first admin: '.length)] },
     ])
   })
 
@@ -100,7 +102,7 @@ describe('platformPage', () => {
 
     const wrapper = await page()
 
-    expect(cards(wrapper).map(card => card.title)).toEqual(['Sign-in', 'Transport', 'Storage', 'Runner', 'Keys', 'Audit', 'quorum releases', 'Content security policy', 'Uploads', 'Triage', 'CI\'s trust'])
+    expect(cards(wrapper).map(card => card.title)).toEqual(['Sign-in', 'Step-up', 'Transport', 'Storage', 'Runner', 'Keys', 'Audit', 'quorum releases', 'Content security policy', 'Uploads', 'Triage', 'CI\'s trust'])
   })
 
   it('draws the line of CI\'s trust in a card titled CI\'s trust, whichever issuers or none it says', async () => {
@@ -119,7 +121,7 @@ describe('platformPage', () => {
   })
 
   it('keeps a later platform\'s lines in the same cards, and gives a name it has no card for a card of its own', async () => {
-    fake.answer('GET /v1/admin/choices', choices([lines[0]!, 'runner: a sandbox on this cluster', lines[4]!, 'tracing: spans go to otel.example.com']))
+    fake.answer('GET /v1/admin/choices', choices([lines[0]!, 'runner: a sandbox on this cluster', lines[5]!, 'tracing: spans go to otel.example.com']))
 
     const wrapper = await page()
 

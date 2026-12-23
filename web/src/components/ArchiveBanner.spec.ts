@@ -20,7 +20,7 @@ type Project = components['schemas']['Project']
 
 const active: Project = { slug: 'acme-legacy', name: 'Acme legacy', repository: 'https://code.example.com/acme/legacy', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }
 const archived: Project = { ...active, archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
-const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, projects: 0, noAdmin: false })
+const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 
 let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined

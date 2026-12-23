@@ -993,3 +993,101 @@ func TestTheHostileSwitchesDoWhatTheyName(t *testing.T) {
 		})
 	}
 }
+
+// stepUp is an authorization request that asks for a new sign-in and, when one is named, for its strength.
+func (l login) stepUp(acr string) url.Values {
+	query := l.authorizationQuery()
+	query.Set("prompt", "login")
+	query.Set("max_age", "0")
+	if acr != "" {
+		query.Set("claims", `{"id_token":{"acr":{"essential":true,"values":["`+acr+`"]}}}`)
+	}
+	return query
+}
+
+// signInWith is the code flow of one authorization request, and the claims of the ID token it ends with.
+func signInWith(t *testing.T, p *oidctest.Provider, l login, query url.Values, subject string) (claims, tokens map[string]any) {
+	t.Helper()
+	callback := authorize(t, p, query, subject)
+	status, tokens := token(t, p, l.codeForm(callback.Query().Get("code")), clientSecret)
+	if status != http.StatusOK {
+		t.Fatalf("the code grant answered %d: %v", status, tokens)
+	}
+	return claimsOf(t, p, tokens["id_token"]), tokens
+}
+
+func TestTheIDTokenSaysWhenAndHowThePersonSignedIn(t *testing.T) {
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	golden := oidctest.User{Subject: "user-gold", Name: "Goldie Example", Email: "goldie@example.com", ACR: "gold"}
+	seconds := func(at time.Time) any { return float64(at.Unix()) }
+	for _, tc := range []struct {
+		name          string
+		hostile       oidctest.Hostile
+		asks          func(login) url.Values
+		acr, authTime any
+	}{
+		{"an ordinary sign-in is of level 1", oidctest.Hostile{}, login.authorizationQuery, "1", seconds(now)},
+		{"a step-up with no strength is too", oidctest.Hostile{}, func(l login) url.Values { return l.stepUp("") }, "1", seconds(now)},
+		{"the strength asked for is reached", oidctest.Hostile{}, func(l login) url.Values { return l.stepUp("gold") }, "gold", seconds(now)},
+		{"a provider that answers another one", oidctest.Hostile{OtherACR: "silver"}, func(l login) url.Values { return l.stepUp("gold") }, "silver", seconds(now)},
+		{"a provider that does not say how", oidctest.Hostile{NoACR: true}, func(l login) url.Values { return l.stepUp("gold") }, nil, seconds(now)},
+		{"a provider that does not say when", oidctest.Hostile{NoAuthTime: true}, func(l login) url.Values { return l.stepUp("") }, "1", nil},
+		{"a provider that does not ask again", oidctest.Hostile{StaleAuthTime: true}, func(l login) url.Values { return l.stepUp("") }, "1", seconds(now.Add(-time.Hour))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := start(t, func(o *oidctest.Options) {
+				o.Users, o.Hostile, o.Now = []oidctest.User{golden}, tc.hostile, func() time.Time { return now }
+			})
+			l := newLogin()
+
+			claims, _ := signInWith(t, p, l, tc.asks(l), golden.Subject)
+
+			if claims["acr"] != tc.acr || claims["auth_time"] != tc.authTime {
+				t.Errorf("acr is %v and auth_time %v, want %v and %v", claims["acr"], claims["auth_time"], tc.acr, tc.authTime)
+			}
+		})
+	}
+}
+
+// Keycloak shows a page of its own to a person who cannot reach the level a client says is essential, and sends nobody back.
+func TestAStrengthThePersonCannotReachEndsAtTheProvider(t *testing.T) {
+	p := start(t, nil)
+	endpoint := discovery(t, p)["authorization_endpoint"].(string)
+
+	callback, err := p.Authorize(browser, endpoint+"?"+newLogin().stepUp("gold").Encode(), users[0].Subject)
+
+	if err == nil || !strings.Contains(err.Error(), "answered 400") {
+		t.Errorf("a level the person cannot reach sent them back to %v (%v), want a page of the provider's own", callback, err)
+	}
+}
+
+func TestARefreshedIDTokenKeepsWhenThePersonSignedIn(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		hostile oidctest.Hostile
+		want    time.Duration
+	}{
+		{"an honest provider", oidctest.Hostile{}, 0},
+		{"one that says the refresh was a sign-in", oidctest.Hostile{FreshAuthTimeOnRefresh: true}, time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			began := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+			var passed time.Duration
+			p := start(t, func(o *oidctest.Options) {
+				o.Hostile, o.Now = tc.hostile, func() time.Time { return began.Add(passed) }
+			})
+			l := newLogin()
+			_, tokens := signInWith(t, p, l, l.authorizationQuery(), "")
+			passed = time.Hour
+
+			status, refreshed := token(t, p, refreshForm(tokens["refresh_token"]), clientSecret)
+
+			if status != http.StatusOK {
+				t.Fatalf("the refresh grant answered %d: %v", status, refreshed)
+			}
+			if got, want := claimsOf(t, p, refreshed["id_token"])["auth_time"], float64(began.Add(tc.want).Unix()); got != want {
+				t.Errorf("auth_time is %v, want %v", got, want)
+			}
+		})
+	}
+}

@@ -22,7 +22,7 @@ const roles = [
   { name: 'triager', permissions: ['projects.read', 'runs.upload'] },
   { name: 'admin', permissions: ['projects.read', 'runs.upload', 'members.read', 'members.write', 'settings.read'] },
 ]
-const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 const admin = person('admin', ['settings.read', 'members.read', 'members.write'])
 const member = (id: string, name: string, role: Member['role'], extra: Partial<Member> = {}): Member => ({ id, name, issuerHost: 'sso.example.com', subject: name.toLowerCase(), role, lastSeenAt: '2026-11-01T09:00:00Z', ...extra })
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()

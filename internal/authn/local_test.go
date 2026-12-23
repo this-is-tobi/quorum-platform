@@ -511,7 +511,7 @@ func TestTheLocalCookieIsNeverSetOffALoopbackOrigin(t *testing.T) {
 	code := codeOf(t, console.String())
 
 	rec := httptest.NewRecorder()
-	if err := local.SignIn(context.Background(), rec, code); err == nil {
+	if err := local.SignIn(context.Background(), rec, httptest.NewRequest(http.MethodPost, "/auth/local", nil), code); err == nil {
 		t.Error("the sign-in succeeded for an origin that is no loopback")
 	}
 	if cookies := rec.Result().Cookies(); len(cookies) != 0 {
@@ -863,7 +863,7 @@ func TestALocalSessionOfAnotherIssuersPersonIsNone(t *testing.T) {
 	} {
 		rec := httptest.NewRecorder()
 		person := authn.Principal{Issuer: tc.issuer, Subject: authn.LocalSubject, Name: "Local admin"}
-		if err := sessions.Begin(ctx, rec, person, "local", nil, "", "", nil); err != nil {
+		if err := sessions.Begin(ctx, rec, person, authn.Arrival{Mode: "local"}); err != nil {
 			t.Fatal(err)
 		}
 		req := httptest.NewRequest(http.MethodGet, "http://localhost:8080/v1/me", nil)

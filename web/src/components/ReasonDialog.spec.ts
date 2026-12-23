@@ -14,7 +14,7 @@ vi.mock('~/lib/api', async (original) => {
 })
 
 const settingsPath = 'GET /v1/settings/triage'
-const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false })
+const person = (role: string, permissions: string[]) => ({ name: 'Tess', issuerHost: 'keycloak.example.com', subject: 'tess', mode: 'oidc' as const, role, permissions, projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 const triager = person('triager', ['findings.read', 'decisions.write'])
 const admin = person('admin', ['findings.read', 'decisions.write', 'settings.read', 'settings.write'])
 let fake: ReturnType<typeof fakePlatform>

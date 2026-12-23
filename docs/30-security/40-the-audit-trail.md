@@ -29,7 +29,7 @@ Each act below leaves one entry, whose `detail` holds the keys listed and no oth
 
 | Action | When | Keys of `detail` |
 | --- | --- | --- |
-| `session.began` | A person signed in | `mode`, `acr`, `amr`, `stepUp` |
+| `session.began` | A person signed in. `stepUp` is `true` when it was to [confirm it is them](./30-sign-in.md#confirming-it-is-you), which ends the session it was asked from with no entry of its own | `mode`, `acr`, `amr`, `stepUp` |
 | `session.ended` | A person signed out | |
 | `member.role-changed` | A person was given a role in the organization, or lost it | `from`, `to`, `bootstrap` |
 | `team.created` | A team was made | `team` |

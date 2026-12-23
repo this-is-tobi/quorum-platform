@@ -70,6 +70,10 @@ func unavailable() *problem.Problem {
 type Principal struct {
 	ID                           uuid.UUID
 	Issuer, Subject, Name, Email string
+	// AuthAt is when the person last signed in, by the platform's clock, zero when nothing says it, and ACR how, as their
+	// provider names it, empty when it does not: what RequireRecent holds a change of who can do what to.
+	AuthAt time.Time
+	ACR    string
 	// Scope is nil for a session, which holds what its person's role does.
 	Scope *Scope
 }
@@ -249,31 +253,48 @@ func accessTTL(t *oauth2.Token) time.Duration {
 	return defaultAccessTTL
 }
 
+// Arrival is how a person came to sign in, beside who they are.
+type Arrival struct {
+	// Mode is oidc or local.
+	Mode string
+	// Token and IDToken are the provider's answer, none in the local mode.
+	Token   *oauth2.Token
+	IDToken string
+	// AMR is the methods the provider says the person signed in with.
+	AMR []string
+	// Replaces is the hash of the session a step-up confirmed the person of, which ends as the new one begins; nil for a sign-in.
+	Replaces []byte
+}
+
 // Begin writes the principal by its issuer and subject, begins a session for them, runs
 // OnSignIn and records the sign-in in the audit trail, with how the provider says the person
 // signed in, in one transaction; then it sets the session's cookie, for as
 // long as the session's absolute life. The provider's tokens are sealed to the
-// session, under the session key. Sessions of no sign-in mode begin none.
-func (s *Sessions) Begin(ctx context.Context, w http.ResponseWriter, p Principal, mode string, token *oauth2.Token, rawIDToken string, acr string, amr []string) error {
+// session, under the session key. A step-up's session takes the place of the one it
+// confirmed, which ends in the same transaction. Sessions of no sign-in mode begin none.
+func (s *Sessions) Begin(ctx context.Context, w http.ResponseWriter, p Principal, a Arrival) error {
 	if s.issuer() == "" {
 		return errNoSignInMode
 	}
-	if mode != s.mode() {
-		return fmt.Errorf("authn: a session of the %s mode on a platform of the %s mode", mode, s.mode())
+	if a.Mode != s.mode() {
+		return fmt.Errorf("authn: a session of the %s mode on a platform of the %s mode", a.Mode, s.mode())
 	}
 	raw := randomBytes(32)
 	id := hashOf(raw)
 	now := s.now()
-	session := db.CreateSessionParams{IDHash: id, Mode: mode, CreatedAt: now, ExpiresAt: now.Add(s.Max), Amr: amr}
-	if acr != "" {
-		session.Acr = &acr
+	session := db.CreateSessionParams{IDHash: id, Mode: a.Mode, CreatedAt: now, ExpiresAt: now.Add(s.Max), Amr: a.AMR}
+	if p.ACR != "" {
+		session.Acr = &p.ACR
 	}
-	if token != nil {
-		sealed, err := s.seal(id, tokens{Access: token.AccessToken, Refresh: token.RefreshToken, ID: rawIDToken})
+	if !p.AuthAt.IsZero() {
+		session.AuthAt = &p.AuthAt
+	}
+	if a.Token != nil {
+		sealed, err := s.seal(id, tokens{Access: a.Token.AccessToken, Refresh: a.Token.RefreshToken, ID: a.IDToken})
 		if err != nil {
 			return err
 		}
-		keyID, accessExpires := s.keyID(), now.Add(accessTTL(token))
+		keyID, accessExpires := s.keyID(), now.Add(accessTTL(a.Token))
 		session.Tokens, session.KeyID, session.AccessExpiresAt = sealed, &keyID, &accessExpires
 	}
 	err := s.Store.WithOrg(ctx, func(q *db.Queries) error {
@@ -283,6 +304,12 @@ func (s *Sessions) Begin(ctx context.Context, w http.ResponseWriter, p Principal
 			return err
 		}
 		session.PrincipalID = p.ID
+		if a.Replaces != nil {
+			// It may have ended by itself meanwhile, which leaves nothing to end.
+			if _, err := q.DeleteSession(ctx, a.Replaces); err != nil && !errors.Is(err, store.ErrNoRows) {
+				return err
+			}
+		}
 		if err := q.CreateSession(ctx, session); err != nil {
 			return err
 		}
@@ -292,7 +319,7 @@ func (s *Sessions) Begin(ctx context.Context, w http.ResponseWriter, p Principal
 			}
 		}
 		return audit.Append(ctx, q, now, audit.Entry{
-			Actor: p.Actor(), Action: audit.SessionBegan, ObjectType: audit.ObjectPerson, ObjectID: p.ID.String(), Detail: signInDetail(mode, acr, amr),
+			Actor: p.Actor(), Action: audit.SessionBegan, ObjectType: audit.ObjectPerson, ObjectID: p.ID.String(), Detail: signInDetail(p, a),
 		})
 	})
 	if err != nil {
@@ -303,15 +330,50 @@ func (s *Sessions) Begin(ctx context.Context, w http.ResponseWriter, p Principal
 }
 
 // signInDetail is what the audit trail keeps of a sign-in: its mode, and how the provider says the person signed in when it says.
-func signInDetail(mode, acr string, amr []string) map[string]any {
-	detail := map[string]any{"mode": mode, "stepUp": false}
-	if acr != "" {
-		detail["acr"] = audit.Cut(acr)
+func signInDetail(p Principal, a Arrival) map[string]any {
+	detail := map[string]any{"mode": a.Mode, "stepUp": a.Replaces != nil}
+	if p.ACR != "" {
+		detail["acr"] = audit.Cut(p.ACR)
 	}
-	if len(amr) > 0 {
-		detail["amr"] = audit.Cut(strings.Join(amr, " "))
+	if len(a.AMR) > 0 {
+		detail["amr"] = audit.Cut(strings.Join(a.AMR, " "))
 	}
 	return detail
+}
+
+// held is the session the request's cookie names, by the hash that keys it and as the
+// database holds it, or the problem of Resolve that says why there is none: one that is
+// there and no longer holds is ended. Its access token may have expired.
+func (s *Sessions) held(ctx context.Context, r *http.Request) (id []byte, row db.GetSessionRow, err error) {
+	if s.issuer() == "" {
+		return nil, row, errNoSignInMode
+	}
+	raw, present := s.sessionID(r)
+	if !present {
+		return nil, row, required()
+	}
+	if raw == nil {
+		return nil, row, sessionEnded()
+	}
+	id = hashOf(raw)
+	now := s.now()
+	err = s.Store.WithOrgRead(ctx, func(q *db.Queries) error {
+		var err error
+		row, err = q.GetSession(ctx, id)
+		return err
+	})
+	switch {
+	case errors.Is(err, store.ErrNoRows):
+		return nil, row, sessionEnded()
+	case err != nil:
+		return nil, row, err
+	}
+	if row.Mode != s.mode() || !now.Before(row.ExpiresAt) || now.Sub(row.LastSeenAt) >= s.Idle ||
+		(row.Tokens != nil && (row.KeyID == nil || *row.KeyID != s.keyID())) ||
+		row.Issuer != s.issuer() {
+		return nil, row, s.end(ctx, id)
+	}
+	return id, row, nil
 }
 
 // Resolve is the principal of the request's session. A request with no cookie is
@@ -322,36 +384,18 @@ func signInDetail(mode, acr string, amr []string) map[string]any {
 // answer the refresh is auth.unavailable, and the session is kept for when it does.
 // Sessions of no sign-in mode resolve none, and say so as a failure of the platform's own.
 func (s *Sessions) Resolve(ctx context.Context, r *http.Request) (Principal, error) {
-	if s.issuer() == "" {
-		return Principal{}, errNoSignInMode
-	}
-	raw, present := s.sessionID(r)
-	if !present {
-		return Principal{}, required()
-	}
-	if raw == nil {
-		return Principal{}, sessionEnded()
-	}
-	id := hashOf(raw)
-	now := s.now()
-	var row db.GetSessionRow
-	err := s.Store.WithOrgRead(ctx, func(q *db.Queries) error {
-		var err error
-		row, err = q.GetSession(ctx, id)
-		return err
-	})
-	switch {
-	case errors.Is(err, store.ErrNoRows):
-		return Principal{}, sessionEnded()
-	case err != nil:
+	id, row, err := s.held(ctx, r)
+	if err != nil {
 		return Principal{}, err
 	}
-	if row.Mode != s.mode() || !now.Before(row.ExpiresAt) || now.Sub(row.LastSeenAt) >= s.Idle ||
-		(row.Tokens != nil && (row.KeyID == nil || *row.KeyID != s.keyID())) ||
-		row.Issuer != s.issuer() {
-		return Principal{}, s.end(ctx, id)
-	}
+	now := s.now()
 	p := Principal{ID: row.PrincipalID, Issuer: row.Issuer, Subject: row.Subject, Name: row.Name, Email: row.Email}
+	if row.AuthAt != nil {
+		p.AuthAt = *row.AuthAt
+	}
+	if row.Acr != nil {
+		p.ACR = *row.Acr
+	}
 	if row.AccessExpiresAt != nil && !now.Before(*row.AccessExpiresAt) {
 		if err := s.refresh(ctx, id, p); err != nil {
 			return Principal{}, err

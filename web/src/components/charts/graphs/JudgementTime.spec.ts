@@ -61,7 +61,7 @@ function listed(slug: string, lastRun?: { number: number }) {
     counts: { open: { count: 0 }, undecided: { count: 0 }, lastRun: lastRun === undefined ? undefined : { ...lastRun, receivedAt: '2026-12-07T10:00:00Z', status: 'read' as const } },
   }
 }
-const uploader = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', projects: 0, noAdmin: false, permissions: ['runs.upload'], role: 'admin', subject: 'ada' }
+const uploader = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const }, permissions: ['runs.upload'], role: 'admin', subject: 'ada' }
 
 describe('judgementTime', () => {
   it('reads the project\'s weeks, and titles, describes and captions them in the design\'s words', async () => {

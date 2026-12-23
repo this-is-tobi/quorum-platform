@@ -75,6 +75,9 @@ func TestEveryRouteNamesAPermissionTheTableKnows(t *testing.T) {
 			if got, said := op.Extensions["x-permission-of"]; said != (route.Of() != "") || (said && got != string(route.Of())) {
 				t.Errorf("%s %s: the document says x-permission-of %v, the registry %q", method, path, got, route.Of())
 			}
+			if got := op.Extensions["x-step-up"] == true; got != route.StepUp {
+				t.Errorf("%s %s: the document says it asks for a step-up: %v, the registry: %v", method, path, got, route.StepUp)
+			}
 		}
 	}
 	if operations == 0 {

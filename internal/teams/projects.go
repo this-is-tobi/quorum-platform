@@ -122,7 +122,7 @@ func registerProject(a huma.API, reg *routes.Registry, s *store.Store, clock fun
 	const refusals = "A person who is no admin of the organization changes neither their own role nor that of a team they are in: 409 member.own-role. " +
 		"A project that is archived changes none: 409 project.archived."
 
-	api.Register(a, reg, huma.Operation{
+	api.RegisterStepUp(a, reg, huma.Operation{
 		OperationID:   "set-project-member",
 		Method:        http.MethodPut,
 		Path:          "/v1/projects/{project}/members/{principal}",
@@ -156,7 +156,7 @@ func registerProject(a huma.API, reg *routes.Registry, s *store.Store, clock fun
 		})
 	})
 
-	api.Register(a, reg, huma.Operation{
+	api.RegisterStepUp(a, reg, huma.Operation{
 		OperationID:   "set-project-team",
 		Method:        http.MethodPut,
 		Path:          "/v1/projects/{project}/teams/{team}",

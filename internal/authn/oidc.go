@@ -131,6 +131,8 @@ type OIDC struct {
 	issuer, clientID string
 	publicURL        *url.URL
 	secret           string
+	// stepUpACR is the acr a step-up asks for and requires, none when it is empty.
+	stepUpACR string
 	// client is the one HTTP client of every call to the issuer: discovery, the keys,
 	// the exchange, the refresh. It trusts the system's roots and the CA file's.
 	client *http.Client
@@ -178,7 +180,7 @@ func NewOIDC(ctx context.Context, cfg config.OIDC, publicURL *url.URL, secrets *
 	if err != nil {
 		return nil, err
 	}
-	o := &OIDC{issuer: cfg.Issuer, clientID: cfg.ClientID, publicURL: publicURL, secret: secrets.clientSecret, client: client}
+	o := &OIDC{issuer: cfg.Issuer, clientID: cfg.ClientID, publicURL: publicURL, secret: secrets.clientSecret, stepUpACR: cfg.StepUpACR, client: client}
 	var problem config.Problem
 	if err := o.discover(ctx); errors.As(err, &problem) {
 		return nil, problem
