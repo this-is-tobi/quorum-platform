@@ -66,7 +66,12 @@ const browsers = [
   { name: 'webkit', device: 'Desktop Safari', onlyTagged: true },
 ] as const
 
-// One worker, against the binary `make build` wrote, which this starts on loopback.
+// One worker, against the binary `make build` wrote, which this starts on loopback: the tests share its one
+// organization, and the overview's figures count every project of it, so a test that uploads beside them changes
+// them. CI runs the suite in parts instead (`--shard`), each in a job with a server and a database of its own.
+// `fullyParallel` is what lets a part hold some of a file's tests: with it off a file is never divided, and the
+// accessibility file alone is four fifths of Chromium's time. A test therefore needs nothing of the one before
+// it in its file, but in a `serial` describe, which stays whole.
 // Chromium runs every spec. Firefox and WebKit run the tests tagged `@browsers` (Decision 23):
 // the ones the three engines can differ on, since all three enforce Trusted Types but differ on
 // cookies, on what a policy report holds, and on whether a report is delivered at all (headless
@@ -78,15 +83,14 @@ export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/secrets.ts',
   workers: 1,
-  fullyParallel: false,
+  fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0,
   // After a crash, each next browser launch can wait its 180 s, and the reusable workflow sets no job
-  // timeout, so a hung run would hold the runner for GitHub's 6 hours. Measured on CI's first run of the
-  // matrix (pull request 4, `workers: 1`): Chromium ran its 689 tests in 19.9 minutes, Firefox and WebKit
-  // their tagged ones in 3.8 and 5.1. 40 minutes is about twice the slowest, so a slower runner still passes
-  // and a hung one stops within the hour. On a laptop the same run takes 11.5 minutes for all three.
-  globalTimeout: process.env.CI ? 40 * 60_000 : undefined,
+  // timeout, so a hung run would hold the runner for GitHub's 6 hours. By the times of pull request 29's run,
+  // before the suite was split, the longest of Chromium's five parts takes 4.3 minutes, Firefox 3.3 and the longer
+  // of WebKit's two 2.5. 15 minutes leaves a slow runner room and stops a hung one.
+  globalTimeout: process.env.CI ? 15 * 60_000 : undefined,
   reporter: [['list']],
   outputDir: './test-results',
   use: {

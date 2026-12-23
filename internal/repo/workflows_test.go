@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -286,6 +287,91 @@ func TestEveryWebJobRunsTheBunThePinsName(t *testing.T) {
 			t.Errorf("%s runs in %v, want web", id, got)
 		}
 	}
+}
+
+// browserPart is one name of e2e-web's BROWSERS, a browser and the part of its tests a job runs: chromium-2-of-5.
+var browserPart = regexp.MustCompile(`^([a-z]+)-([1-9][0-9]*)-of-([1-9][0-9]*)$`)
+
+// The browser suite is split over jobs, and nothing but the list of their names says that every part has one: with a part
+// left out, every job passes and a share of the tests runs nowhere. The command each job runs is run here for its name,
+// with a bunx that records its calls, so that a name the command misreads fails on the part it asks Playwright for.
+func TestEveryPartOfTheBrowserSuiteHasAJob(t *testing.T) {
+	j := workflows(t, repoRoot(t))[filepath.Join(".github", "workflows", "ci.yml")].Jobs["e2e-web"]
+	names, _ := j.With["BROWSERS"].(string)
+	command, _ := j.With["TEST_COMMAND"].(string)
+
+	parts := map[string][]string{}
+	totals := map[string]string{}
+	for _, name := range strings.Split(names, ",") {
+		m := browserPart.FindStringSubmatch(name)
+		if m == nil {
+			t.Errorf("e2e-web's BROWSERS holds %q, want a browser and its part, such as chromium-2-of-5", name)
+			continue
+		}
+		browser, part, total := m[1], m[2], m[3]
+		if of, seen := totals[browser]; seen && of != total {
+			t.Errorf("e2e-web splits %s in %s and in %s: the parts of two splits do not add up to the suite", browser, of, total)
+		}
+		totals[browser] = total
+		parts[browser] = append(parts[browser], part)
+
+		calls := runTheBrowserCommand(t, command, name)
+		want := []string{
+			"playwright install --with-deps " + browser,
+			"playwright test --project=" + browser + " --shard=" + part + "/" + total,
+		}
+		if !slices.Equal(calls, want) {
+			t.Errorf("the job of %s runs %q, want %q", name, calls, want)
+		}
+	}
+
+	if got := slices.Sorted(maps.Keys(parts)); !slices.Equal(got, []string{"chromium", "firefox", "webkit"}) {
+		t.Errorf("e2e-web runs %v, want the three browsers the suite's configuration names", got)
+	}
+	for browser, got := range parts {
+		total, _ := strconv.Atoi(totals[browser])
+		want := make([]string, total)
+		for i := range want {
+			want[i] = strconv.Itoa(i + 1)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("e2e-web runs the parts %v of %s, want each of its %d once: the tests of a part with no job run nowhere", got, browser, total)
+		}
+	}
+}
+
+// runTheBrowserCommand runs e2e-web's command as the catalogue does, through eval with the job's name in BROWSER, and
+// returns the calls of bunx. The timeout it finds first runs what it is given: macOS has none.
+func runTheBrowserCommand(t *testing.T, command, name string) []string {
+	t.Helper()
+
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal("bash is not on the PATH: the workflow's scripts run in it")
+	}
+	bin := t.TempDir()
+	record := filepath.Join(bin, "calls")
+	for tool, script := range map[string]string{
+		"bunx":    "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CALLS\"\n",
+		"timeout": "#!/bin/sh\nshift 3\nexec \"$@\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, tool), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", `eval "$TEST_COMMAND"`)
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"TEST_COMMAND="+command, "BROWSER="+name, "CALLS="+record)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("the command of %s fails: %v\n%s", name, err, out)
+	}
+	data, err := os.ReadFile(record)
+	if err != nil {
+		t.Errorf("the command of %s calls no bunx: %v", name, err)
+	}
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
 // ci.yml does not run `make generate-check`, which needs Go and Bun both, so two

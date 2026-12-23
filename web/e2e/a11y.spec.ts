@@ -2,7 +2,7 @@ import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, test, trustBinding, upload } from './fixtures'
+import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { markResolvedByRule, markRunAsCI, startStack } from './stack'
@@ -17,7 +17,7 @@ import { mainViews, membersAlone, overviewNoRun, signInLocal, viewNamed, welcome
 // header or the bulk bar (2.4.11), no control under 24 by 24 pixels unless the criterion's spacing exception holds
 // (2.5.8), the charts' patterns under forced colours, and nothing moving under reduced motion.
 //
-// The views of the shared server are seeded once for the file; each test takes its sign-in as a cookie, so that none
+// The views of the shared server are seeded once in each worker; each test takes its sign-in as a cookie, so that none
 // signs in or clicks a control it is not about, and the display choices as the two the app keeps (Decision 32),
 // set before the app starts. A view that needs a platform of its own (the first run, one person's members, the local
 // sign-in, a project no run reached) has one, started once for its eight tests.
@@ -225,6 +225,136 @@ function crashesFirefox(view: View) {
     || /^platform(?:-|$)/.test(view.name)
 }
 
+/** What the views of the shared server open. */
+interface SharedServer {
+  shared: Seed
+  /** A project of a long queue, for the focus's checks. */
+  longQueue: string
+  /** A project whose findings are judged true, false and not exploitable, which the charts draw each of. */
+  judged: string
+}
+
+/** Seeds the shared server with a project of each state the views open. */
+async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
+  const cookies: Seed['cookies'] = {}
+  let project = ''
+  let longQueue = ''
+  let judged = ''
+  let empty = ''
+  let archived = ''
+  let ci = ''
+  let ciRun = ''
+  let ciRunFinding = 0
+  let proposed = ''
+  let proposedFinding = 0
+  let merged = ''
+  let mergedFinding = 0
+  let finding = 0
+  let decided = 0
+  let suppressed = 0
+  let resolvedByRule = 0
+  let ruled = ''
+  let publicProject = ''
+  let publicFinding = 0
+  const admin = await signedIn(playwright, people.admin.subject)
+  // The viewer reads the projects and a project's settings without the admin's controls.
+  await giveRole(playwright, admin, people.viewer.subject, 'viewer')
+  // The triager is told which role opens the members page.
+  await giveRole(playwright, admin, people.triager.subject, 'triager')
+  for (const { subject } of [people.admin, people.viewer, people.triager, people.newcomer]) {
+    const person = subject === people.admin.subject ? admin : await signedIn(playwright, subject)
+    cookies[subject] = (await person.storageState()).cookies
+    if (subject === people.admin.subject) {
+      project = freshSlug('a11y')
+      await newProject(person, project)
+      for (const name of ['all-profiles', 'public-view']) {
+        const stored = await upload(person, project, resultFile(name))
+        expect(stored.status(), await stored.text()).toBe(201)
+      }
+      // A run of a release the platform does not hold, which it stores and does not read: run 3, for the views of a run stored and not read.
+      const unread = await upload(person, project, resultFile('newer'))
+      expect(unread.status(), await unread.text()).toBe(202)
+      const rows = await queueOf(person, project)
+      finding = rows[0]!.number
+      // The last finding of the queue, judged false and resolved: the card that offers Reopen, and a decisions list with two.
+      decided = rows.at(-1)!.number
+      await decide(person, project, decided, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
+      await decide(person, project, decided, { axis: 'lifecycle', value: 'resolved', elapsedMs: 4000 })
+      // The second finding of the queue, suppressed with a re-check on its row: the page that says so, which leaves the list, and the lines that count it.
+      suppressed = rows[1]!.number
+      await decide(person, project, suppressed, { axis: 'suppression', value: 'suppressed', recheck: 'row', elapsedMs: 4000 })
+      // The second to last finding of the queue, resolved by the rule after three complete runs on main: the decisions' line that says so.
+      resolvedByRule = rows.at(-2)!.number
+      markResolvedByRule(project, resolvedByRule, { after: 3, branch: 'main', absences: [{ run: 4, file: 'src/handler.ts' }, { run: 5, file: 'src/handler.ts' }, { run: 6, file: 'src/handler.ts' }] })
+      // A project of its own for the public view, whose finding says once that the reasoning was withheld.
+      publicProject = freshSlug('a11y-public')
+      await newProject(person, publicProject)
+      const publicUpload = await upload(person, publicProject, resultFile('public-view'))
+      expect(publicUpload.status(), await publicUpload.text()).toBe(201)
+      publicFinding = (await queueOf(person, publicProject))[0]!.number
+      empty = freshSlug('a11y-empty')
+      await newProject(person, empty)
+      archived = freshSlug('a11y-archived')
+      await newProject(person, archived)
+      await archiveProject(person, archived)
+      // A project that trusts a CI job: the settings card with a binding, the job to copy and the dialogs.
+      ci = freshSlug('a11y-ci')
+      await newProject(person, ci)
+      await trustBinding(person, ci)
+      // A project whose rule is on: the Rules card with its count in the field.
+      ruled = freshSlug('a11y-ruled')
+      await newProject(person, ruled)
+      const turnedOn = await person.put(`/v1/projects/${ruled}/rules`, { data: { resolveAfterRuns: 3 }, headers: { 'X-Quorum-Platform': '1' } })
+      expect(turnedOn.status(), await turnedOn.text()).toBe(200)
+      // A project whose first run a CI job of GitHub submitted: the run's line with its links, and the finding's link to its file.
+      ciRun = freshSlug('a11y-ci-run')
+      await newProject(person, ciRun)
+      const submitted = await upload(person, ciRun, resultFile('all-profiles'))
+      expect(submitted.status(), await submitted.text()).toBe(201)
+      markRunAsCI(ciRun, 1, githubJob)
+      ciRunFinding = (await queueOf(person, ciRun))[0]!.number
+      // A second run of it, a pull request's, which the dashboard's change line is of.
+      const pullRequest = await upload(person, ciRun, resultFile('minimal'))
+      expect(pullRequest.status(), await pullRequest.text()).toBe(201)
+      markRunAsCI(ciRun, 2, { ...githubJob, event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231 })
+      // A project whose newest finding an edit moved, proposed as the older one: the card of the two, with its two answers.
+      proposed = freshSlug('a11y-proposed')
+      await newProject(person, proposed)
+      proposedFinding = (await editedFinding(person, proposed)).fresh
+      // Another of them, whose proposal was confirmed: the newest finding is an alias, and its page says where it went.
+      merged = freshSlug('a11y-merged')
+      await newProject(person, merged)
+      mergedFinding = (await editedFinding(person, merged)).fresh
+      await confirmProposal(person, merged, mergedFinding)
+      // The long queue of the focus check: more rows than a screen holds, ten of which it selects.
+      longQueue = freshSlug('a11y-long')
+      await newProject(person, longQueue)
+      const long = await upload(person, longQueue, runCFile())
+      expect(long.status(), await long.text()).toBe(201)
+      // Every judgement the charts draw: true, false, not exploitable, and the rest undecided.
+      judged = freshSlug('a11y-judged')
+      await newProject(person, judged)
+      const stored = await upload(person, judged, resultFile('all-profiles'))
+      expect(stored.status(), await stored.text()).toBe(201)
+      const [first, second, third] = await queueOf(person, judged)
+      await decide(person, judged, first!.number, { axis: 'judgement', value: 'true', elapsedMs: 4000 })
+      await decide(person, judged, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
+      await decide(person, judged, third!.number, { axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path', elapsedMs: 4000 })
+    }
+    await person.dispose()
+  }
+  const shared = { appURL: main.appURL, cookies, project, finding, decided, suppressed, resolvedByRule, ruled, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding }
+  return { shared, longQueue, judged }
+}
+
+// Seeded once in each worker, by the first of its tests that asks for it. It is no `beforeAll`: Playwright keeps the tests
+// that share one in blocks, and the parts CI splits the suite into (`--shard`) would then differ by twofold.
+const test = base.extend<object, { sharedServer: SharedServer }>({
+  sharedServer: [async ({ playwright }, use) => {
+    await use(await seedSharedServer(playwright))
+  }, { scope: 'worker', timeout: 60_000 }],
+})
+
 /**
  * Eight tests a view, one for each combination of theme, contrast and width, each titled with the view and the
  * combination: the page is opened in the theme and the contrast, whose palette the page is first held to wear (the
@@ -256,121 +386,12 @@ function matrix(views: View[], seed: () => Seed) {
   }
 }
 
-/** What the views of the shared server open, seeded once for the file. */
-let shared: Seed
-/** A project of a long queue, for the focus's checks. */
-let longQueue = ''
-/** A project whose findings are judged true, false and not exploitable, which the charts draw each of. */
-let judged = ''
-
 test.describe('the views of the shared server', () => {
-  test.beforeAll(async ({ playwright }) => {
-    const cookies: Seed['cookies'] = {}
-    let project = ''
-    let empty = ''
-    let archived = ''
-    let ci = ''
-    let ciRun = ''
-    let ciRunFinding = 0
-    let proposed = ''
-    let proposedFinding = 0
-    let merged = ''
-    let mergedFinding = 0
-    let finding = 0
-    let decided = 0
-    let suppressed = 0
-    let resolvedByRule = 0
-    let ruled = ''
-    let publicProject = ''
-    let publicFinding = 0
-    const admin = await signedIn(playwright, people.admin.subject)
-    // The viewer reads the projects and a project's settings without the admin's controls.
-    await giveRole(playwright, admin, people.viewer.subject, 'viewer')
-    // The triager is told which role opens the members page.
-    await giveRole(playwright, admin, people.triager.subject, 'triager')
-    for (const { subject } of [people.admin, people.viewer, people.triager, people.newcomer]) {
-      const person = subject === people.admin.subject ? admin : await signedIn(playwright, subject)
-      cookies[subject] = (await person.storageState()).cookies
-      if (subject === people.admin.subject) {
-        project = freshSlug('a11y')
-        await newProject(person, project)
-        for (const name of ['all-profiles', 'public-view']) {
-          const stored = await upload(person, project, resultFile(name))
-          expect(stored.status(), await stored.text()).toBe(201)
-        }
-        // A run of a release the platform does not hold, which it stores and does not read: run 3, for the views of a run stored and not read.
-        const unread = await upload(person, project, resultFile('newer'))
-        expect(unread.status(), await unread.text()).toBe(202)
-        const rows = await queueOf(person, project)
-        finding = rows[0]!.number
-        // The last finding of the queue, judged false and resolved: the card that offers Reopen, and a decisions list with two.
-        decided = rows.at(-1)!.number
-        await decide(person, project, decided, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
-        await decide(person, project, decided, { axis: 'lifecycle', value: 'resolved', elapsedMs: 4000 })
-        // The second finding of the queue, suppressed with a re-check on its row: the page that says so, which leaves the list, and the lines that count it.
-        suppressed = rows[1]!.number
-        await decide(person, project, suppressed, { axis: 'suppression', value: 'suppressed', recheck: 'row', elapsedMs: 4000 })
-        // The second to last finding of the queue, resolved by the rule after three complete runs on main: the decisions' line that says so.
-        resolvedByRule = rows.at(-2)!.number
-        markResolvedByRule(project, resolvedByRule, { after: 3, branch: 'main', absences: [{ run: 4, file: 'src/handler.ts' }, { run: 5, file: 'src/handler.ts' }, { run: 6, file: 'src/handler.ts' }] })
-        // A project of its own for the public view, whose finding says once that the reasoning was withheld.
-        publicProject = freshSlug('a11y-public')
-        await newProject(person, publicProject)
-        const publicUpload = await upload(person, publicProject, resultFile('public-view'))
-        expect(publicUpload.status(), await publicUpload.text()).toBe(201)
-        publicFinding = (await queueOf(person, publicProject))[0]!.number
-        empty = freshSlug('a11y-empty')
-        await newProject(person, empty)
-        archived = freshSlug('a11y-archived')
-        await newProject(person, archived)
-        await archiveProject(person, archived)
-        // A project that trusts a CI job: the settings card with a binding, the job to copy and the dialogs.
-        ci = freshSlug('a11y-ci')
-        await newProject(person, ci)
-        await trustBinding(person, ci)
-        // A project whose rule is on: the Rules card with its count in the field.
-        ruled = freshSlug('a11y-ruled')
-        await newProject(person, ruled)
-        const turnedOn = await person.put(`/v1/projects/${ruled}/rules`, { data: { resolveAfterRuns: 3 }, headers: { 'X-Quorum-Platform': '1' } })
-        expect(turnedOn.status(), await turnedOn.text()).toBe(200)
-        // A project whose first run a CI job of GitHub submitted: the run's line with its links, and the finding's link to its file.
-        ciRun = freshSlug('a11y-ci-run')
-        await newProject(person, ciRun)
-        const submitted = await upload(person, ciRun, resultFile('all-profiles'))
-        expect(submitted.status(), await submitted.text()).toBe(201)
-        markRunAsCI(ciRun, 1, githubJob)
-        ciRunFinding = (await queueOf(person, ciRun))[0]!.number
-        // A second run of it, a pull request's, which the dashboard's change line is of.
-        const pullRequest = await upload(person, ciRun, resultFile('minimal'))
-        expect(pullRequest.status(), await pullRequest.text()).toBe(201)
-        markRunAsCI(ciRun, 2, { ...githubJob, event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231 })
-        // A project whose newest finding an edit moved, proposed as the older one: the card of the two, with its two answers.
-        proposed = freshSlug('a11y-proposed')
-        await newProject(person, proposed)
-        proposedFinding = (await editedFinding(person, proposed)).fresh
-        // Another of them, whose proposal was confirmed: the newest finding is an alias, and its page says where it went.
-        merged = freshSlug('a11y-merged')
-        await newProject(person, merged)
-        mergedFinding = (await editedFinding(person, merged)).fresh
-        await confirmProposal(person, merged, mergedFinding)
-        // The long queue of the focus check: more rows than a screen holds, ten of which it selects.
-        longQueue = freshSlug('a11y-long')
-        await newProject(person, longQueue)
-        const long = await upload(person, longQueue, runCFile())
-        expect(long.status(), await long.text()).toBe(201)
-        // Every judgement the charts draw: true, false, not exploitable, and the rest undecided.
-        judged = freshSlug('a11y-judged')
-        await newProject(person, judged)
-        const stored = await upload(person, judged, resultFile('all-profiles'))
-        expect(stored.status(), await stored.text()).toBe(201)
-        const [first, second, third] = await queueOf(person, judged)
-        await decide(person, judged, first!.number, { axis: 'judgement', value: 'true', elapsedMs: 4000 })
-        await decide(person, judged, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
-        await decide(person, judged, third!.number, { axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path', elapsedMs: 4000 })
-      }
-      await person.dispose()
-    }
-    shared = { appURL: main.appURL, cookies, project, finding, decided, suppressed, resolvedByRule, ruled, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding }
+  let shared: Seed
+  let longQueue: string
+  let judged: string
+  test.beforeEach(({ sharedServer }) => {
+    ({ shared, longQueue, judged } = sharedServer)
   })
 
   matrix(mainViews, () => shared)

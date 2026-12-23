@@ -145,7 +145,7 @@ The shell runs under an enforced content security policy with Trusted Types, so 
 
 **The build** (`web/build/checks.ts`, run by every `vite build`, so by every local build and by each CI job that builds the app) fails on a `style="` in an emitted script or in `index.html`, which is what Vue's static markup leaves of a template the lint could not see; on a `url(data:` in emitted CSS, which `img-src` and `font-src` refuse; on a script of `index.html` without `nonce="QP_CSP_NONCE"`; and on a number of font files other than four. `assetsInlineLimit` is 0, so Vite inlines no asset as a `data:` URL.
 
-**The browser suite** installs a listener for `securitypolicyviolation` in every page, and fails a test whose page saw one. Its last spec of each browser reads the platform's count of reports and expects none.
+**The browser suite** installs a listener for `securitypolicyviolation` in every page, and fails a test whose page saw one. Its last spec of each browser reads the platform's count of reports and expects none. CI splits a browser's tests over jobs, each with a server and a database of its own and each ending with that spec, and a test holds the list of the jobs to every part.
 
 ## The packages
 
