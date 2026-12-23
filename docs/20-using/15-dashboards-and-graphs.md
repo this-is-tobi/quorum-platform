@@ -52,7 +52,7 @@ The card lists at most eight lines, in the order the platform sends them: runs t
 
 ## The overview
 
-The overview is the page at `/`, and it reads across every active project (an archived project is left out). Its head says how many projects the figures are of and when they were read. Until a project exists it is the first run's page instead, which says how to add one.
+The overview is the page at `/`, and it reads across every active project the person holds a role on (an archived project is left out, and one they hold no role on is in no figure of it, a median included). Its head says how many projects the figures are of and when they were read. Until a project exists it is the first run's page instead, which says how to add one.
 
 | Tile | What it counts |
 | --- | --- |

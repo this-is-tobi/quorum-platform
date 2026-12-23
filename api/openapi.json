@@ -2344,7 +2344,7 @@
             "description": "Findings whose lifecycle is open and whose last occurrence was kept or unreviewed, the suppressed ones among them."
           },
           "projects": {
-            "description": "The active projects.",
+            "description": "The active projects the person holds a role on, which every number of the answer is of.",
             "format": "int64",
             "type": "integer"
           },
@@ -4479,12 +4479,12 @@
         "operationId": "get-attention",
         "parameters": [
           {
-            "description": "The project's slug; every project when it is left out.",
+            "description": "The project's slug; every active project the person holds a role on when it is left out.",
             "explode": false,
             "in": "query",
             "name": "project",
             "schema": {
-              "description": "The project's slug; every project when it is left out.",
+              "description": "The project's slug; every active project the person holds a role on when it is left out.",
               "maxLength": 64,
               "type": "string"
             }
@@ -6343,12 +6343,12 @@
         "operationId": "get-stats-age",
         "parameters": [
           {
-            "description": "The project's slug; every project when it is left out.",
+            "description": "The project's slug; every active project the person holds a role on when it is left out.",
             "explode": false,
             "in": "query",
             "name": "project",
             "schema": {
-              "description": "The project's slug; every project when it is left out.",
+              "description": "The project's slug; every active project the person holds a role on when it is left out.",
               "maxLength": 64,
               "type": "string"
             }
@@ -6452,12 +6452,12 @@
         "operationId": "get-stats-judgement-time",
         "parameters": [
           {
-            "description": "The project's slug; every project when it is left out.",
+            "description": "The project's slug; every active project the person holds a role on when it is left out.",
             "explode": false,
             "in": "query",
             "name": "project",
             "schema": {
-              "description": "The project's slug; every project when it is left out.",
+              "description": "The project's slug; every active project the person holds a role on when it is left out.",
               "maxLength": 64,
               "type": "string"
             }
@@ -6573,12 +6573,12 @@
         "operationId": "stats-proposals",
         "parameters": [
           {
-            "description": "The project's slug; every project that is not archived when it is left out.",
+            "description": "The project's slug; every active project the person holds a role on when it is left out.",
             "explode": false,
             "in": "query",
             "name": "project",
             "schema": {
-              "description": "The project's slug; every project that is not archived when it is left out.",
+              "description": "The project's slug; every active project the person holds a role on when it is left out.",
               "maxLength": 64,
               "type": "string"
             }
@@ -6700,7 +6700,7 @@
             "description": "Error"
           }
         },
-        "summary": "The overview's tiles, counted over every project",
+        "summary": "The overview's tiles, counted over every project the person holds a role on",
         "tags": [
           "stats"
         ],

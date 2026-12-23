@@ -2,9 +2,9 @@
 -- tables under app_org(); a finding counts as open when its lifecycle is open and its last occurrence was
 -- kept or unreviewed, which is what the queue's default list shows. A not exploitable judgement whose time
 -- has come reads as undecided at the time the caller says it is (effective_judgement), and a finding's age is
--- the whole days since it was first seen (age_days). A project argument that is none reads every project that
--- is not archived: an archived project is left out of what the organization counts, and read as it was by the
--- query that names it. An alias, a finding a confirmed proposal merged into another, is counted by none of them, and no
+-- the whole days since it was first seen (age_days). A query across projects counts the projects the caller holds, every
+-- one or those listed, and none for a caller that names neither. An archived project is left out of what they count
+-- together, and read as it was when a request names it, which is a list of that one project with archived said. An alias, a finding a confirmed proposal merged into another, is counted by none of them, and no
 -- decision of it is: the finding it was merged into is the one they count, and a count says so as `merged_into is null`.
 --
 -- A finding whose suppression holds at that time (effective_suppression) is work no one has to do. The counts of what is open
@@ -13,7 +13,7 @@
 -- list the same findings.
 
 -- name: OrgOpenByProject :many
--- The projects that hold an open finding, with how many each holds and what its judgement says: undecided
+-- The projects the caller holds that hold an open finding, with how many each holds and what its judgement says: undecided
 -- first, then open, then slug. The four judgements, and the findings whose suppression holds, add up to open.
 with open_findings as (
     select
@@ -34,6 +34,7 @@ select
     (count(*) filter (where o.suppression = 'suppressed'))::int as suppressed
 from open_findings o
 join projects p on p.id = o.project_id and p.archived_at is null
+    and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[]))
 group by p.id, p.slug, p.name
 order by undecided desc, open desc, p.slug;
 
@@ -61,7 +62,7 @@ group by o.profile
 order by undecided desc, open desc, o.profile;
 
 -- name: OrgSummaryCounts :one
--- The overview's tiles over every project: how many projects, how many findings are open and how many of
+-- The overview's tiles over every project the caller holds: how many projects, how many findings are open and how many of
 -- them undecided, how many are suppressed, and how many findings that were first seen 14 days ago or more are
 -- shown, and of them how many are open and undecided. A suppressed finding is open and none of the others.
 with shown as (
@@ -72,10 +73,12 @@ with shown as (
         age_days(fs.first_seen_at, sqlc.arg(now)::timestamptz) as age
     from finding_state fs
     join projects p on p.id = fs.project_id and p.archived_at is null
+        and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[]))
     where fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
-    (select count(*) from projects where archived_at is null)::int as projects,
+    (select count(*) from projects p where p.archived_at is null
+        and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])))::int as projects,
     (count(*) filter (where lifecycle = 'open'))::int as open,
     (count(*) filter (where lifecycle = 'open' and suppression = 'none' and judgement = 'undecided'))::int as undecided,
     (count(*) filter (where lifecycle = 'open' and suppression = 'suppressed'))::int as suppressed,
@@ -111,7 +114,7 @@ join findings f on f.id = d.finding_id
 join projects p on p.id = f.project_id
 where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and f.merged_into is null
   and d.created_at > sqlc.arg(since)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz
-  and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid);
+  and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])) and (sqlc.arg(archived)::boolean or p.archived_at is null);
 
 -- name: MedianDecisionSince :one
 -- The median time from a finding being shown to a person's judgement of it, in milliseconds, over the
@@ -124,7 +127,7 @@ join findings f on f.id = d.finding_id
 join projects p on p.id = f.project_id
 where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.batch is null and d.decision_ms is not null
   and f.merged_into is null and d.created_at > sqlc.arg(since)::timestamptz and d.created_at <= sqlc.arg(now)::timestamptz
-  and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid);
+  and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])) and (sqlc.arg(archived)::boolean or p.archived_at is null);
 
 -- name: RunsSince :one
 -- The runs the platform received after the time the caller names, whatever became of them: how many, how
@@ -135,6 +138,7 @@ select
     (count(*) filter (where r.status = 'stored-unread'))::int as stored_unread
 from runs r
 join projects p on p.id = r.project_id and p.archived_at is null
+    and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[]))
 where r.received_at > sqlc.arg(since)::timestamptz;
 
 -- name: RunStatsRows :many
@@ -245,7 +249,7 @@ with undecided as (
     where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
       and effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = 'undecided'
       and effective_suppression(fs.suppression_value, fs.suppression_expires_at, sqlc.arg(now)::timestamptz) = 'none'
-      and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
+      and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])) and (sqlc.arg(archived)::boolean or p.archived_at is null)
 )
 select
     (count(*) filter (where age <= 7))::int as days_0_7,
@@ -267,7 +271,7 @@ with first_judgements as (
     join findings f on f.id = d.finding_id
     join projects p on p.id = f.project_id
     where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and f.merged_into is null
-      and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
+      and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])) and (sqlc.arg(archived)::boolean or p.archived_at is null)
     order by d.finding_id, d.created_at, d.id
 )
 select
@@ -352,7 +356,7 @@ select
 from kept;
 
 -- name: AttentionRuns :many
--- The runs that want a person's eyes, for the project the caller names or every project: those that were
+-- The runs that want a person's eyes, of the projects the caller holds or the one a request names: those that were
 -- refused, with the problem's title; those stored unread, with the release they name; and each project's last
 -- run that was read when its result lists a gap, with the reason of the first. At most 8 of each kind, which
 -- is as many as the list shows of any, by project name and then the newest run first.
@@ -361,7 +365,7 @@ from kept;
            coalesce(r.refusal ->> 'title', '')::text as reason, 0::int as gaps
     from runs r join projects p on p.id = r.project_id
     where r.status = 'refused'
-      and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
+      and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])) and (sqlc.arg(archived)::boolean or p.archived_at is null)
     order by p.name, p.slug, r.number desc
     limit 8
 )
@@ -370,7 +374,7 @@ union all
     select 'run-stored-unread'::text, p.slug, p.name, r.number, r.quorum_version, ''::text, 0::int
     from runs r join projects p on p.id = r.project_id
     where r.status = 'stored-unread'
-      and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
+      and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])) and (sqlc.arg(archived)::boolean or p.archived_at is null)
     order by p.name, p.slug, r.number desc
     limit 8
 )
@@ -383,13 +387,13 @@ union all
         select * from runs where project_id = p.id and status = 'read' order by number desc limit 1
     ) r on true
     where run_gaps(r.meta) > 0
-      and ((sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid)
+      and (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])) and (sqlc.arg(archived)::boolean or p.archived_at is null)
     order by p.name, p.slug
     limit 8
 );
 
 -- name: AttentionCounts :many
--- For each project, or the one the caller names: the number of its last run that was read, how many open
+-- For each project the caller holds, or the one a request names: the number of its last run that was read, how many open
 -- undecided findings that run found first, how many open undecided findings were first seen more than 30
 -- days ago, and how many proposals wait for a person's answer. The two counts of findings are of the shown
 -- findings that are not suppressed; the proposals are read once, for every project, and not once for each, and a proposal
@@ -414,12 +418,12 @@ left join (
       and effective_suppression(made.suppression_value, made.suppression_expires_at, sqlc.arg(now)::timestamptz) = 'none'
     group by mp.project_id
 ) waiting on waiting.project_id = p.id
-where (sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid
+where (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])) and (sqlc.arg(archived)::boolean or p.archived_at is null)
 group by p.id, p.slug, p.name, lr.number
 order by p.name, p.slug;
 
 -- name: ProposalCounts :one
--- How the proposals of a project, or of every project that is not archived, stand: those a person confirmed, those they
+-- How the proposals of a project, or of every project the caller holds that is not archived, stand: those a person confirmed, those they
 -- split, and those that wait. A superseded proposal is none of them: no person answered it, and it waits for no one, and neither
 -- does a proposal whose new finding is suppressed at the time the caller says it is.
 select
@@ -430,7 +434,7 @@ select
 from match_proposals mp
 join finding_state made on made.id = mp.finding_id
 join projects p on p.id = mp.project_id
-where (sqlc.narg(project_id)::uuid is null and p.archived_at is null) or p.id = sqlc.narg(project_id)::uuid;
+where (sqlc.arg(all_projects)::boolean or p.id = any(sqlc.arg(projects)::uuid[])) and (sqlc.arg(archived)::boolean or p.archived_at is null);
 
 -- name: ProjectCountsAll :many
 -- What the project list says of every project the caller holds, in one statement: how many findings are open and how many of

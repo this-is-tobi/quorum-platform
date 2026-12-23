@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -23,7 +24,7 @@ const (
 // OrgSummary is the overview's tiles.
 type OrgSummary struct {
 	AsOf                  time.Time `json:"asOf" doc:"The time every number of the answer is of."`
-	Projects              int       `json:"projects" doc:"The active projects."`
+	Projects              int       `json:"projects" doc:"The active projects the person holds a role on, which every number of the answer is of."`
 	Open                  Counted   `json:"open" doc:"Findings whose lifecycle is open and whose last occurrence was kept or unreviewed, the suppressed ones among them."`
 	Undecided             Counted   `json:"undecided" doc:"Of those, the ones no judgement holds, or whose not exploitable one expired, and that are not suppressed."`
 	Suppressed            int       `json:"suppressed" doc:"Of those, the ones whose suppression holds: the open findings that leave the queue until their suppression ends. The queue at suppression:suppressed lists them."`
@@ -84,24 +85,24 @@ func medianOf(decided int32, median float64) *int64 {
 }
 
 func registerSummary(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
-	register(a, reg, "get-stats-summary", "/v1/stats/summary", "The overview's tiles, counted over every project", read,
+	register(a, reg, "get-stats-summary", "/v1/stats/summary", "The overview's tiles, counted over every project the person holds a role on", read,
 		func(ctx context.Context, _ *struct{}) (*summaryOutput, error) {
 			var out OrgSummary
-			asOf, err := snapshot(ctx, s, clock, func(q *db.Queries, now time.Time) error {
+			asOf, err := snapshot(ctx, s, clock, read, func(q *db.Queries, reach authz.Reach, now time.Time) error {
 				since := store.Timestamp(now.Add(-week))
-				counts, err := q.OrgSummaryCounts(ctx, now)
+				counts, err := q.OrgSummaryCounts(ctx, db.OrgSummaryCountsParams{Now: now, AllProjects: reach.All, Projects: reach.Projects})
 				if err != nil {
 					return err
 				}
-				judged, err := q.JudgedSince(ctx, db.JudgedSinceParams{Since: since, Now: now})
+				judged, err := q.JudgedSince(ctx, db.JudgedSinceParams{Since: since, Now: now, AllProjects: reach.All, Projects: reach.Projects})
 				if err != nil {
 					return err
 				}
-				median, err := q.MedianDecisionSince(ctx, db.MedianDecisionSinceParams{Since: since, Now: now})
+				median, err := q.MedianDecisionSince(ctx, db.MedianDecisionSinceParams{Since: since, Now: now, AllProjects: reach.All, Projects: reach.Projects})
 				if err != nil {
 					return err
 				}
-				runs, err := q.RunsSince(ctx, since)
+				runs, err := q.RunsSince(ctx, db.RunsSinceParams{Since: since, AllProjects: reach.All, Projects: reach.Projects})
 				if err != nil {
 					return err
 				}
@@ -142,7 +143,8 @@ func ProjectTiles(ctx context.Context, q *db.Queries, project uuid.UUID, slug st
 	if err != nil {
 		return Tiles{}, err
 	}
-	judged, err := q.JudgedSince(ctx, db.JudgedSinceParams{Since: store.Timestamp(now.Add(-week)), Now: now, ProjectID: &project})
+	of := ofProject(project)
+	judged, err := q.JudgedSince(ctx, db.JudgedSinceParams{Since: store.Timestamp(now.Add(-week)), Now: now, AllProjects: of.All, Projects: of.Projects, Archived: of.archived})
 	if err != nil {
 		return Tiles{}, err
 	}

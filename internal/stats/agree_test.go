@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/findings"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 )
@@ -142,47 +144,27 @@ func collect(e *env, path string, into *[]counted) {
 	walk(body, "")
 }
 
-func TestEveryCountEqualsTheQueueAtItsFilter(t *testing.T) {
-	e := agreeEnv(t)
-	slugs := []string{"alpha", "beta", "gamma", "delta"}
-	var all []counted
-	for _, path := range []string{
-		"/v1/stats/summary", "/v1/stats/open?by=project", "/v1/stats/open?by=profile&project=alpha", "/v1/stats/open?by=profile&project=beta",
-		"/v1/stats/age", "/v1/stats/age?project=alpha", "/v1/stats/age?project=beta", "/v1/attention", "/v1/attention?project=alpha",
-		"/v1/stats/held?by=agreement&project=alpha", "/v1/stats/held?by=level&project=alpha", "/v1/stats/held?by=profile&project=alpha",
-		"/v1/projects", "/v1/projects/alpha", "/v1/projects/beta", "/v1/projects/gamma", "/v1/projects/delta",
-		"/v1/stats/open?by=profile&project=gamma",
-	} {
-		collect(e, path, &all)
+// shown is what the queue lists at a filter: a project's own, or, with no project, the queue across projects.
+func (e *env) shown(project, line string) int {
+	e.T.Helper()
+	target := "/v1/projects/" + project + "/findings"
+	if project == "" {
+		target = "/v1/findings"
 	}
+	return get[findings.Queue](e, target+"?limit=1&q="+url.QueryEscape(line)).Shown
+}
 
-	// shown is what the queue lists at a filter: a project's own, or, with no project, the queue across projects.
-	shown := func(project, line string) int {
-		var out findings.Queue
-		target := "/v1/projects/" + project + "/findings"
-		if project == "" {
-			target = "/v1/findings"
-		}
-		rec := e.Do(http.MethodGet, target+"?limit=1&q="+url.QueryEscape(line), e.viewer, "")
-		if rec.Code != http.StatusOK {
-			t.Fatalf("the queue of %q at %q answered %d %q", project, line, rec.Code, rec.Body)
-		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-			t.Fatal(err)
-		}
-		return out.Shown
+// requireAgreement reads the counts of the paths, compares each with the queue at its filter, both as the person reads them,
+// and wants the world to prove enough: so many counts, and so many that are not zero.
+func (e *env) requireAgreement(t *testing.T, paths []string, compared, notZero int) {
+	t.Helper()
+	var all []counted
+	for _, path := range paths {
+		collect(e, path, &all)
 	}
 	nonzero := 0
 	for _, c := range all {
-		var want int
-		if c.where.project != "" {
-			want = shown(c.where.project, c.where.line)
-		} else {
-			// The queue across projects arrives later: until it does, the queue of each project, added up, is what it lists.
-			for _, slug := range slugs {
-				want += shown(slug, c.where.line)
-			}
-		}
+		want := e.shown(c.where.project, c.where.line)
 		if c.count != want {
 			t.Errorf("%s counts %d, and the queue of %q in %q lists %d", c.path, c.count, c.where.line, c.where.project, want)
 		}
@@ -190,10 +172,32 @@ func TestEveryCountEqualsTheQueueAtItsFilter(t *testing.T) {
 			nonzero++
 		}
 	}
-	if len(all) < 60 || nonzero < 25 {
+	if len(all) < compared || nonzero < notZero {
 		t.Errorf("%d counts were compared, %d of them not zero: the world proves too little", len(all), nonzero)
 	}
 	t.Logf("%d counts compared with their queues, %d of them not zero", len(all), nonzero)
+}
+
+func TestEveryCountEqualsTheQueueAtItsFilter(t *testing.T) {
+	e := agreeEnv(t)
+	across := []string{"/v1/stats/summary", "/v1/stats/open?by=project", "/v1/stats/age", "/v1/attention", "/v1/projects"}
+	ofAlpha := []string{
+		"/v1/stats/open?by=profile&project=alpha", "/v1/stats/age?project=alpha", "/v1/attention?project=alpha",
+		"/v1/stats/held?by=agreement&project=alpha", "/v1/stats/held?by=level&project=alpha", "/v1/stats/held?by=profile&project=alpha", "/v1/projects/alpha",
+	}
+	e.requireAgreement(t, slices.Concat(across, ofAlpha, []string{
+		"/v1/stats/open?by=profile&project=beta", "/v1/stats/age?project=beta", "/v1/projects/beta", "/v1/projects/gamma", "/v1/projects/delta",
+		"/v1/stats/open?by=profile&project=gamma",
+	}), 60, 25)
+
+	t.Run("a person of one project", func(t *testing.T) {
+		one := *e
+		one.viewer, _ = e.SignInOn("one", authz.Viewer, "alpha")
+		one.requireAgreement(t, slices.Concat(across, ofAlpha), 40, 20)
+		if whole, theirs := e.shown("", "status:all judgement:all"), one.shown("", "status:all judgement:all"); theirs == 0 || theirs >= whole {
+			t.Errorf("they are shown %d findings across projects and the organization's viewer %d, want some and fewer", theirs, whole)
+		}
+	})
 
 	t.Run("the suppressed findings are those the queue lists as suppressed", func(t *testing.T) {
 		const suppressed = "status:open judgement:all suppression:suppressed"
@@ -203,14 +207,14 @@ func TestEveryCountEqualsTheQueueAtItsFilter(t *testing.T) {
 		if rec := e.Do(http.MethodGet, "/v1/projects/alpha", e.viewer, ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &project) != nil {
 			t.Fatalf("the project answered %d %q", rec.Code, rec.Body)
 		}
-		if want := shown("alpha", suppressed); want != 3 || project.Summary.Suppressed != want {
+		if want := e.shown("alpha", suppressed); want != 3 || project.Summary.Suppressed != want {
 			t.Errorf("the project's summary counts %d suppressed findings, and its queue lists %d, want the 3 that were suppressed", project.Summary.Suppressed, want)
 		}
 		var overview struct{ Suppressed int }
 		if rec := e.Do(http.MethodGet, "/v1/stats/summary", e.viewer, ""); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &overview) != nil {
 			t.Fatalf("the overview answered %d %q", rec.Code, rec.Body)
 		}
-		if want := shown("", suppressed); overview.Suppressed != want {
+		if want := e.shown("", suppressed); overview.Suppressed != want {
 			t.Errorf("the overview counts %d suppressed findings, and the queue across projects lists %d", overview.Suppressed, want)
 		}
 	})

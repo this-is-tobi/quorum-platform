@@ -21,7 +21,7 @@ with undecided as (
     where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
       and effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) = 'undecided'
       and effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) = 'none'
-      and (($2::uuid is null and p.archived_at is null) or p.id = $2::uuid)
+      and ($2::boolean or p.id = any($3::uuid[])) and ($4::boolean or p.archived_at is null)
 )
 select
     (count(*) filter (where age <= 7))::int as days_0_7,
@@ -32,8 +32,10 @@ from undecided
 `
 
 type AgeBinsParams struct {
-	Now       time.Time
-	ProjectID *uuid.UUID
+	Now         time.Time
+	AllProjects bool
+	Projects    []uuid.UUID
+	Archived    bool
 }
 
 type AgeBinsRow struct {
@@ -45,7 +47,12 @@ type AgeBinsRow struct {
 
 // The open undecided findings that are shown, in four bins of whole days since they were first seen.
 func (q *Queries) AgeBins(ctx context.Context, arg AgeBinsParams) (AgeBinsRow, error) {
-	row := q.db.QueryRow(ctx, ageBins, arg.Now, arg.ProjectID)
+	row := q.db.QueryRow(ctx, ageBins,
+		arg.Now,
+		arg.AllProjects,
+		arg.Projects,
+		arg.Archived,
+	)
 	var i AgeBinsRow
 	err := row.Scan(
 		&i.Days07,
@@ -77,14 +84,16 @@ left join (
       and effective_suppression(made.suppression_value, made.suppression_expires_at, $1::timestamptz) = 'none'
     group by mp.project_id
 ) waiting on waiting.project_id = p.id
-where ($2::uuid is null and p.archived_at is null) or p.id = $2::uuid
+where ($2::boolean or p.id = any($3::uuid[])) and ($4::boolean or p.archived_at is null)
 group by p.id, p.slug, p.name, lr.number
 order by p.name, p.slug
 `
 
 type AttentionCountsParams struct {
-	Now       time.Time
-	ProjectID *uuid.UUID
+	Now         time.Time
+	AllProjects bool
+	Projects    []uuid.UUID
+	Archived    bool
 }
 
 type AttentionCountsRow struct {
@@ -96,13 +105,18 @@ type AttentionCountsRow struct {
 	Proposals    int32
 }
 
-// For each project, or the one the caller names: the number of its last run that was read, how many open
+// For each project the caller holds, or the one a request names: the number of its last run that was read, how many open
 // undecided findings that run found first, how many open undecided findings were first seen more than 30
 // days ago, and how many proposals wait for a person's answer. The two counts of findings are of the shown
 // findings that are not suppressed; the proposals are read once, for every project, and not once for each, and a proposal
 // whose new finding is suppressed waits for no one: the suppressed finding is work no one has to do.
 func (q *Queries) AttentionCounts(ctx context.Context, arg AttentionCountsParams) ([]AttentionCountsRow, error) {
-	rows, err := q.db.Query(ctx, attentionCounts, arg.Now, arg.ProjectID)
+	rows, err := q.db.Query(ctx, attentionCounts,
+		arg.Now,
+		arg.AllProjects,
+		arg.Projects,
+		arg.Archived,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +148,7 @@ const attentionRuns = `-- name: AttentionRuns :many
            coalesce(r.refusal ->> 'title', '')::text as reason, 0::int as gaps
     from runs r join projects p on p.id = r.project_id
     where r.status = 'refused'
-      and (($1::uuid is null and p.archived_at is null) or p.id = $1::uuid)
+      and ($1::boolean or p.id = any($2::uuid[])) and ($3::boolean or p.archived_at is null)
     order by p.name, p.slug, r.number desc
     limit 8
 )
@@ -143,7 +157,7 @@ union all
     select 'run-stored-unread'::text, p.slug, p.name, r.number, r.quorum_version, ''::text, 0::int
     from runs r join projects p on p.id = r.project_id
     where r.status = 'stored-unread'
-      and (($1::uuid is null and p.archived_at is null) or p.id = $1::uuid)
+      and ($1::boolean or p.id = any($2::uuid[])) and ($3::boolean or p.archived_at is null)
     order by p.name, p.slug, r.number desc
     limit 8
 )
@@ -156,11 +170,17 @@ union all
         select id, org_id, project_id, number, provenance, uploaded_by, quorum_version, view, source, profiles, digest, bytes_gz, size_bytes, status, refusal, family, meta, counts, started_at, duration_ms, received_at, read_at, ingest_ms, profile_facts, claims from runs where project_id = p.id and status = 'read' order by number desc limit 1
     ) r on true
     where run_gaps(r.meta) > 0
-      and (($1::uuid is null and p.archived_at is null) or p.id = $1::uuid)
+      and ($1::boolean or p.id = any($2::uuid[])) and ($3::boolean or p.archived_at is null)
     order by p.name, p.slug
     limit 8
 )
 `
+
+type AttentionRunsParams struct {
+	AllProjects bool
+	Projects    []uuid.UUID
+	Archived    bool
+}
 
 type AttentionRunsRow struct {
 	Kind    string
@@ -172,12 +192,12 @@ type AttentionRunsRow struct {
 	Gaps    int32
 }
 
-// The runs that want a person's eyes, for the project the caller names or every project: those that were
+// The runs that want a person's eyes, of the projects the caller holds or the one a request names: those that were
 // refused, with the problem's title; those stored unread, with the release they name; and each project's last
 // run that was read when its result lists a gap, with the reason of the first. At most 8 of each kind, which
 // is as many as the list shows of any, by project name and then the newest run first.
-func (q *Queries) AttentionRuns(ctx context.Context, projectID *uuid.UUID) ([]AttentionRunsRow, error) {
-	rows, err := q.db.Query(ctx, attentionRuns, projectID)
+func (q *Queries) AttentionRuns(ctx context.Context, arg AttentionRunsParams) ([]AttentionRunsRow, error) {
+	rows, err := q.db.Query(ctx, attentionRuns, arg.AllProjects, arg.Projects, arg.Archived)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +232,7 @@ with first_judgements as (
     join findings f on f.id = d.finding_id
     join projects p on p.id = f.project_id
     where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and f.merged_into is null
-      and (($2::uuid is null and p.archived_at is null) or p.id = $2::uuid)
+      and ($2::boolean or p.id = any($3::uuid[])) and ($4::boolean or p.archived_at is null)
     order by d.finding_id, d.created_at, d.id
 )
 select
@@ -228,7 +248,9 @@ order by 1
 
 type FirstJudgementsParams struct {
 	WindowStart time.Time
-	ProjectID   *uuid.UUID
+	AllProjects bool
+	Projects    []uuid.UUID
+	Archived    bool
 }
 
 type FirstJudgementsRow struct {
@@ -244,7 +266,12 @@ type FirstJudgementsRow struct {
 // batch decision counts. A judgement dated before the finding was first seen counts as made at once: its time
 // is 0 ms.
 func (q *Queries) FirstJudgements(ctx context.Context, arg FirstJudgementsParams) ([]FirstJudgementsRow, error) {
-	rows, err := q.db.Query(ctx, firstJudgements, arg.WindowStart, arg.ProjectID)
+	rows, err := q.db.Query(ctx, firstJudgements,
+		arg.WindowStart,
+		arg.AllProjects,
+		arg.Projects,
+		arg.Archived,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -444,19 +471,27 @@ join findings f on f.id = d.finding_id
 join projects p on p.id = f.project_id
 where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and f.merged_into is null
   and d.created_at > $1::timestamptz and d.created_at <= $2::timestamptz
-  and (($3::uuid is null and p.archived_at is null) or p.id = $3::uuid)
+  and ($3::boolean or p.id = any($4::uuid[])) and ($5::boolean or p.archived_at is null)
 `
 
 type JudgedSinceParams struct {
-	Since     time.Time
-	Now       time.Time
-	ProjectID *uuid.UUID
+	Since       time.Time
+	Now         time.Time
+	AllProjects bool
+	Projects    []uuid.UUID
+	Archived    bool
 }
 
 // How many findings a person judged after the time the caller names and no later than now, batches
 // included: a finding judged twice counts once, and a judgement set back to undecided is no judgement.
 func (q *Queries) JudgedSince(ctx context.Context, arg JudgedSinceParams) (int32, error) {
-	row := q.db.QueryRow(ctx, judgedSince, arg.Since, arg.Now, arg.ProjectID)
+	row := q.db.QueryRow(ctx, judgedSince,
+		arg.Since,
+		arg.Now,
+		arg.AllProjects,
+		arg.Projects,
+		arg.Archived,
+	)
 	var judged int32
 	err := row.Scan(&judged)
 	return judged, err
@@ -469,13 +504,15 @@ join findings f on f.id = d.finding_id
 join projects p on p.id = f.project_id
 where d.axis = 'judgement' and d.decider_type = 'person' and d.value <> 'undecided' and d.batch is null and d.decision_ms is not null
   and f.merged_into is null and d.created_at > $1::timestamptz and d.created_at <= $2::timestamptz
-  and (($3::uuid is null and p.archived_at is null) or p.id = $3::uuid)
+  and ($3::boolean or p.id = any($4::uuid[])) and ($5::boolean or p.archived_at is null)
 `
 
 type MedianDecisionSinceParams struct {
-	Since     time.Time
-	Now       time.Time
-	ProjectID *uuid.UUID
+	Since       time.Time
+	Now         time.Time
+	AllProjects bool
+	Projects    []uuid.UUID
+	Archived    bool
 }
 
 type MedianDecisionSinceRow struct {
@@ -488,7 +525,13 @@ type MedianDecisionSinceRow struct {
 // and is told by its batch, not by its missing time, which a single decision with no time has as well.
 // With none of them there is no median, and decided says so.
 func (q *Queries) MedianDecisionSince(ctx context.Context, arg MedianDecisionSinceParams) (MedianDecisionSinceRow, error) {
-	row := q.db.QueryRow(ctx, medianDecisionSince, arg.Since, arg.Now, arg.ProjectID)
+	row := q.db.QueryRow(ctx, medianDecisionSince,
+		arg.Since,
+		arg.Now,
+		arg.AllProjects,
+		arg.Projects,
+		arg.Archived,
+	)
 	var i MedianDecisionSinceRow
 	err := row.Scan(&i.Decided, &i.MedianMs)
 	return i, err
@@ -562,8 +605,8 @@ const orgOpenByProject = `-- name: OrgOpenByProject :many
 with open_findings as (
     select
         fs.project_id, fs.list,
-        effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
-        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression
+        effective_judgement(fs.judgement, fs.judgement_expires_at, $3::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $3::timestamptz) as suppression
     from finding_state fs
     where fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
@@ -578,9 +621,16 @@ select
     (count(*) filter (where o.suppression = 'suppressed'))::int as suppressed
 from open_findings o
 join projects p on p.id = o.project_id and p.archived_at is null
+    and ($1::boolean or p.id = any($2::uuid[]))
 group by p.id, p.slug, p.name
 order by undecided desc, open desc, p.slug
 `
+
+type OrgOpenByProjectParams struct {
+	AllProjects bool
+	Projects    []uuid.UUID
+	Now         time.Time
+}
 
 type OrgOpenByProjectRow struct {
 	Key            string
@@ -598,19 +648,19 @@ type OrgOpenByProjectRow struct {
 // tables under app_org(); a finding counts as open when its lifecycle is open and its last occurrence was
 // kept or unreviewed, which is what the queue's default list shows. A not exploitable judgement whose time
 // has come reads as undecided at the time the caller says it is (effective_judgement), and a finding's age is
-// the whole days since it was first seen (age_days). A project argument that is none reads every project that
-// is not archived: an archived project is left out of what the organization counts, and read as it was by the
-// query that names it. An alias, a finding a confirmed proposal merged into another, is counted by none of them, and no
+// the whole days since it was first seen (age_days). A query across projects counts the projects the caller holds, every
+// one or those listed, and none for a caller that names neither. An archived project is left out of what they count
+// together, and read as it was when a request names it, which is a list of that one project with archived said. An alias, a finding a confirmed proposal merged into another, is counted by none of them, and no
 // decision of it is: the finding it was merged into is the one they count, and a count says so as `merged_into is null`.
 //
 // A finding whose suppression holds at that time (effective_suppression) is work no one has to do. The counts of what is open
 // hold it, and count how many of them are suppressed; every other count of work to do, the findings a judgement holds, those the
 // panel could not review, those that are old, leaves it out, as the queue does by default: a count and the queue at its filter
 // list the same findings.
-// The projects that hold an open finding, with how many each holds and what its judgement says: undecided
+// The projects the caller holds that hold an open finding, with how many each holds and what its judgement says: undecided
 // first, then open, then slug. The four judgements, and the findings whose suppression holds, add up to open.
-func (q *Queries) OrgOpenByProject(ctx context.Context, now time.Time) ([]OrgOpenByProjectRow, error) {
-	rows, err := q.db.Query(ctx, orgOpenByProject, now)
+func (q *Queries) OrgOpenByProject(ctx context.Context, arg OrgOpenByProjectParams) ([]OrgOpenByProjectRow, error) {
+	rows, err := q.db.Query(ctx, orgOpenByProject, arg.AllProjects, arg.Projects, arg.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -643,15 +693,17 @@ const orgSummaryCounts = `-- name: OrgSummaryCounts :one
 with shown as (
     select
         fs.lifecycle,
-        effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
-        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression,
-        age_days(fs.first_seen_at, $1::timestamptz) as age
+        effective_judgement(fs.judgement, fs.judgement_expires_at, $3::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $3::timestamptz) as suppression,
+        age_days(fs.first_seen_at, $3::timestamptz) as age
     from finding_state fs
     join projects p on p.id = fs.project_id and p.archived_at is null
+        and ($1::boolean or p.id = any($2::uuid[]))
     where fs.list in ('kept', 'unreviewed') and fs.merged_into is null
 )
 select
-    (select count(*) from projects where archived_at is null)::int as projects,
+    (select count(*) from projects p where p.archived_at is null
+        and ($1::boolean or p.id = any($2::uuid[])))::int as projects,
     (count(*) filter (where lifecycle = 'open'))::int as open,
     (count(*) filter (where lifecycle = 'open' and suppression = 'none' and judgement = 'undecided'))::int as undecided,
     (count(*) filter (where lifecycle = 'open' and suppression = 'suppressed'))::int as suppressed,
@@ -659,6 +711,12 @@ select
     (count(*) filter (where suppression = 'none' and age >= 14))::int as stale_of
 from shown
 `
+
+type OrgSummaryCountsParams struct {
+	AllProjects bool
+	Projects    []uuid.UUID
+	Now         time.Time
+}
 
 type OrgSummaryCountsRow struct {
 	Projects   int32
@@ -669,11 +727,11 @@ type OrgSummaryCountsRow struct {
 	StaleOf    int32
 }
 
-// The overview's tiles over every project: how many projects, how many findings are open and how many of
+// The overview's tiles over every project the caller holds: how many projects, how many findings are open and how many of
 // them undecided, how many are suppressed, and how many findings that were first seen 14 days ago or more are
 // shown, and of them how many are open and undecided. A suppressed finding is open and none of the others.
-func (q *Queries) OrgSummaryCounts(ctx context.Context, now time.Time) (OrgSummaryCountsRow, error) {
-	row := q.db.QueryRow(ctx, orgSummaryCounts, now)
+func (q *Queries) OrgSummaryCounts(ctx context.Context, arg OrgSummaryCountsParams) (OrgSummaryCountsRow, error) {
+	row := q.db.QueryRow(ctx, orgSummaryCounts, arg.AllProjects, arg.Projects, arg.Now)
 	var i OrgSummaryCountsRow
 	err := row.Scan(
 		&i.Projects,
@@ -896,12 +954,14 @@ select
 from match_proposals mp
 join finding_state made on made.id = mp.finding_id
 join projects p on p.id = mp.project_id
-where ($2::uuid is null and p.archived_at is null) or p.id = $2::uuid
+where ($2::boolean or p.id = any($3::uuid[])) and ($4::boolean or p.archived_at is null)
 `
 
 type ProposalCountsParams struct {
-	Now       time.Time
-	ProjectID *uuid.UUID
+	Now         time.Time
+	AllProjects bool
+	Projects    []uuid.UUID
+	Archived    bool
 }
 
 type ProposalCountsRow struct {
@@ -910,11 +970,16 @@ type ProposalCountsRow struct {
 	Pending   int32
 }
 
-// How the proposals of a project, or of every project that is not archived, stand: those a person confirmed, those they
+// How the proposals of a project, or of every project the caller holds that is not archived, stand: those a person confirmed, those they
 // split, and those that wait. A superseded proposal is none of them: no person answered it, and it waits for no one, and neither
 // does a proposal whose new finding is suppressed at the time the caller says it is.
 func (q *Queries) ProposalCounts(ctx context.Context, arg ProposalCountsParams) (ProposalCountsRow, error) {
-	row := q.db.QueryRow(ctx, proposalCounts, arg.Now, arg.ProjectID)
+	row := q.db.QueryRow(ctx, proposalCounts,
+		arg.Now,
+		arg.AllProjects,
+		arg.Projects,
+		arg.Archived,
+	)
 	var i ProposalCountsRow
 	err := row.Scan(&i.Confirmed, &i.Split, &i.Pending)
 	return i, err
@@ -1200,8 +1265,15 @@ select
     (count(*) filter (where r.status = 'stored-unread'))::int as stored_unread
 from runs r
 join projects p on p.id = r.project_id and p.archived_at is null
-where r.received_at > $1::timestamptz
+    and ($1::boolean or p.id = any($2::uuid[]))
+where r.received_at > $3::timestamptz
 `
+
+type RunsSinceParams struct {
+	AllProjects bool
+	Projects    []uuid.UUID
+	Since       time.Time
+}
 
 type RunsSinceRow struct {
 	Received     int32
@@ -1211,8 +1283,8 @@ type RunsSinceRow struct {
 
 // The runs the platform received after the time the caller names, whatever became of them: how many, how
 // many of those read list a gap, and how many are stored unread.
-func (q *Queries) RunsSince(ctx context.Context, since time.Time) (RunsSinceRow, error) {
-	row := q.db.QueryRow(ctx, runsSince, since)
+func (q *Queries) RunsSince(ctx context.Context, arg RunsSinceParams) (RunsSinceRow, error) {
+	row := q.db.QueryRow(ctx, runsSince, arg.AllProjects, arg.Projects, arg.Since)
 	var i RunsSinceRow
 	err := row.Scan(&i.Received, &i.WithGap, &i.StoredUnread)
 	return i, err

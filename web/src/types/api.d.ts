@@ -754,7 +754,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The overview's tiles, counted over every project */
+        /** The overview's tiles, counted over every project the person holds a role on */
         get: operations["get-stats-summary"];
         put?: never;
         post?: never;
@@ -1961,7 +1961,7 @@ export interface components {
             open: components["schemas"]["Counted"];
             /**
              * Format: int64
-             * @description The active projects.
+             * @description The active projects the person holds a role on, which every number of the answer is of.
              */
             projects: number;
             /** @description The runs received in the 7 days before asOf. */
@@ -3171,7 +3171,7 @@ export interface operations {
     "get-attention": {
         parameters: {
             query?: {
-                /** @description The project's slug; every project when it is left out. */
+                /** @description The project's slug; every active project the person holds a role on when it is left out. */
                 project?: string;
             };
             header?: never;
@@ -4314,7 +4314,7 @@ export interface operations {
     "get-stats-age": {
         parameters: {
             query?: {
-                /** @description The project's slug; every project when it is left out. */
+                /** @description The project's slug; every active project the person holds a role on when it is left out. */
                 project?: string;
             };
             header?: never;
@@ -4380,7 +4380,7 @@ export interface operations {
     "get-stats-judgement-time": {
         parameters: {
             query?: {
-                /** @description The project's slug; every project when it is left out. */
+                /** @description The project's slug; every active project the person holds a role on when it is left out. */
                 project?: string;
                 /** @description How many weeks, the current one included. */
                 weeks?: number;
@@ -4448,7 +4448,7 @@ export interface operations {
     "stats-proposals": {
         parameters: {
             query?: {
-                /** @description The project's slug; every project that is not archived when it is left out. */
+                /** @description The project's slug; every active project the person holds a role on when it is left out. */
                 project?: string;
             };
             header?: never;

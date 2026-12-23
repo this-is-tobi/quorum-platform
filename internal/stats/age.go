@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/store"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -27,7 +28,7 @@ type AgeBin struct {
 }
 
 type ageInput struct {
-	Project string `query:"project" maxLength:"64" doc:"The project's slug; every project when it is left out."`
+	Project string `query:"project" maxLength:"64" doc:"The project's slug; every active project the person holds a role on when it is left out."`
 }
 
 type ageOutput struct{ Body AgeStats }
@@ -44,12 +45,12 @@ func registerAge(a huma.API, reg *routes.Registry, s *store.Store, clock func() 
 	register(a, reg, "get-stats-age", "/v1/stats/age", "The open undecided findings by whole days since they were first seen", read,
 		func(ctx context.Context, in *ageInput) (*ageOutput, error) {
 			out := AgeStats{DueDates: "none", Bins: []AgeBin{}}
-			asOf, err := snapshot(ctx, s, clock, func(q *db.Queries, now time.Time) error {
-				id, err := projectOf(ctx, q, in.Project)
+			asOf, err := snapshot(ctx, s, clock, read, func(q *db.Queries, reach authz.Reach, now time.Time) error {
+				of, err := scopeOf(ctx, q, reach, in.Project)
 				if err != nil {
 					return err
 				}
-				bins, err := q.AgeBins(ctx, db.AgeBinsParams{Now: now, ProjectID: id})
+				bins, err := q.AgeBins(ctx, db.AgeBinsParams{Now: now, AllProjects: of.All, Projects: of.Projects, Archived: of.archived})
 				if err != nil {
 					return err
 				}

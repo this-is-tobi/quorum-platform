@@ -1,5 +1,5 @@
-// Package stats is what the dashboards draw: the aggregates of a project's findings and runs, and of the
-// organization's. Every number is read from finding_state, the one view that says what a finding is now,
+// Package stats is what the dashboards draw: the aggregates of a project's findings and runs, and of every project's
+// the person who asks holds a role on. Every number is read from finding_state, the one view that says what a finding is now,
 // or from tables under the organization's row-level security, in one repeatable-read snapshot a response,
 // and every count that a queue's filter lists exactly carries that filter, so that the count and the list
 // that opens from it cannot disagree.
@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -66,45 +67,72 @@ func invalid(field, rule string) *problem.Problem {
 	return problem.New(http.StatusUnprocessableEntity, "request.invalid", "The request is not valid: "+field+": "+rule+".")
 }
 
-// projectOf resolves the project a request names, none when it names none: a slug the organization does not
-// hold is the problem project.not-found, and a database error is an error, never read as "no project".
-func projectOf(ctx context.Context, q *db.Queries, slug string) (*uuid.UUID, error) {
-	if slug == "" {
-		return nil, nil
-	}
-	id, err := q.ProjectIDBySlug(ctx, slug)
-	if errors.Is(err, store.ErrNoRows) {
-		return nil, authz.ProjectNotFound()
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &id, nil
+// scope is the projects an aggregate counts: those in reach that are not archived, or the one a request names, archived or
+// not, which is a reach of that project alone. Its zero value counts nothing.
+type scope struct {
+	authz.Reach
+	archived bool
 }
 
-// requiredProjectOf is projectOf for an operation that needs a project: a request that names none is not valid.
-func requiredProjectOf(ctx context.Context, q *db.Queries, slug string) (uuid.UUID, error) {
+// ofProject is the scope of one project.
+func ofProject(id uuid.UUID) scope {
+	return scope{Reach: authz.Reach{Projects: []uuid.UUID{id}}, archived: true}
+}
+
+// scopeOf is what a request asks to count, of the projects in reach: every one when it names none, or the one it names.
+func scopeOf(ctx context.Context, q *db.Queries, reach authz.Reach, slug string) (scope, error) {
+	if slug == "" {
+		return scope{Reach: reach}, nil
+	}
+	id, err := projectOf(ctx, q, reach, slug)
+	if err != nil {
+		return scope{}, err
+	}
+	return ofProject(id), nil
+}
+
+// projectOf resolves the project a request names: a request that names none is not valid, and a slug the organization does
+// not hold, or whose project is out of reach, is the problem project.not-found. A database error is an error, never read as
+// "no project".
+func projectOf(ctx context.Context, q *db.Queries, reach authz.Reach, slug string) (uuid.UUID, error) {
 	if slug == "" {
 		return uuid.Nil, invalid("project", "it is required")
 	}
-	id, err := projectOf(ctx, q, slug)
+	id, err := q.ProjectIDBySlug(ctx, slug)
+	if errors.Is(err, store.ErrNoRows) {
+		return uuid.Nil, authz.ProjectNotFound()
+	}
 	if err != nil {
 		return uuid.Nil, err
 	}
-	return *id, nil
+	if !reach.Holds(id) {
+		return uuid.Nil, authz.ProjectNotFound()
+	}
+	return id, nil
 }
 
 // snapshot reads in one repeatable-read transaction, as the clock says it is, and says when: every number of
-// an answer is of one state of the database.
-func snapshot(ctx context.Context, s *store.Store, clock func() time.Time, fn func(q *db.Queries, now time.Time) error) (time.Time, error) {
+// an answer is of one state of the database. reach is the projects the person who asks holds the permission on,
+// read in the same transaction, which is all that any number may count.
+func snapshot(ctx context.Context, s *store.Store, clock func() time.Time, permission routes.Permission, fn func(q *db.Queries, reach authz.Reach, now time.Time) error) (time.Time, error) {
 	now := store.Timestamp(clock())
-	return now, s.WithOrgSnapshot(ctx, func(q *db.Queries) error { return fn(q, now) })
+	person, err := authn.Require(ctx)
+	if err != nil {
+		return now, err
+	}
+	return now, s.WithOrgSnapshot(ctx, func(q *db.Queries) error {
+		reach, err := authz.ReachOf(ctx, q, person, permission)
+		if err != nil {
+			return err
+		}
+		return fn(q, reach, now)
+	})
 }
 
 // Register adds the aggregate operations to the API and the route table. They need findings.read, but the
-// runs' need runs.read; none names a project in its path, so the permission is the organization's, and the
-// operations that take a project in the query answer project.not-found for a slug the organization does not
-// hold. held is the quorum releases the platform holds, which the attention list reads a stored release by.
+// runs' need runs.read; none names a project in its path, so the permission is asked of any project, every number is of
+// the projects it is held on, and the operations that take a project in the query answer project.not-found for another.
+// held is the quorum releases the platform holds, which the attention list reads a stored release by.
 func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time, held *contracts.Contracts) {
 	registerSummary(a, reg, s, clock)
 	registerOpen(a, reg, s, clock)

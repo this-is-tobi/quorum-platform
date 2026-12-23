@@ -116,8 +116,8 @@ func registerRuns(a huma.API, reg *routes.Registry, s *store.Store, clock func()
 	register(a, reg, "get-stats-runs", "/v1/stats/runs", "The last runs of a project that were read: what they kept, covered, took and cost", authz.RunsRead,
 		func(ctx context.Context, in *runsInput) (*runsOutput, error) {
 			out := RunStats{Runs: []RunStat{}}
-			asOf, err := snapshot(ctx, s, clock, func(q *db.Queries, _ time.Time) error {
-				id, err := requiredProjectOf(ctx, q, in.Project)
+			asOf, err := snapshot(ctx, s, clock, authz.RunsRead, func(q *db.Queries, reach authz.Reach, _ time.Time) error {
+				id, err := projectOf(ctx, q, reach, in.Project)
 				if err != nil {
 					return err
 				}
