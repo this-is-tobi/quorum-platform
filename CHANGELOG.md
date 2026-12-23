@@ -1,5 +1,58 @@
 # Changelog
 
+## [0.5.0](https://github.com/this-is-tobi/quorum-platform/compare/v0.4.0...v0.5.0) (2026-12-23)
+
+
+### Features
+
+* add a hash-chained audit store ([af64930](https://github.com/this-is-tobi/quorum-platform/commit/af6493024c2706983d58a6b3cce36609c779fa39))
+* add the Audit log page ([e6471f5](https://github.com/this-is-tobi/quorum-platform/commit/e6471f54419dcb8e1f562e27a5cfbb49d58de9d0))
+* add the Blind labels page ([c6c204f](https://github.com/this-is-tobi/quorum-platform/commit/c6c204f058021e0b53dd6559e00289b61508b868))
+* add the Teams page and a project's members ([ac208ce](https://github.com/this-is-tobi/quorum-platform/commit/ac208ce2b473f6217cfb4ec9c9d4acb0c0a58ef2))
+* ask for a recent sign-in before a change of who can do what ([8047aa8](https://github.com/this-is-tobi/quorum-platform/commit/8047aa8e4b41109af07cf649207347a1d807d51b))
+* check the audit chain each day and serve its entries ([1d38480](https://github.com/this-is-tobi/quorum-platform/commit/1d384803916eb3cc79bdcd71fdef024ef69266d2))
+* confirm it is you before a change of who can do what ([4c0692e](https://github.com/this-is-tobi/quorum-platform/commit/4c0692e22a82c3ec0a41a1a475cb43b4adc8a449))
+* count only the projects a person holds in every aggregate ([329205f](https://github.com/this-is-tobi/quorum-platform/commit/329205f25862dab828497320f7c334d713097aea))
+* export a project's findings as SARIF ([9a7eb63](https://github.com/this-is-tobi/quorum-platform/commit/9a7eb63804cbd0acec44546b0f002c9007c0c27b))
+* export a project's labels as cases for quorum bench ([7a061bb](https://github.com/this-is-tobi/quorum-platform/commit/7a061bbf025ae45163d90b282cea066a52dadaef))
+* export findings from a project's page ([4d41d6c](https://github.com/this-is-tobi/quorum-platform/commit/4d41d6cea5378732e5146423c20a9b89c2b398c0))
+* give a person or a team a role on one project ([832165f](https://github.com/this-is-tobi/quorum-platform/commit/832165ffc0bb3c0c1455fc52f4d817d674c3df99))
+* narrow the projects, the queue and a batch to the projects a person holds ([a200f75](https://github.com/this-is-tobi/quorum-platform/commit/a200f75c58e85494d1e329ac85756fac9fc1c94e))
+* read a person's role on a project from the organization, teams and the project ([52f0207](https://github.com/this-is-tobi/quorum-platform/commit/52f0207703d5bcbf0d028d57561147fb54854e33))
+* read quorum 0.22.0's results ([5ec8caf](https://github.com/this-is-tobi/quorum-platform/commit/5ec8caf588ab3197c950484db3467e7fbd685b1f))
+* record every act in the audit trail, in its own transaction ([a5dc05d](https://github.com/this-is-tobi/quorum-platform/commit/a5dc05d7bf56386699ebf4dc970c5e94747139aa))
+* refuse chart values that loosen the pods, and test both replicas ([7a9405a](https://github.com/this-is-tobi/quorum-platform/commit/7a9405a0b19f0657ed2a2734476330de42b33641))
+* serve findings to label with no word of the panel's verdict ([50116a4](https://github.com/this-is-tobi/quorum-platform/commit/50116a44eb0b5b80309025cf1cd2349f4b329d20))
+* show a project's labels and how far two people agree ([48f709b](https://github.com/this-is-tobi/quorum-platform/commit/48f709b949cbb5cbcbc25006183b17d81eba82ae))
+* show each project's controls by the role held on it ([dd595ad](https://github.com/this-is-tobi/quorum-platform/commit/dd595ad0cff13e3427a633ab6ad14aea047258a4))
+* wait for the database at the start, and hold the log to naming nobody ([7fe8b78](https://github.com/this-is-tobi/quorum-platform/commit/7fe8b788db9917edebc54b7ad42a54154579f800))
+
+
+### Bug Fixes
+
+* answer the start of a device sign-in alike for every project ([abf3d49](https://github.com/this-is-tobi/quorum-platform/commit/abf3d49eafbef4a042a21011d480283904c834b6))
+* begin a sign-in only when the person asks for one ([eb4383d](https://github.com/this-is-tobi/quorum-platform/commit/eb4383d18b991148526c21f0471c91c85a58f4ba))
+* give the pod the memory its worst moment takes ([78eaeb6](https://github.com/this-is-tobi/quorum-platform/commit/78eaeb6b58e8f73ef6bec17d3e29be01208ad2bf))
+* keep a panic of a background task from ending the platform ([230d156](https://github.com/this-is-tobi/quorum-platform/commit/230d1567ea03169596191e18bded0a59fee4eef0))
+* keep the queue in place when the list of projects arrives ([a613933](https://github.com/this-is-tobi/quorum-platform/commit/a61393324aab31b39a47d3ed6239bd9c9d2368d7))
+* leave Go room under the container's memory limit ([7f404ef](https://github.com/this-is-tobi/quorum-platform/commit/7f404ef3f6c858a29e6e68850f182ab7d83579c0))
+* name the project on the runs page as the other pages do ([951eae8](https://github.com/this-is-tobi/quorum-platform/commit/951eae86d9c7f4b1a2033de602db605d1e2026a6))
+
+
+### Performance Improvements
+
+* read the step-up dialog's code when an act first needs it ([c30e4a4](https://github.com/this-is-tobi/quorum-platform/commit/c30e4a43ce319160972ca25944d42f4a68676e60))
+
+
+### Code Refactoring
+
+* say what each route asks its permission of ([eb658bc](https://github.com/this-is-tobi/quorum-platform/commit/eb658bcd25ee1e7850ae3717c884351d5042b058))
+
+
+### Dependencies
+
+* run Vite with Bun, as the image does ([05ea660](https://github.com/this-is-tobi/quorum-platform/commit/05ea6604fc16f5165ae36c87885f841f75e7ffbb))
+
 ## [0.4.0](https://github.com/this-is-tobi/quorum-platform/compare/v0.3.0...v0.4.0) (2026-12-23)
 
 
