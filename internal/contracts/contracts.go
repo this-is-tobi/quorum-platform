@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"sync"
@@ -27,15 +28,22 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// The three files of a release the platform reads, in the order a manifest lists them.
+// The files of a release the platform reads.
 const (
 	ResultSchema     = "result.schema.json"
 	PublicViewSchema = "public-view.schema.json"
 	VectorsFile      = "inert-text.vectors.json"
+	// PanelSuiteSchema is what quorum bench reads a suite of labelled findings by. The platform writes suites and reads none, so the
+	// newest release's is the one it needs, and a release held from before it wrote any has none.
+	PanelSuiteSchema = "panel-suite.schema.json"
 )
 
-// Files are the names of the files vendored for each release.
-var Files = []string{ResultSchema, PublicViewSchema, VectorsFile}
+// Files are the names of the files each release held has, which its results are read with, and Vendored of those a release is
+// vendored with.
+var (
+	Files    = []string{ResultSchema, PublicViewSchema, VectorsFile}
+	Vendored = append(slices.Clone(Files), PanelSuiteSchema)
+)
 
 // embedded is every release vendored and the manifest that lists them.
 //
@@ -67,6 +75,8 @@ type release struct {
 	// count in UTF-16 units.
 	lengths map[string][]lengthSite
 	vectors []byte
+	// suite is the compiled schema of a panel suite, nil for a release held without it.
+	suite *jsonschema.Schema
 }
 
 // Contracts are the releases the platform holds, in order of their versions. It is read-only once
@@ -102,8 +112,8 @@ const manifestName = "manifest.json"
 // New reads the releases a tree holds: manifest.json at its root, and <version>/<file> for each
 // file of each release the manifest lists. It refuses a manifest that lists what the platform
 // cannot read, a version twice, a pre-release or a build, a family none or one it has no
-// cross-checks for, a file missing or one more than the three, and a file whose SHA-256 is not the
-// manifest's.
+// cross-checks for, a file missing or one more than a release is vendored with, and a file whose
+// SHA-256 is not the manifest's.
 func New(root fs.FS) (*Contracts, error) {
 	raw, err := fs.ReadFile(root, manifestName)
 	if err != nil {
@@ -143,14 +153,16 @@ func readRelease(root fs.FS, entry Entry) (*release, error) {
 	if _, known := families[entry.Family]; !known {
 		return nil, fmt.Errorf("is of the family %q, whose results no cross-check of this platform reads", entry.Family)
 	}
-	if len(entry.Files) != len(Files) {
-		return nil, fmt.Errorf("lists %d files, want %d: %v", len(entry.Files), len(Files), Files)
+	for _, name := range Files {
+		if _, listed := entry.Files[name]; !listed {
+			return nil, fmt.Errorf("does not list %s", name)
+		}
 	}
 	contents := map[string][]byte{}
-	for _, name := range Files {
-		want, listed := entry.Files[name]
-		if !listed {
-			return nil, fmt.Errorf("does not list %s", name)
+	for _, name := range slices.Sorted(maps.Keys(entry.Files)) {
+		want := entry.Files[name]
+		if !slices.Contains(Vendored, name) {
+			return nil, fmt.Errorf("lists %q, which is none of %v", name, Vendored)
 		}
 		if len(want) != 64 {
 			return nil, fmt.Errorf("lists %s with a digest of %d characters, want 64", name, len(want))
@@ -174,6 +186,12 @@ func readRelease(root fs.FS, entry Entry) (*release, error) {
 			return nil, err
 		}
 		r.schemas[view], r.lengths[view] = schema, sites
+	}
+	if suite, listed := contents[PanelSuiteSchema]; listed {
+		var err error
+		if r.suite, _, err = compile(entry.Version, PanelSuiteSchema, suite); err != nil {
+			return nil, err
+		}
 	}
 	return r, nil
 }

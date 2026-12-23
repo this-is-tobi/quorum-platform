@@ -70,6 +70,8 @@ describe('what an entry of the audit trail says', () => {
     ['said finding #9 is not finding #3', line('match.split', { object: { type: 'finding', id: '9' }, project: acme, detail: { finding: 9, other: 3 } })],
     ['labelled finding #3 blind', line('label.answered', { object: finding, project: acme, detail: { finding: 3, stage: 'blind' } })],
     ['exported 41 findings as SARIF', line('export.made', { object: { type: 'project', id: 'x' }, project: acme, detail: { format: 'sarif', suppressed: false, results: 41, leftOut: 3, sha256: '0'.repeat(64) } })],
+    ['exported 48 cases for quorum bench, to tune with', line('export.made', { object: { type: 'project', id: 'x' }, project: acme, detail: { format: 'bench-cases', split: 'tune', results: 48, leftOut: 3, sha256: '0'.repeat(64) } })],
+    ['exported 1 case for quorum bench, held out', line('export.made', { object: { type: 'project', id: 'x' }, project: acme, detail: { format: 'bench-cases', split: 'held-out', results: 1, leftOut: 0, sha256: '0'.repeat(64) } })],
     ['exported 1 finding as SARIF, with those set aside', line('export.made', { object: { type: 'project', id: 'x' }, project: acme, detail: { format: 'sarif', suppressed: true, results: 1, leftOut: 0, sha256: '0'.repeat(64) } })],
     ['changed their label of finding #3', line('label.answered', { object: finding, project: acme, detail: { finding: 3, stage: 'revised' } })],
   ])('%s', (words, written) => {

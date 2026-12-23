@@ -145,7 +145,7 @@ func TestThePairIsTheFirstTwoBlindAnswers(t *testing.T) {
 		"one person's two answers are no pair": {[]labels.Word{said(ada, blind, "true", 1), ofAlias(said(ada, blind, "false", 2))}, labels.LabelPairs{}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := labels.ProgressOf([][]labels.Word{tc.words}).Pairs; got != tc.want {
+			if got := labels.ProgressOf([]labels.Said{{Words: tc.words}}).Pairs; got != tc.want {
 				t.Errorf("the pairs are %+v, want %+v", got, tc.want)
 			}
 		})
@@ -153,10 +153,10 @@ func TestThePairIsTheFirstTwoBlindAnswers(t *testing.T) {
 }
 
 // pairs is as many findings as asked, each answered blind by two people.
-func pairs(n int, first, second string) [][]labels.Word {
-	out := make([][]labels.Word, n)
+func pairs(n int, first, second string) []labels.Said {
+	out := make([]labels.Said, n)
 	for i := range out {
-		out[i] = []labels.Word{said(ada, blind, first, 1), said(ben, blind, second, 2)}
+		out[i].Words = []labels.Word{said(ada, blind, first, 1), said(ben, blind, second, 2)}
 	}
 	return out
 }
@@ -167,9 +167,9 @@ func TestTheProgressCountsTheLabels(t *testing.T) {
 	findings = append(findings, pairs(5, "true", "false")...)
 	findings = append(findings, pairs(3, "false", "true")...)
 	findings = append(findings,
-		[]labels.Word{said(ada, judged, "true", 1)},
-		[]labels.Word{said(ada, blind, "unsure", 1)},
-		[]labels.Word{said(ada, blind, "true", 1), said(ada, revised, "false", 2)},
+		labels.Said{Words: []labels.Word{said(ada, judged, "true", 1)}},
+		labels.Said{Words: []labels.Word{said(ada, blind, "unsure", 1)}},
+		labels.Said{Words: []labels.Word{said(ada, blind, "true", 1), said(ada, revised, "false", 2)}},
 	)
 	got := labels.ProgressOf(findings)
 	want := labels.LabelProgress{

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 )
 
 // hidden is quorum's class of the characters a person cannot see: the control, format and surrogate characters,
@@ -66,6 +67,24 @@ func Plain(text string, limit int) string {
 		plain.WriteRune(ellipsis)
 	}
 	return plain.String()
+}
+
+// Visible is the text with every hidden character shown as Line shows it and nothing else of it changed, for a reader that must have
+// what was written: as many of its characters as fit in limit UTF-16 units, which quorum counts a text in. No label is cut.
+func Visible(text string, limit int) string {
+	var shown strings.Builder
+	units := 0
+	for _, r := range text {
+		one := visible(string(r))
+		for _, c := range one {
+			units += utf16.RuneLen(c)
+		}
+		if units > limit {
+			break
+		}
+		shown.WriteString(one)
+	}
+	return shown.String()
 }
 
 // ellipsis is what follows a text that was cut.

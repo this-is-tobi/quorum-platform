@@ -695,9 +695,10 @@ func TestAThirdExportWaits(t *testing.T) {
 		return err == nil && waiting >= 2
 	})
 
-	// Were the third let through it would wait too, so it is given a time to be refused in.
+	// The third asks for the other kind of file, which takes a place among the same two. Were it let through it would be answered that
+	// there is no case.
 	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() { answered <- e.get(e.tia, "") }()
+	go func() { answered <- e.getCases(e.tia, tune) }()
 	var third *httptest.ResponseRecorder
 	select {
 	case third = <-answered:

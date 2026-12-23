@@ -137,7 +137,8 @@ var Details = map[Action]map[string]Kind{
 	MatchSplit:     {"finding": Whole, "other": Whole},
 	// What the person answered is not here: who reads the trail labels too.
 	LabelAnswered: {"finding": Whole, "stage": Text},
-	ExportMade:    {"format": Text, "suppressed": Flag, "results": Whole, "leftOut": Whole, "sha256": Text},
+	// What a file was asked for with is of its format: suppressed of SARIF's, and split of the bench cases'.
+	ExportMade: {"format": Text, "suppressed": Flag, "split": Text, "results": Whole, "leftOut": Whole, "sha256": Text},
 }
 
 // Entry is one act, as the code that did it says it.

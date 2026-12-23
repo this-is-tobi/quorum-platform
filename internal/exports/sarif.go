@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"compress/gzip"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -53,14 +51,6 @@ const (
 	leftNoPath   = "no-path"
 	leftBounds   = "over-bounds"
 )
-
-// Document is a file as it is sent, with what the audit trail keeps of it.
-type Document struct {
-	Bytes   []byte
-	SHA256  string
-	Results int
-	LeftOut int
-}
 
 // contents is what a file is made of: the project and what is known of it, and which findings it holds.
 type contents struct {
@@ -223,8 +213,7 @@ func sarif(in contents) (Document, error) {
 		return Document{}, err
 	}
 	out.Write(tail)
-	sum := sha256.Sum256(out.Bytes())
-	return Document{Bytes: out.Bytes(), SHA256: hex.EncodeToString(sum[:]), Results: written, LeftOut: total}, nil
+	return documentOf(out.Bytes(), written, total), nil
 }
 
 // counter is how many bytes were written to it.

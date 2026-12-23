@@ -1,6 +1,6 @@
 # Blind labels and exports
 
-This page says how to measure the panel with labels, and how to take [a project's findings to another tool](#exporting-the-findings-of-a-project).
+This page says how to measure the panel with labels, how to take [a project's findings to another tool](#exporting-the-findings-of-a-project), and how to take [its labels to `quorum bench`](#exporting-the-labels-for-quorum-bench).
 
 How often is the panel right? The decisions of a project cannot say: whoever decides a finding has read its level and its votes, and reads the claim in their light. A **blind label** is what a person says of a finding's claim before the platform shows them what the panel said of it, so the two can be compared.
 
@@ -133,7 +133,7 @@ One result for each open finding that its last run kept or left unreviewed, or t
 
 In a project with [public views](./20-runs-and-history.md#the-run-view), `runs[0].properties.publicViews` says how many of its runs withhold their discarded findings.
 
-Two files are made at once. A third request is answered `503` `export.busy`: try it again in a few seconds.
+Two files are made at once, of either format. A third request is answered `503` `export.busy`: try it again in a few seconds.
 
 ### For GitHub code scanning
 
@@ -181,6 +181,59 @@ jobs:
 Import the file as a scan of the type `SARIF`, with `?suppressed=true`: DefectDojo reads the suppressions, and records what people set aside as false positives that are not active.
 
 The test type it makes is `quorum (SARIF)`. By default DefectDojo knows a finding again by its title, line, file and description, which change when a run words the claim otherwise. An instance that sets the deduplication of this test type to `unique_id_from_tool` knows it by quorum's fingerprint, which each result holds.
+
+## Exporting the labels for quorum bench
+
+`quorum bench` measures the panel on findings whose truth is known: it hands the panel each one and counts what it keeps, with one configuration or several. A project's labels are such findings, so the platform writes them as the suite the bench reads, [a panel suite](https://github.com/this-is-tobi/quorum/blob/main/docs/20-using/70-bench.md#panel-suites).
+
+There are two files, so that what you tune is not tested on what you tuned it with:
+
+| File | What it is for | Its address |
+| --- | --- | --- |
+| `<project>-tune.yaml` | Trying prompts, guidelines, models and lenses, as often as you like | `/v1/projects/<project>/exports/bench-cases?split=tune` |
+| `<project>-held-out.yaml` | Testing what you chose, once you chose it | `/v1/projects/<project>/exports/bench-cases?split=held-out` |
+
+**The held-out file must never tune a prompt or a guideline.** Once you change something because of what it says, it tests nothing any more. It holds about one case in five, and [blind labels](#what-the-labels-say) alone.
+
+Both need `findings.export`, as the findings do, and the project's repository, in its settings, as `https://<host>/<owner>/<name>`. Without one the answer is `409` `export.no-repository`, and `409` `export.no-case` when no label makes a case of the file yet. The audit trail says who took which.
+
+### Running them
+
+Give the file a directory of its own as `suite.yaml`, and check it before you spend a token:
+
+```bash
+mkdir acme-payments-tune
+mv ~/Downloads/acme-payments-tune.yaml acme-payments-tune/suite.yaml
+git clone https://github.com/example/acme-payments clones/github.com/example/acme-payments
+quorum bench --dry-run --clones clones -c quorum.yaml acme-payments-tune
+```
+
+quorum reads the code of a case from your clone and fetches nothing. The dry run checks the file whole, names each commit that a clone lacks, with how deep to fetch it, and calls no model.
+
+- **A commit no branch holds,** as a pull request's after a squash, is not in a new clone. Fetch it by its id: `git -C clones/github.com/example/acme-payments fetch origin <commit>`.
+- **Every configuration runs the profile of every case** and leaves `relatedCode` off, since the bench turns it on and off itself.
+- **`--case <id>` runs the cases you name.** Use it to go past one that a configuration refuses, such as a scanner's finding with no rule, of a profile that requires one.
+
+### What a case is
+
+A finding with [a label](#what-the-labels-say), true or false, makes one case:
+
+- **The claim is the one that somebody first spoke of,** with the commit and the change its run read. A later run that words the finding otherwise changes nothing, so a case keeps its id and its file for good. Only its label, its note and the places that refute it follow what people say.
+- **The id** is the project, the run, the file's name and the line, `acme-payments-41-app-12`. It decides the file: the first byte of its SHA-256 is below 51 for a held-out case.
+- **The note** says how it was labelled, `true by 2 people, blind, agreed; from run 41`. It names nobody.
+- **`refutedBy`** is the places that a judgement `false` for `checked-elsewhere` names. Those that quorum would read otherwise are left out: the judgement was made on another commit, or the place is in a file that the change of a range touches, whose lines quorum reads as they were before it.
+- **The claim is as the panel read it,** a mention and an address with it, but for a hidden character, which is shown. A file is for the bench, and not for a page.
+
+**What makes no case is counted.** `GET /v1/projects/{project}/exports` says how many cases and findings each file would hold now, and `benchCases.leftOut` how many findings that people spoke of make no case:
+
+| Key | Why |
+| --- | --- |
+| `no-label` | Nobody said true or false: they could not tell, or said that it is not exploitable |
+| `disagreement` | As many people said true as false |
+| `no-commit` | The run names no commit to read the claim at again: a review of changes that were in none |
+| `no-line`, `no-path`, `no-text` | The finding has no line, its file is no place in a repository, or its claim or its category is empty |
+| `not-blind` | Its id is a held-out one, and its label is not blind. It is in neither file, or it would tune what it should test |
+| `over-bounds` | It is past what quorum reads of a suite, 1,000 cases or 1 MiB. The claims that were spoken of last stay |
 
 ## Next
 

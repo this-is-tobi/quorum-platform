@@ -28,6 +28,7 @@ func newRelease(version string) release {
 		contracts.ResultSchema:     []byte(`{"title":"result of ` + version + `"}` + "\n"),
 		contracts.PublicViewSchema: []byte(`{"title":"view of ` + version + `"}` + "\n"),
 		contracts.VectorsFile:      []byte(`{"format":"quorum-inert-text/1"}` + "\n"),
+		contracts.PanelSuiteSchema: []byte(`{"title":"suite of ` + version + `"}` + "\n"),
 		// Files the platform does not read, which a release lists all the same.
 		"progress.schema.json": []byte(`{"title":"progress"}` + "\n"),
 		"quorum_linux_amd64":   []byte("a binary"),
@@ -99,7 +100,7 @@ func TestVendorQuorumChecksTheSumsAndWritesTheManifest(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("exit %d, stderr %q, want 0 and nothing", code, stderr)
 	}
-	for _, name := range contracts.Files {
+	for _, name := range contracts.Vendored {
 		got, err := os.ReadFile(filepath.Join(root, "9.9.9", name))
 		if err != nil || !bytes.Equal(got, first.files[name]) {
 			t.Errorf("9.9.9/%s = %q, %v, want the release's bytes", name, got, err)
@@ -108,16 +109,16 @@ func TestVendorQuorumChecksTheSumsAndWritesTheManifest(t *testing.T) {
 			t.Errorf("stdout %q does not say %s's digest", stdout, name)
 		}
 	}
-	// Only the three files the platform reads are written.
+	// Only the files the platform reads are written.
 	entries, err := os.ReadDir(filepath.Join(root, "9.9.9"))
-	if err != nil || len(entries) != len(contracts.Files) {
-		t.Errorf("9.9.9 holds %d files (%v), want the %d the platform reads", len(entries), err, len(contracts.Files))
+	if err != nil || len(entries) != len(contracts.Vendored) {
+		t.Errorf("9.9.9 holds %d files (%v), want the %d the platform reads", len(entries), err, len(contracts.Vendored))
 	}
 	manifest := manifestOf(t, root)
 	if len(manifest.Versions) != 1 || manifest.Versions[0].Version != "9.9.9" || manifest.Versions[0].Family != "v1" {
 		t.Fatalf("manifest %+v, want 9.9.9 in family v1", manifest)
 	}
-	for _, name := range contracts.Files {
+	for _, name := range contracts.Vendored {
 		if got := manifest.Versions[0].Files[name]; got != digest(first.files[name]) {
 			t.Errorf("manifest holds %s for %s, want %s", got, name, digest(first.files[name]))
 		}

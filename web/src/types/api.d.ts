@@ -417,6 +417,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the files of a project would hold
+         * @description How many findings and cases each file would hold now and leave out, so that a person knows before they take one. It makes no file, records nothing and names no finding.
+         */
+        get: operations["get-exports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/exports/bench-cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The labelled findings of a project as cases for quorum bench
+         * @description A panel suite of quorum's, `suite.yaml`, with a case for each finding people labelled true or false: the repository, the commit its run read, the claim as the panel read it, and the label. A case is of the first claim somebody spoke of, so its id and what it asks never change, and it is held out or not by a hash of its id: a held-out case is always of a blind label, and one that is not is in neither file. At most 1,000 cases and 1 MiB, the newest labels first. The project needs a repository (409 export.no-repository), and a file with no case is refused (409 export.no-case). It is recorded, and waits, as the other file does.
+         */
+        get: operations["export-bench-cases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project}/exports/sarif": {
         parameters: {
             query?: never;
@@ -1696,6 +1736,71 @@ export interface components {
              * @description The time it expired.
              */
             on: string;
+        };
+        ExportedCases: {
+            /** @description The held-out cases. */
+            heldOut: components["schemas"]["ExportedSplit"];
+            /** @description How many findings that people spoke of make no case, by why: no-label, nobody said true or false; disagreement, as many said the one as the other; no-commit, no-line, no-path and no-text, what quorum needs to read the claim again; not-blind, held out by its id with a label that is not blind; and over-bounds, past 1,000 cases or 1 MiB. */
+            leftOut: {
+                [key: string]: number;
+            };
+            /** @description The cases to tune with. */
+            tune: components["schemas"]["ExportedSplit"];
+        };
+        ExportedFindings: {
+            /**
+             * Format: int64
+             * @description How many more it would hold with suppressed=true: those people judged false or not exploitable, or suppressed.
+             */
+            dismissed: number;
+            /** @description How many are left out either way, by why: no-path, their file is no place in a repository, and over-bounds, past 25,000 results. */
+            leftOut: {
+                [key: string]: number;
+            };
+            /**
+             * Format: int64
+             * @description How many findings, with those people set aside left out. A file that would pass GitHub's 10 MB holds fewer, and says how many in its properties.
+             */
+            results: number;
+        };
+        ExportedSplit: {
+            /**
+             * Format: int64
+             * @description How many.
+             */
+            cases: number;
+            /**
+             * Format: int64
+             * @description How many are labelled false.
+             */
+            false: number;
+            /**
+             * Format: int64
+             * @description How many of them are labelled true.
+             */
+            true: number;
+        };
+        ExportedViews: {
+            /**
+             * Format: int64
+             * @description How many runs of the project were read.
+             */
+            of: number;
+            /**
+             * Format: int64
+             * @description How many are.
+             */
+            runs: number;
+        };
+        Exports: {
+            /** @description How far the labels the cases are made of are, as get-labels answers it. */
+            agreement: components["schemas"]["LabelProgress"];
+            /** @description The two files of cases for quorum bench. */
+            benchCases: components["schemas"]["ExportedCases"];
+            /** @description How many of the project's runs withhold what their panel discarded. */
+            publicViews: components["schemas"]["ExportedViews"];
+            /** @description The file of SARIF 2.1.0. */
+            sarif: components["schemas"]["ExportedFindings"];
         };
         FailedVote: {
             /** @description quorum's word for the failure: http, timeout, no-answer and the others the result's schema lists. */
@@ -4396,6 +4501,75 @@ export interface operations {
                 };
             };
             /** @description Any problem: authz.denied, project.not-found, device.unknown-code, project.archived, request.throttled or request.invalid. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Exports"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "export-bench-cases": {
+        parameters: {
+            query: {
+                /** @description Which file: tune holds the cases to tune a prompt or a guideline with, and held-out those that test what was tuned, about one in five. */
+                split: "tune" | "held-out";
+            };
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, as an attachment named after the project and the split. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/yaml": string;
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

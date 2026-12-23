@@ -71,9 +71,9 @@ func TestEveryVendoredFileMatchesItsManifestDigest(t *testing.T) {
 	}
 
 	listed := map[string]bool{"quorum/manifest.json": true}
-	for _, entry := range manifest.Versions {
-		if len(entry.Files) != len(Files) {
-			t.Errorf("quorum %s lists %d files, want the %d a release is vendored with", entry.Version, len(entry.Files), len(Files))
+	for i, entry := range manifest.Versions {
+		if _, suites := entry.Files[PanelSuiteSchema]; !suites && i == len(manifest.Versions)-1 {
+			t.Errorf("quorum %s, the newest release held, lists no %s, which an export of cases is checked against: vendor it again", entry.Version, PanelSuiteSchema)
 		}
 		for name, want := range entry.Files {
 			file := path.Join("quorum", entry.Version, name)
@@ -125,6 +125,85 @@ func TestLoadHoldsEveryReleaseItVendoredAndRefusesNothing(t *testing.T) {
 	if again, _ := Load(); again != c {
 		t.Error("Load compiled the schemas a second time: they are compiled once")
 	}
+}
+
+// A suite is held to the schema of the newest release that has one: the older releases held have none, and need none.
+func TestASuiteIsHeldToTheNewestSchemaOfOne(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		suite = `{"name":"acme-tune","kind":"panel","cases":[{"id":"acme-1-app-4","repo":"https://github.com/example/project",
+			"commit":"2222222222222222222222222222222222222222","change":{"paths":["src/app.js"]},"label":true,"labelSource":"hand",
+			"finding":{"profile":"security","file":"src/app.js","line":4,"category":"command-injection","claim":"It runs a shell."}}]}`
+		noLine = `{"name":"acme-tune","kind":"panel","cases":[{"id":"acme-1-app-0","repo":"https://github.com/example/project",
+			"commit":"2222222222222222222222222222222222222222","change":{"paths":["src/app.js"]},"label":true,"labelSource":"hand",
+			"finding":{"profile":"security","file":"src/app.js","line":0,"category":"command-injection","claim":"It runs a shell."}}]}`
+	)
+	if err := c.CheckSuite([]byte(suite)); err != nil {
+		t.Errorf("a suite of quorum's own page is refused: %v", err)
+	}
+	for name, doc := range map[string]string{"a case with no line": noLine, "no case": `{"name":"acme-tune","kind":"panel","cases":[]}`, "no JSON": "name: acme-tune"} {
+		if err := c.CheckSuite([]byte(doc)); err == nil {
+			t.Errorf("a suite with %s passes", name)
+		}
+	}
+	if err := held(t, "0.18.0").CheckSuite([]byte(suite)); err == nil || !strings.Contains(err.Error(), PanelSuiteSchema) {
+		t.Errorf("with no schema of a suite held the check says %v, want an error that names the file", err)
+	}
+	if err := (*Contracts)(nil).CheckSuite([]byte(suite)); err == nil {
+		t.Error("with no release held a suite passes")
+	}
+}
+
+// Two releases that have the schema: the older's here takes no suite at all.
+func TestASuiteIsNotHeldToTheOlderOfTwoSchemas(t *testing.T) {
+	newest, err := fs.ReadFile(embedded, path.Join("quorum", "0.22.0", PanelSuiteSchema))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := releasesFS(t, "v1", "0.21.0", "0.22.0")
+	list(t, tree, 0, PanelSuiteSchema, []byte(`{"not":{}}`))
+	list(t, tree, 1, PanelSuiteSchema, newest)
+	c, err := New(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = c.CheckSuite([]byte(`{"name":"acme-tune","kind":"panel","cases":[{"id":"acme-1-app-4","repo":"https://github.com/example/project",
+		"commit":"2222222222222222222222222222222222222222","change":{"paths":["src/app.js"]},"label":true,"labelSource":"hand",
+		"finding":{"profile":"security","file":"src/app.js","line":4,"category":"command-injection","claim":"It runs a shell."}}]}`))
+
+	if err != nil {
+		t.Errorf("the suite is refused: %v, want it held to the schema of 0.22.0", err)
+	}
+}
+
+func TestNewRefusesAFileItDoesNotKnow(t *testing.T) {
+	tree := releasesFS(t, "v1", "0.18.0")
+	list(t, tree, 0, "other.json", []byte("{}"))
+
+	if _, err := New(tree); err == nil || !strings.Contains(err.Error(), "other.json") {
+		t.Errorf("New = %v, want a refusal that names the file", err)
+	}
+}
+
+// list adds a file to the nth release of a tree, and its digest to the manifest.
+func list(t *testing.T, tree fstest.MapFS, nth int, name string, content []byte) {
+	t.Helper()
+	var manifest Manifest
+	if err := json.Unmarshal(tree["manifest.json"].Data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(content)
+	manifest.Versions[nth].Files[name] = hex.EncodeToString(sum[:])
+	tree[path.Join(manifest.Versions[nth].Version, name)] = &fstest.MapFile{Data: content}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree["manifest.json"] = &fstest.MapFile{Data: data}
 }
 
 func TestNewRefusesAFileThatDiffersFromItsDigest(t *testing.T) {

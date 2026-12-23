@@ -1,7 +1,8 @@
 -- name: ExportedProject :one
--- What a file of a project's findings says of the project: its default branch, how many of its runs were read, how many of those
+-- What a file of a project's findings says of the project: its repository, its default branch, how many of its runs were read, how many of those
 -- are public views, which withhold what their panel discarded, and the release of quorum that wrote the newest.
 select
+    p.repository,
     p.default_branch,
     count(r.id)::int as runs,
     (count(r.id) filter (where r.view = 'public'))::int as public_views,
@@ -107,3 +108,62 @@ left join lateral (
 ) vs on true
 where fs.id = any(sqlc.arg(findings)::uuid[])
 order by array_position(sqlc.arg(findings)::uuid[], fs.id);
+
+-- name: LabelledClaims :many
+-- The claims of a project that people spoke of, finding by finding and in the order they spoke, a row for each time: the claim an
+-- answer was given for, or, since a judgement names none, the last one of the finding that was read when it was made, and its first
+-- when the clocks say that none was. With what the run's review read, and the places that refute the claim when the judgement holds
+-- and names some. What was said of a finding merged into another is of that one, by the claim it was said of. Nothing here changes
+-- with a later run: an answer, a decision and an occurrence are only added.
+with said as (
+    select coalesce(f.merged_into, f.id) as finding, a.id, a.created_at as at, a.occurrence_id as occurrence, null::jsonb as refuted_by
+    from label_answers a join findings f on f.id = a.finding_id
+    where f.project_id = sqlc.arg(project)::uuid
+    union all
+    select coalesce(f.merged_into, f.id), d.id, d.created_at, read.id,
+        case when not exists (select 1 from decisions s where s.supersedes = d.id) then d.locations end
+    from decisions d
+    join findings f on f.id = d.finding_id
+    cross join lateral (
+        select o.id
+        from occurrences o join runs r on r.id = o.run_id
+        where o.finding_id = f.id
+        order by (r.read_at <= d.created_at) desc, case when r.read_at <= d.created_at then -r.number else r.number end
+        limit 1
+    ) read
+    where f.project_id = sqlc.arg(project)::uuid and d.axis = 'judgement' and d.decider_type = 'person' and d.value in ('true', 'false')
+)
+select
+    s.finding::uuid as finding, s.at::timestamptz as at, coalesce(s.refuted_by, '[]'::jsonb)::jsonb as refuted_by,
+    r.id as run_id, r.number as run, r.received_at,
+    coalesce(r.source ->> 'kind', '')::text as source_kind,
+    coalesce(r.source ->> 'base', '')::text as base,
+    coalesce(r.source ->> 'head', '')::text as head,
+    coalesce(r.source ->> 'commit', '')::text as source_commit,
+    f.number, f.profile, f.file, coalesce(o.category, f.category)::text as category, coalesce(o.rule, '')::text as rule,
+    o.summary, coalesce(o.line, 0)::int as line
+from said s
+join occurrences o on o.id = s.occurrence
+join runs r on r.id = o.run_id
+join findings f on f.id = o.finding_id
+order by s.finding, s.at, s.id;
+
+-- name: ChangedFiles :many
+-- Which of the files named the change of the run named with each touches: those a profile's coverage lists, and those the review left
+-- out. A part of a change that names no file is listed under an empty name, and may be of any.
+select p.run::uuid as run_id, p.file::text as file
+from (select unnest(sqlc.arg(runs)::uuid[]) as run, unnest(sqlc.arg(files)::text[]) as file) p
+join runs r on r.id = p.run
+where exists (select 1 from run_files rf where rf.run_id = p.run and rf.path = p.file)
+   or r.meta -> 'leftOut' @> jsonb_build_array(jsonb_build_object('file', p.file))
+   or r.meta -> 'leftOut' @> '[{"file": ""}]'::jsonb;
+
+-- name: ClaimsOfPlaces :many
+-- Every claim, labelled or not, that a run named holds on the line named with it, the lowest number of a finding first: two of them in
+-- files of one name would have one id as cases. What a run holds is fixed once it is read.
+select r.number as run, f.number, f.file, coalesce(o.line, 0)::int as line
+from occurrences o
+join runs r on r.id = o.run_id
+join findings f on f.id = o.finding_id
+where (o.run_id, o.line) in (select unnest(sqlc.arg(runs)::uuid[]), unnest(sqlc.arg(lines)::int[]))
+order by f.number, r.number;

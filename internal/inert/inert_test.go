@@ -173,3 +173,28 @@ func TestLineIsIdempotent(t *testing.T) {
 		}
 	}
 }
+
+// A claim that goes back to a panel is the one it read: a hidden character is shown, and nothing else of it is changed.
+func TestVisibleChangesTheHiddenCharactersAlone(t *testing.T) {
+	bidi, face := string(rune(0x202E)), string(rune(0x1F600))
+	for _, tc := range []struct {
+		name, in string
+		limit    int
+		want     string
+	}{
+		{"plain text", "The caller checks it.", 500, "The caller checks it."},
+		{"what a viewer would link", "ask @octocat, see #12 and https://example.com ::error::x ##[y]", 500, "ask @octocat, see #12 and https://example.com ::error::x ##[y]"},
+		{"hidden characters", "a" + bidi + "b\nc\x1b[31m", 500, "a<U+202E>b<U+000A>c<U+001B>[31m"},
+		{"as many characters as fit", "abcdef", 4, "abcd"},
+		{"no label is cut", "abc" + bidi + "d", 10, "abc"},
+		{"a label that fits", "ab" + bidi + "d", 10, "ab<U+202E>"},
+		{"UTF-16 units and no half of a pair", face + face, 3, face},
+		{"nothing", "", 500, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := inert.Visible(tc.in, tc.limit); got != tc.want {
+				t.Errorf("Visible(%q, %d) = %q, want %q", tc.in, tc.limit, got, tc.want)
+			}
+		})
+	}
+}

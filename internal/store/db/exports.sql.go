@@ -12,6 +12,95 @@ import (
 	"github.com/google/uuid"
 )
 
+const changedFiles = `-- name: ChangedFiles :many
+select p.run::uuid as run_id, p.file::text as file
+from (select unnest($1::uuid[]) as run, unnest($2::text[]) as file) p
+join runs r on r.id = p.run
+where exists (select 1 from run_files rf where rf.run_id = p.run and rf.path = p.file)
+   or r.meta -> 'leftOut' @> jsonb_build_array(jsonb_build_object('file', p.file))
+   or r.meta -> 'leftOut' @> '[{"file": ""}]'::jsonb
+`
+
+type ChangedFilesParams struct {
+	Runs  []uuid.UUID
+	Files []string
+}
+
+type ChangedFilesRow struct {
+	RunID uuid.UUID
+	File  string
+}
+
+// Which of the files named the change of the run named with each touches: those a profile's coverage lists, and those the review left
+// out. A part of a change that names no file is listed under an empty name, and may be of any.
+func (q *Queries) ChangedFiles(ctx context.Context, arg ChangedFilesParams) ([]ChangedFilesRow, error) {
+	rows, err := q.db.Query(ctx, changedFiles, arg.Runs, arg.Files)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChangedFilesRow
+	for rows.Next() {
+		var i ChangedFilesRow
+		if err := rows.Scan(&i.RunID, &i.File); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const claimsOfPlaces = `-- name: ClaimsOfPlaces :many
+select r.number as run, f.number, f.file, coalesce(o.line, 0)::int as line
+from occurrences o
+join runs r on r.id = o.run_id
+join findings f on f.id = o.finding_id
+where (o.run_id, o.line) in (select unnest($1::uuid[]), unnest($2::int[]))
+order by f.number, r.number
+`
+
+type ClaimsOfPlacesParams struct {
+	Runs  []uuid.UUID
+	Lines []int32
+}
+
+type ClaimsOfPlacesRow struct {
+	Run    int32
+	Number int32
+	File   string
+	Line   int32
+}
+
+// Every claim, labelled or not, that a run named holds on the line named with it, the lowest number of a finding first: two of them in
+// files of one name would have one id as cases. What a run holds is fixed once it is read.
+func (q *Queries) ClaimsOfPlaces(ctx context.Context, arg ClaimsOfPlacesParams) ([]ClaimsOfPlacesRow, error) {
+	rows, err := q.db.Query(ctx, claimsOfPlaces, arg.Runs, arg.Lines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClaimsOfPlacesRow
+	for rows.Next() {
+		var i ClaimsOfPlacesRow
+		if err := rows.Scan(
+			&i.Run,
+			&i.Number,
+			&i.File,
+			&i.Line,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const exportedFindings = `-- name: ExportedFindings :one
 with gates as materialized (
     select r.number as run, g.key as profile,
@@ -141,6 +230,7 @@ func (q *Queries) ExportedGates(ctx context.Context, arg ExportedGatesParams) ([
 
 const exportedProject = `-- name: ExportedProject :one
 select
+    p.repository,
     p.default_branch,
     count(r.id)::int as runs,
     (count(r.id) filter (where r.view = 'public'))::int as public_views,
@@ -152,18 +242,20 @@ group by p.id
 `
 
 type ExportedProjectRow struct {
+	Repository    string
 	DefaultBranch string
 	Runs          int32
 	PublicViews   int32
 	QuorumVersion string
 }
 
-// What a file of a project's findings says of the project: its default branch, how many of its runs were read, how many of those
+// What a file of a project's findings says of the project: its repository, its default branch, how many of its runs were read, how many of those
 // are public views, which withhold what their panel discarded, and the release of quorum that wrote the newest.
 func (q *Queries) ExportedProject(ctx context.Context, id uuid.UUID) (ExportedProjectRow, error) {
 	row := q.db.QueryRow(ctx, exportedProject, id)
 	var i ExportedProjectRow
 	err := row.Scan(
+		&i.Repository,
 		&i.DefaultBranch,
 		&i.Runs,
 		&i.PublicViews,
@@ -272,6 +364,104 @@ func (q *Queries) ExportedResults(ctx context.Context, arg ExportedResultsParams
 			&i.JudgementNote,
 			&i.Suppression,
 			&i.SuppressionNote,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const labelledClaims = `-- name: LabelledClaims :many
+with said as (
+    select coalesce(f.merged_into, f.id) as finding, a.id, a.created_at as at, a.occurrence_id as occurrence, null::jsonb as refuted_by
+    from label_answers a join findings f on f.id = a.finding_id
+    where f.project_id = $1::uuid
+    union all
+    select coalesce(f.merged_into, f.id), d.id, d.created_at, read.id,
+        case when not exists (select 1 from decisions s where s.supersedes = d.id) then d.locations end
+    from decisions d
+    join findings f on f.id = d.finding_id
+    cross join lateral (
+        select o.id
+        from occurrences o join runs r on r.id = o.run_id
+        where o.finding_id = f.id
+        order by (r.read_at <= d.created_at) desc, case when r.read_at <= d.created_at then -r.number else r.number end
+        limit 1
+    ) read
+    where f.project_id = $1::uuid and d.axis = 'judgement' and d.decider_type = 'person' and d.value in ('true', 'false')
+)
+select
+    s.finding::uuid as finding, s.at::timestamptz as at, coalesce(s.refuted_by, '[]'::jsonb)::jsonb as refuted_by,
+    r.id as run_id, r.number as run, r.received_at,
+    coalesce(r.source ->> 'kind', '')::text as source_kind,
+    coalesce(r.source ->> 'base', '')::text as base,
+    coalesce(r.source ->> 'head', '')::text as head,
+    coalesce(r.source ->> 'commit', '')::text as source_commit,
+    f.number, f.profile, f.file, coalesce(o.category, f.category)::text as category, coalesce(o.rule, '')::text as rule,
+    o.summary, coalesce(o.line, 0)::int as line
+from said s
+join occurrences o on o.id = s.occurrence
+join runs r on r.id = o.run_id
+join findings f on f.id = o.finding_id
+order by s.finding, s.at, s.id
+`
+
+type LabelledClaimsRow struct {
+	Finding      uuid.UUID
+	At           time.Time
+	RefutedBy    []byte
+	RunID        uuid.UUID
+	Run          int32
+	ReceivedAt   time.Time
+	SourceKind   string
+	Base         string
+	Head         string
+	SourceCommit string
+	Number       int32
+	Profile      string
+	File         string
+	Category     string
+	Rule         string
+	Summary      string
+	Line         int32
+}
+
+// The claims of a project that people spoke of, finding by finding and in the order they spoke, a row for each time: the claim an
+// answer was given for, or, since a judgement names none, the last one of the finding that was read when it was made, and its first
+// when the clocks say that none was. With what the run's review read, and the places that refute the claim when the judgement holds
+// and names some. What was said of a finding merged into another is of that one, by the claim it was said of. Nothing here changes
+// with a later run: an answer, a decision and an occurrence are only added.
+func (q *Queries) LabelledClaims(ctx context.Context, project uuid.UUID) ([]LabelledClaimsRow, error) {
+	rows, err := q.db.Query(ctx, labelledClaims, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LabelledClaimsRow
+	for rows.Next() {
+		var i LabelledClaimsRow
+		if err := rows.Scan(
+			&i.Finding,
+			&i.At,
+			&i.RefutedBy,
+			&i.RunID,
+			&i.Run,
+			&i.ReceivedAt,
+			&i.SourceKind,
+			&i.Base,
+			&i.Head,
+			&i.SourceCommit,
+			&i.Number,
+			&i.Profile,
+			&i.File,
+			&i.Category,
+			&i.Rule,
+			&i.Summary,
+			&i.Line,
 		); err != nil {
 			return nil, err
 		}

@@ -78,11 +78,13 @@ A result is read in memory through a cap, 16 MiB unless the deployment says othe
 
 ### Exports
 
-A file of a project's findings is made whole in memory, then recorded in the audit trail with its SHA-256, and only then sent: an entry that cannot be written means no file. It is made for a person who holds `findings.export` on the project, and never for a CI job's token. It holds at most 25,000 findings, 9.5 MB once gzipped and 64 MiB as it is sent, and counts what is past that. Two are made at once, the third request is refused at once with `503` `export.busy`, and a client that reads nothing keeps a place for two minutes at most, after which the platform ends its connection.
+A file of a project's findings is made whole in memory, then recorded in the audit trail with its SHA-256, and only then sent: an entry that cannot be written means no file. It is made for a person who holds `findings.export` on the project, and never for a CI job's token. A file of SARIF holds at most 25,000 findings, 9.5 MB once gzipped and 64 MiB as it is sent, a file of cases for `quorum bench` at most 1,000 cases and 1 MiB, and each counts what is past that. Two are made at once, whatever their format, the third request is refused at once with `503` `export.busy`, and a client that reads nothing keeps a place for two minutes at most, after which the platform ends its connection.
 
 What a model, a scanner or a person wrote is written plain, as quorum's own SARIF writes it: no text in it is a mention, a reference or an address that a viewer would link, no character in it is hidden, a file's name cannot make its address lead elsewhere, and a job that prints the file runs no workflow command of it. It holds no voter's reasoning, and does not say who decided what.
 
-`TestNoFileLeavesWithoutItsEntry`, `TestTheSARIFStaysWithinGitHubsBounds`, `TestTheSARIFStaysWithinThePlatformsMemory`, `TestAThirdExportWaits`, `TestAPlaceIsFreeAgainWhenTheClientReadsNothing`, `TestTextIsInertInTheSARIF` and `TestEveryLocationIsValidWhateverTheFinding` hold it.
+A file of cases is a suite that `quorum bench` reads, so its claims stay as the panel read them, a mention and an address with them, but for a hidden character, which is shown. Every text in it is a quoted string of YAML, on one line: what a model wrote adds no key, no case and no comment to it. The file is held to quorum's schema of a suite before it is recorded, and one the schema refuses is never sent.
+
+`TestNoFileLeavesWithoutItsEntry`, `TestTheSARIFStaysWithinGitHubsBounds`, `TestTheSARIFStaysWithinThePlatformsMemory`, `TestAThirdExportWaits`, `TestAPlaceIsFreeAgainWhenTheClientReadsNothing`, `TestTextIsInertInTheSARIF`, `TestEveryLocationIsValidWhateverTheFinding`, `TestTheYAMLSaysWhatIsChecked`, `TestTheSuiteStaysWithinQuorumsBounds`, `TestTheClaimIsTheOneThePanelRead`, `TestTheCasesAreRecorded` and `TestTheCasesAreOfTheProjectAlone` hold it.
 
 ### Trust in CI
 

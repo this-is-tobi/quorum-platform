@@ -53,7 +53,7 @@ Each act below leaves one entry, whose `detail` holds the keys listed and no oth
 | `match.confirmed` | A person said that a finding is an older one | `finding`, `other` |
 | `match.split` | A person said that a finding is not an older one | `finding`, `other` |
 | `label.answered` | A person [labelled a finding blind](../20-using/34-blind-labels-and-exports.md), or changed their mind after | `finding`, `stage` |
-| `export.made` | A person took [a project's findings](../20-using/34-blind-labels-and-exports.md#exporting-the-findings-of-a-project) out of the platform as a file. `suppressed` says whether those people set aside are in it, and `sha256` is the file's | `format`, `suppressed`, `results`, `leftOut`, `sha256` |
+| `export.made` | A person took [a project's findings](../20-using/34-blind-labels-and-exports.md#exporting-the-findings-of-a-project), or [its labels](../20-using/34-blind-labels-and-exports.md#exporting-the-labels-for-quorum-bench), out of the platform as a file. `format` is `sarif` or `bench-cases`. `suppressed` says of the first whether the findings people set aside are in it, `split` says of the second which of its two files it is, and `sha256` is the file's | `format`, `suppressed`, `split`, `results`, `leftOut`, `sha256` |
 | `device-sign-in.allowed` | A person allowed the sign-in of a terminal | |
 | `device-sign-in.denied` | A person denied the sign-in of a terminal | |
 

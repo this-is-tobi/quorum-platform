@@ -1432,6 +1432,136 @@
         ],
         "type": "object"
       },
+      "ExportedCases": {
+        "additionalProperties": false,
+        "properties": {
+          "heldOut": {
+            "$ref": "#/components/schemas/ExportedSplit",
+            "description": "The held-out cases."
+          },
+          "leftOut": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "How many findings that people spoke of make no case, by why: no-label, nobody said true or false; disagreement, as many said the one as the other; no-commit, no-line, no-path and no-text, what quorum needs to read the claim again; not-blind, held out by its id with a label that is not blind; and over-bounds, past 1,000 cases or 1 MiB.",
+            "type": "object"
+          },
+          "tune": {
+            "$ref": "#/components/schemas/ExportedSplit",
+            "description": "The cases to tune with."
+          }
+        },
+        "required": [
+          "tune",
+          "heldOut",
+          "leftOut"
+        ],
+        "type": "object"
+      },
+      "ExportedFindings": {
+        "additionalProperties": false,
+        "properties": {
+          "dismissed": {
+            "description": "How many more it would hold with suppressed=true: those people judged false or not exploitable, or suppressed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "leftOut": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "How many are left out either way, by why: no-path, their file is no place in a repository, and over-bounds, past 25,000 results.",
+            "type": "object"
+          },
+          "results": {
+            "description": "How many findings, with those people set aside left out. A file that would pass GitHub's 10 MB holds fewer, and says how many in its properties.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "results",
+          "dismissed",
+          "leftOut"
+        ],
+        "type": "object"
+      },
+      "ExportedSplit": {
+        "additionalProperties": false,
+        "properties": {
+          "cases": {
+            "description": "How many.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "false": {
+            "description": "How many are labelled false.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "true": {
+            "description": "How many of them are labelled true.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cases",
+          "true",
+          "false"
+        ],
+        "type": "object"
+      },
+      "ExportedViews": {
+        "additionalProperties": false,
+        "properties": {
+          "of": {
+            "description": "How many runs of the project were read.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "How many are.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "of"
+        ],
+        "type": "object"
+      },
+      "Exports": {
+        "additionalProperties": false,
+        "properties": {
+          "agreement": {
+            "$ref": "#/components/schemas/LabelProgress",
+            "description": "How far the labels the cases are made of are, as get-labels answers it."
+          },
+          "benchCases": {
+            "$ref": "#/components/schemas/ExportedCases",
+            "description": "The two files of cases for quorum bench."
+          },
+          "publicViews": {
+            "$ref": "#/components/schemas/ExportedViews",
+            "description": "How many of the project's runs withhold what their panel discarded."
+          },
+          "sarif": {
+            "$ref": "#/components/schemas/ExportedFindings",
+            "description": "The file of SARIF 2.1.0."
+          }
+        },
+        "required": [
+          "sarif",
+          "benchCases",
+          "agreement",
+          "publicViews"
+        ],
+        "type": "object"
+      },
       "FailedVote": {
         "additionalProperties": false,
         "properties": {
@@ -6295,6 +6425,127 @@
           "projects"
         ],
         "x-permission": "runs.upload",
+        "x-permission-of": "project"
+      }
+    },
+    "/v1/projects/{project}/exports": {
+      "get": {
+        "description": "How many findings and cases each file would hold now and leave out, so that a person knows before they take one. It makes no file, records nothing and names no finding.",
+        "operationId": "get-exports",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Exports"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What the files of a project would hold",
+        "tags": [
+          "exports"
+        ],
+        "x-permission": "findings.export",
+        "x-permission-of": "project"
+      }
+    },
+    "/v1/projects/{project}/exports/bench-cases": {
+      "get": {
+        "description": "A panel suite of quorum's, `suite.yaml`, with a case for each finding people labelled true or false: the repository, the commit its run read, the claim as the panel read it, and the label. A case is of the first claim somebody spoke of, so its id and what it asks never change, and it is held out or not by a hash of its id: a held-out case is always of a blind label, and one that is not is in neither file. At most 1,000 cases and 1 MiB, the newest labels first. The project needs a repository (409 export.no-repository), and a file with no case is refused (409 export.no-case). It is recorded, and waits, as the other file does.",
+        "operationId": "export-bench-cases",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which file: tune holds the cases to tune a prompt or a guideline with, and held-out those that test what was tuned, about one in five.",
+            "explode": false,
+            "in": "query",
+            "name": "split",
+            "required": true,
+            "schema": {
+              "description": "Which file: tune holds the cases to tune a prompt or a guideline with, and held-out those that test what was tuned, about one in five.",
+              "enum": [
+                "tune",
+                "held-out"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/yaml": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file, as an attachment named after the project and the split.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The labelled findings of a project as cases for quorum bench",
+        "tags": [
+          "exports"
+        ],
+        "x-permission": "findings.export",
         "x-permission-of": "project"
       }
     },
