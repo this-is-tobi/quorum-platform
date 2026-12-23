@@ -145,6 +145,8 @@ The database's reason is one of several: in the OIDC mode the identity provider 
 not ready: the database did not answer; the OIDC issuer did not answer
 ```
 
+At its start the platform waits for a database that does not answer, a minute unless `QUORUM_PLATFORM_DATABASE_WAIT` says otherwise. `/livez` answers `ok` meanwhile, and `/readyz` says `not ready: the database did not answer; the platform is starting`. When the wait is over, `serve` ends with an error that says how long it waited and what it was told.
+
 ## What the start log says
 
 One line, in the order of the other choices, says how the platform is connected, after `database: `, as the platform page draws it ([the boundary](../30-security/10-the-boundary.md#database)):

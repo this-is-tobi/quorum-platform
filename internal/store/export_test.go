@@ -47,3 +47,6 @@ func SetAppRole(name string) (restore func()) {
 	appRole = name
 	return func() { appRole = old }
 }
+
+// NoAnswer says whether an error is one of a database that is not there yet.
+var NoAnswer = noAnswer

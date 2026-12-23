@@ -482,40 +482,9 @@ func (a *audited) decideDevice(decision string) {
 func TestASignInLeavesItsEntry(t *testing.T) {
 	var logs platformtest.LockedBuffer
 	s := startSignIn(t, &logs)
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	send := func(target string, cookies []*http.Cookie) *http.Response {
-		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, c := range cookies {
-			req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = resp.Body.Close()
-		return resp
-	}
-	signIn := func(path string, session []*http.Cookie) []*http.Cookie {
-		t.Helper()
-		login := send(s.cfg.PublicURL.String()+path, session)
-		callback, err := s.provider.Authorize(nil, login.Header.Get("Location"), "ada")
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp := send(callback.String(), login.Cookies())
-		if resp.StatusCode != http.StatusFound {
-			t.Fatalf("the callback answered %d", resp.StatusCode)
-		}
-		return resp.Cookies()
-	}
-
-	signIn("/auth/login", nil)
-	session := signIn("/auth/login", nil)
-	signIn("/auth/login?step-up=true", session)
+	s.signIn(t, "ada", "/auth/login", nil)
+	session := s.signIn(t, "ada", "/auth/login", nil)
+	s.signIn(t, "ada", "/auth/login?step-up=true", session)
 
 	var ada uuid.UUID
 	platformtest.AsOwner(t, s.db, s.deps.Store, func(o platformtest.Owner) { o.Scan([]any{&ada}, "select id from principals where subject = 'ada'") })

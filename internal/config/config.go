@@ -76,6 +76,7 @@ type Config struct {
 	TLSCertFile, TLSKeyFile  string
 	Role                     string
 	Database                 Database
+	DatabaseWait             time.Duration
 	Organization             string
 	OIDC                     *OIDC
 	SessionIdle, SessionMax  time.Duration
@@ -94,6 +95,11 @@ const (
 	minSessionIdle = 5 * time.Minute
 	maxSessionIdle = 24 * time.Hour
 	maxSessionMax  = 7 * 24 * time.Hour
+
+	// defaultDatabaseWait is how long serve waits for a database that does not answer: a failover, or a database that
+	// restarts with the platform, is over by then.
+	defaultDatabaseWait = time.Minute
+	maxDatabaseWait     = 10 * time.Minute
 
 	// DefaultMaxResultBytes is the most a result may hold when QUORUM_PLATFORM_MAX_RESULT_BYTES says
 	// nothing: the cap an upload is read through.
@@ -184,6 +190,7 @@ func Load(env func(string) (string, bool), checkFile func(string) error, readFil
 	cfg.TLSCertFile, cfg.TLSKeyFile = l.tlsPair()
 	cfg.Role = l.role()
 	cfg.Database = l.database()
+	cfg.DatabaseWait = l.databaseWait()
 	cfg.Organization = l.organization()
 	cfg.OIDC = l.oidc(cfg.Listen)
 	cfg.SessionIdle, cfg.SessionMax = l.sessions()
@@ -205,7 +212,7 @@ func Load(env func(string) (string, bool), checkFile func(string) error, readFil
 func Variables() []string {
 	names := []string{
 		"LISTEN", "INTERNAL_LISTEN", "PUBLIC_URL", "TLS_CERT_FILE", "TLS_KEY_FILE", "ROLE",
-		"DATABASE_URL", "DATABASE_PASSWORD_FILE", "ORGANIZATION",
+		"DATABASE_URL", "DATABASE_PASSWORD_FILE", "DATABASE_WAIT", "ORGANIZATION",
 		"OIDC_ISSUER", "OIDC_CA_FILE", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET_FILE", "SESSION_KEY_FILE",
 		"OIDC_STEP_UP_ACR", "SESSION_IDLE", "SESSION_MAX", "BOOTSTRAP_ADMIN", "LOCAL_PUBLISHED_ON_LOOPBACK",
 		"MAX_RESULT_BYTES", "CI_ISSUERS", "CSP_REPORT_ONLY", "STORAGE_ENCRYPTED", "LOG_FORMAT", "LOG_LEVEL",
@@ -624,6 +631,20 @@ func ShortDuration(d time.Duration) string {
 		s = s[:len(s)-2]
 	}
 	return s
+}
+
+// databaseWait is how long serve waits for a database that does not answer, none at 0.
+func (l *loader) databaseWait() time.Duration {
+	value := l.get("DATABASE_WAIT")
+	if value == "" {
+		return defaultDatabaseWait
+	}
+	wait, err := time.ParseDuration(value)
+	if err != nil || wait < 0 || wait > maxDatabaseWait {
+		l.fail("DATABASE_WAIT", fmt.Sprintf("is %s, which is no duration from 0 to 10m", value), "set a duration from 0, which does not wait, to 10m, such as 1m")
+		return defaultDatabaseWait
+	}
+	return wait
 }
 
 func (l *loader) sessions() (idle, max time.Duration) {

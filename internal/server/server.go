@@ -73,9 +73,15 @@ type Deps struct {
 	Readiness *Readiness
 	// Store is the database the server serves from. Run refuses a connection that
 	// row-level security does not bind, and keeps Readiness in step with the
-	// database. Default: none, so that a test of the middleware runs with no
-	// database; serve always gives one.
+	// database. Default: what Open gives.
 	Store *store.Store
+	// Open connects to the database when there is no Store, and is asked again every
+	// OpenEvery while the database does not answer, for as long as the settings say.
+	// Run closes what it gives. Default: none, so that a test of the middleware runs
+	// with no database; serve always gives one.
+	Open func(context.Context) (*store.Store, error)
+	// OpenEvery is how often Open is asked again. Default: a second.
+	OpenEvery time.Duration
 	// ReadyEvery is how often the database is looked at again. Default: 5 seconds.
 	ReadyEvery time.Duration
 	// Registry holds routes served besides the platform's own: the server adds
@@ -153,6 +159,9 @@ func (d Deps) withDefaults() Deps {
 	}
 	if d.Console == nil {
 		d.Console = os.Stderr
+	}
+	if d.OpenEvery == 0 {
+		d.OpenEvery = time.Second
 	}
 	if d.ReadyEvery == 0 {
 		d.ReadyEvery = 5 * time.Second
@@ -339,8 +348,12 @@ func internalHandler(deps Deps) http.Handler {
 // is told to stop with SIGTERM or SIGINT. It refuses a TLS pair that does not
 // load, a database role that row-level security does not bind, and an identity
 // provider that names another issuer or does not state PKCE S256, before it binds
-// anything, each as a config.Problem; it then logs its choices. In the local mode it
-// then prints the first one-time code on Deps.Console, never through the logger.
+// the app's port, each as a config.Problem; it then logs its choices. In the local mode
+// it then prints the first one-time code on Deps.Console, never through the logger.
+//
+// It waits for a database that does not answer, for as long as the settings say, and
+// serves the internal port alone meanwhile, where it is alive and not ready. Told to
+// stop while it waits, it stops, which is no error.
 //
 // On the signal, /readyz turns 503 at once, and the server goes on answering for
 // the drain delay so that whatever routes to the pod stops; then both listeners
@@ -373,6 +386,29 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		deps.Leaf = certs.leaf
 		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.GetCertificate}
 	}
+	served := make(chan error, 2)
+	probes := internalPort{given: deps.InternalListener, address: cfg.InternalListen, served: served, server: &http.Server{
+		Handler:           internalHandler(deps),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(deps.Logger.Handler(), slog.LevelWarn),
+	}}
+	defer probes.close()
+	if deps.Store == nil && deps.Open != nil {
+		opened, err := openDatabase(ctx, cfg, deps, &probes)
+		if opened != nil {
+			defer opened.Close()
+		}
+		if ctx.Err() != nil {
+			deps.Logger.Info("told to stop while the database was awaited")
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		deps.Store = opened
+	}
 	database, err := prepareDatabase(ctx, deps)
 	if err != nil {
 		return err
@@ -402,22 +438,14 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          slog.NewLogLogger(deps.Logger.Handler(), slog.LevelWarn),
-	}
-	internal := &http.Server{
-		Handler:           internalHandler(deps),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          app.ErrorLog,
+		ErrorLog:          probes.server.ErrorLog,
 	}
 
 	appListener, err := bind(deps.AppListener, cfg.Listen)
 	if err != nil {
 		return err
 	}
-	internalListener, err := bind(deps.InternalListener, cfg.InternalListen)
-	if err != nil {
+	if err := probes.bind(); err != nil {
 		_ = appListener.Close()
 		return err
 	}
@@ -426,7 +454,6 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		// The first code, on the console and never in the log, once the port it names is bound.
 		if err := local.PrintCode(ctx); err != nil {
 			_ = appListener.Close()
-			_ = internalListener.Close()
 			return fmt.Errorf("printing the first one-time code: %w", err)
 		}
 	}
@@ -456,7 +483,6 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		})
 	}
 
-	served := make(chan error, 2)
 	go func() {
 		if app.TLSConfig != nil {
 			served <- app.ServeTLS(appListener, "", "")
@@ -464,14 +490,14 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 		}
 		served <- app.Serve(appListener)
 	}()
-	go func() { served <- internal.Serve(internalListener) }()
+	probes.serve()
+	deps.Readiness.Set(SourceStart, true, "")
 
 	select {
 	case <-ctx.Done():
 	case err := <-served:
 		// A listener failed on its own: there is nothing to drain.
 		_ = app.Close()
-		_ = internal.Close()
 		return err
 	}
 	// A second signal during the drain finds the default action back, and ends the process.
@@ -483,12 +509,86 @@ func Run(ctx context.Context, cfg config.Config, deps Deps) error {
 
 	shutdown, cancel := context.WithTimeout(context.Background(), deps.ShutdownTimeout)
 	defer cancel()
-	err = errors.Join(app.Shutdown(shutdown), internal.Shutdown(shutdown))
+	err = errors.Join(app.Shutdown(shutdown), probes.server.Shutdown(shutdown))
 	if err != nil {
 		_ = app.Close()
-		_ = internal.Close()
 	}
 	return err
+}
+
+// internalPort is the port of the probes and the metrics. It is served with the app's, or before it while the database is awaited, so
+// that a platform that waits is not taken for one that hangs.
+type internalPort struct {
+	server  *http.Server
+	given   net.Listener
+	address string
+	// served is told when the port stops being served.
+	served chan<- error
+
+	listener net.Listener
+	serving  bool
+}
+
+func (p *internalPort) bind() (err error) {
+	if p.listener == nil {
+		p.listener, err = bind(p.given, p.address)
+	}
+	return err
+}
+
+func (p *internalPort) serve() {
+	if p.serving {
+		return
+	}
+	p.serving = true
+	go func() { p.served <- p.server.Serve(p.listener) }()
+}
+
+func (p *internalPort) close() {
+	_ = p.server.Close()
+	if p.listener != nil {
+		_ = p.listener.Close()
+	}
+}
+
+// openDatabase connects to the database, and waits for one that does not answer for as long as the settings say: a failover ends, and a
+// database that restarts with the platform comes back. One that answers and refuses the platform is not waited for. The log says that it
+// waits, with what the try was told, at the first and then every tenth try's time.
+func openDatabase(ctx context.Context, cfg config.Config, deps Deps, probes *internalPort) (*store.Store, error) {
+	began := time.Now()
+	var said time.Time
+	for {
+		database, err := deps.Open(ctx)
+		waited := time.Since(began)
+		if err == nil {
+			if !said.IsZero() {
+				deps.Logger.Info("the database answered", "after", waited.Round(time.Millisecond).String())
+			}
+			return database, nil
+		}
+		if ctx.Err() != nil || !errors.Is(err, store.ErrNoAnswer) || cfg.DatabaseWait == 0 {
+			return nil, err
+		}
+		if waited >= cfg.DatabaseWait {
+			return nil, fmt.Errorf("waited %s: %w", config.ShortDuration(cfg.DatabaseWait), err)
+		}
+		if said.IsZero() {
+			deps.Readiness.Set(SourceDatabase, false, store.ErrNoAnswer.Error())
+			deps.Readiness.Set(SourceStart, false, "the platform is starting")
+			if err := probes.bind(); err != nil {
+				return nil, err
+			}
+			probes.serve()
+		}
+		if time.Since(said) >= 10*deps.OpenEvery {
+			said = time.Now()
+			deps.Logger.Warn("waiting for the database", "waited", waited.Round(time.Second).String(), "most", config.ShortDuration(cfg.DatabaseWait), "cause", err.Error())
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(min(deps.OpenEvery, cfg.DatabaseWait-waited)):
+		}
+	}
 }
 
 // databaseStart is what the server found of its database before it bound a port.

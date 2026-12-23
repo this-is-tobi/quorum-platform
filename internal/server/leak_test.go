@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -24,6 +25,7 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/oidctest"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
+	"github.com/this-is-tobi/quorum-platform/internal/routes"
 	"github.com/this-is-tobi/quorum-platform/internal/server"
 )
 
@@ -40,8 +42,20 @@ type signInServer struct {
 	keyText      string
 }
 
-func startSignIn(t *testing.T, logs io.Writer) *signInServer {
+// startSignIn starts one that signs these people in, or Ada when it is given none, the first of whom is the
+// organization's first admin. A route of its own, GET /v1/breaks, panics while it holds the person who asked.
+func startSignIn(t *testing.T, logs io.Writer, people ...oidctest.User) *signInServer {
 	t.Helper()
+	var broken routes.Registry
+	broken.Add(routes.Route{Method: http.MethodGet, Pattern: "/v1/breaks", Permission: routes.Session, Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if p, err := authn.Require(r.Context()); err != nil || p.Name == "" || p.Email == "" {
+			t.Errorf("the handler that breaks was given %+v and %v, want a person", p, err)
+		}
+		panic("the handler broke")
+	})})
+	if len(people) == 0 {
+		people = []oidctest.User{{Subject: "ada", Name: "Ada Lovelace", Email: "ada@example.com"}}
+	}
 	appLn, internalLn := platformtest.ListenOnLoopback(t), platformtest.ListenOnLoopback(t)
 	public := &url.URL{Scheme: "http", Host: appLn.Addr().String()}
 	random := make([]byte, 16)
@@ -51,7 +65,7 @@ func startSignIn(t *testing.T, logs io.Writer) *signInServer {
 	s.keyText = base64.StdEncoding.EncodeToString(s.key)
 	s.provider = oidctest.New(t, oidctest.Options{
 		ClientID: "quorum-platform", ClientSecret: s.clientSecret, RedirectURI: public.String() + "/auth/callback",
-		Users: []oidctest.User{{Subject: "ada", Name: "Ada Lovelace", Email: "ada@example.com"}},
+		Users: people,
 	})
 
 	// The files a Secret mounts, each ending in a line break, as kubectl writes them.
@@ -68,8 +82,8 @@ func startSignIn(t *testing.T, logs io.Writer) *signInServer {
 			Issuer: s.provider.URL(), ClientID: "quorum-platform", ClientSecretFile: secretFile, SessionKeyFile: keyFile,
 		},
 		SessionIdle: time.Hour, SessionMax: 12 * time.Hour,
-		// The person who signs in is the organization's first admin, who may add a project, upload and decide.
-		BootstrapAdmin: "ada",
+		// An admin may add a project, upload and decide.
+		BootstrapAdmin: people[0].Subject,
 	}
 	secrets, problems := authn.Load(s.cfg, config.ReadFile)
 	if len(problems) != 0 {
@@ -78,10 +92,53 @@ func startSignIn(t *testing.T, logs io.Writer) *signInServer {
 	s.db = dbtest.New(t)
 	s.deps = server.Deps{
 		Logger: platformtest.NewLogger(logs), Store: s.db.Store(t), Secrets: secrets,
-		AppListener: appLn, InternalListener: internalLn,
+		AppListener: appLn, InternalListener: internalLn, Registry: &broken,
 	}
 	s.Running = platformtest.Run(t, s.cfg, s.deps)
 	return s
+}
+
+// send is a request a browser that follows no redirect makes with the cookies it holds.
+func (s *signInServer) send(t *testing.T, method, target, body string, cookies []*http.Cookie) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodGet {
+		req.Header.Set("X-Quorum-Platform", "1")
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for _, c := range cookies {
+		req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(raw))
+	return resp
+}
+
+// signIn signs a person in through the provider, by the login at path, and returns the cookies of their session.
+func (s *signInServer) signIn(t *testing.T, subject, path string, session []*http.Cookie) []*http.Cookie {
+	t.Helper()
+	login := s.send(t, http.MethodGet, s.cfg.PublicURL.String()+path, "", session)
+	callback, err := s.provider.Authorize(nil, login.Header.Get("Location"), subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := s.send(t, http.MethodGet, callback.String(), "", login.Cookies())
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("the callback answered %d", resp.StatusCode)
+	}
+	return resp.Cookies()
 }
 
 // exchange is one request the test made and its response, kept whole.
@@ -179,6 +236,9 @@ func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
 		t.Fatalf("GET /v1/me answered %d %q", me.status, me.body)
 	}
 	triageSession(t, sendJSON, public, session)
+	if broke := send("a handler that breaks", http.MethodGet, public+"/v1/breaks", nil, session); broke.status != http.StatusInternalServerError {
+		t.Fatalf("a handler that breaks answered %d %q", broke.status, broke.body)
+	}
 	if out := send("the logout", http.MethodPost, public+"/auth/logout", map[string]string{"X-Quorum-Platform": "1"}, session); out.status != http.StatusOK {
 		t.Fatalf("POST /auth/logout answered %d %q", out.status, out.body)
 	}
@@ -263,6 +323,9 @@ func TestNoSecretReachesALogAResponseOrAMetric(t *testing.T) {
 			t.Errorf("the audit trail holds %s", name)
 		}
 	}
+	if !strings.Contains(logs.String(), "panic: the handler broke") {
+		t.Fatalf("the log does not hold the panic, so it was not searched for what one writes:\n%s", logs.String())
+	}
 	if !strings.Contains(logs.String(), `"route":"GET /auth/callback"`) {
 		t.Fatalf("the log has no request line of the callback, so it was not captured:\n%s", logs.String())
 	}
@@ -339,6 +402,80 @@ func triageSession(t *testing.T, sendJSON func(name, method, target, body string
 			t.Fatalf("%s answered the problem %q, want the code %s", call.name, got.body, call.code)
 		}
 	}
+}
+
+// The log goes where the platform rules nothing, so it names no person: not at a sign-in, not in what an admin does to
+// someone, not where a request carries a name in its address or a handler that holds a person breaks. Each of these people
+// has a subject, a name and an address found nowhere else, searched for in the log of the server's whole run.
+func TestNoPersonReachesTheLog(t *testing.T) {
+	var logs platformtest.LockedBuffer
+	person := func() oidctest.User {
+		subject, name, address := rand.Text(), rand.Text(), rand.Text()
+		return oidctest.User{Subject: subject, Name: "Ada " + name, Email: address + "@example.com"}
+	}
+	admin, member := person(), person()
+	// The cleanups run last first: this one reads the log of a server that has stopped.
+	t.Cleanup(func() {
+		log := strings.ToLower(logs.String())
+		for who, p := range map[string]oidctest.User{"the admin": admin, "the member": member} {
+			address, _, _ := strings.Cut(p.Email, "@")
+			for what, value := range map[string]string{"subject": p.Subject, "name": strings.TrimPrefix(p.Name, "Ada "), "address": address} {
+				if strings.Contains(log, strings.ToLower(value)) {
+					t.Errorf("the log holds %s's %s", who, what)
+				}
+			}
+		}
+		for _, said := range []string{
+			`"route":"get /auth/callback"`, `"route":"put /v1/admin/members/{principal}"`, `"route":"get /{path...}","status":404`, `"msg":"csp report"`,
+			`"msg":"a sign-in was refused","cause":"refused"`, `"msg":"internal error"`, "panic: the handler broke", `"msg":"shutting down"`,
+		} {
+			if !strings.Contains(log, said) {
+				t.Errorf("the log does not hold %s, so it was not searched for what the test did:\n%s", said, log)
+			}
+		}
+	})
+	s := startSignIn(t, &logs, admin, member)
+	public := s.cfg.PublicURL.String()
+	ask := func(method, target, body string, session []*http.Cookie, want int) string {
+		t.Helper()
+		resp := s.send(t, method, public+target, body, session)
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != want {
+			t.Fatalf("%s %s answered %d %s, want %d", method, target, resp.StatusCode, raw, want)
+		}
+		return string(raw)
+	}
+
+	theirs := s.signIn(t, admin.Subject, "/auth/login", nil)
+	others := s.signIn(t, member.Subject, "/auth/login", nil)
+	var known []struct{ ID, Subject string }
+	list := ask(http.MethodGet, "/v1/admin/members", "", theirs, http.StatusOK)
+	if err := json.Unmarshal([]byte(list), &known); err != nil || len(known) != 2 {
+		t.Fatalf("the members are %s (%v), want both people", list, err)
+	}
+	id := known[0].ID
+	if known[0].Subject != member.Subject {
+		id = known[1].ID
+	}
+	ask(http.MethodPut, "/v1/admin/members/"+id, `{"role":"viewer"}`, theirs, http.StatusOK)
+	ask(http.MethodPost, "/v1/teams", fmt.Sprintf(`{"slug":"review","name":%q}`, "The team of "+member.Name), theirs, http.StatusCreated)
+	ask(http.MethodPut, "/v1/teams/review/members/"+id, "", theirs, http.StatusNoContent)
+	ask(http.MethodPost, "/v1/teams", fmt.Sprintf(`{"slug":%q,"name":"Review"}`, member.Email), theirs, http.StatusUnprocessableEntity)
+	ask(http.MethodGet, "/v1/admin/members", "", others, http.StatusForbidden)
+	ask(http.MethodGet, "/v1/"+member.Subject+"?who="+url.QueryEscape(member.Email), "", theirs, http.StatusNotFound)
+	ask(http.MethodPost, "/v1/csp-reports", fmt.Sprintf(`{"csp-report":{"effective-directive":"img-src","blocked-uri":"https://%s/%s"}}`, member.Email, member.Subject), nil, http.StatusNoContent)
+	ask(http.MethodGet, "/v1/breaks", "", theirs, http.StatusInternalServerError)
+
+	login := s.send(t, http.MethodGet, public+"/auth/login", "", nil)
+	authorize, err := url.Parse(login.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := url.Values{"state": {authorize.Query().Get("state")}, "iss": {s.provider.URL()}, "error": {member.Subject}, "error_description": {member.Name}}
+	if resp := s.send(t, http.MethodGet, public+"/auth/callback?"+refused.Encode(), "", login.Cookies()); resp.StatusCode != http.StatusFound {
+		t.Fatalf("a refused sign-in's callback answered %d", resp.StatusCode)
+	}
+	ask(http.MethodPost, "/auth/logout", "", others, http.StatusOK)
 }
 
 func TestTheStartLogNamesTheSignIn(t *testing.T) {

@@ -56,6 +56,17 @@ const (
 // tells "none" from a failure without importing the driver: only this package does.
 var ErrNoRows = pgx.ErrNoRows
 
+// ErrNoAnswer is a database that is not there to be reached, or not yet: it may come, where one that answered and refused the
+// platform would refuse it again.
+var ErrNoAnswer = errors.New("the database did not answer")
+
+// noAnswer says whether err is one of a database that is not there yet. A server that is starting, shutting down or recovering is
+// class 57 and passes. One that answers otherwise, with a wrong password or no such database, is there and has said no.
+func noAnswer(err error) bool {
+	var refused *pgconn.PgError
+	return !errors.As(err, &refused) || strings.HasPrefix(refused.Code, "57")
+}
+
 // uniqueViolation is the code PostgreSQL gives a row that repeats the key of a unique constraint.
 const uniqueViolation = "23505"
 
@@ -132,7 +143,8 @@ func poolConfig(cfg config.Database) (*pgxpool.Config, error) {
 
 // Open connects to the database and reads the organization it serves, the one the
 // migration wrote, so that every transaction binds it. It refuses a database
-// nobody migrated, in words that name the fix.
+// nobody migrated, in words that name the fix, and tries once: a database that does
+// not answer is ErrNoAnswer, which a caller may try again.
 func Open(ctx context.Context, cfg config.Database) (*Store, error) {
 	return open(ctx, cfg, nil)
 }
@@ -164,10 +176,10 @@ func open(ctx context.Context, cfg config.Database, tune func(*pgxpool.Config)) 
 		err = errors.New("the database names no organization yet: run quorum-platform migrate as the database's owner, then serve")
 	case errors.As(err, &pgErr) && pgErr.Code == "42P01":
 		err = errors.New("the database holds no schema yet: run quorum-platform migrate as the database's owner, then serve")
-	case errors.As(err, &pgErr):
-		err = fmt.Errorf("the database refused the platform (%w): check %s, the password file and that the role is the app's", err, databaseVariable)
+	case noAnswer(err):
+		err = fmt.Errorf("%w (%w): check %s and the PG* variables", ErrNoAnswer, err, databaseVariable)
 	default:
-		err = fmt.Errorf("the database did not answer (%w): check %s and the PG* variables", err, databaseVariable)
+		err = fmt.Errorf("the database refused the platform (%w): check %s, the password file and that the role is the app's", err, databaseVariable)
 	}
 	pool.Close()
 	return nil, err

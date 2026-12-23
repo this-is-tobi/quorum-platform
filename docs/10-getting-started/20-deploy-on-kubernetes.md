@@ -165,7 +165,9 @@ TLS does not end at the Gateway: the Gateway connects to the pod's app port over
 
 ## What a start does
 
-Each pod migrates the database in an init container, then serves. The init container waits up to 5 minutes for the database, which a new CloudNativePG cluster needs a moment to create; the serve container never waits, and fails at once when a setting or the database is wrong.
+Each pod migrates the database in an init container, then serves. The init container waits up to 5 minutes for the database, which a new CloudNativePG cluster needs a moment to create; the serve container fails at once when a setting is wrong or the database refuses it, a wrong password for one.
+
+**A database that does not answer is waited for,** a minute, so that a container which restarts while the database fails over does not fail with it. The log says `waiting for the database` at first and then every ten seconds, with what the last try was told, and the pod is alive and not ready meanwhile. `QUORUM_PLATFORM_DATABASE_WAIT`, in `extraEnv`, sets another time; the chart's startup probe gives a container 5 minutes to be ready, so a longer wait is cut there.
 
 The first sign-in is the one `bootstrapAdmin.subject` names: while the organization has no admin of the issuer, that person becomes the first admin when they sign in, and [your first upload](./30-your-first-upload.md) starts there.
 

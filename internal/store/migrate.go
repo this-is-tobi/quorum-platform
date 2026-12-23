@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
@@ -81,11 +79,7 @@ func connectWithWait(ctx context.Context, cc *pgx.ConnConfig) (*pgx.Conn, error)
 		if err == nil {
 			return conn, nil
 		}
-		// A server that is starting, shutting down or recovering is class 57 and passes.
-		// One that answers otherwise, with a wrong password or no such database, is
-		// there and has said no: waiting would not change it.
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && !strings.HasPrefix(pgErr.Code, "57") {
+		if !noAnswer(err) {
 			return nil, fmt.Errorf("the database refused the migrator: %w", err)
 		}
 		remaining := time.Until(deadline)
