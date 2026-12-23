@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, freshSlug, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // The audit log, on the shared server, whose trail every spec writes to: each test reads the entries of a project of its own, which
@@ -68,7 +68,8 @@ test('reads the older entries of a project, and leaves the focus on the first of
   await expect(page.getByRole('button', { name: 'Show more entries', exact: true })).toHaveCount(0)
 })
 
-test('leaves the page out of a triager\'s sidebar, and says at its address that an admin can open it', async ({ page }) => {
+test('leaves the page out of a triager\'s sidebar, and says at its address that an admin can open it', async ({ page, playwright }) => {
+  await giveRole(playwright, admin, people.triager.subject, 'triager')
   await signIn(page, people.triager.subject)
   await page.goto('/')
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Projects', exact: true })).toBeVisible()
