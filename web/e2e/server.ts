@@ -7,6 +7,16 @@ import { fileURLToPath } from 'node:url'
 export const root = fileURLToPath(new URL('../../', import.meta.url))
 const tools = `${root}.tools/`
 
+// Several runs of the suite share a machine when each names its part (`make e2e-web-parts`), with ports of its own
+// (`QP_E2E_PORT`): what a run writes, its database, its certificates and secrets, its helpers and its results, is the
+// part's. A part's name ends up in a database's, so it holds nothing that a database's may not.
+/** The part of the suite this run is, when others run beside it. */
+export const part = process.env.QP_E2E_PART ?? ''
+if (!/^[a-z0-9_]*$/.test(part)) {
+  throw new Error(`QP_E2E_PART holds lower-case letters, digits and underscores alone, not ${part}`)
+}
+const ofPart = part === '' ? '' : `_${part}`
+
 // The test database `make test-db-up` starts (compose.test.yaml), as the app's role,
 // `quorum_platform_app`, which owns no table and which row-level security binds. Its
 // password is the file that target writes, since a password is never a setting. The
@@ -18,7 +28,7 @@ const tools = `${root}.tools/`
 export const databasePasswordFile = `${tools}test-db.password`
 const databaseHost = '127.0.0.1:55432'
 /** The database the two servers Playwright starts share. */
-export const sharedDatabase = 'quorum_platform_e2e'
+export const sharedDatabase = `quorum_platform_e2e${ofPart}`
 
 /** The address of a database of the test server, as one of its two roles. */
 export function databaseURL(role: 'quorum_platform' | 'quorum_platform_app', name: string) {
@@ -29,23 +39,25 @@ export function databaseURL(role: 'quorum_platform' | 'quorum_platform_app', nam
 // client's secret and the key that seals the sessions, written at test time by the
 // command that starts the test provider into a directory git ignores. None of it is
 // committed, and none of it is worth anything outside this run.
+const written = `${tools}e2e-tls${ofPart}/`
 /** Where the throwaway authority, the pair it signs and the two secrets are written. */
 export const tls = {
-  dir: `${tools}e2e-tls/`,
-  ca: `${tools}e2e-tls/ca.crt`,
-  cert: `${tools}e2e-tls/tls.crt`,
-  key: `${tools}e2e-tls/tls.key`,
-  clientSecret: `${tools}e2e-tls/client-secret`,
-  sessionKey: `${tools}e2e-tls/session-key`,
+  dir: written,
+  ca: `${written}ca.crt`,
+  cert: `${written}tls.crt`,
+  key: `${written}tls.key`,
+  clientSecret: `${written}client-secret`,
+  sessionKey: `${written}session-key`,
 }
 
+const helpers = `${tools}e2e${ofPart}/`
 /** The platform and the CI runner the build wrote (`make build`), and the two helpers the suite builds for itself. */
 export const binaries = {
-  dir: `${tools}e2e/`,
+  dir: helpers,
   platform: `${root}bin/quorum-platform`,
   runner: `${root}bin/quorum-runner`,
-  testCA: `${tools}e2e/test-ca`,
-  provider: `${tools}e2e/oidc-test-provider`,
+  testCA: `${helpers}test-ca`,
+  provider: `${helpers}oidc-test-provider`,
 }
 
 /** The people the test provider signs in, by the subject its login_hint names. The first is the default. */

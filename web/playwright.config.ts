@@ -1,12 +1,12 @@
 import { defineConfig, devices } from '@playwright/test'
-import { binaries, breaking, main, mainPorts, providerArguments, providerURL, shellWord, tls } from './e2e/server'
+import { binaries, breaking, main, mainPorts, part, providerArguments, providerURL, sharedDatabase, shellWord, tls } from './e2e/server'
 
 // The database comes up and is migrated before each server serves, by the same
 // make targets whoever runs the suite: the test database is started if it is not
 // up, and migrated as its owner, as a deployment's init container does. Both are
 // safe to run again, which the second server does: Playwright starts the servers one
 // after the other, and CI has already run them once.
-const prepare = 'make -C .. --no-print-directory test-db-up test-db-migrate'
+const prepare = `make -C .. --no-print-directory test-db-up test-db-migrate E2E_DB=${sharedDatabase}`
 
 // A test server holds no request in flight when it is stopped, and the platform's own 5 s drain (its `DrainDelay`,
 // for a load balancer that has not yet noticed) is for a deployment's: one second of grace is enough here.
@@ -68,7 +68,8 @@ const browsers = [
 
 // One worker, against the binary `make build` wrote, which this starts on loopback: the tests share its one
 // organization, and the overview's figures count every project of it, so a test that uploads beside them changes
-// them. CI runs the suite in parts instead (`--shard`), each in a job with a server and a database of its own.
+// them. The suite runs in parts instead (`--shard`), each with a server and a database of its own: a job each in CI,
+// and side by side on one machine with `make e2e-web-parts`.
 // `fullyParallel` is what lets a part hold some of a file's tests: with it off a file is never divided, and the
 // accessibility file alone is four fifths of Chromium's time. A test therefore needs nothing of the one before
 // it in its file, but in a `serial` describe, which stays whole.
@@ -92,7 +93,7 @@ export default defineConfig({
   // of WebKit's two 2.5. 15 minutes leaves a slow runner room and stops a hung one.
   globalTimeout: process.env.CI ? 15 * 60_000 : undefined,
   reporter: [['list']],
-  outputDir: './test-results',
+  outputDir: `./test-results/${part}`,
   use: {
     baseURL: main.appURL,
     // The pair is signed by the suite's own authority, which a browser does not know.

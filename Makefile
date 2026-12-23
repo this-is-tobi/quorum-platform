@@ -106,7 +106,8 @@ TEST_DB_PASSWORD := quorum-platform-test
 TEST_DB_PASSWORD_FILE := $(TOOLS)/test-db.password
 TEST_DB_URL := postgres://postgres:$(TEST_DB_PASSWORD)@127.0.0.1:$(TEST_DB_PORT)/postgres?sslmode=disable
 # The database the browser suite's servers use, and the owner that migrates it.
-E2E_DB_URL := postgres://quorum_platform@127.0.0.1:$(TEST_DB_PORT)/quorum_platform_e2e?sslmode=disable
+E2E_DB ?= quorum_platform_e2e
+E2E_DB_URL = postgres://quorum_platform@127.0.0.1:$(TEST_DB_PORT)/$(E2E_DB)?sslmode=disable
 
 # Colours, unless the caller said not to. NO_COLOR is the convention, and
 # `make help | tee NOTES` should not paste escape codes into somebody's notes.
@@ -297,6 +298,22 @@ web-browsers: web-install ## Install the browsers the browser suite runs in
 e2e-web: build web-install ## Run the browser suite in three browsers against bin/quorum-platform
 	cd $(WEBDIR) && bun run e2e
 
+# The same suite in parts, much as CI splits it, each with servers, ports and a database of its own on the one test
+# database server. A part writes to web/test-results/<part>.log, which is shown when it fails.
+E2E_PARTS ?= chromium-1-of-4 chromium-2-of-4 chromium-3-of-4 chromium-4-of-4 firefox-1-of-1 webkit-1-of-1
+e2e-web-parts: build web-install test-db-up ## Run the browser suite in three browsers, in parts side by side
+	@cd $(WEBDIR) && mkdir -p test-results && port=18080 && running= && \
+	for part in $(E2E_PARTS); do \
+		shard=$${part#*-}; \
+		QP_E2E_PART=$$(echo "$$part" | tr - _) QP_E2E_PORT=$$port \
+			bunx playwright test --project="$${part%%-*}" --shard="$${shard%%-*}/$${shard##*-}" >"test-results/$$part.log" 2>&1 & \
+		running="$$running $$part:$$!"; port=$$((port + 100)); \
+	done; \
+	status=0; for one in $$running; do \
+		part=$${one%%:*}; wait "$${one##*:}" || { status=1; cat "test-results/$$part.log"; }; \
+		printf '%s:%s\n' "$$part" "$$(grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)' "test-results/$$part.log" | tr -s '\n ' ' ')"; \
+	done; exit $$status
+
 # Run on purpose, when the dashboard's look changes, and never by CI: the two images are committed.
 docs-screenshots: build ## Write the README's two screenshots of the dashboard, light and dark, from the test fixture
 	cd $(WEBDIR) && QP_SCREENSHOTS=1 bunx playwright test --project=chromium screenshots.spec.ts
@@ -353,7 +370,7 @@ go-cache: ## Compile what CI's Go jobs compile, running nothing, to fill Go's ca
 
 test-db-up: ## Start the test database on 127.0.0.1:55432 and wait until it answers
 	docker compose -f compose.test.yaml up -d --wait
-	@mkdir -p $(TOOLS) && printf '%s' '$(TEST_DB_PASSWORD)' > $(TEST_DB_PASSWORD_FILE)
+	@mkdir -p $(TOOLS); [ "$$(cat $(TEST_DB_PASSWORD_FILE) 2>/dev/null)" = '$(TEST_DB_PASSWORD)' ] || printf '%s' '$(TEST_DB_PASSWORD)' > $(TEST_DB_PASSWORD_FILE)
 
 test-db-down: ## Remove the test database
 	docker compose -f compose.test.yaml down --volumes --remove-orphans
@@ -362,6 +379,8 @@ test-db-down: ## Remove the test database
 # owner, the way a deployment's init container does; the suite's servers then
 # connect as the app's role.
 test-db-migrate: ## Migrate the browser suite's database with bin/quorum-platform (make build first, make test-db-up before)
+	@docker compose -f compose.test.yaml exec -T postgres psql -U postgres -tAc "select 1 from pg_database where datname = '$(E2E_DB)'" | grep -q 1 \
+		|| docker compose -f compose.test.yaml exec -T postgres psql -U postgres -qc 'create database $(E2E_DB) owner quorum_platform'
 	QUORUM_PLATFORM_DATABASE_URL='$(E2E_DB_URL)' QUORUM_PLATFORM_DATABASE_PASSWORD_FILE='$(TEST_DB_PASSWORD_FILE)' \
 		$(BUILDDIR)/quorum-platform migrate
 
@@ -376,4 +395,4 @@ ci: fmt-check vet lint test ## Everything CI runs for the Go code
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test compose-secrets compose-up compose-down compose-check generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean
+.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test compose-secrets compose-up compose-down compose-check generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web e2e-web-parts fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean

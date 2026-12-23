@@ -149,6 +149,8 @@ const noneBut = (links: string[]) => ({ fetching: [], scripts: ['the display cho
 const ciRepository = () => `https://github.com/example/${ciProject}`
 
 test('draws the claims of a CI run as text, whatever the corpus puts in them, and links the forge the claims name and nothing else', { tag: '@browsers' }, async ({ page, offOrigin }) => {
+  // Two pages for each input of the corpus.
+  test.setTimeout(90_000)
   const dialogs: string[] = []
   page.on('dialog', (dialog) => {
     dialogs.push(dialog.message())
