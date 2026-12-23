@@ -5,8 +5,8 @@ type: application
 # appVersion to the platform's release and bumps the version by the level of that change), so the first release, the
 # platform's 0.1.0, publishes the chart 0.1.0. Starting at 0.1.0 would publish 0.1.1, since nothing would have changed
 # from the appVersion. Until then the default image tag, the appVersion, names an image that does not exist.
-version: 0.2.0
-appVersion: "0.4.0"
+version: 0.3.0
+appVersion: "0.5.0"
 description: Deploy quorum-platform, the server that reads the results of quorum, with CloudNativePG or an existing PostgreSQL.
 # The floor of the CloudNativePG cluster chart below. The Gateway API resources additionally need the
 # gateway.networking.k8s.io CRDs, the Certificate cert-manager's, and the ServiceMonitor the Prometheus Operator's.
