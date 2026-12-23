@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0](https://github.com/this-is-tobi/quorum-platform/compare/v0.3.0...v0.4.0) (2026-12-23)
+
+
+### Features
+
+* read quorum 0.21.1's results ([6dbf9de](https://github.com/this-is-tobi/quorum-platform/commit/6dbf9de32ac4f10c9a3fc14a63d83da1c412ffbc))
+* read the results of a later patch of a release held ([5e746be](https://github.com/this-is-tobi/quorum-platform/commit/5e746be54b54eae82b8c74b35a06b43c09678755))
+
+
+### Bug Fixes
+
+* drop the .git of a clone address when a project is added or changed ([b3c238d](https://github.com/this-is-tobi/quorum-platform/commit/b3c238db604134a2ec0bcc4fd47cd0c876fe1451))
+* explain each reason for not exploitable, and each re-check ([09a5592](https://github.com/this-is-tobi/quorum-platform/commit/09a5592eb6ae27b241e13afa894a18a27c599229))
+* say nothing of the quote beside the findings a proposal compares ([9796266](https://github.com/this-is-tobi/quorum-platform/commit/9796266ff7083d4fb80ff40858a94d7dfd1231ab))
+* say the quoted code is in the evidence, not on the cited line ([d49876f](https://github.com/this-is-tobi/quorum-platform/commit/d49876feae4883db5ed0d09519dbd2f90738c449))
+
 ## [0.3.0](https://github.com/this-is-tobi/quorum-platform/compare/v0.2.0...v0.3.0) (2026-12-15)
 
 
