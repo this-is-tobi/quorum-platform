@@ -3,6 +3,15 @@
 -- defaults: the policy shows this organization's row alone.
 select not_exploitable_days, suppression_days from org_settings;
 
+-- name: HoldOrgSettings :one
+-- The organization's expiries as a change finds them, their row held until the transaction ends, so that two changes made at once
+-- are made one after the other and the second reads what the first saved. An organization that never saved them gets its row
+-- here, with the defaults the caller gives.
+insert into org_settings (org_id, not_exploitable_days, suppression_days, updated_by, updated_at)
+values (app_org(), $1, $2, $3, now())
+on conflict (org_id) do update set not_exploitable_days = org_settings.not_exploitable_days
+returning not_exploitable_days, suppression_days;
+
 -- name: UpsertOrgSettings :one
 -- The organization's expiries saved: the first save makes the row, and each next replaces both days, with who saved them and
 -- when. A decision keeps the time it expires at, so a save changes no decision made before it.

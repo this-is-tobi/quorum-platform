@@ -4,11 +4,16 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
+	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
@@ -37,7 +42,33 @@ func emptyChange() *problem.Problem {
 		"The request is not valid: body: name, repository or defaultBranch, at least one.")
 }
 
-func registerChange(a huma.API, reg *routes.Registry, s *store.Store) {
+// act is the entry of the audit trail for an act on a project.
+func act(actor authn.Principal, action audit.Action, id uuid.UUID, slug string) audit.Entry {
+	return audit.Entry{
+		Actor: actor.Actor(), Action: action, ObjectType: audit.ObjectProject, ObjectID: id.String(), Project: id, Detail: map[string]any{"slug": slug},
+	}
+}
+
+// fieldsOf is the fields a change gives another value than the project holds, by the names the API gives them.
+func fieldsOf(change ProjectChange, held db.LockProjectForChangeRow) []string {
+	var fields []string
+	for _, field := range []struct {
+		name  string
+		given *string
+		held  string
+	}{
+		{"name", change.Name, held.Name},
+		{"repository", change.Repository, held.Repository},
+		{"defaultBranch", change.DefaultBranch, held.DefaultBranch},
+	} {
+		if field.given != nil && *field.given != field.held {
+			fields = append(fields, field.name)
+		}
+	}
+	return fields
+}
+
+func registerChange(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
 	api.Register(a, reg, huma.Operation{
 		OperationID: "update-project",
 		Method:      http.MethodPatch,
@@ -47,6 +78,10 @@ func registerChange(a huma.API, reg *routes.Registry, s *store.Store) {
 			"adding a project holds it to. A project that is archived is not changed: 409 project.archived.",
 		Tags: []string{"projects"},
 	}, authz.ProjectsWrite, func(ctx context.Context, in *changeInput) (*projectOutput, error) {
+		actor, err := authn.Require(ctx)
+		if err != nil {
+			return nil, err
+		}
 		change := in.Body
 		if change.Name == nil && change.Repository == nil && change.DefaultBranch == nil {
 			return nil, emptyChange()
@@ -59,7 +94,7 @@ func registerChange(a huma.API, reg *routes.Registry, s *store.Store) {
 			change.Repository = &repository
 		}
 		var changed db.UpdateProjectRow
-		err := s.WithOrg(ctx, func(q *db.Queries) error {
+		err = s.WithOrg(ctx, func(q *db.Queries) error {
 			held, err := q.LockProjectForChange(ctx, in.Project)
 			if err != nil {
 				return err
@@ -70,7 +105,13 @@ func registerChange(a huma.API, reg *routes.Registry, s *store.Store) {
 			changed, err = q.UpdateProject(ctx, db.UpdateProjectParams{
 				ID: held.ID, Name: change.Name, Repository: change.Repository, DefaultBranch: change.DefaultBranch,
 			})
-			return err
+			fields := fieldsOf(change, held)
+			if err != nil || len(fields) == 0 {
+				return err
+			}
+			entry := act(actor, audit.ProjectChanged, held.ID, in.Project)
+			entry.Detail["fields"] = strings.Join(fields, " ")
+			return audit.Append(ctx, q, clock(), entry)
 		})
 		if errors.Is(err, store.ErrNoRows) {
 			return nil, authz.ProjectNotFound()

@@ -267,14 +267,15 @@ func TestADeviceTokenHoldsWhileTheRoleOnItsProjectDoes(t *testing.T) {
 func TestAnUpgradeToTeamsKeepsWhatEveryoneMayDo(t *testing.T) {
 	p := platformtest.New(t, platformtest.Options{})
 	ctx := context.Background()
-	if err := store.MigrateDown(ctx, p.DB.OwnerConfig, 16, &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
 	p.AddProject("alpha")
 	p.AddProject("beta")
 	cookies := map[authz.Role]*http.Cookie{}
 	for _, role := range []authz.Role{authz.Viewer, authz.Triager, authz.Admin, ""} {
 		cookies[role], _ = p.SignIn("the-"+string(role), role)
+	}
+	// They signed in before, since a sign-in of this version writes to tables that one has not.
+	if err := store.MigrateDown(ctx, p.DB.OwnerConfig, 16, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := store.Migrate(ctx, p.DB.OwnerConfig, "default", &bytes.Buffer{}); err != nil {

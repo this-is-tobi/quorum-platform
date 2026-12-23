@@ -122,24 +122,30 @@ const deleteSession = `-- name: DeleteSession :one
 with ended as (
     delete from sessions where id_hash = $1 returning tokens, key_id, principal_id
 )
-select ended.tokens, ended.key_id, p.issuer
+select ended.tokens, ended.key_id, ended.principal_id, p.issuer
 from ended
 join principals p on p.id = ended.principal_id
 `
 
 type DeleteSessionRow struct {
-	Tokens []byte
-	KeyID  *string
-	Issuer string
+	Tokens      []byte
+	KeyID       *string
+	PrincipalID uuid.UUID
+	Issuer      string
 }
 
-// A session ends, and what it kept is handed back once, with the issuer of its
-// person: the ID token in it is the hint the end-session endpoint of that issuer,
+// A session ends, and what it kept is handed back once, with its person and their
+// issuer: the ID token in it is the hint the end-session endpoint of that issuer,
 // and of no other, asks for.
 func (q *Queries) DeleteSession(ctx context.Context, idHash []byte) (DeleteSessionRow, error) {
 	row := q.db.QueryRow(ctx, deleteSession, idHash)
 	var i DeleteSessionRow
-	err := row.Scan(&i.Tokens, &i.KeyID, &i.Issuer)
+	err := row.Scan(
+		&i.Tokens,
+		&i.KeyID,
+		&i.PrincipalID,
+		&i.Issuer,
+	)
 	return i, err
 }
 

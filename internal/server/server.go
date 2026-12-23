@@ -187,11 +187,11 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 	api.RegisterConfig(a, reg, cfg, deps.Version, api.QuorumRange{First: first, Last: last}, rolesOf())
 	api.RegisterCSPReports(a, reg, deps.Metrics, deps.Clock)
 	authn.Register(a, reg, deps.Sessions)
-	members.Register(a, reg, deps.Store, issuer)
-	teams.Register(a, reg, deps.Store)
+	members.Register(a, reg, deps.Store, issuer, deps.Clock)
+	teams.Register(a, reg, deps.Store, deps.Clock)
 	projects.Register(a, reg, deps.Store, deps.Clock)
-	trust.Register(a, reg, deps.Store, cfg.CI.Issuers, publicOrigin(cfg))
-	rules.Register(a, reg, deps.Store)
+	trust.Register(a, reg, deps.Store, cfg.CI.Issuers, publicOrigin(cfg), deps.Clock)
+	rules.Register(a, reg, deps.Store, deps.Clock)
 	tokens.Register(a, reg, tokens.Deps{
 		Store: deps.Store, Verifier: ciVerifier(cfg, deps.Clock), PublicURL: publicOrigin(cfg), Limiter: deps.Limiter,
 		Clock: deps.Clock, Log: deps.Logger,
@@ -218,7 +218,7 @@ func build(cfg config.Config, deps Deps, issuer string) (*routes.Registry, huma.
 // suppression whose re-check the run fired.
 func ingestDeps(cfg config.Config, deps Deps) ingest.Deps {
 	return ingest.Deps{
-		Store: deps.Store, Contracts: deps.Contracts, Metrics: deps.Metrics, Limit: cfg.MaxResultBytes,
+		Store: deps.Store, Contracts: deps.Contracts, Metrics: deps.Metrics, Limit: cfg.MaxResultBytes, Clock: deps.Clock,
 		AfterRead: []ingest.AfterRead{identity.Propose, rules.Recheck, rules.Resolve},
 	}
 }

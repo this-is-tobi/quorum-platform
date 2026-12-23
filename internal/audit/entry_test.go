@@ -2,7 +2,10 @@ package audit_test
 
 import (
 	"encoding/hex"
+	"maps"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +43,7 @@ func TestTheHashOfTheVectors(t *testing.T) {
 		Entry: audit.Entry{
 			Actor: audit.Actor{Type: audit.Rule}, Action: audit.RulesApplied, ObjectType: "run", ObjectID: "12",
 			Project: uuid.MustParse("5f0c9d1e-2b3a-4d5c-8f6e-7a8b9c0d1e2f"),
-			Detail:  map[string]any{"resolved": 3, "unsuppressed": 0},
+			Detail:  map[string]any{"run": 12, "resolved": 3, "reopened": 0, "unsuppressed": 0},
 		},
 		Prev: audit.Hash(unhex(t, "420fcb17d34cbac35be9976da3bb61548755e19dc64ec974847c449cd76bb64d")),
 	}
@@ -64,10 +67,10 @@ func TestTheHashOfTheVectors(t *testing.T) {
 		{
 			second,
 			`{"action":"rules.applied","actor":{"id":null,"type":"rule"},"at":"2026-01-02T03:05:00.000000Z",` +
-				`"detail":{"resolved":3,"unsuppressed":0},"object":{"id":"12","type":"run"},` +
+				`"detail":{"reopened":0,"resolved":3,"run":12,"unsuppressed":0},"object":{"id":"12","type":"run"},` +
 				`"prev":"420fcb17d34cbac35be9976da3bb61548755e19dc64ec974847c449cd76bb64d",` +
 				`"project":"5f0c9d1e-2b3a-4d5c-8f6e-7a8b9c0d1e2f","seq":2,"v":1}`,
-			"952e2d455bebf1d15bf606b62ff0514b65df04962cb737dc1067c8671fb886a8",
+			"478f48e107674d1a6b3dff5bec0e6149addc02edcb5b181d05e6aadd8dc2ddfc",
 		},
 	} {
 		canonical, err := tc.entry.Canonical()
@@ -81,5 +84,36 @@ func TestTheHashOfTheVectors(t *testing.T) {
 		if !strings.Contains(string(page), tc.canonical+"\n") || !strings.Contains(string(page), tc.hash) {
 			t.Errorf("the page does not show entry %d as it is hashed, with its hash", tc.entry.Seq)
 		}
+	}
+}
+
+// The page lists every action the trail records, with the keys its detail may hold: whoever reads the trail learns there what an
+// entry says, and an action or a key that is added without a word fails here.
+func TestThePageListsEveryActionAndItsKeys(t *testing.T) {
+	page, err := os.ReadFile("../../docs/30-security/40-the-audit-trail.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted := regexp.MustCompile("`([^`]+)`")
+	listed := map[string][]string{}
+	for _, row := range regexp.MustCompile("(?m)^\\| `([a-z.-]+)` \\| [^|]+ \\|([^|]*)\\|$").FindAllStringSubmatch(string(page), -1) {
+		keys := []string{}
+		for _, key := range quoted.FindAllStringSubmatch(row[2], -1) {
+			keys = append(keys, key[1])
+		}
+		slices.Sort(keys)
+		listed[row[1]] = keys
+	}
+
+	for action, keys := range audit.Details {
+		want := slices.Sorted(maps.Keys(keys))
+		got, there := listed[string(action)]
+		if !there || !slices.Equal(got, want) {
+			t.Errorf("the page lists %s with the keys %v, want %v", action, got, want)
+		}
+		delete(listed, string(action))
+	}
+	for action := range listed {
+		t.Errorf("the page lists %s, which the trail does not record", action)
 	}
 }

@@ -2,12 +2,15 @@ package teams
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/routes"
@@ -51,14 +54,14 @@ type summaryOutput struct{ Body TeamSummary }
 type teamOutput struct{ Body Team }
 
 // Register adds the teams' routes, which are the organization's admin's, and the three that read and give the roles on
-// one project, which an admin of that project holds too.
-func Register(a huma.API, reg *routes.Registry, s *store.Store) {
-	registerTeams(a, reg, s)
-	registerPeople(a, reg, s)
-	registerProject(a, reg, s)
+// one project, which an admin of that project holds too. clock is the time the audit trail dates a change by.
+func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
+	registerTeams(a, reg, s, clock)
+	registerPeople(a, reg, s, clock)
+	registerProject(a, reg, s, clock)
 }
 
-func registerTeams(a huma.API, reg *routes.Registry, s *store.Store) {
+func registerTeams(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
 	api.Register(a, reg, huma.Operation{
 		OperationID: "list-teams",
 		Method:      http.MethodGet,
@@ -95,11 +98,13 @@ func registerTeams(a huma.API, reg *routes.Registry, s *store.Store) {
 			return nil, err
 		}
 		err = s.WithOrg(ctx, func(q *db.Queries) error {
-			written, err := q.CreateTeam(ctx, db.CreateTeamParams{Slug: in.Body.Slug, Name: in.Body.Name, CreatedBy: &actor.ID})
-			if err == nil && written == 0 {
+			id, err := q.CreateTeam(ctx, db.CreateTeamParams{Slug: in.Body.Slug, Name: in.Body.Name, CreatedBy: &actor.ID})
+			if errors.Is(err, store.ErrNoRows) {
 				return slugTaken()
+			} else if err != nil {
+				return err
 			}
-			return err
+			return audit.Append(ctx, q, clock(), teamAct(actor, audit.TeamCreated, id, in.Body.Slug))
 		})
 		if err != nil {
 			return nil, err
@@ -151,22 +156,29 @@ func registerTeams(a huma.API, reg *routes.Registry, s *store.Store) {
 		Description: "The slug never changes.",
 		Tags:        []string{"teams"},
 	}, authz.MembersWrite, func(ctx context.Context, in *renameInput) (*summaryOutput, error) {
-		var renamed db.TeamBySlugRow
-		err := s.WithOrg(ctx, func(q *db.Queries) error {
+		actor, err := authn.Require(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var team db.TeamBySlugRow
+		err = s.WithOrg(ctx, func(q *db.Queries) error {
 			id, err := lockTeam(ctx, q, in.Team)
 			if err != nil {
 				return err
 			}
+			if team, err = teamOf(ctx, q, in.Team); err != nil || team.Name == in.Body.Name {
+				return err
+			}
+			team.Name = in.Body.Name
 			if err := q.RenameTeam(ctx, db.RenameTeamParams{ID: id, Name: in.Body.Name}); err != nil {
 				return err
 			}
-			renamed, err = teamOf(ctx, q, in.Team)
-			return err
+			return audit.Append(ctx, q, clock(), teamAct(actor, audit.TeamRenamed, id, in.Team))
 		})
 		if err != nil {
 			return nil, err
 		}
-		return &summaryOutput{Body: summaryOf(renamed)}, nil
+		return &summaryOutput{Body: summaryOf(team)}, nil
 	})
 
 	api.Register(a, reg, huma.Operation{
@@ -178,18 +190,58 @@ func registerTeams(a huma.API, reg *routes.Registry, s *store.Store) {
 		Tags:          []string{"teams"},
 		DefaultStatus: http.StatusNoContent,
 	}, authz.MembersWrite, func(ctx context.Context, in *teamInput) (*struct{}, error) {
+		actor, err := authn.Require(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return nil, s.WithOrg(ctx, func(q *db.Queries) error {
 			id, err := lockTeam(ctx, q, in.Team)
 			if err != nil {
 				return err
 			}
-			return q.DeleteTeam(ctx, id)
+			team, err := teamOf(ctx, q, in.Team)
+			if err != nil {
+				return err
+			}
+			if err := q.DeleteTeam(ctx, id); err != nil {
+				return err
+			}
+			entry := teamAct(actor, audit.TeamDeleted, id, in.Team)
+			entry.Detail["people"], entry.Detail["projects"] = int(team.People), int(team.Projects)
+			return audit.Append(ctx, q, clock(), entry)
 		})
 	})
 }
 
+// changePeople puts a person in a team or takes them out of it, which write does, holding the team's row. It reports how many
+// rows it wrote: none for a person who was in the team already, or was not, which changes nothing and leaves no entry.
+func changePeople(ctx context.Context, s *store.Store, in *memberInput, action audit.Action, at time.Time,
+	write func(q *db.Queries, actor authn.Principal, team, person uuid.UUID) (int64, error),
+) error {
+	actor, err := authn.Require(ctx)
+	if err != nil {
+		return err
+	}
+	person, err := uuid.Parse(in.Principal)
+	if err != nil {
+		return err
+	}
+	return s.WithOrg(ctx, func(q *db.Queries) error {
+		team, err := lockTeam(ctx, q, in.Team)
+		if err != nil {
+			return err
+		}
+		if written, err := write(q, actor, team, person); err != nil || written == 0 {
+			return err
+		}
+		entry := teamAct(actor, action, team, in.Team)
+		entry.Detail["person"] = person.String()
+		return audit.Append(ctx, q, at, entry)
+	})
+}
+
 // registerPeople adds the two routes that say who is in a team.
-func registerPeople(a huma.API, reg *routes.Registry, s *store.Store) {
+func registerPeople(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
 	api.Register(a, reg, huma.Operation{
 		OperationID:   "add-team-member",
 		Method:        http.MethodPut,
@@ -199,21 +251,9 @@ func registerPeople(a huma.API, reg *routes.Registry, s *store.Store) {
 		Tags:          []string{"teams"},
 		DefaultStatus: http.StatusNoContent,
 	}, authz.MembersWrite, func(ctx context.Context, in *memberInput) (*struct{}, error) {
-		actor, err := authn.Require(ctx)
-		if err != nil {
-			return nil, err
-		}
-		person, err := uuid.Parse(in.Principal)
-		if err != nil {
-			return nil, err
-		}
-		return nil, s.WithOrg(ctx, func(q *db.Queries) error {
-			team, err := lockTeam(ctx, q, in.Team)
-			if err != nil {
-				return err
-			}
+		return nil, changePeople(ctx, s, in, audit.TeamMemberAdded, clock(), func(q *db.Queries, actor authn.Principal, team, person uuid.UUID) (int64, error) {
 			if err := requirePerson(ctx, q, person); err != nil {
-				return err
+				return 0, err
 			}
 			return q.AddTeamMember(ctx, db.AddTeamMemberParams{SubjectID: person, ObjectID: team, CreatedBy: &actor.ID})
 		})
@@ -228,15 +268,7 @@ func registerPeople(a huma.API, reg *routes.Registry, s *store.Store) {
 		Tags:          []string{"teams"},
 		DefaultStatus: http.StatusNoContent,
 	}, authz.MembersWrite, func(ctx context.Context, in *memberInput) (*struct{}, error) {
-		person, err := uuid.Parse(in.Principal)
-		if err != nil {
-			return nil, err
-		}
-		return nil, s.WithOrg(ctx, func(q *db.Queries) error {
-			team, err := lockTeam(ctx, q, in.Team)
-			if err != nil {
-				return err
-			}
+		return nil, changePeople(ctx, s, in, audit.TeamMemberRemoved, clock(), func(q *db.Queries, _ authn.Principal, team, person uuid.UUID) (int64, error) {
 			return q.RemoveTeamMember(ctx, db.RemoveTeamMemberParams{SubjectID: person, ObjectID: team})
 		})
 	})

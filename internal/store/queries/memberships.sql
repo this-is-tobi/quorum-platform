@@ -82,11 +82,11 @@ where not exists (
 on conflict (org_id, subject_id, object_type, object_id) do update set relation = 'admin'
 where memberships.relation <> 'admin';
 
--- name: GrantLocalAdmin :exec
+-- name: GrantLocalAdmin :execrows
 -- The local admin holds the admin role, given at every local sign-in whatever admins the
 -- organization has, since the one person who can sign in in the local mode is this one. It
 -- is written for the principal of issuer local and subject admin alone, and over any lower
--- role it holds.
+-- role it holds: how many rows it wrote says whether it changed the role.
 insert into memberships (org_id, subject_id, relation, object_type, object_id)
 select app_org(), p.id, 'admin', 'organization', app_org()
 from principals p

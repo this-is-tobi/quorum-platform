@@ -16,8 +16,12 @@ select * from submit_tokens where token_hash = $1 and expires_at > now();
 -- and the write that relies on it. It is read after the project's row is held, the order a binding's writes take them in.
 -- Its time is the statement's, not the transaction's: a replace that held the project's row after this transaction began
 -- ended the token at its own start, which is later than this transaction's, and a read at the transaction's start would
--- still find the token it ended.
-select id from submit_tokens where id = $1 and expires_at > statement_timestamp() for share;
+-- still find the token it ended. With the name of the binding that issued it, none for a person's token.
+select coalesce(b.name, '')::text as binding
+from submit_tokens t
+left join trust_bindings b on b.id = t.binding_id
+where t.id = $1 and t.expires_at > statement_timestamp()
+for share of t;
 
 -- name: ExpireSubmitTokensOfBinding :exec
 -- Every live token a binding issued, ended now and kept: a binding that is changed takes its tokens'

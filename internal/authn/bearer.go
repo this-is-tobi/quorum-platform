@@ -32,6 +32,8 @@ type Scope struct {
 	Permission routes.Permission
 	// TokenID is the row of the token, which a person who reads a log finds the token by without holding the token.
 	TokenID uuid.UUID
+	// Binding is the trust binding that issued a CI job's token, none for a person's.
+	Binding uuid.UUID
 	// Claims are what the CI's token said of the job, as the API shows them, which the token service kept with the
 	// token and a run it submits keeps as they are.
 	Claims json.RawMessage
@@ -122,7 +124,7 @@ func (s *Sessions) resolveBearer(ctx context.Context, r *http.Request) (Principa
 	if row.Issuer == nil || repository == "" {
 		return Principal{}, TokenInvalid()
 	}
-	scope.Claims = row.Claims
+	scope.Binding, scope.Claims = *row.BindingID, row.Claims
 	return Principal{Issuer: *row.Issuer, Subject: repository, Name: "CI of " + repository, Scope: scope}, nil
 }
 

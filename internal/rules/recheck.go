@@ -25,31 +25,36 @@ const sourceRange = "range"
 // A finding is read as the queue reads it, as the canonical finding of its aliases: its own occurrence of the run, or the one the
 // lowest numbered of its aliases holds, and a rule never writes a decision of an alias. A finding that a person decides at the same
 // time, whose decision the rule's write meets, is left as the person decided it.
-func Recheck(ctx context.Context, q *db.Queries, run ingest.ReadRun) error {
+func Recheck(ctx context.Context, q *db.Queries, run ingest.ReadRun) (ingest.Decided, error) {
+	var decided ingest.Decided
 	byRow, err := q.RecheckByRow(ctx, db.RecheckByRowParams{RunID: run.ID, Number: run.Number})
 	if err != nil {
-		return fmt.Errorf("reading the suppressions of a re-check of the row, for run #%d: %w", run.Number, err)
+		return decided, fmt.Errorf("reading the suppressions of a re-check of the row, for run #%d: %w", run.Number, err)
 	}
 	for _, found := range byRow {
 		if triage.RowDigest(found.Evidence, found.EvidenceRow) == found.KeptRow {
 			continue
 		}
-		if err := liftSuppression(ctx, q, found.Decision, triage.RecheckRow, run); err != nil {
-			return err
+		lifted, err := liftSuppression(ctx, q, found.Decision, triage.RecheckRow, run)
+		if err != nil {
+			return decided, err
 		}
+		decided.Unsuppressed += lifted
 	}
 
 	if run.Source["kind"] != sourceRange {
-		return nil
+		return decided, nil
 	}
 	byFile, err := q.RecheckByFile(ctx, db.RecheckByFileParams{ProjectID: run.ProjectID, RunID: run.ID, Number: run.Number})
 	if err != nil {
-		return fmt.Errorf("reading the suppressions of a re-check of the file, for run #%d: %w", run.Number, err)
+		return decided, fmt.Errorf("reading the suppressions of a re-check of the file, for run #%d: %w", run.Number, err)
 	}
 	for _, listed := range byFile {
-		if err := liftSuppression(ctx, q, listed.Decision, triage.RecheckFile, run); err != nil {
-			return err
+		lifted, err := liftSuppression(ctx, q, listed.Decision, triage.RecheckFile, run)
+		if err != nil {
+			return decided, err
 		}
+		decided.Unsuppressed += lifted
 	}
-	return nil
+	return decided, nil
 }

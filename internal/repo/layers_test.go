@@ -111,6 +111,14 @@ var layers = []layer{
 		seenIn: "internal/contracts",
 	},
 	{
+		// The store holds the queries, which is how they are generated: what they are called by is the rule's. An entry
+		// written round Append would be one whose keys nobody read, or that takes the chain's lock before the rows of its act.
+		rule:   "only internal/audit writes to the audit trail: no other package names the queries that lock the chain and add an entry",
+		owners: []string{"internal/audit", "internal/store"},
+		breaks: names("LockAuditChain", "AppendAuditEntry"),
+		seenIn: "internal/audit",
+	},
+	{
 		// The server wires the hooks the sign-in and the API call, so that authz, which
 		// reads a principal from authn, and members, which writes a role, are never what
 		// authn or api depend on (PF1): a cycle, or a second way to decide access.

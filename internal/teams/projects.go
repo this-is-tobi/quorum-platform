@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -90,7 +92,7 @@ func orNone(role string) string {
 	return role
 }
 
-func registerProject(a huma.API, reg *routes.Registry, s *store.Store) {
+func registerProject(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
 	api.Register(a, reg, huma.Operation{
 		OperationID: "list-project-members",
 		Method:      http.MethodGet,
@@ -133,17 +135,24 @@ func registerProject(a huma.API, reg *routes.Registry, s *store.Store) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, change(ctx, s, in.Project, func(q *db.Queries, actor authn.Principal, project uuid.UUID) error {
+		return nil, change(ctx, s, in.Project, in.Body.Role, clock(), func(q *db.Queries, actor authn.Principal, project uuid.UUID) (given, error) {
+			none := given{}
 			if err := requirePerson(ctx, q, person); err != nil {
-				return err
+				return none, err
 			}
 			if err := refuseOwn(ctx, q, actor, project, person == actor.ID); err != nil {
-				return err
+				return none, err
+			}
+			held, err := q.OwnProjectRole(ctx, db.OwnProjectRoleParams{SubjectID: person, ObjectID: project})
+			if err != nil {
+				return none, err
 			}
 			if in.Body.Role == noRole {
-				return q.DeleteProjectRole(ctx, db.DeleteProjectRoleParams{SubjectID: person, ObjectID: project})
+				err = q.DeleteProjectRole(ctx, db.DeleteProjectRoleParams{SubjectID: person, ObjectID: project})
+			} else {
+				err = q.SetProjectRole(ctx, db.SetProjectRoleParams{SubjectID: person, Relation: in.Body.Role, ObjectID: project, CreatedBy: &actor.ID})
 			}
-			return q.SetProjectRole(ctx, db.SetProjectRoleParams{SubjectID: person, Relation: in.Body.Role, ObjectID: project, CreatedBy: &actor.ID})
+			return given{action: audit.ProjectMemberRoleChanged, object: audit.ObjectPerson, id: person, from: orNone(held)}, err
 		})
 	})
 
@@ -156,22 +165,29 @@ func registerProject(a huma.API, reg *routes.Registry, s *store.Store) {
 		Tags:          []string{"projects"},
 		DefaultStatus: http.StatusNoContent,
 	}, authz.MembersWrite, func(ctx context.Context, in *setTeamInput) (*struct{}, error) {
-		return nil, change(ctx, s, in.Project, func(q *db.Queries, actor authn.Principal, project uuid.UUID) error {
+		return nil, change(ctx, s, in.Project, in.Body.Role, clock(), func(q *db.Queries, actor authn.Principal, project uuid.UUID) (given, error) {
+			none := given{}
 			team, err := lockTeam(ctx, q, in.Team)
 			if err != nil {
-				return err
+				return none, err
 			}
 			theirs, err := q.IsInTeam(ctx, db.IsInTeamParams{SubjectID: actor.ID, ObjectID: team})
 			if err != nil {
-				return err
+				return none, err
 			}
 			if err := refuseOwn(ctx, q, actor, project, theirs); err != nil {
-				return err
+				return none, err
+			}
+			held, err := q.TeamRole(ctx, db.TeamRoleParams{TeamID: team, ProjectID: project})
+			if err != nil {
+				return none, err
 			}
 			if in.Body.Role == noRole {
-				return q.DeleteTeamRole(ctx, db.DeleteTeamRoleParams{TeamID: team, ProjectID: project})
+				err = q.DeleteTeamRole(ctx, db.DeleteTeamRoleParams{TeamID: team, ProjectID: project})
+			} else {
+				err = q.SetTeamRole(ctx, db.SetTeamRoleParams{TeamID: team, ProjectID: project, Relation: in.Body.Role, CreatedBy: &actor.ID})
 			}
-			return q.SetTeamRole(ctx, db.SetTeamRoleParams{TeamID: team, ProjectID: project, Relation: in.Body.Role, CreatedBy: &actor.ID})
+			return given{action: audit.ProjectTeamRoleChanged, object: audit.ObjectTeam, id: team, team: in.Team, from: orNone(held)}, err
 		})
 	})
 }
@@ -221,9 +237,22 @@ func membersOf(ctx context.Context, q *db.Queries, project uuid.UUID) (ProjectMe
 	return out, nil
 }
 
-// change runs a change of a role on a project, in a transaction that holds the project's row: an archive waits for it, and
-// it finds the project archived once one was made.
-func change(ctx context.Context, s *store.Store, slug string, write func(q *db.Queries, actor authn.Principal, project uuid.UUID) error) error {
+// given is a role on a project that was given, changed or taken away: whose it is, and what they held there before.
+type given struct {
+	action audit.Action
+	object string
+	id     uuid.UUID
+	// team is the team's slug, empty for a person.
+	team string
+	from string
+}
+
+// change runs a change of a role on a project to the role to, in a transaction that holds the project's row: an archive waits
+// for it, and it finds the project archived once one was made. The audit trail holds a role that changed, and nothing for one
+// that was held already.
+func change(ctx context.Context, s *store.Store, slug, to string, at time.Time,
+	write func(q *db.Queries, actor authn.Principal, project uuid.UUID) (given, error),
+) error {
 	actor, err := authn.Require(ctx)
 	if err != nil {
 		return err
@@ -238,7 +267,17 @@ func change(ctx context.Context, s *store.Store, slug string, write func(q *db.Q
 		case project.Archived:
 			return archive.Problem(slug)
 		}
-		return write(q, actor, project.ID)
+		role, err := write(q, actor, project.ID)
+		if err != nil || role.from == to {
+			return err
+		}
+		detail := map[string]any{"from": role.from, "to": to}
+		if role.team != "" {
+			detail["team"] = role.team
+		}
+		return audit.Append(ctx, q, at, audit.Entry{
+			Actor: actor.Actor(), Action: role.action, ObjectType: role.object, ObjectID: role.id.String(), Project: project.ID, Detail: detail,
+		})
 	})
 }
 

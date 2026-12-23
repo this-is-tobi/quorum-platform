@@ -58,25 +58,28 @@ type ruleDecision struct {
 // newest run a resolution of the rule's in the finding's lifecycle counted, which a person reopened: the rule never resolves a finding
 // again with an absence it used. A finding is the canonical one, an alias being none, and a finding that a person decides the
 // lifecycle of at the same time is left as the person decided it.
-func Resolve(ctx context.Context, q *db.Queries, run ingest.ReadRun) error {
-	if err := reopen(ctx, q, run); err != nil {
-		return err
+func Resolve(ctx context.Context, q *db.Queries, run ingest.ReadRun) (ingest.Decided, error) {
+	var decided ingest.Decided
+	var err error
+	if decided.Reopened, err = reopen(ctx, q, run); err != nil {
+		return decided, err
 	}
 	rule, err := q.ProjectRule(ctx, run.ProjectID)
 	if err != nil {
-		return fmt.Errorf("reading the rule of the project, for run #%d: %w", run.Number, err)
+		return decided, fmt.Errorf("reading the rule of the project, for run #%d: %w", run.Number, err)
 	}
 	if rule.RuleID == nil || rule.ResolveAfterRuns == nil || !Counts(run, rule.DefaultBranch) {
-		return nil
+		return decided, nil
 	}
-	return resolve(ctx, q, run, *rule.RuleID, *rule.ResolveAfterRuns, rule.DefaultBranch)
+	decided.Resolved, err = resolve(ctx, q, run, *rule.RuleID, *rule.ResolveAfterRuns, rule.DefaultBranch)
+	return decided, err
 }
 
-// reopen opens again the findings a rule resolved that a run holds an occurrence of.
-func reopen(ctx context.Context, q *db.Queries, run ingest.ReadRun) error {
+// reopen opens again the findings a rule resolved that a run holds an occurrence of, and returns how many.
+func reopen(ctx context.Context, q *db.Queries, run ingest.ReadRun) (int, error) {
 	found, err := q.RuleResolvedFound(ctx, db.RuleResolvedFoundParams{RunID: run.ID, Number: run.Number})
 	if err != nil {
-		return fmt.Errorf("reading the findings a rule resolved that run #%d found: %w", run.Number, err)
+		return 0, fmt.Errorf("reading the findings a rule resolved that run #%d found: %w", run.Number, err)
 	}
 	decisions := make([]ruleDecision, 0, len(found))
 	for _, f := range found {
@@ -111,12 +114,12 @@ func since(f db.RuleOpenFindingsRow) int32 {
 
 // resolve resolves the open findings of the project that the run did not see, and that the n counting runs before it, not counting
 // those that said nothing of the finding, did not see either. Each chunk of the walk reads what its runs say of the findings that
-// still wait alone, which are fewer with each chunk, and never of every finding of the project.
-func resolve(ctx context.Context, q *db.Queries, run ingest.ReadRun, rule uuid.UUID, after int32, branch string) error {
+// still wait alone, which are fewer with each chunk, and never of every finding of the project. It returns how many it resolved.
+func resolve(ctx context.Context, q *db.Queries, run ingest.ReadRun, rule uuid.UUID, after int32, branch string) (int, error) {
 	n := int(after)
 	open, err := q.RuleOpenFindings(ctx, run.ProjectID)
 	if err != nil {
-		return fmt.Errorf("reading the open findings of the project, for run #%d: %w", run.Number, err)
+		return 0, fmt.Errorf("reading the open findings of the project, for run #%d: %w", run.Number, err)
 	}
 	byID := make(map[uuid.UUID]db.RuleOpenFindingsRow, len(open))
 	for _, f := range open {
@@ -125,12 +128,12 @@ func resolve(ctx context.Context, q *db.Queries, run ingest.ReadRun, rule uuid.U
 		}
 	}
 	if len(byID) == 0 {
-		return nil
+		return 0, nil
 	}
 
 	candidates, err := notSeen(ctx, q, run.ProjectID, []int32{run.Number}, slices.Collect(maps.Keys(byID)))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	waiting := make(map[uuid.UUID]*pending, len(candidates[run.Number]))
 	for id, file := range candidates[run.Number] {
@@ -145,7 +148,7 @@ func resolve(ctx context.Context, q *db.Queries, run ingest.ReadRun, rule uuid.U
 			Above: oldestSince(waiting), Below: below, RowLimit: walkChunk,
 		})
 		if err != nil {
-			return fmt.Errorf("reading the runs that count before run #%d: %w", below, err)
+			return 0, fmt.Errorf("reading the runs that count before run #%d: %w", below, err)
 		}
 		if len(counting) == 0 {
 			break
@@ -153,7 +156,7 @@ func resolve(ctx context.Context, q *db.Queries, run ingest.ReadRun, rule uuid.U
 		below = counting[len(counting)-1]
 		seen, err := notSeen(ctx, q, run.ProjectID, counting, slices.Collect(maps.Keys(waiting)))
 		if err != nil {
-			return err
+			return 0, err
 		}
 		for _, number := range counting {
 			for id, p := range waiting {
@@ -237,17 +240,18 @@ func notSeen(ctx context.Context, q *db.Queries, project uuid.UUID, runs []int32
 }
 
 // write records the decisions of a rule in one statement. A finding whose lifecycle a person decided at the same time, whose
-// decision the write meets, is left out of what it writes, and the rule skips it.
-func write(ctx context.Context, q *db.Queries, decisions []ruleDecision) error {
+// decision the write meets, is left out of what it writes, and the rule skips it. It returns how many it wrote.
+func write(ctx context.Context, q *db.Queries, decisions []ruleDecision) (int, error) {
 	if len(decisions) == 0 {
-		return nil
+		return 0, nil
 	}
 	raw, err := json.Marshal(decisions)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if _, err := q.InsertRuleLifecycleDecisions(ctx, raw); err != nil {
-		return fmt.Errorf("recording the decisions of the rule on %d findings: %w", len(decisions), err)
+	written, err := q.InsertRuleLifecycleDecisions(ctx, raw)
+	if err != nil {
+		return 0, fmt.Errorf("recording the decisions of the rule on %d findings: %w", len(decisions), err)
 	}
-	return nil
+	return len(written), nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/this-is-tobi/quorum-platform/internal/api"
 	"github.com/this-is-tobi/quorum-platform/internal/archive"
+	"github.com/this-is-tobi/quorum-platform/internal/audit"
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/problem"
@@ -136,7 +138,8 @@ func lineOf(n *int32) int {
 // The new finding becomes an alias of the older: it is merged into it, the aliases it had are the older's from now on, the older
 // takes on its last run, its last seen and the runs that found it, and the proposals that wait with the new finding as their
 // candidate name the older finding instead, or are superseded where they cannot. No occurrence and no decision moves, since the
-// app's role cannot update them. A split answers the proposal and nothing else.
+// app's role cannot update them. A split answers the proposal and nothing else. The audit trail holds either answer, on the new
+// finding whichever side the route named, with the older as the other.
 func answer(ctx context.Context, s *store.Store, person authn.Principal, project string, number int32, id uuid.UUID, state string, in AnswerInput, now time.Time) (Proposal, error) {
 	var out Proposal
 	err := s.WithOrg(ctx, func(q *db.Queries) error {
@@ -218,7 +221,14 @@ func answer(ctx context.Context, s *store.Store, person authn.Principal, project
 			return proposalMerged()
 		}
 		out = proposalOf(answered[0])
-		return nil
+		action := audit.MatchSplit
+		if state == stateConfirmed {
+			action = audit.MatchConfirmed
+		}
+		return audit.Append(ctx, q, at, audit.Entry{
+			Actor: person.Actor(), Action: action, ObjectType: audit.ObjectFinding, ObjectID: strconv.Itoa(out.Finding.Number), Project: projectID,
+			Detail: map[string]any{"finding": out.Finding.Number, "other": out.Candidate.Number},
+		})
 	})
 	return out, err
 }

@@ -346,7 +346,7 @@ func TestTheLastAdminCannotBeRemovedOrLowered(t *testing.T) {
 	t.Run("two admins lowering each other at once leave one, whichever the handler serves first", func(t *testing.T) {
 		p := platformtest.New(t, platformtest.Options{})
 		reg := &routes.Registry{}
-		members.Register(api.New(reg, "test"), reg, p.Store, p.Issuer)
+		members.Register(api.New(reg, "test"), reg, p.Store, p.Issuer, time.Now)
 		handler := authn.Middleware(p.Sessions)(reg.Mux(nil))
 		race(t, p, func(by *http.Cookie, target uuid.UUID) int {
 			req := httptest.NewRequest(http.MethodPut, "/v1/admin/members/"+target.String(), strings.NewReader(`{"role":"viewer"}`))
@@ -506,7 +506,7 @@ func TestTheBootstrapAdminIsWrittenOnceWhileNoAdminExists(t *testing.T) {
 			{"the subject named again", ada, "ada", "admin"},
 			{"another, with an admin in place", bob, "bob", ""},
 		} {
-			err := p.Store.WithOrg(ctx, func(q *db.Queries) error { return members.Bootstrap(ctx, q, tc.who, tc.subject, log) })
+			err := p.Store.WithOrg(ctx, func(q *db.Queries) error { return members.Bootstrap(ctx, q, tc.who, tc.subject, time.Now(), log) })
 			if err != nil {
 				t.Fatalf("%s: %v", tc.name, err)
 			}
@@ -588,7 +588,7 @@ func TestGrantLocalAdminWritesForTheLocalAdminAlone(t *testing.T) {
 		{"the local admin, over a lower role, beside another admin", local, "admin"},
 		{"the local admin again", local, "admin"},
 	} {
-		if err := p.Store.WithOrg(ctx, func(q *db.Queries) error { return members.GrantLocalAdmin(ctx, q, tc.who) }); err != nil {
+		if err := p.Store.WithOrg(ctx, func(q *db.Queries) error { return members.GrantLocalAdmin(ctx, q, tc.who, time.Now()) }); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		if got := roleOf(t, p, tc.who.ID); got != tc.want {
