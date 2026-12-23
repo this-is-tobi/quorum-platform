@@ -352,6 +352,15 @@ func TestEveryOperationThatWritesLeavesItsEntry(t *testing.T) {
 			one(audit.Entry{Actor: ada, Action: audit.TriageSettingsChanged, ObjectType: "organization", ObjectID: a.Store.Org().String(), Detail: map[string]any{"suppressionDaysFrom": 180, "suppressionDaysTo": 90}}),
 		},
 		{
+			// Before any decision of the person's on the finding, after which their answer would not be blind.
+			"POST /v1/projects/{project}/audit-answers",
+			func() {
+				claim := a.id("select o.id from occurrences o join findings f on f.id = o.finding_id where f.number = 1 limit 1")
+				a.ask(http.MethodPost, "/v1/projects/alpha/audit-answers", a.triager, fmt.Sprintf(`{"occurrence":%q,"stage":"blind","answer":"true"}`, claim), http.StatusCreated)
+			},
+			one(audit.Entry{Actor: tia, Action: audit.LabelAnswered, ObjectType: "finding", ObjectID: "1", Project: a.alpha, Detail: map[string]any{"finding": 1, "stage": "blind"}}),
+		},
+		{
 			"POST /v1/projects/{project}/findings/{finding}/decisions",
 			func() {
 				a.ask(http.MethodPost, "/v1/projects/alpha/findings/1/decisions", a.triager, `{"axis":"lifecycle","value":"resolved","note":"Fixed in the next release."}`, http.StatusCreated)

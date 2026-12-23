@@ -5,7 +5,6 @@ import (
 	"regexp"
 
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
-	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 	"github.com/this-is-tobi/quorum-platform/internal/trust"
 )
 
@@ -33,26 +32,38 @@ const (
 	forgeGitHub   = "github"
 )
 
-// linkOf is the link of an occurrence's run: none unless a CI job submitted it and a commit of it is known, and none when
-// the claims or the commit are not what an address may be made of. The commit is the head of a range and the commit of a
-// list of paths; the changes of a working tree, staged or not, are in no commit of the forge, and a diff names none. The
-// addresses a forge's own pages have are GitHub's, the one forge the platform reads claims of.
-func linkOf(o db.FindingOccurrenceRow) (*SourceLink, error) {
-	if o.Provenance != "ci" || len(o.Claims) == 0 {
+// RunSource is where a run says its code is: how its result came, the claims of the CI job that sent it, and what its review read.
+type RunSource struct {
+	Provenance string
+	Claims     []byte
+	// Kind is the kind of the source, and Head and PathsCommit the commit a range ended at and the one of a list of paths.
+	Kind, Head, PathsCommit string
+}
+
+// Commit is the commit whose files the review read: the head of a range and the commit of a list of paths. The changes of a
+// working tree, staged or not, are in no commit, and a diff names none.
+func (s RunSource) Commit() string {
+	switch s.Kind {
+	case "range":
+		return s.Head
+	case "paths":
+		return s.PathsCommit
+	}
+	return ""
+}
+
+// Link is the link to the files of the run: none unless a CI job submitted it and a commit of it is known, and none when
+// the claims or the commit are not what an address may be made of. The addresses a forge's own pages have are GitHub's, the one
+// forge the platform reads claims of.
+func (s RunSource) Link() (*SourceLink, error) {
+	if s.Provenance != "ci" || len(s.Claims) == 0 {
 		return nil, nil
 	}
 	var claims ingest.CIClaims
-	if err := json.Unmarshal(o.Claims, &claims); err != nil {
+	if err := json.Unmarshal(s.Claims, &claims); err != nil {
 		return nil, err
 	}
-	var commit string
-	switch o.SourceKind {
-	case "range":
-		commit = o.Head
-	case "paths":
-		commit = o.SourceCommit
-	}
-	link := SourceLink{Host: claims.Host, Repository: claims.Repository, Commit: commit}
+	link := SourceLink{Host: claims.Host, Repository: claims.Repository, Commit: s.Commit()}
 	if claims.Forge != forgeGitHub || !link.valid() {
 		return nil, nil
 	}

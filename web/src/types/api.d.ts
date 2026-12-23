@@ -337,6 +337,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/audit-answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer whether a finding's claim is true
+         * @description The first answer is blind and is kept as it is; the verdict comes back with it, and the person may change their mind once, which is kept beside it (409 label.answered for a second of either, 409 label.blind-first for a change of no answer). A finding the person decided on is not blind to them: 409 label.seen. An answer decides nothing of the finding, and nobody is shown another's. An archived project takes none: 409 project.archived.
+         */
+        post: operations["record-audit-answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/audit-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The next finding to label blind
+         * @description A finding with its claim and the code it cites, and nothing of what the panel or a person said of it. The findings come in one random order, the same for everyone, and are those of a full result, of the three lists alike, that the person neither answered nor decided on. An archived project has none.
+         */
+        get: operations["get-audit-queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project}/device-sign-ins": {
         parameters: {
             query?: never;
@@ -1038,7 +1078,7 @@ export interface components {
              * @description What was done.
              * @enum {string}
              */
-            action: "decision.recorded" | "device-sign-in.allowed" | "device-sign-in.denied" | "match.confirmed" | "match.split" | "member.role-changed" | "project.archived" | "project.changed" | "project.created" | "project.member-role-changed" | "project.restored" | "project.team-role-changed" | "rules.applied" | "rules.changed" | "run.received" | "session.began" | "session.ended" | "team.created" | "team.deleted" | "team.member-added" | "team.member-removed" | "team.renamed" | "triage-settings.changed" | "trust-binding.removed" | "trust-binding.saved";
+            action: "decision.recorded" | "device-sign-in.allowed" | "device-sign-in.denied" | "label.answered" | "match.confirmed" | "match.split" | "member.role-changed" | "project.archived" | "project.changed" | "project.created" | "project.member-role-changed" | "project.restored" | "project.team-role-changed" | "rules.applied" | "rules.changed" | "run.received" | "session.began" | "session.ended" | "team.created" | "team.deleted" | "team.member-added" | "team.member-removed" | "team.renamed" | "triage-settings.changed" | "trust-binding.removed" | "trust-binding.saved";
             /** @description Who acted. */
             actor: components["schemas"]["AuditSubject"];
             /**
@@ -1927,6 +1967,143 @@ export interface components {
              * @description Monday, UTC.
              */
             weekStart: string;
+        };
+        LabelAnswer: {
+            /**
+             * @description What the person answered.
+             * @enum {string}
+             */
+            answer: "true" | "false" | "not-exploitable" | "unsure";
+            /**
+             * Format: int64
+             * @description The finding's number in the project, which its page is opened by.
+             */
+            number: number;
+            /**
+             * @description Whether it is the first answer or the one after the verdict.
+             * @enum {string}
+             */
+            stage: "blind" | "revised";
+            /** @description What the panel said of the claim. */
+            verdict: components["schemas"]["LabelVerdict"];
+        };
+        LabelAnswerInput: {
+            /**
+             * @description Whether the claim is true: true, false, true and not exploitable there, or the person cannot tell.
+             * @enum {string}
+             */
+            answer: "true" | "false" | "not-exploitable" | "unsure";
+            /**
+             * Format: int64
+             * @description How long the person took, from the claim being shown to the answer, in milliseconds. Kept from 0 to 86,400,000.
+             */
+            elapsedMs?: number;
+            /**
+             * Format: uuid
+             * @description The id of the claim the person was shown, as the item names it.
+             */
+            occurrence: string;
+            /**
+             * @description blind for the first answer, revised to change it once, after the verdict.
+             * @enum {string}
+             */
+            stage: "blind" | "revised";
+        };
+        LabelItem: {
+            /** @description Its category. */
+            category: string;
+            /**
+             * Format: int64
+             * @description The row of the evidence that the line is.
+             */
+            citedRow?: number;
+            /** @description What the finding claims, as the result's text. */
+            claim: string;
+            /** @description The commit whose files the review read, when its source names one. */
+            commit?: string;
+            /** @description The rows of the diff that the finding quotes, as the result's text. */
+            evidence?: string;
+            /** @description The file it is in. */
+            file: string;
+            /**
+             * Format: uuid
+             * @description The finding's id, which after names to go past it. Its number is not here, since the number opens its page.
+             */
+            finding: string;
+            /**
+             * Format: int64
+             * @description The line, as the run wrote it: 0 for a finding of the whole file.
+             */
+            line?: number;
+            /** @description Where the file is on the forge of the CI job that submitted the run. Absent for any other run. */
+            link?: components["schemas"]["SourceLink"];
+            /**
+             * Format: uuid
+             * @description The id of the claim that is shown, which the answer names.
+             */
+            occurrence: string;
+            /** @description The profile that found it. */
+            profile: string;
+            /** @description The places of the related code. Empty when the run read none. */
+            relatedCode: components["schemas"]["LabelPlace"][];
+            /** @description The rule it was found under, when one. */
+            rule?: string;
+        };
+        LabelPlace: {
+            /** @description Whether it was cut to fit. */
+            cut?: boolean;
+            /**
+             * Format: int64
+             * @description Its last line.
+             */
+            end: number;
+            /** @description The file it is in. */
+            file: string;
+            /**
+             * @description What it is of the name: its definition, or a caller of it.
+             * @enum {string}
+             */
+            kind: "definition" | "caller";
+            /** @description The name in the cited code that led to it. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Its first line.
+             */
+            start: number;
+        };
+        LabelQueue: {
+            /**
+             * Format: int64
+             * @description How many findings of the project the person answered.
+             */
+            answered: number;
+            /** @description The next finding. Absent when none is left. */
+            item?: components["schemas"]["LabelItem"];
+            /**
+             * Format: int64
+             * @description How many are left for them, the next among them.
+             */
+            left: number;
+            /**
+             * Format: int64
+             * @description How many findings are left out because the last run that found them is a public view, which withholds what was discarded.
+             */
+            publicViews: number;
+        };
+        LabelVerdict: {
+            /**
+             * @description The confidence of a kept finding.
+             * @enum {string}
+             */
+            level?: "high" | "medium" | "low";
+            /**
+             * @description The list the run holds it in.
+             * @enum {string}
+             */
+            list: "kept" | "discarded" | "unreviewed";
+            /** @description The votes, in the order the result lists the lenses. */
+            votes: components["schemas"]["Vote"][];
         };
         LastRun: {
             /** @description The commit its review's diff ended at, when its source names one. */
@@ -3946,6 +4123,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "record-audit-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelAnswerInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-audit-queue": {
+        parameters: {
+            query?: {
+                /** @description The id of a finding to go past without answering it: the next is the one after it, and past the last the first again. With none, the first. */
+                after?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The project's slug. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelQueue"];
                 };
             };
             /** @description Error */

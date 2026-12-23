@@ -195,6 +195,7 @@
               "decision.recorded",
               "device-sign-in.allowed",
               "device-sign-in.denied",
+              "label.answered",
               "match.confirmed",
               "match.split",
               "member.role-changed",
@@ -2020,6 +2021,266 @@
           "weekStart",
           "judged",
           "belowMinimum"
+        ],
+        "type": "object"
+      },
+      "LabelAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "What the person answered.",
+            "enum": [
+              "true",
+              "false",
+              "not-exploitable",
+              "unsure"
+            ],
+            "type": "string"
+          },
+          "number": {
+            "description": "The finding's number in the project, which its page is opened by.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "stage": {
+            "description": "Whether it is the first answer or the one after the verdict.",
+            "enum": [
+              "blind",
+              "revised"
+            ],
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/LabelVerdict",
+            "description": "What the panel said of the claim."
+          }
+        },
+        "required": [
+          "number",
+          "stage",
+          "answer",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "LabelAnswerInput": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "Whether the claim is true: true, false, true and not exploitable there, or the person cannot tell.",
+            "enum": [
+              "true",
+              "false",
+              "not-exploitable",
+              "unsure"
+            ],
+            "type": "string"
+          },
+          "elapsedMs": {
+            "description": "How long the person took, from the claim being shown to the answer, in milliseconds. Kept from 0 to 86,400,000.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "occurrence": {
+            "description": "The id of the claim the person was shown, as the item names it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "stage": {
+            "description": "blind for the first answer, revised to change it once, after the verdict.",
+            "enum": [
+              "blind",
+              "revised"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "occurrence",
+          "stage",
+          "answer"
+        ],
+        "type": "object"
+      },
+      "LabelItem": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "description": "Its category.",
+            "type": "string"
+          },
+          "citedRow": {
+            "description": "The row of the evidence that the line is.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "claim": {
+            "description": "What the finding claims, as the result's text.",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit whose files the review read, when its source names one.",
+            "type": "string"
+          },
+          "evidence": {
+            "description": "The rows of the diff that the finding quotes, as the result's text.",
+            "type": "string"
+          },
+          "file": {
+            "description": "The file it is in.",
+            "type": "string"
+          },
+          "finding": {
+            "description": "The finding's id, which after names to go past it. Its number is not here, since the number opens its page.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "line": {
+            "description": "The line, as the run wrote it: 0 for a finding of the whole file.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "link": {
+            "$ref": "#/components/schemas/SourceLink",
+            "description": "Where the file is on the forge of the CI job that submitted the run. Absent for any other run."
+          },
+          "occurrence": {
+            "description": "The id of the claim that is shown, which the answer names.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "profile": {
+            "description": "The profile that found it.",
+            "type": "string"
+          },
+          "relatedCode": {
+            "description": "The places of the related code. Empty when the run read none.",
+            "items": {
+              "$ref": "#/components/schemas/LabelPlace"
+            },
+            "type": "array"
+          },
+          "rule": {
+            "description": "The rule it was found under, when one.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding",
+          "occurrence",
+          "profile",
+          "category",
+          "claim",
+          "file",
+          "relatedCode"
+        ],
+        "type": "object"
+      },
+      "LabelPlace": {
+        "additionalProperties": false,
+        "properties": {
+          "cut": {
+            "description": "Whether it was cut to fit.",
+            "type": "boolean"
+          },
+          "end": {
+            "description": "Its last line.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "file": {
+            "description": "The file it is in.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What it is of the name: its definition, or a caller of it.",
+            "enum": [
+              "definition",
+              "caller"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The name in the cited code that led to it.",
+            "type": "string"
+          },
+          "start": {
+            "description": "Its first line.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "end",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "LabelQueue": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "description": "How many findings of the project the person answered.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "item": {
+            "$ref": "#/components/schemas/LabelItem",
+            "description": "The next finding. Absent when none is left."
+          },
+          "left": {
+            "description": "How many are left for them, the next among them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "publicViews": {
+            "description": "How many findings are left out because the last run that found them is a public view, which withholds what was discarded.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answered",
+          "left",
+          "publicViews"
+        ],
+        "type": "object"
+      },
+      "LabelVerdict": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "description": "The confidence of a kept finding.",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "list": {
+            "description": "The list the run holds it in.",
+            "enum": [
+              "kept",
+              "discarded",
+              "unreviewed"
+            ],
+            "type": "string"
+          },
+          "votes": {
+            "description": "The votes, in the order the result lists the lenses.",
+            "items": {
+              "$ref": "#/components/schemas/Vote"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "list",
+          "votes"
         ],
         "type": "object"
       },
@@ -5681,6 +5942,119 @@
           "projects"
         ],
         "x-permission": "projects.manage",
+        "x-permission-of": "project"
+      }
+    },
+    "/v1/projects/{project}/audit-answers": {
+      "post": {
+        "description": "The first answer is blind and is kept as it is; the verdict comes back with it, and the person may change their mind once, which is kept beside it (409 label.answered for a second of either, 409 label.blind-first for a change of no answer). A finding the person decided on is not blind to them: 409 label.seen. An answer decides nothing of the finding, and nobody is shown another's. An archived project takes none: 409 project.archived.",
+        "operationId": "record-audit-answer",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelAnswerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelAnswer"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Answer whether a finding's claim is true",
+        "tags": [
+          "labels"
+        ],
+        "x-permission": "decisions.write",
+        "x-permission-of": "project"
+      }
+    },
+    "/v1/projects/{project}/audit-queue": {
+      "get": {
+        "description": "A finding with its claim and the code it cites, and nothing of what the panel or a person said of it. The findings come in one random order, the same for everyone, and are those of a full result, of the three lists alike, that the person neither answered nor decided on. An archived project has none.",
+        "operationId": "get-audit-queue",
+        "parameters": [
+          {
+            "description": "The project's slug.",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "The project's slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The id of a finding to go past without answering it: the next is the one after it, and past the last the first again. With none, the first.",
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "description": "The id of a finding to go past without answering it: the next is the one after it, and past the last the first again. With none, the first.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelQueue"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The next finding to label blind",
+        "tags": [
+          "labels"
+        ],
+        "x-permission": "decisions.write",
         "x-permission-of": "project"
       }
     },

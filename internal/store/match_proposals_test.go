@@ -234,7 +234,7 @@ func replacesAnInvalidIndex(t *testing.T, name, on string) {
 		t.Fatalf("migrating again: %v", err)
 	}
 
-	if !strings.HasPrefix(out, "migrated the database from 13 to 19;") {
+	if !strings.HasPrefix(out, "migrated the database from 13 to 20;") {
 		t.Errorf("migrate said %q, want it to run migration 14 again, and the ones after it", out)
 	}
 	rebuilt, valid, unique, found := theIndex(t, owner, name)

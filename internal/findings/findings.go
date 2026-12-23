@@ -453,10 +453,11 @@ func occurrenceOf(o db.FindingOccurrenceRow, votes []db.OccurrenceVotesRow) (Occ
 		ID:  deref(o.VerdictID), List: o.List, Line: intOf(o.Line), CitedLine: intOf(o.CitedLine), Category: deref(o.Category),
 		Rule: deref(o.Rule), Summary: o.Summary, Evidence: deref(o.Evidence), EvidenceRow: intOf(o.EvidenceRow), QuoteMatched: o.QuoteMatched,
 		TestCoverage: deref(o.TestCoverage), KeptVotes: intOf(o.KeptVotes), TotalVotes: intOf(o.TotalVotes), Confidence: deref(o.Confidence),
-		Function: deref(o.Function), Votes: make([]Vote, len(votes)),
+		Function: deref(o.Function),
 	}
 	var err error
-	if out.Link, err = linkOf(o); err != nil {
+	source := RunSource{Provenance: o.Provenance, Claims: o.Claims, Kind: o.SourceKind, Head: o.Head, PathsCommit: o.SourceCommit}
+	if out.Link, err = source.Link(); err != nil {
 		return Occurrence{}, err
 	}
 	if out.Run.RelatedCode, err = objectOf(o.RunRelatedCode); err != nil {
@@ -468,19 +469,26 @@ func occurrenceOf(o db.FindingOccurrenceRow, votes []db.OccurrenceVotesRow) (Occ
 	if out.RelatedCode, err = objectOf(o.RelatedCode); err != nil {
 		return Occurrence{}, err
 	}
-	for i, v := range votes {
-		out.Votes[i] = Vote{
+	out.Votes, err = VotesOf(votes)
+	return out, err
+}
+
+// VotesOf is the votes behind an occurrence as the API shows them, in the order the result lists the lenses.
+func VotesOf(stored []db.OccurrenceVotesRow) ([]Vote, error) {
+	votes := make([]Vote, len(stored))
+	for i, v := range stored {
+		votes[i] = Vote{
 			Lens: v.Lens, Keep: v.Keep, Reasoning: deref(v.Reasoning), Error: deref(v.Error), RelatedCode: intOf(v.RelatedCode),
 			QuotesRelatedCode: v.QuotesRelatedCode,
 		}
 		if len(v.Failure) > 0 {
-			out.Votes[i].Failure = &Failure{}
-			if err := json.Unmarshal(v.Failure, out.Votes[i].Failure); err != nil {
-				return Occurrence{}, err
+			votes[i].Failure = &Failure{}
+			if err := json.Unmarshal(v.Failure, votes[i].Failure); err != nil {
+				return nil, err
 			}
 		}
 	}
-	return out, nil
+	return votes, nil
 }
 
 // pageOf reads a finding whole, as of now: its identity, its last occurrence with its votes, what holds its

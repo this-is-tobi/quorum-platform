@@ -21,7 +21,7 @@ const versionTable = "goose_db_version"
 // so a table added without a policy fails them; this list is what keeps a table that
 // disappeared from going unnoticed.
 var knownTables = []string{
-	"audit_checks", "audit_entries", "decisions", "deployment", "device_logins", "findings", "lifecycle_rules", "local_codes", "logins", "match_proposals", "memberships",
+	"audit_checks", "audit_entries", "decisions", "deployment", "device_logins", "findings", "label_answers", "lifecycle_rules", "local_codes", "logins", "match_proposals", "memberships",
 	"occurrences", "org_settings", "organizations", "principals", "projects", "run_files", "runs",
 	"sessions", "submit_tokens", "team_projects", "teams", "trust_bindings", "validations", "votes",
 }
@@ -167,6 +167,8 @@ func seed(t *testing.T, d *dbtest.DB, org uuid.UUID) {
 		fmt.Sprintf(`insert into votes (org_id, occurrence_id, position, lens, keep) values ('%s', '%s', 0, 'correctness', true)`, org, occurrence),
 		fmt.Sprintf(`insert into decisions (org_id, finding_id, axis, value, decider_type, decider_id)
 			values ('%s', '%s', 'lifecycle', 'resolved', 'person', '%s')`, org, finding, principal),
+		fmt.Sprintf(`insert into label_answers (org_id, finding_id, occurrence_id, person_id, stage, answer) values ('%s', '%s', '%s', '%s', 'blind', 'true')`,
+			org, finding, occurrence, principal),
 		fmt.Sprintf(`insert into validations (org_id, result_digest, fingerprint, verdict) values ('%s', decode('%s', 'hex'), 'fingerprint-%s', 'skipped')`, org, digest, finding),
 		fmt.Sprintf(`insert into sessions (id_hash, org_id, principal_id, mode, expires_at)
 			values (decode('%s', 'hex'), '%s', '%s', 'local', now() + interval '1 hour')`, digest, org, principal),
@@ -534,6 +536,9 @@ var appGrants = map[string][]string{
 	// a finding that runs no longer find, which a person sets, changes and removes.
 	"org_settings":    {"INSERT", "SELECT", "UPDATE"},
 	"lifecycle_rules": {"DELETE", "INSERT", "SELECT", "UPDATE"},
+
+	// What a person said of a finding before they were shown the panel's verdict, and once after: neither is ever changed.
+	"label_answers": {"INSERT", "SELECT"},
 
 	// The audit trail and what its daily check found: added to, and never changed, by whoever holds the app's role.
 	"audit_entries": {"INSERT", "SELECT"},

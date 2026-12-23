@@ -52,12 +52,14 @@ Each act below leaves one entry, whose `detail` holds the keys listed and no oth
 | `decision.recorded` | A person decided a finding, alone or in a batch | `finding`, `axis`, `from`, `to`, `reason`, `expires`, `batch` |
 | `match.confirmed` | A person said that a finding is an older one | `finding`, `other` |
 | `match.split` | A person said that a finding is not an older one | `finding`, `other` |
+| `label.answered` | A person [labelled a finding blind](../20-using/34-blind-labels-and-exports.md), or changed their mind after | `finding`, `stage` |
 | `device-sign-in.allowed` | A person allowed the sign-in of a terminal | |
 | `device-sign-in.denied` | A person denied the sign-in of a terminal | |
 
 - **A key is left out when it has nothing to say:** `acr` and `amr` when the provider gives neither, `expires` for a decision that holds until another, `bootstrap` for a role that a person gave.
 - **`from` and `to`** are a role, or `none`, and for a decision what the finding's axis said and says now.
 - **The object is named by its id,** and a run and a finding by their number in the entry's project.
+- **A label's entry does not say what was answered:** nobody is shown another person's label, an admin included.
 - **A list is one text,** its items joined by a space: `fields` is `name repository`.
 - **The platform acts by itself** when it makes the first admin that the deployment names, and when it gives the local admin their role.
 - **What rules decide is counted in one entry a run,** and each decision is on its finding's page.
@@ -69,7 +71,7 @@ Each act below leaves one entry, whose `detail` holds the keys listed and no oth
 An admin of the organization reads the trail on `Audit log`, at `/settings/audit`, in the sidebar's `Administration` group; any other role that opens the address is told which role can. The page holds, from the top:
 
 - **What the last check found:** `The chain holds`, with how many entries it read and when, or `The chain is broken at entry 812`, with why. The entries are shown in both cases.
-- **Two filters,** by what was done (`Roles and teams`, `Projects and settings`, `Decisions`, `Runs` or `Sign-ins`) and by project. Both are in the address, `/settings/audit?what=roles&project=example`, so a filtered log is a link to send.
+- **Two filters,** by what was done (`Roles and teams`, `Projects and settings`, `Decisions`, `Labels`, `Runs` or `Sign-ins`) and by project. Both are in the address, `/settings/audit?what=roles&project=example`, so a filtered log is a link to send.
 - **The entries,** newest first, 50 at a time: the number, when, who, what was done in words, and the project or the organization it was done on. A run and a finding lead to their pages.
 
 A name is the one the person, the team or the project has today, since an entry holds an id alone; a team that was deleted is said by the slug it had.

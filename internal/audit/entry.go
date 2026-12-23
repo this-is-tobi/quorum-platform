@@ -61,6 +61,7 @@ const (
 	RulesApplied             Action = "rules.applied"
 	MatchConfirmed           Action = "match.confirmed"
 	MatchSplit               Action = "match.split"
+	LabelAnswered            Action = "label.answered"
 )
 
 // What an act is done to.
@@ -133,6 +134,8 @@ var Details = map[Action]map[string]Kind{
 	RulesApplied:   {"run": Whole, "resolved": Whole, "reopened": Whole, "unsuppressed": Whole},
 	MatchConfirmed: {"finding": Whole, "other": Whole},
 	MatchSplit:     {"finding": Whole, "other": Whole},
+	// What the person answered is not here: who reads the trail labels too.
+	LabelAnswered: {"finding": Whole, "stage": Text},
 }
 
 // Entry is one act, as the code that did it says it.
