@@ -8,6 +8,7 @@ package routes
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/this-is-tobi/quorum-platform/internal/obs"
@@ -50,15 +51,46 @@ func KnownPermission(p Permission) bool {
 	return atoms[p]
 }
 
+// Of is what a route asks its permission of.
+type Of string
+
+const (
+	// Organization is the organization: the person's role in it, and in no project, counts.
+	Organization Of = "organization"
+	// Project is the project the path names as {project}.
+	Project Of = "project"
+	// Held is any project the person holds the permission on.
+	Held Of = "held"
+)
+
 // Route is one method and pattern of the app's port, the permission it needs
 // and what answers it. A route takes a submit token as its bearer when it says
 // so, and a request that carries an Authorization header to a route that does
 // not is refused: a route opts in, and a token never reaches one that did not.
+//
+// A route is held when a person may call it who holds the permission on one
+// project and not in the organization: its handler answers of the projects the
+// person holds and of no other. A route that spans projects and does not say so
+// is the organization's, which only refuses more people.
 type Route struct {
 	Method, Pattern string
 	Permission      Permission
-	Bearer          bool
+	Bearer, Held    bool
 	Handler         http.Handler
+}
+
+// Of is what the route asks its permission of, nothing for a public route and a session's.
+func (r Route) Of() Of {
+	switch {
+	case r.Permission == Public || r.Permission == Session:
+		return ""
+	case r.Held:
+		return Held
+	case strings.Contains(r.Pattern, "{project}"):
+		return Project
+	default:
+		return Organization
+	}
 }
 
 // Registry holds the routes. Its zero value is empty and ready.
@@ -71,12 +103,17 @@ type Registry struct {
 // and never by a request, and a route nobody decided the access of must not be served.
 // A route that takes a bearer names an atom: a token holds one permission of the roles'
 // table, and a public route or a session's is answered with no look at what the token holds.
+// A held route names an atom too, no project in its path, and takes no bearer, whose one
+// project it would not be told.
 func (r *Registry) Add(route Route) {
 	if !KnownPermission(route.Permission) {
 		panic("route " + route.Method + " " + route.Pattern + " names no permission")
 	}
 	if route.Bearer && (route.Permission == Public || route.Permission == Session) {
 		panic("route " + route.Method + " " + route.Pattern + " takes a bearer and names no atom of the roles' table")
+	}
+	if route.Held && (route.Of() != Held || route.Bearer || strings.Contains(route.Pattern, "{project}")) {
+		panic("route " + route.Method + " " + route.Pattern + " cannot be held on any project")
 	}
 	r.routes = append(r.routes, route)
 }

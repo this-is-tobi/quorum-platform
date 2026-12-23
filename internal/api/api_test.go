@@ -374,6 +374,28 @@ func TestRegisterNamesThePermissionInTheDocumentAndTheRegistry(t *testing.T) {
 	}
 }
 
+func TestRegisterHeldSaysSoInTheDocumentAndTheRegistry(t *testing.T) {
+	routes.Atoms("things.read")
+	a, reg := newAPI()
+	handler := func(context.Context, *struct{}) (*okOutput, error) { return &okOutput{}, nil }
+	api.RegisterHeld(a, reg, huma.Operation{OperationID: "held", Method: http.MethodGet, Path: "/things"}, "things.read", handler)
+	api.Register(a, reg, huma.Operation{OperationID: "organization", Method: http.MethodPut, Path: "/things"}, "things.read", handler)
+	api.Register(a, reg, huma.Operation{OperationID: "public", Method: http.MethodPost, Path: "/things"}, routes.Public, handler)
+
+	item := a.OpenAPI().Paths["/things"]
+	for name, tc := range map[string]struct {
+		operation *huma.Operation
+		want      any
+	}{"held": {item.Get, "held"}, "organization": {item.Put, "organization"}, "public": {item.Post, nil}} {
+		if got := tc.operation.Extensions["x-permission-of"]; got != tc.want {
+			t.Errorf("the %s operation's x-permission-of is %v, want %v", name, got, tc.want)
+		}
+	}
+	if found := reg.Routes(); len(found) != 3 || found[0].Of() != routes.Held || found[1].Of() != routes.Organization {
+		t.Errorf("registry holds %+v, want the first held and the second the organization's", found)
+	}
+}
+
 func TestConfigNamesTheModeAndTheVersion(t *testing.T) {
 	get := func(t *testing.T, cfg config.Config) (map[string]any, *huma.Operation) {
 		t.Helper()

@@ -272,7 +272,7 @@ type batchOutput struct{ Body DecisionBatchResult }
 
 // registerBatch adds the batch's route. The route holds decisions.write of the organization; RecordBatch asks it of each project.
 func registerBatch(a huma.API, reg *routes.Registry, s *store.Store, checker Checker, failure *huma.Response, clock func() time.Time) {
-	api.Register(a, reg, huma.Operation{
+	api.RegisterHeld(a, reg, huma.Operation{
 		OperationID: "record-decisions",
 		Method:      http.MethodPost,
 		Path:        "/v1/decisions",

@@ -22,7 +22,7 @@ type orgInput struct {
 
 // registerOrg adds the queue across projects, which needs findings.read of the organization.
 func registerOrg(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
-	api.Register(a, reg, huma.Operation{
+	api.RegisterHeld(a, reg, huma.Operation{
 		OperationID: "list-org-findings",
 		Method:      http.MethodGet,
 		Path:        "/v1/findings",

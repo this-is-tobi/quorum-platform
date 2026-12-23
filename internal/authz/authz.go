@@ -12,7 +12,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -37,8 +36,11 @@ const (
 
 // The atoms of the roles' table, which routes name.
 const (
-	ProjectsRead   routes.Permission = "projects.read"
-	ProjectsWrite  routes.Permission = "projects.write"
+	ProjectsRead routes.Permission = "projects.read"
+	// ProjectsWrite changes a project's details and what it trusts of CI.
+	ProjectsWrite routes.Permission = "projects.write"
+	// ProjectsManage adds, archives and restores projects.
+	ProjectsManage routes.Permission = "projects.manage"
 	RunsRead       routes.Permission = "runs.read"
 	RunsUpload     routes.Permission = "runs.upload"
 	FindingsRead   routes.Permission = "findings.read"
@@ -55,7 +57,7 @@ const (
 var permissions = func() map[Role][]routes.Permission {
 	viewer := []routes.Permission{ProjectsRead, RunsRead, FindingsRead}
 	triager := append(slices.Clone(viewer), RunsUpload, DecisionsWrite)
-	admin := append(slices.Clone(triager), ProjectsWrite, MembersRead, MembersWrite, SettingsRead, SettingsWrite)
+	admin := append(slices.Clone(triager), ProjectsWrite, ProjectsManage, MembersRead, MembersWrite, SettingsRead, SettingsWrite)
 	return map[Role][]routes.Permission{Viewer: viewer, Triager: triager, Admin: admin}
 }()
 
@@ -243,13 +245,16 @@ func knownKind(kind string) bool { return kind == KindOrganization || kind == Ki
 //
 // A read that fails is an error and never a role: the request is refused, not allowed.
 func (c *Checker) access(ctx context.Context, p authn.Principal, route routes.Route, slug string) (Object, Role, error) {
-	if c.source == nil {
-		return Object{Kind: kindOf(route)}, "", nil
-	}
-	object := Object{Kind: KindOrganization, ID: c.source.Org()}
-	inProject := kindOf(route) == KindProject
+	inProject := route.Of() == routes.Project
+	object := Object{Kind: KindOrganization}
 	if inProject {
-		object = Object{Kind: KindProject}
+		object.Kind = KindProject
+	}
+	if c.source == nil {
+		return object, "", nil
+	}
+	if !inProject {
+		object.ID = c.source.Org()
 	}
 	var role Role
 	err := c.source.WithOrgRead(ctx, func(q *db.Queries) error {
@@ -275,13 +280,6 @@ func (c *Checker) access(ctx context.Context, p authn.Principal, route routes.Ro
 		return Object{}, "", err
 	}
 	return object, role, nil
-}
-
-func kindOf(route routes.Route) string {
-	if strings.Contains(route.Pattern, "{project}") {
-		return KindProject
-	}
-	return KindOrganization
 }
 
 // Route is the registry's check of a request: the session's part, which authn answers

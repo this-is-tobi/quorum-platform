@@ -15,41 +15,56 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/server"
 )
 
-// matrixRoute is a route of Decision 11's table that needs a role.
+// matrixRoute is a route that needs a role: the permission it asks, and what it asks it of.
 type matrixRoute struct {
 	method, pattern string
 	permission      routes.Permission
-	// inProject says whether the path names a project, which the matrix asks of two.
-	inProject bool
+	of              routes.Of
 }
 
-// table is Decision 11's table of routes, the atoms alone, written out here and read from
-// nothing the platform holds, so that a route that names another permission than its
-// row is found.
+// table is every route that needs an atom, written out here and read from nothing the platform
+// holds, so that a route that names another permission than its row, or asks it of something
+// else, is found, and so is one that has no row.
 var table = []matrixRoute{
-	{"GET", "/v1/projects", "projects.read", false},
-	{"GET", "/v1/projects/{project}", "projects.read", true},
-	{"POST", "/v1/projects", "projects.write", false},
-	{"PATCH", "/v1/projects/{project}", "projects.write", true},
-	{"POST", "/v1/projects/{project}/archive", "projects.write", true},
-	{"POST", "/v1/projects/{project}/restore", "projects.write", true},
-	{"GET", "/v1/projects/{project}/rules", "projects.read", true},
-	{"PUT", "/v1/projects/{project}/rules", "settings.write", true},
-	{"GET", "/v1/projects/{project}/runs", "runs.read", true},
-	{"GET", "/v1/projects/{project}/runs/{run}", "runs.read", true},
-	{"GET", "/v1/projects/{project}/runs/{run}/result", "runs.read", true},
-	{"POST", "/v1/projects/{project}/runs", "runs.upload", true},
-	{"GET", "/v1/projects/{project}/findings", "findings.read", true},
-	{"GET", "/v1/projects/{project}/findings/{finding}", "findings.read", true},
-	{"POST", "/v1/projects/{project}/findings/{finding}/decisions", "decisions.write", true},
-	{"GET", "/v1/projects/{project}/findings/{finding}/proposals", "findings.read", true},
-	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/confirm", "decisions.write", true},
-	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/split", "decisions.write", true},
-	{"GET", "/v1/admin/choices", "settings.read", false},
-	{"GET", "/v1/settings/triage", "findings.read", false},
-	{"PUT", "/v1/settings/triage", "settings.write", false},
-	{"GET", "/v1/admin/members", "members.read", false},
-	{"PUT", "/v1/admin/members/{principal}", "members.write", false},
+	{"GET", "/v1/projects", "projects.read", "held"},
+	{"GET", "/v1/projects/{project}", "projects.read", "project"},
+	{"POST", "/v1/projects", "projects.manage", "organization"},
+	{"PATCH", "/v1/projects/{project}", "projects.write", "project"},
+	{"POST", "/v1/projects/{project}/archive", "projects.manage", "project"},
+	{"POST", "/v1/projects/{project}/restore", "projects.manage", "project"},
+	{"GET", "/v1/projects/{project}/rules", "projects.read", "project"},
+	{"PUT", "/v1/projects/{project}/rules", "settings.write", "project"},
+	{"GET", "/v1/projects/{project}/trust-bindings", "projects.write", "project"},
+	{"GET", "/v1/projects/{project}/trust-bindings/{binding}", "projects.write", "project"},
+	{"PUT", "/v1/projects/{project}/trust-bindings/{binding}", "projects.write", "project"},
+	{"DELETE", "/v1/projects/{project}/trust-bindings/{binding}", "projects.write", "project"},
+	{"GET", "/v1/projects/{project}/runs", "runs.read", "project"},
+	{"GET", "/v1/projects/{project}/runs/{run}", "runs.read", "project"},
+	{"GET", "/v1/projects/{project}/runs/{run}/result", "runs.read", "project"},
+	{"POST", "/v1/projects/{project}/runs", "runs.upload", "project"},
+	{"POST", "/v1/projects/{project}/device-sign-ins/check", "runs.upload", "project"},
+	{"POST", "/v1/projects/{project}/device-sign-ins", "runs.upload", "project"},
+	{"GET", "/v1/projects/{project}/findings", "findings.read", "project"},
+	{"GET", "/v1/projects/{project}/findings/{finding}", "findings.read", "project"},
+	{"POST", "/v1/projects/{project}/findings/{finding}/decisions", "decisions.write", "project"},
+	{"GET", "/v1/projects/{project}/findings/{finding}/proposals", "findings.read", "project"},
+	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/confirm", "decisions.write", "project"},
+	{"POST", "/v1/projects/{project}/findings/{finding}/proposals/{proposal}/split", "decisions.write", "project"},
+	{"GET", "/v1/findings", "findings.read", "held"},
+	{"POST", "/v1/decisions", "decisions.write", "held"},
+	{"GET", "/v1/attention", "findings.read", "held"},
+	{"GET", "/v1/stats/summary", "findings.read", "held"},
+	{"GET", "/v1/stats/open", "findings.read", "held"},
+	{"GET", "/v1/stats/runs", "runs.read", "held"},
+	{"GET", "/v1/stats/age", "findings.read", "held"},
+	{"GET", "/v1/stats/judgement-time", "findings.read", "held"},
+	{"GET", "/v1/stats/held", "findings.read", "held"},
+	{"GET", "/v1/stats/proposals", "findings.read", "held"},
+	{"GET", "/v1/admin/choices", "settings.read", "organization"},
+	{"GET", "/v1/settings/triage", "findings.read", "held"},
+	{"PUT", "/v1/settings/triage", "settings.write", "organization"},
+	{"GET", "/v1/admin/members", "members.read", "organization"},
+	{"PUT", "/v1/admin/members/{principal}", "members.write", "organization"},
 }
 
 // holds is Decision 21's table: what each role may do, written out the same way.
@@ -58,46 +73,41 @@ var holds = map[authz.Role][]routes.Permission{
 	authz.Triager: {"projects.read", "runs.read", "findings.read", "runs.upload", "decisions.write"},
 	authz.Admin: {
 		"projects.read", "runs.read", "findings.read", "runs.upload", "decisions.write",
-		"projects.write", "members.read", "members.write", "settings.read", "settings.write",
+		"projects.write", "projects.manage", "members.read", "members.write", "settings.read", "settings.write",
 	},
 	"": {},
 }
 
-// standIn answers where a route of the table is not the platform's yet: a request that
-// reaches it is a request the check let through.
-var standIn = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("X-Stand-In", "reached")
-	fmt.Fprint(w, "reached")
-})
+// asked is a route as the table and the registry are compared: its method and pattern, the permission, and what it asks it of.
+func asked(method, pattern string, permission routes.Permission, of routes.Of) string {
+	return fmt.Sprintf("%s %s asks %s of: %s", method, pattern, permission, of)
+}
 
-// matrixPlatform is the platform with a stand-in for each route of the table it does not
-// hold yet, and the routes of the table it does hold checked against their rows. It also
-// returns the routes that are stand-ins, by method and pattern.
-func matrixPlatform(t *testing.T) (*platformtest.Platform, map[string]bool) {
-	t.Helper()
-	held := map[string]routes.Permission{}
+func TestTheTableNamesEveryRouteThatNeedsAnAtom(t *testing.T) {
 	registry, _ := server.Build(platformtest.LocalConfig(), server.Deps{Web: http.NotFoundHandler()})
+	var registered, named []string
 	for _, route := range registry.Routes() {
-		held[route.Method+" "+route.Pattern] = route.Permission
-	}
-	missing := &routes.Registry{}
-	standIns := map[string]bool{}
-	for _, row := range table {
-		name := row.method + " " + row.pattern
-		got, found := held[name]
-		switch {
-		case !found:
-			missing.Add(routes.Route{Method: row.method, Pattern: row.pattern, Permission: row.permission, Handler: standIn})
-			standIns[name] = true
-		case got != row.permission:
-			t.Errorf("%s is registered with %q, Decision 11's table says %q", name, got, row.permission)
+		if route.Permission != routes.Public && route.Permission != routes.Session {
+			registered = append(registered, asked(route.Method, route.Pattern, route.Permission, route.Of()))
 		}
 	}
-	return platformtest.New(t, platformtest.Options{Routes: missing}), standIns
+	for _, row := range table {
+		named = append(named, asked(row.method, row.pattern, row.permission, row.of))
+	}
+	for _, route := range registered {
+		if !slices.Contains(named, route) {
+			t.Errorf("%s, and the table has no such row: the matrix never asks it", route)
+		}
+	}
+	for _, row := range named {
+		if !slices.Contains(registered, row) {
+			t.Errorf("%s in the table, and the registry has no such route", row)
+		}
+	}
 }
 
 func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
-	p, standIns := matrixPlatform(t)
+	p := platformtest.New(t, platformtest.Options{})
 	p.AddProject("alpha")
 	p.AddProject("beta")
 
@@ -122,13 +132,13 @@ func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 		person := people[role]
 		for _, row := range table {
 			projects := []string{""}
-			if row.inProject {
+			if row.of == routes.Project {
 				projects = []string{"alpha", "beta"}
 			}
 			allowed := slices.Contains(holds[role], row.permission)
 			var statuses []int
 			for _, project := range projects {
-				path := strings.NewReplacer("{project}", project, "{principal}", uuid.NewString(), "{run}", "1", "{finding}", "1", "{proposal}", uuid.NewString()).Replace(row.pattern)
+				path := strings.NewReplacer("{project}", project, "{principal}", uuid.NewString(), "{run}", "1", "{finding}", "1", "{proposal}", uuid.NewString(), "{binding}", "ci").Replace(row.pattern)
 				name := fmt.Sprintf("%s, %s %s", person.name, row.method, path)
 				rows++
 				t.Run(name, func(t *testing.T) {
@@ -147,9 +157,6 @@ func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 					if rec.Code == http.StatusForbidden || rec.Code == http.StatusUnauthorized {
 						t.Fatalf("answered %d %q, want the route reached: %s holds %s", rec.Code, rec.Body, person.name, row.permission)
 					}
-					if standIns[row.method+" "+row.pattern] && rec.Header().Get("X-Stand-In") != "reached" {
-						t.Errorf("answered %d %q, which is not the route's: the check let the request through to nothing", rec.Code, rec.Body)
-					}
 				})
 			}
 			// A project inherits the organization's role: one answer for both.
@@ -158,8 +165,14 @@ func TestTheMatrixOfRolesRoutesAndProjects(t *testing.T) {
 			}
 		}
 	}
-	// 4 roles, 23 routes, 16 of which name a project twice.
-	if want := 4 * (23 + 16); rows != want {
+	want := 0
+	for _, row := range table {
+		want += len(people)
+		if row.of == routes.Project {
+			want += len(people)
+		}
+	}
+	if rows != want {
 		t.Errorf("ran %d rows, want %d: one for each role and route, two for each route of a project", rows, want)
 	}
 }

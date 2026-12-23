@@ -141,8 +141,9 @@ func repositoryAddress(raw string) (string, bool) {
 	return address, validRepository(address)
 }
 
-// Register adds the routes of the projects: the admin adds one, changes one, archives one and restores one,
-// which need projects.write, and every role that reads lists them and reads one, which needs projects.read.
+// Register adds the routes of the projects: the admin adds one, archives one and restores one, which need
+// projects.manage, and changes one, which needs projects.write, and every role that reads lists them and reads
+// one, which needs projects.read.
 // The one project's answer carries its summary, as of the clock's time.
 func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
 	registerChange(a, reg, s)
@@ -156,7 +157,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		Description:   "The repository must read https://<host>/<owner>/<name>. A slug another project holds is refused.",
 		Tags:          []string{"projects"},
 		DefaultStatus: http.StatusCreated,
-	}, authz.ProjectsWrite, func(ctx context.Context, in *createInput) (*projectOutput, error) {
+	}, authz.ProjectsManage, func(ctx context.Context, in *createInput) (*projectOutput, error) {
 		actor, err := authn.Require(ctx)
 		if err != nil {
 			return nil, err
@@ -186,7 +187,7 @@ func Register(a huma.API, reg *routes.Registry, s *store.Store, clock func() tim
 		return &projectOutput{Body: projectOf(made.Slug, made.Name, made.Repository, made.DefaultBranch, made.CreatedAt)}, nil
 	})
 
-	api.Register(a, reg, huma.Operation{
+	api.RegisterHeld(a, reg, huma.Operation{
 		OperationID: "list-projects",
 		Method:      http.MethodGet,
 		Path:        "/v1/projects",
