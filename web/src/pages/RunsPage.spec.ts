@@ -96,6 +96,18 @@ describe('runsPage', () => {
     expect(wrapper.find('header p').text()).toBe('example-project · 3 runs · 1 stored, not read · 1 refused when read')
   })
 
+  it('names the project as the rest of the app does, in its line and in the name of its table', async () => {
+    fake.answer('GET /v1/projects', { body: [{ slug: 'example-project', name: 'Example shop', repository: 'https://git.example.com/acme/shop', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }] })
+    fake.answer(platformPath, { body: { rows: [row(1)], counts: counts(1) } })
+    await useProjects().reload()
+    const { wrapper } = await page()
+
+    expect(wrapper.find('header p').text()).toBe('Example shop · 1 run')
+    expect(wrapper.find('section[aria-label="Runs of Example shop"]').exists()).toBe(true)
+    expect(wrapper.find('caption').text()).toBe('Runs of Example shop, newest first')
+    expect(wrapper.find('header a').attributes('href')).toBe('/projects/example-project/upload')
+  })
+
   it('offers an upload to whoever may upload, and to nobody else', async () => {
     fake.answer(platformPath, { body: { rows: [row(1)], counts: counts(1) } })
     const { wrapper } = await page()
