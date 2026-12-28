@@ -27,7 +27,7 @@ describe('useToast', () => {
     useToast().say('Recorded: true.', { label: 'Undo', run: vi.fn() })
 
     const look = vi.mocked(toast).mock.calls[0]![1]!.classes!.actionButton!.split(' ')
-    expect(look).toEqual(expect.arrayContaining(['border', 'bg-background', 'shadow-xs', 'hover:bg-accent', 'h-8', 'px-3', 'text-foreground']))
+    expect(look).toEqual(expect.arrayContaining(['border', 'bg-background', 'hover:bg-accent', 'h-8', 'px-3', 'text-foreground']))
     expect(look).not.toContain('bg-primary')
   })
 

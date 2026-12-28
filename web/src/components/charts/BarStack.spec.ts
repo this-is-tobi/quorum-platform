@@ -46,7 +46,7 @@ describe('barStack', () => {
     ])
   })
 
-  it('draws the last segment twice, the second rounded, so only the end of the bar is', () => {
+  it('draws the last segment twice, the second square over its start alone, so only the end of the bar is round', () => {
     const wrapper = mountBars({ rows: [row], max: 24 })
     const marks = wrapper.findAll('a.qp-mark')
 
@@ -54,8 +54,11 @@ describe('barStack', () => {
     expect(marks[1]?.findAll('rect.qp-m')).toHaveLength(1)
     const last = marks[2]?.findAll('rect.qp-m') ?? []
     expect(last).toHaveLength(2)
-    expect(last[0]?.attributes('rx')).toBeUndefined()
-    expect(last[1]?.attributes('rx')).toBe('4')
+    // The square one is on top: under the rounded one, its edge would show a second, round start inside the square one.
+    expect(last[0]?.attributes('rx')).toBe('4')
+    expect(last[1]?.attributes('rx')).toBeUndefined()
+    expect(last[1]?.attributes('width')).toBe('100%')
+    expect(last[1]?.classes()).toContain('qp-square-start')
   })
 
   it('separates the segments with a gap of the card\'s colour, and starts the first with none', () => {

@@ -140,7 +140,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
 <template>
   <section class="flex flex-col gap-6">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">
+      <h1 class="qp-title">
         {{ auditTitle }}
       </h1>
       <p class="text-muted-foreground mt-1 text-sm">
@@ -149,18 +149,18 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
     </header>
 
     <template v-if="checked">
-      <Alert v-if="chain.state === 'broken'" class="[&>svg]:text-(--qp-status-critical)">
+      <Alert v-if="chain.state === 'broken'" class="[&>svg]:text-(--qp-true)">
         <OctagonX aria-hidden="true" />
         <AlertTitle>{{ chain.title }}</AlertTitle>
         <AlertDescription>
           <p>{{ brokenWords(check?.why) }} {{ brokenAdvice }}</p>
         </AlertDescription>
       </Alert>
-      <section v-else aria-labelledby="audit-chain" class="bg-card text-card-foreground flex gap-3 rounded-xl border p-5 text-sm shadow-xs">
-        <CircleCheck v-if="chain.state === 'holds'" class="mt-0.5 size-4 shrink-0 text-(--qp-status-good)" aria-hidden="true" />
+      <section v-else aria-labelledby="audit-chain" class="qp-sheet text-card-foreground flex gap-3 p-5 text-sm">
+        <CircleCheck v-if="chain.state === 'holds'" class="mt-0.5 size-4 shrink-0 text-(--qp-good)" aria-hidden="true" />
         <Clock v-else class="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <div class="min-w-0">
-          <h2 id="audit-chain" class="text-sm/5 font-semibold">
+          <h2 id="audit-chain" class="qp-heading">
             {{ chain.title }}
           </h2>
           <p class="text-muted-foreground mt-1">
@@ -212,7 +212,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       {{ load.words.value }}
     </p>
 
-    <Empty v-else-if="read && lines.length === 0" class="bg-card rounded-xl border shadow-xs">
+    <Empty v-else-if="read && lines.length === 0" class="qp-sheet rounded-xl border-solid">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <ScrollText />
@@ -226,7 +226,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       </EmptyContent>
     </Empty>
 
-    <div v-else-if="read" ref="listing" class="bg-card text-card-foreground rounded-xl border shadow-xs">
+    <div v-else-if="read" ref="listing" class="qp-sheet text-card-foreground">
       <Table class="qp-stack">
         <TableCaption class="sr-only">
           {{ auditTitle }}

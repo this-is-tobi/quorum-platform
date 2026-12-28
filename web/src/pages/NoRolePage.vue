@@ -56,7 +56,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 
 <template>
   <section v-if="me" class="flex flex-col gap-4">
-    <h1 class="text-xl font-semibold tracking-tight">
+    <h1 class="qp-title">
       No role yet
     </h1>
     <p>

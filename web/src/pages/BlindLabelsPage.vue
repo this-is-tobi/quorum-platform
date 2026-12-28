@@ -153,14 +153,14 @@ async function send(value: LabelValue) {
   }
 }
 
-const card = 'rounded-xl border bg-card p-5 text-card-foreground shadow-xs'
-const cardTitle = 'mb-4 text-sm/5 font-semibold'
+const card = 'qp-sheet p-5 text-card-foreground'
+const cardTitle = 'qp-heading mb-4'
 </script>
 
 <template>
   <ProjectFrame :slug="slug" :address="address">
     <header class="flex flex-col gap-1">
-      <h1 class="text-xl font-semibold tracking-tight">
+      <h1 class="qp-title">
         {{ pageNames.labels }}
       </h1>
       <p class="max-w-240 text-sm text-muted-foreground">
@@ -186,7 +186,7 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
       <Skeleton v-if="load.slow.value" class="h-32 w-full" />
     </template>
 
-    <Empty v-else-if="item === undefined" class="rounded-xl border bg-card">
+    <Empty v-else-if="item === undefined" class="qp-sheet rounded-xl border-solid">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <EyeOff />
@@ -204,7 +204,7 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
           <p class="text-sm text-muted-foreground">
             <ShownText :text="about" />
           </p>
-          <h2 id="label-claim" tabindex="-1" class="mt-3 text-sm/5 font-semibold outline-none">
+          <h2 id="label-claim" tabindex="-1" class="qp-heading mt-3 outline-none">
             {{ labelWords.claim }}
           </h2>
           <p class="mt-1 max-w-240 text-base/6 font-medium wrap-anywhere">

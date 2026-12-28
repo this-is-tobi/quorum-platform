@@ -71,8 +71,8 @@ const failure = computed(() => stats.error.value === undefined ? '' : loadWords(
 </script>
 
 <template>
-  <section :aria-label="attentionTitle" class="rounded-xl border bg-card p-5 text-card-foreground shadow-xs">
-    <h2 class="mb-4 text-sm/5 font-semibold">
+  <section :aria-label="attentionTitle" class="qp-sheet p-5 text-card-foreground">
+    <h2 class="qp-heading mb-4">
       {{ attentionTitle }}
     </h2>
     <ProblemNotice v-if="failure" :message="failure" @reload="stats.reload()" />

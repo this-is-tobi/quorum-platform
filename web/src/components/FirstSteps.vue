@@ -23,7 +23,7 @@ const marker = (index: number) => index === current.value ? 'bg-primary text-pri
 </script>
 
 <template>
-  <section :aria-label="stepsLabel" class="bg-card text-card-foreground rounded-xl border shadow-xs">
+  <section :aria-label="stepsLabel" class="qp-sheet text-card-foreground">
     <ol class="divide-y">
       <li
         v-for="(step, index) in steps"
@@ -34,7 +34,7 @@ const marker = (index: number) => index === current.value ? 'bg-primary text-pri
         <span aria-hidden="true" class="grid size-8 place-items-center rounded-full border font-semibold tabular-nums" :class="marker(index)">{{ index + 1 }}</span>
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-x-2.5">
-            <h2 class="text-base/6 font-semibold">
+            <h2 class="qp-heading">
               {{ step.title }}
             </h2>
             <span v-if="step.done" class="text-muted-foreground inline-flex items-center gap-1 text-sm font-medium">

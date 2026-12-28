@@ -8,8 +8,8 @@ describe('badge', () => {
     ['judgement', 'true', '[&>svg]:text-(--qp-true)'],
     ['judgement', 'not-exploitable', '[&>svg]:text-(--qp-not-exploitable)'],
     ['judgement', 'false', '[&>svg]:text-(--qp-false)'],
-    ['status', 'warning', '[&>svg]:text-(--qp-status-warning)'],
-    ['status', 'critical', '[&>svg]:text-(--qp-status-critical)'],
+    ['status', 'warning', '[&>svg]:text-(--qp-undecided)'],
+    ['status', 'critical', '[&>svg]:text-(--qp-true)'],
   ] as const)('colours the icon of a %s badge of tone %s and keeps the words in the text colour', (variant, tone, icon) => {
     const classes = mount(Badge, { props: { variant, tone } }).classes()
 

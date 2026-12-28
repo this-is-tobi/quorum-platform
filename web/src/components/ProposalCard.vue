@@ -157,8 +157,8 @@ function closeAutoFocus(event: Event) {
 </script>
 
 <template>
-  <section v-if="!gone" aria-labelledby="proposal-title" class="rounded-xl border bg-card p-5 text-card-foreground shadow-xs">
-    <h2 id="proposal-title" class="mb-4 text-sm/5 font-semibold">
+  <section v-if="!gone" aria-labelledby="proposal-title" class="qp-sheet p-5 text-card-foreground">
+    <h2 id="proposal-title" class="qp-heading mb-4">
       {{ proposalCard.title }}
     </h2>
     <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />

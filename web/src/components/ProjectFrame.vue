@@ -28,7 +28,7 @@ const slow = computed(() => props.address.slow.value)
     <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
 
     <section v-else-if="state === 'unknown'" class="flex flex-col items-start gap-3">
-      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+      <h1 class="qp-title wrap-anywhere">
         <ShownText :text="unknownProject(slug)" />
       </h1>
       <Button as-child variant="outline" size="sm">
@@ -39,14 +39,14 @@ const slow = computed(() => props.address.slow.value)
     </section>
 
     <section v-else-if="state === 'unread'" class="flex flex-col gap-3">
-      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+      <h1 class="qp-title wrap-anywhere">
         <ShownText :text="slug" />
       </h1>
       <ProblemNotice :message="projectUnchecked(slug)" @reload="address.check()" />
     </section>
 
     <section v-else-if="state === 'looking'" class="flex flex-col gap-3">
-      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+      <h1 class="qp-title wrap-anywhere">
         <ShownText :text="slug" />
       </h1>
       <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->

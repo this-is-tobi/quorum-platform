@@ -52,12 +52,12 @@ const slow = useSlowAfter(() => props.state === 'loading')
 </script>
 
 <template>
-  <section :aria-label="shownText(title)" class="rounded-xl border bg-card p-5 text-card-foreground shadow-xs">
+  <section :aria-label="shownText(title)" class="qp-sheet p-5 text-card-foreground">
     <header class="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <h2 :title="readAt" class="text-sm/5 font-semibold">
+      <h2 :title="readAt" class="qp-heading">
         {{ shownText(title) }}
       </h2>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <slot name="actions" />
         <ToggleGroup
           v-if="state === 'ready'"

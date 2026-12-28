@@ -38,8 +38,8 @@ const rows = computed(() => evidenceRows(props.evidence, props.evidenceRow, prop
       </li>
     </ol>
     <p v-if="props.quoteMatched !== undefined" class="mt-2.5 flex items-center gap-1.5 text-sm text-muted-foreground">
-      <Check v-if="props.quoteMatched" class="size-3.5 text-(--qp-status-good)" aria-hidden="true" />
-      <TriangleAlert v-else class="size-3.5 text-(--qp-status-warning)" aria-hidden="true" />
+      <Check v-if="props.quoteMatched" class="size-3.5 text-(--qp-good)" aria-hidden="true" />
+      <TriangleAlert v-else class="size-3.5 text-(--qp-undecided)" aria-hidden="true" />
       {{ quoteWords(props.quoteMatched) }}
     </p>
   </div>

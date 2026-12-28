@@ -63,8 +63,8 @@ const shape = (mark: Mark) => ['qp-m', `qp-m-${mark}`]
             @pointerleave="chart.leave"
           >
             <svg :x="mark.x" :width="mark.width" :height="barHeight">
-              <rect v-if="mark.last" :class="shape(mark.segment.mark)" width="50%" :height="barHeight" />
               <rect :class="shape(mark.segment.mark)" width="100%" :height="barHeight" :rx="mark.last ? 4 : undefined" />
+              <rect v-if="mark.last" class="qp-square-start" :class="shape(mark.segment.mark)" width="100%" :height="barHeight" />
               <rect v-if="!mark.first" class="qp-gap" width="2" :height="barHeight" />
               <text v-if="mark.counted" class="qp-seg" :class="[`qp-on-${mark.segment.mark}`]" x="50%" y="16" text-anchor="middle">{{ shownText(mark.segment.label ?? count(mark.segment.value)) }}</text>
             </svg>

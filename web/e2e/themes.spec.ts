@@ -101,11 +101,11 @@ async function expectFocusRing(page: Page, element: Locator) {
   // The kit transitions its colours, the outline's too: the colour is polled until the frame has drawn it.
   await expect.poll(async () => (await outline()).color, 'the outline colour').toBe(rgbOf(ring))
   expect((await outline()).style).toBe('solid')
-  expect((await outline()).width).toBeGreaterThanOrEqual(2)
+  expect((await outline()).width).toBe(3)
 }
 
 for (const { palette, theme, contrast } of choices) {
-  test(`draws a solid 2 px outline in the ring colour on a button the keyboard reaches, in the palette ${palette}`, async ({ page }) => {
+  test(`draws a solid 3 px outline in the ring colour on a button the keyboard reaches, in the palette ${palette}`, async ({ page }) => {
     await choosePalette(page, theme, contrast)
     await signIn(page, people.admin.subject)
     await page.goto(`/projects/${slug}/upload`)

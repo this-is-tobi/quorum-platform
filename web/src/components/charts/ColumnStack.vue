@@ -83,8 +83,8 @@ const shape = (mark: Mark) => ['qp-m', `qp-m-${mark}`]
         >
           <rect class="qp-hit" x="0" :y="mark.y" width="100%" :height="mark.height" />
           <svg x="50%" width="1" height="1" overflow="visible">
-            <rect v-if="mark.last" :class="shape(mark.segment.mark)" :x="-columnWidth / 2" :y="px(mark.y + mark.height / 2)" :width="columnWidth" :height="px(mark.height / 2)" />
             <rect :class="shape(mark.segment.mark)" :x="-columnWidth / 2" :y="mark.y" :width="columnWidth" :height="mark.height" :rx="mark.last ? 4 : undefined" />
+            <rect v-if="mark.last" class="qp-square-foot" :class="shape(mark.segment.mark)" :x="-columnWidth / 2" :y="mark.y" :width="columnWidth" :height="mark.height" />
           </svg>
         </a>
         <svg x="50%" width="1" height="1" overflow="visible">

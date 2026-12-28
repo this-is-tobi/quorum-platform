@@ -199,7 +199,7 @@ async function restoreProject() {
 <template>
   <section class="mx-auto flex max-w-2xl flex-col gap-6 py-4 sm:py-8">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">
+      <h1 class="qp-title">
         Upload a result
       </h1>
       <p v-if="takesResults" class="text-muted-foreground mt-1 text-sm">
@@ -222,7 +222,7 @@ async function restoreProject() {
       </p>
       <Skeleton v-if="address.slow.value" class="h-24 w-full" />
     </div>
-    <div v-else-if="project || slugs.length > 0" class="bg-card text-card-foreground flex flex-col gap-4 rounded-xl border p-5 shadow-xs sm:p-6">
+    <div v-else-if="project || slugs.length > 0" class="qp-sheet text-card-foreground flex flex-col gap-4 p-5 sm:p-6">
       <dl v-if="project" class="flex flex-wrap gap-x-2 text-sm">
         <dt class="text-muted-foreground">
           Project
@@ -287,7 +287,7 @@ async function restoreProject() {
           </p>
           <Card v-else-if="phase.state === 'answered'" ref="answerCard" class="gap-3 py-5 shadow-none">
             <CardHeader v-if="phase.words.title">
-              <h2 class="leading-snug font-semibold wrap-anywhere">
+              <h2 class="qp-heading wrap-anywhere">
                 <ShownText :text="phase.words.title" />
               </h2>
             </CardHeader>
@@ -308,7 +308,7 @@ async function restoreProject() {
             </CardFooter>
           </Card>
         </div>
-        <Alert v-if="phase.state === 'refused' || phase.state === 'unreached'" ref="answerAlert" variant="destructive" tabindex="-1">
+        <Alert v-if="phase.state === 'refused' || phase.state === 'unreached'" ref="answerAlert" variant="destructive" class="*:data-[slot=alert-description]:text-destructive" tabindex="-1">
           <CircleAlert aria-hidden="true" />
           <AlertDescription class="wrap-anywhere">
             <ShownText :text="phase.words" />

@@ -126,8 +126,8 @@ const canDecide = computed(() => session.can('decisions.write', shownProject.val
 const role = computed(() => session.role(shownProject.value))
 const archived = computed(() => projects.current.value?.archivedAt !== undefined)
 
-const card = 'rounded-xl border bg-card p-5 text-card-foreground shadow-xs'
-const cardTitle = 'mb-4 text-sm/5 font-semibold'
+const card = 'qp-sheet p-5 text-card-foreground'
+const cardTitle = 'qp-heading mb-4'
 </script>
 
 <template>
@@ -161,7 +161,7 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
       </nav>
     </header>
 
-    <Empty v-if="notFound" class="rounded-xl border bg-card">
+    <Empty v-if="notFound" class="qp-sheet rounded-xl border-solid">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <SearchX />
@@ -199,7 +199,7 @@ const cardTitle = 'mb-4 text-sm/5 font-semibold'
           </span>
           <span><ShownText :text="headRight ?? head.right" /></span>
         </div>
-        <h1 id="f-claim" tabindex="-1" class="mt-3 max-w-240 text-base/6 font-medium">
+        <h1 id="f-claim" tabindex="-1" class="qp-title mt-3 max-w-240">
           <ShownText :text="page.occurrence.summary" />
         </h1>
         <p class="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">

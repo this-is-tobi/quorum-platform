@@ -622,7 +622,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
     <section class="flex flex-col gap-6">
       <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div class="min-w-0">
-          <h1 class="text-xl font-semibold tracking-tight">
+          <h1 class="qp-title">
             {{ pageNames.findings }}
           </h1>
           <!-- The line has its room before the list of projects it counts from is read, so that the rows stay where they are. -->
@@ -642,7 +642,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
         </div>
       </header>
 
-      <section aria-label="The queue" class="rounded-xl border bg-card text-card-foreground shadow-xs">
+      <section aria-label="The queue" class="qp-sheet text-card-foreground">
         <FilterBar
           ref="filterBar"
           :scope="scope ?? 'project'"

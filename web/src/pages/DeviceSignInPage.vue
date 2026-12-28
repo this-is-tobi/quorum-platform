@@ -137,7 +137,7 @@ async function decide(decision: 'allow' | 'deny') {
     <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
 
     <section v-else-if="address.state.value === 'unknown'" class="flex flex-col items-start gap-3">
-      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+      <h1 class="qp-title wrap-anywhere">
         <ShownText :text="unknownProject(slug)" />
       </h1>
       <Button as-child variant="outline" size="sm">
@@ -148,14 +148,14 @@ async function decide(decision: 'allow' | 'deny') {
     </section>
 
     <section v-else-if="address.state.value === 'unread'" class="flex flex-col gap-3">
-      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+      <h1 class="qp-title wrap-anywhere">
         <ShownText :text="slug" />
       </h1>
       <ProblemNotice :message="projectUnchecked(slug)" @reload="address.check()" />
     </section>
 
     <section v-else-if="address.state.value === 'looking'" class="flex flex-col gap-3">
-      <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+      <h1 class="qp-title wrap-anywhere">
         <ShownText :text="slug" />
       </h1>
       <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
@@ -167,9 +167,9 @@ async function decide(decision: 'allow' | 'deny') {
 
     <Skeleton v-else-if="address.state.value === 'loading' && address.slow.value" class="h-40 w-full" />
 
-    <div v-else-if="project !== undefined" class="bg-card text-card-foreground flex flex-col gap-4 rounded-xl border p-5 shadow-xs sm:p-6">
+    <div v-else-if="project !== undefined" class="qp-sheet text-card-foreground flex flex-col gap-4 p-5 sm:p-6">
       <header>
-        <h1 class="text-xl font-semibold tracking-tight">
+        <h1 class="qp-title">
           {{ deviceWords.title }}
         </h1>
         <p v-if="takesSignIns && phase.step === 'code'" class="mt-1 text-sm text-muted-foreground">
@@ -235,7 +235,7 @@ async function decide(decision: 'allow' | 'deny') {
         </p>
       </div>
 
-      <h2 v-else-if="takesSignIns && phase.step === 'decided'" id="device-result" ref="result" tabindex="-1" class="text-base leading-snug font-semibold wrap-anywhere">
+      <h2 v-else-if="takesSignIns && phase.step === 'decided'" id="device-result" ref="result" tabindex="-1" class="qp-heading wrap-anywhere">
         <ShownText :text="phase.words" />
       </h2>
     </div>

@@ -60,7 +60,7 @@ async function printNewCode() {
 
 <template>
   <section>
-    <h1 class="text-xl font-semibold tracking-tight">
+    <h1 class="qp-title">
       {{ confirms ? stepUpWords.title : 'Sign in on this machine' }}
     </h1>
     <p class="mt-1 text-sm text-muted-foreground">
@@ -80,7 +80,7 @@ async function printNewCode() {
         <Button type="button" variant="secondary" @click="printNewCode">
           Print a new code
         </Button>
-        <RouterLink v-if="confirms" :to="back" class="hover:no-underline" :class="[buttonVariants({ variant: 'outline' })]">
+        <RouterLink v-if="confirms" :to="back" class="text-foreground hover:no-underline" :class="[buttonVariants({ variant: 'outline' })]">
           {{ stepUpWords.goBack }}
         </RouterLink>
       </div>

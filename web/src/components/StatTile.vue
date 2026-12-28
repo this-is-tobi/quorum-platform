@@ -38,7 +38,7 @@ const slow = useSlowAfter(() => props.state === 'loading')
   <component
     :is="linked ? RouterLink : 'div'"
     v-bind="attributes"
-    :class="cn('row-span-4 grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid gap-y-0 rounded-xl border bg-card p-5 text-card-foreground shadow-xs', linked && 'transition-colors hover:border-foreground/25 hover:no-underline')"
+    :class="cn('row-span-4 grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid gap-y-0 qp-sheet p-5 text-card-foreground', linked && 'transition-colors hover:border-foreground/25 hover:no-underline')"
   >
     <span class="flex items-center justify-between gap-2 text-xs/4 font-medium tracking-wide text-muted-foreground uppercase">
       <ShownText :text="label" />

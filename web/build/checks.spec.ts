@@ -52,9 +52,9 @@ function asset(fileName: string, source: string | Uint8Array): [string, Rolldown
   return [fileName, { type: 'asset', fileName, source } as unknown as Rolldown.OutputAsset]
 }
 
-const fontNames = ['a', 'b', 'c', 'd'].map(name => `assets/${name}.woff2`)
+const fontNames = ['a', 'b'].map(name => `assets/${name}.woff2`)
 
-// A bundle holds the budget's four font files, unless the test gives fonts of its own.
+// A bundle holds the budget's two font files, unless the test gives fonts of its own.
 function bundleOf(...entries: [string, Rolldown.OutputChunk | Rolldown.OutputAsset][]): Bundle {
   const withFonts = entries.some(([fileName]) => fileName.endsWith('.woff2'))
     ? entries
@@ -222,13 +222,13 @@ describe('the build\'s budget', () => {
     const page = noise(3000, 2)
     const charts = noise(3000, 3)
     const css = noise(3000, 4)
-    const tight = { shellKb: 1, pageKb: 1, chartsKb: 1, cssKb: 1, fontsKb: 1, fontFiles: 4 }
+    const tight = { shellKb: 1, pageKb: 1, chartsKb: 1, cssKb: 1, fontsKb: 1, fontFiles: 2 }
     const bundle = bundleOf(
       chunk('assets/index.js', entry, { isEntry: true }),
       chunk('assets/QueuePage.js', page, { isDynamicEntry: true, facadeModuleId: '/w/src/pages/QueuePage.vue' }),
       chunk('assets/charts.js', charts, { name: 'charts' }),
       asset('assets/index.css', css),
-      ...fontNames.map(name => asset(name, new Uint8Array(512))),
+      ...fontNames.map(name => asset(name, new Uint8Array(1024))),
     )
     const kb = (code: string) => (gzipped(code) / 1024).toFixed(1)
 
@@ -329,19 +329,19 @@ describe('the build\'s budget', () => {
     expect(problems).toEqual(['index.html has a script without the nonce placeholder.'])
   })
 
-  it('finds exactly four font files and preloads that name them', () => {
+  it('finds exactly two font files and preloads that name them', () => {
     const preload = (href: string) => `<link rel="preload" as="font" type="font/woff2" crossorigin nonce="QP_CSP_NONCE" href="${href}">`
-    const four = fontNames.map(name => asset(name, new Uint8Array(10)))
+    const two = fontNames.map(name => asset(name, new Uint8Array(10)))
     const entry = chunk('assets/index.js', 'a', { isEntry: true })
 
-    const named = measure(bundleOf(entry, ...four), `${preload('/assets/a.woff2')}${preload('/assets/c.woff2')}${cleanIndex}`)
-    const three = measure(bundleOf(entry, ...four.slice(0, 3)), cleanIndex)
-    const five = measure(bundleOf(entry, ...four, asset('assets/e.woff2', new Uint8Array(10))), cleanIndex)
-    const stray = measure(bundleOf(entry, ...four), `${preload('/assets/gone.woff2')}${cleanIndex}`)
+    const named = measure(bundleOf(entry, ...two), `${preload('/assets/a.woff2')}${preload('/assets/b.woff2')}${cleanIndex}`)
+    const one = measure(bundleOf(entry, ...two.slice(0, 1)), cleanIndex)
+    const three = measure(bundleOf(entry, ...two, asset('assets/c.woff2', new Uint8Array(10))), cleanIndex)
+    const stray = measure(bundleOf(entry, ...two), `${preload('/assets/gone.woff2')}${cleanIndex}`)
 
     expect(named.problems).toEqual([])
-    expect(three.problems).toEqual(['3 font files, where the budget counts exactly 4.'])
-    expect(five.problems).toEqual(['5 font files, where the budget counts exactly 4.'])
+    expect(one.problems).toEqual(['1 font files, where the budget counts exactly 2.'])
+    expect(three.problems).toEqual(['3 font files, where the budget counts exactly 2.'])
     expect(stray.problems).toEqual(['index.html preloads /assets/gone.woff2, which the build did not emit.'])
   })
 
@@ -369,15 +369,15 @@ describe('the build\'s budget', () => {
   })
 
   it('prints no page when none is lazy', () => {
-    const weights: Weights = { shell: 1, pages: {}, charts: 0, css: 2, fonts: { files: 4, kb: 100 } }
+    const weights: Weights = { shell: 1, pages: {}, charts: 0, css: 2, fonts: { files: 2, kb: 100 } }
 
     expect(budgetLine(weights)).toBe(
-      'budget: shell 1.0 of 140 KB · largest page none · charts 0.0 of 30 KB · css 2.0 of 30 KB · fonts 4 files, 100.0 of 140 KB',
+      'budget: shell 1.0 of 140 KB · largest page none · charts 0.0 of 30 KB · css 2.0 of 30 KB · fonts 2 files, 100.0 of 140 KB',
     )
   })
 
   it('holds the design\'s budget', () => {
-    expect(limits).toEqual({ shellKb: 140, pageKb: 40, chartsKb: 30, cssKb: 30, fontsKb: 140, fontFiles: 4 })
+    expect(limits).toEqual({ shellKb: 140, pageKb: 40, chartsKb: 30, cssKb: 30, fontsKb: 140, fontFiles: 2 })
   })
 })
 

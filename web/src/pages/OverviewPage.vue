@@ -111,7 +111,7 @@ const tiles = computed<Tile[]>(() => {
   <section v-else class="flex flex-col gap-6">
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div class="min-w-0">
-        <h1 class="text-xl font-semibold tracking-tight">
+        <h1 class="qp-title">
           {{ overviewTitle }}
         </h1>
         <p v-if="summary" class="mt-1 text-sm text-muted-foreground">
@@ -155,9 +155,9 @@ const tiles = computed<Tile[]>(() => {
       </p>
     </div>
 
-    <section v-if="projects.active.value.length > 0" :aria-label="projectsTitle" class="rounded-xl border bg-card text-card-foreground shadow-xs">
+    <section v-if="projects.active.value.length > 0" :aria-label="projectsTitle" class="qp-sheet text-card-foreground">
       <header class="flex items-center justify-between gap-3 px-5 pt-5 pb-2">
-        <h2 class="text-sm/5 font-semibold">
+        <h2 class="qp-heading">
           {{ projectsTitle }}
         </h2>
         <RouterLink v-if="hasProjectsPage" :to="{ name: 'projects' }" class="inline-flex min-h-6 items-center font-medium">

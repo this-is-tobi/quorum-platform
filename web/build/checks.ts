@@ -13,8 +13,8 @@ type OutputAsset = Rolldown.OutputAsset
  */
 export interface Limits { shellKb: number, pageKb: number, chartsKb: number, cssKb: number, fontsKb: number, fontFiles: number }
 
-/** The design's 3.7 budget. fontFiles is exact: the four faces of fonts.css, no more and no fewer. */
-export const limits: Limits = { shellKb: 140, pageKb: 40, chartsKb: 30, cssKb: 30, fontsKb: 140, fontFiles: 4 }
+/** The design's 3.7 budget. fontFiles is exact: the two faces of fonts.css, no more and no fewer. */
+export const limits: Limits = { shellKb: 140, pageKb: 40, chartsKb: 30, cssKb: 30, fontsKb: 140, fontFiles: 2 }
 
 /** One build's weights, in KB. */
 export interface Weights { shell: number, pages: Record<string, number>, charts: number, css: number, fonts: { files: number, kb: number } }

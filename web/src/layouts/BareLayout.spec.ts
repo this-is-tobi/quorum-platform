@@ -26,7 +26,7 @@ describe('bareLayout', () => {
     const wrapper = await layout()
 
     expect(wrapper.find('main#main').text()).toBe('the page')
-    expect(wrapper.find('main > div').classes()).toContain('bg-card')
+    expect(wrapper.find('main > div').classes()).toContain('qp-sheet')
     expect(wrapper.find('header, aside, nav, [data-slot="sidebar"]').exists()).toBe(false)
   })
 

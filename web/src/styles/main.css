@@ -23,7 +23,7 @@
   }
 }
 
-/* The roles of tokens.css as Tailwind's colours, and the kit's radii on one --radius. */
+/* The roles of tokens.css as Tailwind's colours, and the radii of the shapes: a sheet 22px, a text input 12px. */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -43,10 +43,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
+  --color-sidebar: var(--card);
   --color-sidebar-foreground: var(--foreground);
-  --color-sidebar-primary: var(--primary);
-  --color-sidebar-primary-foreground: var(--primary-foreground);
   --color-sidebar-accent: var(--accent);
   --color-sidebar-accent-foreground: var(--accent-foreground);
   --color-sidebar-border: var(--border);
@@ -54,17 +52,43 @@
   --color-link: var(--qp-link);
   --color-selected: var(--qp-selected);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
 
-  --font-sans: "Geist Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: "Archivo", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* A surface of the page: its edge is drawn only by the palettes with more contrast (and by forced colours). */
+@utility qp-sheet {
+  border: 1px solid var(--qp-sheet-edge);
+  border-radius: var(--radius-xl);
+  background-color: var(--card);
+}
+
+/* A page's title and a card's heading: the widened cut of Archivo. */
+@utility qp-title {
+  font-size: 36px;
+  font-stretch: 116%;
+  font-weight: 640;
+  text-wrap: balance;
+  line-height: 1.12;
+  letter-spacing: -0.012em;
+}
+
+@utility qp-heading {
+  font-size: 18px;
+  font-stretch: 116%;
+  font-weight: 650;
+  line-height: 1.5;
+  letter-spacing: -0.012em;
 }
 
 :root {
-  --radius: 0.5rem;
+  /* The toaster (ui/sonner) reads it: a floating surface, rounded as the menus are. */
+  --radius: 12px;
 
   /* A row of the queue, the runs and the members: 44 px, and 32 under the compact density. */
   --qp-row: 44px;
@@ -76,7 +100,7 @@
 
 /* Unlayered, so that no utility (the kit's `outline-none`) cancels the one cue every focusable element shares. */
 :focus-visible {
-  outline: 2px solid var(--ring);
+  outline: 3px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -96,8 +120,11 @@
   }
 
   body {
-    @apply bg-background font-sans text-sm/5 text-foreground antialiased;
+    @apply bg-background font-sans text-foreground antialiased;
 
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 
@@ -108,6 +135,11 @@
   a:hover {
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+
+  /* A link drawn as a button reads in its button's text colour, as the button beside it does. */
+  a[data-slot="button"] {
+    color: inherit;
   }
 
   a[data-slot="button"]:hover {
