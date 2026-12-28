@@ -103,15 +103,8 @@ export function useProjects() {
     archived,
     /** The title of the problem the last load failed with, `null` while it did not. */
     failure,
-    /**
-     * The project in the address; none when the address names one the list does not hold, which is never replaced by
-     * another. Where the address names no project, the one last visited when the list holds it, else none.
-     */
-    current: computed(() => {
-      const slug = route?.params.project
-      const wanted = typeof slug === 'string' ? slug : visited.value
-      return list.value?.find(project => project.slug === wanted)
-    }),
+    /** The project in the address; none where the address names no project, or one the list does not hold. */
+    current: computed(() => list.value?.find(project => project.slug === route?.params.project)),
     /** The slug of the project last chosen or read, kept in this browser, whether or not the list holds it; `null` when none. */
     visited,
     /** Loads the list, once: a later call waits for the same load. A failure is `failure`, never a throw. */
@@ -131,7 +124,7 @@ export function useProjects() {
     readFrom,
     /** Whether a `refresh` is under way. */
     refreshing,
-    /** Keeps the project a person chose or read as the one to name outside a project's pages. */
+    /** Keeps the project a person chose or read as the one last visited, whose upload `/upload` goes to. */
     remember(slug: string) {
       visited.value = slug
       keepVisited(slug)

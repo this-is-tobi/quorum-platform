@@ -128,7 +128,7 @@ async function send(verb: 'confirm' | 'split') {
     asking.value = false
     say(verb === 'confirm' ? proposalCard.merged(data) : proposalCard.kept(data))
     if (verb === 'confirm') {
-      // The finding that was merged leaves the sidebar's counts.
+      // The finding that was merged leaves the bar's count.
       void projects.refresh()
     }
     emit('answered')

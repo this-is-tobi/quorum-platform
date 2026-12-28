@@ -1239,6 +1239,25 @@ describe('queuePage', () => {
       ]) })
     })
 
+    it('says that the projects did not load, with a Reload: no switcher says it outside a project', async () => {
+      useProjects().list.value = null
+      useProjects().failure.value = 'Something went wrong on the platform\'s side.'
+
+      const { wrapper } = await page('/findings')
+
+      expect(wrapper.get('[role="alert"]').text()).toContain('Projects did not load: Something went wrong on the platform\'s side. Reload to try again.')
+      expect(wrapper.get('[role="alert"] button').text()).toBe('Reload')
+    })
+
+    it('leaves that to the bar\'s switcher inside a project', async () => {
+      useProjects().list.value = null
+      useProjects().failure.value = 'Something went wrong on the platform\'s side.'
+
+      const { wrapper } = await page()
+
+      expect(wrapper.text()).not.toContain('Projects did not load')
+    })
+
     it('reads /v1/findings, says what the organization holds, and puts the Project column first, each finding linking to its project\'s', async () => {
       const { wrapper } = await page('/findings')
 

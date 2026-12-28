@@ -259,24 +259,6 @@ test('sets the figures of one row of tiles on one baseline, whether a label wrap
 test.describe('at 375 pixels', () => {
   test.use({ viewport: { width: 375, height: 800 } })
 
-  test('keeps the parent crumb, folds the ones before it behind an ellipsis a finger can hit, and lists them there', async ({ page }) => {
-    await openDashboard(page)
-    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' })
-
-    await expect(crumbs.getByRole('link', { name: 'Overview', exact: true })).toBeHidden()
-    await expect(crumbs.getByRole('link', { name: slug, exact: true })).toBeVisible()
-    await expect(crumbs.locator('[data-slot="breadcrumb-page"]')).toHaveText('Dashboard')
-    const ellipsis = crumbs.getByRole('button', { name: 'Earlier pages', exact: true })
-    const box = (await ellipsis.boundingBox())!
-    expect(box.width).toBeGreaterThanOrEqual(24)
-    expect(box.height).toBeGreaterThanOrEqual(24)
-
-    await ellipsis.click()
-    await expect(page.getByRole('menuitem')).toHaveText(['Overview'])
-    await page.getByRole('menuitem', { name: 'Overview', exact: true }).click()
-    await expect(page).toHaveURL(/\/$/)
-  })
-
   test('stacks the tiles and does not scroll sideways', async ({ page }) => {
     await openDashboard(page)
 

@@ -80,13 +80,13 @@ describe('app', () => {
     expect(wrapper.findAll('svg[aria-hidden="true"] pattern')).toHaveLength(5)
   })
 
-  it('frames the pages before a role in the bare layout, with no sidebar', async () => {
+  it('frames the pages before a role in the bare layout, with no bar', async () => {
     fake.answer('GET /v1/me', { body: { ...ada, role: '' } })
 
     const { wrapper } = await app('/')
 
     expect(wrapper.find('header').exists()).toBe(false)
-    expect(wrapper.find('[data-slot="sidebar"]').exists()).toBe(false)
+    expect(wrapper.find('nav').exists()).toBe(false)
     expect(wrapper.find('main#main h1').text()).toBe('No role yet')
   })
 

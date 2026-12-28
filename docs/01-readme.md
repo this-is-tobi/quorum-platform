@@ -36,7 +36,7 @@ Nothing needs reading in order. Pick what you came to do. Each track lists its p
 4. [Runs and history](./20-using/20-runs-and-history.md) — how a verdict becomes a finding of the project, what makes two verdicts one finding, and the history of a finding run by run.
 5. [Results from CI](./20-using/25-results-from-ci.md) — what a project trusts of a CI so that a job may submit, `quorum-runner submit`, and each line and exit it ends with.
 6. [Blind labels and exports](./20-using/34-blind-labels-and-exports.md) — what a person says of a claim before they see the panel's verdict: what is shown and left out, which findings come, the one change of mind, what makes a finding's label, and how far two people agree. And a project's findings as one SARIF file, for GitHub code scanning or DefectDojo, and its labels as cases for `quorum bench`: what each file holds, what it leaves out, and how to use it.
-7. [Themes and accessibility](./20-using/45-themes-and-accessibility.md) — the theme, the contrast and the density a person chooses, where they are kept, and the sidebar on wide and narrow screens.
+7. [Themes and accessibility](./20-using/45-themes-and-accessibility.md) — the theme, the contrast and the density a person chooses, where they are kept, and the bar on wide and narrow screens.
 
 ### C. Run it for a team
 

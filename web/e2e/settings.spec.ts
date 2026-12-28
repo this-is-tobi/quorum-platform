@@ -46,7 +46,7 @@ test('lists what the platform chose, a card for each choice', async ({ page }) =
   await expect(page.getByRole('region', { name: 'Sign-in', exact: true })).toContainText('the identity provider at localhost:')
   await expect(page.getByRole('region', { name: 'quorum releases', exact: true })).toContainText('reads results of quorum 0.18.0 to 0.22.x (6 releases held)')
   expect(JSON.stringify(lines)).not.toMatch(/postgres:\/\/|password/i)
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Platform')
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Platform', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
 test('keeps the Triage card where the platform\'s choices did not load, which it does not need: it reads a call of its own', async ({ page }) => {

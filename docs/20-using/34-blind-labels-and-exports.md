@@ -30,7 +30,7 @@ Other people's labels are shown to nobody, before you answer or after.
 
 ## Answering
 
-Open `Blind labels`, in the sidebar under the project's name, at `/projects/<project>/labels`. It shows one claim, and how far you are: `You answered 12. 31 are left.`
+Open `Blind labels`, in the bar of the project's pages, at `/projects/<project>/labels`. It shows one claim, and how far you are: `You answered 12. 31 are left.`
 
 1. **Read the claim**, the code it cites and, for a run of a CI job on GitHub, the file at that commit, through `View on github.com`.
 2. **Choose an answer**, then `Answer`:

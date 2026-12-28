@@ -217,7 +217,7 @@ describe('router', () => {
   })
 
   describe('the focus and the scroll after a navigation', () => {
-    // The frame the app draws: the page's content, and a sidebar with a link, around a button of the page.
+    // The frame the app draws: the page's content, and a bar with a link, around a button of the page.
     function frame() {
       const link = Object.assign(document.createElement('a'), { id: 'link', href: '/projects', textContent: 'Projects' })
       const control = Object.assign(document.createElement('button'), { id: 'control', type: 'button', textContent: 'Add' })
@@ -246,7 +246,7 @@ describe('router', () => {
       expect(document.activeElement).toBe(main)
     })
 
-    it('leaves the focus on a control that is still there, a link of the sidebar', async () => {
+    it('leaves the focus on a control that is still there, a link of the bar', async () => {
       platformOf('oidc', 'admin')
       const router = await go('/projects')
       const { link } = frame()
@@ -572,24 +572,6 @@ describe('route meta', () => {
     ['/nothing/here', ['Overview', 'Nothing here']],
   ])('names the crumbs of %s', async (path, labels) => {
     expect((await crumbsAt(path)).map(crumb => crumb.label)).toEqual(labels)
-  })
-
-  it('leads a finding\'s Findings crumb back to the queue it was walked in, with its filter and its sort, as Back to the findings does', async () => {
-    const crumbs = await crumbsAt('/projects/acme/findings/12?q=file%3Asrc&sort=file')
-
-    expect(router.resolve(crumbs[2]!.to!).fullPath).toBe('/projects/acme/findings?q=file:src&sort=file')
-    expect(router.resolve((await crumbsAt('/projects/acme/runs/3?q=file%3Asrc'))[2]!.to!).fullPath).toBe('/projects/acme/runs')
-  })
-
-  it('links every crumb but the last, the project\'s to its dashboard and a finding\'s to its queue', async () => {
-    const crumbs = await crumbsAt('/projects/acme/findings/12')
-
-    expect(crumbs.map(crumb => crumb.to === undefined ? undefined : router.resolve(crumb.to).path)).toEqual([
-      '/',
-      '/projects/acme',
-      '/projects/acme/findings',
-      undefined,
-    ])
   })
 
   it('names the project as its list names it, and by its slug until the list is loaded', async () => {

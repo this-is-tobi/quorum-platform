@@ -64,7 +64,7 @@ Each of these is held by a control that a test runs against: one organization's 
 - [Teams and projects](./docs/20-using/32-teams-and-projects.md) *- A role on one project, given to a person or to a team, where a person's role comes from, and what an admin of one project may do and see*
 - [Blind labels and exports](./docs/20-using/34-blind-labels-and-exports.md) *- What a person says of a claim before they see the panel's verdict, what is shown and left out until then, which findings come and in which order, what makes a finding's label and how far two people agree, a project's findings as one SARIF file for GitHub code scanning or DefectDojo, and its labels as cases for `quorum bench`*
 - [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
-- [Themes and accessibility](./docs/20-using/45-themes-and-accessibility.md) *- The theme, the contrast and the density a person chooses, where they are kept, what the system chooses, and the sidebar on wide and narrow screens*
+- [Themes and accessibility](./docs/20-using/45-themes-and-accessibility.md) *- The theme, the contrast and the density a person chooses, where they are kept, what the system chooses, and the bar on wide and narrow screens*
 
 *Security*
 - [The boundary](./docs/30-security/10-the-boundary.md) *- What was measured, what the platform bounds and what it does not, and what the platform page states of the deployment, line by line*

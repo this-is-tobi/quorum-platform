@@ -4,6 +4,7 @@ import { changedResult, expect, freshSlug, githubJob, giveRole, newProject, queu
 import { reachable } from './reachable'
 import { people } from './server'
 import { markRunAsCI } from './stack'
+import { switcherOf } from './views'
 
 // The run's page, the runs page and the dashboard, in Chromium (Decision 23; the stored-unread download and a refused run's
 // page in the three): what a run says of itself in the words of Decision 34, the people who sent it, and how the frame and
@@ -295,14 +296,14 @@ test('leads to the runs, a run and the dashboard from the frame and from the upl
 
   await open(page, people.admin.subject, `/projects/${slug}/findings`)
   const views = page.getByRole('navigation', { name: 'Main' })
-  await expect(views.getByRole('link')).toHaveText(['Overview', 'Projects', 'Findings', 'Dashboard', /^Findings/, 'Runs', 'Blind labels', 'Upload', 'Settings', 'Members', 'Teams', 'Platform', 'Audit log'])
+  await expect(views.getByRole('link')).toHaveText(['Dashboard', /^Findings/, 'Runs', 'Blind labels', 'Upload', 'Settings'])
   // What was moved off the summary: the queue says that no proof was validated.
   await expect(page.getByText('Proof: none validated, no validator runs on this platform yet.')).toBeVisible()
 
   await views.getByRole('link', { name: 'Runs', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs$`))
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(`${slug}`)
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current="page"]')).toHaveText('Runs')
+  await expect(switcherOf(page)).toHaveText(slug)
+  await expect(views.getByRole('link', { name: 'Runs', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('table', { name: /^Runs of .+, newest first$/ }).locator('tbody tr')).toHaveCount(2)
   await expect(page.getByRole('link', { name: '#2', exact: true })).toBeVisible()
   await page.getByRole('link', { name: '#1', exact: true }).click()

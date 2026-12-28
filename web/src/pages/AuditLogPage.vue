@@ -3,7 +3,9 @@ import type { components } from '~/types/api'
 import { CircleCheck, Clock, OctagonX, ScrollText } from '@lucide/vue'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
+import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
@@ -139,14 +141,14 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
 
 <template>
   <section class="flex flex-col gap-6">
-    <header>
-      <h1 class="qp-title">
-        {{ auditTitle }}
-      </h1>
-      <p class="text-muted-foreground mt-1 text-sm">
-        {{ auditLead }}
-      </p>
-    </header>
+    <PageHead :title="auditTitle">
+      <template #lead>
+        <p>{{ auditLead }}</p>
+      </template>
+    </PageHead>
+
+    <!-- With no list, the filter has no project to offer. -->
+    <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
 
     <template v-if="checked">
       <Alert v-if="chain.state === 'broken'" class="[&>svg]:text-(--qp-true)">

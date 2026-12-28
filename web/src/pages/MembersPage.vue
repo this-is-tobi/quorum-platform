@@ -3,6 +3,7 @@ import type { components } from '~/types/api'
 import { Search } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
 import CopyButton from '~/components/CopyButton.vue'
+import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
 import RoleSelect from '~/components/RoleSelect.vue'
@@ -63,7 +64,7 @@ const alone = computed(() => members.value.length === 1)
 const isSignedIn = (member: Member) => member.issuerHost === session.me.value?.issuerHost && member.subject === session.me.value?.subject
 
 // The platform keeps only the last admin, so an admin may lower their own role: the session asks again, so that the selects, the
-// sidebar's pages and a later refusal's words follow the role they hold now. A select that goes with the role held the focus.
+// bar's pages and a later refusal's words follow the role they hold now. A select that goes with the role held the focus.
 async function followOwnRole() {
   await session.reload()
   await nextTick()
@@ -97,19 +98,16 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
 
 <template>
   <section class="flex flex-col gap-6">
-    <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-      <div class="min-w-0">
-        <h1 class="qp-title">
-          {{ membersTitle }}
-        </h1>
-        <p class="text-muted-foreground mt-1 text-sm">
-          {{ membersLead }}
+    <PageHead :title="membersTitle">
+      <template #lead>
+        <p>{{ membersLead }}</p>
+      </template>
+      <template #actions>
+        <p v-if="listed" class="text-muted-foreground text-sm">
+          {{ line }}
         </p>
-      </div>
-      <p v-if="listed" class="text-muted-foreground text-sm">
-        {{ line }}
-      </p>
-    </header>
+      </template>
+    </PageHead>
 
     <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
     <p v-else-if="load.words.value" role="status" class="text-muted-foreground text-sm">

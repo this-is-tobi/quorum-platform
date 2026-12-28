@@ -43,12 +43,6 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-sidebar: var(--card);
-  --color-sidebar-foreground: var(--foreground);
-  --color-sidebar-accent: var(--accent);
-  --color-sidebar-accent-foreground: var(--accent-foreground);
-  --color-sidebar-border: var(--border);
-  --color-sidebar-ring: var(--ring);
   --color-link: var(--qp-link);
   --color-selected: var(--qp-selected);
 
@@ -105,9 +99,9 @@
 }
 
 @layer base {
-  /* The sticky header (48 px) never covers what the focus or a link scrolls into view. */
+  /* What the focus or a link scrolls into view keeps some room above it: the bar scrolls away with the page. */
   html {
-    scroll-padding-top: 56px;
+    scroll-padding-top: 16px;
   }
 
   /* The queue's bulk bar (measured into --qp-bulk, with its room of 16 px) never covers a focused control either (WCAG 2.4.11). */

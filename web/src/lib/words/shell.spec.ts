@@ -1,34 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import {
-  administrationLabel,
   allProjects,
   announce,
   archivedGroup,
   archivedSub,
   awaitingFirstRun,
-  breadcrumbLabel,
   checkAgainLabel,
-  closeMenu,
   comfortableLabel,
   compactLabel,
   contrastLabel,
-  crumbSeparator,
   darkLabel,
   densityLabel,
-  earlierPages,
   goToOverview,
-  hideSidebar,
   identityLine,
   lightLabel,
   localSignIn,
   mainNavLabel,
+  menuLabel,
   moreLabel,
-  navTooltip,
   noProjectMatches,
   noProjectYet,
   notFound,
-  openMenu,
-  organizationLabel,
   pageFailed,
   pageFailedOffSite,
   pageNames,
@@ -40,7 +32,6 @@ import {
   releaseRange,
   reloadLabel,
   searchProjects,
-  showSidebar,
   signOutLabel,
   signOutRefused,
   signOutUnreached,
@@ -55,10 +46,8 @@ import {
 } from './shell'
 
 describe('the shell\'s words', () => {
-  it('names the product and the sidebar\'s groups and foot', () => {
+  it('names the product, and what the foot of the person\'s menu says', () => {
     expect(productName).toBe('quorum-platform')
-    expect(organizationLabel).toBe('Organization')
-    expect(administrationLabel).toBe('Administration')
     expect(readsQuorum('0.18.0', '0.22.0')).toBe('Reads quorum 0.18.0–0.22.x')
     expect(platformVersion('0.2.0')).toBe('quorum-platform 0.2.0')
   })
@@ -70,20 +59,16 @@ describe('the shell\'s words', () => {
     expect(releaseRange('0.9.0', '10.11.12', '–')).toBe('0.9.0–10.11.x')
   })
 
-  it('says what the platform reads, in the sidebar and on the first run\'s page', () => {
+  it('says what the platform reads, in the person\'s menu and on the first run\'s page', () => {
     expect(readsQuorum('0.18.0', '0.18.0')).toBe('Reads quorum 0.18.0–0.18.x')
     expect(readsResultsOf('0.18.0', '0.19.0')).toBe('Reads results of quorum 0.18.0 to 0.19.x')
   })
 
-  it('names the sidebar\'s buttons', () => {
-    expect([hideSidebar, showSidebar, openMenu, closeMenu]).toEqual(['Hide the sidebar', 'Show the sidebar', 'Open the menu', 'Close the menu'])
+  it('names the landmarks a screen reader lists, and the button of the pages under 940 px', () => {
+    expect([skipToPage, mainNavLabel, menuLabel, switcherLabel]).toEqual(['Skip to the page', 'Main', 'Menu', 'Choose a project'])
   })
 
-  it('names the landmarks a screen reader lists', () => {
-    expect([skipToPage, mainNavLabel, breadcrumbLabel, earlierPages, switcherLabel]).toEqual(['Skip to the page', 'Main', 'Breadcrumb', 'Earlier pages', 'Choose a project'])
-  })
-
-  it('names the pages the sidebar and the breadcrumbs share', () => {
+  it('names the pages the bar and the document\'s title share', () => {
     expect(pageNames).toEqual({
       overview: 'Overview',
       projects: 'Projects',
@@ -104,11 +89,8 @@ describe('the shell\'s words', () => {
     })
   })
 
-  it('hides the count\'s word from the eye, and says it in the tooltip of a collapsed item', () => {
+  it('says what the count beside Findings is of', () => {
     expect(undecidedHidden).toBe(' undecided')
-    expect(navTooltip('Findings')).toBe('Findings')
-    expect(navTooltip('Findings', 12)).toBe('Findings, 12 undecided')
-    expect(navTooltip('Findings', 1204)).toBe('Findings, 1,204 undecided')
   })
 
   it('names the switcher\'s controls', () => {
@@ -157,8 +139,7 @@ describe('the shell\'s words', () => {
     expect(pageFailedOffSite).toBe('This page did not load.')
   })
 
-  it('writes the crumbs\' separator and the title\'s joiner', () => {
-    expect(crumbSeparator).toBe('›')
+  it('writes what joins the parts of the document\'s title', () => {
     expect(titleJoiner).toBe(' · ')
   })
 })

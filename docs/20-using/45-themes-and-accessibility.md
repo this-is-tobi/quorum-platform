@@ -1,10 +1,10 @@
 # Themes and accessibility
 
-The app wears the look a person chooses for it, and the choices are theirs alone: they are kept in the browser, not on the platform, and no one else sees them. This page is the three choices, where they are, what they do when none is made, how the sidebar behaves on a wide screen and on a narrow one, and the keys of the pages' grid and widgets.
+The app wears the look a person chooses for it, and the choices are theirs alone: they are kept in the browser, not on the platform, and no one else sees them. This page is the three choices, where they are, what they do when none is made, what the bar at the top holds on a wide screen and on a narrow one, and the keys of the pages' grid and widgets.
 
 ## The three choices
 
-Your name, at the right of the header, opens a menu. Under your name and how you signed in it holds three groups of choices, and `Sign out` last:
+Your name, at the right of the bar, opens a menu. Under your name and how you signed in it holds three groups of choices, then `Sign out`, and at its foot two quiet lines that say which releases of quorum the platform reads (`Reads quorum 0.18.0–0.22.x`) and the platform's own version (`quorum-platform 0.5.0`):
 
 | Group | Choices | What it changes |
 | --- | --- | --- |
@@ -26,11 +26,13 @@ Every pair of text and background the app draws is held to the contrast of WCAG 
 
 A judgement and a lens's vote are each drawn as a shape of their own, beside their words, so that colour is not all that tells them apart.
 
-## The sidebar
+## The bar
 
-On a screen of 1,024 pixels or more, the sidebar is on the left, with the project switcher, the organization's pages, the current project's, and for an admin the administration. The first button of the header hides it to a column of icons, each with its name in a tooltip, and shows it again; the choice is kept in this browser under `qp-sidebar`.
+A bar at the top of every page holds the platform's name, which leads to the overview, then, on a project's pages, `/` and the project switcher, then the pages in words, and your name. Outside a project the pages are the organization's: `Overview`, `Projects`, `Findings`, and for an admin `Members`, `Teams`, `Platform` and `Audit log`. Inside one they are the project's: `Dashboard`, `Findings` with the count of what is still undecided, `Runs`, `Blind labels` for whoever may judge, `Upload` and `Settings`. The page you are on, or the one it was opened from, sits in a filled pill and is marked as the current page to a screen reader. A finding, a run and a team have a line above their title that leads back to their list. The bar scrolls away with the page, and never covers what has the focus.
 
-Under 1,024 pixels the sidebar is a sheet. The same button, named `Open the menu`, opens it from the left; a choice of a page closes it, and so does `Close the menu`, `escape` or a press outside it. Under 640 pixels, your name in the header shrinks to your initials, and the breadcrumbs keep the current page alone, with the pages before it behind a button named `Earlier pages`. The first link of every page, `Skip to the page`, is the first stop of the keyboard and takes it to the page's content.
+A project's name that the bar has no room for is cut short; a tooltip then says it whole to the pointer and to the keyboard, and a screen reader reads it whole.
+
+Under 940 pixels the pages are behind a button named `Menu`. A choice of a page closes it, and so do a press outside it and `escape`, which gives the focus back to the button. Under 640 pixels your name shrinks to your initials. Under 560, and from 940 to 1,160 where the pages need the room, the platform's name shows its mark alone, its words still read by a screen reader. The first link of every page, `Skip to the page`, is the first stop of the keyboard and takes it to the page's content.
 
 ## The keyboard
 
@@ -68,9 +70,9 @@ A click with `Shift` on a row's checkbox selects the rows from the last one tick
 
 The browser suite holds the accessibility of the app to what this page says, in Chromium, with the rest of it in Firefox and WebKit:
 
-- **An automated checker on every view.** Axe, with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa`, reads every page of the app, and each page's empty and error states, every dialog, sheet and menu open once, and each chart in its `Table` view as well. It reads them in the light and the dark theme, each at standard and at more contrast, at 1,280 and at 375 pixels wide, and a single violation fails the suite, with the view and the combination in the test's title. In Firefox and WebKit it reads each view once, in the light theme at standard contrast at 1,280 pixels, but Firefox skips the six views that draw a finding and the two that draw a run, whose scan crashes it.
+- **An automated checker on every view.** Axe, with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa`, reads every page of the app, and each page's empty and error states, every dialog and menu open once, and each chart in its `Table` view as well. It reads them in the light and the dark theme, each at standard and at more contrast, at 1,280 and at 375 pixels wide (the bar's open menu at 375, which alone has it), and a single violation fails the suite, with the view and the combination in the test's title. In Firefox and WebKit it reads each view once, in the light theme at standard contrast at 1,280 pixels (the menu at 375), but Firefox skips the six views that draw a finding and the two that draw a run, whose scan crashes it.
 - **The keyboard paths.** A finding is judged from the queue, a batch of ten is judged from the bulk bar, a finding is opened from the dashboard and a project is chosen in the switcher, each with `Tab`, `Enter`, `Space`, `Escape` and the arrows alone, and the focus stays on a decision's button while it is recorded, on the finding's page and on the bulk bar, in the three browsers.
-- **Focus is never hidden.** Tabbing through the queue with ten rows selected, and through the dashboard, no control that has the focus lies under the header or under the bulk bar (WCAG 2.4.11).
+- **Focus is never hidden.** Tabbing through the queue with ten rows selected, and through the dashboard, no control that has the focus lies outside the window, under the header or under the bulk bar (WCAG 2.4.11).
 - **Targets.** Every button and link of every view is at least 24 by 24 pixels, or no other target or undersized target's circle of 24 pixels meets it (WCAG 2.5.8). A mark of a chart is the one kind left out, since the same link is in the `Table` view of its card.
 - **Forced colours.** With `forced-colors: active`, each mark of a chart wears its pattern: a true judgement's, a false one's and a not exploitable one's, and an undecided one is the page's own background colour, since a colour no longer tells them apart. A switch that is on is filled with the system's highlight colour, and of a row of choices, such as a graph's `Chart` and `Table` or the tabs of a page, the chosen one alone has an edge.
 - **Reduced motion.** With `prefers-reduced-motion: reduce`, no animation is running once a view is drawn, and no element eases a transform for longer than a blink.

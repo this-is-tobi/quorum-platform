@@ -175,7 +175,7 @@ test.describe('after an upload made in the app', () => {
     await (await chooser).setFiles(resultFile('minimal'))
     await expect(page.getByRole('main').getByRole('status')).toContainText(`Stored run #1 of ${slug}`)
 
-    await nav.getByRole('link', { name: 'Overview' }).click()
+    await page.getByRole('link', { name: 'quorum-platform', exact: true }).click()
     const tiles = page.locator('[data-tile]')
 
     await expect(tiles).toHaveCount(4)
@@ -231,7 +231,7 @@ test.describe('the first run, on a platform of its own, in the local mode', () =
 
     // The overview, reached from the app's own link, names the one project: never `0 projects`.
     const nav = page.getByRole('navigation', { name: 'Main' })
-    await nav.getByRole('link', { name: 'Overview' }).click()
+    await page.getByRole('link', { name: 'quorum-platform', exact: true }).click()
     await expect(page.locator('header p').first()).toHaveText(/^1 project · as of \d{2}:\d{2}$/)
 
     // A first result, uploaded from the project's own page, takes the card away once the dashboard reads the run.

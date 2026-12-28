@@ -199,6 +199,15 @@ describe('runPage', () => {
     expect(wrapper.find('a[download]').exists()).toBe(false)
   })
 
+  it('leads back to the runs of the project, on a line that says which run this is', async () => {
+    const { wrapper } = await page()
+
+    const back = wrapper.findAll('a').find(link => link.text() === 'Runs')!
+    expect(back.attributes('href')).toBe('/projects/example-project/runs')
+    expect(wrapper.get('[data-here]').text()).toBe('#3')
+    expect(back.element.compareDocumentPosition(wrapper.get('h1').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('draws a name with the characters a person could not see made visible', async () => {
     fake.answer(platformPath, { body: { ...run, uploadedBy: `Ada${String.fromCharCode(0x202E)}` } })
     const { wrapper } = await page()

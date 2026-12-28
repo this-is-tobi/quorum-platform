@@ -13,6 +13,7 @@ import FilterBar from '~/components/FilterBar.vue'
 import JudgementBadge from '~/components/JudgementBadge.vue'
 import LevelBadge from '~/components/LevelBadge.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
+import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
@@ -626,7 +627,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
             {{ pageNames.findings }}
           </h1>
           <!-- The line has its room before the list of projects it counts from is read, so that the rows stay where they are. -->
-          <p class="mt-1 min-h-5 text-sm text-muted-foreground">
+          <p class="mt-1 min-h-5 text-sm text-muted-foreground wrap-anywhere">
             <ShownText v-if="heading" :text="heading" />
           </p>
         </div>
@@ -641,6 +642,9 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
           </Button>
         </div>
       </header>
+
+      <!-- Inside a project the bar's switcher says it. -->
+      <ProjectsFailed v-if="scope === 'org' && projects.failure.value !== null" :title="projects.failure.value" />
 
       <section aria-label="The queue" class="qp-sheet text-card-foreground">
         <FilterBar

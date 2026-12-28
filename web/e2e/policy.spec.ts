@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { editedFinding, expect, freshSlug, newProject, newTeam, queueOf, reportsCounted, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { reachable } from './reachable'
 import { breaking, main, people, reportBound } from './server'
+import { switcherOf } from './views'
 
 // What the sign-in page draws, in its own layout (the test servers run in local mode): where a page with no one signed in lands.
 const signInHeading = (page: Page) => page.getByRole('heading', { name: /^Sign in (to quorum-platform|on this machine)$/ })
@@ -21,9 +22,10 @@ function styleNonces(page: Page) {
 }
 
 test('runs the shell under the enforced policy with Trusted Types, with no violation', { tag: '@browsers' }, async ({ page, playwright, violations }) => {
-  // The switcher draws its list once there is a project, whichever specs ran before this one.
+  // The switcher is in the bar of a project's pages.
   const admin = await signedIn(playwright, people.admin.subject)
-  await newProject(admin, freshSlug('policy'))
+  const slug = freshSlug('policy')
+  await newProject(admin, slug)
   await admin.dispose()
 
   const response = await page.goto('/')
@@ -39,8 +41,8 @@ test('runs the shell under the enforced policy with Trusted Types, with no viola
 
   // The shell, signed in: the switcher is the kit's Popover over a Listbox, opened once under the enforced policy.
   await signIn(page, people.admin.subject)
-  await page.goto('/')
-  const switcher = page.locator('[data-slot="sidebar"] button[aria-haspopup="dialog"]')
+  await page.goto(`/projects/${slug}/runs`)
+  const switcher = switcherOf(page)
   await expect(switcher).toBeVisible()
   await switcher.click()
   await expect(page.getByRole('listbox')).toBeVisible()
@@ -63,8 +65,11 @@ test('runs the shell under the enforced policy with Trusted Types, with no viola
     await expect(page.getByRole('region', { name: /Notifications/ }).getByText(said)).toBeHidden()
   }
 
-  // The sidebar's foot says the platform's own version as its native title, which is no tab stop.
-  await expect(page.getByText(/^Reads quorum /).locator('xpath=ancestor-or-self::p[@title]')).toHaveAttribute('title', /^quorum-platform \S/)
+  // The foot of the person's menu says which quorum releases the platform reads, and its own version.
+  await page.getByRole('button', { name: people.admin.name }).click()
+  await expect(page.getByRole('menu').getByText(/^Reads quorum \S/)).toBeVisible()
+  await expect(page.getByRole('menu').getByText(/^quorum-platform \S/)).toBeVisible()
+  await page.keyboard.press('Escape')
 
   // What holds the policy from here on is not a count read at once: the fixture of every spec fails a
   // test whose page saw a violation, in the three browsers, and the last spec of each reads the reports.

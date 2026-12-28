@@ -171,7 +171,7 @@ describe('findingPage', () => {
     expect(wrapper.text()).toContain('first seen run #2 · in 3 runs · identity: exact')
     expect(wrapper.get('h1').text()).toBe('The query text is built from the request.')
     expect(wrapper.text()).toContain('src/db/query.ts:88 · in runQuery (cited at line 86, moved to its quote)')
-    expect(wrapper.text()).toContain('Finding #7')
+    expect(wrapper.get('[data-here]').text()).toBe('#7')
     expect(wrapper.findAll('[aria-label="Evidence"] li').map(li => li.text())).toEqual(['87 export function runQuery(params) {', '▸88+  const text = params.name', '89   return db.query(text)'])
     expect(wrapper.get('[aria-current="location"]').text()).toContain('const text = params.name')
     expect(wrapper.text()).toContain('the quoted code is in these lines')
@@ -297,6 +297,15 @@ describe('findingPage', () => {
   })
 
   describe('the pager', () => {
+    it('stands on a line that leads back to the queue it came from, with its filter and its sort, and says which finding this is', async () => {
+      const { wrapper } = await page(`${route}?q=file%3Asrc&sort=file`)
+
+      const back = wrapper.findAll('a').find(link => link.text() === 'Findings')!
+      expect(back.attributes('href')).toBe('/projects/example-project/findings?q=file:src&sort=file')
+      expect(back.element.compareDocumentPosition(wrapper.get('h1').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(back.element.parentElement!.contains(wrapper.get('nav[aria-label="Findings in the queue"]').element)).toBe(true)
+    })
+
     it('shows Previous and Next with the finding\'s place in the list between them, and links each to its neighbour', async () => {
       const { wrapper } = await page()
 
@@ -460,7 +469,7 @@ describe('findingPage', () => {
       expect(toast).toHaveBeenLastCalledWith('Recorded: true.', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }))
     })
 
-    it('reads the sidebar\'s counts again after a decision', async () => {
+    it('reads the bar\'s count again after a decision', async () => {
       fake.answer(post, { status: 201, body: decision({}) })
       const { wrapper } = await page()
 
@@ -824,17 +833,17 @@ describe('findingPage', () => {
     it('names the finding drawn in its header, not the one the address names, while the last stays drawn', async () => {
       fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
       const { wrapper, router } = await page()
-      expect(wrapper.get('header p').text()).toBe('Finding #7')
+      expect(wrapper.get('[data-here]').text()).toBe('#7')
       const held = holding('GET /v1/projects/example-project/findings/9')
 
       await router.push(other)
       await flushPromises()
       expect(wrapper.get('h1').text()).toBe('The query text is built from the request.')
-      expect(wrapper.get('header p').text()).toBe('Finding #7')
+      expect(wrapper.get('[data-here]').text()).toBe('#7')
 
       held.release()
       await flushPromises()
-      expect(wrapper.get('header p').text()).toBe('Finding #9')
+      expect(wrapper.get('[data-here]').text()).toBe('#9')
     })
 
     it('names the finding drawn while a failed load of the next one shows its notice beside it', async () => {
@@ -846,7 +855,7 @@ describe('findingPage', () => {
 
       expect(wrapper.text()).toContain('The finding did not load')
       expect(wrapper.get('h1').text()).toBe('The query text is built from the request.')
-      expect(wrapper.get('header p').text()).toBe('Finding #7')
+      expect(wrapper.get('[data-here]').text()).toBe('#7')
     })
 
     it('says in the polite region which finding is drawn and where it stands, when Next or Previous draws another, and not on the first load', async () => {

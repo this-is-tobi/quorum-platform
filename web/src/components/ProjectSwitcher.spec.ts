@@ -1,9 +1,7 @@
 import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { SidebarProvider } from '~/components/ui/sidebar'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import ProjectSwitcher from './ProjectSwitcher.vue'
@@ -31,18 +29,18 @@ async function switcher(path = '/projects/acme-payments/findings', extraRoutes: 
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: 'overview', component: page },
-      { path: '/upload', name: 'upload-chooser', component: page },
       { path: '/projects/:project/upload', name: 'upload', component: page },
       { path: '/projects/:project/findings', name: 'queue', component: page },
       { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: page },
       { path: '/projects/:project/runs', name: 'runs', component: page },
       { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: page },
+      { path: '/projects/:project/device', name: 'device', component: page },
       { path: '/projects/:project', name: 'dashboard', component: page },
       ...extraRoutes.map(name => ({ path: `/${name}`, name, component: page })),
     ],
   })
   await router.push(path)
-  const wrapper = mount(defineComponent({ render: () => h(SidebarProvider, null, { default: () => h(ProjectSwitcher) }) }), { attachTo: document.body, global: { plugins: [router] } })
+  const wrapper = mount(ProjectSwitcher, { attachTo: document.body, global: { plugins: [router] } })
   mounted.push(wrapper)
   await flushPromises()
   return { wrapper, router }
@@ -72,16 +70,15 @@ beforeEach(() => {
 
 afterEach(() => {
   useSession().reset()
-  localStorage.removeItem('qp-sidebar')
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.replaceChildren()
 })
 
 describe('projectSwitcher', () => {
-  it('shows the current project\'s name and its sub line: the default branch and when its last run came', async () => {
+  it('shows the name of the current project alone, its sub line left to the list', async () => {
     const { wrapper } = await switcher()
 
-    expect(trigger(wrapper).text()).toBe('Acme paymentsmain · 2h ago')
+    expect(trigger(wrapper).text()).toBe('Acme payments')
   })
 
   it('is named by what it shows, never by a label of its own, and opens a popup', async () => {
@@ -113,22 +110,22 @@ describe('projectSwitcher', () => {
     expect(list.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('shows the project in the address, and a project that awaits its first run says so', async () => {
+  it('shows the project in the address', async () => {
     const { wrapper } = await switcher('/projects/acme-docs/runs')
 
-    expect(trigger(wrapper).text()).toBe('Acme docsawaiting first run')
+    expect(trigger(wrapper).text()).toBe('Acme docs')
   })
 
-  it('shows the project last visited outside the project\'s pages', async () => {
+  it('names no other project for one the address names that the list does not hold', async () => {
     useProjects().remember('acme-web')
 
-    const { wrapper } = await switcher('/upload')
+    const { wrapper } = await switcher('/projects/acme-nope/runs')
 
-    expect(trigger(wrapper).text()).toBe('Acme webmain · stored, not read')
+    expect(trigger(wrapper).text()).toBe('Choose a project')
   })
 
   it('invites a choice while the list holds projects and none is current, and says there is none while it holds none', async () => {
-    const { wrapper } = await switcher('/upload')
+    const { wrapper } = await switcher('/projects/acme-nope')
     expect(trigger(wrapper).text()).toBe('Choose a project')
 
     useProjects().list.value = []
@@ -142,19 +139,31 @@ describe('projectSwitcher', () => {
 
     const { wrapper } = await switcher('/projects/acme/runs')
 
-    expect(trigger(wrapper).text()).toBe('Ac<U+202E>meawaiting first run')
+    expect(trigger(wrapper).text()).toBe('Ac<U+202E>me')
   })
 
-  it('draws a name that holds a hidden character as its labels in the tooltip of the collapsed trigger too', async () => {
-    localStorage.setItem('qp-sidebar', 'collapsed')
+  it('shows the whole name in a tooltip when the bar cuts it short, as its labels, and none while the name fits', async () => {
     useProjects().list.value = [project('acme', `Ac${String.fromCharCode(0x202E)}me`)] as never
-
     const { wrapper } = await switcher('/projects/acme/runs')
+    const tip = () => document.body.querySelector('[data-slot="tooltip-content"]')
+
+    await trigger(wrapper).trigger('focus')
+    await flushPromises()
+    expect(tip()).toBeNull()
+
+    // happy-dom lays nothing out: the widths say the name is cut.
+    Object.defineProperty(trigger(wrapper).element, 'scrollWidth', { configurable: true, value: 500 })
+    Object.defineProperty(trigger(wrapper).element, 'clientWidth', { configurable: true, value: 100 })
+    await trigger(wrapper).trigger('blur')
     await trigger(wrapper).trigger('focus')
     await flushPromises()
 
-    expect(document.body.querySelector('[data-slot="tooltip-content"]')?.textContent).toContain('Ac<U+202E>me')
-    expect(document.body.querySelector('[data-slot="tooltip-content"]')?.textContent).not.toContain(String.fromCharCode(0x202E))
+    expect(tip()?.textContent).toContain('Ac<U+202E>me')
+    expect(tip()?.textContent).not.toContain(String.fromCharCode(0x202E))
+
+    await open(wrapper)
+
+    expect(tip()).toBeNull()
   })
 
   it('lists the projects with the current one checked, and the archived ones under their own heading', async () => {
@@ -257,8 +266,7 @@ describe('projectSwitcher', () => {
     ['/projects/acme-payments/runs', 'runs', '/projects/acme-web/runs'],
     ['/projects/acme-payments/runs/3', 'run', '/projects/acme-web/runs'],
     ['/projects/acme-payments/upload', 'upload', '/projects/acme-web/upload'],
-    ['/upload', 'upload-chooser', '/projects/acme-web/upload'],
-    ['/', 'overview', '/projects/acme-web'],
+    ['/projects/acme-payments/device', 'device', '/projects/acme-web'],
   ])('goes from %s (%s) to the same page of the project chosen, and keeps the choice', async (from, _name, to) => {
     const { wrapper, router } = await switcher(from)
     await open(wrapper)

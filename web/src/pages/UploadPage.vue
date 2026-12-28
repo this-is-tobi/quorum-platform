@@ -4,6 +4,7 @@ import type { UploadOutcome, UploadWords } from '~/lib/words/upload'
 import { Archive, CircleAlert, Upload } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
@@ -138,7 +139,7 @@ async function send(file: File) {
   phase.value = { state: 'uploading', size: sizeWords(file.size) }
   try {
     const uploaded: UploadOutcome = await uploadResult(slug, file)
-    // The list the shell holds has not the run: the sidebar, the switcher and the overview read it again.
+    // The list the shell holds has not the run: the bar, the switcher and the overview read it again.
     void projects.refresh()
     // The words name the project as the rest of the app does, and the link leads to the project the result went to, whatever the address holds since.
     const name = projects.list.value?.find(listed => listed.slug === uploaded.project)?.name ?? uploaded.project
@@ -198,14 +199,13 @@ async function restoreProject() {
 
 <template>
   <section class="mx-auto flex max-w-2xl flex-col gap-6 py-4 sm:py-8">
-    <header>
-      <h1 class="qp-title">
-        Upload a result
-      </h1>
-      <p v-if="takesResults" class="text-muted-foreground mt-1 text-sm">
-        Run quorum anywhere with -f json, then drop its result here, or choose the file.
-      </p>
-    </header>
+    <PageHead title="Upload a result">
+      <template #lead>
+        <p v-if="takesResults">
+          Run quorum anywhere with -f json, then drop its result here, or choose the file.
+        </p>
+      </template>
+    </PageHead>
 
     <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
     <div v-else-if="address.state.value === 'unknown' && routed !== undefined" class="flex flex-col items-start gap-2" role="status">

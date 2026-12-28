@@ -1,6 +1,6 @@
 # Projects
 
-A project is a repository the organization follows, and what results are uploaded to. The projects page lists them, an admin adds one, edits its details, archives it when it is retired and restores it, and whoever holds a role in the organization reads them all. A person who holds one on some projects alone, their own or [a team's](./32-teams-and-projects.md), reads those and is told of no other. The page is `Projects` in the sidebar, under `Organization`, at `/projects`.
+A project is a repository the organization follows, and what results are uploaded to. The projects page lists them, an admin adds one, edits its details, archives it when it is retired and restores it, and whoever holds a role in the organization reads them all. A person who holds one on some projects alone, their own or [a team's](./32-teams-and-projects.md), reads those and is told of no other. The page is `Projects` in the bar at the top, outside a project, at `/projects`; inside one, the switcher's `All projects` leads there.
 
 ## The list
 
@@ -42,7 +42,7 @@ The name and the slug are filled from the repository as you type it, until you w
 
 ## A project's settings
 
-`Settings`, in the sidebar under the project's name and in a row's menu, leads to `/projects/<project>/settings`. An admin has two links under the heading, `Details`, this page, and `Members`, which says [who can do what on the project](./32-teams-and-projects.md#the-roles-on-a-project). The card `Details` holds `Name`, `Repository` and `Default branch`, which an admin edits, and `Slug`, which is read-only: it names the project in every address and in printed links, and a team that wants another slug adds a project. `Save changes` saves what changed and `Saved.` says it did; a field the platform refuses is said under it. Anyone else reads the same values, as text, and sees no field to change.
+`Settings`, in the bar of a project's pages and in a row's menu, leads to `/projects/<project>/settings`. An admin has two links under the heading, `Details`, this page, and `Members`, which says [who can do what on the project](./32-teams-and-projects.md#the-roles-on-a-project). The card `Details` holds `Name`, `Repository` and `Default branch`, which an admin edits, and `Slug`, which is read-only: it names the project in every address and in printed links, and a team that wants another slug adds a project. `Save changes` saves what changed and `Saved.` says it did; a field the platform refuses is said under it. Anyone else reads the same values, as text, and sees no field to change.
 
 The card `Results from CI`, between the two, holds the project's trust bindings and the job a CI runs to submit a result, which an admin adds, edits, removes and copies, and which anyone else is told is an admin's: [Results from CI](./25-results-from-ci.md#setting-it-in-the-app) says each field. The slug is in the job's last line, which is one more reason it never changes. The dashboard of an active project no result has reached links an admin to the card, `Add one step to its CI`, and `#results-from-ci` in the address puts the focus on its heading.
 

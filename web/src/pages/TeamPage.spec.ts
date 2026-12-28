@@ -88,6 +88,26 @@ describe('teamPage', () => {
     expect(projects.findAll('tbody tr')[1]!.get('td').text()).toBe('viewer')
   })
 
+  it('leads back to the teams, on a line that says which team this is by its slug', async () => {
+    const { wrapper } = await page()
+
+    const back = wrapper.findAll('a').find(link => link.text() === 'Teams')!
+    expect(back.attributes('href')).toBe('/settings/teams')
+    expect(wrapper.get('[data-here]').text()).toBe('payments')
+    expect(back.element.compareDocumentPosition(wrapper.get('h1').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('says the projects did not load, with a Reload, rather than that the team has a role on each', async () => {
+    useProjects().list.value = null
+    useProjects().failure.value = 'Something went wrong on the platform\'s side.'
+    const { wrapper } = await page()
+
+    const projects = section(wrapper, 'Projects')
+    expect(projects.text()).toContain('Projects did not load: Something went wrong on the platform\'s side. Reload to try again.')
+    expect(projects.text()).not.toContain('It has a role on every active project.')
+    expect(projects.find('form').exists()).toBe(false)
+  })
+
   it('says what is missing of a team with nobody and no project', async () => {
     team = { ...payments, members: [], projects: [] }
     const { wrapper } = await page()

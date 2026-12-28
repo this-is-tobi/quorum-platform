@@ -213,7 +213,7 @@ describe('proposalCard', () => {
       expect(vi.mocked(toast).mock.calls.at(-1)![0]).toBe('The platform<U+202E> failed.')
     })
 
-    it('does not read the sidebar\'s counts again, which a split leaves as they are', async () => {
+    it('does not read the bar\'s count again, which a split leaves as it is', async () => {
       const wrapper = await card()
 
       await button(wrapper, 'Split: two findings').trigger('click')
@@ -304,7 +304,7 @@ describe('proposalCard', () => {
       expect(document.activeElement).toBe(document.getElementById('f-claim'))
     })
 
-    it('reads the sidebar\'s counts again, since the merged finding leaves them', async () => {
+    it('reads the bar\'s count again, since the merged finding leaves it', async () => {
       const wrapper = await card()
       await button(wrapper, 'Confirm: one finding').trigger('click')
       await flushPromises()

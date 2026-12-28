@@ -56,6 +56,7 @@ beforeEach(() => {
   useSession().reset()
   useSession().config.value = platformConfig()
   useSession().me.value = { name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc', role: 'admin', permissions: ['audit.read'], projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } }
+  useProjects().reset()
   useProjects().list.value = [listed('zeta', 'Zeta'), listed('acme', 'Acme')]
 })
 
@@ -110,6 +111,17 @@ describe('auditLogPage', () => {
     expect(cells(wrapper).map(row => row.slice(2))).toEqual([[shown, `made the team ${shown}`, 'the organization'], ['Ada', 'archived the project', shown]])
     expect(wrapper.find('img').exists()).toBe(false)
     expect(wrapper.get('#audit-project').findAll('option').map(option => option.text())).toEqual(['Every project', shown])
+  })
+
+  it('says that the projects did not load, with a Reload: its filter by project has none to offer', async () => {
+    answer({ entries: [entry(1)] })
+    useProjects().list.value = null
+    useProjects().failure.value = 'Something went wrong on the platform\'s side.'
+
+    const { wrapper } = await page()
+
+    expect(wrapper.text()).toContain('Projects did not load: Something went wrong on the platform\'s side. Reload to try again.')
+    expect(button(wrapper, 'Reload')).toBeDefined()
   })
 
   it('says that the chain holds, with how many entries were checked and when', async () => {

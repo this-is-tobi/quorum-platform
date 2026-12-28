@@ -11,7 +11,7 @@ type Role = Member['own']
 
 const peopleOf = (n: number) => `${count(n)} ${n === 1 ? 'person' : 'people'}`
 
-/** The teams page's title, its sidebar item's words, and the teams of a project. */
+/** The teams page's title, its item's words in the bar, and the teams of a project. */
 export const teamsTitle = pageNames.teams
 
 /** What the teams page says under its title. */

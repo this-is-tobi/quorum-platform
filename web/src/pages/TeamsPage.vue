@@ -3,6 +3,7 @@ import type { components } from '~/types/api'
 import { Plus, UsersRound } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
 import TeamDialog from '~/components/TeamDialog.vue'
@@ -50,20 +51,17 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
 
 <template>
   <section class="flex flex-col gap-6">
-    <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-      <div class="min-w-0">
-        <h1 class="qp-title">
-          {{ teamsTitle }}
-        </h1>
-        <p class="text-muted-foreground mt-1 text-sm">
-          {{ teamsLead }}
-        </p>
-      </div>
-      <Button v-if="teams !== undefined && session.can('members.write')" :id="newTeamId" type="button" @click="before(newTeamId, () => making = true)">
-        <Plus aria-hidden="true" />
-        {{ newTeam }}
-      </Button>
-    </header>
+    <PageHead :title="teamsTitle">
+      <template #lead>
+        <p>{{ teamsLead }}</p>
+      </template>
+      <template #actions>
+        <Button v-if="teams !== undefined && session.can('members.write')" :id="newTeamId" type="button" @click="before(newTeamId, () => making = true)">
+          <Plus aria-hidden="true" />
+          {{ newTeam }}
+        </Button>
+      </template>
+    </PageHead>
 
     <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
     <p v-else-if="load.words.value" role="status" class="text-muted-foreground text-sm">

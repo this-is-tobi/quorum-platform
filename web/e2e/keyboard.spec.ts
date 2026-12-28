@@ -1,6 +1,7 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { expect, freshSlug, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
+import { switcherOf } from './views'
 
 // The keyboard paths of the redesign (the design's 7 and 2's exit criteria): a finding judged from the queue, a batch
 // of ten judged from the bulk bar, and a finding opened from the dashboard, each by Tab, Shift+Tab, Enter, Space and the arrows
@@ -168,9 +169,10 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
 
   test('a project is chosen in the switcher', async ({ page }) => {
     const slug = await projectWith('key-switch')
+    const from = await projectWith('key-switch-from')
     await signIn(page, people.admin.subject)
-    await page.goto('/projects')
-    const trigger = page.locator('[data-slot="sidebar"] button[aria-haspopup="dialog"]')
+    await page.goto(`/projects/${from}`)
+    const trigger = switcherOf(page)
     const search = page.getByRole('combobox', { name: 'Search projects' })
     // The button is disabled, with skeletons in it, until the list of projects has come: a page that is slow to load it
     // takes an Enter pressed before as no press.
@@ -200,9 +202,9 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
     await page.keyboard.press('Enter')
     await expect(search).toBeFocused()
     await page.keyboard.type(slug)
-    await expect(page.getByRole('option')).toHaveCount(1)
+    await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(1)
     await page.keyboard.press('ArrowDown')
-    await expect(page.getByRole('option').first()).toHaveAttribute('data-highlighted', '')
+    await expect(page.getByRole('listbox').getByRole('option').first()).toHaveAttribute('data-highlighted', '')
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`))
     await expect(page.getByRole('listbox')).toBeHidden()
@@ -225,9 +227,10 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
       const real = window.setTimeout.bind(window)
       window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) => real(handler, delay === 1 ? 150 : delay, ...rest)) as typeof window.setTimeout
     })
+    const slug = await projectWith('key-switch-tab')
     await signIn(page, people.admin.subject)
-    await page.goto('/projects')
-    const trigger = page.locator('[data-slot="sidebar"] button[aria-haspopup="dialog"]')
+    await page.goto(`/projects/${slug}/runs`)
+    const trigger = switcherOf(page)
     await expect(trigger).toBeEnabled()
     await trigger.focus()
     await page.keyboard.press('Enter')

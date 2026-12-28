@@ -11,10 +11,9 @@ import { shownText } from '~/lib/shown-text'
 import { pageNames, productName, titleJoiner } from '~/lib/words/shell'
 import { numbered } from '~/lib/words/values'
 
-/** One step of the breadcrumbs: what it says, and where it goes unless it is the page itself. */
+/** One step from the overview to a page, which the document's title names. */
 export interface Crumb {
   label: string
-  to?: RouteLocationRaw
   /** The label stands in for a name not known yet (a project's slug before the list is read): the title leaves it out. */
   provisional?: boolean
 }
@@ -25,7 +24,7 @@ declare module 'vue-router' {
     public?: boolean
     /** The layout that frames the page: the app's shell, or a bare card for the pages before a person has a role. */
     layout: 'app' | 'bare'
-    /** The steps from the overview to the page, which are the breadcrumbs and, last first, the document's title. */
+    /** The steps from the overview to the page, which are, last first, the document's title. */
     crumbs: (route: RouteLocationNormalized) => Crumb[]
     /** What a page that is the queue lists: one project's findings, or the organization's across its projects. */
     scope?: 'project' | 'org'
@@ -53,30 +52,25 @@ export function crumbsOf(route: RouteLocationNormalized): Crumb[] {
   return (route.meta.crumbs as RouteMeta['crumbs'] | undefined)?.(route) ?? []
 }
 
-const overview: Crumb = { label: pageNames.overview, to: { name: 'overview' } }
+const overview: Crumb = { label: pageNames.overview }
 
-// A project's crumb is its name once the list is loaded, and its slug, provisionally, until then; it leads to its dashboard.
+// A project's crumb is its name once the list is loaded, and its slug, provisionally, until then.
 function projectCrumb(route: RouteLocationNormalized): Crumb {
   const slug = String(route.params.project)
   const name = useProjects().list.value?.find(project => project.slug === slug)?.name
-  return { label: name ?? slug, to: { name: 'dashboard', params: { project: slug } }, provisional: name === undefined }
+  return { label: name ?? slug, provisional: name === undefined }
 }
 
 const projectPage = (label: string) => (route: RouteLocationNormalized): Crumb[] => [overview, projectCrumb(route), { label }]
 
-// Who holds what on the project is a page of its settings, whose crumb leads back to them.
+// Who holds what on the project is a page of its settings.
 function projectMembers(route: RouteLocationNormalized): Crumb[] {
-  return [overview, projectCrumb(route), { label: pageNames.settings, to: { name: 'project-settings', params: { project: String(route.params.project) } } }, { label: pageNames.members }]
+  return [overview, projectCrumb(route), { label: pageNames.settings }, { label: pageNames.members }]
 }
 
-// A page numbered within one of the project's lists: the list's crumb leads back to it, a finding's to the queue it was walked in (the filter and the sort its address carries).
-function numberedPage(list: 'queue' | 'runs', label: string, param: 'finding' | 'run') {
-  return (route: RouteLocationNormalized): Crumb[] => [
-    overview,
-    projectCrumb(route),
-    { label, to: { name: list, params: { project: String(route.params.project) }, ...(list === 'queue' ? { query: route.query } : {}) } },
-    { label: numbered(Number(route.params[param])) },
-  ]
+// A page numbered within one of the project's lists.
+function numberedPage(label: string, param: 'finding' | 'run') {
+  return (route: RouteLocationNormalized): Crumb[] => [overview, projectCrumb(route), { label }, { label: numbered(Number(route.params[param])) }]
 }
 
 const chooser = { name: 'upload-chooser' } as const
@@ -119,9 +113,9 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects/:project/summary', redirect: { name: 'dashboard' } },
   { path: '/findings', name: 'findings', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', scope: 'org', crumbs: () => [overview, { label: pageNames.findings }] } },
   { path: '/projects/:project/findings', name: 'queue', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', scope: 'project', crumbs: projectPage(pageNames.findings) } },
-  { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: () => import('~/pages/FindingPage.vue'), meta: { layout: 'app', crumbs: numberedPage('queue', pageNames.findings, 'finding') } },
+  { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: () => import('~/pages/FindingPage.vue'), meta: { layout: 'app', crumbs: numberedPage(pageNames.findings, 'finding') } },
   { path: '/projects/:project/runs', name: 'runs', component: () => import('~/pages/RunsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.runs) } },
-  { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: () => import('~/pages/RunPage.vue'), meta: { layout: 'app', crumbs: numberedPage('runs', pageNames.runs, 'run') } },
+  { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: () => import('~/pages/RunPage.vue'), meta: { layout: 'app', crumbs: numberedPage(pageNames.runs, 'run') } },
   { path: '/projects/:project/labels', name: 'blind-labels', component: () => import('~/pages/BlindLabelsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.labels) } },
   { path: '/projects/:project/upload', name: 'upload', component: () => import('~/pages/UploadPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.upload) } },
   { path: '/projects/:project/settings', name: 'project-settings', component: () => import('~/pages/ProjectSettingsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.settings) } },
@@ -130,7 +124,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/upload', name: 'upload-chooser', component: () => import('~/pages/UploadPage.vue'), beforeEnter: chooseUpload, meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.upload }] } },
   { path: '/settings/members', name: 'members', component: () => import('~/pages/MembersPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.members }] } },
   { path: '/settings/teams', name: 'teams', component: () => import('~/pages/TeamsPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.teams }] } },
-  { path: '/settings/teams/:team', name: 'team', component: () => import('~/pages/TeamPage.vue'), meta: { layout: 'app', crumbs: route => [overview, { label: pageNames.teams, to: { name: 'teams' } }, { label: String(route.params.team) }] } },
+  { path: '/settings/teams/:team', name: 'team', component: () => import('~/pages/TeamPage.vue'), meta: { layout: 'app', crumbs: route => [overview, { label: pageNames.teams }, { label: String(route.params.team) }] } },
   { path: '/settings/platform', name: 'platform', component: () => import('~/pages/PlatformPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.platform }] } },
   { path: '/settings/audit', name: 'audit-log', component: () => import('~/pages/AuditLogPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.audit }] } },
   { path: '/admin', redirect: { name: 'members' } },
@@ -146,7 +140,7 @@ function focusIsLost(): boolean {
 /**
  * Where the focus goes when the page changes, so that it is never left on `body` (WCAG 2.4.3): after a change of path,
  * once the new page is drawn, the page's content takes it when the control that held it has gone, and a focus still on
- * a live control (a link of the sidebar) stays. The first navigation and a change of the query or the hash alone move nothing.
+ * a live control (a link of the bar) stays. The first navigation and a change of the query or the hash alone move nothing.
  */
 export function placeFocusAfterNavigation(router: Router): void {
   router.afterEach(async (to, from, failure) => {
@@ -163,7 +157,7 @@ export function placeFocusAfterNavigation(router: Router): void {
 /**
  * Where the window goes after a navigation. Back and Forward return to where the person was. A change of the query or the
  * hash alone (the queue's filters) keeps the scroll. A new page opens at the part its link names, when the page holds an
- * element of that id, and below the sticky header, as the focus and the CSS do (`scroll-padding-top`); else at its top.
+ * element of that id, with the room of `scroll-padding-top` above it, as the focus and the CSS give it; else at its top.
  *
  * The part a link names has to be asked for: the page's own focus scrolls it into view as it is drawn, and the router
  * scrolls to the top after that, which on a screen shorter than the page's head leaves the focus out of sight.

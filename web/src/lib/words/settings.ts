@@ -3,7 +3,7 @@ import { count, plural } from './values'
 
 type Role = components['schemas']['Member']['role']
 
-/** The members page's title and its sidebar item's words. */
+/** The members page's title and its item's words in the bar. */
 export const membersTitle = 'Members'
 
 /** The members page's count: `4 people · 1 admin`, and `1 person` in the singular. */

@@ -231,7 +231,9 @@ const tiles = computed<Tile[]>(() => {
           <Upload />
         </EmptyMedia>
         <EmptyTitle>{{ emptyTitle }}</EmptyTitle>
-        <EmptyDescription><ShownText :text="emptyDescription(name, mayAddCi)" /></EmptyDescription>
+        <EmptyDescription class="wrap-anywhere">
+          <ShownText :text="emptyDescription(name, mayAddCi)" />
+        </EmptyDescription>
       </EmptyHeader>
       <EmptyContent v-if="mayUpload || mayAddCi">
         <div class="flex flex-wrap justify-center gap-2">
