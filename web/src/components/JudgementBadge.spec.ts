@@ -1,41 +1,43 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import JudgementBadge from './JudgementBadge.vue'
+import StateMark from './marks/StateMark.vue'
+
+const draw = (judgement: Record<string, unknown>, lifecycle = 'open') => mount(JudgementBadge, { props: { judgement: judgement as never, lifecycle } })
 
 describe('judgementBadge', () => {
   it.each([
-    [{ value: 'undecided' }, 'lucide-circle-dashed', 'undecided', 'text-(--qp-undecided)'],
-    [{ value: 'true' }, 'lucide-circle-alert', 'true', 'text-(--qp-true)'],
-    [{ value: 'not-exploitable', reason: 'mitigated' }, 'lucide-shield-check', 'not exploitable: mitigated', 'text-(--qp-not-exploitable)'],
-    [{ value: 'false', reason: 'wrong-claim' }, 'lucide-circle-slash', 'false: wrong claim', 'text-(--qp-false)'],
-  ] as const)('draws the icon of %j in its colour and the words in the text colour', (judgement, icon, words, tone) => {
-    const wrapper = mount(JudgementBadge, { props: { judgement, lifecycle: 'open' } })
+    [{ value: 'undecided' }, 'undecided'],
+    [{ value: 'true' }, 'true'],
+    [{ value: 'not-exploitable', reason: 'mitigated' }, 'not exploitable: mitigated'],
+    [{ value: 'false', reason: 'wrong-claim' }, 'false: wrong claim'],
+  ] as const)('draws the mark of %j beside its words, which are in the text colour', (judgement, words) => {
+    const wrapper = draw(judgement)
 
     expect(wrapper.text()).toBe(words)
-    expect(wrapper.find('svg').classes()).toContain(icon)
+    expect(wrapper.getComponent(StateMark).props('judgement')).toBe(judgement.value)
     expect(wrapper.find('svg').attributes('aria-hidden')).toBe('true')
-    expect(wrapper.classes().join(' ')).toContain(tone)
     expect(wrapper.classes()).toContain('text-foreground')
   })
 
-  it('says resolved after the judgement, and keeps the judgement\'s icon', () => {
-    const wrapper = mount(JudgementBadge, { props: { judgement: { value: 'true' }, lifecycle: 'resolved' } })
+  it('says resolved after the judgement, and keeps the judgement\'s mark', () => {
+    const wrapper = draw({ value: 'true' }, 'resolved')
 
     expect(wrapper.text()).toBe('true, resolved')
-    expect(wrapper.find('svg').classes()).toContain('lucide-circle-alert')
+    expect(wrapper.getComponent(StateMark).props('judgement')).toBe('true')
   })
 
-  it('draws a judgement a later version adds with its own words and the undecided icon', () => {
-    const wrapper = mount(JudgementBadge, { props: { judgement: { value: 'suppressed' as never }, lifecycle: 'open' } })
+  it('draws a judgement a later version adds with its own words and the undecided mark', () => {
+    const wrapper = draw({ value: 'suppressed' })
 
     expect(wrapper.text()).toBe('suppressed')
-    expect(wrapper.find('svg').classes()).toContain('lucide-circle-dashed')
+    expect(wrapper.find('svg').html()).toBe(draw({ value: 'undecided' }).find('svg').html())
   })
 
   it('reads an expired not exploitable judgement as undecided, in the words that say why', () => {
-    const wrapper = mount(JudgementBadge, { props: { judgement: { value: 'undecided', expired: { on: '2026-12-01T10:00:00Z' } }, lifecycle: 'open' } })
+    const wrapper = draw({ value: 'undecided', expired: { on: '2026-12-01T10:00:00Z' } })
 
     expect(wrapper.text()).toBe('undecided: not exploitable expired on 2026-12-01')
-    expect(wrapper.find('svg').classes()).toContain('lucide-circle-dashed')
+    expect(wrapper.getComponent(StateMark).props('judgement')).toBe('undecided')
   })
 })

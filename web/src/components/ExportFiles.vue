@@ -115,7 +115,7 @@ const savedWords = (part: Part) => saved.value?.part === part ? words.saved(save
           {{ findingsWords(held.sarif, suppressed) }}
         </p>
         <Label v-if="setAside" :for="`${id}-suppressed`" class="cursor-pointer items-start gap-2.5 leading-5 font-normal">
-          <Checkbox :id="`${id}-suppressed`" v-model="suppressed" :aria-describedby="`${id}-suppressed-note`" class="size-6 rounded-md" />
+          <Checkbox :id="`${id}-suppressed`" v-model="suppressed" :aria-describedby="`${id}-suppressed-note`" class="size-6" />
           <span class="pt-0.5">{{ words.findings.suppressed(held?.sarif.dismissed) }}</span>
         </Label>
         <p v-if="setAside" :id="`${id}-suppressed-note`" class="text-muted-foreground">

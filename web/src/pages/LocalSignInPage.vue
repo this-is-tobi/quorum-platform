@@ -77,10 +77,10 @@ async function printNewCode() {
         <Button type="submit" :busy="busy">
           Sign in
         </Button>
-        <Button type="button" variant="secondary" @click="printNewCode">
+        <Button type="button" variant="outline" @click="printNewCode">
           Print a new code
         </Button>
-        <RouterLink v-if="confirms" :to="back" class="text-foreground hover:no-underline" :class="[buttonVariants({ variant: 'outline' })]">
+        <RouterLink v-if="confirms" :to="back" class="hover:no-underline" :class="[buttonVariants({ variant: 'outline' })]">
           {{ stepUpWords.goBack }}
         </RouterLink>
       </div>

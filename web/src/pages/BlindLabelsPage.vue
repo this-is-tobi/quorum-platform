@@ -186,7 +186,7 @@ const cardTitle = 'qp-heading mb-4'
       <Skeleton v-if="load.slow.value" class="h-32 w-full" />
     </template>
 
-    <Empty v-else-if="item === undefined" class="qp-sheet rounded-xl border-solid">
+    <Empty v-else-if="item === undefined">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <EyeOff />

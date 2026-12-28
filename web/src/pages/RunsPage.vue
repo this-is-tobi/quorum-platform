@@ -154,7 +154,7 @@ const quiet = 'text-muted-foreground'
       <ShownText :text="load.words.value" />
     </p>
 
-    <Empty v-else-if="none" class="qp-sheet rounded-xl border-solid">
+    <Empty v-else-if="none">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <Upload />

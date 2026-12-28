@@ -137,31 +137,31 @@ const cardTitle = 'qp-heading mb-4'
         {{ pager.title(page?.number ?? number) }}
       </p>
       <nav v-if="neighbours" ref="pagerElement" :aria-label="pager.label" class="flex items-center gap-2">
-        <Button v-if="neighbours.previous !== undefined" as-child variant="outline" size="sm" class="text-foreground">
+        <Button v-if="neighbours.previous !== undefined" as-child variant="outline" size="sm">
           <RouterLink :to="toFinding(neighbours.previous)" rel="prev">
             <ChevronLeft aria-hidden="true" />
             {{ pager.previous }}
           </RouterLink>
         </Button>
-        <Button v-else type="button" variant="outline" size="sm" class="text-foreground" disabled>
+        <Button v-else type="button" variant="outline" size="sm" disabled>
           <ChevronLeft aria-hidden="true" />
           {{ pager.previous }}
         </Button>
         <span class="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{{ position }}</span>
-        <Button v-if="neighbours.next !== undefined" as-child variant="outline" size="sm" class="text-foreground">
+        <Button v-if="neighbours.next !== undefined" as-child variant="outline" size="sm">
           <RouterLink :to="toFinding(neighbours.next)" rel="next">
             {{ pager.next }}
             <ChevronRight aria-hidden="true" />
           </RouterLink>
         </Button>
-        <Button v-else type="button" variant="outline" size="sm" class="text-foreground" disabled>
+        <Button v-else type="button" variant="outline" size="sm" disabled>
           {{ pager.next }}
           <ChevronRight aria-hidden="true" />
         </Button>
       </nav>
     </header>
 
-    <Empty v-if="notFound" class="qp-sheet rounded-xl border-solid">
+    <Empty v-if="notFound">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <SearchX />
@@ -218,7 +218,7 @@ const cardTitle = 'qp-heading mb-4'
         <p class="min-w-0 flex-1">
           <ShownText :text="mergedBanner(page.mergedInto)" />
         </p>
-        <Button as-child variant="outline" size="sm" class="text-foreground">
+        <Button as-child variant="outline" size="sm">
           <RouterLink :to="toFinding(page.mergedInto.number)">
             {{ openCanonical(page.mergedInto.number) }}
           </RouterLink>

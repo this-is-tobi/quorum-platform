@@ -64,7 +64,8 @@ describe('archiveDialog', () => {
   it('draws the Archive button in the destructive colour', async () => {
     await dialog()
 
-    expect(button('Archive').className).toContain('bg-destructive')
+    expect(button('Archive').classList).toContain('border-destructive')
+    expect(button('Archive').classList).toContain('text-destructive')
   })
 
   it('archives on Archive, closes, and says Archived <project>. with an Undo', async () => {

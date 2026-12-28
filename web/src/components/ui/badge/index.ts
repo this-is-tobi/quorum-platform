@@ -1,26 +1,26 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the variants `judgement` and `status`, and a `tone` prop (`badgeTones`) that colours the icon while the words keep the text colour; a destructive badge that is a link darkens under the pointer in the dark themes, as the button's does, where the kit's `hover:bg-destructive/90` lightens it under the contrast.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: a pill of 13px with a 1.5px edge and no focus halo; the variants `judgement`, whose words keep the text colour beside a mark that draws its own, and `status`, with a `tone` prop (`badgeTones`) that colours its icon; a destructive badge that is a link darkens under the pointer in the dark themes, as the button's does, where the kit's `hover:bg-destructive/90` lightens it under the contrast.
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
 
 export { default as Badge } from './Badge.vue'
 
 export const badgeVariants = cva(
-  'inline-flex items-center justify-center rounded-full border px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden',
+  'inline-flex items-center justify-center rounded-full border-[1.5px] px-2.5 py-px text-[13px] font-semibold w-fit whitespace-nowrap shrink-0 gap-1.5 [&>svg]:pointer-events-none aria-invalid:border-destructive transition-colors overflow-hidden',
   {
     variants: {
       variant: {
         default:
-          'border-transparent bg-primary text-primary-foreground [a&]:hover:bg-primary/90',
+          'border-transparent bg-primary text-primary-foreground [a&]:hover:bg-primary/90 [&>svg]:size-3',
         secondary:
-          'border-transparent bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90',
+          'border-transparent bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90 [&>svg]:size-3',
         destructive:
-         'border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60 dark:[a&]:hover:bg-destructive/50',
+         'border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 dark:bg-destructive/60 dark:[a&]:hover:bg-destructive/50 [&>svg]:size-3',
         outline:
-          'text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
+          'border-input text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground [&>svg]:size-3',
         judgement:
-          'text-foreground',
+          'border-input text-foreground [&>svg]:size-3.5',
         status:
-          'text-foreground',
+          'border-input text-foreground [&>svg]:size-3',
       },
     },
     defaultVariants: {
@@ -30,15 +30,8 @@ export const badgeVariants = cva(
 )
 export type BadgeVariants = VariantProps<typeof badgeVariants>
 
-/**
- * The colour of the icon of a judgement or a status badge: the words keep the text colour. A table and not a cva
- * variant, since cva reads the keys `true` and `false` as a boolean variant, which a tone is not.
- */
+/** The colour of the icon of a status badge: the words keep the text colour. */
 export const badgeTones = {
-  undecided: '[&>svg]:text-(--qp-undecided)',
-  true: '[&>svg]:text-(--qp-true)',
-  'not-exploitable': '[&>svg]:text-(--qp-not-exploitable)',
-  false: '[&>svg]:text-(--qp-false)',
   warning: '[&>svg]:text-(--qp-undecided)',
   critical: '[&>svg]:text-(--qp-true)',
 } as const

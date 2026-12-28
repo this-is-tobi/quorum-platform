@@ -4,12 +4,24 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import { Button } from '.'
 
 describe('button', () => {
-  // White text on the kit's `hover:bg-destructive/90` is 3.35:1 in the dark theme (2.4:1 at more contrast): the dark themes darken it.
-  it('darkens a destructive button under the pointer in the dark themes, where the kit\'s lightening fails contrast', () => {
+  it.each([
+    ['default', ['border-primary', 'bg-primary', 'text-primary-foreground', 'hover:bg-link', 'hover:text-(--qp-on)']],
+    ['outline', ['border-[1.5px]', 'border-foreground', 'bg-transparent', 'text-foreground', 'hover:bg-accent']],
+    ['destructive', ['border-[1.5px]', 'border-destructive', 'bg-transparent', 'text-destructive', 'hover:bg-muted']],
+    ['ghost', ['hover:bg-accent']],
+    ['link', ['text-link', 'hover:underline']],
+  ] as const)('draws the %s variant as a pill, with no shadow and no halo beside the focus outline', (variant, drawn) => {
+    const classes = mount(Button, { props: { variant } }).classes()
+
+    expect(classes).toEqual(expect.arrayContaining(['rounded-full', ...drawn]))
+    expect(classes.filter(name => /shadow|ring/.test(name))).toEqual([])
+  })
+
+  // White on a red fill read under 4.5:1 in the dark themes: a destructive button is told by its edge and its words.
+  it('never fills a destructive button with the destructive colour', () => {
     const classes = mount(Button, { props: { variant: 'destructive' } }).classes()
 
-    expect(classes).toContain('dark:hover:bg-destructive/50')
-    expect(classes).toContain('hover:bg-destructive/90')
+    expect(classes.filter(name => name.includes('bg-destructive'))).toEqual([])
   })
 
   it('is a button that submits nothing unless it says so', () => {

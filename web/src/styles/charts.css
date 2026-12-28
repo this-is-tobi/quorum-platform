@@ -10,7 +10,8 @@
   overflow: visible;
 }
 
-.qp-grid {
+/* Held to lines: the queue's table has the class too (stack.css), and SVG's stroke is inherited by all it holds. */
+line.qp-grid {
   stroke: var(--border);
   stroke-width: 1;
   shape-rendering: crispEdges;
@@ -231,7 +232,7 @@
   .qp-m-count, .qp-m-ramp-3 { fill: CanvasText; }
   .qp-gap, .qp-seg { display: none; }
   .qp-tick { fill: CanvasText; }
-  .qp-grid, .qp-axis { stroke: GrayText; }
+  line.qp-grid, .qp-axis { stroke: GrayText; }
   .qp-line, .qp-whisker { stroke: CanvasText; }
   .qp-dot, .qp-pt { fill: CanvasText; stroke: Canvas; }
   .qp-pt-hollow { fill: Canvas; stroke: CanvasText; }

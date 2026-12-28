@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
 import type { LegendEntry } from './types'
-import { ChartColumn, Table } from '@lucide/vue'
+import { ChartColumn } from '@lucide/vue'
 import { computed, ref, useId } from 'vue'
 import { RouterLink } from 'vue-router'
 import ProblemNotice from '~/components/ProblemNotice.vue'
@@ -57,23 +57,22 @@ const slow = useSlowAfter(() => props.state === 'loading')
       <h2 :title="readAt" class="qp-heading">
         {{ shownText(title) }}
       </h2>
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="ml-auto flex flex-wrap items-center gap-2">
         <slot name="actions" />
         <ToggleGroup
           v-if="state === 'ready'"
           type="single"
           variant="outline"
           size="sm"
+          :spacing="0.5"
           :model-value="view"
           :aria-label="viewLabel(shownText(title))"
           @update:model-value="choose"
         >
           <ToggleGroupItem value="chart">
-            <ChartColumn />
             {{ chartViews.chart }}
           </ToggleGroupItem>
           <ToggleGroupItem value="table">
-            <Table />
             {{ chartViews.table }}
           </ToggleGroupItem>
         </ToggleGroup>
@@ -110,7 +109,7 @@ const slow = useSlowAfter(() => props.state === 'loading')
 
     <ProblemNotice v-else-if="state === 'error'" :message="error ?? ''" @reload="emit('reload')" />
 
-    <Empty v-else-if="empty">
+    <Empty v-else-if="empty" class="border-0">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <ChartColumn />

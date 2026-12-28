@@ -225,7 +225,7 @@ const tiles = computed<Tile[]>(() => {
     </FirstSteps>
 
     <!-- With no run, the next step comes before the tiles, which stay as `—`: the steps card above, or this card. -->
-    <Empty v-else-if="noRun" class="qp-sheet rounded-xl border-solid">
+    <Empty v-else-if="noRun">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <Upload />

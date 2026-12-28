@@ -71,7 +71,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
 
 <template>
   <section class="flex flex-col gap-6">
-    <Empty v-if="notFound" class="qp-sheet rounded-xl border-solid">
+    <Empty v-if="notFound">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <SearchX />

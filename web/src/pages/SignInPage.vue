@@ -35,7 +35,7 @@ const confirms = computed(() => me.value !== null && asksToConfirm(route.query))
     <p class="mt-1 text-sm text-muted-foreground">
       {{ confirms ? stepUpWords.why : firstRunWords.line }}
     </p>
-    <Alert v-if="notice" :variant="ended ? 'default' : 'destructive'" class="mt-4" :class="!ended && '*:data-[slot=alert-description]:text-destructive'">
+    <Alert v-if="notice" :variant="ended ? 'default' : 'destructive'" class="mt-4">
       <Info v-if="ended" aria-hidden="true" />
       <CircleAlert v-else aria-hidden="true" />
       <AlertDescription>
@@ -44,7 +44,7 @@ const confirms = computed(() => me.value !== null && asksToConfirm(route.query))
     </Alert>
     <div v-if="confirms" class="mt-6 flex flex-wrap gap-2">
       <a :href="confirmHref(back)" class="hover:no-underline" :class="[buttonVariants()]">{{ stepUpWords.provider.go }}</a>
-      <RouterLink :to="back" class="text-foreground hover:no-underline" :class="[buttonVariants({ variant: 'outline' })]">
+      <RouterLink :to="back" class="hover:no-underline" :class="[buttonVariants({ variant: 'outline' })]">
         {{ stepUpWords.goBack }}
       </RouterLink>
     </div>

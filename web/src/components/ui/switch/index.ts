@@ -1,2 +1,2 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: none.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: a 1.5px edge, checked in the link's colour, with a thumb that stands out from the track in both states, where the dark themes' `--input` track was under the contrast; under forced colours the thumb and the track of a switch that is on take system colours, so that the state shows; no shadow or focus halo.
 export { default as Switch } from './Switch.vue'

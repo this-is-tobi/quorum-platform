@@ -463,6 +463,56 @@ test.describe('the views of the shared server', () => {
         }
       }
     })
+
+    // Forced colours paint every background the canvas and every edge the text's colour, the transparent ones too: a state
+    // told by a fill or by which pill has an edge is lost unless it names a system colour.
+    test('a switch shows whether it is on, and a pill whether it is chosen, under forced colours', async ({ page }) => {
+      await open(page, viewNamed('queue'), shared)
+      const system = await page.evaluate(() => {
+        const probe = document.createElement('div')
+        document.body.append(probe)
+        const colours = ['Canvas', 'CanvasText', 'Highlight', 'HighlightText'].map((name) => {
+          probe.style.backgroundColor = name
+          return getComputedStyle(probe).backgroundColor
+        })
+        probe.remove()
+        const [canvas, text, highlight, highlightText] = colours as [string, string, string, string]
+        return { canvas, text, highlight, highlightText }
+      })
+
+      const discarded = page.getByRole('switch', { name: 'Show discarded findings' })
+      const thumb = discarded.locator('[data-slot="switch-thumb"]')
+      await expect(discarded, 'the track of a switch that is off').toHaveCSS('background-color', system.canvas)
+      await expect(thumb, 'the thumb of a switch that is off').toHaveCSS('background-color', system.text)
+      await discarded.click()
+      await expect(discarded).toBeChecked()
+      await expect(discarded, 'the track of a switch that is on').toHaveCSS('background-color', system.highlight)
+      await expect(thumb, 'the thumb of a switch that is on').toHaveCSS('background-color', system.highlightText)
+
+      // The outline of the focus, reached by the keyboard, stays one that shows.
+      await discarded.focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      await expect(discarded).toBeFocused()
+      await expect(discarded).toHaveCSS('outline-style', 'solid')
+      await expect(discarded).toHaveCSS('outline-width', '3px')
+      await expect(discarded).not.toHaveCSS('outline-color', system.canvas)
+      // No page disables a switch today: the kit's dimming is what would say so, and forced colours leave it.
+      await discarded.evaluate(element => element.setAttribute('disabled', ''))
+      await expect(discarded).toHaveCSS('opacity', '0.5')
+
+      const toldApart = async (chosen: Locator, other: Locator, where: string) => {
+        await expect(chosen, `${where}, the chosen pill's edge`).toHaveCSS('border-top-color', system.highlight)
+        await expect(other, `${where}, another pill's edge`).toHaveCSS('border-top-color', system.canvas)
+      }
+      await open(page, viewNamed('dashboard'), shared)
+      await toldApart(page.getByRole('button', { name: 'Chart', exact: true, pressed: true }).first(), page.getByRole('button', { name: 'Table', exact: true, pressed: false }).first(), 'a graph\'s switch')
+      await open(page, viewNamed('projects'), shared)
+      await toldApart(page.getByRole('tab', { selected: true }), page.getByRole('tab', { selected: false }), 'the projects\' tabs')
+      await open(page, viewNamed('project-settings'), shared)
+      const settings = page.getByRole('navigation', { name: 'Settings', exact: true })
+      await toldApart(settings.getByRole('link', { name: 'Details', exact: true }), settings.getByRole('link', { name: 'Members', exact: true }), 'the settings\' links')
+    })
   })
 
   test.describe('under reduced motion', () => {

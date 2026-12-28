@@ -296,7 +296,7 @@ defineExpose({
       <TableHeader>
         <TableRow aria-rowindex="1" class="h-10 hover:bg-transparent">
           <TableHead v-if="selectable" scope="col" class="w-11 pr-0 pl-5">
-            <Checkbox class="size-6 rounded-md" :model-value="allSelected ? true : someSelected ? 'indeterminate' : false" :aria-label="words.select" @click="toggleAll" />
+            <Checkbox class="size-6" :model-value="allSelected ? true : someSelected ? 'indeterminate' : false" :aria-label="words.select" @click="toggleAll" />
           </TableHead>
           <TableHead v-for="column in columns" :key="column.key" scope="col" :aria-sort="ariaSort(column)" :class="cn(heading, column.class)">
             <button
@@ -323,7 +323,7 @@ defineExpose({
           class="h-(--qp-row) aria-selected:bg-selected aria-selected:hover:bg-selected"
         >
           <TableCell v-if="selectable" data-column="select" class="w-11 pr-0 pl-5">
-            <Checkbox class="size-6 rounded-md" :model-value="selected.has(rowKey(row))" :aria-label="selectLabel(row)" @click="toggle(rowKey(row), $event.shiftKey)" />
+            <Checkbox class="size-6" :model-value="selected.has(rowKey(row))" :aria-label="selectLabel(row)" @click="toggle(rowKey(row), $event.shiftKey)" />
           </TableCell>
           <template v-for="column in columns" :key="column.key">
             <TableHead v-if="column.rowHeader" scope="row" :data-column="column.key" :class="cn('h-auto font-normal', column.class)">

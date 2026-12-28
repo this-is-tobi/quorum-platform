@@ -120,13 +120,13 @@ describe('localSignInPage', () => {
     expect(wrapper.find('[role="status"]').text()).toBe('Your session ended: sign in again.')
   })
 
-  it('asks for the code in mono, as a one-time code the browser may fill, and offers a new one as the secondary button', async () => {
+  it('asks for the code in mono, as a one-time code the browser may fill, and offers a new one as the outline button beside it', async () => {
     const { wrapper } = await page()
     const input = wrapper.find('input')
 
     expect(input.classes()).toContain('font-mono')
     expect(input.attributes('autocomplete')).toBe('one-time-code')
-    expect(wrapper.findAll('button')[1]!.attributes('data-variant')).toBe('secondary')
+    expect(wrapper.findAll('button')[1]!.attributes('data-variant')).toBe('outline')
   })
 
   it('has the region that says what happened before it says it', async () => {

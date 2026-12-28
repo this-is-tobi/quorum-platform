@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { VoteLine } from '~/lib/words/finding'
 import ClampedText from '~/components/ClampedText.vue'
+import VoteMark from '~/components/marks/VoteMark.vue'
 import ShownText from '~/components/ShownText.vue'
-import VotePip from '~/components/VotePip.vue'
 import { voteWhy } from '~/lib/words/finding'
 
 /**
@@ -11,7 +11,7 @@ import { voteWhy } from '~/lib/words/finding'
  */
 defineProps<{ votes: VoteLine[], wide?: boolean }>()
 
-const pipOf = (answer: string) => answer.startsWith('failed') ? 'failed' : answer === 'keep' ? 'keep' : 'reject'
+const kindOf = (answer: string) => answer.startsWith('failed') ? 'failed' : answer === 'keep' ? 'keep' : 'reject'
 </script>
 
 <template>
@@ -24,7 +24,7 @@ const pipOf = (answer: string) => answer.startsWith('failed') ? 'failed' : answe
     >
       <span class="font-medium"><ShownText :text="vote.lens" /></span>
       <span class="inline-flex items-center gap-2 self-center justify-self-end" :class="wide && 'sm:justify-self-start'">
-        <VotePip :kind="pipOf(vote.answer)" />
+        <VoteMark :kind="kindOf(vote.answer)" :size="14" />
         <ShownText :text="vote.answer" />
       </span>
       <ClampedText v-if="voteWhy(vote) !== ''" :text="voteWhy(vote)" class="col-span-2" :class="wide && 'sm:col-span-1'" />

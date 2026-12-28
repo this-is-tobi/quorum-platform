@@ -1,5 +1,4 @@
 import type { VueWrapper } from '@vue/test-utils'
-import { ChartColumn, Table } from '@lucide/vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { anyPathRouter } from '~/test/router'
@@ -46,16 +45,16 @@ describe('chartFrame', () => {
     expect(wrapper.text()).toContain('Pick')
   })
 
-  it('switches between the chart and the table with a group of two toggles, the chart pressed first', async () => {
+  it('switches between the chart and the table with a group of two toggles in words, the chart pressed first', async () => {
     const wrapper = mountFrame()
     const group = wrapper.find('[data-slot="toggle-group"]')
     const items = wrapper.findAll('[data-slot="toggle-group-item"]')
 
+    expect(group.attributes('role')).toBe('group')
     expect(group.attributes('aria-label')).toBe('Open findings by Judgement: view')
     expect(items.map(item => item.text())).toEqual(['Chart', 'Table'])
     expect(items.map(item => item.attributes('aria-pressed'))).toEqual(['true', 'false'])
-    expect(wrapper.findComponent(ChartColumn).exists()).toBe(true)
-    expect(wrapper.findComponent(Table).exists()).toBe(true)
+    expect(group.find('svg').exists()).toBe(false)
 
     await items[1]?.trigger('click')
 
@@ -68,6 +67,13 @@ describe('chartFrame', () => {
 
     expect(wrapper.find('[data-test="plot"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="rows"]').exists()).toBe(false)
+  })
+
+  it('draws the switch after the heading, at the right of its line', () => {
+    const actions = mountFrame().find('header > h2 + div')
+
+    expect(actions.find('[data-slot="toggle-group"]').exists()).toBe(true)
+    expect(actions.classes()).toContain('ml-auto')
   })
 
   it('keeps a view chosen when its toggle is pressed again', async () => {
@@ -181,6 +187,8 @@ describe('chartFrame', () => {
     const link = wrapper.find('a[href="/p/acme/upload"]')
 
     expect(wrapper.find('[data-slot="empty"]').text()).toContain('No run yet')
+    // The card is a sheet already: an empty state inside it draws no second edge.
+    expect(wrapper.find('[data-slot="empty"]').classes()).toContain('border-0')
     expect(wrapper.find('[data-slot="empty-icon"]').exists()).toBe(true)
     expect(wrapper.find('[data-slot="empty"]').text()).toContain('Upload a result to see it here.')
     expect(link.text()).toBe('Upload a result')

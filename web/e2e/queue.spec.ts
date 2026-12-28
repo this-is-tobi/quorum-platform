@@ -139,6 +139,17 @@ test('draws the filters a link carries as chips, each taken away by its button',
   await expect(page.getByRole('button', { name: 'Remove the filter 0 days old or more' })).toBeFocused()
 })
 
+// The queue's table and the charts' grid lines share the class `qp-grid`, and SVG's stroke is inherited: a chart's rule that
+// reached the table would outline every mark in it.
+test('draws the marks of a row as their shapes alone, with no stroke of the charts\' grid', async ({ page }) => {
+  const slug = await projectWith('marks')
+  await openProject(page, slug)
+
+  const disc = page.locator('tbody svg.qp-glyph circle[fill="currentColor"]').first()
+  await expect(disc).toHaveCSS('stroke', 'none')
+  await expect(disc).toHaveCSS('shape-rendering', 'auto')
+})
+
 test('sorts by each sort, from the select and from the headers, which follow one another and the address', async ({ page }) => {
   const slug = await projectWith('sorts')
   await openProject(page, slug)

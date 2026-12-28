@@ -1,4 +1,4 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: none.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the headings are 14px in secondary text.
 export { default as Table } from './Table.vue'
 export { default as TableBody } from './TableBody.vue'
 export { default as TableCaption } from './TableCaption.vue'
