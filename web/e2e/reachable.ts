@@ -5,17 +5,17 @@
  *
  * One rule for the whole document: an `svg` passes only when it is the app's own, and any other counts, inside
  * `main` or outside it. An svg is the app's own when it is `aria-hidden`, or sits in an element that is (a bar drawn
- * in a hidden wrapper, at any depth), when its outermost svg carries a class of the icon set's, the plot's or the
- * chart patterns', and when it is not inside a ShownText element (that carries `data-shown-text`, whatever class a
- * caller adds, and only ever holds text). What an own svg holds is read all the same: an `image`, a `feImage` and a
- * `use` load an address wherever they are, and the app's own svgs hold none, so each counts.
+ * in a hidden wrapper, at any depth), when its outermost svg carries a class of the icon set's, the marks', the
+ * plot's or the chart patterns', and when it is not inside a ShownText element (that carries `data-shown-text`,
+ * whatever class a caller adds, and only ever holds text). What an own svg holds is read all the same: an `image`,
+ * a `feImage` and a `use` load an address wherever they are, and the app's own svgs hold none, so each counts.
  *
  * Every address is read through its attribute, `src`, `href`, `xlink:href`, `action` or `formaction`, of any
  * element, never through `anchor.href`, which an SVG `<a>` answers with an object and not an address. A link off
  * the origin is no request until it is clicked, which is why it is read here and not in the requests a page made.
  */
 export function reachable() {
-  const ownClasses = ['lucide', 'qp-chart-svg', 'qp-skeleton', 'qp-patterns']
+  const ownClasses = ['lucide', 'qp-glyph', 'qp-chart-svg', 'qp-skeleton', 'qp-patterns']
   const addressing = ['src', 'href', 'xlink:href', 'action', 'formaction']
   const outermost = (svg: Element) => {
     let top = svg

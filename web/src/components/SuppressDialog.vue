@@ -121,7 +121,7 @@ function record() {
           </p>
         </FieldSet>
         <Label v-if="mayNever" :for="`${id}-never-expire`" class="cursor-pointer items-start gap-2.5 leading-5 font-normal">
-          <Checkbox :id="`${id}-never-expire`" v-model="never" class="size-6 rounded-md" />
+          <Checkbox :id="`${id}-never-expire`" v-model="never" class="size-6" />
           <span class="pt-0.5">{{ words.never }}</span>
         </Label>
         <Field>

@@ -1,4 +1,4 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: a destructive item under the focus has the light themes' tint in the dark ones too, where the deeper tint leaves its words under 4.5:1.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: a menu is rounded by 18px with a control's edge, its items pills of 11px; a destructive item under the focus has the light themes' tint in the dark ones too, where the deeper tint leaves its words under 4.5:1.
 export { default as DropdownMenu } from './DropdownMenu.vue'
 
 export { default as DropdownMenuCheckboxItem } from './DropdownMenuCheckboxItem.vue'

@@ -308,7 +308,7 @@ async function restoreProject() {
             </CardFooter>
           </Card>
         </div>
-        <Alert v-if="phase.state === 'refused' || phase.state === 'unreached'" ref="answerAlert" variant="destructive" class="*:data-[slot=alert-description]:text-destructive" tabindex="-1">
+        <Alert v-if="phase.state === 'refused' || phase.state === 'unreached'" ref="answerAlert" variant="destructive" tabindex="-1">
           <CircleAlert aria-hidden="true" />
           <AlertDescription class="wrap-anywhere">
             <ShownText :text="phase.words" />

@@ -64,7 +64,7 @@ onBeforeUnmount(() => {
     <span data-slot="bulk-count" class="mr-1 font-semibold tabular-nums">{{ bulk.selected(count, deciding) }}</span>
     <span v-if="actions.length > 0" class="bg-border h-5 w-px" aria-hidden="true" />
     <Button v-for="action in actions" :key="action" type="button" variant="outline" size="sm" :busy="busy" @click="emit('act', action)">
-      <component :is="triageLooks[action].icon" :class="triageLooks[action].tone" aria-hidden="true" />
+      <component :is="triageLooks[action].icon" aria-hidden="true" />
       {{ triageLooks[action].label }}
     </Button>
     <Button type="button" variant="ghost" size="sm" @click="emit('clear')">

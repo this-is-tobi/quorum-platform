@@ -170,6 +170,10 @@ describe('the contrast of the roles (the design\'s 3.1)', () => {
     ['a link on a quiet fill', '--qp-link', '--muted', [4.88, 5.11, 9.06, 10.05], 'text'],
     ['the cited line\'s text', '--qp-mark-ink', '--qp-mark', [13.91, 10.15, 16.51, 8.91], 'text'],
     ['an error\'s text on a sheet', '--destructive', '--card', [6.21, 5.16, 10.21, 9.02], 'text'],
+    ['a destructive button\'s text under the pointer', '--destructive', '--muted', [5.83, 4.72, 9.08, 7.61], 'text'],
+    ['the focus ring on the page', '--ring', '--background', [4.62, 6.11, 10.18, 11.92], 'control'],
+    ['the focus ring on a sheet', '--ring', '--card', [5.19, 5.59, 10.18, 11.92], 'control'],
+    ['the focus ring on a quiet fill', '--ring', '--muted', [4.88, 5.11, 9.06, 10.05], 'control'],
     ['a primary button\'s text', '--primary-foreground', '--primary', [15.80, 15.91, 20.54, 20.54], 'text'],
     ['a control\'s edge on a sheet', '--input', '--card', [3.45, 3.56, 8.70, 10.88], 'control'],
     ['a control\'s edge on a quiet fill', '--input', '--muted', [3.24, 3.26, 7.74, 9.17], 'control'],
@@ -199,6 +203,20 @@ describe('the contrast of the roles (the design\'s 3.1)', () => {
       expect(found.map(value => value.toFixed(2)), name).toEqual(figures[palette]!.map(value => value.toFixed(2)))
       for (const value of found) {
         expect(value, name).toBeGreaterThanOrEqual(name.endsWith('more') ? 4.5 : 3)
+      }
+    })
+  })
+
+  it('writes on a control filled in the link\'s colour in a text that reads', () => {
+    palettes.forEach((name, palette) => {
+      expect(ratio(data['--qp-on']![palette]!, role('--qp-link', palette)), name).toBeGreaterThanOrEqual(name.endsWith('more') ? 7 : 4.5)
+    })
+  })
+
+  it('draws the sign inside a run\'s filled mark so that it stands out from it', () => {
+    palettes.forEach((name, palette) => {
+      for (const fill of ['--qp-good', '--qp-undecided', '--qp-true']) {
+        expect(ratio(data['--qp-on']![palette]!, data[fill]![palette]!), `${name}: ${fill}`).toBeGreaterThanOrEqual(3)
       }
     })
   })
@@ -286,5 +304,19 @@ describe('the retired classes', () => {
     const used = sourcesUnder(srcDir).flatMap(path => [...readFileSync(path, 'utf8').matchAll(retired)].map(found => `${relative(srcDir, path)}: ${found[0]}`))
 
     expect(used).toEqual([])
+  })
+})
+
+// A control is told by its edge, and focus by the one outline: the kit's shadows and halos are taken off each.
+const controls = ['button', 'checkbox', 'input', 'native-select', 'radio-group', 'switch', 'tabs', 'textarea', 'toggle', 'toggle-group']
+
+describe('the kit\'s controls', () => {
+  it.each(controls)('%s casts no shadow and draws no halo beside the focus outline', (control) => {
+    const directory = join(srcDir, 'components', 'ui', control)
+    const found = readdirSync(directory)
+      .filter(name => /\.(?:vue|ts)$/.test(name) && !name.endsWith('.spec.ts'))
+      .flatMap(name => readFileSync(join(directory, name), 'utf8').match(/\bshadow-(?!none\b)[\w[\]-]+|\bfocus(?:-visible)?:ring-[\w/-]+/g) ?? [])
+
+    expect(found).toEqual([])
   })
 })

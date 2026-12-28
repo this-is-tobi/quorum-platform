@@ -24,6 +24,8 @@ While no theme is chosen, or `System` is, the page follows the system's: dark wh
 
 Every pair of text and background the app draws is held to the contrast of WCAG 2.2 level AA in all four looks, light and dark each with standard and with more contrast, and the browser suite checks every page with an automated checker in all four.
 
+A judgement and a lens's vote are each drawn as a shape of their own, beside their words, so that colour is not all that tells them apart.
+
 ## The sidebar
 
 On a screen of 1,024 pixels or more, the sidebar is on the left, with the project switcher, the organization's pages, the current project's, and for an admin the administration. The first button of the header hides it to a column of icons, each with its name in a tooltip, and shows it again; the choice is kept in this browser under `qp-sidebar`.
@@ -70,7 +72,7 @@ The browser suite holds the accessibility of the app to what this page says, in 
 - **The keyboard paths.** A finding is judged from the queue, a batch of ten is judged from the bulk bar, a finding is opened from the dashboard and a project is chosen in the switcher, each with `Tab`, `Enter`, `Space`, `Escape` and the arrows alone, and the focus stays on a decision's button while it is recorded, on the finding's page and on the bulk bar, in the three browsers.
 - **Focus is never hidden.** Tabbing through the queue with ten rows selected, and through the dashboard, no control that has the focus lies under the header or under the bulk bar (WCAG 2.4.11).
 - **Targets.** Every button and link of every view is at least 24 by 24 pixels, or no other target or undersized target's circle of 24 pixels meets it (WCAG 2.5.8). A mark of a chart is the one kind left out, since the same link is in the `Table` view of its card.
-- **Forced colours.** With `forced-colors: active`, each mark of a chart wears its pattern: a true judgement's, a false one's and a not exploitable one's, and an undecided one is the page's own background colour, since a colour no longer tells them apart.
+- **Forced colours.** With `forced-colors: active`, each mark of a chart wears its pattern: a true judgement's, a false one's and a not exploitable one's, and an undecided one is the page's own background colour, since a colour no longer tells them apart. A switch that is on is filled with the system's highlight colour, and of a row of choices, such as a graph's `Chart` and `Table` or the tabs of a page, the chosen one alone has an edge.
 - **Reduced motion.** With `prefers-reduced-motion: reduce`, no animation is running once a view is drawn, and no element eases a transform for longer than a blink.
 
 ## Next

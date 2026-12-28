@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
+import VoteMark from '~/components/marks/VoteMark.vue'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
@@ -233,7 +234,7 @@ describe('findingPage', () => {
       'impactkeepA crafted name changes the statement.',
       'defensesrejectSomething escapes it.',
     ])
-    expect(votes[2]!.get('[data-pip]').attributes('data-pip')).toBe('reject')
+    expect(wrapper.findAllComponents(VoteMark).map(mark => mark.props('kind'))).toEqual(['keep', 'keep', 'reject'])
     const context = card(wrapper, 'Context')
     expect(context.text()).toContain('Coveragethe cited line: partial')
     expect(context.text()).toContain('Relatedsrc/db/client.ts:10-24, the definition of query(read at 0c41d7e, the merge base)')

@@ -14,8 +14,7 @@ const emit = defineEmits<{ reload: [] }>()
 </script>
 
 <template>
-  <!-- The kit's 90 % of the colour on a card falls under 4.5:1 in the dark theme: the words take the whole colour. -->
-  <Alert variant="destructive" class="*:data-[slot=alert-description]:text-destructive">
+  <Alert variant="destructive">
     <CircleAlert />
     <AlertDescription>
       <p><ShownText :text="message" /></p>

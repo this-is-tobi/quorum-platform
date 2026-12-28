@@ -10,7 +10,7 @@ const actionDuration = 8000
 // The mockup's toast: a check before its text, and its action in the outline button's look (the kit's, text colour included,
 // since vue-sonner's own button sets one).
 const check = markRaw(() => h(CircleCheck, { class: 'size-4', 'aria-hidden': 'true' }))
-const actionLook = `${buttonVariants({ variant: 'outline', size: 'sm' })} text-foreground`
+const actionLook = buttonVariants({ variant: 'outline', size: 'sm' })
 // A sentence saying the action did not happen: the design's text colour for an error in a form or a toast, not the status red.
 const failedLook = 'text-destructive'
 

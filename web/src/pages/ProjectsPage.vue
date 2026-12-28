@@ -127,7 +127,7 @@ async function clearTheSearch() {
       <Skeleton v-if="slow" class="h-40 w-full" />
     </template>
 
-    <Empty v-else-if="none" class="qp-sheet rounded-xl border-solid">
+    <Empty v-else-if="none">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <FolderGit />

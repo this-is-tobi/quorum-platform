@@ -740,7 +740,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem v-for="action in (['true', 'false', 'not-exploitable', 'undecided'] as const)" :key="action" :disabled="recording" @select="start(action, [row], true)">
-                    <component :is="triageLooks[action].icon" :class="triageLooks[action].tone" aria-hidden="true" />
+                    <component :is="triageLooks[action].icon" aria-hidden="true" />
                     {{ triageLooks[action].label }}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />

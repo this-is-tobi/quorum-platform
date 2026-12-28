@@ -70,7 +70,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       {{ load.words.value }}
     </p>
 
-    <Empty v-else-if="teams?.length === 0" class="qp-sheet rounded-xl border-solid">
+    <Empty v-else-if="teams?.length === 0">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <UsersRound />

@@ -126,7 +126,7 @@ const field = 'flex items-center gap-2 max-sm:w-full max-sm:*:data-[slot=native-
       <label :for="`${id}-line`" :class="label">{{ filterLabels.filter }}</label>
       <Input :id="`${id}-line`" v-model="line" type="search" autocomplete="off" spellcheck="false" class="h-8 min-w-0 flex-1 font-mono sm:max-w-xl" :aria-invalid="problem ? true : undefined" />
     </form>
-    <Alert v-if="problem" variant="destructive" class="*:data-[slot=alert-description]:text-destructive">
+    <Alert v-if="problem" variant="destructive">
       <CircleAlert />
       <AlertDescription>
         <ShownText :text="problem" />

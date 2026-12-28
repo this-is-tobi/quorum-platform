@@ -4,10 +4,22 @@ import { Badge } from '.'
 
 describe('badge', () => {
   it.each([
-    ['judgement', 'undecided', '[&>svg]:text-(--qp-undecided)'],
-    ['judgement', 'true', '[&>svg]:text-(--qp-true)'],
-    ['judgement', 'not-exploitable', '[&>svg]:text-(--qp-not-exploitable)'],
-    ['judgement', 'false', '[&>svg]:text-(--qp-false)'],
+    ['judgement'],
+    ['status'],
+  ] as const)('draws a %s badge as a pill with a control\'s edge and its words in the text colour', (variant) => {
+    const classes = mount(Badge, { props: { variant } }).classes()
+
+    expect(classes).toEqual(expect.arrayContaining(['rounded-full', 'border-[1.5px]', 'border-input', 'text-foreground']))
+  })
+
+  it('leaves a judgement\'s mark at the size and in the colour it is drawn with', () => {
+    const classes = mount(Badge, { props: { variant: 'judgement' } }).classes()
+
+    expect(classes).toContain('[&>svg]:size-3.5')
+    expect(classes.filter(name => name.startsWith('[&>svg]:text-'))).toEqual([])
+  })
+
+  it.each([
     ['status', 'warning', '[&>svg]:text-(--qp-undecided)'],
     ['status', 'critical', '[&>svg]:text-(--qp-true)'],
   ] as const)('colours the icon of a %s badge of tone %s and keeps the words in the text colour', (variant, tone, icon) => {

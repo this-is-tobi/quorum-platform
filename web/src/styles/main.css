@@ -88,7 +88,7 @@
 
 :root {
   /* The toaster (ui/sonner) reads it: a floating surface, rounded as the menus are. */
-  --radius: 12px;
+  --radius: 18px;
 
   /* A row of the queue, the runs and the members: 44 px, and 32 under the compact density. */
   --qp-row: 44px;

@@ -337,7 +337,7 @@ function setDialog(kind: 'false' | 'not-exploitable' | 'suppress', open: boolean
         @click="press(action)"
       >
         <Loader2Icon v-if="deciding.recording.value === action" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-        <component :is="triageLooks[action].icon" v-else :class="triageLooks[action].tone" aria-hidden="true" />
+        <component :is="triageLooks[action].icon" v-else aria-hidden="true" />
         {{ deciding.recording.value === action ? triageCard.recording : triageLooks[action].label }}
       </Button>
     </div>
