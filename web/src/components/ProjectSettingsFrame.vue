@@ -19,7 +19,7 @@ const tab = 'text-foreground dark:text-muted-foreground dark:aria-[current=page]
 <template>
   <ProjectFrame :slug="slug" :address="address">
     <header class="flex flex-col items-start gap-4">
-      <h1 class="text-xl font-semibold tracking-tight">
+      <h1 class="qp-title">
         {{ settingsWords.title }}
       </h1>
       <nav v-if="can('members.read', slug)" :aria-label="settingsPages.label" class="bg-muted inline-flex h-9 w-fit items-center rounded-lg p-0.75">

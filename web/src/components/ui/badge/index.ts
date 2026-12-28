@@ -39,8 +39,8 @@ export const badgeTones = {
   true: '[&>svg]:text-(--qp-true)',
   'not-exploitable': '[&>svg]:text-(--qp-not-exploitable)',
   false: '[&>svg]:text-(--qp-false)',
-  warning: '[&>svg]:text-(--qp-status-warning)',
-  critical: '[&>svg]:text-(--qp-status-critical)',
+  warning: '[&>svg]:text-(--qp-undecided)',
+  critical: '[&>svg]:text-(--qp-true)',
 } as const
 /** A tone a badge colours its icon with. */
 export type BadgeTone = keyof typeof badgeTones

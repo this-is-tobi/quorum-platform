@@ -130,14 +130,14 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       </p>
 
       <section :aria-label="projectMembers.people" class="flex flex-col gap-4">
-        <h2 class="text-base font-semibold">
+        <h2 class="qp-heading">
           {{ projectMembers.people }}
         </h2>
         <div class="relative w-full sm:w-80">
           <Search class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" aria-hidden="true" />
           <Input :id="searchId" v-model="query" type="search" :placeholder="searchPeople" :aria-label="searchPeople" autocomplete="off" class="pl-9" />
         </div>
-        <div class="bg-card text-card-foreground rounded-xl border shadow-xs">
+        <div class="qp-sheet text-card-foreground">
           <Table v-if="shown.length > 0" class="qp-stack">
             <TableCaption class="sr-only">
               {{ projectMembers.people }}
@@ -205,13 +205,13 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       </section>
 
       <section :aria-label="projectMembers.teams" class="flex flex-col gap-4">
-        <h2 class="text-base font-semibold">
+        <h2 class="qp-heading">
           {{ projectMembers.teams }}
         </h2>
         <p v-if="members.teams.length === 0" class="text-muted-foreground text-sm">
           {{ projectMembers.noTeam }}
         </p>
-        <div v-else class="bg-card text-card-foreground rounded-xl border shadow-xs">
+        <div v-else class="qp-sheet text-card-foreground">
           <Table class="qp-stack">
             <TableCaption class="sr-only">
               {{ projectMembers.teams }}

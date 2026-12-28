@@ -129,7 +129,7 @@ const quiet = 'text-muted-foreground'
   <section class="flex flex-col gap-6">
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div class="min-w-0">
-        <h1 class="text-xl font-semibold tracking-tight">
+        <h1 class="qp-title">
           {{ runsTitle }}
         </h1>
         <p v-if="line" class="mt-1 text-sm text-muted-foreground">
@@ -154,7 +154,7 @@ const quiet = 'text-muted-foreground'
       <ShownText :text="load.words.value" />
     </p>
 
-    <Empty v-else-if="none" class="rounded-xl border bg-card shadow-xs">
+    <Empty v-else-if="none" class="qp-sheet rounded-xl border-solid">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <Upload />
@@ -171,7 +171,7 @@ const quiet = 'text-muted-foreground'
       </EmptyContent>
     </Empty>
 
-    <section v-else-if="listed" ref="listing" :aria-label="table.label" class="rounded-xl border bg-card text-card-foreground shadow-xs">
+    <section v-else-if="listed" ref="listing" :aria-label="table.label" class="qp-sheet text-card-foreground">
       <Table class="qp-stack">
         <TableCaption class="sr-only">
           <ShownText :text="table.caption" />
@@ -234,7 +234,7 @@ const quiet = 'text-muted-foreground'
             </TableCell>
             <TableCell :data-label="runsColumns.gaps" :class="cells.quiet.gaps && quiet">
               <span v-if="cells.gaps.count > 0" class="inline-flex items-center gap-1">
-                <TriangleAlert class="size-3.5 text-(--qp-status-warning)" aria-hidden="true" />
+                <TriangleAlert class="size-3.5 text-(--qp-undecided)" aria-hidden="true" />
                 {{ cells.gaps.text }}
               </span>
               <template v-else>

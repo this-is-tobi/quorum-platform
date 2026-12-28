@@ -16,7 +16,7 @@ const path = computed(() => `/${[route.params.path ?? []].flat().join('/')}`)
 
 <template>
   <section class="mx-auto max-w-2xl py-8">
-    <h1 class="text-2xl font-semibold wrap-anywhere">
+    <h1 class="qp-title wrap-anywhere">
       {{ notFound(path) }}
     </h1>
     <div class="mt-4">

@@ -52,7 +52,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
   <section class="flex flex-col gap-6">
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div class="min-w-0">
-        <h1 class="text-xl font-semibold tracking-tight">
+        <h1 class="qp-title">
           {{ teamsTitle }}
         </h1>
         <p class="text-muted-foreground mt-1 text-sm">
@@ -70,7 +70,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       {{ load.words.value }}
     </p>
 
-    <Empty v-else-if="teams?.length === 0" class="bg-card rounded-xl border shadow-xs">
+    <Empty v-else-if="teams?.length === 0" class="qp-sheet rounded-xl border-solid">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <UsersRound />
@@ -83,7 +83,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       <p class="text-muted-foreground text-sm">
         {{ teamsLine(teams.length) }}
       </p>
-      <div class="bg-card text-card-foreground rounded-xl border shadow-xs">
+      <div class="qp-sheet text-card-foreground">
         <Table class="qp-stack">
           <TableCaption class="sr-only">
             {{ teamsTitle }}

@@ -142,10 +142,12 @@ const readOnlyRows = computed(() => project.value === undefined
 <template>
   <ProjectSettingsFrame :slug="slug" :address="address">
     <template v-if="project !== undefined">
-      <Card role="region" :aria-label="settingsWords.details" class="max-w-3xl">
+      <Card role="region" :aria-label="settingsWords.details" class="qp-sheet max-w-3xl shadow-none">
         <CardHeader>
           <CardTitle>
-            <h2>{{ settingsWords.details }}</h2>
+            <h2 class="qp-heading">
+              {{ settingsWords.details }}
+            </h2>
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -230,10 +232,12 @@ const readOnlyRows = computed(() => project.value === undefined
       <!-- Keyed too, and before the archive card: what a rule resolves is changed by the same person who archives. -->
       <RulesCard :key="project.slug" :project="project" class="max-w-3xl" />
 
-      <Card v-if="archivable" role="region" :aria-label="settingsWords.archive" class="max-w-3xl">
+      <Card v-if="archivable" role="region" :aria-label="settingsWords.archive" class="qp-sheet max-w-3xl shadow-none">
         <CardHeader>
           <CardTitle>
-            <h2>{{ settingsWords.archive }}</h2>
+            <h2 class="qp-heading">
+              {{ settingsWords.archive }}
+            </h2>
           </CardTitle>
           <CardDescription>{{ settingsWords.archiveNote }}</CardDescription>
         </CardHeader>

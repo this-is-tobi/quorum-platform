@@ -148,7 +148,7 @@ const tiles = computed<Tile[]>(() => {
 
 <template>
   <section v-if="unknown" class="flex flex-col items-start gap-3">
-    <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+    <h1 class="qp-title wrap-anywhere">
       <ShownText :text="unknownProject(slug)" />
     </h1>
     <Button as-child variant="outline" size="sm">
@@ -158,13 +158,13 @@ const tiles = computed<Tile[]>(() => {
     </Button>
   </section>
   <section v-else-if="unreadList" class="flex flex-col gap-3">
-    <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+    <h1 class="qp-title wrap-anywhere">
       <ShownText :text="slug" />
     </h1>
     <ProblemNotice :message="projectUnchecked(slug)" @reload="address.check()" />
   </section>
   <section v-else-if="waiting" class="flex flex-col gap-3">
-    <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+    <h1 class="qp-title wrap-anywhere">
       <ShownText :text="slug" />
     </h1>
     <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
@@ -176,7 +176,7 @@ const tiles = computed<Tile[]>(() => {
   <section v-else class="flex flex-col gap-6">
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div class="min-w-0">
-        <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+        <h1 class="qp-title wrap-anywhere">
           <ShownText :text="name" />
         </h1>
         <p class="mt-1 text-sm text-muted-foreground">
@@ -225,7 +225,7 @@ const tiles = computed<Tile[]>(() => {
     </FirstSteps>
 
     <!-- With no run, the next step comes before the tiles, which stay as `—`: the steps card above, or this card. -->
-    <Empty v-else-if="noRun" class="rounded-xl border bg-card shadow-xs">
+    <Empty v-else-if="noRun" class="qp-sheet rounded-xl border-solid">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <Upload />

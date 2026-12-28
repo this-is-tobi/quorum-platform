@@ -54,15 +54,16 @@ describe('columnStack', () => {
     expect(new Set(hits.map(hit => [hit.attributes('x'), hit.attributes('width')].join()))).toEqual(new Set(['0,100%']))
   })
 
-  it('stacks the segments bottom up in the order given, the last one drawn twice and rounded', () => {
+  it('stacks the segments bottom up in the order given, the last one drawn twice, square over its foot alone', () => {
     const wrapper = mountColumns()
     const first = wrapper.findAll('.qp-column')[0]?.findAll('rect.qp-m') ?? []
 
-    expect(first.map(rect => [rect.classes()[1], rect.attributes('y'), rect.attributes('height'), rect.attributes('rx')])).toEqual([
+    expect(first.map(rect => [rect.classes().find(name => name.startsWith('qp-m-')), rect.attributes('y'), rect.attributes('height'), rect.attributes('rx')])).toEqual([
       ['qp-m-ramp-3', '88', '80', undefined],
-      ['qp-m-ramp-1', '68', '20', undefined],
       ['qp-m-ramp-1', '48', '40', '4'],
+      ['qp-m-ramp-1', '48', '40', undefined],
     ])
+    expect(first[2]?.classes()).toContain('qp-square-foot')
   })
 
   it('draws nothing for a column of nothing', () => {

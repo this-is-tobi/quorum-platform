@@ -10,3 +10,10 @@ Apache-2.0). A dependency under any other license is named here, with what its
 license reaches and why that does not reach this product's own source.
 `go-licenses` over go.mod, or the web app's lock file, enumerates the full set
 for any release.
+
+The web app's fonts are under the SIL Open Font License, Version 1.1: Archivo
+(Copyright 2020 The Archivo Project Authors) and Atkinson Hyperlegible Mono
+(Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors). The app
+serves the latin subsets that @fontsource-variable publishes, with each
+licence's text beside them (web/public/fonts). The licence reaches the font
+files alone: it does not reach the source that displays text in them.

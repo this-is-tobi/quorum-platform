@@ -23,7 +23,7 @@ const added = computed(() => (projects.list.value?.length ?? 0) > 0)
   <div class="mx-auto max-w-4xl">
     <template v-if="isAdmin">
       <div>
-        <h1 class="text-2xl/8 font-semibold tracking-tight">
+        <h1 class="qp-title">
           {{ firstRunWords.title }}
         </h1>
         <p class="text-muted-foreground mt-0.5">
@@ -37,7 +37,7 @@ const added = computed(() => (projects.list.value?.length ?? 0) > 0)
         <ShownText :text="firstRunFoot(quorum.first, quorum.last, signIn)" />
       </p>
     </template>
-    <h1 v-else class="text-2xl/8 font-semibold tracking-tight">
+    <h1 v-else class="qp-title">
       {{ firstRunWords.anyone }}
     </h1>
   </div>

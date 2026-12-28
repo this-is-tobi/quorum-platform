@@ -190,7 +190,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
 
 <template>
   <section v-if="unknown" class="flex flex-col items-start gap-3">
-    <h1 class="text-xl font-semibold tracking-tight wrap-anywhere">
+    <h1 class="qp-title wrap-anywhere">
       <ShownText :text="noSuchTeam(slug)" />
     </h1>
     <Button as-child variant="outline" size="sm">
@@ -203,7 +203,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
   <section v-else class="flex flex-col gap-6">
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div class="min-w-0">
-        <h1 ref="titleElement" tabindex="-1" class="text-xl font-semibold tracking-tight wrap-anywhere">
+        <h1 ref="titleElement" tabindex="-1" class="qp-title wrap-anywhere">
           <ShownText :text="team?.name ?? slug" />
         </h1>
         <p v-if="team !== undefined" class="text-muted-foreground mt-1 text-sm">
@@ -227,10 +227,12 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
 
     <template v-else>
       <section :aria-label="teamWords.people">
-        <Card>
+        <Card class="qp-sheet shadow-none">
           <CardHeader>
             <CardTitle>
-              <h2>{{ teamWords.people }}</h2>
+              <h2 class="qp-heading">
+                {{ teamWords.people }}
+              </h2>
             </CardTitle>
           </CardHeader>
           <CardContent class="grid gap-5">
@@ -314,10 +316,12 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       </section>
 
       <section :aria-label="teamWords.projects">
-        <Card>
+        <Card class="qp-sheet shadow-none">
           <CardHeader>
             <CardTitle>
-              <h2>{{ teamWords.projects }}</h2>
+              <h2 class="qp-heading">
+                {{ teamWords.projects }}
+              </h2>
             </CardTitle>
           </CardHeader>
           <CardContent class="grid gap-5">

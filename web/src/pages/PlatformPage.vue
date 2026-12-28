@@ -59,7 +59,7 @@ const triageAfter = computed(() => {
 <template>
   <section class="flex flex-col gap-6">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">
+      <h1 class="qp-title">
         {{ platformTitle }}
       </h1>
     </header>
@@ -71,8 +71,8 @@ const triageAfter = computed(() => {
 
     <div v-else-if="load.data.value" class="grid items-start gap-4 lg:grid-cols-2">
       <template v-for="(card, index) in cards" :key="card.name">
-        <section :aria-labelledby="idOf(index)" class="bg-card text-card-foreground rounded-xl border p-5 shadow-xs">
-          <h2 :id="idOf(index)" class="mb-4 text-sm/5 font-semibold">
+        <section :aria-labelledby="idOf(index)" class="qp-sheet text-card-foreground p-5">
+          <h2 :id="idOf(index)" class="qp-heading mb-4">
             <template v-if="card.known">
               {{ card.title }}
             </template>

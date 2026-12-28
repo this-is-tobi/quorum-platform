@@ -91,8 +91,8 @@ async function save() {
 </script>
 
 <template>
-  <section aria-labelledby="triage-title" class="bg-card text-card-foreground rounded-xl border p-5 shadow-xs">
-    <h2 id="triage-title" class="mb-4 text-sm/5 font-semibold">
+  <section aria-labelledby="triage-title" class="qp-sheet text-card-foreground p-5">
+    <h2 id="triage-title" class="qp-heading mb-4">
       {{ triageCard.title }}
     </h2>
 

@@ -219,10 +219,10 @@ watch(() => route.hash, focusHeadingWhenLinkedTo, { flush: 'post' })
 </script>
 
 <template>
-  <Card role="region" :aria-label="ciTitle" class="max-w-3xl">
+  <Card role="region" :aria-label="ciTitle" class="qp-sheet max-w-3xl shadow-none">
     <CardHeader>
       <CardTitle>
-        <h2 :id="ciAnchor" ref="heading" tabindex="-1">
+        <h2 :id="ciAnchor" ref="heading" tabindex="-1" class="qp-heading">
           {{ ciTitle }}
         </h2>
       </CardTitle>

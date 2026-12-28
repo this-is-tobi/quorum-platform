@@ -137,7 +137,7 @@ function closeAutoFocus(event: Event) {
 
 <template>
   <div ref="card" class="flex flex-col gap-4">
-    <h2 id="label-verdict" ref="sentence" tabindex="-1" class="text-base/6 font-semibold outline-none">
+    <h2 id="label-verdict" ref="sentence" tabindex="-1" class="qp-heading outline-none">
       {{ verdictWords(said, answer.verdict) }}
     </h2>
 

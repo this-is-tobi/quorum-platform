@@ -1,7 +1,8 @@
 /*
  * The marks of the charts (Decision 14): every colour is a class reading a token of tokens.css, never a prop,
  * so the themes, the more-contrast palettes and forced colours reach each mark from one place. Charts never
- * animate. Under forced colours a judgement is told by its texture, which ChartPatterns draws once in the shell.
+ * animate. The four judgements differ by their shape as well as their colour, and forced colours tell them by
+ * a texture of the system's colours; ChartPatterns draws both kinds of texture once in the shell.
  */
 
 .qp-chart-svg {
@@ -34,23 +35,37 @@
   pointer-events: none;
 }
 
-.qp-m-undecided { fill: var(--qp-undecided); }
+/*
+ * Undecided is the mark with an edge, true a solid, not exploitable dotted and false struck, the last two on the
+ * card with an edge. A nested svg clips the outer half of an edge in the bars, which leaves it thinner there.
+ */
+.qp-m-undecided { fill: var(--qp-mark); stroke: var(--qp-undecided); stroke-width: 1.5px; }
 .qp-m-true { fill: var(--qp-true); }
-.qp-m-not-exploitable { fill: var(--qp-not-exploitable); }
-.qp-m-false { fill: var(--qp-false); }
+.qp-m-not-exploitable { fill: url(#qp-fill-not-exploitable); stroke: var(--qp-not-exploitable); stroke-width: 1.5px; }
+.qp-m-false { fill: url(#qp-fill-false); stroke: var(--qp-false); stroke-width: 1px; }
 .qp-m-count { fill: var(--qp-count); }
-.qp-m-ramp-1 { fill: var(--qp-ramp-1); }
+/* The lightest step is close to the card: its edge is what shows where it ends. */
+.qp-m-ramp-1 { fill: var(--qp-ramp-1); stroke: var(--input); stroke-width: 1px; }
 .qp-m-ramp-2 { fill: var(--qp-ramp-2); }
 .qp-m-ramp-3 { fill: var(--qp-ramp-3); }
 
-/* The words inside a piece: the tokens give the four judgements theirs; the others take the one that reads on them. */
-.qp-on-undecided { fill: var(--qp-on-undecided); }
-.qp-on-true { fill: var(--qp-on-true); }
-.qp-on-not-exploitable { fill: var(--qp-on-not-exploitable); }
-.qp-on-false { fill: var(--qp-on-false); }
-.qp-on-count, .qp-on-ramp-2 { fill: var(--qp-on-true); }
-.qp-on-ramp-1 { fill: var(--foreground); }
-.qp-on-ramp-3 { fill: var(--background); }
+/* The last piece of a bar or a column is drawn twice, rounded and then square over the half where it starts. */
+.qp-square-start { clip-path: inset(0 50% 0 0); }
+.qp-square-foot { clip-path: inset(50% 0 0 0); }
+
+/* What the textures above are drawn with. */
+.qp-tx-ground { fill: var(--card); }
+.qp-tx-dot { fill: var(--qp-not-exploitable); }
+.qp-tx-strike { fill: var(--qp-false); }
+
+/*
+ * The words inside a piece, only where they read at 12px: on the mark, a true solid and the two full neutrals. A
+ * count on a texture or on a light step is not written, and the tooltip and the table hold it.
+ */
+.qp-on-undecided { fill: var(--qp-mark-ink); }
+.qp-on-true { fill: var(--qp-on); }
+.qp-on-count, .qp-on-ramp-3 { fill: var(--primary-foreground); }
+.qp-on-not-exploitable, .qp-on-false, .qp-on-ramp-1, .qp-on-ramp-2 { display: none; }
 
 .qp-gap { fill: var(--card); }
 .qp-hit { fill: transparent; }
@@ -85,14 +100,20 @@
   stroke-width: 2;
 }
 
-/* The legend's swatches and keys. */
-.qp-sw { width: 10px; height: 10px; flex: none; border-radius: 2px; }
-.qp-sw-undecided { background: var(--qp-undecided); }
+/* The legend's swatches and keys: each swatch is shaped as its mark. */
+.qp-sw { width: 12px; height: 12px; flex: none; border-radius: 3px; }
+.qp-sw-undecided { background: var(--qp-mark); box-shadow: inset 0 0 0 1.5px var(--qp-undecided); }
 .qp-sw-true { background: var(--qp-true); }
-.qp-sw-not-exploitable { background: var(--qp-not-exploitable); }
-.qp-sw-false { background: var(--qp-false); }
+.qp-sw-not-exploitable {
+  background: radial-gradient(circle, var(--qp-not-exploitable) 1.4px, transparent 1.8px) 0 0 / 6px 6px, var(--card);
+  box-shadow: inset 0 0 0 1.5px var(--qp-not-exploitable);
+}
+.qp-sw-false {
+  background: repeating-linear-gradient(135deg, var(--qp-false) 0 1.5px, transparent 1.5px 4px), var(--card);
+  box-shadow: inset 0 0 0 1px var(--qp-false);
+}
 .qp-sw-count { background: var(--qp-count); }
-.qp-sw-ramp-1 { background: var(--qp-ramp-1); }
+.qp-sw-ramp-1 { background: var(--qp-ramp-1); box-shadow: inset 0 0 0 1px var(--input); }
 .qp-sw-ramp-2 { background: var(--qp-ramp-2); }
 .qp-sw-ramp-3 { background: var(--qp-ramp-3); }
 .qp-key-line { width: 18px; height: 0; border-top: 2px solid var(--qp-ramp-3); }
@@ -216,7 +237,7 @@
   .qp-pt-hollow { fill: Canvas; stroke: CanvasText; }
   .qp-icon { color: CanvasText; }
 
-  .qp-sw { border: 1px solid CanvasText; background: Canvas; }
+  .qp-sw { border: 1px solid CanvasText; background: Canvas; box-shadow: none; }
   .qp-sw-true, .qp-sw-ramp-2 { background: repeating-linear-gradient(45deg, CanvasText 0 1.5px, Canvas 1.5px 4px); }
   .qp-sw-false { background: repeating-linear-gradient(-45deg, CanvasText 0 1.5px, Canvas 1.5px 4px); }
   .qp-sw-not-exploitable {

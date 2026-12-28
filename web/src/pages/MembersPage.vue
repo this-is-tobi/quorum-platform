@@ -99,7 +99,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
   <section class="flex flex-col gap-6">
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
       <div class="min-w-0">
-        <h1 class="text-xl font-semibold tracking-tight">
+        <h1 class="qp-title">
           {{ membersTitle }}
         </h1>
         <p class="text-muted-foreground mt-1 text-sm">
@@ -122,7 +122,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
         <Input :id="searchId" v-model="query" type="search" :placeholder="searchPeople" :aria-label="searchPeople" autocomplete="off" class="pl-9" />
       </div>
 
-      <section :aria-label="membersTable" class="bg-card text-card-foreground rounded-xl border shadow-xs">
+      <section :aria-label="membersTable" class="qp-sheet text-card-foreground">
         <Table v-if="shown.length > 0" class="qp-stack">
           <TableCaption class="sr-only">
             {{ membersTable }}

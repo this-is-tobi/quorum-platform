@@ -7,10 +7,10 @@ import { expect } from './fixtures'
  * every value of each), which the stylesheet gives by the choices kept on `<html>` or by the system's preferences.
  */
 export const palettes = {
-  light: { background: '#ffffff', border: '#e4e4e8' },
-  dark: { background: '#09090c', border: '#323236' },
-  'light more': { background: '#ffffff', border: '#b7b7bb' },
-  'dark more': { background: '#030305', border: '#68686c' },
+  light: { background: '#eff2f5', border: '#d1d9e0' },
+  dark: { background: '#0d1117', border: '#30363d' },
+  'light more': { background: '#ffffff', border: '#59636e' },
+  'dark more': { background: '#010409', border: '#9198a1' },
 } as const
 
 /** The name of the palette a theme and a contrast ask for, as `palettes` keys it. */

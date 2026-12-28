@@ -302,8 +302,8 @@ function setDialog(kind: 'false' | 'not-exploitable' | 'suppress', open: boolean
 </script>
 
 <template>
-  <section id="triage" ref="card" aria-labelledby="triage-title" class="rounded-xl border bg-card p-5 text-card-foreground shadow-xs">
-    <h2 id="triage-title" class="mb-4 text-sm/5 font-semibold">
+  <section id="triage" ref="card" aria-labelledby="triage-title" class="qp-sheet p-5 text-card-foreground">
+    <h2 id="triage-title" class="qp-heading mb-4">
       {{ triageCard.title }}
     </h2>
     <dl class="grid grid-cols-1 items-center gap-x-3 gap-y-0.5 text-sm sm:grid-cols-[6rem_minmax(0,1fr)] sm:gap-y-2.5 max-sm:[&>dd+dt]:mt-2.5">

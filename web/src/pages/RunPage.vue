@@ -64,14 +64,14 @@ const bar = computed(() => {
   })
 })
 
-const card = 'rounded-xl border bg-card p-5 text-card-foreground shadow-xs'
-const cardTitle = 'mb-3 text-sm/5 font-semibold'
+const card = 'qp-sheet p-5 text-card-foreground'
+const cardTitle = 'qp-heading mb-3'
 const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] uppercase'
 </script>
 
 <template>
   <section class="flex flex-col gap-6">
-    <Empty v-if="notFound" class="rounded-xl border bg-card">
+    <Empty v-if="notFound" class="qp-sheet rounded-xl border-solid">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <SearchX />
@@ -98,7 +98,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
     <template v-else>
       <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div class="min-w-0">
-          <h1 class="text-xl font-semibold tracking-tight">
+          <h1 class="qp-title">
             {{ runTitle(run.number) }}
           </h1>
           <p v-if="words.about" class="mt-1 text-sm text-muted-foreground wrap-anywhere">
@@ -124,7 +124,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
         </div>
       </header>
 
-      <Alert v-if="run.status === 'stored-unread'" class="[&>svg]:text-(--qp-status-warning)">
+      <Alert v-if="run.status === 'stored-unread'" class="[&>svg]:text-(--qp-undecided)">
         <Clock aria-hidden="true" />
         <AlertDescription>
           <p class="wrap-anywhere">
@@ -138,7 +138,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
           </Button>
         </AlertDescription>
       </Alert>
-      <Alert v-else-if="run.status === 'refused'" class="[&>svg]:text-(--qp-status-critical)">
+      <Alert v-else-if="run.status === 'refused'" class="[&>svg]:text-(--qp-true)">
         <OctagonX aria-hidden="true" />
         <AlertDescription>
           <p class="wrap-anywhere">

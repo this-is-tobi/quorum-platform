@@ -77,7 +77,7 @@ describe('app', () => {
     expect(wrapper.find('header').exists()).toBe(true)
     expect(wrapper.find('main#main h1').text()).toBe('Upload a result')
     expect(wrapper.findAll('pattern#qp-tx-true')).toHaveLength(1)
-    expect(wrapper.findAll('svg[aria-hidden="true"] pattern')).toHaveLength(3)
+    expect(wrapper.findAll('svg[aria-hidden="true"] pattern')).toHaveLength(5)
   })
 
   it('frames the pages before a role in the bare layout, with no sidebar', async () => {

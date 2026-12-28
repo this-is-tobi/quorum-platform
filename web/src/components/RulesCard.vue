@@ -117,8 +117,8 @@ async function save() {
 </script>
 
 <template>
-  <section aria-labelledby="rules-title" class="bg-card text-card-foreground rounded-xl border p-5 shadow-xs">
-    <h2 id="rules-title" class="mb-4 text-sm/5 font-semibold">
+  <section aria-labelledby="rules-title" class="qp-sheet text-card-foreground p-5">
+    <h2 id="rules-title" class="qp-heading mb-4">
       {{ rulesCard.title }}
     </h2>
 

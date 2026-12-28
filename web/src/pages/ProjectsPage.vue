@@ -111,7 +111,7 @@ async function clearTheSearch() {
 <template>
   <section class="flex flex-col gap-6">
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-      <h1 class="text-xl font-semibold tracking-tight">
+      <h1 class="qp-title">
         {{ projectsPageTitle }}
       </h1>
       <Button v-if="mayAdd" type="button" @click="adding = true">
@@ -127,7 +127,7 @@ async function clearTheSearch() {
       <Skeleton v-if="slow" class="h-40 w-full" />
     </template>
 
-    <Empty v-else-if="none" class="rounded-xl border bg-card shadow-xs">
+    <Empty v-else-if="none" class="qp-sheet rounded-xl border-solid">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <FolderGit />
@@ -165,7 +165,7 @@ async function clearTheSearch() {
         </div>
       </div>
 
-      <section role="tabpanel" :aria-label="projectsPageTitle" class="rounded-xl border bg-card text-card-foreground shadow-xs">
+      <section role="tabpanel" :aria-label="projectsPageTitle" class="qp-sheet text-card-foreground">
         <ProjectTable v-if="shown.length > 0" :projects="shown" variant="list" @archive="askToArchive" @restore="restoreProject" />
         <Empty v-else class="border-0">
           <EmptyHeader>
