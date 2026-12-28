@@ -5,7 +5,7 @@ import { shownLabels, shownNotes } from './scale'
 
 /**
  * Which labels of an axis have room, from the width the plot is drawn at (measured by a resize observer, so a card
- * that grows or shrinks with its page, its sidebar or its grid thins them again) and not from a breakpoint. The notes
+ * that grows or shrinks with its page or its grid thins them again) and not from a breakpoint. The notes
  * under the columns of a chart are drawn by the same room.
  */
 export function useShownLabels(plot: MaybeElementRef, labels: () => readonly string[], notes: () => readonly (string | undefined)[] = () => []) {

@@ -447,7 +447,7 @@ test('lists the findings of every project, with the Project column, and judges a
   await expect(page).toHaveURL(new RegExp(`/projects/${two}/findings/\\d+\\?q=status:open\\+judgement:undecided\\+file:`))
 })
 
-test('keeps the focused row clear of the sticky header and the bulk bar while the arrows move through a long queue', async ({ page }) => {
+test('keeps the focused row in sight, clear of the bulk bar, while the arrows move through a long queue', async ({ page }) => {
   const slug = await projectWith('sticky', runCFile())
   await page.setViewportSize({ width: 1280, height: 520 })
   await openProject(page, slug)
@@ -456,7 +456,8 @@ test('keeps the focused row clear of the sticky header and the bulk bar while th
   await expect(bar(page)).toBeVisible()
 
   const clear = async () => {
-    const top = (await header.boundingBox())!.y + (await header.boundingBox())!.height
+    // The bar at the top scrolls away with the page: what it leaves is the window's own top.
+    const top = Math.max(0, (await header.boundingBox())!.y + (await header.boundingBox())!.height)
     const bottom = (await bar(page).boundingBox())!.y
     const focused = (await page.locator(':focus').boundingBox())!
     expect(focused.y).toBeGreaterThanOrEqual(top)
@@ -575,10 +576,17 @@ test('is one page for the project and for every project: the selection of the qu
   const slug = await projectWith('reuse')
   const [first] = await queueOf(admin, slug)
   await openProject(page, slug)
+  // No link of a project's queue leads straight to the queue across projects. The browser's history does, and keeps the
+  // page: both queues are one.
+  await page.getByRole('link', { name: 'quorum-platform', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Findings', exact: true }).click()
+  await expect(page.getByRole('grid', { name: 'Findings across projects' })).toBeVisible()
+  await page.evaluate(() => history.go(-2))
+  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/findings$`))
   await tick(page, first!.number)
   await expect(bar(page)).toBeVisible()
 
-  await page.locator('a[href="/findings"]').click()
+  await page.evaluate(() => history.go(2))
 
   await expect(page.getByRole('grid', { name: 'Findings across projects' })).toBeVisible()
   await expect(bar(page)).toHaveCount(0)
@@ -708,16 +716,4 @@ test('stretches the filter bar\'s controls to the card\'s right edge at 375 px, 
   expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1)
   const upload = (await page.getByRole('link', { name: 'Upload a result' }).first().boundingBox())!
   expect(upload.width).toBeLessThan(200)
-})
-
-test('keeps the project\'s crumb beside the queue\'s at 375 px, the overview folded behind the ellipsis', async ({ page }) => {
-  const slug = await projectWith('stack-crumbs', null)
-  await page.setViewportSize({ width: 375, height: 800 })
-  await signIn(page, people.triager.subject)
-  await page.goto(`/projects/${slug}/findings`)
-
-  const trail = page.getByRole('navigation', { name: 'Breadcrumb' })
-  await expect(trail.getByRole('link', { name: slug, exact: true })).toBeVisible()
-  await expect(trail.getByRole('link', { name: 'Overview' })).toBeHidden()
-  await expect(trail.getByRole('button', { name: 'Earlier pages' })).toBeVisible()
 })

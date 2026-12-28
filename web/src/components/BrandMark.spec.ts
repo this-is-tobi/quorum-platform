@@ -3,14 +3,16 @@ import { describe, expect, it } from 'vitest'
 import BrandMark from './BrandMark.vue'
 
 describe('brandMark', () => {
-  it('draws three dots, the last an outline', () => {
-    const dots = mount(BrandMark).findAll('span > span')
+  it('draws three seats, two taken and the last still to be taken: a ring in the colour of what is undecided', () => {
+    const seats = mount(BrandMark).findAll('circle')
 
-    expect(dots).toHaveLength(3)
-    expect(dots[0]!.classes()).toContain('bg-primary-foreground')
-    expect(dots[1]!.classes()).toContain('bg-primary-foreground')
-    expect(dots[2]!.classes()).toContain('ring-1')
-    expect(dots[2]!.classes()).not.toContain('bg-primary-foreground')
+    expect(seats).toHaveLength(3)
+    expect(seats.map(seat => seat.classes().includes('fill-current'))).toEqual([true, true, false])
+    expect(seats[2]!.classes()).toEqual(expect.arrayContaining(['fill-none', 'stroke-(--qp-undecided)']))
+  })
+
+  it('holds no style of its own, which the policy forbids', () => {
+    expect(mount(BrandMark).html()).not.toContain('style=')
   })
 
   it('is hidden from a screen reader, which hears the words beside it', () => {
@@ -18,6 +20,11 @@ describe('brandMark', () => {
 
     expect(mark.attributes('aria-hidden')).toBe('true')
     expect(mark.text()).toBe('')
+  })
+
+  // The check of the policy in the browser counts every `svg` that does not wear a class of the app's own drawings.
+  it('wears the marks\' class', () => {
+    expect(mount(BrandMark).classes()).toContain('qp-glyph')
   })
 
   it('takes the classes it is given', () => {

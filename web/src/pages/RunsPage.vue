@@ -5,6 +5,7 @@ import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import RunCost from '~/components/charts/graphs/RunCost.vue'
 import RunCoverage from '~/components/charts/graphs/RunCoverage.vue'
+import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
 import ShownText from '~/components/ShownText.vue'
@@ -127,22 +128,21 @@ const quiet = 'text-muted-foreground'
 
 <template>
   <section class="flex flex-col gap-6">
-    <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-      <div class="min-w-0">
-        <h1 class="qp-title">
-          {{ runsTitle }}
-        </h1>
-        <p v-if="line" class="mt-1 text-sm text-muted-foreground">
+    <PageHead :title="runsTitle">
+      <template #lead>
+        <p v-if="line">
           <ShownText :text="line" />
         </p>
-      </div>
-      <Button v-if="mayUpload" as-child variant="outline">
-        <RouterLink :to="{ name: 'upload', params: { project } }">
-          <Upload aria-hidden="true" />
-          {{ uploadResult }}
-        </RouterLink>
-      </Button>
-    </header>
+      </template>
+      <template #actions>
+        <Button v-if="mayUpload" as-child variant="outline">
+          <RouterLink :to="{ name: 'upload', params: { project } }">
+            <Upload aria-hidden="true" />
+            {{ uploadResult }}
+          </RouterLink>
+        </Button>
+      </template>
+    </PageHead>
 
     <div v-if="!none" class="grid items-start gap-4 lg:grid-cols-2">
       <RunCost :project="project" />

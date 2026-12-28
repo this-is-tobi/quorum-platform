@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import { changedResult, decisionsOf, expect, freshSlug, giveProjectRole, newProject, newTeam, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { main, people } from './server'
+import { switcherOf } from './views'
 
 // A person whose roles are on projects alone, in Chromium: each page shows what they may do of the project it shows, and says
 // nothing of a project they hold no role on. The admin adds projects of its own to each test and gives the roles through the API.
@@ -36,9 +37,10 @@ test('shows a person what they may do on each project they hold a role on, and n
   await page.goto('/')
   await expect(page.getByRole('main').getByRole('link', { name: decided, exact: true }).first()).toBeVisible()
   await expect(page.getByRole('main').getByRole('link', { name: readAlone, exact: true }).first()).toBeVisible()
-  await expect(page.getByText('Administration', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Overview', 'Projects', 'Findings'])
   await expect(page.getByText('Add a project', { exact: true })).toHaveCount(0)
-  await page.locator('[data-slot="sidebar"] button[aria-haspopup="dialog"]').click()
+  await page.goto(`/projects/${decided}/runs`)
+  await switcherOf(page).click()
   await expect(page.getByRole('option', { name: decided })).toBeVisible()
   await expect(page.getByRole('option', { name: readAlone })).toBeVisible()
   await expect(page.getByText('Add a project', { exact: true })).toHaveCount(0)
@@ -103,21 +105,18 @@ test('decides across projects the findings a person may, and leaves the others a
   expect(await queueOf(admin, readAlone, 'judgement:undecided')).toHaveLength(2)
 })
 
-test('cuts a team\'s long slug short in the breadcrumb at 375 px, where it runs over nothing', async ({ page }) => {
-  const slug = `${freshSlug('team-of-a-long-name')}-that-no-phone-is-wide-enough-for`.slice(0, 64)
+test('keeps a team\'s long slug inside the window at 375 px, in the line that leads back to the teams', async ({ page }) => {
+  // As long as a slug gets, with few places where a line could break.
+  const slug = freshSlug('team').padEnd(64, 'w')
   await newTeam(admin, { slug, name: 'Payments' }, [], {})
   await page.setViewportSize({ width: 375, height: 800 })
   await signIn(page, people.admin.subject)
   await page.goto(`/settings/teams/${slug}`)
-  const trail = page.getByRole('navigation', { name: 'Breadcrumb' })
-  const last = trail.locator('[data-slot="breadcrumb-page"]')
-  await expect(last).toHaveText(slug)
 
-  const right = async (box: ReturnType<typeof page.locator>) => box.evaluate(element => element.getBoundingClientRect().right)
-  const left = async (box: ReturnType<typeof page.locator>) => box.evaluate(element => element.getBoundingClientRect().left)
-  expect(await right(last)).toBeLessThanOrEqual(await left(page.getByRole('button', { name: people.admin.name })))
-  expect(await right(trail.getByRole('link', { name: 'Teams', exact: true }))).toBeLessThanOrEqual(await left(last))
-  expect(await last.evaluate(element => element.scrollWidth > element.clientWidth), 'the slug is cut short').toBe(true)
+  await expect(page.locator('[data-here]')).toHaveText(slug)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  await page.getByRole('main').getByRole('link', { name: 'Teams', exact: true }).click()
+  await expect(page).toHaveURL('/settings/teams')
 })
 
 test('gives a person a project through a team, and takes it away with the team', { tag: '@browsers' }, async ({ page, browser, playwright }) => {

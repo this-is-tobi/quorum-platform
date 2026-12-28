@@ -7,6 +7,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import DecisionList from '~/components/DecisionList.vue'
 import EvidenceRows from '~/components/EvidenceRows.vue'
 import HistoryList from '~/components/HistoryList.vue'
+import PagerLine from '~/components/PagerLine.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProposalCard from '~/components/ProposalCard.vue'
 import ShownText from '~/components/ShownText.vue'
@@ -26,6 +27,8 @@ import { announceFinding, cards, coverageWords, fileOf, findingHead, headSeparat
 import { viewOnForge } from '~/lib/words/forge'
 import { historyHeading } from '~/lib/words/history'
 import { identityWords, mergedBanner, openCanonical } from '~/lib/words/identity'
+import { pageNames } from '~/lib/words/shell'
+import { numbered } from '~/lib/words/values'
 
 /**
  * A finding's page (the design's 5.5): its head, its claim and its place; the evidence, the votes and the context in the wide
@@ -132,34 +135,33 @@ const cardTitle = 'qp-heading mb-4'
 
 <template>
   <section class="flex flex-col gap-4">
-    <header class="mb-2 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-      <p class="text-sm text-muted-foreground">
-        {{ pager.title(page?.number ?? number) }}
-      </p>
-      <nav v-if="neighbours" ref="pagerElement" :aria-label="pager.label" class="flex items-center gap-2">
-        <Button v-if="neighbours.previous !== undefined" as-child variant="outline" size="sm">
-          <RouterLink :to="toFinding(neighbours.previous)" rel="prev">
+    <PagerLine class="mb-2" :back="{ label: pageNames.findings, to: { name: 'queue', params: { project }, query: route.query } }" :here="numbered(page?.number ?? number)">
+      <template #end>
+        <nav v-if="neighbours" ref="pagerElement" :aria-label="pager.label" class="flex items-center gap-2">
+          <Button v-if="neighbours.previous !== undefined" as-child variant="outline" size="sm">
+            <RouterLink :to="toFinding(neighbours.previous)" rel="prev">
+              <ChevronLeft aria-hidden="true" />
+              {{ pager.previous }}
+            </RouterLink>
+          </Button>
+          <Button v-else type="button" variant="outline" size="sm" disabled>
             <ChevronLeft aria-hidden="true" />
             {{ pager.previous }}
-          </RouterLink>
-        </Button>
-        <Button v-else type="button" variant="outline" size="sm" disabled>
-          <ChevronLeft aria-hidden="true" />
-          {{ pager.previous }}
-        </Button>
-        <span class="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{{ position }}</span>
-        <Button v-if="neighbours.next !== undefined" as-child variant="outline" size="sm">
-          <RouterLink :to="toFinding(neighbours.next)" rel="next">
+          </Button>
+          <span class="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{{ position }}</span>
+          <Button v-if="neighbours.next !== undefined" as-child variant="outline" size="sm">
+            <RouterLink :to="toFinding(neighbours.next)" rel="next">
+              {{ pager.next }}
+              <ChevronRight aria-hidden="true" />
+            </RouterLink>
+          </Button>
+          <Button v-else type="button" variant="outline" size="sm" disabled>
             {{ pager.next }}
             <ChevronRight aria-hidden="true" />
-          </RouterLink>
-        </Button>
-        <Button v-else type="button" variant="outline" size="sm" disabled>
-          {{ pager.next }}
-          <ChevronRight aria-hidden="true" />
-        </Button>
-      </nav>
-    </header>
+          </Button>
+        </nav>
+      </template>
+    </PagerLine>
 
     <Empty v-if="notFound">
       <EmptyHeader>

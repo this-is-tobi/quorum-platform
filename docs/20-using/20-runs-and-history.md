@@ -80,7 +80,7 @@ A finding is resolved by a person's decision, which a person makes from the hist
 
 ## The run view
 
-A run's page, `/projects/<project>/runs/<number>`, says what the result says of itself, in the result's own numbers and in words that never change, so that two runs read side by side. Its head is the run's number, `Run #3`, and two lines under it:
+A run's page, `/projects/<project>/runs/<number>`, says what the result says of itself, in the result's own numbers and in words that never change, so that two runs read side by side. A line above its title leads back to `Runs`. Its head is the run's number, `Run #3`, and two lines under it:
 
 ```text
 range 1111111...3333333 · quorum 0.18.0 · a full result · uploaded by Ada

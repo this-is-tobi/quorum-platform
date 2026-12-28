@@ -30,6 +30,8 @@ test('says who gave which role, and leads to the run it names', { tag: '@browser
   await row.getByRole('combobox').selectOption('triager')
   await expect(page.getByRole('region', { name: /Notifications/ }).getByText(`${people.outsider.name} is now triager on ${project}.`, { exact: true })).toBeVisible()
 
+  // The organization's pages are in the bar outside a project, where the brand leads.
+  await page.getByRole('link', { name: 'quorum-platform', exact: true }).click()
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Audit log', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Audit log', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'The chain holds', exact: true })).toContainText(/entr(y|ies) checked/)
@@ -68,7 +70,7 @@ test('reads the older entries of a project, and leaves the focus on the first of
   await expect(page.getByRole('button', { name: 'Show more entries', exact: true })).toHaveCount(0)
 })
 
-test('leaves the page out of a triager\'s sidebar, and says at its address that an admin can open it', async ({ page, playwright }) => {
+test('leaves the page out of a triager\'s bar, and says at its address that an admin can open it', async ({ page, playwright }) => {
   await giveRole(playwright, admin, people.triager.subject, 'triager')
   await signIn(page, people.triager.subject)
   await page.goto('/')

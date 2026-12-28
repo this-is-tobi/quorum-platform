@@ -5,7 +5,7 @@ import { toast } from 'vue-sonner'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useSession } from '~/composables/useSession'
 import { useToast } from '~/composables/useToast'
-import { fakePlatform } from '~/test/platform'
+import { fakePlatform, platformConfig } from '~/test/platform'
 import PersonMenu from './PersonMenu.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -139,6 +139,26 @@ describe('personMenu', () => {
     expect(localStorage.getItem(key)).toBe(value)
     expect(useAnnouncer().message.value).toBe(sentence)
     expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('ends with what it reads and its own version, neither of them a menu item', async () => {
+    useSession().config.value = platformConfig({ version: '0.5.0' })
+
+    const opened = await open(menu())
+
+    const foot = [...opened.querySelectorAll('[data-slot="dropdown-menu-label"]')].at(-1)!
+    expect([...foot.querySelectorAll('[data-shown-text]')].map(line => line.textContent)).toEqual(['Reads quorum 0.18.0–0.22.x', 'quorum-platform 0.5.0'])
+    expect(foot.closest('[role^="menuitem"]')).toBeNull()
+    expect(foot.querySelector('[role^="menuitem"]')).toBeNull()
+    expect(foot.compareDocumentPosition(item('Sign out')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  })
+
+  it('says that later patches are read while the platform holds one release alone', async () => {
+    useSession().config.value = platformConfig({ version: '0.5.0', quorum: { first: '0.18.0', last: '0.18.0' } })
+
+    const opened = await open(menu())
+
+    expect(opened.textContent).toContain('Reads quorum 0.18.0–0.18.x')
   })
 
   it('goes where the provider says on Sign out, and forgets who was signed in', async () => {

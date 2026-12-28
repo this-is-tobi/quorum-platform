@@ -20,13 +20,13 @@ The role is read at each request. A role given or taken away, a person put in a 
 
 A team is a name, a slug and the people in it. It holds a role on each project it is given one on, and none in the organization. A person is in as many teams as an admin puts them in, and a team holds people who signed in at least once, never another team.
 
-An admin of the organization makes teams, renames them, deletes them and says who is in them, on `Teams`, at `/settings/teams`, in the sidebar's `Administration` group:
+An admin of the organization makes teams, renames them, deletes them and says who is in them, on `Teams`, at `/settings/teams`, in the bar outside a project:
 
 1. **`New team`** asks for a `Name` and a `Slug`, which is filled from the name until you write your own and never changes. `Create the team` opens the team's page.
 2. **`Add a person`**, in the card `People`, lists who signed in and is not in the team, each with their identity, since two people may have one name. `Add` puts the one you choose in it, and `Remove` on a row takes that person out.
 3. **`Give it a role on`**, in the card `Projects`, lists the active projects the team holds no role on. Choose one and a `Role`, then `Give`. The select on a project's row changes the role, and `no role` takes it away. An archived project's role is a word: restore the project to change it.
 
-`Rename` changes the name alone. `Delete the team` asks first, and says how many people lose the role it gives them, and on how many projects.
+A line above the team's name leads back to `Teams` and says the team's slug. `Rename` changes the name alone. `Delete the team` asks first, and says how many people lose the role it gives them, and on how many projects.
 
 The same through the API:
 

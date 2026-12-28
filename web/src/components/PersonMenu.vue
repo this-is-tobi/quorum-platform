@@ -9,12 +9,13 @@ import { contrasts, densities, themes, usePreferences } from '~/composables/useP
 import { useSession } from '~/composables/useSession'
 import { useSignOut } from '~/composables/useSignOut'
 import { initials } from '~/lib/initials'
-import { announce, comfortableLabel, compactLabel, contrastLabel, darkLabel, densityLabel, identityLine, lightLabel, localSignIn, moreLabel, rolesOnProjects, signOutLabel, standardLabel, systemLabel, themeLabel } from '~/lib/words/shell'
+import { announce, comfortableLabel, compactLabel, contrastLabel, darkLabel, densityLabel, identityLine, lightLabel, localSignIn, moreLabel, platformVersion, readsQuorum, rolesOnProjects, signOutLabel, standardLabel, systemLabel, themeLabel } from '~/lib/words/shell'
 
 /**
  * The person's menu (Decision 16): an avatar of their initials and their name, which opens their name and how
  * they signed in, the three display choices a person makes for themselves (theme, contrast, density), each
- * kept in this browser and applied at once, and `Sign out`. A choice is told to a screen reader in the app's
+ * kept in this browser and applied at once, `Sign out`, and two quiet lines that are no entries: the releases of
+ * quorum the platform reads, and the platform's own version. A choice is told to a screen reader in the app's
  * polite live region; a sighted person sees the change itself, so no toast opens.
  */
 const session = useSession()
@@ -22,6 +23,7 @@ const preferences = usePreferences()
 const announcer = useAnnouncer()
 
 const me = session.me
+const config = session.config
 const name = computed(() => me.value?.name ?? '')
 const signedInWith = computed(() => me.value?.mode === 'local' ? localSignIn : identityLine(me.value?.issuerHost ?? '', me.value?.role || rolesOnProjects(me.value?.projects ?? 0)))
 
@@ -66,7 +68,7 @@ const { signOut } = useSignOut()
 <template>
   <DropdownMenu v-if="me" :modal="false">
     <DropdownMenuTrigger as-child>
-      <button type="button" class="hover:bg-accent data-[state=open]:bg-accent flex h-8 items-center gap-2 rounded-md pr-2 pl-1 text-sm font-medium">
+      <button type="button" class="hover:bg-accent data-[state=open]:bg-accent text-muted-foreground flex h-9 shrink-0 items-center gap-2 rounded-full pr-2 pl-1.5 text-sm font-medium">
         <span aria-hidden="true" class="bg-muted text-foreground grid size-6 shrink-0 place-items-center rounded-full border text-xs/4 font-semibold">{{ initials(name) }}</span>
         <ShownText :text="name" class="sr-only sm:not-sr-only max-w-48 truncate" />
         <ChevronDown class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
@@ -93,6 +95,13 @@ const { signOut } = useSignOut()
         <LogOut aria-hidden="true" />
         {{ signOutLabel }}
       </DropdownMenuItem>
+      <template v-if="config">
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel class="text-muted-foreground grid text-xs/4 font-normal">
+          <ShownText :text="readsQuorum(config.quorum.first, config.quorum.last)" />
+          <ShownText :text="platformVersion(config.version)" />
+        </DropdownMenuLabel>
+      </template>
     </DropdownMenuContent>
   </DropdownMenu>
 </template>

@@ -45,7 +45,7 @@ The policy the shell runs under, and how it is checked, is on [the sign-in's pag
 
 ## The kit
 
-The app's buttons, dialogs, fields, tables, menus and the rest are shadcn-vue's `new-york-v4` components at **v2.9.0** (commit `39cb0b277f009e47de2dc62c4217755fb9a27eec`), copied by hand into `web/src/components/ui/<name>/`: the registry's command line is never run, since it writes a configuration file and fetches over the network, and a copy by hand keeps the build off the network and every change reviewable in a diff. There are 31 folders: `alert`, `alert-dialog`, `badge`, `breadcrumb`, `button`, `card`, `checkbox`, `collapsible`, `dialog`, `dropdown-menu`, `empty`, `field`, `input`, `label`, `native-select`, `popover`, `progress`, `radio-group`, `separator`, `sheet`, `sidebar`, `skeleton`, `sonner`, `spinner`, `switch`, `table`, `tabs`, `textarea`, `toggle`, `toggle-group` and `tooltip`. The registry's `chart`, `command`, `kbd`, `pagination`, `scroll-area`, `select` and `data-table` are not vendored.
+The app's buttons, dialogs, fields, tables, menus and the rest are shadcn-vue's `new-york-v4` components at **v2.9.0** (commit `39cb0b277f009e47de2dc62c4217755fb9a27eec`), copied by hand into `web/src/components/ui/<name>/`: the registry's command line is never run, since it writes a configuration file and fetches over the network, and a copy by hand keeps the build off the network and every change reviewable in a diff. There are 28 folders: `alert`, `alert-dialog`, `badge`, `button`, `card`, `checkbox`, `collapsible`, `dialog`, `dropdown-menu`, `empty`, `field`, `input`, `label`, `native-select`, `popover`, `progress`, `radio-group`, `separator`, `skeleton`, `sonner`, `spinner`, `switch`, `table`, `tabs`, `textarea`, `toggle`, `toggle-group` and `tooltip`. The registry's `chart`, `command`, `kbd`, `pagination`, `scroll-area`, `select` and `data-table` are not vendored.
 
 Every file takes the same three changes: the registry's `cn` package becomes the app's own `~/lib/cn`, its `@/registry/new-york-v4/ui/<name>` imports become `~/components/ui/<name>`, and the app's lint fixes the style. Each folder's `index.ts` opens with one comment that says the version, the commit and the changes beyond those, so what is here can be compared with the registry's release:
 
@@ -63,7 +63,6 @@ Every file takes the same three changes: the registry's `cn` package becomes the
 | `popover` | Rounded by 18 pixels with a control's edge, as a menu is; the `cn` import is the app's `~/lib/cn` |
 | `progress` | The indicator's `:style` is an object, set through the browser's style object, not a string |
 | `radio-group` | A 1.5-pixel edge on a sheet's fill, checked in the link's colour, with no shadow, focus halo or fill of `--input` in the dark themes |
-| `sidebar` | The open state is kept in `localStorage` under `qp-sidebar` (`collapsed`, and absent when open) inside a `try`, in place of a cookie; the Ctrl or Cmd with `b` key is removed; the layout turns narrow under 1,024 pixels, in place of 768 |
 | `skeleton`, `spinner` | `motion-reduce:animate-none` |
 | `sonner` | A toast's edge is a control's, as a menu's is |
 | `switch` | A 1.5-pixel edge, checked in the link's colour, with a thumb that stands out from the track in both states, under forced colours too, where the thumb and the track of a switch that is on take system colours; no shadow or focus halo |
@@ -81,7 +80,9 @@ The other 7 are the registry's, unchanged.
 
 ## The routes
 
-The shell answers every path that is not the API's, the sign-in's or an asset, so the app's router, in `web/src/router.ts`, decides what a path shows. Every page is its own chunk, loaded the first time its address is opened, and every route says its layout and its crumbs: the breadcrumbs and the document's title are both made from them.
+The shell answers every path that is not the API's, the sign-in's or an asset, so the app's router, in `web/src/router.ts`, decides what a path shows. Every page is its own chunk, loaded the first time its address is opened, and every route says its layout and its crumbs, which make the document's title.
+
+The layout is the frame a page stands in: the app's, or the bare one of the pages before a role. The app's frame is a skip link, a bar at the top, and the page under it in one column with the bar. The bar (`web/src/components/TopBar.vue`) holds the platform's name, on a project's pages the project switcher, the pages of where the person is (`pagesAt`, in `web/src/lib/nav.ts`) and the person's menu; it scrolls away with the page.
 
 | Path | Name | Page |
 | --- | --- | --- |
@@ -104,7 +105,7 @@ The shell answers every path that is not the API's, the sign-in's or an asset, s
 | `/settings/teams/:team` | `team` | A team, by its slug: its people, and its role on each project |
 | `/settings/platform` | `platform` | What the platform chose |
 | `/settings/audit` | `audit-log` | The audit trail, which an admin of the organization reads |
-| `/sign-in`, `/sign-in/local`, `/no-role` | `sign-in`, `sign-in-local`, `no-role` | The pages before a role, in a bare card with no sidebar |
+| `/sign-in`, `/sign-in/local`, `/no-role` | `sign-in`, `sign-in-local`, `no-role` | The pages before a role, in a bare card with no bar |
 | Any other path | `not-found` | `Nothing here: <path> is no page of the platform.`, inside the shell, with `Go to the overview` |
 
 The sign-in pages are the only routes open to a person who is not signed in; the no-role page needs a session. The guard sends a person where their session says they belong: the sign-in page of the platform's mode when no one is signed in, the no-role page when they hold no role, and the overview for a person with a role who opens any of the three. One case is left alone, the sign-in page that asks a person who is signed in to [confirm it is them](../30-security/30-sign-in.md#confirming-it-is-you).

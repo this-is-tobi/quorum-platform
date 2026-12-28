@@ -22,12 +22,12 @@ afterEach(() => {
 })
 
 describe('bareLayout', () => {
-  it('draws the page alone, in a card in the main region, with no sidebar and no header', async () => {
+  it('draws the page alone, in a card in the main region, with no bar', async () => {
     const wrapper = await layout()
 
     expect(wrapper.find('main#main').text()).toBe('the page')
     expect(wrapper.find('main > div').classes()).toContain('qp-sheet')
-    expect(wrapper.find('header, aside, nav, [data-slot="sidebar"]').exists()).toBe(false)
+    expect(wrapper.find('header, nav').exists()).toBe(false)
   })
 
   it('draws the platform\'s mark above the page, hidden from a screen reader', async () => {

@@ -69,7 +69,7 @@ Each act below leaves one entry, whose `detail` holds the keys listed and no oth
 
 ## The Audit log page
 
-An admin of the organization reads the trail on `Audit log`, at `/settings/audit`, in the sidebar's `Administration` group; any other role that opens the address is told which role can. The page holds, from the top:
+An admin of the organization reads the trail on `Audit log`, at `/settings/audit`, in the bar outside a project; any other role that opens the address is told which role can. The page holds, from the top:
 
 - **What the last check found:** `The chain holds`, with how many entries it read and when, or `The chain is broken at entry 812`, with why. The entries are shown in both cases.
 - **Two filters,** by what was done (`Roles and teams`, `Projects and settings`, `Decisions`, `Labels`, `Runs`, `Exports` or `Sign-ins`) and by project. Both are in the address, `/settings/audit?what=roles&project=example`, so a filtered log is a link to send.

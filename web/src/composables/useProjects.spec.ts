@@ -327,15 +327,13 @@ describe('useProjects().current', () => {
     expect(current.value).toEqual(alpha)
   })
 
-  it('falls back to the project last visited when the address names none, and the list holds it', async () => {
+  it('names none where the address names no project, the last visited included', async () => {
     await useProjects().load()
-    localStorage.setItem('qp-project', 'beta')
-    useProjects().reset()
-    await useProjects().load()
+    useProjects().remember('beta')
 
     const { current } = await currentAt('/')
 
-    expect(current.value).toEqual(beta)
+    expect(current.value).toBeUndefined()
   })
 
   it('names none, and never the project last visited, when the address names one the list does not hold', async () => {
@@ -357,14 +355,14 @@ describe('useProjects().current', () => {
     expect(localStorage.getItem('qp-project')).toBe('ghost')
   })
 
-  it('names none outside a component, where no route is injected, but the project last visited', async () => {
+  it('names none outside a component, where no route is injected', async () => {
     await useProjects().load()
     useProjects().remember('beta')
 
-    expect(useProjects().current.value).toEqual(beta)
+    expect(useProjects().current.value).toBeUndefined()
   })
 
-  it('goes on, naming the visited project, while the browser refuses its storage', async () => {
+  it('goes on, keeping the visited project for the page, while the browser refuses its storage', async () => {
     await useProjects().load()
     vi.stubGlobal('localStorage', {
       getItem: () => { throw new Error('blocked') },
@@ -373,9 +371,9 @@ describe('useProjects().current', () => {
 
     useProjects().remember('alpha')
 
-    expect(useProjects().current.value).toEqual(alpha)
+    expect(useProjects().visited.value).toBe('alpha')
     useProjects().reset()
-    expect(useProjects().current.value).toBeUndefined()
+    expect(useProjects().visited.value).toBeNull()
     vi.unstubAllGlobals()
   })
 })

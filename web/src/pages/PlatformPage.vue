@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
 import TriageSettingsCard from '~/components/TriageSettingsCard.vue'
@@ -58,11 +59,7 @@ const triageAfter = computed(() => {
 
 <template>
   <section class="flex flex-col gap-6">
-    <header>
-      <h1 class="qp-title">
-        {{ platformTitle }}
-      </h1>
-    </header>
+    <PageHead :title="platformTitle" />
 
     <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
     <p v-else-if="load.words.value" role="status" class="text-muted-foreground text-sm">

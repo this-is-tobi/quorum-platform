@@ -6,16 +6,17 @@ import { archiveProject, test as base, confirmProposal, decide, editedFinding, e
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { markResolvedByRule, markRunAsCI, startStack } from './stack'
-import { mainViews, membersAlone, overviewNoRun, signInLocal, viewNamed, welcome, welcomeViewer } from './views'
+import { mainViews, membersAlone, overviewNoRun, signInLocal, switcherOf, viewNamed, welcome, welcomeViewer } from './views'
 
 // WCAG 2.2 AA, checked by axe on every view of `views.ts` (every route, each page's empty and error states, every
-// dialog, sheet and menu open once, every chart in its table view as well), in the light and the dark theme, each at
-// standard and at more contrast, at 1,280 and at 375 pixels: eight tests a view, each titled with its view and its
-// combination, so that a failure says where. In Chromium they all run. Firefox and WebKit run one a view, in the
-// light theme at standard contrast at 1,280 pixels (tagged `@browsers`, Decision 23), as the engines draw a view
-// alike but for what the three do differently. Beside the matrix, in Chromium: no focused element hidden under the
-// header or the bulk bar (2.4.11), no control under 24 by 24 pixels unless the criterion's spacing exception holds
-// (2.5.8), the charts' patterns under forced colours, and nothing moving under reduced motion.
+// dialog and menu open once, every chart in its table view as well), in the light and the dark theme, each at
+// standard and at more contrast, at 1,280 and at 375 pixels: eight tests a view (four for the bar's menu, which a
+// narrow screen alone has), each titled with its view and its combination, so that a failure says where. In Chromium
+// they all run. Firefox and WebKit run one a view, in the light theme at standard contrast at 1,280 pixels, the menu
+// at 375 (tagged `@browsers`, Decision 23), as the engines draw a view alike but for what the three do differently.
+// Beside the matrix, in Chromium: no focused element outside the window or hidden under the header or the bulk bar
+// (2.4.11), no control under 24 by 24 pixels unless the criterion's spacing exception holds (2.5.8), the charts'
+// patterns under forced colours, and nothing moving under reduced motion.
 //
 // The views of the shared server are seeded once in each worker; the tests of a person share one sign-in, taken as a cookie,
 // and each takes the display choices as the two the app keeps (Decision 32), so that none clicks a control it is not about,
@@ -54,6 +55,9 @@ async function holdSession(page: Page, subject: string, seed: Seed) {
 
 /** What a viewport of the width is: the phone's is taller than it is wide. */
 const viewportOf = (width: number) => ({ width, height: width === 375 ? 800 : 720 })
+
+/** The views there are at a width: all of them, less those of another width alone. */
+const thereAt = (views: View[], width: number) => views.filter(view => view.onlyAt === undefined || view.onlyAt === width)
 
 /** Opens a view signed in as its person, and waits until it draws what it has. */
 async function visit(page: Page, view: View, seed: Seed) {
@@ -119,7 +123,7 @@ async function open(page: Page, view: View, seed: Seed, theme: Theme = 'light', 
  * scripts and the choices that view asked for (a refused clipboard, the compact density), which the next must not meet.
  */
 async function eachView(context: BrowserContext, views: View[], seed: Seed, check: (page: Page, view: View) => Promise<void>, width = 1280) {
-  for (const view of views) {
+  for (const view of thereAt(views, width)) {
     const page = await context.newPage()
     try {
       await page.setViewportSize(viewportOf(width))
@@ -195,9 +199,9 @@ async function inBothViews<T>(page: Page, read: () => Promise<T>): Promise<T[]> 
 }
 
 /**
- * Reads the page from its top. A click on a switch scrolls the page to the switch, and a row left under the 48-pixel sticky
- * header is "partially obscured" to axe's target-size rule, which depends on where the page happens to be scrolled and so
- * failed a row of the overview once, in a run that no later run reproduced. From the top the header covers no row.
+ * Reads the page from its top. A click on a switch scrolls the page to the switch, and what axe's target-size rule then
+ * finds "partially obscured" depends on where the page happens to be scrolled: it failed a row of the overview once, in
+ * a run that no later run reproduced.
  */
 async function readFromTheTop<T>(page: Page, read: () => Promise<T>): Promise<T> {
   await page.evaluate(() => window.scrollTo(0, 0))
@@ -357,20 +361,20 @@ const test = base.extend<object, { sharedServer: SharedServer }>({
 })
 
 /**
- * Eight tests a view, one for each combination of theme, contrast and width, each titled with the view and the
- * combination: the page is opened in the theme and the contrast, whose palette the page is first held to wear (the
- * colours axe judges are the ones asked for), and axe reads it, in its chart view and then in its table view.
- * The one at the light theme, standard contrast and 1,280 pixels is tagged `@browsers`, so that Firefox and
- * WebKit run it (Decision 23).
+ * Eight tests a view, one for each combination of theme, contrast and width (four for a view of one width alone), each
+ * titled with the view and the combination: the page is opened in the theme and the contrast, whose palette the page is
+ * first held to wear (the colours axe judges are the ones asked for), and axe reads it, in its chart view and then in
+ * its table view. The one at the light theme, standard contrast and 1,280 pixels, or the view's one width, is tagged
+ * `@browsers`, so that Firefox and WebKit run it (Decision 23).
  */
 function matrix(views: View[], seed: () => Seed) {
   for (const width of widths) {
     test.describe(`at ${width} px`, () => {
       test.use({ viewport: viewportOf(width), reducedMotion: 'reduce' })
-      for (const view of views) {
+      for (const view of thereAt(views, width)) {
         for (const theme of themes) {
           for (const contrast of contrasts) {
-            const everywhere = width === 1280 && theme === 'light' && contrast === 'standard'
+            const everywhere = width === (view.onlyAt ?? 1280) && theme === 'light' && contrast === 'standard'
             const which = `${view.name}, ${theme} theme, ${contrast} contrast, ${width} px`
             test(`finds no WCAG 2.2 AA violation on ${which}`, everywhere ? { tag: '@browsers' } : {}, async ({ page, browserName }) => {
               test.fixme(everywhere && browserName === 'firefox' && crashesFirefox(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding, a claim to label, an empty export, a run, a project\'s settings, the platform page or the audit log')
@@ -413,7 +417,7 @@ test.describe('the views of the shared server', () => {
     })
   }
 
-  test('no focused element is hidden under the header or the bulk bar', async ({ page }) => {
+  test('no focused element is out of sight: outside the window, under the header or under the bulk bar', async ({ page }) => {
     // Each page is walked with Tab forwards and with Shift+Tab back, which takes a press and a look for each stop.
     test.slow()
     await open(page, viewNamed('queue'), { ...shared, project: longQueue })
@@ -423,13 +427,49 @@ test.describe('the views of the shared server', () => {
       await boxes.nth(row).click()
     }
     await expect(page.getByRole('region', { name: 'Bulk triage' })).toContainText('10 selected')
-    await expectNoneHidden(page, 'Tab', 'the queue with ten rows selected', 30)
-    await expectNoneHidden(page, 'Shift+Tab', 'the queue with ten rows selected, backwards', 30)
+    await expectNoneHidden(page, 'Tab', 'the queue with ten rows selected', 25)
+    await expectNoneHidden(page, 'Shift+Tab', 'the queue with ten rows selected, backwards', 25)
 
     await open(page, viewNamed('dashboard'), shared)
     await expectNoneHidden(page, 'Tab', 'the dashboard', 30)
     await expectNoneHidden(page, 'Shift+Tab', 'the dashboard, backwards', 30)
   })
+
+  for (const width of [1360, 375]) {
+    test(`the switcher's search field wears its whole focus ring inside the popup, at ${width} px`, { tag: '@browsers' }, async ({ page }) => {
+      await page.setViewportSize(viewportOf(width))
+      await open(page, viewNamed('project-switcher'), shared)
+      const field = page.getByRole('combobox', { name: 'Search projects', exact: true })
+      await expect(field).toBeFocused()
+      const popup = page.locator('[data-slot="popover-content"]')
+      await popup.evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished)))
+
+      // What the ring leaves on each side inside what the popup clips to, which is its box within its border.
+      const ring = await field.evaluate((element) => {
+        const style = getComputedStyle(element)
+        const reach = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset)
+        const box = element.getBoundingClientRect()
+        const around = element.closest('[data-slot="popover-content"]')!
+        const clip = around.getBoundingClientRect()
+        const inside = { top: clip.top + around.clientTop, left: clip.left + around.clientLeft }
+        return {
+          style: style.outlineStyle,
+          reach,
+          room: {
+            top: box.top - reach - inside.top,
+            left: box.left - reach - inside.left,
+            right: inside.left + around.clientWidth - (box.right + reach),
+            bottom: inside.top + around.clientHeight - (box.bottom + reach),
+          },
+        }
+      })
+
+      expect({ style: ring.style, reach: ring.reach }).toEqual({ style: 'solid', reach: 5 })
+      for (const [side, room] of Object.entries(ring.room)) {
+        expect(room, `the ring's room at the popup's ${side}`).toBeGreaterThanOrEqual(0)
+      }
+    })
+  }
 
   test.describe('under forced colours', () => {
     test.use({ forcedColors: 'active' })
@@ -512,6 +552,8 @@ test.describe('the views of the shared server', () => {
       await open(page, viewNamed('project-settings'), shared)
       const settings = page.getByRole('navigation', { name: 'Settings', exact: true })
       await toldApart(settings.getByRole('link', { name: 'Details', exact: true }), settings.getByRole('link', { name: 'Members', exact: true }), 'the settings\' links')
+      const bar = page.getByRole('navigation', { name: 'Main', exact: true })
+      await toldApart(bar.getByRole('link', { name: 'Settings', exact: true }), bar.getByRole('link', { name: 'Runs', exact: true }), 'the bar\'s pages')
     })
   })
 
@@ -586,47 +628,42 @@ test.describe('the views of the shared server', () => {
     await expect(page.locator('#triage-not-exploitable')).not.toHaveAttribute('aria-invalid', /.*/)
   })
 
-  test('names the brand link and the project switcher while the sidebar is collapsed, which axe finds sound with every target 24 pixels', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('qp-sidebar', 'collapsed'))
-    await open(page, viewNamed('queue'), shared)
-    const sidebar = page.locator('[data-slot="sidebar"][data-collapsible="icon"]')
-    await expect(sidebar).toBeVisible()
-
-    // The words are hidden from sight alone: the links and the switcher keep their names.
-    await expect(sidebar.getByRole('link', { name: 'quorum-platform', exact: true })).toBeVisible()
-    await expect(sidebar.getByRole('button', { name: shared.project })).toBeVisible()
-    expect(await undersized(page)).toEqual([])
-    expect(await axeProblems(page, 'the collapsed sidebar')).toEqual([])
-  })
-
   test.describe('at 375 pixels', () => {
     test.use({ viewport: viewportOf(375) })
 
-    test('opens the sidebar as a sheet that axe finds sound, whose links take the room, and which a choice closes', async ({ page }) => {
+    test('the menu of the bar, at 375 px, which axe finds sound with every target 24 pixels, closes on Escape and on a choice', async ({ page }) => {
       await open(page, viewNamed('queue'), shared)
+      // The brand shows its mark alone and keeps its name, and the switcher keeps the project's.
+      await expect(page.getByRole('link', { name: 'quorum-platform', exact: true })).toBeVisible()
+      await expect(switcherOf(page)).toHaveText(shared.project)
       await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
 
-      await page.getByRole('button', { name: 'Open the menu' }).click()
-      const sheet = page.getByRole('dialog', { name: 'Sidebar', exact: true })
-      await expect(sheet).toBeVisible()
-      await expect(sheet.getByRole('link', { name: 'Runs', exact: true })).toBeVisible()
-      // The sheet slides in: the checks wait for it to settle.
-      await settle(page, 'the sidebar sheet')
+      const button = page.getByRole('button', { name: 'Menu', exact: true })
+      await button.click()
+      const menu = page.getByRole('dialog', { name: 'Menu', exact: true })
+      await expect(menu.getByRole('link', { name: 'Runs', exact: true })).toBeVisible()
+      await settle(page, 'the menu of the bar')
 
       expect(await undersized(page)).toEqual([])
-      expect(await axeProblems(page, 'the sidebar sheet')).toEqual([])
+      expect(await axeProblems(page, 'the menu of the bar')).toEqual([])
 
-      await sheet.getByRole('link', { name: 'Runs', exact: true }).click()
+      await page.keyboard.press('Escape')
+      await expect(menu).toBeHidden()
+      await expect(button).toBeFocused()
+
+      await button.click()
+      await menu.getByRole('link', { name: 'Runs', exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`/projects/${shared.project}/runs$`))
-      await expect(sheet).toBeHidden()
+      await expect(menu).toBeHidden()
     })
   })
 })
 
 /**
- * Tabs through the page, a stop at a time, from the top (or from the bottom, backwards), and fails with the stops that sit
- * under the header or under the bulk bar (2.4.11): a focused control must be wholly seen. The header's own controls, the
- * sidebar's and the bar's are not hidden by what they are part of, and a stop is read once the browser has scrolled it into view.
+ * Tabs through the page, a stop at a time, from the top (or from the bottom, backwards), and fails with the stops that are
+ * not wholly seen (2.4.11): above the window or under the header, below the window or under the bulk bar. The header's own
+ * controls and the bulk bar's are not hidden by what they are part of, and a stop is read once the browser has scrolled it
+ * into view.
  */
 async function expectNoneHidden(page: Page, key: 'Tab' | 'Shift+Tab', where: string, atLeast: number) {
   await page.evaluate((direction) => {
@@ -668,23 +705,25 @@ async function expectNoneHidden(page: Page, key: 'Tab' | 'Shift+Tab', where: str
         name,
         top: box.top,
         bottom: box.bottom,
-        headerBottom: header?.getBoundingClientRect().bottom ?? 0,
-        barTop: bar?.getBoundingClientRect().top ?? Infinity,
-        // Only the site's own header, the sidebar and the bar are no part of what they hide: a page's head and a chart card's
-        // are `header` elements too, and the sticky header can hide them. The skip link is drawn over the header when it has
-        // the focus, which is what it is for.
-        ofTheChrome: (header?.contains(element) ?? false) || element.closest('[data-slot="sidebar"], [data-slot="bulk-bar"]') !== null || element.matches('a[href="#main"]'),
+        // The room a focused control has: from the foot of the site's header, or from the window's top once the page has
+        // scrolled the header away (the bar at the top is not sticky), to the top of the bulk bar, or the window's end.
+        roomTop: Math.max(0, header?.getBoundingClientRect().bottom ?? 0),
+        roomBottom: Math.min(window.innerHeight, bar?.getBoundingClientRect().top ?? Infinity),
+        // Only the site's own header and the bulk bar are no part of what they hide: a page's head and a chart card's are
+        // `header` elements too, and are the page's. The skip link is drawn over the header when it has the focus, which is
+        // what it is for.
+        ofTheChrome: (header?.contains(element) ?? false) || element.closest('[data-slot="bulk-bar"]') !== null || element.matches('a[href="#main"]'),
       }
     })
     if (read === null) {
       break
     }
     stops += 1
-    if (!read.ofTheChrome && (read.top < read.headerBottom - 0.5 || read.bottom > read.barTop + 0.5)) {
-      hidden.push(`${read.name}: from ${Math.round(read.top)} to ${Math.round(read.bottom)}, between the header's ${Math.round(read.headerBottom)} and the bar's ${read.barTop}`)
+    if (!read.ofTheChrome && (read.top < read.roomTop - 0.5 || read.bottom > read.roomBottom + 0.5)) {
+      hidden.push(`${read.name}: from ${Math.round(read.top)} to ${Math.round(read.bottom)}, with room from ${Math.round(read.roomTop)} to ${Math.round(read.roomBottom)}`)
     }
   }
-  expect(hidden, `a focused element is under the header or the bulk bar on ${where}`).toEqual([])
+  expect(hidden, `a focused element is not wholly seen on ${where}: above the window or under the header, below the window or under the bulk bar`).toEqual([])
   // A first press that lands on the body, or a walk that ends at once, measures nothing: the page must have this many stops.
   expect(stops, `${key} on ${where} reached ${stops} stops, a walk of at least ${atLeast}`).toBeGreaterThanOrEqual(atLeast)
 }

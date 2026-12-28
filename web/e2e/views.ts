@@ -48,6 +48,8 @@ export interface View {
   before?: (page: Page) => Promise<void>
   /** What a person does on the opened view to reach the state it names (a tab, a dialog), which a reload undoes. */
   steps?: (page: Page, where: Where) => Promise<void>
+  /** The one width the view is there at, for a part a narrow screen alone has; every width when there is none. */
+  onlyAt?: 375
 }
 
 const heading = (name: string | RegExp) => (page: Page) => page.getByRole('heading', { name })
@@ -156,15 +158,23 @@ async function openPersonMenu(page: Page) {
   await page.getByRole('button', { name: people.admin.name }).click()
 }
 
-/** Opens the project switcher's popup, in the sidebar, or on a phone in the sheet the header's button opens. */
+/** Opens the bar's menu, which a screen under 940 pixels has in the place of the bar's pages. */
+async function openBarMenu(page: Page) {
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+}
+
+/**
+ * The project switcher's button, beside the brand in the bar. It alone of the bar's buttons holds a project's name: under
+ * 940 pixels the bar's Menu button opens a popup too.
+ */
+export function switcherOf(page: Page) {
+  return page.locator('header button[aria-haspopup="dialog"]').filter({ has: page.locator('[data-shown-text]') }).first()
+}
+
+/** Opens the project switcher's popup, in the bar of a project's pages. */
 async function openSwitcher(page: Page) {
-  const sheet = page.getByRole('button', { name: 'Open the menu' })
-  const switcher = page.locator('[data-slot="sidebar"] button[aria-haspopup="dialog"]')
-  // The shell is drawn when one of the two is: the sidebar's own button, or the header's that opens the sheet.
-  await expect(sheet.or(switcher)).toBeVisible()
-  if (await sheet.isVisible()) {
-    await sheet.click()
-  }
+  const switcher = switcherOf(page)
+  await expect(switcher).toBeVisible()
   await switcher.click()
 }
 
@@ -560,7 +570,8 @@ export const mainViews: View[] = [
   { name: 'audit-log-empty', path: () => '/settings/audit', as: people.admin.subject, ready: page => page.getByText('Nothing is recorded yet.', { exact: true }), before: answerNoEntry },
   { name: 'audit-log-no-match', path: ({ empty }) => `/settings/audit?what=runs&project=${empty}`, as: people.admin.subject, ready: page => page.getByText('Nothing recorded matches.', { exact: true }) },
   { name: 'person-menu', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('menu'), steps: openPersonMenu },
-  { name: 'project-switcher', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('listbox'), steps: openSwitcher },
+  { name: 'project-switcher', path: ({ project }) => `/projects/${project}/runs`, as: people.admin.subject, ready: page => page.getByRole('listbox'), steps: openSwitcher },
+  { name: 'bar-menu', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Menu', exact: true }), steps: openBarMenu, onlyAt: 375 },
   { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },
 ]
 

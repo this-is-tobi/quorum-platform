@@ -33,7 +33,7 @@ export type Outcome
  * pressed button's action named in `recording` for as long as the platform takes, so that the page disables every button
  * and the pressed one says `Recording…`. A decision sends the run the person was shown, the decision it replaces and how
  * long they took, so that two people deciding at once get a conflict (PF61), which answers with the decision that won,
- * and the loser is shown it. The sidebar's count is read again after each one. A finding the page has left (the scope
+ * and the loser is shown it. The bar's count is read again after each one. A finding the page has left (the scope
  * ends) is told no answer: nothing it records or refuses is the page's any more.
  */
 export function useDecide(target: Target) {

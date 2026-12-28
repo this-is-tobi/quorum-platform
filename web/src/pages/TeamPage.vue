@@ -3,7 +3,10 @@ import type { components } from '~/types/api'
 import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import DeleteTeamDialog from '~/components/DeleteTeamDialog.vue'
+import PageHead from '~/components/PageHead.vue'
+import PagerLine from '~/components/PagerLine.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
+import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import RoleSelect from '~/components/RoleSelect.vue'
 import ShownText from '~/components/ShownText.vue'
 import TeamDialog from '~/components/TeamDialog.vue'
@@ -24,6 +27,7 @@ import { shownText } from '~/lib/shown-text'
 import { failureWords, problemTitle } from '~/lib/words/problems'
 import { archivedBadge } from '~/lib/words/projects'
 import { identity, roleOptions, roleWord } from '~/lib/words/settings'
+import { pageNames } from '~/lib/words/shell'
 import { changeTeamAction, noSuchTeam, personAdded, personRemoved, removeFrom, roleOnOf, teamDeleted, teamLine, teamNotSent, teamOnProject, teamRenamed, teamsAction, teamWhat, teamWords } from '~/lib/words/teams'
 
 /**
@@ -93,12 +97,12 @@ watch(slug, () => {
 const denied = computed(() => ({ role: session.role(), action: changeTeamAction, can: rolesWith('members.write') }))
 const refusalWords = (error: unknown) => error instanceof ApiProblem ? problemTitle(error, denied.value) : failureWords(teamNotSent, error)
 
-const title = useTemplateRef<HTMLElement>('titleElement')
+const head = useTemplateRef('headElement')
 // The control that made a change may leave with it: the focus goes to the one that took its row's place, else to the heading.
 async function placeFocus(next?: string) {
   await nextTick()
   if (focusLost()) {
-    ;((next === undefined ? null : document.getElementById(next)) ?? title.value)?.focus()
+    ;((next === undefined ? null : document.getElementById(next)) ?? head.value)?.focus()
   }
 }
 
@@ -201,24 +205,24 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
   </section>
 
   <section v-else class="flex flex-col gap-6">
-    <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-      <div class="min-w-0">
-        <h1 ref="titleElement" tabindex="-1" class="qp-title wrap-anywhere">
-          <ShownText :text="team?.name ?? slug" />
-        </h1>
-        <p v-if="team !== undefined" class="text-muted-foreground mt-1 text-sm">
+    <PagerLine class="[&_[data-here]]:font-mono" :back="{ label: pageNames.teams, to: { name: 'teams' } }" :here="slug" />
+    <PageHead ref="headElement" :title="team?.name ?? slug">
+      <template #lead>
+        <p v-if="team !== undefined">
           {{ teamLine(team.members.length, team.projects.length) }}
         </p>
-      </div>
-      <div v-if="team !== undefined && mayWrite" class="flex flex-wrap gap-2">
-        <Button :id="renameId" type="button" variant="outline" @click="before(renameId, () => renaming = true)">
-          {{ teamWords.rename }}
-        </Button>
-        <Button :id="deleteId" type="button" variant="outline" @click="before(deleteId, () => deleting = true)">
-          {{ teamWords.delete }}
-        </Button>
-      </div>
-    </header>
+      </template>
+      <template #actions>
+        <template v-if="team !== undefined && mayWrite">
+          <Button :id="renameId" type="button" variant="outline" @click="before(renameId, () => renaming = true)">
+            {{ teamWords.rename }}
+          </Button>
+          <Button :id="deleteId" type="button" variant="outline" @click="before(deleteId, () => deleting = true)">
+            {{ teamWords.delete }}
+          </Button>
+        </template>
+      </template>
+    </PageHead>
 
     <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
     <p v-else-if="team === undefined" role="status" class="text-muted-foreground min-h-5 text-sm">
@@ -369,7 +373,9 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
             </Table>
 
             <template v-if="mayWrite">
-              <p v-if="free.length === 0" class="text-muted-foreground text-sm">
+              <!-- With no list, the page cannot say which projects the team has no role on. -->
+              <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
+              <p v-else-if="free.length === 0" class="text-muted-foreground text-sm">
                 {{ teamWords.everyProject }}
               </p>
               <form v-else class="grid max-w-xl gap-3" @submit.prevent="before(projectId, () => void addProject())">

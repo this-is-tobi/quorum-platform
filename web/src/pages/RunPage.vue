@@ -3,6 +3,7 @@ import { Clock, Download, OctagonX, SearchX } from '@lucide/vue'
 import { computed, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { percent } from '~/components/charts/scale'
+import PagerLine from '~/components/PagerLine.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import RunProvenance from '~/components/RunProvenance.vue'
 import ShownText from '~/components/ShownText.vue'
@@ -16,6 +17,8 @@ import { useSession } from '~/composables/useSession'
 import { api, ApiProblem } from '~/lib/api'
 import { runQueue } from '~/lib/filters'
 import { coverageWords, profileColumns, runPage, runTitle, runWords } from '~/lib/words/run'
+import { pageNames } from '~/lib/words/shell'
+import { numbered } from '~/lib/words/values'
 
 /**
  * A run (the design's 5.7): who sent it and how (a CI job's claims, with their links to the forge, in a line of their own), when it ran, then cards: each profile with its stages, the files it
@@ -71,6 +74,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
 
 <template>
   <section class="flex flex-col gap-6">
+    <PagerLine v-if="!notFound" :back="{ label: pageNames.runs, to: { name: 'runs', params: { project } } }" :here="numbered(number)" />
     <Empty v-if="notFound">
       <EmptyHeader>
         <EmptyMedia variant="icon">

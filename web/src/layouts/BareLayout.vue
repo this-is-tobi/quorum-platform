@@ -4,7 +4,7 @@ import { useDocumentTitle } from '~/composables/useDocumentTitle'
 
 /**
  * The frame of the pages a person sees before they have a role (Decision 16): the sign-in pages and the
- * no-role page, a centred sheet on the page's ground with no sidebar and no header, since there is nothing
+ * no-role page, a centred sheet on the page's ground with no bar, since there is nothing
  * of the organization to show yet. The platform's mark stands above the page. The page is its main region.
  */
 useDocumentTitle()

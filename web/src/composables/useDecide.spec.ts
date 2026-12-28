@@ -107,7 +107,7 @@ describe('useDecide', () => {
     expect(await decide.decide('true', { axis: 'judgement', value: 'true' })).toEqual({ kind: 'refused', words: 'The decision did not reach the platform: no route<U+202E>. Try again.' })
   })
 
-  it('reads the sidebar\'s counts again after a decision and after an undo, and not after a refusal', async () => {
+  it('reads the bar\'s count again after a decision and after an undo, and not after a refusal', async () => {
     fake.answer(post, { status: 201, body: made })
     const { decide } = deciding()
 

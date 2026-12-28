@@ -181,9 +181,9 @@ export async function newTeam(admin: APIRequestContext, team: { slug: string, na
 }
 
 /** Adds a project, as whoever the request context is signed in as, which must be an admin. */
-export async function newProject(request: APIRequestContext, slug: string): Promise<void> {
+export async function newProject(request: APIRequestContext, slug: string, name = slug): Promise<void> {
   await sent(await request.post('/v1/projects', {
-    data: { repository: `https://code.example.com/example/${slug}`, name: slug, slug, defaultBranch: 'main' },
+    data: { repository: `https://code.example.com/example/${slug}`, name, slug, defaultBranch: 'main' },
     headers: header,
   }), `adding the project ${slug}`)
 }

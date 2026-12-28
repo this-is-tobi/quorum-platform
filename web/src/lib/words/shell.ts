@@ -1,17 +1,11 @@
 import type { components } from '~/types/api'
 import { shownText } from '~/lib/shown-text'
-import { count, plural, relativeTime } from '~/lib/words/values'
+import { plural, relativeTime } from '~/lib/words/values'
 
 type LastRun = Pick<components['schemas']['ProjectLastRun'], 'receivedAt' | 'status'>
 
-/** The platform's name, in the sidebar's head and at the end of the document's title. */
+/** The platform's name, at the head of the bar and at the end of the document's title. */
 export const productName = 'quorum-platform'
-
-/** The sidebar's group of the organization's pages. */
-export const organizationLabel = 'Organization'
-
-/** The sidebar's group of an admin's pages. */
-export const administrationLabel = 'Administration'
 
 /**
  * The releases of quorum the platform reads, from the first it holds to the last, wherever the platform says what it
@@ -21,7 +15,7 @@ export function releaseRange(first: string, last: string, between = ' to '): str
   return `${first}${between}${last.replace(/\.\d+$/, '.x')}`
 }
 
-/** The sidebar's foot: the releases of quorum the platform reads, as the platform's config says them. */
+/** The foot of the person's menu: the releases of quorum the platform reads, as the platform's config says them. */
 export function readsQuorum(first: string, last: string): string {
   return `Reads quorum ${releaseRange(first, last, '–')}`
 }
@@ -31,39 +25,24 @@ export function readsResultsOf(first: string, last: string): string {
   return `Reads results of quorum ${releaseRange(first, last)}`
 }
 
-/** The tooltip of the sidebar's foot. */
+/** The foot of the person's menu, under what the platform reads: the platform's own version. */
 export function platformVersion(version: string): string {
   return `${productName} ${version}`
 }
 
-/** The header's button while the sidebar is shown. */
-export const hideSidebar = 'Hide the sidebar'
-
-/** The header's button while the sidebar is hidden. */
-export const showSidebar = 'Show the sidebar'
-
-/** The header's button on a narrow screen, which opens the sidebar as a sheet. */
-export const openMenu = 'Open the menu'
-
-/** The sheet's button that closes it. */
-export const closeMenu = 'Close the menu'
-
 /** The first link of the page, to the page's content. */
 export const skipToPage = 'Skip to the page'
 
-/** The name of the sidebar's navigation. */
+/** The name of the bar's navigation. */
 export const mainNavLabel = 'Main'
 
-/** The name of the header's breadcrumbs. */
-export const breadcrumbLabel = 'Breadcrumb'
-
-/** The name of the button that opens the crumbs a narrow header folds away. */
-export const earlierPages = 'Earlier pages'
+/** The button that opens the bar's pages on a narrow screen. */
+export const menuLabel = 'Menu'
 
 /** The name of the switcher's list of projects. */
 export const switcherLabel = 'Choose a project'
 
-/** What the sidebar's items, the crumbs and the document's title call each page. */
+/** What the bar's items, the lines above a title and the document's title call each page. */
 export const pageNames = {
   overview: 'Overview',
   projects: 'Projects',
@@ -85,11 +64,6 @@ export const pageNames = {
 
 /** What the count beside `Findings` is of, which only a screen reader hears. */
 export const undecidedHidden = ' undecided'
-
-/** A sidebar item's tooltip while the sidebar is collapsed: its name, and the count it holds. */
-export function navTooltip(label: string, undecided?: number): string {
-  return undecided === undefined ? label : `${label}, ${count(undecided)}${undecidedHidden}`
-}
 
 /** The switcher's search field. */
 export const searchProjects = 'Search projects'
@@ -201,9 +175,6 @@ export const reloadLabel = 'Reload'
 
 /** What the dialog that asks a person to confirm it is them is called while its code loads, and when it did not. */
 export const stepUpDialogName = 'the dialog'
-
-/** The breadcrumbs' separator, which the breadcrumb draws as an icon. */
-export const crumbSeparator = '›'
 
 /** What joins the parts of the document's title. */
 export const titleJoiner = ' · '

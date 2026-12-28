@@ -14,7 +14,6 @@ function attributes() {
     theme: root().dataset.theme,
     contrast: root().dataset.contrast,
     density: root().dataset.density,
-    sidebar: root().dataset.sidebar,
   }
 }
 
@@ -24,7 +23,7 @@ function run(): void {
 }
 
 afterEach(() => {
-  for (const name of ['theme', 'contrast', 'density', 'sidebar']) {
+  for (const name of ['theme', 'contrast', 'density']) {
     delete root().dataset[name]
   }
   vi.unstubAllGlobals()
@@ -38,15 +37,14 @@ describe('the script before the first paint', () => {
     expect(script).toContain('qp-')
   })
 
-  it('sets what the person chose on the root, and not the sidebar, which the kit\'s provider reads when it starts', () => {
+  it('sets what the person chose on the root', () => {
     localStorage.setItem('qp-theme', 'dark')
     localStorage.setItem('qp-contrast', 'more')
     localStorage.setItem('qp-density', 'compact')
-    localStorage.setItem('qp-sidebar', 'collapsed')
 
     run()
 
-    expect(attributes()).toEqual({ theme: 'dark', contrast: 'more', density: 'compact', sidebar: undefined })
+    expect(attributes()).toEqual({ theme: 'dark', contrast: 'more', density: 'compact' })
   })
 
   it('sets the other values the app writes', () => {
@@ -55,20 +53,20 @@ describe('the script before the first paint', () => {
 
     run()
 
-    expect(attributes()).toEqual({ theme: 'light', contrast: 'standard', density: undefined, sidebar: undefined })
+    expect(attributes()).toEqual({ theme: 'light', contrast: 'standard', density: undefined })
   })
 
   it('sets nothing while nothing is chosen, the system leading', () => {
     run()
 
-    expect(attributes()).toEqual({ theme: undefined, contrast: undefined, density: undefined, sidebar: undefined })
+    expect(attributes()).toEqual({ theme: undefined, contrast: undefined, density: undefined })
   })
 
   it('sets nothing, and does not throw, while the storage refuses', () => {
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked') } })
 
     expect(run).not.toThrow()
-    expect(attributes()).toEqual({ theme: undefined, contrast: undefined, density: undefined, sidebar: undefined })
+    expect(attributes()).toEqual({ theme: undefined, contrast: undefined, density: undefined })
   })
 
   it.each([
@@ -81,6 +79,6 @@ describe('the script before the first paint', () => {
 
     run()
 
-    expect(attributes()).toEqual({ theme: undefined, contrast: undefined, density: undefined, sidebar: undefined })
+    expect(attributes()).toEqual({ theme: undefined, contrast: undefined, density: undefined })
   })
 })

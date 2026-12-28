@@ -35,7 +35,7 @@ It runs in the foreground, until `make compose-down` in another terminal ends it
 platform-1  | sign in at http://localhost:8080/sign-in/local with the code ABCD-EFGH-JKMN (valid 10 minutes, once)
 ```
 
-Open that address and type the code: the page `Sign in on this machine` asks for it as `One-time code`. The case, the dashes and the spaces do not matter, [the code](#the-code) says the rest. With the code spent, you are the local admin, and you land on the first run, where [your first upload](./30-your-first-upload.md) begins. The sidebar's `Platform` page, at `/settings/platform`, says what the platform chose, and two of its lines are what Compose makes of this machine:
+Open that address and type the code: the page `Sign in on this machine` asks for it as `One-time code`. The case, the dashes and the spaces do not matter, [the code](#the-code) says the rest. With the code spent, you are the local admin, and you land on the first run, where [your first upload](./30-your-first-upload.md) begins. The `Platform` page, at `/settings/platform`, says what the platform chose, and two of its lines are what Compose makes of this machine:
 
 ```text
 transport: plaintext on this machine's loopback

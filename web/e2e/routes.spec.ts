@@ -3,6 +3,7 @@ import type { Stack } from './stack'
 import { expect, freshSlug, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 import { startStack } from './stack'
+import { switcherOf } from './views'
 
 // Decision 17: every address of 0.1.0 still opens a page, on the address it has now, with its query kept, and an
 // address no route owns opens the not-found page inside the shell. Each case is a 0.1.0 address, the path and the
@@ -113,11 +114,68 @@ test.describe('on the shared server, as the admin', () => {
     await endsAt(page, '/nothing/here')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nothing here: /nothing/here is no page of the platform.')
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Nothing here')
     await expect(page).toHaveTitle('Nothing here · quorum-platform')
 
     await page.getByRole('link', { name: 'Go to the overview' }).click()
     await expect(page.getByRole('heading', { level: 1, name: notFound })).toHaveCount(0)
+  })
+
+  test('cuts a long project name short in the bar, so that the window scrolls no sideways and every page is reached', async ({ page, playwright }) => {
+    const admin = await signedIn(playwright, people.admin.subject)
+    const long = freshSlug('long')
+    // A hundred characters, the most a name takes, with no space where a line could break.
+    const name = long.padEnd(100, 'w')
+    await newProject(admin, long, name)
+    await admin.dispose()
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+    for (const width of [1360, 940, 320]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto(`/projects/${long}`)
+      await expect(switcherOf(page)).toHaveAccessibleName(name)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      expect(await overflow(), `the dashboard at ${width} pixels`).toBe(0)
+
+      // Under 940 pixels the pages are in the bar's menu.
+      if (width < 940) {
+        await page.getByRole('button', { name: 'Menu', exact: true }).click()
+      }
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings', exact: true }).click()
+      await endsAt(page, `/projects/${long}/settings`)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      expect(await overflow(), `the settings at ${width} pixels`).toBe(0)
+    }
+  })
+
+  test('gives a list of projects that did not load a row of its own in the bar, where its sentence is not squeezed', { tag: '@browsers' }, async ({ page }) => {
+    await page.route(/\/v1\/projects\?/, route => route.fulfill({
+      status: 500,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({ status: 500, code: 'internal', title: 'Something went wrong on the platform\'s side.' }),
+    }))
+    const bar = page.getByRole('banner')
+    const notice = bar.getByRole('alert')
+
+    for (const width of [1360, 1000, 700, 320]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/projects/any/runs')
+      await expect(notice).toContainText('Projects did not load: Something went wrong on the platform\'s side. Reload to try again.')
+      await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible()
+
+      // The notice spans the bar's row, within its padding: it is in no slot beside the brand and the pages.
+      const spare = await notice.evaluate((element) => {
+        const row = element.closest('header')!.firstElementChild!
+        const style = getComputedStyle(row)
+        return row.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight) - element.getBoundingClientRect().width
+      })
+      expect(Math.round(spare), `the row the notice leaves at ${width} pixels`).toBe(0)
+      // A whole row holds the sentence in two lines, and the narrowest screen's in three.
+      const lines = await notice.locator('p').evaluate(element => Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight)))
+      expect(lines, `the lines of the sentence at ${width} pixels`).toBeLessThanOrEqual(width < 640 ? 3 : 2)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `sideways at ${width} pixels`).toBe(0)
+      // No slash stands before a sentence, which is no step of a path.
+      await expect(bar.getByText('/', { exact: true })).toHaveCount(0)
+    }
   })
 
   test('draws what a person typed in an address as text, hidden characters made visible', async ({ page }) => {
