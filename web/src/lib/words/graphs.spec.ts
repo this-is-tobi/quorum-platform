@@ -3,6 +3,7 @@ import {
   ageBinWords,
   ageColumns,
   ageDescription,
+  ageLead,
   ageTip,
   agreementWords,
   coverageColumns,
@@ -19,17 +20,19 @@ import {
   heldColumns,
   heldDescription,
   heldGroupings,
+  heldLead,
   heldRange,
   heldText,
   heldTip,
   judgementColumns,
   judgementDescription,
-  judgementLegend,
+  judgementDotNote,
+  judgementLead,
   judgementNames,
   judgementTimeTip,
   keptColumns,
   keptDescription,
-  keptLegend,
+  keptNotes,
   keptTip,
   keptWords,
   noDueDates,
@@ -40,6 +43,8 @@ import {
   openEndTip,
   openSegmentTip,
   shortDate,
+  thisWeek,
+  timeLines,
   tokensTip,
   tooFewJudged,
   tookTip,
@@ -54,10 +59,10 @@ describe('the graphs\' titles, captions and table headers', () => {
     expect(graphTitles).toEqual({
       openByProject: 'Open findings by judgement, per project',
       openByProfile: 'Open findings by judgement, per profile',
-      kept: 'Kept findings per run, new and seen before',
-      age: 'Age of undecided findings',
-      judgement: 'Time to a first judgement, by week',
-      held: 'How often the panel\'s kept claims held, when a person judged them',
+      kept: 'What each run kept',
+      age: 'How long they have waited',
+      judgement: 'How soon a first judgement comes',
+      held: 'How often the panel was right',
       coverage: 'Coverage of each run',
       usage: 'Time and tokens per run',
     })
@@ -91,19 +96,28 @@ describe('the graphs\' titles, captions and table headers', () => {
     expect(usageColumns).toEqual({ run: 'Run', took: 'Took', tokensIn: 'Tokens in', tokensOut: 'Tokens out', cost: 'Cost' })
   })
 
-  it('gives the legends their words', () => {
+  it('gives the judgements and the kept findings their words', () => {
     expect(judgementNames).toEqual({ undecided: 'undecided', true: 'true', 'not-exploitable': 'not exploitable', false: 'false' })
-    expect(keptLegend).toEqual({ new: 'new', seen: 'seen before' })
     expect(keptWords).toEqual({ publicView: 'public', noGaps: 'none' })
-    expect(judgementLegend(5)).toEqual({ median: 'median', p90: '90th percentile', hollow: 'fewer than 5 judged' })
+    expect(keptNotes).toEqual({ seats: 'Filled seats are findings seen for the first time.', bars: 'The solid part is findings seen for the first time.' })
+  })
+
+  it('says under each title of how the judging goes what its graph draws', () => {
+    expect(ageLead(1)).toBe('Undecided findings, since a run first found them.')
+    expect(ageLead(20)).toBe('Undecided findings. One seat stands for 20.')
+    expect(judgementLead).toBe('The dot is the median, the line reaches the slowest tenth.')
+    expect(judgementDotNote(5)).toBe('A hollow dot is a week with fewer than 5 judged.')
+    expect(heldLead).toBe('The band is the likely range. Of the findings it kept that a person judged, by')
+    expect(thisWeek).toBe('this week')
+    expect(timeLines).toEqual({ hour: '1 hour', day: '1 day', week: '1 week' })
   })
 
   it('words the held graph\'s select and its three groupings', () => {
     expect(groupByLabel).toBe('Group by')
     expect(heldGroupings).toEqual([
-      { value: 'agreement', label: 'By agreement' },
-      { value: 'level', label: 'By level' },
-      { value: 'profile', label: 'By profile' },
+      { value: 'agreement', label: 'agreement' },
+      { value: 'level', label: 'level' },
+      { value: 'profile', label: 'profile' },
     ])
   })
 
@@ -162,9 +176,9 @@ describe('the words of the kept findings per run (G2)', () => {
 
 describe('the words of the age of undecided findings (G3)', () => {
   it('words the four bins, and the end of the last', () => {
-    expect(ageBinWords('0-7')).toBe('0–7 days')
-    expect(ageBinWords('8-30')).toBe('8–30 days')
-    expect(ageBinWords('31-90')).toBe('31–90 days')
+    expect(ageBinWords('0-7')).toBe('0 to 7 days')
+    expect(ageBinWords('8-30')).toBe('8 to 30 days')
+    expect(ageBinWords('31-90')).toBe('31 to 90 days')
     expect(ageBinWords('91-')).toBe('over 90 days')
     expect(ageBinWords('a-later-bin')).toBe('a-later-bin')
   })
@@ -176,7 +190,7 @@ describe('the words of the age of undecided findings (G3)', () => {
   })
 
   it('says a column\'s tooltip', () => {
-    expect(ageTip(8, '31-90')).toEqual(['8 undecided', '31–90 days old'])
+    expect(ageTip(8, '31-90')).toEqual(['8 undecided', '31 to 90 days old'])
     expect(ageTip(0, '91-')).toEqual(['0 undecided', 'over 90 days old'])
   })
 })

@@ -1,5 +1,5 @@
 import type { components } from '~/types/api'
-import { gapWords } from './quorum'
+import { gapWords } from './unread'
 import { plural } from './values'
 
 type HistoryItem = components['schemas']['HistoryItem']

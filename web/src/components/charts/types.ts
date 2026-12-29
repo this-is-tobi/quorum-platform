@@ -16,9 +16,9 @@ export interface Segment {
   label?: string
 }
 
-/** One entry of a legend: a mark's swatch, or the key of a line or a point. */
+/** One entry of a legend: a mark's swatch. */
 export interface LegendEntry {
-  mark: Mark | 'median' | 'p90' | 'hollow'
+  mark: Mark
   label: string
 }
 
@@ -73,6 +73,18 @@ export interface LinePoint {
   p90?: number
   hollow: boolean
   tip: Tip
+}
+
+/** A run's column: the findings it kept, the new ones apart, where it opens, what a pointer over it reads, and what is noted under it. */
+export interface RunColumn {
+  key: string
+  label: string
+  to: RouteLocationRaw
+  found: number
+  seen: number
+  tip: Tip
+  gap: boolean
+  note?: string
 }
 
 /** A row of the dots with intervals: the findings judged, those that held, the interval around their share, the words beside it and what a pointer over it reads. */

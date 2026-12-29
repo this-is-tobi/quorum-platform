@@ -274,6 +274,51 @@ export function changedResult(name: string, edit: (result: Record<string, unknow
   return { name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(result)) }
 }
 
+// The folders of `newLargeProject` and how many findings each holds: one far larger than the rest, so that a judgement of one
+// finding is a sliver of its bar, past a thousand in all, so that the half circle holds a long number, and more folders
+// than the dashboard lists.
+const largeFolders = [['apps/checkout', 1100], ['apps/ledger', 20], ['packages/auth', 10], ['services/webhooks', 8], ['services/exports', 6], ['packages/http', 4], ['.github/workflows', 3], ['src/a', 2], ['src/b', 1], ['.', 1]] as const
+
+/** A result of one finding a file, so many in each folder named. */
+function folderedResult(folders: ReadonlyArray<readonly [string, number]>): { name: string, mimeType: string, buffer: Buffer } {
+  return changedResult('minimal', (result) => {
+    const [template] = result.kept as Array<Record<string, unknown>>
+    const files = folders.flatMap(([folder, held]) => Array.from({ length: held }, (_, at) => `${folder === '.' ? '' : `${folder}/`}part-${at + 1}.ts`))
+    result.kept = files.map((file, at) => {
+      const sum = (at + 1).toString(16).padStart(16, '0')
+      return { ...template, file, id: sum.slice(4), fingerprint: `${sum}:1` }
+    })
+    const meta = result.meta as { profiles: Record<string, { coverage: unknown[] }> }
+    meta.profiles['code-review']!.coverage = files.map(file => ({ file, status: 'reviewed' }))
+  })
+}
+
+/** Adds a project of one result, with one finding a file, so many in each folder named. */
+export async function newProjectInFolders(request: APIRequestContext, slug: string, folders: ReadonlyArray<readonly [string, number]>): Promise<void> {
+  await newProject(request, slug)
+  const stored = await upload(request, slug, folderedResult(folders))
+  expect(stored.status(), await stored.text()).toBe(201)
+}
+
+/** Adds a project whose findings are too many for a seat each, one of its largest folder judged each way. */
+export async function newLargeProject(request: APIRequestContext, slug: string): Promise<void> {
+  await newProjectInFolders(request, slug, largeFolders)
+  const [first, second, third] = await queueOf(request, slug, 'folder:apps/checkout')
+  await decide(request, slug, first!.number, { axis: 'judgement', value: 'true', elapsedMs: 4000 })
+  await decide(request, slug, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
+  await decide(request, slug, third!.number, { axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path', elapsedMs: 4000 })
+}
+
+/** Adds a project whose open findings are all suppressed. */
+export async function newSuppressedProject(request: APIRequestContext, slug: string): Promise<void> {
+  await newProject(request, slug)
+  const stored = await upload(request, slug, resultFile('minimal'))
+  expect(stored.status(), await stored.text()).toBe(201)
+  for (const { number } of await queueOf(request, slug)) {
+    await decide(request, slug, number, { axis: 'suppression', value: 'suppressed', recheck: 'row', elapsedMs: 4000 })
+  }
+}
+
 /**
  * A result of one verdict in each function named, made from `minimal`'s, whose fingerprints say which generation of the code they are
  * of: a result of generation 2 that follows one of generation 1 finds the same findings in the same functions under new fingerprints,

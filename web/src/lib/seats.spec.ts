@@ -1,7 +1,7 @@
 import type { JudgedCounts, Room, Seating } from './seats'
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { countedOf, countsOf, freeSeats, judged, pageRoom, rowRoom, seatsOf } from './seats'
+import { countedOf, countsOf, findingsPerSeat, freeSeats, judged, pageRoom, rowRoom, seatsOf } from './seats'
 
 function counts(undecided: number, held = 0, notExploitable = 0, rejected = 0): JudgedCounts {
   return { undecided, true: held, 'not-exploitable': notExploitable, false: rejected }
@@ -137,5 +137,11 @@ describe('countsOf', () => {
     const filter = { project: 'acme', q: 'status:open judgement:not-exploitable' }
 
     expect(countedOf({ ...group, notExploitable: { count: 4, filter } })['not-exploitable']).toEqual({ count: 4, filter })
+  })
+
+  it('gives a seat to each finding of any groups while the page\'s 174 hold them, and then one to several', () => {
+    expect(findingsPerSeat([96, 40, 34, 4])).toBe(1)
+    expect(findingsPerSeat([96, 40, 36, 3])).toBe(5)
+    expect(findingsPerSeat([0, 0])).toBe(1)
   })
 })

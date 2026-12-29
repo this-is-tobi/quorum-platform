@@ -8,10 +8,10 @@ type Week = components['schemas']['JudgementWeek']
 export const graphTitles = {
   openByProject: 'Open findings by judgement, per project',
   openByProfile: 'Open findings by judgement, per profile',
-  kept: 'Kept findings per run, new and seen before',
-  age: 'Age of undecided findings',
-  judgement: 'Time to a first judgement, by week',
-  held: 'How often the panel\'s kept claims held, when a person judged them',
+  kept: 'What each run kept',
+  age: 'How long they have waited',
+  judgement: 'How soon a first judgement comes',
+  held: 'How often the panel was right',
   coverage: 'Coverage of each run',
   usage: 'Time and tokens per run',
 } as const
@@ -60,25 +60,42 @@ export const usageColumns = { run: 'Run', took: 'Took', tokensIn: 'Tokens in', t
 /** What a judgement is called in a legend and a tooltip, by the mark that draws it. */
 export const judgementNames = { undecided: 'undecided', true: 'true', 'not-exploitable': 'not exploitable', false: 'false' } as const
 
+/** What the filled part of the findings each run kept stands for, by how they are drawn. */
+export const keptNotes = { seats: 'Filled seats are findings seen for the first time.', bars: 'The solid part is findings seen for the first time.' } as const
+
+/** What the ages of the undecided findings are, under their title: what a seat stands for when it stands for several. */
+export function ageLead(per: number): string {
+  return per > 1 ? `Undecided findings. One seat stands for ${count(per)}.` : 'Undecided findings, since a run first found them.'
+}
+
+/** How the weeks of the first judgements are read, under their title. */
+export const judgementLead = 'The dot is the median, the line reaches the slowest tenth.'
+
+/** What a hollow dot of those weeks says. */
+export function judgementDotNote(minimum: number): string {
+  return `A hollow dot is a week with fewer than ${minimum} judged.`
+}
+
+/** How the held graph is read, under its title: the select of its groups ends the sentence. */
+export const heldLead = 'The band is the likely range. Of the findings it kept that a person judged, by'
+
+/** What the axis of the weeks says of its last one. */
+export const thisWeek = 'this week'
+
+/** The lines of the axis of a time to a first judgement. */
+export const timeLines = { hour: '1 hour', day: '1 day', week: '1 week' } as const
+
 /** The note under the column of a run that is a public view, and the cell of a run that listed no gap. */
 export const keptWords = { publicView: 'public', noGaps: 'none' } as const
-
-/** The legend of the kept findings: the two pieces of a column. */
-export const keptLegend = { new: 'new', seen: 'seen before' } as const
-
-/** The legend of the time to a first judgement: the two lines, and the point of a week with too few judged. */
-export function judgementLegend(minimum: number) {
-  return { median: 'median', p90: '90th percentile', hollow: `fewer than ${minimum} judged` }
-}
 
 /** The label of the select that regroups the held graph, which only a screen reader reads. */
 export const groupByLabel = 'Group by'
 
 /** The groupings of the held graph, by the value the platform takes. */
 export const heldGroupings = [
-  { value: 'agreement', label: 'By agreement' },
-  { value: 'level', label: 'By level' },
-  { value: 'profile', label: 'By profile' },
+  { value: 'agreement', label: 'agreement' },
+  { value: 'level', label: 'level' },
+  { value: 'profile', label: 'profile' },
 ] as const
 
 /** What each graph says it was reading when it did not load. */
@@ -163,7 +180,7 @@ export function keptTip(kept: number, found: number, seen: number, run: number, 
 
 // ── G3 ──
 
-const ageBins: Record<string, string> = { '0-7': '0–7 days', '8-30': '8–30 days', '31-90': '31–90 days', '91-': 'over 90 days' }
+const ageBins: Record<string, string> = { '0-7': '0 to 7 days', '8-30': '8 to 30 days', '31-90': '31 to 90 days', '91-': 'over 90 days' }
 
 /** An age bin in words, by the key the platform names it with. */
 export function ageBinWords(key: string): string {

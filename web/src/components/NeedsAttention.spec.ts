@@ -3,7 +3,10 @@ import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { useSession } from '~/composables/useSession'
 import { fakePlatform, problem } from '~/test/platform'
+import RunMark from './marks/RunMark.vue'
+import StateMark from './marks/StateMark.vue'
 import NeedsAttention from './NeedsAttention.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -31,7 +34,11 @@ const items: Item[] = [
 let fake: ReturnType<typeof fakePlatform>
 const mounted: VueWrapper[] = []
 
-async function card(props: { project?: string, archived?: { name: string } } = {}) {
+type Props = InstanceType<typeof NeedsAttention>['$props']
+
+const triager = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Tariq', projects: 1, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const }, permissions: ['findings.read', 'decisions.write'], role: 'triager', subject: 'tariq' }
+
+async function card(props: Props = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -58,14 +65,15 @@ beforeEach(() => {
 afterEach(() => {
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.replaceChildren()
+  useSession().reset()
 })
 
 describe('needsAttention', () => {
-  it('titles the card, and draws each kind\'s line and link in the order the platform sent, naming the project on the overview', async () => {
+  it('titles the part, and draws each kind\'s line and link in the order the platform sent, naming the project across projects', async () => {
     const wrapper = await card()
 
-    expect(wrapper.find('h2').text()).toBe('Needs attention')
-    expect(wrapper.find('section').attributes('aria-label')).toBe('Needs attention')
+    expect(wrapper.find('h2').text()).toBe('What else needs a person')
+    expect(wrapper.find('section').attributes('aria-label')).toBe('What else needs a person')
     expect(wrapper.find('section').attributes('aria-labelledby')).toBeUndefined()
     const lines = wrapper.findAll('li')
     expect(lines.map(line => line.find('span').text())).toEqual([
@@ -118,7 +126,114 @@ describe('needsAttention', () => {
     expect(wrapper.find('li a').exists()).toBe(false)
   })
 
-  it('asks for no project on the overview', async () => {
+  it('opens each line with the mark of what it is about: undecided findings, or how far a run can be relied on', async () => {
+    const lines = (await card()).findAll('li')
+
+    expect(lines.map(line => line.findComponent(RunMark).exists() ? line.findComponent(RunMark).props('state') : line.findComponent(StateMark).props('judgement'))).toEqual(['refused', 'unread', 'gaps', 'undecided', 'undecided', 'undecided'])
+    expect(lines.every(line => line.findAll('svg').length === 1 && line.find('svg').attributes('aria-hidden') === 'true')).toBe(true)
+  })
+
+  it('asks whoever may decide to judge the findings and to compare the matches, and a viewer to open them', async () => {
+    useSession().me.value = triager
+    const links = (await card()).findAll('li a').map(link => link.text())
+
+    expect(links).toEqual(['Open run #9', 'Open run #18', 'Open run #7', 'Compare them', 'Judge them', 'Judge them'])
+  })
+
+  it('puts the findings nobody decided for 14 days first, as the page\'s summary counted them, with their filter', async () => {
+    fake.answer('GET /v1/attention', answer([items[2]!]))
+    const stale = { count: 4, of: 9, filter: { project: 'acme-api', q: 'status:open judgement:undecided age:14-' } }
+    const lines = (await card({ project: 'acme-api', stale })).findAll('li')
+
+    expect(lines.map(line => line.find('span').text())).toEqual(['4 have had no decision for 14 days, of 9 shown that long', 'Run #7 had 2 gaps: the review reached its deadline.'])
+    expect(new URL(lines[0]!.find('a').attributes('href')!, 'https://example.com').searchParams.get('q')).toBe('status:open judgement:undecided age:14-')
+  })
+
+  it('draws the findings nobody decided for 14 days when nothing else needs a person, and none at 0', async () => {
+    fake.answer('GET /v1/attention', answer([]))
+
+    expect((await card({ project: 'acme-api', stale: { count: 1, of: 1, filter: { project: 'acme-api', q: 'status:open' } } })).findAll('li')).toHaveLength(1)
+    expect((await card({ project: 'acme-api', stale: { count: 0, of: 3 } })).find('section').exists()).toBe(false)
+  })
+
+  it('counts the findings nobody decided among the eight lines', async () => {
+    const many = Array.from({ length: 10 }, (_, index): Item => ({ kind: 'undecided-old', project: web, count: index + 1, filter: { project: 'acme-web', q: 'status:open' } }))
+    fake.answer('GET /v1/attention', answer(many))
+
+    expect((await card({ project: 'acme-web', stale: { count: 3, of: 3 } })).findAll('li')).toHaveLength(8)
+  })
+
+  it('underlines each line\'s link, which stands in a line of text', async () => {
+    const links = (await card()).findAll('li a')
+
+    expect(links).not.toHaveLength(0)
+    expect(links.every(link => link.classes().includes('underline'))).toBe(true)
+  })
+
+  // Holds every request until the test releases them.
+  function hold() {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    platform.current = async (request) => {
+      await held
+      return fake.fetch(request)
+    }
+    return release
+  }
+
+  it('draws nothing but an unseen mark while its read runs and it holds no line', async () => {
+    const release = hold()
+    const wrapper = await card({ project: 'acme-api' })
+
+    expect(wrapper.find('section').exists()).toBe(false)
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.get('[data-loading]').attributes('hidden')).toBe('')
+
+    release()
+    await flushPromises()
+
+    expect(wrapper.find('[data-loading]').exists()).toBe(false)
+    expect(wrapper.findAll('li')).not.toHaveLength(0)
+  })
+
+  it('draws the line the page already holds while its read runs, marked as still reading', async () => {
+    const release = hold()
+    const wrapper = await card({ project: 'acme-api', stale: { count: 4, of: 9 } })
+
+    expect(wrapper.get('h2').text()).toBe('What else needs a person')
+    expect(wrapper.findAll('li')).toHaveLength(1)
+    expect(wrapper.find('[data-loading]').exists()).toBe(true)
+
+    release()
+    await flushPromises()
+
+    expect(wrapper.find('[data-loading]').exists()).toBe(false)
+    expect(wrapper.findAll('li').length).toBeGreaterThan(1)
+  })
+
+  it('keeps the line it holds under its heading while it reads again on Reload', async () => {
+    fake.answer('GET /v1/attention', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    const wrapper = await card({ project: 'acme-api', stale: { count: 4, of: 9 } })
+    fake.answer('GET /v1/attention', answer([]))
+    const release = hold()
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('h2').text()).toBe('What else needs a person')
+    expect(wrapper.findAll('li')).toHaveLength(1)
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.find('[data-loading]').exists()).toBe(true)
+
+    release()
+    await flushPromises()
+
+    expect(wrapper.find('[data-loading]').exists()).toBe(false)
+    expect(wrapper.findAll('li')).toHaveLength(1)
+  })
+
+  it('asks for no project across projects', async () => {
     await card()
 
     expect(new URL(fake.made('GET /v1/attention')[0]!.url).searchParams.has('project')).toBe(false)
@@ -139,16 +254,16 @@ describe('needsAttention', () => {
     expect(wrapper.find('li span').text()).toBe('2 undecided findings older than 30 days in acme<U+202E>')
   })
 
-  it('says nothing needs attention when nothing does', async () => {
+  it('is not drawn at all when nothing needs a person, not even its heading', async () => {
     fake.answer('GET /v1/attention', answer([]))
     const wrapper = await card()
 
-    expect(wrapper.findAll('li')).toHaveLength(0)
-    expect(wrapper.text()).toContain('Nothing needs attention: every last run was read whole, its new findings are judged, and no undecided finding is older than 30 days.')
+    expect(wrapper.find('section').exists()).toBe(false)
+    expect(wrapper.text()).toBe('')
   })
 
   describe('on an archived project', () => {
-    const archived = { name: 'acme-web' }
+    const archived = true
 
     it('leaves out the lines that ask for a decision, the proposals among them, and keeps the runs\' lines', async () => {
       fake.answer('GET /v1/attention', answer([...items.filter(item => item.project.slug !== 'acme-payments'), { kind: 'proposals', project: web, count: 1 }]))
@@ -161,13 +276,11 @@ describe('needsAttention', () => {
       ])
     })
 
-    it('says the project is archived once nothing is left, with its name drawn as the text it is', async () => {
+    it('is not drawn once nothing is left, the findings nobody decided left out too', async () => {
       fake.answer('GET /v1/attention', answer(items.filter(item => item.kind === 'new-not-judged' || item.kind === 'undecided-old' || item.kind === 'proposals')))
-      const wrapper = await card({ project: 'acme-web', archived: { name: `acme${String.fromCharCode(0x202E)}` } })
+      const wrapper = await card({ project: 'acme-web', archived, stale: { count: 4, of: 9, filter: { project: 'acme-web', q: 'status:open' } } })
 
-      expect(wrapper.findAll('li')).toHaveLength(0)
-      expect(wrapper.text()).toContain('Nothing needs attention: acme<U+202E> is archived.')
-      expect(wrapper.text()).not.toContain('every last run was read whole')
+      expect(wrapper.find('section').exists()).toBe(false)
     })
 
     it('counts the eight lines after the decisions are left out', async () => {
@@ -178,16 +291,17 @@ describe('needsAttention', () => {
     })
   })
 
-  it('says what did not load, and reads again on Reload', async () => {
+  it('says what did not load under its heading, and reads again on Reload', async () => {
     fake.answer('GET /v1/attention', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
     const wrapper = await card()
 
+    expect(wrapper.find('h2').text()).toBe('What else needs a person')
     expect(wrapper.text()).toContain('What needs attention did not load: Something went wrong on the platform\'s side. Reload to try again.')
     fake.answer('GET /v1/attention', answer([]))
     await wrapper.find('button').trigger('click')
     await flushPromises()
 
     expect(fake.made('GET /v1/attention')).toHaveLength(2)
-    expect(wrapper.text()).toContain('Nothing needs attention')
+    expect(wrapper.find('section').exists()).toBe(false)
   })
 })

@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import type { LegendEntry, LinePoint, TableColumn, TableRow } from '../types'
+import type { LinePoint, TableColumn, TableRow } from '../types'
 import { computed } from 'vue'
 import { useGraphCard } from '~/composables/useGraphCard'
 import { useNoRunYet } from '~/composables/useNoRunYet'
-import { graphCaptions, graphEmpty, graphEmptyAcross, graphTitles, graphWhat, judgementColumns, judgementDescription, judgementLegend, judgementTimeTip, shortDate, weekRow } from '~/lib/words/graphs'
-import { durationTick } from '~/lib/words/values'
+import { graphCaptions, graphEmpty, graphEmptyAcross, graphTitles, graphWhat, judgementColumns, judgementDescription, judgementDotNote, judgementLead, judgementTimeTip, shortDate, weekRow } from '~/lib/words/graphs'
 import ChartFrame from '../ChartFrame.vue'
 import ChartTable from '../ChartTable.vue'
 import LineSeries from '../LineSeries.vue'
 
 /**
- * G4, the time to a first judgement by week (the design's 6): the median of each of the last weeks solid and the
- * 90th percentile dashed. A week with fewer than the minimum judged draws hollow points at its values and joins
- * no line, and a week with none draws nothing; the table keeps every week's count beside its times.
+ * G4, the time to a first judgement by week (the design's 6): the median of each of the last weeks, with a line up to
+ * the slowest tenth. A week with fewer than the minimum judged draws a hollow dot, and a week with none draws nothing;
+ * the table keeps every week's count beside its times.
  */
 const props = defineProps<{ project?: string }>()
 
@@ -22,11 +21,6 @@ const minimum = computed(() => stats.data.value?.minimum ?? 5)
 // Drawn for every project, the card never says "this project": it says no run came, or that nobody judged, of them all.
 const noRunYet = useNoRunYet()
 const empty = computed(() => props.project !== undefined ? graphEmpty.judgement : noRunYet.noRun.value ? noRunYet.empty.value : graphEmptyAcross.judgement)
-
-const legend = computed<LegendEntry[]>(() => {
-  const words = judgementLegend(minimum.value)
-  return [{ mark: 'median', label: words.median }, { mark: 'p90', label: words.p90 }, { mark: 'hollow', label: words.hollow }]
-})
 
 const points = computed<LinePoint[]>(() => weeks.value.map(week => ({
   key: week.weekStart,
@@ -57,15 +51,22 @@ const rows = computed<TableRow[]>(() => weeks.value.toReversed().map((week) => {
     :description="description"
     :caption="graphCaptions.judgement"
     :as-of="stats.data.value?.asOf ?? ''"
-    :legend="legend"
     :state="state"
     :error="failure"
     :empty="empty"
-    :plot-height="190"
+    :plot-height="156"
     @reload="stats.reload()"
   >
+    <template v-if="state === 'ready'" #lead>
+      <p class="mb-3 text-sm text-muted-foreground">
+        {{ judgementLead }}
+      </p>
+    </template>
     <template #chart>
-      <LineSeries :points="points" :y-format="durationTick" :plot-height="190" />
+      <LineSeries :points="points" :plot-height="156" />
+      <p v-if="points.some(point => point.hollow && point.median !== undefined)" class="mt-2 text-xs text-muted-foreground">
+        {{ judgementDotNote(minimum) }}
+      </p>
     </template>
     <template #table>
       <ChartTable :caption="graphTitles.judgement" :columns="tableColumns" :rows="rows" />

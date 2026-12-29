@@ -1,8 +1,9 @@
 import type { components } from '~/types/api'
 import { relatedBasis } from './finding'
-import { causeWords, flagWords, gapWords, leftOutWords, relatedOffWords } from './quorum'
+import { causeWords, flagWords, leftOutWords, relatedOffWords } from './quorum'
 import { releaseRange } from './shell'
 import { provenanceOf, sourceWords } from './source'
+import { gapWords, storedReason } from './unread'
 import { commitWords, duration, count as full, isRecord, localDate, localTime, plural, usd } from './values'
 
 type Run = components['schemas']['RunView']
@@ -73,11 +74,6 @@ const records = (value: unknown): Record<string, unknown>[] | undefined => Array
 function aboutOf(run: Run): string {
   const parts = [sourceWords(run.source ?? {}), `quorum ${run.quorumVersion}`, run.view === 'public' ? 'a public view' : 'a full result']
   return (run.provenance === 'ci' && run.claims !== undefined ? parts : [...parts, provenanceOf(run)]).join(' · ')
-}
-
-/** Why a run was stored and not read, after `quorum <version>`: its release is newer than the platform's, or one it does not hold. */
-export function storedReason(newer: boolean): string {
-  return newer ? 'is newer than this platform' : 'is a release this platform does not hold'
 }
 
 // Whether the release is newer than the platform's is the platform's to say (`unread.newer`): the browser compares no version.

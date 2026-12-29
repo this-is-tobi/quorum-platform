@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { axis, bandCentre, durationAxis, percent, shownLabels, shownNotes, yOf } from './scale'
+import { axis, bandCentre, drawsRunSeats, durationAxis, logDurationAxis, percent, shownLabels, shownNotes, yOf } from './scale'
 
 describe('axis', () => {
   it('gives an empty chart the smallest axis', () => {
@@ -20,6 +20,14 @@ describe('axis', () => {
 
   it('takes the number of ticks it is asked for as a hint', () => {
     expect(axis(100, 2).ticks).toEqual([0, 50, 100])
+  })
+})
+
+describe('drawsRunSeats', () => {
+  it('draws the runs\' columns a seat a finding while none kept more than 14, and all of them as bars once one did', () => {
+    expect(drawsRunSeats([{ found: 14, seen: 0 }, { found: 3, seen: 11 }])).toBe(true)
+    expect(drawsRunSeats([{ found: 1, seen: 0 }, { found: 8, seen: 7 }])).toBe(false)
+    expect(drawsRunSeats([])).toBe(true)
   })
 })
 
@@ -160,5 +168,28 @@ describe('shownNotes', () => {
     // `withheld` is 56 px wide: centred 25 px in, it hangs 3 px over the left edge and fits; centred 6.5 px in, it hangs 21.5 px and does not.
     expect(drawn(['withheld', undefined], 100)).toEqual([0])
     expect(drawn(['withheld', ...Array.from<undefined>({ length: 19 }).fill(undefined)], 260)).toEqual([])
+  })
+
+  it('places a duration on a log axis from 1 hour to the largest given, and at least 3 weeks', () => {
+    const hour = 3_600_000
+    const week = 7 * 24 * hour
+    const short = logDurationAxis(2 * hour)
+
+    expect(short.lines).toEqual([{ ms: hour, label: '1 hour' }, { ms: 24 * hour, label: '1 day' }, { ms: week, label: '1 week' }])
+    // The axis reaches 3 weeks whatever the largest: 1 hour at the foot, 3 weeks at the head.
+    expect(short.y(hour, 10, 110)).toBe(110)
+    expect(short.y(3 * week, 10, 110)).toBeCloseTo(10)
+    // Equal ratios are equal heights: from 1 hour to 1 day is as tall as from 1 day to 24 days.
+    expect(short.y(hour, 10, 110) - short.y(24 * hour, 10, 110)).toBeCloseTo(short.y(24 * hour, 10, 110) - short.y(24 * 24 * hour, 10, 110))
+
+    const long = logDurationAxis(6 * week)
+    expect(long.y(6 * week, 10, 110)).toBeCloseTo(10)
+  })
+
+  it('draws a time under an hour at the foot of the log axis, never below it', () => {
+    const axis = logDurationAxis(0)
+
+    expect(axis.y(0, 10, 110)).toBe(110)
+    expect(axis.y(60_000, 10, 110)).toBe(110)
   })
 })

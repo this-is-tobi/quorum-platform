@@ -21,7 +21,7 @@ const refusal = { code: 'result.invalid', title: 'The result does not match its 
 
 const shown = (page: Page) => page.locator('p[aria-live="polite"]')
 const graph = (page: Page) => page.getByRole('region', { name: 'Open findings by judgement, per project', exact: true })
-const attention = (page: Page) => page.getByRole('region', { name: 'Needs attention', exact: true })
+const attention = (page: Page) => page.getByRole('region', { name: 'What else needs a person', exact: true })
 const grouped = (n: number) => n.toLocaleString('en')
 // A tile's label, its figure and its line are three elements: the words between them are white space.
 const said = (...parts: string[]) => new RegExp(`^${parts.join('\\s+')}$`)
@@ -218,13 +218,12 @@ test.describe('the first run, on a platform of its own, in the local mode', () =
     await expect(steps.getByLabel('Slug')).toHaveValue('acme-payments')
     await steps.getByRole('button', { name: 'Add the project', exact: true }).click()
 
-    // The new project's dashboard, awaiting its first run, with the card on top and its first step Done.
+    // The new project's dashboard, waiting for its first run, with the steps under its head and their first one Done.
     await expect(page).toHaveURL(`${stack.appURL}/projects/acme-payments`)
-    await expect(page.getByRole('heading', { name: 'payments', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Waiting for a first run', level: 1 })).toBeVisible()
     await expect(steps).toBeVisible()
-    await expect(page.getByText('Awaiting first run', { exact: true })).toHaveCount(0)
-    await expect(steps.getByRole('link', { name: 'Upload a result' })).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Needs attention', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('main').getByRole('link', { name: 'Upload a result' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'What else needs a person', exact: true })).toHaveCount(0)
     await expect(steps.locator('li').first()).toContainText('Done')
     await expect(steps.locator('li').nth(1)).not.toContainText('Done')
     await expect(page.getByRole('button', { name: 'payments' })).toBeVisible()
@@ -243,7 +242,7 @@ test.describe('the first run, on a platform of its own, in the local mode', () =
     await expect(page.getByRole('main').getByRole('status')).toContainText('Stored run #1 of payments')
 
     await nav.getByRole('link', { name: 'Dashboard' }).click()
-    await expect(page.locator('[data-tile]').filter({ hasText: 'Last run' })).toContainText('#1')
+    await expect(page.locator('[data-last]')).toContainText('Run #1')
     await expect(steps).toHaveCount(0)
   })
 })

@@ -76,22 +76,14 @@ line.qp-grid {
 .qp-mark:hover { opacity: 0.78; }
 .qp-icon { color: var(--muted-foreground); }
 
-.qp-line {
-  fill: none;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
+/* The weeks of the time to a first judgement: a dot at the median, hollow where few were judged, and its reach. */
+.qp-reach { stroke: var(--input); stroke-width: 2; stroke-linecap: round; }
+.qp-week { fill: var(--foreground); stroke: var(--card); stroke-width: 2; }
+.qp-week-hollow { fill: var(--card); stroke: var(--foreground); stroke-width: 2; }
 
-.qp-median { stroke: var(--qp-ramp-3); }
-.qp-p90 { stroke: var(--qp-ramp-2); }
-.qp-pt { stroke: var(--card); stroke-width: 2; }
-.qp-pt-median { fill: var(--qp-ramp-3); }
-.qp-pt-p90 { fill: var(--qp-ramp-2); }
-.qp-pt-hollow { fill: var(--card); stroke-width: 2; }
-
-.qp-whisker {
-  stroke: var(--foreground);
-  stroke-width: 2;
+.qp-band-likely {
+  stroke: var(--input);
+  stroke-width: 6;
   stroke-linecap: round;
 }
 
@@ -117,9 +109,6 @@ line.qp-grid {
 .qp-sw-ramp-1 { background: var(--qp-ramp-1); box-shadow: inset 0 0 0 1px var(--input); }
 .qp-sw-ramp-2 { background: var(--qp-ramp-2); }
 .qp-sw-ramp-3 { background: var(--qp-ramp-3); }
-.qp-key-line { width: 18px; height: 0; border-top: 2px solid var(--qp-ramp-3); }
-.qp-key-dash { width: 18px; height: 0; border-top: 2px dashed var(--qp-ramp-2); }
-.qp-key-hollow { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--qp-ramp-3); }
 
 /*
  * A state bar (StateBar.vue): pieces in the legend's paint, each as wide as its count's share. Its own paint under
@@ -129,6 +118,32 @@ line.qp-grid {
  */
 .qp-state-bar { display: flex; gap: 2px; height: 14px; min-width: min-content; forced-color-adjust: none; }
 .qp-state-bar > .qp-sw { flex: 1 1 0; width: auto; height: auto; min-width: 6px; }
+
+/* The findings each run kept (RunColumns.vue): the new ones filled, the ones seen before in outline. */
+.qp-run-new { background: var(--foreground); }
+.qp-run-seen { border: 2px solid var(--input); }
+
+/*
+ * A finding's line in the map by file (FileMap.vue): a pill that wears its judgement, told apart by its fill, its
+ * edge and its strike, as the marks are. The transparent edge gives each pill its size and is what forced colours draw.
+ */
+.qp-pill {
+  display: inline-block;
+  min-width: 36px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 22px;
+  text-align: center;
+  color: var(--foreground);
+}
+.qp-pill:hover { outline: 2px solid var(--foreground); text-decoration-line: none; }
+.qp-pill-undecided { background: var(--qp-mark); box-shadow: inset 0 0 0 1.5px var(--qp-undecided); color: var(--qp-mark-ink); font-weight: 700; }
+.qp-pill-true { background: var(--qp-true); color: var(--qp-on); font-weight: 700; }
+.qp-pill-not-exploitable { box-shadow: inset 0 0 0 1.5px var(--qp-not-exploitable); color: var(--qp-not-exploitable); font-weight: 700; }
+.qp-pill-false, .qp-pill-false:hover { color: var(--qp-false); text-decoration-line: line-through; }
 
 /* Where they are laid out. */
 .qp-bar {
@@ -179,30 +194,6 @@ line.qp-grid {
 
 .qp-cplot-next { margin-top: 10px; }
 
-.qp-dirows { display: grid; gap: 4px; }
-
-.qp-dirow, .qp-dirow-axis {
-  display: grid;
-  grid-template-columns: 9.5rem minmax(0, 1fr) 8.5rem;
-  align-items: center;
-  gap: 12px;
-}
-
-.qp-dirow { min-height: 32px; }
-.qp-dirow-axis { min-height: 20px; }
-
-.qp-dirow-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.qp-dirow-val {
-  font-size: 12px;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-}
-
 /* More contrast: each piece gets the text colour's outline, and the gaps give way to it. */
 :root[data-contrast="more"] .qp-m { stroke: var(--foreground); stroke-width: 1px; }
 :root[data-contrast="more"] .qp-gap { display: none; }
@@ -221,9 +212,6 @@ line.qp-grid {
 @media (max-width: 639px) {
   .qp-seg { display: none; }
   .qp-bar { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .qp-dirow, .qp-dirow-axis { grid-template-columns: minmax(0, 1fr) 7rem; gap: 2px 12px; }
-  .qp-dirow-label { grid-column: 1 / -1; }
-  .qp-dirow-axis > span { display: none; }
 }
 
 /*
@@ -233,6 +221,8 @@ line.qp-grid {
 @media (forced-colors: active) {
   .qp-chart, .qp-legend { forced-color-adjust: none; color: CanvasText; }
   .qp-chart a, .qp-legend a { color: LinkText; }
+  /* A word that names a theme's colour would keep it over the system's background. */
+  .qp-chart :not(a):is(.text-foreground, .text-muted-foreground) { color: CanvasText; }
   .qp-m { stroke: CanvasText; stroke-width: 1px; }
   .qp-m-undecided, .qp-m-ramp-1 { fill: Canvas; }
   .qp-m-true, .qp-m-ramp-2 { fill: url(#qp-tx-true); }
@@ -242,9 +232,9 @@ line.qp-grid {
   .qp-gap, .qp-seg { display: none; }
   .qp-tick { fill: CanvasText; }
   line.qp-grid, .qp-axis { stroke: GrayText; }
-  .qp-line, .qp-whisker { stroke: CanvasText; }
-  .qp-dot, .qp-pt { fill: CanvasText; stroke: Canvas; }
-  .qp-pt-hollow { fill: Canvas; stroke: CanvasText; }
+  .qp-reach, .qp-band-likely { stroke: CanvasText; }
+  .qp-dot, .qp-week { fill: CanvasText; stroke: Canvas; }
+  .qp-week-hollow { fill: Canvas; stroke: CanvasText; }
   .qp-icon { color: CanvasText; }
 
   .qp-sw { border: 1px solid CanvasText; background: Canvas; box-shadow: none; }
@@ -256,5 +246,11 @@ line.qp-grid {
       repeating-linear-gradient(-45deg, CanvasText 0 1.5px, Canvas 1.5px 4px);
   }
   .qp-sw-count, .qp-sw-ramp-3 { background: CanvasText; }
-  .qp-key-line, .qp-key-dash, .qp-key-hollow { border-color: CanvasText; }
+  .qp-run-new { background: CanvasText; }
+  .qp-run-seen { border-color: CanvasText; }
+  /* The fills are the system's here: solid, double, dashed and struck tell the four apart. */
+  .qp-pill-undecided { border-color: CanvasText; }
+  .qp-pill-true { border: 3px double CanvasText; line-height: 18px; }
+  .qp-pill-not-exploitable { border: 1px dashed CanvasText; }
+  .qp-pill-false { border-color: Canvas; }
 }

@@ -2,7 +2,7 @@ import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from
 import type { Stack } from './stack'
 import type { View, Where } from './views'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newProject, newTeam, queueOf, resultFile, runCFile, signedIn, signIn, trustBinding, upload } from './fixtures'
+import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newLargeProject, newProject, newSuppressedProject, newTeam, queueOf, resultFile, runCFile, signedIn, signIn, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { markResolvedByRule, markRunAsCI, startStack } from './stack'
@@ -70,8 +70,8 @@ async function visit(page: Page, view: View, seed: Seed) {
   await page.goto(`${seed.appURL}${view.path(seed)}`)
   await view.steps?.(page, seed)
   await expect(view.ready(page).first()).toBeVisible()
-  // Each graph loads on its own, and the one `ready` names can be done before another: none is read while its card still loads.
-  await expect(page.locator('section > header + [role="status"]')).toHaveCount(0)
+  // Each part and graph loads on its own, and the one `ready` names can be done before another: none is read while one still loads.
+  await expect(page.locator('[data-loading]')).toHaveCount(0)
   // A dialog fades in over the page: the colours are read once it has.
   await settle(page, view.name)
 }
@@ -320,6 +320,10 @@ async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
   await giveProjectRole(playwright, admin, project, people.outsider.subject, 'triager')
   await giveProjectRole(playwright, admin, ciRun, people.outsider.subject, 'viewer')
   const ciRunFinding = (await queueOf(admin, ciRun))[0]!.number
+  const large = freshSlug('a11y-large')
+  await newLargeProject(admin, large)
+  const allSuppressed = freshSlug('a11y-suppressed')
+  await newSuppressedProject(admin, allSuppressed)
   // A second run of it, a pull request's, which the dashboard's change line is of.
   const pullRequest = await upload(admin, ciRun, resultFile('minimal'))
   expect(pullRequest.status(), await pullRequest.text()).toBe(201)
@@ -348,7 +352,7 @@ async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
   await decide(admin, judged, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
   await decide(admin, judged, third!.number, { axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path', elapsedMs: 4000 })
   await admin.dispose()
-  const shared = { appURL: main.appURL, sessions: {}, project, finding, decided, suppressed, resolvedByRule, ruled, publicProject, publicFinding, empty, archived, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding, team }
+  const shared = { appURL: main.appURL, sessions: {}, project, finding, decided, suppressed, resolvedByRule, ruled, publicProject, publicFinding, empty, archived, large, allSuppressed, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding, team }
   return { shared, longQueue, judged }
 }
 
@@ -475,31 +479,22 @@ test.describe('the views of the shared server', () => {
     test.use({ forcedColors: 'active' })
 
     test('the charts wear their patterns under forced colours', async ({ page }) => {
-      // The marks of each judgement are read on the dashboard, whose bars draw all four, and on the overview.
-      const marks = []
-      for (const view of [viewNamed('dashboard'), viewNamed('overview')]) {
-        await open(page, view, { ...shared, project: judged })
-        marks.push(await page.evaluate(() => {
-          const canvas = document.createElement('div')
-          canvas.style.backgroundColor = 'Canvas'
-          document.body.append(canvas)
-          const colour = getComputedStyle(canvas).backgroundColor
-          canvas.remove()
-          return { canvas: colour, fills: Object.fromEntries(['undecided', 'true', 'false', 'not-exploitable'].map(judgement => [judgement, Array.from(document.querySelectorAll(`.qp-m-${judgement}`), mark => getComputedStyle(mark).fill)])) }
-        }))
-      }
-      // The judged project's dashboard draws a mark of each of the four judgements; the overview, one of every project, at least true.
-      const [dashboard, overview] = marks
-      for (const judgement of ['true', 'false', 'not-exploitable', 'undecided']) {
-        expect(dashboard!.fills[judgement]!.length, `the dashboard draws a mark for a ${judgement} judgement`).toBeGreaterThan(0)
-      }
-      expect(overview!.fills.true!.length, 'the overview draws a mark for a true judgement').toBeGreaterThan(0)
-      for (const { canvas, fills } of marks) {
-        for (const [judgement, drawn] of Object.entries(fills)) {
-          const wanted = judgement === 'undecided' ? canvas : new RegExp(`^url\\("[^"]*#qp-tx-${judgement}"\\)$`)
-          for (const fill of drawn) {
-            expect(fill, `a ${judgement} mark's fill`).toMatch(wanted)
-          }
+      // The marks of each judgement are read on the overview, whose bars draw all four of the judged project.
+      await open(page, viewNamed('overview'), { ...shared, project: judged })
+      const { canvas, fills } = await page.evaluate(() => {
+        const probe = document.createElement('div')
+        probe.style.backgroundColor = 'Canvas'
+        document.body.append(probe)
+        const colour = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return { canvas: colour, fills: Object.fromEntries(['undecided', 'true', 'false', 'not-exploitable'].map(judgement => [judgement, Array.from(document.querySelectorAll(`.qp-m-${judgement}`), mark => getComputedStyle(mark).fill)])) }
+      })
+
+      for (const [judgement, drawn] of Object.entries(fills)) {
+        expect(drawn.length, `the overview draws a mark for a ${judgement} judgement`).toBeGreaterThan(0)
+        const wanted = judgement === 'undecided' ? canvas : new RegExp(`^url\\("[^"]*#qp-tx-${judgement}"\\)$`)
+        for (const fill of drawn) {
+          expect(fill, `a ${judgement} mark's fill`).toMatch(wanted)
         }
       }
     })

@@ -49,7 +49,7 @@ test.describe('on the shared server, as the admin', () => {
     await page.goto(`/projects/${slug}/summary?x=1`)
 
     await endsAt(page, `/projects/${slug}?x=1`)
-    await opensHeading(page, slug)
+    await opensHeading(page, /findings wait for a person$/)
   })
 
   test('keeps the project\'s queue, a finding, the runs and a run where they were', async ({ page }) => {

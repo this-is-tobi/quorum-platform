@@ -164,7 +164,7 @@ test('the dashboard of a project no result has reached leads to the card, which 
   await newProject(admin, project)
   await signIn(page, people.admin.subject)
   await page.goto(`/projects/${project}`)
-  await expect(page.getByText('Awaiting first run', { exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Waiting for a first run')
   // A phone's screen from here: the card's heading sits about 670 px down the page, under the Details card, below the fold
   // of a screen this tall.
   await page.setViewportSize({ width: 390, height: 600 })

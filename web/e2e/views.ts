@@ -19,6 +19,9 @@ export interface Where {
   publicFinding?: number
   /** A project no result has reached, for the views of one. */
   empty?: string
+  /** A project whose findings are too many for a seat each, and one whose findings are all suppressed, for their dashboards. */
+  large?: string
+  allSuppressed?: string
   /** An archived project, for the views of one. */
   archived?: string
   /** A project that holds a trust binding, for the views of CI's trust. */
@@ -54,15 +57,15 @@ export interface View {
 
 const heading = (name: string | RegExp) => (page: Page) => page.getByRole('heading', { name })
 
-// The last graph of the dashboard is done once its figures are read: a figure its title names, or its empty card.
-const lastGraph = (page: Page) => page.getByRole('figure', { name: /^How often the panel/ }).or(page.getByText('No kept finding judged', { exact: true }))
+// A dashboard is drawn once its last part is: each part loads on its own, which a check of the page waits out too.
+const lastPart = heading(/^Labels$/)
 
 // A `ready` of the run, the overview and the platform page that waited on a role and a name for a region or a figure crashed
 // Playwright's Firefox in the axe scan that follows, on the same page and every time (measured with no fixture of the suite in the
-// way): those three wait on a heading, a text or an attribute selector instead. No rule is known beyond them: `dashboard` and `runs`
-// wait on a named figure and pass in Firefox.
+// way): those three wait on a heading, a text or an attribute selector instead, as the dashboard does. No rule is known beyond
+// them: `runs` waits on a named figure and passes in Firefox.
 // The overview is done once its last graph is: the time to a first judgement, or its empty card.
-const lastOverviewGraph = (page: Page) => page.locator('[role="figure"][aria-label="Time to a first judgement, by week"]').or(page.getByText('No finding has been judged by a person yet.', { exact: true }))
+const lastOverviewGraph = (page: Page) => page.locator('[role="figure"][aria-label="How soon a first judgement comes"]').or(page.getByText('No finding has been judged by a person yet.', { exact: true }))
 
 /** Waits until the dashboard has said how far the project's labels are, which its graphs do not wait for. */
 async function labelsSaid(page: Page) {
@@ -522,9 +525,11 @@ export const mainViews: View[] = [
   { name: 'device-review', path: ({ project }) => `/projects/${project}/device`, as: people.admin.subject, ready: page => page.locator('[data-step="review"] #device-allow'), steps: reviewTheRequest },
   { name: 'device-viewer', path: ({ project }) => `/projects/${project}/device`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot submit results: a triager or an admin can.', { exact: true }) },
   { name: 'device-archived', path: ({ archived }) => `/projects/${archived}/device`, as: people.admin.subject, ready: page => page.getByText('This project is archived', { exact: false }) },
-  { name: 'dashboard', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: lastGraph, steps: labelsSaid },
-  { name: 'dashboard-change', path: ({ ciRun }) => `/projects/${ciRun}`, as: people.admin.subject, ready: lastGraph, steps: changeLineDrawn },
-  { name: 'dashboard-empty', path: ({ empty }) => `/projects/${empty}`, as: people.admin.subject, ready: page => page.getByText('Awaiting first run', { exact: true }) },
+  { name: 'dashboard', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: lastPart, steps: labelsSaid },
+  { name: 'dashboard-change', path: ({ ciRun }) => `/projects/${ciRun}`, as: people.admin.subject, ready: lastPart, steps: changeLineDrawn },
+  { name: 'dashboard-large', path: ({ large }) => `/projects/${large}`, as: people.admin.subject, ready: lastPart, steps: labelsSaid },
+  { name: 'dashboard-suppressed', path: ({ allSuppressed }) => `/projects/${allSuppressed}`, as: people.admin.subject, ready: lastPart, steps: labelsSaid },
+  { name: 'dashboard-empty', path: ({ empty }) => `/projects/${empty}`, as: people.admin.subject, ready: heading('Waiting for a first run') },
   { name: 'dashboard-failed', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: page => page.getByText('The age of undecided findings did not load', { exact: false }), before: refuseAge },
   { name: 'overview', path: () => '/', as: people.admin.subject, ready: lastOverviewGraph },
   { name: 'projects', path: () => '/projects', as: people.admin.subject, ready: projectsTable },

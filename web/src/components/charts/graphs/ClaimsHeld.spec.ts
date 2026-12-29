@@ -47,12 +47,13 @@ afterEach(() => {
 })
 
 describe('claimsHeld', () => {
-  it('reads the project\'s claims by agreement, and titles, describes and captions them in the design\'s words', async () => {
+  it('reads the project\'s claims by agreement, and titles, leads, describes and captions them', async () => {
     const wrapper = await graph()
     const query = new URL(fake.made('GET /v1/stats/held')[0]!.url).searchParams
 
     expect([query.get('project'), query.get('by')]).toEqual(['acme-payments', 'agreement'])
-    expect(wrapper.find('h2').text()).toBe('How often the panel\'s kept claims held, when a person judged them')
+    expect(wrapper.find('h2').text()).toBe('How often the panel was right')
+    expect(wrapper.text()).toContain('The band is the likely range. Of the findings it kept that a person judged, by')
     expect(wrapper.find('p.sr-only').text()).toBe('all kept: 9 of 12 held.')
     expect(wrapper.find('.qp-caption').text()).toBe('Counts findings a person judged. 11 kept findings are undecided and not counted, so this says nothing yet about them. Each finding\'s votes, lens by lens, are on its page.')
   })
@@ -75,7 +76,7 @@ describe('claimsHeld', () => {
 
     expect(label.text()).toBe('Group by')
     expect(label.classes()).toContain('sr-only')
-    expect(select.findAll('option').map(option => option.text())).toEqual(['By agreement', 'By level', 'By profile'])
+    expect(select.findAll('option').map(option => option.text())).toEqual(['agreement', 'level', 'profile'])
 
     fake.answer('GET /v1/stats/held', answer([{ key: 'high', judged: 8, held: 6, interval: { low: 0.4, high: 0.9 }, didNotHold: didNotHold(2, 'status:all judgement:false list:kept level:high') }], 'level'))
     await select.setValue('level')

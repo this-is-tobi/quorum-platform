@@ -5,7 +5,6 @@ import {
   bindingEvents,
   bindingForm,
   bindingLine,
-  ciAnchor,
   ciLead,
   ciOff,
   ciTitle,
@@ -40,6 +39,7 @@ import {
   submissionRun,
   waitingFirst,
 } from './ci'
+import { ciAnchor } from './shell'
 
 type Binding = components['schemas']['Binding']
 

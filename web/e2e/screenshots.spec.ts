@@ -49,9 +49,10 @@ test.afterAll(async () => {
   await stack?.stop()
 })
 
-/** Every card has left its loading state: no chart's status line or skeleton is left. */
-function expectSettled(page: Page) {
-  return expect(page.locator('section > p[role="status"], [data-slot="skeleton"], .qp-skeleton')).toHaveCount(0)
+/** Every part has what it draws: the last part's heading is up, and none is left in its loading state. */
+async function expectSettled(page: Page) {
+  await expect(page.getByRole('heading', { name: 'Labels', exact: true })).toBeVisible()
+  await expect(page.locator('[data-loading], [data-slot="skeleton"], .qp-skeleton')).toHaveCount(0)
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -65,8 +66,7 @@ for (const theme of ['light', 'dark'] as const) {
     }, theme)
     await signIn(page, people.admin.subject, stack.appURL)
     await page.goto(`${stack.appURL}/projects/${slug}`)
-    await expect(page.getByRole('heading', { name: 'payments', level: 1 })).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Open findings by judgement, per profile', exact: true }).getByRole('figure')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /for a person$/, level: 1 })).toBeVisible()
     await expectSettled(page)
     await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
     await page.screenshot({ path: `${images}dashboard-${theme}.png`, animations: 'disabled', caret: 'initial' })

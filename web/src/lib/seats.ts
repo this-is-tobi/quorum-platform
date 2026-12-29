@@ -73,9 +73,12 @@ function seating(judgements: Seating['seats'][number]['judgement'][], per: numbe
   return { per, radius: layout.radius, width, height, seats }
 }
 
-/** What a seat stands for: 1 while every finding has its own, then the first of 2, 5, 10, 20, 50 and so on that leaves few enough. */
-function findingsPerSeat(counts: JudgedCounts, capacity: number): number {
-  const seatsFor = (per: number) => judged.reduce((sum, judgement) => sum + Math.ceil(counts[judgement] / per), 0)
+/**
+ * What a seat stands for among groups of findings that each take their own seats: 1 while every finding has one, then
+ * the first of 2, 5, 10, 20, 50 and so on that leaves few enough. The capacity is the page's half circle unless given.
+ */
+export function findingsPerSeat(groups: readonly number[], capacity = capacityOf(layoutsOf(pageRoom))): number {
+  const seatsFor = (per: number) => groups.reduce((sum, findings) => sum + Math.ceil(findings / per), 0)
   if (seatsFor(1) <= capacity) {
     return 1
   }
@@ -97,7 +100,7 @@ export function judgementsOf(counts: JudgedCounts, per = 1): Judged[] {
 /** A half circle of seats for these counts: one a finding while they fit the room, then one for several. */
 export function seatsOf(counts: JudgedCounts, room: Room): Seating {
   const layouts = layoutsOf(room)
-  const per = findingsPerSeat(counts, capacityOf(layouts))
+  const per = findingsPerSeat(judged.map(judgement => counts[judgement]), capacityOf(layouts))
   return seating(judgementsOf(counts, per), per, room, layouts)
 }
 

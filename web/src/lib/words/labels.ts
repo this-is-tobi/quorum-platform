@@ -120,6 +120,11 @@ export function targetWords({ true: yes, target }: Pick<LabelProgress, 'true' | 
     : `${count(yes)} true labels, enough for a measurement of the panel, which needs ${target.from} to ${target.to}.`
 }
 
+/** What the meter of the true labels draws, for a reader: how many there are of how many a measurement needs at least. */
+export function meterWords(yes: number, needed: number): string {
+  return `${count(yes)} of ${count(needed)}`
+}
+
 /**
  * How far two people agree on the findings they both answered blind, as counts: `35 of 50 pairs agree: 20 both true, 15 both false.`
  * Kappa, their agreement beyond chance, is said from as many pairs as the platform gives it, and what stands in its place when it gives none.

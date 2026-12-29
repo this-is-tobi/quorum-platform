@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
+import { openGroup } from '~/test/open'
 import { fakePlatform, problem } from '~/test/platform'
 import DashboardPage from './DashboardPage.vue'
 
@@ -51,7 +52,9 @@ const viewer = person('viewer', ['projects.read', 'runs.read', 'findings.read'])
 
 const asOf = '2026-12-07T14:02:00'
 const counted = (count: number, q: string) => ({ count, filter: filter(q) })
-const open = { asOf, by: 'profile', groups: [{ key: 'security', label: 'security', open: counted(13, 'status:open'), undecided: counted(7, 'status:open judgement:undecided'), true: counted(3, 'status:open judgement:true'), notExploitable: counted(3, 'status:open judgement:not-exploitable'), false: counted(0, 'status:open judgement:false'), unreviewed: counted(0, 'status:open list:unreviewed') }] }
+const openTotal = openGroup('acme-payments', { undecided: 12, true: 6, notExploitable: 2, false: 4 })
+const open = { asOf, by: 'profile', groups: [openGroup('security', { undecided: 7, true: 3, notExploitable: 2 }, 'profile:security')], total: openTotal }
+const rows = [{ number: 4, file: 'src/refunds/handler.ts', line: 48, judgement: { value: 'undecided' } }]
 const runs = { asOf, runs: [{ number: 16, receivedAt: '2026-12-06T10:00:00', view: 'full', kept: 4, new: 3, seenBefore: 1, notSeenReviewedWhole: 2, notSeenNoEvidence: 17, gaps: 0, files: { whole: 3, part: 0, excluded: 0, unreviewed: 0, gap: 0 } }] }
 const age = { asOf, dueDates: 'none', bins: [{ key: '0-7', fromDays: 0, toDays: 7, undecided: counted(3, 'status:open judgement:undecided age:0-7') }] }
 const judgement = { asOf, minimum: 5, weeks: [{ weekStart: '2026-11-30', judged: 9, medianMs: 100_800_000, p90Ms: 777_600_000, belowMinimum: false }] }
@@ -67,6 +70,7 @@ function answerAll(body: Project = project) {
   fake.answer('GET /v1/projects/acme-payments', { body })
   fake.answer('GET /v1/attention', { body: attention })
   fake.answer('GET /v1/stats/open', { body: open })
+  fake.answer('GET /v1/projects/acme-payments/findings', { body: { rows, shown: 1, total: 1 } })
   fake.answer('GET /v1/stats/runs', { body: runs })
   fake.answer('GET /v1/stats/age', { body: age })
   fake.answer('GET /v1/stats/judgement-time', { body: judgement })
@@ -85,6 +89,7 @@ async function page(me: Me = admin, listed: Project | null = project, others: Pr
       { path: '/', name: 'overview', component },
       { path: '/projects/:project', name: 'dashboard', component },
       { path: '/projects/:project/findings', name: 'queue', component },
+      { path: '/projects/:project/findings/:finding', name: 'finding', component },
       { path: '/projects/:project/runs/:run', name: 'run', component },
       { path: '/projects/:project/upload', name: 'upload', component },
       { path: '/projects/:project/settings', name: 'project-settings', component },
@@ -114,248 +119,142 @@ afterEach(() => {
 })
 
 describe('dashboardPage', () => {
-  it('names the project, links its repository, and says its branch and its last run', async () => {
+  const headings = (wrapper: VueWrapper) => wrapper.findAll('h2').map(title => title.text())
+  const parts = ['What else needs a person', 'Where they are', 'What each run kept', 'By profile', 'The last run', 'How the judging goes', 'Labels']
+  const said = (wrapper: VueWrapper, selector: string) => wrapper.get(selector).text().replace(/\s+/g, ' ')
+  const lines = (wrapper: VueWrapper) => wrapper.findAll('section[aria-label="What else needs a person"] li')
+  const addresses = () => fake.requests.map(request => `${new URL(request.url).pathname}${new URL(request.url).search}`)
+
+  it('draws one title and then each part under its own heading, in order', async () => {
     const wrapper = await page()
 
-    expect(wrapper.find('h1').text()).toBe('Acme payments')
-    const head = wrapper.find('header p')
-    expect(head.find('a').attributes('href')).toBe('https://code.example.com/acme/payments')
-    expect(head.find('a').text()).toBe('code.example.com/acme/payments')
-    expect(head.find('a').attributes('rel')).toBe('noopener noreferrer')
-    expect(head.find('a').attributes('referrerpolicy')).toBe('no-referrer')
-    expect(head.find('a').classes()).toContain('underline')
-    expect(head.text()).toBe('code.example.com/acme/payments · default branch main · last run #16 of 7b2e4d0 (2h ago, a full result)')
-    expect(head.find('time').text()).toBe('2h ago')
+    expect(wrapper.findAll('h1').map(title => title.text())).toEqual(['Twelve findings wait for a person'])
+    expect(headings(wrapper)).toEqual(parts)
   })
 
-  it('says a public view as one, and a project with no run as awaiting its first', async () => {
-    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, lastRun: { ...summary.lastRun!, view: 'public' } } } })
-    expect((await page()).find('header p').text()).toContain('(2h ago, a public view)')
+  it('reads what several parts share once, and nothing twice', async () => {
+    await page()
+
+    expect(addresses().filter((address, at) => addresses().indexOf(address) !== at)).toEqual([])
+    expect(fake.made('GET /v1/projects/acme-payments')).toHaveLength(1)
+    expect(fake.made('GET /v1/stats/open')).toHaveLength(1)
+    expect(fake.made('GET /v1/stats/runs')).toHaveLength(1)
+    expect(fake.made('GET /v1/stats/summary')).toHaveLength(0)
   })
 
-  it('draws the repository as text, not a link, when it is no https address', async () => {
-    const wrapper = await page(admin, { ...project, repository: 'javascript:alert(1)' })
+  it('keeps every figure the tiles had, each where it is now said', async () => {
+    const wrapper = await page()
 
-    expect(wrapper.find('header p a').exists()).toBe(false)
-    expect(wrapper.find('header p').text()).toContain('javascript:alert(1)')
+    // Open: the half circle's caption.
+    expect(wrapper.text()).toContain('wait, of 24 open')
+    // Judged in the last 7 days, and the median.
+    expect(said(wrapper, '[data-week]')).toBe('9 judged in the last 7 days, 1 minute each at the median.')
+    // Oldest undecided: a link in the sentence, its profile and level beside it.
+    const oldest = wrapper.get('[data-sentence] a')
+    expect(oldest.text()).toBe('41 days ago')
+    expect(said(wrapper, '[data-sentence]')).toContain('41 days ago (security, medium).')
+    expect(queryOf(oldest.attributes('href')).get('sort')).toBe('first-seen')
+    // No decision after 14 days: the first line of what else needs a person.
+    expect(lines(wrapper)[0]!.text()).toContain('5 have had no decision for 14 days, of 17 shown that long')
+    expect(queryOf(lines(wrapper)[0]!.get('a').attributes('href')).get('q')).toBe('status:open judgement:undecided age:14-')
+    // The last run, with its gaps.
+    expect(said(wrapper, '[data-last]')).toBe('Run #16 read 7b2e4d0, 2h ago: a full result. It kept 4 findings, 3 of them new, and had no gap.')
   })
 
-  it('draws a project\'s name with the characters a person could not see made visible', async () => {
+  it('says the sentence beside the half circle from the open figures and the summary', async () => {
+    const wrapper = await page()
+
+    expect(said(wrapper, '[data-sentence]')).toBe('The panel kept 24 that are still open. People have judged 12 of them. The oldest one waiting was first seen 41 days ago (security, medium).')
+  })
+
+  it('says the pull request run\'s change in the last run, as one link to it', async () => {
+    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, change: { run: 18, pullRequest: 231, new: 2, notSeen: 1, gaps: 0 } } } })
+    const wrapper = await page()
+
+    expect(wrapper.get('[data-change] a').text()).toBe('Pull request 231: 2 new, 1 not seen (its file reviewed whole), no gap')
+    expect(wrapper.get('[data-change] a').attributes('href')).toBe('/projects/acme-payments/runs/18')
+  })
+
+  it('draws the folders, and reads no list of the findings for a map, past what a half circle seats', async () => {
+    const total = openGroup('acme-payments', { undecided: 100, true: 75 })
+    fake.answer('GET /v1/stats/open', () => ({ body: { ...open, total, folders: 1, groups: [openGroup('apps', { undecided: 100, true: 75 }, 'folder:apps')] } }))
+
+    const wrapper = await page()
+
+    expect(wrapper.text()).toContain('One seat stands for 5 findings.')
+    expect(wrapper.findAll('[data-folder]')).toHaveLength(1)
+    expect(addresses().filter(address => address.includes('by=folder'))).toHaveLength(1)
+    expect(addresses().filter(address => address.includes('/findings?') && address.includes('judgement%3Aall'))).toEqual([])
+  })
+
+  it('draws a map of the findings, one link each, within it', async () => {
+    const wrapper = await page()
+
+    expect(wrapper.findAll('[data-map] a').map(link => [link.text(), link.attributes('href')])).toEqual([['48', '/projects/acme-payments/findings/4']])
+    expect(wrapper.findAll('[data-folder]')).toHaveLength(0)
+  })
+
+  it('draws a project\'s name with the characters a person could not see made visible, while its findings are read', async () => {
+    platform.current = async request => new URL(request.url).pathname === '/v1/stats/open' ? new Promise<Response>(() => {}) : fake.fetch(request)
     const wrapper = await page(admin, { ...project, name: `Acme${String.fromCharCode(0x202E)}` })
 
     expect(wrapper.find('h1').text()).toBe('Acme<U+202E>')
   })
 
-  it('draws the five tiles with their figures, lines and the queue each one opens', async () => {
-    const wrapper = await page()
-    const tiles = wrapper.findAll('[data-tile]')
-
-    expect(tiles.map(tile => tile.find('.text-2xl').text())).toEqual(['24', '#16', '9', '41 days', '5'])
-    expect(tiles.map(tile => tile.attributes('aria-label') ?? '')).toEqual([
-      'Open: 24, 12 undecided · 1 unreviewed',
-      'Last run: #16, 2h ago · 4 kept · no gap',
-      '',
-      'Oldest undecided: 41 days, security, medium · no due dates set',
-      'No decision after 14 days: 5, of 17 shown 14 days or more',
-    ])
-  })
-
-  it('says on the open tile how many of the open findings are suppressed, when any is', async () => {
-    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, suppressed: 2 } } })
-    const wrapper = await page()
-
-    expect(wrapper.findAll('[data-tile]')[0]!.attributes('aria-label')).toBe('Open: 24, 12 undecided · 1 unreviewed · 2 suppressed')
-  })
-
-  it('opens the queue at the filter of each tile, the last run at its page, and the judged tile nowhere', async () => {
-    const wrapper = await page()
-    const hrefs = wrapper.findAll('[data-tile]').map(tile => tile.attributes('href'))
-
-    expect(queryOf(hrefs[0]).get('q')).toBe('status:open judgement:all')
-    expect(hrefs[1]).toBe('/projects/acme-payments/runs/16')
-    expect(hrefs[2]).toBeUndefined()
-    expect(hrefs[3]).toContain('/projects/acme-payments/findings')
-    expect(queryOf(hrefs[3]).get('q')).toBe('status:open judgement:undecided')
-    expect(queryOf(hrefs[3]).get('sort')).toBe('first-seen')
-    expect(queryOf(hrefs[4]).get('q')).toBe('status:open judgement:undecided age:14-')
-  })
-
-  it('draws the open and the stale tiles as text, with no link, when their count is nothing', async () => {
-    fake.answer('GET /v1/projects/acme-payments', {
-      body: { ...project, summary: { ...summary, open: { ...summary.open, total: 0 }, noDecisionAfter14Days: { ...summary.noDecisionAfter14Days, count: 0 } } },
-    })
-    const tiles = (await page()).findAll('[data-tile]')
-
-    expect(tiles.map(tile => tile.element.localName)).toEqual(['div', 'a', 'div', 'a', 'div'])
-    expect(tiles[0]!.attributes('aria-label')).toBeUndefined()
-    expect(tiles[4]!.attributes('aria-label')).toBeUndefined()
-  })
-
-  it('says none was shown 14 days or more, not of 0, when the stale tile is of nothing', async () => {
-    fake.answer('GET /v1/projects/acme-payments', {
-      body: { ...project, summary: { ...summary, noDecisionAfter14Days: { ...summary.noDecisionAfter14Days, count: 0, of: 0 } } },
-    })
-    const tiles = (await page()).findAll('[data-tile]')
-
-    expect(tiles[4]!.text().replaceAll(/\s+/g, ' ')).toContain('none shown 14 days or more')
-    expect(tiles[4]!.text()).not.toContain('of 0')
-  })
-
-  it('says a week with no decision timed, and no finding undecided', async () => {
-    fake.answer('GET /v1/projects/acme-payments', {
-      body: { ...project, summary: { ...summary, triage: { ...summary.triage, medianDecisionMs: undefined }, oldestUndecided: undefined, undecided: { count: 0 }, unreviewed: { count: 0 } } },
-    })
-    const wrapper = await page()
-    const tiles = wrapper.findAll('[data-tile]')
-
-    expect(tiles[2]!.text()).toContain('no decision timed yet')
-    expect(tiles[3]!.text()).toContain('—')
-    expect(tiles[3]!.text()).toContain('nothing undecided')
-    expect(tiles[3]!.attributes('href')).toBeUndefined()
-    expect(tiles[0]!.text()).toContain('0 undecided')
-    expect(tiles[0]!.text()).not.toContain('unreviewed')
-  })
-
-  it('says the gaps of the last run', async () => {
-    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, lastRun: { ...summary.lastRun!, gaps: 2 } } } })
-
-    expect((await page()).findAll('[data-tile]')[1]!.text()).toContain('2h ago · 4 kept · 2 gaps')
-  })
-
-  describe('the change of a pull request', () => {
-    const change = { run: 18, pullRequest: 231, new: 2, notSeen: 1, gaps: 0 }
-    const row = (wrapper: VueWrapper) => wrapper.find('[data-change]')
-    const withChange = (made: typeof change) => fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, change: made } } })
-
-    it('draws no row for a project whose summary names no pull request run', async () => {
-      const wrapper = await page()
-
-      expect(row(wrapper).exists()).toBe(false)
-      expect(wrapper.text()).not.toContain('Change')
-    })
-
-    it('says the change under the tiles, as one link to the run', async () => {
-      withChange(change)
-      const wrapper = await page()
-      const link = row(wrapper).find('a')
-
-      expect(row(wrapper).text()).toBe('Change pull request 231: 2 new, 1 not seen (its file reviewed whole), no gap')
-      expect(link.text()).toBe('pull request 231: 2 new, 1 not seen (its file reviewed whole), no gap')
-      expect(link.attributes('href')).toBe('/projects/acme-payments/runs/18')
-      expect(link.classes()).toContain('underline')
-      const tiles = wrapper.findAll('[data-tile]')
-      expect(tiles.at(-1)!.element.compareDocumentPosition(row(wrapper).element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-      expect(row(wrapper).element.compareDocumentPosition(wrapper.find('h2').element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-    })
-
-    it.each([
-      [{ ...change, new: 0, notSeen: 0 }, 'pull request 231: no new finding, no gap'],
-      [{ ...change, new: 1, notSeen: 3, gaps: 1 }, 'pull request 231: 1 new, 3 not seen (their files reviewed whole), 1 gap'],
-      [{ ...change, new: 0, notSeen: 1, gaps: 2 }, 'pull request 231: no new finding, 1 not seen (its file reviewed whole), 2 gaps'],
-    ])('says each form of the line: %j', async (made, words) => {
-      withChange(made)
-
-      expect(row(await page()).find('a').text()).toBe(words)
-    })
-
-    it('draws no row while the summary did not load', async () => {
-      fake.answer('GET /v1/projects/acme-payments', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
-
-      expect(row(await page()).exists()).toBe(false)
-    })
-  })
-
-  it('draws each graph and what needs attention, each in its own card', async () => {
-    const wrapper = await page()
-
-    expect(wrapper.findAll('h2').map(title => title.text())).toEqual([
-      'Open findings by judgement, per profile',
-      'Kept findings per run, new and seen before',
-      'Needs attention',
-      'Age of undecided findings',
-      'Time to a first judgement, by week',
-      'How often the panel\'s kept claims held, when a person judged them',
-      'Labels',
-    ])
-    expect(new URL(fake.made('GET /v1/attention')[0]!.url).searchParams.get('project')).toBe('acme-payments')
-    expect(wrapper.text()).toContain('3 new in run #16, not judged yet')
-  })
-
   it('offers an upload to a triager and an admin, and not to a viewer', async () => {
-    const asAdmin = await page(admin)
-    expect(asAdmin.find('header a[href="/projects/acme-payments/upload"]').text()).toBe('Upload a result')
-    mounted?.unmount()
+    const uploads = async (me: Me) => (await page(me)).findAll('a').filter(link => link.text() === 'Upload a result').map(link => link.attributes('href'))
 
-    const asViewer = await page(viewer)
-    expect(asViewer.find('header a[href="/projects/acme-payments/upload"]').exists()).toBe(false)
-    expect(asViewer.text()).not.toContain('Upload a result')
+    expect(await uploads(admin)).toEqual(['/projects/acme-payments/upload'])
+    mounted?.unmount()
+    expect(await uploads(viewer)).toEqual([])
   })
 
-  describe('a project no run has reached, beside others', () => {
-    const awaiting = { ...project, summary: { ...summary, lastRun: undefined, open: { total: 0, byProfile: [] } } }
+  it('leads to the next finding to judge, which a viewer reads', async () => {
+    const next = async (me: Me) => (await page(me)).findAll('a').find(link => link.text() === 'Judge the next one' || link.text() === 'Read the next one')
+
+    expect((await next(admin))!.attributes('href')).toBe('/projects/acme-payments/findings/4?sort=level')
+    mounted?.unmount()
+    expect((await next(viewer))!.text()).toBe('Read the next one')
+  })
+
+  describe('a project no run has reached', () => {
+    const awaiting = { ...project, summary: { ...summary, lastRun: undefined, oldestUndecided: undefined, open: { total: 0, byProfile: [] } } }
     const other = { ...project, slug: 'acme-web', name: 'Acme web' }
-    const before = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-
-    it('reads —, and one empty card in the charts\' place, with the head\'s button and the card\'s', async () => {
-      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
-      const wrapper = await page(admin, awaiting, [other])
-
-      expect(wrapper.findAll('[data-tile]').map(tile => tile.find('.text-2xl').text())).toEqual(['—', '—', '—', '—', '—'])
-      expect(wrapper.find('header p').text()).toContain('awaiting first run')
-      expect(wrapper.text()).toContain('Awaiting first run')
-      expect(wrapper.find('[data-slot="empty-icon"]').exists()).toBe(true)
-      expect(wrapper.text()).toContain('No result has reached Acme payments yet. Run quorum with -f json and upload the file, or add one step to its CI.')
-      expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(2)
-      expect(wrapper.find('[role="figure"]').exists()).toBe(false)
-      expect(wrapper.text()).not.toContain('Open findings by judgement')
-    })
-
-    const ciLinks = (wrapper: VueWrapper) => wrapper.find('[data-slot="empty"]').findAll('a').filter(link => link.text() === 'Add one step to its CI').map(link => link.attributes('href'))
-
-    const sentence = (wrapper: VueWrapper) => wrapper.find('[data-slot="empty-description"]').text()
+    const answerAwaiting = (body: Project = awaiting) => fake.answer('GET /v1/projects/acme-payments', { body })
+    const links = (wrapper: VueWrapper, words: string) => wrapper.findAll('a').filter(link => link.text() === words).map(link => link.attributes('href'))
     const withCi = 'No result has reached Acme payments yet. Run quorum with -f json and upload the file, or add one step to its CI.'
     const withoutCi = 'No result has reached Acme payments yet. Run quorum with -f json and upload the file.'
 
-    it('links Add one step to its CI to the card of the settings that holds it, for a role that manages CI\'s trust, and says so in the sentence', async () => {
-      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+    it('draws free seats with no finding, what it waits for, and no other part', async () => {
+      answerAwaiting()
       const wrapper = await page(admin, awaiting, [other])
 
-      expect(ciLinks(wrapper)).toEqual(['/projects/acme-payments/settings#results-from-ci'])
-      expect(sentence(wrapper)).toBe(withCi)
+      expect(wrapper.find('h1').text()).toBe('Waiting for a first run')
+      expect(wrapper.get('[role="img"]').attributes('aria-label')).toBe('No finding yet: every seat is empty')
+      expect(wrapper.text()).toMatch(/0\s*findings/)
+      expect(wrapper.text()).toContain(withCi)
+      expect(links(wrapper, 'Upload a result')).toEqual(['/projects/acme-payments/upload'])
+      expect(links(wrapper, 'Add one step to its CI')).toEqual(['/projects/acme-payments/settings#results-from-ci'])
+      expect(headings(wrapper)).toEqual([])
     })
 
-    it.each([['a triager', triager], ['a viewer', viewer]])('draws no link to the card, and no clause about it, for %s, who cannot manage CI\'s trust', async (_who, me) => {
-      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+    it.each([['a triager', triager], ['a viewer', viewer]])('names no step to CI to %s, who cannot manage its trust', async (_who, me) => {
+      answerAwaiting()
       const wrapper = await page(me, awaiting, [other])
 
-      expect(ciLinks(wrapper)).toEqual([])
-      expect(sentence(wrapper)).toBe(withoutCi)
-      expect(wrapper.text()).not.toContain('Add one step to its CI')
+      expect(links(wrapper, 'Add one step to its CI')).toEqual([])
+      expect(wrapper.text()).toContain(withoutCi)
+      expect(links(wrapper, 'Upload a result')).toHaveLength(me === triager ? 1 : 0)
     })
 
-    it('offers no Add one step to its CI for an archived project, which takes no result from CI either', async () => {
+    it('offers no way to send a result to an archived project, which takes none', async () => {
       const archived = { ...awaiting, archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
-      fake.answer('GET /v1/projects/acme-payments', { body: archived })
+      answerAwaiting(archived)
+      const wrapper = await page(admin, archived)
 
-      const wrapper = await page(admin, archived, [other])
-
-      expect(ciLinks(wrapper)).toEqual([])
-      expect(sentence(wrapper)).toBe(withoutCi)
-    })
-
-    it('puts the empty card before the tiles, so that the next step is not below five empty cards', async () => {
-      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
-      const wrapper = await page(admin, awaiting, [other])
-
-      expect(before(wrapper.find('[data-slot="empty"]').element, wrapper.find('[data-tile]').element)).toBe(true)
-    })
-
-    it('draws no Needs attention, which would say nothing needs it of a project that has no run', async () => {
-      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
-      const wrapper = await page(admin, awaiting, [other])
-
-      expect(wrapper.find('section[aria-label="Needs attention"]').exists()).toBe(false)
-      expect(wrapper.text()).not.toContain('Nothing needs attention')
+      expect(links(wrapper, 'Upload a result')).toEqual([])
+      expect(links(wrapper, 'Add one step to its CI')).toEqual([])
+      expect(wrapper.find('section[aria-label="Three steps to a first triage"]').exists()).toBe(false)
     })
   })
 
@@ -363,7 +262,7 @@ describe('dashboardPage', () => {
     const awaiting = { ...project, summary: { ...summary, lastRun: undefined, open: { total: 0, byProfile: [] } } }
     const steps = (wrapper: VueWrapper) => wrapper.find('section[aria-label="Three steps to a first triage"]')
 
-    it('stays on top while the organization\'s only project has no run read, with its first step Done', async () => {
+    it('follows the head while the organization\'s only project has no run read, with its first step Done', async () => {
       fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
       const wrapper = await page(admin, awaiting)
       const items = steps(wrapper).findAll('li')
@@ -371,34 +270,9 @@ describe('dashboardPage', () => {
       expect(items.map(item => item.find('h2').text())).toEqual(['Add a repository', 'Send a first result', 'Read and triage'])
       expect(items.map(item => item.text().includes('Done'))).toEqual([true, false, false])
       expect(steps(wrapper).find('form').exists()).toBe(false)
-      expect(wrapper.find('header').element.nextElementSibling).toBe(steps(wrapper).element)
-    })
-
-    it('stands in for the Awaiting first run card: its second step holds the one Upload a result beside the head\'s, and no Needs attention is drawn', async () => {
-      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
-      const wrapper = await page(admin, awaiting)
-      const uploads = wrapper.findAll('a').filter(link => link.text() === 'Upload a result')
-
-      expect(wrapper.find('[data-slot="empty"]').exists()).toBe(false)
-      expect(wrapper.text()).not.toContain('Awaiting first run')
-      expect(uploads).toHaveLength(2)
-      expect(uploads.map(link => link.element.closest('header') !== null)).toEqual([true, false])
-      expect(steps(wrapper).findAll('li')[1]!.find('a').text()).toBe('Upload a result')
-      expect(steps(wrapper).findAll('li')[1]!.findAll('a').map(link => [link.text(), link.attributes('href')])).toEqual([
-        ['Upload a result', '/projects/acme-payments/upload'],
-        ['Add one step to its CI', '/projects/acme-payments/settings#results-from-ci'],
-      ])
-      expect(steps(wrapper).find('section[aria-label="Needs attention"]').exists()).toBe(false)
-      expect(wrapper.find('section[aria-label="Needs attention"]').exists()).toBe(false)
-    })
-
-    it('offers the step to its CI to a role that manages the trust, and the upload alone to one that cannot', async () => {
-      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
-
-      const links = async (me: Me) => steps(await page(me, awaiting)).findAll('li')[1]!.findAll('a').map(link => link.text())
-      expect(await links(triager)).toEqual(['Upload a result'])
-      mounted?.unmount()
-      expect(await links(viewer)).toEqual([])
+      expect(wrapper.find('h1').element.compareDocumentPosition(steps(wrapper).element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+      // The head holds the ways to send a result: the steps say what to do.
+      expect(steps(wrapper).findAll('a')).toEqual([])
     })
 
     it('says the step to its CI in the second step\'s line to the role that may add it, and not to one that may not', async () => {
@@ -412,40 +286,13 @@ describe('dashboardPage', () => {
       expect(await line(viewer)).toBe('Upload a first result: run quorum with -f json, then drop the file on Upload.')
     })
 
-    it('comes before the tiles, and offers a viewer no upload', async () => {
-      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
-      const wrapper = await page(viewer, awaiting)
-
-      expect(steps(wrapper).element.compareDocumentPosition(wrapper.find('[data-tile]').element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-      expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(0)
-    })
-
-    it('is drawn for a viewer too, since it says where the organization stands', async () => {
-      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
-
-      expect(steps(await page(viewer, awaiting)).exists()).toBe(true)
-    })
-
     it('leaves once a run is read', async () => {
       expect(steps(await page()).exists()).toBe(false)
     })
 
-    it('is not drawn for an archived project, which takes no result, and nor is an upload offered for it', async () => {
-      const archived = { ...awaiting, archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }
-      fake.answer('GET /v1/projects/acme-payments', { body: archived })
-      const wrapper = await page(admin, archived)
-
-      expect(steps(wrapper).exists()).toBe(false)
-      expect(wrapper.find('[data-slot="empty-icon"]').exists()).toBe(true)
-      expect(wrapper.findAll('a').filter(link => link.text() === 'Upload a result')).toHaveLength(0)
-    })
-
     it('is not drawn for a second project: the organization is past its first', async () => {
       fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
-      useProjects().list.value = [awaiting, { ...project, slug: 'acme-web', name: 'Acme web' }]
-      const wrapper = await page(admin, awaiting)
-      useProjects().list.value = [awaiting, { ...project, slug: 'acme-web', name: 'Acme web' }]
-      await flushPromises()
+      const wrapper = await page(admin, awaiting, [{ ...project, slug: 'acme-web', name: 'Acme web' }])
 
       expect(steps(wrapper).exists()).toBe(false)
     })
@@ -490,61 +337,60 @@ describe('dashboardPage', () => {
       expect(wrapper.find('section[aria-label="Labels"] a').exists()).toBe(false)
     })
 
-    it('leaves out of Needs attention the lines that ask for a decision, and keeps the runs\'', async () => {
+    it('asks nobody for a decision on it, and keeps what its runs say', async () => {
       fake.answer('GET /v1/projects/acme-payments', { body: archived })
-      fake.answer('GET /v1/attention', { body: { asOf, items: [...attention.items, refused, { kind: 'undecided-old', project: { slug: 'acme-payments', name: 'Acme payments' }, count: 12, filter: filter('status:open judgement:undecided age:31-') }] } })
-      const wrapper = await page(admin, archived)
-      const card = wrapper.find('section[aria-label="Needs attention"]')
-
-      expect(card.findAll('li').map(line => line.find('span').text())).toEqual(['Run #15 was refused when read: The result is not valid JSON.'])
-    })
-
-    it('says the project is archived when nothing else is left to ask', async () => {
-      fake.answer('GET /v1/projects/acme-payments', { body: archived })
+      fake.answer('GET /v1/attention', { body: { asOf, items: [...attention.items, refused] } })
       const wrapper = await page(admin, archived)
 
-      expect(wrapper.find('section[aria-label="Needs attention"]').text()).toContain('Nothing needs attention: Acme payments is archived.')
+      expect(lines(wrapper).map(line => line.get('span').text())).toEqual(['Run #15 was refused when read: The result is not valid JSON.'])
     })
 
-    it('keeps asking for decisions on an active project', async () => {
-      expect((await page()).find('section[aria-label="Needs attention"]').text()).toContain('3 new in run #16, not judged yet')
+    it('offers to read the next finding, never to judge it, which it takes from nobody', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: archived })
+
+      const words = (await page(admin, archived)).findAll('a').map(link => link.text())
+
+      expect(words).toContain('Read the next one')
+      expect(words).not.toContain('Judge the next one')
+    })
+
+    it('draws no part of what needs a person when nothing is left to ask', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: archived })
+      const wrapper = await page(admin, archived)
+
+      expect(headings(wrapper)).toEqual(parts.slice(1))
     })
   })
 
-  it('does not offer a viewer the upload that the empty card would', async () => {
-    fake.answer('GET /v1/projects/acme-payments', { body: { ...project, summary: { ...summary, lastRun: undefined } } })
-
-    expect((await page(viewer)).text()).not.toContain('Upload a result')
-  })
-
-  it('fails on one card alone: the age says why, and the rest is drawn', async () => {
+  it('fails on one part alone: the age says why, and the rest is drawn', async () => {
     fake.answer('GET /v1/stats/age', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
     const wrapper = await page()
 
     expect(wrapper.text()).toContain('The age of undecided findings did not load: Something went wrong on the platform\'s side. Reload to try again.')
     expect(wrapper.findAll('[role="alert"]')).toHaveLength(1)
-    expect(wrapper.findAll('[role="figure"]').length).toBeGreaterThanOrEqual(4)
-    expect(wrapper.findAll('[data-tile]')).toHaveLength(5)
+    expect(headings(wrapper)).toEqual(parts)
+    expect(wrapper.findAll('[data-map] a')).toHaveLength(1)
   })
 
-  it('says once, in the tiles\' place, that the summary did not load, and reads it again on Reload', async () => {
+  it('says in the last run that the summary did not load, draws the rest, and reads it again on Reload', async () => {
     fake.answer('GET /v1/projects/acme-payments', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
     const wrapper = await page()
 
-    expect(wrapper.find('h1').text()).toBe('Acme payments')
-    expect(wrapper.findAll('[data-tile]')).toHaveLength(0)
-    const alerts = wrapper.findAll('[role="alert"]').filter(alert => alert.text().includes('The summary did not load'))
-    expect(alerts).toHaveLength(1)
+    expect(wrapper.find('h1').text()).toBe('Twelve findings wait for a person')
+    const alerts = wrapper.findAll('[role="alert"]')
+    expect(alerts.map(alert => alert.text().replace('Reload', ''))).toHaveLength(1)
     expect(alerts[0]!.text()).toContain('The summary did not load: Something went wrong on the platform\'s side. Reload to try again.')
+    expect(wrapper.find('[data-week]').exists()).toBe(false)
 
     fake.answer('GET /v1/projects/acme-payments', { body: project })
     await alerts[0]!.find('button').trigger('click')
     await flushPromises()
 
-    expect(wrapper.findAll('[data-tile]').map(tile => tile.find('.text-2xl').text())).toEqual(['24', '#16', '9', '41 days', '5'])
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('[data-week]').exists()).toBe(true)
   })
 
-  it('reads the summary again when the tab comes back to tiles of more than 5 minutes ago, and keeps them until the new ones come', async () => {
+  it('reads the summary again when the tab comes back to figures of more than 5 minutes ago, and keeps them until the new ones come', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       const wrapper = await page()
@@ -553,31 +399,24 @@ describe('dashboardPage', () => {
 
       vi.setSystemTime(Date.now() + 5 * 60_000 + 1)
       document.dispatchEvent(new Event('visibilitychange'))
-      expect(wrapper.findAll('[data-tile]')[2]!.find('.text-2xl').text()).toBe('9')
+      expect(wrapper.get('[data-week]').text()).toContain('9 judged')
       await flushPromises()
 
       expect(fake.made('GET /v1/projects/acme-payments')).toHaveLength(2)
-      expect(wrapper.findAll('[data-tile]')[2]!.find('.text-2xl').text()).toBe('10')
+      expect(wrapper.get('[data-week]').text()).toContain('10 judged')
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('ends the head after the branch, with no join left hanging, while the summary has not come or did not', async () => {
-    fake.answer('GET /v1/projects/acme-payments', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
-    const wrapper = await page()
-
-    expect(wrapper.find('header p').text()).toBe('code.example.com/acme/payments · default branch main')
-  })
-
-  it('says one thing for a project the list does not hold, and draws no tile and no card', async () => {
+  it('says one thing for a project the list does not hold, and draws no part of it', async () => {
     fake.answer('GET /v1/projects', { body: [] })
     fake.answer('GET /v1/projects/acme-payments', problem(404, 'project.not-found', 'No such project.'))
     const wrapper = await page(admin, null)
 
     expect(wrapper.find('h1').text()).toBe('No such project: acme-payments is not one you can read.')
     expect(wrapper.find('a').text()).toBe('Go to the overview')
-    expect(wrapper.findAll('[data-tile]')).toHaveLength(0)
+    expect(headings(wrapper)).toEqual([])
     expect(wrapper.findAll('section')).toHaveLength(1)
     expect(wrapper.findAll('[role="alert"]')).toHaveLength(0)
   })
@@ -614,7 +453,7 @@ describe('dashboardPage', () => {
 
       expect(wrapper.find('h1').text()).toBe('acme-payments')
       expect(wrapper.text()).not.toContain('No such project')
-      expect(wrapper.findAll('[data-tile]')).toHaveLength(0)
+      expect(headings(wrapper)).toEqual([])
       expect(wrapper.find('[role="status"]').exists()).toBe(true)
     })
 
@@ -644,9 +483,9 @@ describe('dashboardPage', () => {
       release()
       await flushPromises()
 
-      expect(wrapper.find('h1').text()).toBe('Acme payments')
+      expect(wrapper.find('h1').text()).toBe('Twelve findings wait for a person')
       expect(wrapper.text()).not.toContain('No such project')
-      expect(wrapper.findAll('[data-tile]')).toHaveLength(5)
+      expect(headings(wrapper)).toEqual(parts)
     })
 
     it('says the project is unknown once a read of the list that began after the address lacks it', async () => {
@@ -673,7 +512,7 @@ describe('dashboardPage', () => {
       const alert = wrapper.find('[role="alert"]')
       expect(alert.text()).toContain('Whether acme-payments is a project you can read is not known: the list of projects did not load. Reload to try again.')
       expect(alert.find('button').text()).toBe('Reload')
-      expect(wrapper.findAll('[data-tile]')).toHaveLength(0)
+      expect(headings(wrapper)).toEqual([])
     })
 
     it('reads the list again on Reload, and draws the dashboard when the read succeeds', async () => {
@@ -686,7 +525,7 @@ describe('dashboardPage', () => {
       await flushPromises()
 
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-      expect(wrapper.find('h1').text()).toBe('Acme payments')
+      expect(headings(wrapper)).toEqual(parts)
     })
 
     it('says the list could not be read again when the read of Reload fails too, and unknown when it lacks the project', async () => {
@@ -723,7 +562,7 @@ describe('dashboardPage', () => {
 
         expect(fake.made('GET /v1/projects')).toHaveLength(2)
         expect(wrapper.text()).not.toContain('No such project')
-        expect(wrapper.find('h1').text()).toBe('Acme payments')
+        expect(headings(wrapper)).toEqual(parts)
       } finally {
         vi.useRealTimers()
       }
@@ -732,7 +571,7 @@ describe('dashboardPage', () => {
     it('does not read the list for a project the list holds', async () => {
       const wrapper = await page()
 
-      expect(wrapper.find('h1').text()).toBe('Acme payments')
+      expect(headings(wrapper)).toEqual(parts)
       expect(fake.made('GET /v1/projects')).toHaveLength(0)
     })
   })

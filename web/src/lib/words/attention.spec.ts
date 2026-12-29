@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { attentionArchived, attentionEmpty, attentionTitle, attentionWhat, gaps, newNotJudged, openFindings, openRun, possibleMatches, refused, storedUnread, undecidedOld } from './attention'
+import { attentionTitle, attentionWhat, compareThem, gaps, judgeThem, newNotJudged, openFindings, openRun, possibleMatches, refused, staleFindings, storedUnread, undecidedOld } from './attention'
 
 describe('the words of what needs attention', () => {
-  it('names the card, its two links and its empty line', () => {
-    expect(attentionTitle).toBe('Needs attention')
+  it('names the part and its links, by what the person may do', () => {
+    expect(attentionTitle).toBe('What else needs a person')
     expect(attentionWhat).toBe('what needs attention')
     expect(openFindings).toBe('Open the findings')
+    expect(judgeThem).toBe('Judge them')
+    expect(compareThem).toBe('Compare them')
     expect(openRun(18)).toBe('Open run #18')
-    expect(attentionEmpty).toBe('Nothing needs attention: every last run was read whole, its new findings are judged, and no undecided finding is older than 30 days.')
-    expect(attentionArchived('acme-payments')).toBe('Nothing needs attention: acme-payments is archived.')
+  })
+
+  it('says the findings nobody decided for 14 days', () => {
+    expect(staleFindings(4, 9)).toBe('4 have had no decision for 14 days, of 9 shown that long')
+    expect(staleFindings(1, 1)).toBe('1 has had no decision for 14 days, of 1 shown that long')
+    expect(staleFindings(1204, 2000)).toBe('1,204 have had no decision for 14 days, of 2,000 shown that long')
   })
 
   it('says the undecided findings older than 30 days, with the project on the overview only', () => {

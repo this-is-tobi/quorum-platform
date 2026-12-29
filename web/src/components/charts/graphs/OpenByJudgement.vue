@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import type { BarRow, LegendEntry, Segment, TableColumn, TableRow } from '../types'
+import type { BarRow, LegendEntry, Segment } from '../types'
 import type { components } from '~/types/api'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useGraphCard } from '~/composables/useGraphCard'
 import { useNoRunYet } from '~/composables/useNoRunYet'
 import { filterLink } from '~/lib/filters'
-import { graphCaptions, graphEmpty, graphEmptyAcross, graphTitles, graphWhat, judgementNames, openColumns, openDescription, openEnd, openEndTip, openSegmentTip } from '~/lib/words/graphs'
-import { count } from '~/lib/words/values'
+import { graphCaptions, graphEmpty, graphEmptyAcross, graphTitles, graphWhat, judgementNames, openDescription, openEnd, openEndTip, openSegmentTip } from '~/lib/words/graphs'
 import BarStack from '../BarStack.vue'
 import ChartFrame from '../ChartFrame.vue'
 import ChartTable from '../ChartTable.vue'
+import { openTable } from '../open-table'
 
 /**
  * G1, the open findings by judgement (the design's 6): a bar for each profile of the project on its dashboard,
@@ -59,25 +59,7 @@ const description = computed(() => {
   return openDescription(top?.label, top?.undecided.count ?? 0, top?.open.count ?? 0)
 })
 
-const labels = computed(() => openColumns(by.value))
-const columns = computed<TableColumn[]>(() => [
-  { key: 'group', label: labels.value.group },
-  ...(['open', 'undecided', 'true', 'notExploitable', 'false', 'unreviewed'] as const).map(key => ({ key, label: labels.value[key], numeric: true })),
-])
-// A count of nothing is no link: the list it would open is empty.
-const cell = (counted: Counted) => ({ text: count(counted.count), to: counted.count > 0 ? filterLink(counted.filter, router) : undefined })
-const tableRows = computed<TableRow[]>(() => groups.value.map(group => ({
-  key: group.key,
-  cells: {
-    group: { text: group.label, to: by.value === 'project' ? groupLink(group) : undefined },
-    open: cell(group.open),
-    undecided: cell(group.undecided),
-    true: cell(group.true),
-    notExploitable: cell(group.notExploitable),
-    false: cell(group.false),
-    unreviewed: cell(group.unreviewed),
-  },
-})))
+const table = computed(() => openTable(by.value, groups.value, router, by.value === 'project' ? groupLink : undefined))
 
 const title = computed(() => by.value === 'project' ? graphTitles.openByProject : graphTitles.openByProfile)
 </script>
@@ -99,7 +81,7 @@ const title = computed(() => by.value === 'project' ? graphTitles.openByProject 
       <BarStack :rows="rows" :max="max" />
     </template>
     <template #table>
-      <ChartTable :caption="title" :columns="columns" :rows="tableRows" />
+      <ChartTable :caption="title" :columns="table.columns" :rows="table.rows" />
     </template>
   </ChartFrame>
 </template>

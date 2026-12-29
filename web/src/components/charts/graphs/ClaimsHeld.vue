@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
 import { useGraphCard } from '~/composables/useGraphCard'
 import { filterLink } from '~/lib/filters'
-import { agreementWords, graphEmpty, graphTitles, graphWhat, groupByLabel, heldCaption, heldColumns, heldDescription, heldGroupings, heldRange, heldText, heldTip, tooFewJudged } from '~/lib/words/graphs'
+import { agreementWords, graphEmpty, graphTitles, graphWhat, groupByLabel, heldCaption, heldColumns, heldDescription, heldGroupings, heldLead, heldRange, heldText, heldTip, tooFewJudged } from '~/lib/words/graphs'
 import { count } from '~/lib/words/values'
 import ChartFrame from '../ChartFrame.vue'
 import ChartTable from '../ChartTable.vue'
@@ -13,9 +13,9 @@ import DotInterval from '../DotInterval.vue'
 
 /**
  * G5, how often the panel's kept claims held (the design's 6): of the findings a person judged, a row for each group
- * with a dot at the share that held and a whisker across where that share likely lies, never a percentage; a
- * group with too few judged draws no dot and says so. The select regroups it by agreement, level or profile, and
- * the platform computes every figure.
+ * with a dot at the share that held and a band where that share likely lies, never a percentage; a group with too
+ * few judged draws neither and says so. The select at the end of its lead regroups it by agreement, level or profile,
+ * and the platform computes every figure.
  */
 const props = defineProps<{ project: string }>()
 const router = useRouter()
@@ -70,16 +70,18 @@ const tableRows = computed<TableRow[]>(() => groups.value.map(group => ({
     :state="state"
     :error="failure"
     :empty="graphEmpty.held"
-    :plot-height="160"
+    :plot-height="120"
     @reload="stats.reload()"
   >
-    <template #actions>
-      <label :for="selectId" class="sr-only">{{ groupByLabel }}</label>
-      <NativeSelect :id="selectId" v-model="by" class="h-8 py-1 text-sm">
-        <NativeSelectOption v-for="grouping in heldGroupings" :key="grouping.value" :value="grouping.value">
-          {{ grouping.label }}
-        </NativeSelectOption>
-      </NativeSelect>
+    <template #lead>
+      <div class="mb-3 text-sm text-muted-foreground [&_[data-slot=native-select-wrapper]]:inline-block [&_[data-slot=native-select-wrapper]]:align-middle">
+        <span>{{ heldLead }}</span> <label :for="selectId" class="sr-only">{{ groupByLabel }}</label>
+        <NativeSelect :id="selectId" v-model="by" class="h-8 py-0.5 text-sm">
+          <NativeSelectOption v-for="grouping in heldGroupings" :key="grouping.value" :value="grouping.value">
+            {{ grouping.label }}
+          </NativeSelectOption>
+        </NativeSelect>
+      </div>
     </template>
     <template #chart>
       <DotInterval :rows="rows" />

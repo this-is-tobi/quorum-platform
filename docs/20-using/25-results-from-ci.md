@@ -39,7 +39,7 @@ In a private repository whose settings send write tokens to workflows from fork 
 
 ### Setting it in the app
 
-An admin sets a project's trust on its settings page, in the card `Results from CI`, between `Details` and `Archive`. The dashboard of an active project no result has reached leads an admin to it with `Add one step to its CI`, in its empty card and in the second of the first steps; the sentence of each names that step to an admin alone. The card says what a CI job does here, then lists the project's bindings, one line each with `Edit` and `Remove`, and ends with `Add a trust binding`:
+An admin sets a project's trust on its settings page, in the card `Results from CI`, between `Details` and `Archive`. The dashboard of an active project no result has reached leads an admin to it with the link `Add one step to its CI`, under its title. The sentence there, and the second of the first steps, name that step to an admin alone. The card says what a CI job does here, then lists the project's bindings, one line each with `Edit` and `Remove`, and ends with `Add a trust binding`:
 
 ```text
 Results from CI

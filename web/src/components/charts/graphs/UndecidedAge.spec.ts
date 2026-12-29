@@ -2,12 +2,12 @@ import type { VueWrapper } from '@vue/test-utils'
 import type { components } from '~/types/api'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import StateMark from '~/components/marks/StateMark.vue'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { mountGraph } from '~/test/charts'
 import { fakePlatform, problem } from '~/test/platform'
 import ChartTable from '../ChartTable.vue'
-import ColumnStack from '../ColumnStack.vue'
 import UndecidedAge from './UndecidedAge.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -28,6 +28,8 @@ const bins: Bin[] = [
   { key: '91-', fromDays: 91, undecided: counted(0, '91-') },
 ]
 const answer = (list: Bin[]) => ({ body: { asOf: '2026-12-07T14:02:00', bins: list, dueDates: 'none' } })
+const ofCounts = (counts: number[]) => answer(bins.map((bin, at) => ({ ...bin, undecided: counted(counts[at]!, bin.key) })))
+const rowsOf = (wrapper: VueWrapper) => wrapper.findAll('[role="figure"] li')
 
 let fake: ReturnType<typeof fakePlatform>
 const mounted: VueWrapper[] = []
@@ -64,11 +66,12 @@ function listed(slug: string, lastRun?: { number: number }) {
 const uploader = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const }, permissions: ['runs.upload'], role: 'admin', subject: 'ada' }
 
 describe('undecidedAge', () => {
-  it('reads the age of the project\'s undecided findings, and titles, describes and captions it in the design\'s words', async () => {
+  it('reads the age of the project\'s undecided findings, and titles, leads, describes and captions it', async () => {
     const wrapper = await graph()
 
     expect(new URL(fake.made('GET /v1/stats/age')[0]!.url).searchParams.get('project')).toBe('acme-payments')
-    expect(wrapper.find('h2').text()).toBe('Age of undecided findings')
+    expect(wrapper.find('h2').text()).toBe('How long they have waited')
+    expect(wrapper.text()).toContain('Undecided findings, since a run first found them.')
     expect(wrapper.find('p.sr-only').text()).toBe('No undecided finding is over 90 days old.')
     expect(wrapper.find('.qp-caption').text()).toBe('Age counts from the run that first found the finding, not from when its code was written.')
   })
@@ -79,16 +82,37 @@ describe('undecidedAge', () => {
     expect(new URL(fake.made('GET /v1/stats/age')[0]!.url).searchParams.has('project')).toBe(false)
   })
 
-  it('draws the bins oldest first, each a link to the queue at its age, with no due dates said under the axis', async () => {
+  it('draws a row for each bin, the youngest first, a mark a finding and the count as a link to the queue at its age', async () => {
     const wrapper = await graph()
-    const columns = wrapper.findComponent(ColumnStack).props('columns')
+    const rows = rowsOf(wrapper)
 
-    expect(columns.map(column => column.label)).toEqual(['over 90 days', '31–90 days', '8–30 days', '0–7 days'])
-    expect(columns.map(column => column.segments[0]!.value)).toEqual([0, 8, 1, 3])
-    expect(columns.map(column => column.segments[0]!.mark)).toEqual(['count', 'count', 'count', 'count'])
-    expect(columns[1]!.segments[0]!.to).toEqual({ name: 'queue', params: { project: 'acme-payments' }, query: { q: 'status:open judgement:undecided age:31-90' } })
-    expect(columns[1]!.segments[0]!.tip).toEqual(['8 undecided', '31–90 days old'])
+    expect(rows.map(row => row.find('span').text())).toEqual(['0 to 7 days', '8 to 30 days', '31 to 90 days', 'over 90 days'])
+    expect(rows.map(row => row.findAllComponents(StateMark).length)).toEqual([3, 1, 8, 0])
+    expect(wrapper.findAllComponents(StateMark).map(mark => mark.props('judgement'))).toEqual(Array.from({ length: 12 }).fill('undecided'))
+    expect(rows.map(row => row.find('b').text())).toEqual(['3', '1', '8', '0'])
+    // A bin of nothing opens nothing.
+    expect(rows.map(row => row.find('a').exists())).toEqual([true, true, true, false])
+    expect(new URL(rows[2]!.find('a').attributes('href')!, 'https://example.com').searchParams.get('q')).toBe('status:open judgement:undecided age:31-90')
+    expect(rows[2]!.attributes('title')).toBe('8 undecided, 31 to 90 days old')
     expect(wrapper.text()).toContain('no due dates set')
+  })
+
+  it('names each count\'s link, a bare number to the eye, with the number and then what it counts', async () => {
+    const links = (await graph()).findAll('li a')
+
+    expect(links.map(link => link.attributes('aria-label'))).toEqual(['3 undecided, 0 to 7 days old', '1 undecided, 8 to 30 days old', '8 undecided, 31 to 90 days old'])
+  })
+
+  it('has a seat stand for several once the findings pass 174, says so, and keeps the counts whole', async () => {
+    fake.answer('GET /v1/stats/age', ofCounts([96, 40, 34, 4]))
+    expect((await graph()).findAllComponents(StateMark)).toHaveLength(174)
+
+    fake.answer('GET /v1/stats/age', ofCounts([96, 40, 36, 3]))
+    const wrapper = await graph()
+
+    expect(wrapper.text()).toContain('Undecided findings. One seat stands for 5.')
+    expect(rowsOf(wrapper).map(row => row.findAllComponents(StateMark).length)).toEqual([20, 8, 8, 1])
+    expect(rowsOf(wrapper).map(row => row.find('b').text())).toEqual(['96', '40', '36', '3'])
   })
 
   it('describes the findings over 90 days old', async () => {
@@ -104,16 +128,16 @@ describe('undecidedAge', () => {
     const rows = table.findAll('tbody tr')
 
     expect(table.findAll('thead th').map(cell => cell.text())).toEqual(['Age', 'Undecided'])
-    expect(rows.map(row => row.findAll('td').map(cell => cell.text()))).toEqual([['over 90 days', '0'], ['31–90 days', '8'], ['8–30 days', '1'], ['0–7 days', '3']])
-    expect(rows.map(row => row.find('a').exists())).toEqual([false, true, true, true])
-    expect(new URL(rows[1]!.find('a').attributes('href')!, 'https://example.com').searchParams.get('q')).toBe('status:open judgement:undecided age:31-90')
+    expect(rows.map(row => row.findAll('td').map(cell => cell.text()))).toEqual([['0 to 7 days', '3'], ['8 to 30 days', '1'], ['31 to 90 days', '8'], ['over 90 days', '0']])
+    expect(rows.map(row => row.find('a').exists())).toEqual([true, true, true, false])
+    expect(new URL(rows[2]!.find('a').attributes('href')!, 'https://example.com').searchParams.get('q')).toBe('status:open judgement:undecided age:31-90')
   })
 
-  it('is drawn even when no finding is undecided, since four columns of nothing say so', async () => {
-    fake.answer('GET /v1/stats/age', answer(bins.map(bin => ({ ...bin, undecided: counted(0, bin.key) }))))
+  it('is drawn even when no finding is undecided, since four rows of nothing say so', async () => {
+    fake.answer('GET /v1/stats/age', ofCounts([0, 0, 0, 0]))
     const wrapper = await graph()
 
-    expect(wrapper.findComponent(ColumnStack).exists()).toBe(true)
+    expect(rowsOf(wrapper)).toHaveLength(4)
   })
 
   it('fails on its own, with the platform\'s title, and reads again on Reload', async () => {
@@ -125,25 +149,25 @@ describe('undecidedAge', () => {
     await wrapper.find('[role="alert"] button').trigger('click')
     await flushPromises()
 
-    expect(wrapper.findComponent(ColumnStack).exists()).toBe(true)
+    expect(rowsOf(wrapper)).toHaveLength(4)
   })
 
-  it('says no run came to any project, with the upload, instead of four empty bins, on the overview', async () => {
+  it('says no run came to any project, with the upload, instead of four empty rows, on the overview', async () => {
     useProjects().list.value = [listed('acme-web'), listed('acme-api')]
     useSession().me.value = uploader
     const wrapper = await graph({})
 
     expect(wrapper.find('[data-slot="empty"]').text()).toBe('No run yet in any project.Upload a result')
     expect(wrapper.find('[data-slot="empty"] a').attributes('href')).toBe('/upload')
-    expect(wrapper.findComponent(ColumnStack).exists()).toBe(false)
+    expect(rowsOf(wrapper)).toHaveLength(0)
     expect(wrapper.text()).not.toContain('this project')
   })
 
   it('draws its bins on the overview once a run came to a project, and on a project\'s own dashboard whatever the list says', async () => {
     useProjects().list.value = [listed('acme-web', { number: 2 })]
-    expect((await graph({})).findComponent(ColumnStack).exists()).toBe(true)
+    expect(rowsOf(await graph({}))).toHaveLength(4)
 
     useProjects().list.value = [listed('acme-web')]
-    expect((await graph()).findComponent(ColumnStack).exists()).toBe(true)
+    expect(rowsOf(await graph())).toHaveLength(4)
   })
 })

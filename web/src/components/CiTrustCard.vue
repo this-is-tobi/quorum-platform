@@ -18,8 +18,9 @@ import { useSession } from '~/composables/useSession'
 import { useStepUp } from '~/composables/useStepUp'
 import { api, ApiProblem } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
-import { addBinding, bindingLine, ciAnchor, ciLead, ciOff, ciTitle, copyStep, editBinding, editName, inactiveIssuer, inactiveNoIssuer, lastSubmissionParts, manageAction, noBinding, removeBinding, removeBody, removedBinding, removeDialog, removeName, removeTitle, savedBinding, stepLabel, stepLead, stepTitle, stepYaml, theJob, waitingFirst } from '~/lib/words/ci'
+import { addBinding, bindingLine, ciLead, ciOff, ciTitle, copyStep, editBinding, editName, inactiveIssuer, inactiveNoIssuer, lastSubmissionParts, manageAction, noBinding, removeBinding, removeBody, removedBinding, removeDialog, removeName, removeTitle, savedBinding, stepLabel, stepLead, stepTitle, stepYaml, theJob, waitingFirst } from '~/lib/words/ci'
 import { deniedWords, failureWords, problemTitle } from '~/lib/words/problems'
+import { ciAnchor } from '~/lib/words/shell'
 
 /**
  * A project's `Results from CI` card on its settings page (the design's 5.2): what a CI job does here, the trust bindings

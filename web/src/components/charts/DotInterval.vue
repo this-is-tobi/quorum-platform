@@ -8,14 +8,12 @@ import { percent } from './scale'
 import { useChartTip } from './useChartTip'
 
 /**
- * The dots with intervals (Decision 14), one row for each group: a dot at the share of the findings judged that
- * held, a whisker across the interval that share likely lies in, both in the text colour, and the words beside
- * them. The axis reads from none to all, never in percentages. A row with no interval draws no dot. A pointer over a
- * row reads its tip.
+ * The dots with intervals (Decision 14), one row for each group: the words, then the range from never to always, with
+ * a band where the share that held likely lies and a dot at the share that did, never in percentages. A row with no
+ * interval draws neither. A pointer over a row reads its tip.
  */
 const props = defineProps<{ rows: DotRow[] }>()
 
-const gridAt = [0, 0.25, 0.5, 0.75, 1]
 const chart = useChartTip()
 
 const drawn = computed(() => props.rows.map(row => ({
@@ -24,37 +22,32 @@ const drawn = computed(() => props.rows.map(row => ({
   high: row.interval && percent(row.interval.high),
   dot: row.interval && row.judged > 0 ? percent(row.held / row.judged) : undefined,
 })))
-
-const anchor = (index: number) => index === 0 ? 'start' : index === heldAxis.length - 1 ? 'end' : 'middle'
 </script>
 
 <template>
-  <div class="qp-dirows">
+  <div>
     <div
       v-for="item in drawn"
       :key="item.row.key"
-      class="qp-dirow"
+      class="qp-dirow mb-3 flex flex-wrap items-baseline justify-between gap-x-3 text-sm"
       @pointerenter="item.row.tip && chart.show($event, item.row.tip)"
       @pointerleave="chart.leave"
     >
-      <span class="qp-dirow-label"><ShownText :text="item.row.label" /></span>
-      <svg class="qp-chart-svg" width="100%" height="32" aria-hidden="true">
-        <line v-for="at in gridAt" :key="at" class="qp-grid" :x1="percent(at)" :x2="percent(at)" y1="4" y2="28" />
-        <g v-if="item.low !== undefined && item.high !== undefined">
-          <line class="qp-whisker" :x1="item.low" :x2="item.high" y1="16" y2="16" />
-          <line class="qp-whisker" :x1="item.low" :x2="item.low" y1="11" y2="21" />
-          <line class="qp-whisker" :x1="item.high" :x2="item.high" y1="11" y2="21" />
-          <circle v-if="item.dot" class="qp-dot" :cx="item.dot" cy="16" r="6" />
-        </g>
-      </svg>
-      <span class="qp-dirow-val" :class="[item.dot === undefined && 'text-muted-foreground']"><ShownText :text="item.row.text" /></span>
+      <span class="qp-dirow-label min-w-0 wrap-anywhere"><ShownText :text="item.row.label" /></span>
+      <span class="qp-dirow-val ml-auto" :class="[item.dot === undefined && 'text-muted-foreground']"><ShownText :text="item.row.text" /></span>
+      <!-- The dot of a share of none or all lies half past the end of its range: the room beside the range takes it. -->
+      <span class="block w-full px-2">
+        <svg class="qp-chart-svg" width="100%" height="16" aria-hidden="true">
+          <line class="qp-grid" x1="0%" x2="100%" y1="8" y2="8" />
+          <template v-if="item.low !== undefined && item.high !== undefined">
+            <line class="qp-band-likely" :x1="item.low" :x2="item.high" y1="8" y2="8" />
+            <circle v-if="item.dot" class="qp-dot" :cx="item.dot" cy="8" r="7" />
+          </template>
+        </svg>
+      </span>
     </div>
-    <div class="qp-dirow-axis" aria-hidden="true">
-      <span />
-      <svg class="qp-chart-svg" width="100%" height="20" aria-hidden="true">
-        <text v-for="(word, index) in heldAxis" :key="word" class="qp-tick" :x="percent(index / (heldAxis.length - 1))" y="14" :text-anchor="anchor(index)">{{ word }}</text>
-      </svg>
-      <span />
+    <div class="qp-dirow-axis flex justify-between px-2 text-xs text-muted-foreground" aria-hidden="true">
+      <span v-for="end in heldAxis" :key="end">{{ end }}</span>
     </div>
     <ChartTooltip :tip="chart.tip.value" :x="chart.x.value" :y="chart.y.value" @hold="chart.hold" @release="chart.leave" @dismiss="chart.dismiss" />
   </div>
