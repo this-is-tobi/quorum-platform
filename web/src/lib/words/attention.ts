@@ -1,27 +1,29 @@
-import { gapWords } from './quorum'
-import { storedReason } from './run'
+import { gapWords, storedReason } from './unread'
 import { count, plural } from './values'
 
-/** The card's title. */
-export const attentionTitle = 'Needs attention'
+/** The part's heading. */
+export const attentionTitle = 'What else needs a person'
 
-/** What the page names when the card did not load. */
+/** What the page names when the part did not load. */
 export const attentionWhat = 'what needs attention'
 
-/** The card's line when nothing needs a person. */
-export const attentionEmpty = 'Nothing needs attention: every last run was read whole, its new findings are judged, and no undecided finding is older than 30 days.'
-
-/** The card's line on an archived project, whose findings take no decision, once its runs ask for nothing. */
-export function attentionArchived(project: string): string {
-  return `Nothing needs attention: ${project} is archived.`
-}
-
-/** The link of a line about findings. */
+/** The link of a line about findings, for whoever may only read them. */
 export const openFindings = 'Open the findings'
+
+/** The link of a line about findings nobody judged, for whoever may judge them. */
+export const judgeThem = 'Judge them'
+
+/** The link of the line about possible matches, for whoever may answer them. */
+export const compareThem = 'Compare them'
 
 /** The link of a line about a run. */
 export function openRun(run: number): string {
   return `Open run #${run}`
+}
+
+/** The findings nobody decided for 14 days, of all those shown that long: the line a project's dashboard puts first, from its summary. */
+export function staleFindings(findings: number, shown: number): string {
+  return `${count(findings)} ${findings === 1 ? 'has' : 'have'} had no decision for 14 days, of ${count(shown)} shown that long`
 }
 
 // A line names its project on the overview, where it stands among several, and not on the project's own dashboard.

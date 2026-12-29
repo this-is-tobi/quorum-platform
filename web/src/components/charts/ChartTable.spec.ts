@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RouterLink } from 'vue-router'
 import { anyPathRouter } from '~/test/router'
 import ChartTable from './ChartTable.vue'
@@ -21,6 +21,8 @@ function mountTable(props: Partial<InstanceType<typeof ChartTable>['$props']> = 
 }
 
 describe('chartTable', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   it('is a real table with a caption a reader hears and an eye does not need', () => {
     const wrapper = mountTable()
 
@@ -80,5 +82,25 @@ describe('chartTable', () => {
     const wrapper = mountTable({ rows: [{ key: '1', cells: { run: { text: '#1' } } }] })
 
     expect(wrapper.findAll('tbody td').map(cell => cell.text())).toEqual(['#1', ''])
+  })
+
+  it('scrolls a table too wide for its place in a region the keyboard reaches, named as the table', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(340)
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(520)
+    const wrapper = mountTable()
+    await wrapper.vm.$nextTick()
+
+    const region = wrapper.get('[data-slot="table-container"]')
+    expect([region.attributes('role'), region.attributes('tabindex'), region.attributes('aria-label')]).toEqual(['region', '0', 'Kept findings per run'])
+  })
+
+  it('takes no focus while its whole width is shown', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(520)
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(520)
+    const wrapper = mountTable()
+    await wrapper.vm.$nextTick()
+
+    const container = wrapper.get('[data-slot="table-container"]')
+    expect([container.attributes('role'), container.attributes('tabindex'), container.attributes('aria-label')]).toEqual([undefined, undefined, undefined])
   })
 })

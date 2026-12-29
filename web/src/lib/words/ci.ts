@@ -4,9 +4,8 @@ import { commitURL, pullRequestURL, repositoryURL, runURL } from '~/lib/forge'
 type Binding = components['schemas']['Binding']
 type CIClaims = components['schemas']['CIClaims']
 
-/** The settings card's title, its anchor (the dashboard's link ends in it) and what its load is of. */
+/** The settings card's title. Its anchor is the shell's words, since the dashboard links to it. */
 export const ciTitle = 'Results from CI'
-export const ciAnchor = 'results-from-ci'
 
 /** What the card says first: what a CI job does here and what the platform checks. */
 export const ciLead = 'A CI job sends each result here with quorum-runner, with no upload. The platform checks the job\'s token against a trust binding: the repository, the workflow and the events it accepts.'

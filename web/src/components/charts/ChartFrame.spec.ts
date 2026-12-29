@@ -131,7 +131,7 @@ describe('chartFrame', () => {
 
   it('draws the legend above the plot from two entries, and not for one', () => {
     const two = mountFrame({ legend: [{ mark: 'undecided', label: 'undecided' }, { mark: 'true', label: 'true' }] })
-    const one = mountFrame({ legend: [{ mark: 'median', label: 'median' }] })
+    const one = mountFrame({ legend: [{ mark: 'count', label: 'count' }] })
 
     expect(two.findAll('.qp-legend li')).toHaveLength(2)
     expect(two.find('.qp-legend').element.compareDocumentPosition(two.find('[role="figure"]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -225,5 +225,41 @@ describe('chartFrame', () => {
 
     expect(title.attributes('title')).toBeUndefined()
     expect(title.html()).not.toContain('NaN')
+  })
+
+  it('is a sheet with a second-level heading, unless it stands in a part that says where its sheet is', () => {
+    const card = mountFrame()
+    expect(card.find('section').classes()).toContain('qp-sheet')
+    expect(card.find('h2').exists()).toBe(true)
+
+    const inside = mountFrame({ level: 'h3', surface: 'none' })
+    expect(inside.find('.qp-sheet').exists()).toBe(false)
+    expect(inside.find('h2').exists()).toBe(false)
+    expect(inside.find('h3').text()).toBe('Open findings by Judgement')
+
+    const plot = mountFrame({ surface: 'plot' })
+    expect(plot.find('section').classes()).not.toContain('qp-sheet')
+    expect(plot.find('.qp-sheet [role="figure"]').exists()).toBe(true)
+    expect(plot.find('.qp-sheet header').exists()).toBe(false)
+    expect(plot.find('.qp-sheet .qp-caption').exists()).toBe(false)
+  })
+
+  it('keeps the lead under the heading in every state, so that what it holds can still be used', () => {
+    const wrapper = mount(ChartFrame, {
+      props: { ...base, state: 'empty', empty: { title: 'Nothing' } },
+      slots: { lead: '<p data-test="lead">read this <select></select></p>' },
+      global: { plugins: [anyPathRouter()] },
+    })
+    mounted.push(wrapper)
+
+    expect(wrapper.find('header + [data-test="lead"]').exists()).toBe(true)
+  })
+
+  it('says it is loading in the words it is given, when its title would not read as what is loading', async () => {
+    const wrapper = mountFrame({ state: 'loading', waiting: 'the findings by profile' })
+
+    await vi.advanceTimersByTimeAsync(300)
+
+    expect(wrapper.find('[role="status"]').text()).toBe('Loading the findings by profile…')
   })
 })

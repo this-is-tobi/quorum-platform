@@ -11,27 +11,22 @@ const rows = [
 const mountDots = (props: Partial<InstanceType<typeof DotInterval>['$props']> = {}) => mount(DotInterval, { props: { rows, ...props } })
 
 describe('dotInterval', () => {
-  it('reads its axis in words from none to all', () => {
-    const wrapper = mountDots()
-
-    expect(wrapper.findAll('.qp-dirow-axis text').map(label => label.text())).toEqual(['none', '1 in 4', 'half', '3 in 4', 'all'])
-    expect(wrapper.findAll('.qp-dirow-axis text').map(label => label.attributes('x'))).toEqual(['0%', '25%', '50%', '75%', '100%'])
+  it('reads the two ends of its range in words', () => {
+    expect(mountDots().findAll('.qp-dirow-axis span').map(end => end.text())).toEqual(['never', 'always'])
   })
 
-  it('draws the whisker from the low to the high end of the interval, and the dot at held over judged', () => {
-    const wrapper = mountDots()
-    const drawn = wrapper.findAll('.qp-dirow')[0]
-    const whisker = drawn?.findAll('line.qp-whisker')
+  it('draws the band from the low to the high end of the interval, and the dot at held over judged', () => {
+    const drawn = mountDots().findAll('.qp-dirow')[0]
+    const band = drawn?.find('line.qp-band-likely')
 
-    expect([whisker?.[0]?.attributes('x1'), whisker?.[0]?.attributes('x2')]).toEqual(['46.77%', '91.11%'])
-    expect(whisker?.slice(1).map(cap => cap.attributes('x1'))).toEqual(['46.77%', '91.11%'])
+    expect([band?.attributes('x1'), band?.attributes('x2')]).toEqual(['46.77%', '91.11%'])
     expect(drawn?.find('circle.qp-dot').attributes('cx')).toBe('75%')
   })
 
-  it('draws a grid of five lines in each row, at none, a quarter, half, three quarters and all', () => {
-    const wrapper = mountDots()
+  it('draws the whole range under each row, from never to always', () => {
+    const tracks = mountDots().findAll('.qp-dirow line.qp-grid')
 
-    expect(wrapper.findAll('.qp-dirow')[0]?.findAll('line.qp-grid').map(line => line.attributes('x1'))).toEqual(['0%', '25%', '50%', '75%', '100%'])
+    expect(tracks.map(track => [track.attributes('x1'), track.attributes('x2')])).toEqual([['0%', '100%'], ['0%', '100%']])
   })
 
   it('draws no dot for a row without an interval, and says why in its text', () => {
@@ -39,7 +34,7 @@ describe('dotInterval', () => {
     const drawn = wrapper.findAll('.qp-dirow')[1]
 
     expect(drawn?.find('circle').exists()).toBe(false)
-    expect(drawn?.find('line.qp-whisker').exists()).toBe(false)
+    expect(drawn?.find('line.qp-band-likely').exists()).toBe(false)
     expect(drawn?.find('.qp-dirow-val').text()).toBe('too few judged (3)')
   })
 

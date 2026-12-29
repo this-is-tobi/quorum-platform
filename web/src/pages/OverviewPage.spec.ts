@@ -224,9 +224,9 @@ describe('overviewPage', () => {
     expect(queryOf(fake.made('GET /v1/stats/proposals')[0]!.url).has('project')).toBe(false)
     expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual([
       'Open findings by judgement, per project',
-      'Age of undecided findings',
-      'Time to a first judgement, by week',
-      'Needs attention',
+      'How long they have waited',
+      'How soon a first judgement comes',
+      'What else needs a person',
       'Projects',
     ])
   })
@@ -241,7 +241,7 @@ describe('overviewPage', () => {
 
   it('names the project on each line of what needs attention, and opens it', async () => {
     const wrapper = await page()
-    const card = wrapper.findAll('section').find(section => section.find('h2').text() === 'Needs attention')!
+    const card = wrapper.findAll('section').find(section => section.find('h2').text() === 'What else needs a person')!
     const items = card.findAll('li')
 
     expect(items.map(item => item.find('span').text())).toEqual([
@@ -252,9 +252,9 @@ describe('overviewPage', () => {
   })
 
   describe('the proposals\' measure', () => {
-    const under = (wrapper: VueWrapper) => wrapper.findAll('section').find(section => section.find('h2').text() === 'Needs attention')!.element.nextElementSibling
+    const under = (wrapper: VueWrapper) => wrapper.findAll('section').find(section => section.find('h2').text() === 'What else needs a person')!.element.nextElementSibling
 
-    it('says under the Needs attention card how many of the proposals decided were confirmed, how many split and how many wait', async () => {
+    it('says under what else needs a person how many of the proposals decided were confirmed, how many split and how many wait', async () => {
       const wrapper = await page()
 
       expect(under(wrapper)?.textContent).toBe('Proposals: 12 of 15 decided were confirmed, 3 split, 2 waiting')

@@ -34,6 +34,9 @@ async function read<P extends StatsPath>(path: P, query: StatsQuery<P>): Promise
   return data
 }
 
+/** A read as a component is handed it, where the page makes it once for several parts. */
+export type StatsRead<P extends StatsPath> = ReturnType<typeof useStats<P>>
+
 /**
  * One read, loaded on its own and again when its query changes, as a card's state (Decision 11): the
  * answer, whether it is pending, whether it has taken 300 ms (0.1.0's `useLoad`, which this reuses), and the

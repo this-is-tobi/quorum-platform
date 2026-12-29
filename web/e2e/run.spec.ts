@@ -313,11 +313,12 @@ test('leads to the runs, a run and the dashboard from the frame and from the upl
 
   await views.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`))
-  await expect(head(page)).toHaveText(slug)
-  await expect(page.getByText(new RegExp(`^code\\.example\\.com/example/${slug} · default branch main · last run #1 of 3333333 \\(.*, a full result\\)$`))).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Open: 1, 1 undecided', exact: true })).toBeVisible()
-  await expect(page.getByRole('link', { name: /^Last run: #1, .* · 1 kept · no gap$/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Oldest undecided: 0 days, code-review, high · no due dates set', exact: true })).toBeVisible()
+  await expect(head(page)).toHaveText('One finding waits for a person')
+  await expect(page.getByRole('link', { name: 'waits, of 1 open', exact: true })).toBeVisible()
+  await expect(page.locator('[data-sentence]')).toContainText('first seen today (code-review, high).')
+  await expect(page.locator('[data-last]')).toContainText(/Run #1 read 3333333, .+: a full result\. It kept 1 finding, a new one, and had no gap\./)
+  await expect(page.locator('[data-repository]')).toContainText(`code.example.com/example/${slug}`)
+  await expect(page.locator('[data-repository]')).toContainText('default branch main')
 
   // The upload page's last line leads to the run it stored.
   await views.getByRole('link', { name: 'Upload', exact: true }).click()

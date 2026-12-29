@@ -8,8 +8,8 @@ import { firstRunWords, stepsLabel } from '~/lib/words/first-run'
  * the first step and a project's dashboard draws while its organization's only project has no run read. A step done
  * says `Done`; the first step not done is the current one, which the markers say to the eye and `aria-current` to the rest.
  * The default slot is the first step's body, which stays drawn, hidden, once a project is added: what it holds may still be at work.
- * The `send` slot is what follows the second step's line (the dashboard's `Upload a result`). The line names the step to
- * CI only where `mayAddCi` says the person may add it, as the dashboard's empty state does.
+ * The second step's line names the step to CI only where `mayAddCi` says the person may add it, as the dashboard's
+ * head of a project with no run does.
  */
 const props = defineProps<{ added: boolean, sent?: boolean, mayAddCi: boolean }>()
 
@@ -51,9 +51,6 @@ const marker = (index: number) => index === current.value ? 'bg-primary text-pri
           </p>
           <div v-else-if="index === 0" :hidden="added">
             <slot />
-          </div>
-          <div v-if="index === 1 && $slots.send" class="mt-3">
-            <slot name="send" />
           </div>
         </div>
       </li>

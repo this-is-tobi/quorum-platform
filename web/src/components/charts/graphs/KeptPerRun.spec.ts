@@ -2,10 +2,12 @@ import type { VueWrapper } from '@vue/test-utils'
 import type { components } from '~/types/api'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { useStats } from '~/composables/useStats'
 import { mountGraph } from '~/test/charts'
 import { fakePlatform, problem } from '~/test/platform'
 import ChartTable from '../ChartTable.vue'
-import ColumnStack from '../ColumnStack.vue'
+import RunColumns from '../RunColumns.vue'
 import KeptPerRun from './KeptPerRun.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -29,11 +31,19 @@ const answer = (list: Run[]) => ({ body: { asOf: '2026-12-07T14:02:00', runs: li
 let fake: ReturnType<typeof fakePlatform>
 const mounted: VueWrapper[] = []
 
+// The page reads the runs, since its line on the last run counts from them too, and hands the graph what it read.
+const Page = defineComponent(() => {
+  const runsRead = useStats('/v1/stats/runs', () => ({ project: 'acme-payments' }))
+  return () => h(KeptPerRun, { project: 'acme-payments', runs: runsRead })
+})
+
 async function graph() {
-  const wrapper = await mountGraph(KeptPerRun, { project: 'acme-payments' })
+  const wrapper = await mountGraph(Page, {})
   mounted.push(wrapper)
   return wrapper
 }
+
+const columnsOf = async () => (await graph()).findComponent(RunColumns).props('columns')
 
 beforeEach(() => {
   fake = fakePlatform()
@@ -47,40 +57,54 @@ afterEach(() => {
 })
 
 describe('keptPerRun', () => {
-  it('reads the runs of the project, and titles, describes and captions them in the design\'s words', async () => {
+  it('reads the runs of the project once, and titles, describes and captions them', async () => {
     const wrapper = await graph()
 
-    expect(new URL(fake.made('GET /v1/stats/runs')[0]!.url).searchParams.get('project')).toBe('acme-payments')
-    expect(wrapper.find('h2').text()).toBe('Kept findings per run, new and seen before')
+    expect(fake.made('GET /v1/stats/runs')).toHaveLength(1)
+    expect(wrapper.find('h2').text()).toBe('What each run kept')
     expect(wrapper.find('p.sr-only').text()).toBe('Run #16 kept 4, 3 of them new.')
-    expect(wrapper.find('.qp-caption').text()).toBe('A finding a run did not keep is not fixed: the table says whether the run read its file whole.')
-    expect(wrapper.findAll('.qp-legend li').map(item => item.text())).toEqual(['new', 'seen before'])
+    expect(wrapper.find('.qp-caption').text()).toBe('Filled seats are findings seen for the first time. A finding a run did not keep is not fixed: the table says whether the run read its file whole.')
   })
 
-  it('draws a column for each run, oldest first, new at the base, each linking to its run', async () => {
-    const columns = (await graph()).findComponent(ColumnStack).props('columns')
+  it('draws a column of seats for each run, oldest first, the new ones filled, each linking to its run', async () => {
+    const wrapper = await graph()
+    const links = wrapper.findAll('[role="figure"] a')
 
-    expect(columns.map(column => column.label)).toEqual(['#13', '#15', '#16'])
-    expect(columns[0]!.segments.map(segment => [segment.mark, segment.value])).toEqual([['ramp-3', 3], ['ramp-1', 1]])
-    expect(columns.map(column => column.to)).toEqual([
-      { name: 'run', params: { project: 'acme-payments', run: 13 } },
-      { name: 'run', params: { project: 'acme-payments', run: 15 } },
-      { name: 'run', params: { project: 'acme-payments', run: 16 } },
-    ])
+    expect(links.map(link => link.attributes('href'))).toEqual(['/projects/acme-payments/runs/13', '/projects/acme-payments/runs/15', '/projects/acme-payments/runs/16'])
+    expect(links.map(link => link.find('.qp-run-label').text())).toEqual(['#13', '#15', '#16'])
+    expect(links.map(link => [link.findAll('.qp-run-new').length, link.findAll('.qp-run-seen').length])).toEqual([[3, 1], [0, 1], [3, 1]])
+    // The table is the keyboard's way in, as for every graph.
+    expect(links.map(link => link.attributes('tabindex'))).toEqual(['-1', '-1', '-1'])
+  })
+
+  it('draws bars in place of seats once a run kept more than 14, the last one with its total', async () => {
+    fake.answer('GET /v1/stats/runs', answer([run(13, { kept: 14, new: 2, seenBefore: 12 })]))
+    expect((await graph()).findAll('.qp-run-seen')).toHaveLength(12)
+
+    fake.answer('GET /v1/stats/runs', answer([run(13, { kept: 15, new: 3, seenBefore: 12 }), run(16, { kept: 10, new: 0, seenBefore: 10 })]))
+    const wrapper = await graph()
+    const links = wrapper.findAll('[role="figure"] a')
+
+    expect(links.map(link => [link.findAll('.qp-run-new').length, link.findAll('.qp-run-seen').length])).toEqual([[1, 1], [0, 1]])
+    expect(links[0]!.find('.qp-run-new').attributes('style')).toContain('height: 20%')
+    expect(links[0]!.find('.qp-run-seen').attributes('style')).toContain('height: 80%')
+    expect(links.map(link => link.find('.qp-run-total').exists())).toEqual([false, true])
+    expect(links[1]!.find('.qp-run-total').text()).toBe('10')
+    expect(wrapper.find('.qp-caption').text()).toContain('The solid part is findings seen for the first time.')
   })
 
   it('flags a run that had a gap, and notes a public view', async () => {
-    const columns = (await graph()).findComponent(ColumnStack).props('columns')
+    const columns = await columnsOf()
 
-    expect(columns.map(column => column.flag)).toEqual([undefined, 'gap', undefined])
+    expect(columns.map(column => column.gap)).toEqual([false, true, false])
     expect(columns.map(column => column.note)).toEqual([undefined, 'public', undefined])
   })
 
-  it('says each column\'s tip as the mockup does', async () => {
-    const columns = (await graph()).findComponent(ColumnStack).props('columns')
+  it('says each column\'s tip', async () => {
+    const columns = await columnsOf()
 
-    expect(columns[2]!.segments[0]!.tip).toEqual(['4 kept · 3 new · 1 seen before', expect.stringMatching(/^run #16 · [A-Z][a-z]{2} \d{1,2}$/)])
-    expect(columns[1]!.segments[0]!.tip[1]).toMatch(/^run #15 · [A-Z][a-z]{2} \d{1,2} · 2 gaps · a public view$/)
+    expect(columns[2]!.tip).toEqual(['4 kept · 3 new · 1 seen before', expect.stringMatching(/^run #16 · [A-Z][a-z]{2} \d{1,2}$/)])
+    expect(columns[1]!.tip[1]).toMatch(/^run #15 · [A-Z][a-z]{2} \d{1,2} · 2 gaps · a public view$/)
   })
 
   it('draws the table with the newest run first, each run a link, and the two kinds of absence', async () => {
@@ -96,12 +120,21 @@ describe('keptPerRun', () => {
     expect(rows[0]!.findAll('td').at(-1)?.text()).toBe('none')
   })
 
+  it('shows a column\'s tip under the pointer, outside what is hidden from a reader', async () => {
+    const wrapper = await graph()
+    await wrapper.findComponent(RunColumns).find('a').trigger('pointerenter', { clientX: 10, clientY: 10 })
+
+    const tip = wrapper.find('[role="tooltip"]')
+    expect(tip.text()).toContain('run #13')
+    expect(tip.element.closest('[aria-hidden="true"]')).toBeNull()
+  })
+
   it('shows an empty card when no run was read', async () => {
     fake.answer('GET /v1/stats/runs', answer([]))
     const wrapper = await graph()
 
     expect(wrapper.text()).toContain('No run read')
-    expect(wrapper.findComponent(ColumnStack).exists()).toBe(false)
+    expect(wrapper.findComponent(RunColumns).exists()).toBe(false)
   })
 
   it('fails on its own, with the platform\'s title, and reads again on Reload', async () => {
@@ -113,6 +146,6 @@ describe('keptPerRun', () => {
     await wrapper.find('[role="alert"] button').trigger('click')
     await flushPromises()
 
-    expect(wrapper.findComponent(ColumnStack).exists()).toBe(true)
+    expect(wrapper.findComponent(RunColumns).exists()).toBe(true)
   })
 })

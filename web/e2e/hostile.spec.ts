@@ -1,6 +1,6 @@
 import type { APIRequestContext, Locator } from '@playwright/test'
 import { corpus, vectors } from './corpus'
-import { expect, freshSlug, githubJob, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { changedResult, expect, freshSlug, githubJob, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { reachable } from './reachable'
 import { main, people } from './server'
 import { markRunAsCI } from './stack'
@@ -12,7 +12,18 @@ import { viewNamed } from './views'
 let admin: APIRequestContext
 let project: string
 // The same result in a project of its own, whose one run a CI job's claims are written on, as a forge's token would make them.
+// Its one profile goes by a name of 60 letters: a profile's id has no bound on its length, and no space to break at.
 let ciProject: string
+const longProfile = 'abcdefghij'.repeat(6)
+
+function ofTheLongProfile(result: Record<string, unknown>) {
+  const meta = result.meta as { profiles: Record<string, unknown>, context: { reports: Array<{ profile: string }> } }
+  meta.profiles = { [longProfile]: meta.profiles.security }
+  const named = [...meta.context.reports, ...['kept', 'unreviewed', 'discarded'].flatMap(list => (result[list] ?? []) as Array<{ profile: string }>)]
+  for (const each of named) {
+    each.profile = longProfile
+  }
+}
 
 test.beforeAll(async ({ playwright }) => {
   admin = await signedIn(playwright, people.admin.subject)
@@ -22,7 +33,7 @@ test.beforeAll(async ({ playwright }) => {
   expect(stored.status(), await stored.text()).toBe(201)
   ciProject = freshSlug('hostile-ci')
   await newProject(admin, ciProject)
-  const ciStored = await upload(admin, ciProject, resultFile('hostile'))
+  const ciStored = await upload(admin, ciProject, changedResult('hostile', ofTheLongProfile))
   expect(ciStored.status(), await ciStored.text()).toBe(201)
 })
 
@@ -269,6 +280,17 @@ test('draws the claims to label and the verdicts as text, whatever a result puts
   }
   expect(dialogs).toEqual([])
   expect(offOrigin).toEqual([])
+})
+
+test('keeps a phone\'s dashboard no wider than its window, however long a profile\'s id', { tag: '@browsers' }, async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await signIn(page, people.admin.subject)
+  await page.goto(`/projects/${ciProject}`)
+  await expect(page.locator('[data-sentence]')).toContainText(`(${longProfile}, `)
+  await expect(page.getByRole('heading', { name: 'Labels', exact: true })).toBeVisible()
+  await expect(page.locator('[data-loading], [data-slot="skeleton"], .qp-skeleton')).toHaveCount(0)
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 })
 
 test('leaves document.cookie empty for the page\'s scripts', { tag: '@browsers' }, async ({ page, context }) => {

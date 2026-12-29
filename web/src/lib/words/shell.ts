@@ -184,6 +184,9 @@ export function notFound(path: string): string {
   return `Nothing here: ${shownText(path)} is no page of the platform.`
 }
 
+/** The anchor of the settings' card `Results from CI`, which a link of the dashboard ends in. */
+export const ciAnchor = 'results-from-ci'
+
 /** The not-found page's button, which leads back to the overview. */
 export const goToOverview = 'Go to the overview'
 

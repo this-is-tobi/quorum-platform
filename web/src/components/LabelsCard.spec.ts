@@ -50,14 +50,14 @@ afterEach(() => {
 })
 
 describe('labelsCard', () => {
-  it('says how far the project\'s labels are, line by line, and leads whoever may label to the page', async () => {
+  it('says first how far the project is from a measurement, then line by line how its labels are, and leads whoever may label to the page', async () => {
     const wrapper = await card()
 
     expect(wrapper.get('section').attributes('aria-label')).toBe('Labels')
     expect(wrapper.get('h2').text()).toBe('Labels')
     expect(wrapper.findAll('p').map(line => line.text())).toEqual([
-      '41 findings labelled true, 62 false. 80 of the 103 labels are blind.',
       '41 of the 150 to 170 true labels a measurement of the panel needs.',
+      '41 findings labelled true, 62 false. 80 of the 103 labels are blind.',
       '9 of 12 pairs agree: 5 both true, 4 both false. Too few to correct for chance, which starts at 30 pairs.',
       '3 disagreements wait for one more person.',
     ])
@@ -66,13 +66,23 @@ describe('labelsCard', () => {
     expect(link.attributes('href')).toBe('/projects/example/labels')
   })
 
+  it('draws how far the true labels are from what a measurement needs, as an image named by the two figures', async () => {
+    const meter = (await card()).get('[role="img"]')
+
+    expect(meter.attributes('aria-label')).toBe('41 of 150')
+    expect(meter.get('span').attributes('style')).toContain('width: 27.33')
+
+    fake.answer(path, { body: { ...progress, true: 163 } })
+    expect((await card()).get('[role="img"]').get('span').attributes('style')).toContain('width: 100%')
+  })
+
   it('has no line for a disagreement there is none of, nor a link for who may not label', async () => {
     fake.answer(path, { body: { ...progress, disagreements: 0 } })
     const wrapper = await card({ mayLabel: false })
 
     expect(wrapper.findAll('p').map(line => line.text())).toEqual([
-      expect.stringContaining('41 findings labelled true'),
       expect.stringContaining('41 of the 150 to 170'),
+      expect.stringContaining('41 findings labelled true'),
       expect.stringContaining('9 of 12 pairs agree'),
     ])
     expect(wrapper.find('a').exists()).toBe(false)
@@ -91,8 +101,8 @@ describe('labelsCard', () => {
     const wrapper = await card()
 
     expect(wrapper.findAll('p').map(line => line.text())).toEqual([
-      'No finding is labelled yet.',
       '0 of the 150 to 170 true labels a measurement of the panel needs.',
+      'No finding is labelled yet.',
       '0 of 1 pair agrees: 0 both true, 0 both false. Too few to correct for chance, which starts at 30 pairs.',
       '1 disagreement waits for one more person.',
     ])
@@ -107,6 +117,18 @@ describe('labelsCard', () => {
       'A label says whether a finding\'s claim is true: what people answer before they see the verdict, or judge after.',
     ])
     expect(wrapper.get('a').text()).toBe('Label findings blind')
+    expect(wrapper.find('[role="img"]').exists()).toBe(false)
+  })
+
+  it('keeps its heading while it loads, and says what it is loading once that takes long', async () => {
+    vi.useFakeTimers()
+    platform.current = () => new Promise<Response>(() => {})
+    const wrapper = await card()
+
+    expect(wrapper.get('h2').text()).toBe('Labels')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(wrapper.get('[role="status"]').text()).toBe('Loading the labels…')
+    vi.useRealTimers()
   })
 
   it('says on its own that it did not load, and reads again', async () => {

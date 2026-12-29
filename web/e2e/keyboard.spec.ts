@@ -301,10 +301,10 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
     const slug = await projectWith('key-open')
     await signIn(page, people.admin.subject)
     await page.goto(`/projects/${slug}`)
-    const graph = page.getByRole('region', { name: 'Open findings by judgement, per profile', exact: true })
+    const graph = page.getByRole('region', { name: 'By profile', exact: true })
     await expect(graph.getByRole('figure')).toBeVisible()
 
-    // Tab to the first graph's switch, whose one stop is `Chart`; the arrow goes to `Table`, Space swaps the chart for it, and
+    // Tab to the profiles' switch, whose one stop is `Chart`; the arrow goes to `Table`, Space swaps the chart for it, and
     // Tab goes in to a count, which Enter follows.
     const table = graph.locator('[data-slot="toggle-group-item"]', { hasText: 'Table' })
     await pressUntilFocused(page, graph.locator('[data-slot="toggle-group-item"]', { hasText: 'Chart' }))

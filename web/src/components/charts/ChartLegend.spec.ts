@@ -34,20 +34,6 @@ describe('chartLegend', () => {
     expect(marks[0]!.classes()).toContain('forced-colors:hidden')
   })
 
-  it('draws the median as a solid line, the 90th percentile as a dashed one and a hollow week as a hollow point', () => {
-    const wrapper = mount(ChartLegend, { props: { entries: [
-      { mark: 'median', label: 'median' },
-      { mark: 'p90', label: '90th percentile' },
-      { mark: 'hollow', label: 'fewer than 5 judged' },
-    ] } })
-
-    expect(wrapper.findAll('li > span:first-of-type').map(swatch => swatch.classes())).toEqual([
-      ['qp-key-line'],
-      ['qp-key-dash'],
-      ['qp-key-hollow'],
-    ])
-  })
-
   it('writes the words through the shown text and keeps its swatches from a reader', () => {
     const wrapper = mount(ChartLegend, { props: { entries: [{ mark: 'true', label: `t${String.fromCharCode(0x202E)}` }] } })
 

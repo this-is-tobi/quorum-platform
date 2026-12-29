@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import type { TableColumn, TableRow } from './types'
-import { computed } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { computed, onMounted, onUpdated, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import ShownText from '~/components/ShownText.vue'
 import { TableRow as Row, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader } from '~/components/ui/table'
 import { cn } from '~/lib/cn'
+import { shownText } from '~/lib/shown-text'
 
 /**
  * The table of a chart (Decision 14), the keyboard path to what the plot draws: a real table, its caption
  * for a reader only, a column header on each column, numbers to the right in tabular figures, and a link
  * on each cell that has a target. A link takes 24 by 24 pixels at least, since each of the plot's marks, which are as
- * narrow as the data they draw, stands for one of these links.
+ * narrow as the data they draw, stands for one of these links. A table wider than its place scrolls inside it, and
+ * only then is that place a region that takes the focus, so that the keyboard can scroll it.
  */
 const props = defineProps<{ caption: string, columns: TableColumn[], rows: TableRow[] }>()
 
@@ -20,10 +23,26 @@ const lines = computed(() => props.rows.map(row => ({
   key: row.key,
   cells: props.columns.map(column => ({ column, cell: row.cells[column.key] })),
 })))
+
+const table = useTemplateRef<InstanceType<typeof Table>>('table')
+const place = computed(() => table.value?.$el as HTMLElement | undefined)
+const tooWide = ref(false)
+function measure() {
+  tooWide.value = place.value !== undefined && place.value.scrollWidth > place.value.clientWidth
+}
+// The place narrows with the window, and the table widens with its rows.
+useResizeObserver(place, measure)
+onMounted(measure)
+onUpdated(measure)
 </script>
 
 <template>
-  <Table>
+  <Table
+    ref="table"
+    :role="tooWide ? 'region' : undefined"
+    :tabindex="tooWide ? 0 : undefined"
+    :aria-label="tooWide ? shownText(caption) : undefined"
+  >
     <TableCaption class="sr-only">
       <ShownText :text="caption" />
     </TableCaption>

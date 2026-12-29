@@ -141,7 +141,7 @@ Under the graphs the runs are a table, the newest first, a row each: `Run` (a li
 
 ## The dashboard
 
-`/projects/<project>` is a project's dashboard (0.1.0's `/projects/<project>/summary` goes there, with its query): five tiles that say where the project stands, five graphs, and what needs attention. [Dashboards and graphs](./15-dashboards-and-graphs.md) says what each counts. The platform answers each read from one snapshot of its database, so that within an answer the open findings are the sum of their profiles and the triage counts add up to them, whatever is uploaded or decided while it counts. The tiles and each graph are separate reads, so two of them may be of moments a little apart.
+`/projects/<project>` is a project's dashboard (0.1.0's `/projects/<project>/summary` goes there, with its query): what waits for a person, what else needs one, where the findings are, what each run kept, the profiles, the last run, how the judging goes and how far the labels are. [Dashboards and graphs](./15-dashboards-and-graphs.md) says what each counts. The platform answers each read from one snapshot of its database, so that within an answer the open findings are the sum of their profiles and the triage counts add up to them, whatever is uploaded or decided while it counts. The parts of the page are separate reads, so two of them may be of moments a little apart.
 
 ## How long it takes
 

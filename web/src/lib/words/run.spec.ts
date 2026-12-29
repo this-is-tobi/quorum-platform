@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { coverageLine, coverageWords, profileColumns, runPage, runTitle, runWords, storedReason } from './run'
+import { coverageLine, coverageWords, profileColumns, runPage, runTitle, runWords } from './run'
 
 type Run = components['schemas']['RunView']
 
@@ -323,12 +323,5 @@ describe('coverageWords', () => {
     const words = coverageWords(full({ profiles: {} }, { profiles: [{ profile: 'constructor', kept: 0, unreviewed: 0, discarded: 0, votes: 0 }], files }))
 
     expect(words?.files).toEqual([])
-  })
-})
-
-describe('storedReason', () => {
-  it('says why a run was stored and not read, after its quorum version', () => {
-    expect(storedReason(true)).toBe('is newer than this platform')
-    expect(storedReason(false)).toBe('is a release this platform does not hold')
   })
 })

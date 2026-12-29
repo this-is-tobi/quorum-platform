@@ -60,7 +60,7 @@ test('adds a project from the dialog, prefilled from its repository, and opens i
 
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}$`))
   await expect(page.getByText(`Added ${tag}.`)).toBeVisible()
-  await expect(page.getByText('Awaiting first run', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Waiting for a first run')
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings', exact: true })).toBeVisible()
 })
 

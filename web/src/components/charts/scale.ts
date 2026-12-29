@@ -1,4 +1,5 @@
 import { nice, range, ticks } from 'd3-array'
+import { timeLines } from '~/lib/words/graphs'
 
 type DurationUnit = 'm' | 'h' | 'd'
 
@@ -15,6 +16,14 @@ function niceAxis(max: number, count: number): { max: number, ticks: number[] } 
   return { max: top, ticks: ticks(0, top, count) }
 }
 
+// The most findings a run's column draws a seat each for.
+const mostRunSeats = 14
+
+/** Whether the runs' columns are drawn a seat a finding, which a person counts by eye: one run past it makes all of them bars. */
+export function drawsRunSeats(columns: readonly { found: number, seen: number }[]): boolean {
+  return columns.every(column => column.found + column.seen <= mostRunSeats)
+}
+
 /** The axis of a count: a nice maximum and its ticks (d3-array's nice and ticks); 0 gives { max: 1, ticks: [0, 1] }. */
 export function axis(max: number, count = 4): { max: number, ticks: number[] } {
   return niceAxis(max, count)
@@ -26,6 +35,17 @@ export function durationAxis(maxMs: number, count = 4): { max: number, ticks: nu
   const size = unitMs[unit]
   const scaled = niceAxis(maxMs / size, count)
   return { max: scaled.max * size, ticks: scaled.ticks.map(tick => tick * size), unit }
+}
+
+/** A duration's place on a log axis from 1 hour to the largest given, at least 3 weeks; its lines are 1 hour, 1 day and 1 week. */
+export function logDurationAxis(maxMs: number): { y: (ms: number, top: number, bottom: number) => number, lines: { ms: number, label: string }[] } {
+  const { h, d } = unitMs
+  const span = Math.log(Math.max(maxMs, 21 * d) / h)
+  return {
+    // A time under the first line, none included, sits on it: a log axis has no 0.
+    y: (ms, top, bottom) => bottom - (Math.log(Math.max(ms, h) / h) / span) * (bottom - top),
+    lines: [{ ms: h, label: timeLines.hour }, { ms: d, label: timeLines.day }, { ms: 7 * d, label: timeLines.week }],
+  }
 }
 
 /** A value's pixel position on a y axis of the given top and bottom. */

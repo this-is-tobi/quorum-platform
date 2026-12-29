@@ -64,14 +64,15 @@ function listed(slug: string, lastRun?: { number: number }) {
 const uploader = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Ada', projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const }, permissions: ['runs.upload'], role: 'admin', subject: 'ada' }
 
 describe('judgementTime', () => {
-  it('reads the project\'s weeks, and titles, describes and captions them in the design\'s words', async () => {
+  it('reads the project\'s weeks, and titles, leads, describes and captions them', async () => {
     const wrapper = await graph()
 
     expect(new URL(fake.made('GET /v1/stats/judgement-time')[0]!.url).searchParams.get('project')).toBe('acme-payments')
-    expect(wrapper.find('h2').text()).toBe('Time to a first judgement, by week')
+    expect(wrapper.find('h2').text()).toBe('How soon a first judgement comes')
+    expect(wrapper.text()).toContain('The dot is the median, the line reaches the slowest tenth.')
     expect(wrapper.find('p.sr-only').text()).toBe('The last week with 5 first judgements or more took a median of 1d4h.')
     expect(wrapper.find('.qp-caption').text()).toBe('From the run that first found a finding to its first judgement by a person. Batch decisions count here; their time on the page does not count in the median time to decide.')
-    expect(wrapper.findAll('.qp-legend li').map(item => item.text())).toEqual(['median', '90th percentile', 'fewer than 5 judged'])
+    expect(wrapper.text()).toContain('A hollow dot is a week with fewer than 5 judged.')
   })
 
   it('reads every project\'s weeks on the overview', async () => {
@@ -95,15 +96,6 @@ describe('judgementTime', () => {
     expect(points[0]!.tip).toEqual(['none judged', 'week of Nov 9'])
     expect(points[2]!.tip).toEqual(['median 4d0h · 90th 4d0h', 'week of Nov 23 · 1 judged, under 5'])
     expect(points[3]!.tip).toEqual(['median 1d4h · 90th 9d0h', 'week of Nov 30 · 9 judged'])
-  })
-
-  it('writes the axis in the unit the longest time asks for', async () => {
-    const line = (await graph()).findComponent(LineSeries)
-    const format = line.props('yFormat')
-
-    expect(format(0, 'd')).toBe('0')
-    expect(format(10 * day, 'd')).toBe('10d')
-    expect(format(6 * 3_600_000, 'h')).toBe('6h')
   })
 
   it('draws the table with the newest week first, a dash for a week with no time and the count with its minimum', async () => {

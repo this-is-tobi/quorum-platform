@@ -11,7 +11,7 @@ describe('the words of a chart card', () => {
     expect(loadingChart('Open findings by Judgement')).toBe('Loading open findings by judgement…')
   })
 
-  it('reads the held axis from none to all, without a percentage', () => {
-    expect(heldAxis).toEqual(['none', '1 in 4', 'half', '3 in 4', 'all'])
+  it('reads the two ends of the held range in words, without a percentage', () => {
+    expect(heldAxis).toEqual(['never', 'always'])
   })
 })

@@ -1,65 +1,80 @@
 # Dashboards and graphs
 
-A project's dashboard is the page you land on when you pick the project. It says in five figures where the project stands, draws five graphs of how its findings are judged, how old they are and how often the panel's claims held, lists what needs a person first and says how far its labels are. This page is what each figure and each graph counts, what it leaves out, and how to read one back as a list.
+A project's dashboard is the page you land on when you pick the project. It shows what waits for a person as seats in a half circle, lists what else needs one, draws where the findings are, what each run kept and what each profile found, and says what the last run did, how the judging goes and how far the labels are. This page is what each figure and each graph counts, what it leaves out, and how to read one back as a list.
 
 ## Every count opens the list it counts
 
-Each tile of a project's dashboard that has a list to open, each bar segment and each count above zero in a table or a card is a link, and the link opens the queue at the filter the platform wrote for that count. The queue then says `N of M`, and `N` is the number you clicked. The web app never builds a filter of its own: the platform computes the count and the filter from the same reading of its database, so the two cannot disagree. A count of nothing is text, since there is no list to open.
+On a dashboard, each count of the half circle's key, each profile and, past 174 findings, each folder, and each count above zero in a table is a link, and the link opens the queue at the filter the platform wrote for that count. In the map by file a folder is a heading, and past 174 findings one whose name holds a space or a colon is text, since no filter can say it. So does each tile of the overview that has a list to open, and each segment of its bars. The queue then says `N of M`, and `N` is the number you clicked. The web app never builds a filter for a count of its own: the platform computes the count and the filter from the same reading of its database, so the two cannot disagree. A count of nothing is text, since there is no list to open.
 
-The browser draws and the platform computes. The graphs are drawn in the browser from numbers the platform sent, each from one reading, and the time of that reading is shown when you hover a graph's title: it is the browser's own tooltip, which only a pointer opens. A graph that fails to load says why, with a `Reload` button, and the rest of the page is drawn all the same.
+The browser draws and the platform computes. The graphs are drawn in the browser from numbers the platform sent, each from one reading, and the time of that reading is shown when you hover a graph's title: it is the browser's own tooltip, which only a pointer opens. Each part of a dashboard loads on its own: one that is loading keeps its heading (`What else needs a person` excepted, which is drawn only when something does), and one that fails to load says why in its place, with a `Reload` button, while the rest of the page is drawn all the same.
 
-## The five tiles
+## What waits for a person
 
-| Tile | What it counts | Where it leads |
-| --- | --- | --- |
-| Open | The project's open findings, and under it how many are undecided, how many unreviewed and, when there are any, how many [suppressed](./10-the-queue-and-triage.md#suppression) (`12 undecided · 1 unreviewed · 2 suppressed`) | The queue of the open findings, the suppressed among them |
-| Last run | The number of the last run that was read, when it came, how many findings it kept and how many gaps its result lists | The run's page |
-| Judged, last 7 days | The judgements a person made in the last 7 days, and the median time they took, from the finding being shown to the decision | None: it counts decisions, not a list |
-| Oldest undecided | The whole days the oldest open undecided finding has waited, and its profile and level | The queue of the undecided findings, the oldest first |
-| No decision after 14 days | The open findings first seen 14 days ago or more that no person judged, of all those shown 14 days or more, or `none shown 14 days or more` where there are none | The queue of those findings |
+The page's title says how many open findings nobody has judged, `Twelve findings wait for a person` (in letters up to twelve), or why none does: `Nothing waits for a person`, `Every open finding is suppressed` or `Nothing is open`.
 
-The whole tile is one link, named by its label, its value and its line, so that a screen reader reads one stop. The median leaves out what has no time to count: setting a judgement back to undecided undoes a decision and is not one, resolving or reopening is no judgement, a decision made through the API with no `elapsedMs` has no time, and a decision of a batch keeps no time either, since one batch is one choice for many findings. A project no result has reached shows `—` in every tile and one card, `Awaiting first run`, in place of the graphs; the card offers the upload to anyone who may upload, and, to an admin of an active project, a link to the card `Results from CI` of its settings, `Add one step to its CI`, for a team that would rather have its CI send the result; anyone else reads the sentence without that step.
+Beside it, or above it on a narrow screen, a half circle seats one finding in each seat: every open finding that is not [suppressed](./10-the-queue-and-triage.md#suppression), from the left undecided, true, not exploitable and false, each with a shape of its own as well as a colour. In its middle is the number that waits and, under it, `wait, of 31 open`, a link to the open findings, the suppressed among them. Past 174 findings, one seat stands for several of them, and a line says how many: `One seat stands for 5 findings. A judgement with fewer still has a seat.` With every open finding suppressed the half circle's seats are all free, and with nothing open its middle says `0` over `open`.
 
-The head of the page names the project, links its repository when it is an `https` address (any other address is shown as text, never as a link), and says the default branch and the last run: its number, its commit, when it came and whether it was a full result or a public view.
+A key counts each judgement, then, when there are any, the suppressed findings, which have no seat, and the unreviewed ones, which are seated by their judgement. It lies under the half circle, and on a narrow screen after the sentence below.
 
-## The change of a pull request
+Under the title, the sentence: `The panel kept 31 that are still open. People have judged 12 of them. The oldest one waiting was first seen 5 days ago (security, high).` `5 days ago` is a link to the undecided findings, the oldest first, and the brackets give the oldest one's profile and level. `Judge the next one` opens the most confident undecided finding (`Read the next one` for whoever may not judge), and `Upload a result` is there for whoever may upload.
 
-Under the tiles, a project whose CI submits a result for a pull request shows one more line, `Change`, which says what the newest of those runs did to the findings: `pull request 231: 2 new, 1 not seen (its file reviewed whole), no gap`. The line is one link, to the run's page.
+A project no result has reached has every seat free, under the title `Waiting for a first run`. It offers the upload to anyone who may upload, and, to an admin of an active project, a link to the card `Results from CI` of its settings, `Add one step to its CI`, for a team that would rather have its CI send the result; anyone else reads the sentence without that step.
 
-**Which run it reads.** The newest run, among the project's last 20 that were read, that a CI job submitted for a pull request: its claims name one, as the ref `refs/pull/231/merge` does. A run of a push, a run a person uploaded and a run stored and not read are never it, however new they are, so a push after the pull request's run does not move the line. A project with no such run among its last 20 shows no `Change`.
+## What else needs a person
+
+At most eight lines, each a count or a run and where to go on it. The findings nobody has decided for 14 days come first, `4 have had no decision for 14 days, of 9 shown that long` (`1 has had …`): of the findings first seen 14 days ago or more that are not suppressed, those still open and undecided. Then come the lines in the order the platform sends them: runs that were refused when read, runs stored and not read, runs with gaps, proposals that wait for an answer, new findings not yet judged and old undecided ones. Each line links to the run or to the findings it is about; the proposals' line opens the queue at `status:all judgement:all identity:proposed`, [where the two findings of each are listed](./10-the-queue-and-triage.md#findings-followed-through-an-edit). On a project's dashboard the lines leave the project's name out, and on an archived project the lines that ask for a decision are left out. When no line applies, the part is not drawn.
+
+## Where they are
+
+While the half circle seats one finding in each seat, this is a map by file: the folders, the one with the most to judge first, their files, and on each file a number for each of its findings, the line the panel cited, drawn in the finding's judgement. Each number opens its finding; a finding that cites no line shows its own number instead. The map lists the findings that have a seat and no other.
+
+Past that, it is the eight folders with the most to judge, a bar each, as long as its findings. Every bar is drawn to one scale. A folder's name opens its open findings, and `7 of 12 wait` the undecided ones; the 12 count the suppressed findings, which the bar leaves out, and the line then says so, `7 of 12 wait, 3 suppressed`. A line says how many folders hold an open finding when the list leaves some out.
+
+## What each run kept, and by profile
+
+- **What each run kept.** A column for each of the last 20 runs that were read, oldest first: the findings the run found first filled, above those seen before. While no run kept more than 14, a finding is a seat of the column, and past that a column is a bar. A run with a gap is flagged and a public view noted. A finding a run did not keep is not fixed: the table says whether the run read its file whole.
+- **By profile.** The open findings each profile found, seated or as a bar, and how many of them wait, with the suppressed ones said as for a folder. The table keeps every figure: open, undecided, true, not exploitable, false and unreviewed. It counts the open findings whose last occurrence was kept or unreviewed. Discarded findings are not counted, and a public view's are unknown.
+
+Each has a `Chart` and a `Table` view. The table holds the same numbers as the plot, with a link on each count that opens a list, and is the way in for a keyboard and a screen reader. A caption under each graph says what it leaves out.
+
+## The last run
+
+`Run #12 read 1f3a9c2, 3h ago: a full result. It kept 4 findings, 3 of them new, and had no gap.` The run is a link, and so is a count of gaps. Under it, the project's repository, a link when it is an `https` address (any other address is shown as text, never as a link), and its default branch.
+
+### The change of a pull request
+
+A project whose CI submits a result for a pull request shows one more sentence there, which says what the newest of those runs did to the findings: `Pull request 231: 2 new, 1 not seen (its file reviewed whole), no gap.` It is a link to the run's page.
+
+**Which run it reads.** The newest run, among the project's last 20 that were read, that a CI job submitted for a pull request: its claims name one, as the ref `refs/pull/231/merge` does. A run of a push, a run a person uploaded and a run stored and not read are never it, however new they are, so a push after the pull request's run does not move the sentence. A project with no such run among its last 20 does not show it.
 
 **What it counts.**
 
-- **New.** The findings the run found first: kept in this run, and found by no run before it. At none it says `no new finding`; otherwise `1 new`, `2 new`. It is the `New` of the run's own row in the table of kept findings per run.
+- **New.** The findings the run found first: kept in this run, and found by no run before it. At none it says `no new finding`; otherwise `1 new`, `2 new`. It is the `New` of the run's own row in the table of what each run kept.
 - **Not seen.** The project's open findings, of the profiles the run ran, that the run holds no verdict of while it reviewed their file whole: the same reading as a finding's history gives for that run (`not seen (src/handler.ts reviewed whole)`, on [the history line](./20-runs-and-history.md#the-history-line)). It says `1 not seen (its file reviewed whole)` or, of several, `3 not seen (their files reviewed whole)`, and leaves the part out at none. A run that left a file out, reviewed it in part, or had a gap of its profile says nothing of the findings in it, so they are not counted, and neither are the findings of a profile the run did not run, nor those that are resolved.
-- **Gaps.** The gaps the run's result lists, as the `Last run` tile counts them: `no gap`, `1 gap`, `2 gaps`.
+- **Gaps.** The gaps the run's result lists: `no gap`, `1 gap`, `2 gaps`.
 
-Not seen is not fixed: the line counts the open findings a pull request's run did not find again, and no finding is resolved or judged because of it. A person decides, as for any other.
+Not seen is not fixed: the sentence counts the open findings a pull request's run did not find again, and no finding is resolved or judged because of it. A person decides, as for any other.
 
-## The graphs
+## How the judging goes
 
-Each graph has a `Chart` and a `Table` view. The table holds the same numbers as the plot, with a link on each count that opens a list, and is the way in for a keyboard and a screen reader. A caption under each graph says what it leaves out.
+First the week in a sentence, `6 judged in the last 7 days, 40 seconds each at the median.` The median leaves out what has no time to count: setting a judgement back to undecided undoes a decision and is not one, resolving or reopening is no judgement, a decision made through the API with no `elapsedMs` has no time, and a decision of a batch keeps no time either, since one batch is one choice for many findings.
 
-- **Open findings by judgement.** A bar for each profile, in the order undecided, true, not exploitable, false. It counts the open findings whose last occurrence was kept or unreviewed, those whose suppression holds apart from the others: the bars leave them out of the judgements. Discarded findings are not counted, and a public view's are unknown. On the overview the bars are projects.
-- **Kept findings per run.** A column for each of the last 20 runs that were read, oldest first: the findings the run found first at the base, those seen before above. A run with a gap is flagged and a public view noted. A finding a run did not keep is not fixed: the table says whether the run read its file whole.
-- **Age of undecided findings.** Four bins of whole days since a run first found the finding: 0 to 7, 8 to 30, 31 to 90 and 91 or more. The age counts from that run, not from when the code was written. The platform holds no due dates, so none is drawn.
-- **Time to a first judgement.** For each of the last 12 weeks, the median and the 90th percentile of the time from the run that first found a finding to its first judgement by a person. A week with fewer than 5 findings judged is drawn hollow. Batch decisions count here, and their time on the page does not count in the median time to decide of the tile.
-- **How often the panel's kept claims held.** For the kept findings a person judged, how many held, with the likely range of the share (a 95% Wilson interval, drawn only for a group of 5 judged or more). It can be grouped by agreement, level or profile. The kept findings nobody judged are not counted, and the caption says how many they are.
+Then three graphs, each with its `Chart` and `Table` view.
+
+- **How long they have waited.** The undecided findings in four bins of whole days since a run first found them: 0 to 7, 8 to 30, 31 to 90 and 91 or more. The age counts from that run, not from when the code was written. The platform holds no due dates, so none is drawn.
+- **How soon a first judgement comes.** For each of the last 12 weeks, the median and the 90th percentile of the time from the run that first found a finding to its first judgement by a person, on a logarithmic scale. A week with fewer than 5 findings judged is drawn hollow. Batch decisions count here, and their time on the page does not count in the median of the week's sentence.
+- **How often the panel was right.** For the kept findings a person judged, how many held, with the likely range of the share (a 95% Wilson interval, drawn only for a group of 5 judged or more). It can be grouped by agreement, level or profile. The kept findings nobody judged are not counted, and the caption says how many they are.
 
 ## Labels
 
-The last card says how far the project's [labels](./34-blind-labels-and-exports.md#what-the-labels-say) are, in sentences and in counts:
+The last part says how far the project's [labels](./34-blind-labels-and-exports.md#what-the-labels-say) are, in sentences and in counts:
 
+- how many true labels there are of the 150 to 170 [a measurement of the panel needs](./34-blind-labels-and-exports.md#how-many-it-takes), with a meter;
 - how many findings are labelled true and how many false, and how many of those labels are blind;
-- how many true labels there are of the 150 to 170 [a measurement of the panel needs](./34-blind-labels-and-exports.md#how-many-it-takes);
 - how far [two people agree](./34-blind-labels-and-exports.md#how-far-two-people-agree) on the findings both answered;
 - how many disagreements wait for one more person, when there are any.
 
-It names nobody and no finding. `Label findings blind` leads whoever may label to the page where they do; a viewer and an archived project have the card without it. `Export` opens [the dialog of the project's files](./34-blind-labels-and-exports.md#exporting-the-findings-of-a-project), the labels' two among them, for whoever holds `findings.export`, in an archived project too. Before anybody answered or judged a finding, the card says `No finding is labelled yet.`
-
-## Needs attention
-
-The card lists at most eight lines, in the order the platform sends them: runs that were refused when read, runs stored and not read, runs with gaps, proposals that wait for an answer, new findings not yet judged and old undecided ones. Each line links to the run or to the findings it is about; the proposals' line opens the queue at `status:all judgement:all identity:proposed`, [where the two findings of each are listed](./10-the-queue-and-triage.md#findings-followed-through-an-edit). On a project's dashboard the lines leave the project's name out. When none of them applies, the card says what it checked: `Nothing needs attention: every last run was read whole, its new findings are judged, and no undecided finding is older than 30 days.` An undecided finding that the last run did not find and that is under 30 days old is on no line, so the sentence does not say that every finding is judged.
+It names nobody and no finding. `Label findings blind` leads whoever may label to the page where they do; a viewer and an archived project have the part without it. `Export` opens [the dialog of the project's files](./34-blind-labels-and-exports.md#exporting-the-findings-of-a-project), the labels' two among them, for whoever holds `findings.export`, in an archived project too. Before anybody answered or judged a finding, it says `No finding is labelled yet.`
 
 ## The overview
 
@@ -74,7 +89,7 @@ The overview is the page at `/`, and it reads across every active project the pe
 
 Below the tiles come three graphs, each read across projects: the open findings by judgement with a bar for each project, the age of the undecided findings and the time to a first judgement by week. A project's bar and its row in the table are its dashboard, and each piece of a bar and each count in the table opens that project's queue at the filter the platform wrote. The counts across projects, the tiles' and the age bins', open the queue across projects at the filter the platform wrote for them; a count of one project opens that project's queue, and a count of nothing is text, since there is no list to open.
 
-**What needs attention** is the same card as on a dashboard, with each line naming its project. The platform sends at most eight lines in this order: runs refused when they were read, runs stored and not read, the last run of each project that lists a gap, the [proposals](./10-the-queue-and-triage.md#findings-followed-through-an-edit) each project holds that wait for an answer (`3 possible matches to confirm in acme-payments`), the findings each project's last run found first that nobody judged, and the undecided findings older than 30 days. Within a kind they come by project name, and by run number from the newest. A line with a count of zero is not sent. Under the card, one line says how the proposals have been answered across the active projects, `Proposals: 12 of 15 decided were confirmed, 3 split, 2 waiting`, or `Proposals: none decided yet, 2 waiting` while none was, and nothing where no project has a proposal.
+**What else needs a person** is the same list as on a dashboard, with each line naming its project and none put first for its 14 days. The platform sends at most eight lines in this order: runs refused when they were read, runs stored and not read, the last run of each project that lists a gap, the [proposals](./10-the-queue-and-triage.md#findings-followed-through-an-edit) each project holds that wait for an answer (`3 possible matches to confirm in acme-payments`), the findings each project's last run found first that nobody judged, and the undecided findings older than 30 days. Within a kind they come by project name, and by run number from the newest. A line with a count of zero is not sent. Under the list, one line says how the proposals have been answered across the active projects, `Proposals: 12 of 15 decided were confirmed, 3 split, 2 waiting`, or `Proposals: none decided yet, 2 waiting` while none was, and nothing where no project has a proposal.
 
 The last card, **Projects**, lists the eight projects with the most undecided findings, by name among equals: the last run with its time and what became of it (`no gap`, its gaps, `stored, not read` or `refused when read`), the open and the undecided findings, and the days the oldest undecided finding has waited. A project no result has reached says `awaiting first run` and a dash in each count. When projects exist and no run came to any of them, the tiles read `—` and each graph says `No run yet in any project.`, with the upload for anyone who may upload.
 

@@ -1,43 +1,46 @@
 <script setup lang="ts">
-import type { Column, TableColumn, TableRow } from '../types'
+import type { TableColumn, TableRow } from '../types'
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
+import StateMark from '~/components/marks/StateMark.vue'
 import { useGraphCard } from '~/composables/useGraphCard'
 import { useNoRunYet } from '~/composables/useNoRunYet'
 import { filterLink } from '~/lib/filters'
-import { ageBinWords, ageColumns, ageDescription, ageTip, graphCaptions, graphTitles, graphWhat, noDueDates } from '~/lib/words/graphs'
-import { compactCount, count } from '~/lib/words/values'
+import { findingsPerSeat } from '~/lib/seats'
+import { ageBinWords, ageColumns, ageDescription, ageLead, ageTip, graphCaptions, graphTitles, graphWhat, noDueDates } from '~/lib/words/graphs'
+import { count } from '~/lib/words/values'
 import ChartFrame from '../ChartFrame.vue'
 import ChartTable from '../ChartTable.vue'
-import ColumnStack from '../ColumnStack.vue'
 
 /**
  * G3, the age of the undecided findings (the design's 6): four bins of whole days since the run that first found a
- * finding, oldest first, each a link to the queue at that age. No due date exists to measure against, and it says so.
+ * finding, the youngest first, a row each: a mark a finding, or for several once they pass what a page seats, and the
+ * count, which is a link to the queue at that age. No due date exists to measure against, and it says so.
  */
 const props = defineProps<{ project?: string }>()
 const router = useRouter()
 
-// Four bins of nothing say nothing: on the overview, while no run came to any project, the card says so instead.
+// Four bins of nothing say nothing: across projects, while no run came to any of them, the card says so instead.
 const noRunYet = useNoRunYet()
-// The platform answers the youngest bin first; the graph reads the oldest, which is what needs a person, at the left.
-const { stats, rows: bins, state, failure } = useGraphCard('/v1/stats/age', () => ({ project: props.project }), graphWhat.age, answer => answer.bins.toReversed(), () => props.project === undefined && noRunYet.noRun.value)
+const { stats, rows: bins, state, failure } = useGraphCard('/v1/stats/age', () => ({ project: props.project }), graphWhat.age, answer => answer.bins, () => props.project === undefined && noRunYet.noRun.value)
 
-const columns = computed<Column[]>(() => bins.value.map(bin => ({
+const per = computed(() => findingsPerSeat(bins.value.map(bin => bin.undecided.count)))
+
+const rows = computed(() => bins.value.map(bin => ({
   key: bin.key,
-  label: ageBinWords(bin.key),
-  segments: [{ mark: 'count', value: bin.undecided.count, tip: ageTip(bin.undecided.count, bin.key), to: filterLink(bin.undecided.filter, router) }],
+  words: ageBinWords(bin.key),
+  seats: Math.ceil(bin.undecided.count / per.value),
+  count: count(bin.undecided.count),
+  to: bin.undecided.count > 0 ? filterLink(bin.undecided.filter, router) : undefined,
+  tip: ageTip(bin.undecided.count, bin.key).join(', '),
 })))
 
 const description = computed(() => ageDescription(bins.value.find(bin => bin.key === '91-')?.undecided.count ?? 0))
 
 const tableColumns: TableColumn[] = [{ key: 'age', label: ageColumns.age }, { key: 'undecided', label: ageColumns.undecided, numeric: true }]
-const rows = computed<TableRow[]>(() => bins.value.map(bin => ({
-  key: bin.key,
-  cells: {
-    age: { text: ageBinWords(bin.key) },
-    undecided: { text: count(bin.undecided.count), to: bin.undecided.count > 0 ? filterLink(bin.undecided.filter, router) : undefined },
-  },
+const tableRows = computed<TableRow[]>(() => rows.value.map(row => ({
+  key: row.key,
+  cells: { age: { text: row.words }, undecided: { text: row.count, to: row.to } },
 })))
 </script>
 
@@ -50,17 +53,32 @@ const rows = computed<TableRow[]>(() => bins.value.map(bin => ({
     :state="state"
     :error="failure"
     :empty="noRunYet.empty.value"
-    :plot-height="196"
+    :plot-height="136"
     @reload="stats.reload()"
   >
+    <template v-if="state === 'ready'" #lead>
+      <p class="mb-3 text-sm text-muted-foreground">
+        {{ ageLead(per) }}
+      </p>
+    </template>
     <template #chart>
-      <ColumnStack :columns="columns" :y-format="compactCount" :plot-height="196" />
-      <p class="mt-1 text-xs text-muted-foreground">
+      <ul>
+        <li v-for="row in rows" :key="row.key" :title="row.tip" class="grid min-h-8.5 grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-3 text-sm">
+          <span>{{ row.words }}</span>
+          <div class="flex flex-wrap gap-1">
+            <StateMark v-for="seat in row.seats" :key="seat" judgement="undecided" :size="14" />
+          </div>
+          <component :is="row.to ? RouterLink : 'span'" :to="row.to" :aria-label="row.to ? row.tip : undefined" class="inline-flex min-h-6 min-w-6 items-center justify-end text-inherit">
+            <b class="font-[650]">{{ row.count }}</b>
+          </component>
+        </li>
+      </ul>
+      <p class="mt-2 text-xs text-muted-foreground">
         {{ noDueDates }}
       </p>
     </template>
     <template #table>
-      <ChartTable :caption="graphTitles.age" :columns="tableColumns" :rows="rows" />
+      <ChartTable :caption="graphTitles.age" :columns="tableColumns" :rows="tableRows" />
     </template>
   </ChartFrame>
 </template>

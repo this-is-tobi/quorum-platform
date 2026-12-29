@@ -163,7 +163,7 @@ test('gives a person a project through a team, and takes it away with the team',
     const other = await theirs.newPage()
     await signIn(other, people.outsider.subject)
     await other.goto(`/projects/${project}`)
-    await expect(other.getByRole('main').getByText('Awaiting first run', { exact: true })).toBeVisible()
+    await expect(other.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Waiting for a first run')
 
     await page.goto(`/settings/teams/${slug}`)
     await page.getByRole('button', { name: 'Delete the team', exact: true }).click()

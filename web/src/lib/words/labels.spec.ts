@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { agreementOfTwo, disagreementWords, labelledWords, labelWords, nothingToLabel, progressWords, targetWords, verdictWords } from './labels'
+import {
+  agreementOfTwo,
+  disagreementWords,
+  labelledWords,
+  labelWords,
+  meterWords,
+  nothingToLabel,
+  progressWords,
+  targetWords,
+  verdictWords,
+} from './labels'
 
 const vote = (keep: boolean, failed = false) => ({ lens: 'real', keep, ...(failed ? { failure: { kind: 'timeout' } } : {}) })
 
@@ -101,5 +111,10 @@ describe('the words of a project\'s labels', () => {
     for (const pairs of [0, 1, 12, 30, 50]) {
       expect(agreement({ bothTrue: pairs }, pairs >= 30 ? 0.62 : undefined)).not.toMatch(/%|percent/)
     }
+  })
+
+  it('names the meter by the two figures it draws', () => {
+    expect(meterWords(41, 150)).toBe('41 of 150')
+    expect(meterWords(1204, 1500)).toBe('1,204 of 1,500')
   })
 })
