@@ -1,59 +1,89 @@
 <script setup lang="ts">
-import { CircleCheck } from '@lucide/vue'
 import { computed } from 'vue'
-import { firstRunWords, stepsLabel } from '~/lib/words/first-run'
+import RunMark from '~/components/marks/RunMark.vue'
+import ShownText from '~/components/ShownText.vue'
+import { afterSlashes, repositoryLink } from '~/lib/repository'
+import { firstRunWords, repositoryOn, stepsLabel } from '~/lib/words/first-run'
 
 /**
- * The card of three steps to a first triage (the design's 5.11), which the first run draws with the repository form in
- * the first step and a project's dashboard draws while its organization's only project has no run read. A step done
- * says `Done`; the first step not done is the current one, which the markers say to the eye and `aria-current` to the rest.
- * The default slot is the first step's body, which stays drawn, hidden, once a project is added: what it holds may still be at work.
- * The second step's line names the step to CI only where `mayAddCi` says the person may add it, as the dashboard's
- * head of a project with no run does.
+ * The three steps to a first judgement, which the first run draws with the repository form in the first step, and the
+ * dashboard of a project that no run has reached draws under its free seats, with the first step done. A step done
+ * says `done`; the first step not done is the current one, which the numbers say to the eye and `aria-current` to the
+ * rest. The default slot is the first step's body on the first run, which stays drawn, hidden, once a project is added:
+ * what it holds may still be at work.
  */
-const props = defineProps<{ added: boolean, sent?: boolean, mayAddCi: boolean }>()
+const props = defineProps<{ added: boolean, project?: { repository: string, defaultBranch: string } }>()
 
+const held = computed(() => {
+  if (props.project === undefined) {
+    return []
+  }
+  const link = repositoryLink(props.project.repository)
+  return afterSlashes(repositoryOn(link ? `${link.host}/${link.path}` : props.project.repository, props.project.defaultBranch))
+})
+
+const current = computed(() => props.added ? 1 : 0)
+function marker(index: number) {
+  if (index === current.value) {
+    return 'border-primary bg-primary text-primary-foreground'
+  }
+  return index < current.value ? 'border-input text-muted-foreground' : 'border-input'
+}
 const steps = computed(() => [
-  { title: firstRunWords.add, line: undefined, done: props.added },
-  { title: firstRunWords.send, line: firstRunWords.sendLine(props.mayAddCi), done: props.sent === true },
-  { title: firstRunWords.read, line: firstRunWords.readLine, done: false },
+  { title: firstRunWords.add, done: props.added },
+  { title: firstRunWords.send, done: false },
+  { title: firstRunWords.read, done: false },
 ])
-const current = computed(() => !props.added ? 0 : props.sent ? 2 : 1)
-const marker = (index: number) => index === current.value ? 'bg-primary text-primary-foreground border-primary' : index < current.value ? 'bg-muted border-transparent' : 'bg-card'
 </script>
 
 <template>
-  <section :aria-label="stepsLabel" class="qp-sheet text-card-foreground">
-    <ol class="divide-y">
-      <li
-        v-for="(step, index) in steps"
-        :key="step.title"
-        :aria-current="index === current ? 'step' : undefined"
-        class="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 px-4 py-5 sm:gap-4 sm:p-6"
-      >
-        <span aria-hidden="true" class="grid size-8 place-items-center rounded-full border font-semibold tabular-nums" :class="marker(index)">{{ index + 1 }}</span>
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-x-2.5">
-            <h2 class="qp-heading">
-              {{ step.title }}
-            </h2>
-            <span v-if="step.done" class="text-muted-foreground inline-flex items-center gap-1 text-sm font-medium">
-              <CircleCheck class="size-4" aria-hidden="true" />{{ firstRunWords.done }}
-            </span>
-          </div>
-          <p v-if="step.line" class="text-muted-foreground mt-0.5">
-            <template v-if="typeof step.line === 'string'">
-              {{ step.line }}
+  <!-- On a dashboard the steps are a part of the page, under a heading; on the first run they are what the page asks. -->
+  <section :aria-label="stepsLabel">
+    <h2 v-if="project" class="qp-heading mb-3.5">
+      {{ stepsLabel }}
+    </h2>
+    <div class="qp-sheet text-card-foreground">
+      <ol class="px-4.5 py-1 sm:px-7 sm:py-2">
+        <li
+          v-for="(step, index) in steps"
+          :key="step.title"
+          :aria-current="index === current ? 'step' : undefined"
+          class="grid grid-cols-[34px_minmax(0,1fr)] gap-x-4.5 border-border py-5 not-first:border-t"
+        >
+          <span aria-hidden="true" class="grid size-8.5 place-items-center rounded-full border-2 font-[650] tabular-nums" :class="marker(index)">{{ index + 1 }}</span>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1 pt-1">
+              <component :is="project ? 'h3' : 'h2'" class="qp-heading">
+                {{ step.title }}
+              </component>
+              <span v-if="step.done" class="text-muted-foreground inline-flex items-center gap-2 text-[15px] font-medium">
+                <RunMark state="whole" />{{ firstRunWords.done }}
+              </span>
+            </div>
+            <template v-if="index === 0">
+              <p v-if="project" class="text-muted-foreground mt-0.5 wrap-anywhere">
+                <template v-for="(part, at) in held" :key="at">
+                  <ShownText :text="part" /><wbr v-if="at < held.length - 1">
+                </template>
+              </p>
+              <div v-else :hidden="added">
+                <slot />
+              </div>
             </template>
-            <template v-else>
-              {{ step.line.before }}<code class="font-mono text-[13px]">{{ step.line.code }}</code>{{ step.line.after }}
-            </template>
-          </p>
-          <div v-else-if="index === 0" :hidden="added">
-            <slot />
+            <p v-else-if="index === 1" class="text-muted-foreground mt-0.5">
+              <template v-if="project">
+                {{ firstRunWords.nextSeats }}
+              </template>
+              <template v-else>
+                {{ firstRunWords.sendLine.before }}<code class="font-mono text-[13px] whitespace-nowrap">{{ firstRunWords.sendLine.code }}</code>{{ firstRunWords.sendLine.after }}
+              </template>
+            </p>
+            <p v-else class="text-muted-foreground mt-0.5">
+              {{ firstRunWords.readLine }}
+            </p>
           </div>
-        </div>
-      </li>
-    </ol>
+        </li>
+      </ol>
+    </div>
   </section>
 </template>

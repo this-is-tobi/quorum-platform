@@ -76,16 +76,19 @@ export function openCanonical(number: number): string {
 }
 
 /**
- * The overview's line of the proposals' measure: how many of those a person decided were confirmed, how many split and how many wait,
- * never a bare percentage. None decided says so; none at all has no line.
+ * How people answered the possible matches, after the line of those that still wait, or alone where none does, which
+ * then names what was decided: never a bare percentage. Nothing while none is decided.
  */
-export function proposalsLine(stats: Pick<ProposalStats, 'confirmed' | 'split' | 'pending'>): string | undefined {
-  const decided = stats.confirmed + stats.split
-  if (decided + stats.pending === 0) {
+export function matchesAnswered({ confirmed, split }: Pick<ProposalStats, 'confirmed' | 'split'>, alone = false): string | undefined {
+  const decided = confirmed + split
+  if (decided === 0) {
     return undefined
   }
-  const waiting = `${count(stats.pending)} waiting`
-  return decided === 0
-    ? `Proposals: none decided yet, ${waiting}`
-    : `Proposals: ${count(stats.confirmed)} of ${count(decided)} decided were confirmed, ${count(stats.split)} split, ${waiting}`
+  if (decided === 1) {
+    // After the line of the matches that wait, the one decided is another one, and says so.
+    return `The one ${alone ? 'possible match people' : 'already'} decided was ${confirmed === 1 ? 'one finding' : 'two'}.`
+  }
+  const matches = alone ? ' possible matches' : ''
+  const were = (n: number) => `${count(n)} ${n === 1 ? 'was' : 'were'}`
+  return `Of the ${count(decided)}${matches} people decided, ${were(confirmed)} one finding and ${were(split)} two.`
 }

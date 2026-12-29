@@ -6,7 +6,7 @@ import { archiveProject, test as base, confirmProposal, decide, editedFinding, e
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { markResolvedByRule, markRunAsCI, startStack } from './stack'
-import { mainViews, membersAlone, overviewNoRun, signInLocal, switcherOf, viewNamed, welcome, welcomeViewer } from './views'
+import { mainViews, membersAlone, projectsNoRun, signInLocal, switcherOf, viewNamed, welcome, welcomeViewer } from './views'
 
 // WCAG 2.2 AA, checked by axe on every view of `views.ts` (every route, each page's empty and error states, every
 // dialog and menu open once, every chart in its table view as well), in the light and the dark theme, each at
@@ -187,11 +187,16 @@ async function showTables(page: Page) {
 
 /**
  * What a read finds on a view in its chart view and then in its table view, one result for each. A view with no chart
- * has one. It leaves the page in the Table view: the tables hold the links a chart's marks stand for.
+ * has one, and so has a view with a modal dialog over its charts: no switch under the dialog takes a click, and the page
+ * it covers is read in both its views as a view of its own. It leaves the page in the Table view: the tables hold the
+ * links a chart's marks stand for.
  */
 async function inBothViews<T>(page: Page, read: () => Promise<T>): Promise<T[]> {
   const found = [await readFromTheTop(page, read)]
-  if (await page.locator('[role="figure"]').count() > 0) {
+  const charts = await page.locator('[role="figure"]').count()
+  // A modal dialog hides what it covers from a screen reader, which is how a chart under one is told.
+  const covered = await page.locator('[data-aria-hidden] [role="figure"]').count()
+  if (charts > 0 && covered === 0) {
     await showTables(page)
     found.push(await readFromTheTop(page, read))
   }
@@ -200,7 +205,7 @@ async function inBothViews<T>(page: Page, read: () => Promise<T>): Promise<T[]> 
 
 /**
  * Reads the page from its top. A click on a switch scrolls the page to the switch, and what axe's target-size rule then
- * finds "partially obscured" depends on where the page happens to be scrolled: it failed a row of the overview once, in
+ * finds "partially obscured" depends on where the page happens to be scrolled: it failed a row of the first page once, in
  * a run that no later run reproduced.
  */
 async function readFromTheTop<T>(page: Page, read: () => Promise<T>): Promise<T> {
@@ -255,8 +260,6 @@ interface SharedServer {
   shared: Seed
   /** A project of a long queue, for the focus's checks. */
   longQueue: string
-  /** A project whose findings are judged true, false and not exploitable, which the charts draw each of. */
-  judged: string
 }
 
 /** Seeds the shared server with a project of each state the views open. */
@@ -342,18 +345,9 @@ async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
   await newProject(admin, longQueue)
   const long = await upload(admin, longQueue, runCFile())
   expect(long.status(), await long.text()).toBe(201)
-  // Every judgement the charts draw: true, false, not exploitable, and the rest undecided.
-  const judged = freshSlug('a11y-judged')
-  await newProject(admin, judged)
-  const stored = await upload(admin, judged, resultFile('all-profiles'))
-  expect(stored.status(), await stored.text()).toBe(201)
-  const [first, second, third] = await queueOf(admin, judged)
-  await decide(admin, judged, first!.number, { axis: 'judgement', value: 'true', elapsedMs: 4000 })
-  await decide(admin, judged, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', elapsedMs: 4000 })
-  await decide(admin, judged, third!.number, { axis: 'judgement', value: 'not-exploitable', reason: 'not-in-execute-path', elapsedMs: 4000 })
   await admin.dispose()
   const shared = { appURL: main.appURL, sessions: {}, project, finding, decided, suppressed, resolvedByRule, ruled, publicProject, publicFinding, empty, archived, large, allSuppressed, ci, ciRun, ciRunFinding, proposed, proposedFinding, merged, mergedFinding, team }
-  return { shared, longQueue, judged }
+  return { shared, longQueue }
 }
 
 // Seeded once in each worker, by the first of its tests that asks for it. It is no `beforeAll`: Playwright keeps the tests
@@ -398,9 +392,8 @@ function matrix(views: View[], seed: () => Seed) {
 test.describe('the views of the shared server', () => {
   let shared: Seed
   let longQueue: string
-  let judged: string
   test.beforeEach(({ sharedServer }) => {
-    ({ shared, longQueue, judged } = sharedServer)
+    ({ shared, longQueue } = sharedServer)
   })
 
   matrix(mainViews, () => shared)
@@ -478,24 +471,31 @@ test.describe('the views of the shared server', () => {
   test.describe('under forced colours', () => {
     test.use({ forcedColors: 'active' })
 
-    test('the charts wear their patterns under forced colours', async ({ page }) => {
-      // The marks of each judgement are read on the overview, whose bars draw all four of the judged project.
-      await open(page, viewNamed('overview'), { ...shared, project: judged })
-      const { canvas, fills } = await page.evaluate(() => {
-        const probe = document.createElement('div')
-        probe.style.backgroundColor = 'Canvas'
-        document.body.append(probe)
-        const colour = getComputedStyle(probe).backgroundColor
-        probe.remove()
-        return { canvas: colour, fills: Object.fromEntries(['undecided', 'true', 'false', 'not-exploitable'].map(judgement => [judgement, Array.from(document.querySelectorAll(`.qp-m-${judgement}`), mark => getComputedStyle(mark).fill)])) }
-      })
+    test('a bar\'s judgements and the middle step of a graph\'s ramp wear their patterns under forced colours', async ({ page }) => {
+      // The large project's largest folder holds a finding judged each way, and its bar all four judgements.
+      await open(page, viewNamed('dashboard-large'), shared)
+      const bar = page.locator('[data-folder]').first().locator('.qp-state-bar')
+      const drawn = (judgement: string) => bar.locator(`.qp-sw-${judgement}`).evaluate(piece => getComputedStyle(piece).backgroundImage)
 
-      for (const [judgement, drawn] of Object.entries(fills)) {
-        expect(drawn.length, `the overview draws a mark for a ${judgement} judgement`).toBeGreaterThan(0)
-        const wanted = judgement === 'undecided' ? canvas : new RegExp(`^url\\("[^"]*#qp-tx-${judgement}"\\)$`)
-        for (const fill of drawn) {
-          expect(fill, `a ${judgement} mark's fill`).toMatch(wanted)
-        }
+      expect(await drawn('undecided'), 'an undecided piece has no pattern').toBe('none')
+      expect(await drawn('true')).toMatch(/^repeating-linear-gradient\(45deg/)
+      expect(await drawn('false')).toMatch(/^repeating-linear-gradient\(-45deg/)
+      expect(await drawn('not-exploitable')).toMatch(/^repeating-linear-gradient\(45deg.+repeating-linear-gradient\(-45deg/)
+
+      // The files read in part, of a run of the coverage graph: an SVG mark, which takes the shell's one pattern. No result
+      // the suite holds has such a file, so the runs' figures are the platform's with one added to each run.
+      const withPartReadFiles = async (opened: Page) => {
+        await opened.route('**/v1/stats/runs?*', async (route) => {
+          const response = await route.fetch()
+          const figures = await response.json() as { runs: Array<{ files: { part: number } }> }
+          await route.fulfill({ response, json: { ...figures, runs: figures.runs.map(run => ({ ...run, files: { ...run.files, part: run.files.part + 1 } })) } })
+        })
+      }
+      await open(page, { ...viewNamed('runs'), before: withPartReadFiles }, shared)
+      const fills = await page.locator('.qp-m-ramp-2').evaluateAll(marks => marks.map(mark => getComputedStyle(mark).fill))
+      expect(fills.length, 'the runs graph draws files read in part').toBeGreaterThan(0)
+      for (const fill of fills) {
+        expect(fill, 'the fill of a ramp-2 mark').toMatch(/^url\("[^"]*#qp-tx-ramp-2"\)$/)
       }
     })
 
@@ -766,7 +766,7 @@ onAPlatformOfItsOwn('the members of one person', [membersAlone], { mode: 'oidc',
 
 onAPlatformOfItsOwn('the sign-in page of the local mode', [signInLocal], { mode: 'local' })
 
-onAPlatformOfItsOwn('the overview of projects no run has reached', [overviewNoRun], { mode: 'oidc', bootstrapAdmin: people.admin.subject }, async (stack, playwright) => {
+onAPlatformOfItsOwn('the projects page while no run has reached any project', [projectsNoRun], { mode: 'oidc', bootstrapAdmin: people.admin.subject }, async (stack, playwright) => {
   const person = await signedIn(playwright, people.admin.subject, stack.appURL)
   for (const slug of [freshSlug('a11y-awaiting'), freshSlug('a11y-waiting')]) {
     await newProject(person, slug)

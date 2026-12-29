@@ -2,7 +2,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { fakePlatform, problem } from '~/test/platform'
+import { fakePlatform } from '~/test/platform'
 import HowJudgingGoes from './HowJudgingGoes.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -50,7 +50,6 @@ beforeEach(() => {
   fake.answer('GET /v1/stats/judgement-time', { body: judgement })
   fake.answer('GET /v1/stats/held', { body: held })
   fake.answer('GET /v1/stats/runs', { body: { asOf, runs: [] } })
-  fake.answer(summaryPath, { body: { asOf, judgedLast7Days: 40, medianDecisionMs: 120_000 } })
 })
 
 afterEach(() => {
@@ -66,19 +65,6 @@ describe('howJudgingGoes', () => {
     expect(wrapper.get('[data-week]').text()).toBe('12 judged in the last 7 days, 3 minutes each at the median.')
     expect(graphsOf(wrapper)).toEqual(['How long they have waited', 'How soon a first judgement comes', 'How often the panel was right'])
     expect(asked()).toEqual(['/v1/stats/age?project=acme-payments', '/v1/stats/held?project=acme-payments&by=agreement', '/v1/stats/judgement-time?project=acme-payments'])
-  })
-
-  it('says that the week across projects is loading, once that has taken 300 ms', async () => {
-    vi.useFakeTimers()
-    platform.current = () => new Promise<Response>(() => {})
-    const wrapper = await part({})
-    const week = () => wrapper.get('h2 + p[role="status"]').text()
-
-    expect(week()).toBe('')
-    await vi.advanceTimersByTimeAsync(300)
-
-    expect(week()).toBe('Loading the summary…')
-    vi.useRealTimers()
   })
 
   it('draws a week with fewer than 5 judged as hollow', async () => {
@@ -97,30 +83,18 @@ describe('howJudgingGoes', () => {
     expect(wrapper.findAll('table caption').map(caption => caption.text())).toEqual(['How long they have waited', 'How soon a first judgement comes', 'How often the panel was right'])
   })
 
-  it('reads nothing of the week while the project\'s page has not said it', async () => {
-    const wrapper = await part({ project: 'acme-payments' })
+  it.each([{ project: 'acme-payments' }, {}])('says no week while the page has not read it, and reads no summary of its own: %o', async (props) => {
+    const wrapper = await part(props)
 
     expect(wrapper.find('[data-week]').exists()).toBe(false)
     expect(fake.made(summaryPath)).toHaveLength(0)
   })
 
-  it('reads every project the person holds when it is given none, without the graph that needs one', async () => {
-    const wrapper = await part({})
+  it('reads every project the person holds when it is given none, without the graph that needs one, its week the page\'s', async () => {
+    const wrapper = await part({ week: { judged: 40, medianMs: 120_000 } })
 
-    expect(asked()).toEqual(['/v1/stats/age', '/v1/stats/judgement-time', '/v1/stats/summary'])
+    expect(asked()).toEqual(['/v1/stats/age', '/v1/stats/judgement-time'])
     expect(wrapper.get('[data-week]').text()).toBe('40 judged in the last 7 days, 2 minutes each at the median.')
     expect(graphsOf(wrapper)).toEqual(['How long they have waited', 'How soon a first judgement comes'])
-  })
-
-  it('says in place of the week\'s sentence that the figures of every project did not load', async () => {
-    fake.answer(summaryPath, problem(500, 'internal', 'The platform failed.'))
-    const wrapper = await part({})
-
-    expect(wrapper.get('[role="alert"]').text()).toContain('The summary did not load: The platform failed. Reload to try again.')
-    fake.answer(summaryPath, { body: { asOf, judgedLast7Days: 0 } })
-    await wrapper.get('[role="alert"] button').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.get('[data-week]').text()).toBe('None judged in the last 7 days.')
   })
 })

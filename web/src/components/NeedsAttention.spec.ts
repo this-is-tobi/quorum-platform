@@ -43,6 +43,7 @@ async function card(props: Props = {}) {
     history: createMemoryHistory(),
     routes: [
       { path: '/', component: page },
+      { path: '/findings', name: 'findings', component: page },
       { path: '/projects/:project/findings', name: 'queue', component: page },
       { path: '/projects/:project/runs/:run', name: 'run', component: page },
     ],
@@ -55,11 +56,13 @@ async function card(props: Props = {}) {
 }
 
 const answer = (list: Item[]) => ({ body: { asOf: '2026-12-07T14:02:00Z', items: list } })
+const measured = (confirmed: number, split: number, pending: number) => ({ body: { asOf: '2026-12-07T14:02:00Z', confirmed, split, pending } })
 
 beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
   fake.answer('GET /v1/attention', answer(items))
+  fake.answer('GET /v1/stats/proposals', measured(0, 0, 3))
 })
 
 afterEach(() => {
@@ -80,7 +83,7 @@ describe('needsAttention', () => {
       'Run #9 of acme-api was refused when read: The result is not valid JSON.',
       'Run #18 of acme-web is stored, not read: quorum 0.23.0 is newer than this platform.',
       'Run #7 of acme-api had 2 gaps: the review reached its deadline.',
-      '3 possible matches to confirm in acme-payments',
+      '3 possible matches to confirm',
       '3 new in run #16 of acme-web, not judged yet',
       '12 undecided findings older than 30 days in acme-payments',
     ])
@@ -92,7 +95,7 @@ describe('needsAttention', () => {
     const links = wrapper.findAll('li a').map(link => new URL(link.attributes('href')!, 'https://example.com'))
 
     expect(links.slice(0, 3).map(link => link.pathname)).toEqual(['/projects/acme-api/runs/9', '/projects/acme-web/runs/18', '/projects/acme-api/runs/7'])
-    expect(links[3]?.pathname).toBe('/projects/acme-payments/findings')
+    expect(links[3]?.pathname).toBe('/findings')
     expect(links[3]?.searchParams.get('q')).toBe('status:all judgement:all identity:proposed')
     expect(links[4]?.pathname).toBe('/projects/acme-web/findings')
     expect(links[4]?.searchParams.get('q')).toBe('status:open judgement:undecided new:16')
@@ -120,9 +123,9 @@ describe('needsAttention', () => {
 
   it('draws a line of proposals with no link when the platform wrote no filter for it', async () => {
     fake.answer('GET /v1/attention', answer([{ kind: 'proposals', project: web, count: 2 }]))
-    const wrapper = await card()
+    const wrapper = await card({ project: 'acme-web' })
 
-    expect(wrapper.find('li span').text()).toBe('2 possible matches to confirm in acme-web')
+    expect(wrapper.find('li span').text()).toBe('2 possible matches to confirm')
     expect(wrapper.find('li a').exists()).toBe(false)
   })
 
@@ -256,6 +259,7 @@ describe('needsAttention', () => {
 
   it('is not drawn at all when nothing needs a person, not even its heading', async () => {
     fake.answer('GET /v1/attention', answer([]))
+    fake.answer('GET /v1/stats/proposals', measured(0, 0, 0))
     const wrapper = await card()
 
     expect(wrapper.find('section').exists()).toBe(false)
@@ -293,6 +297,7 @@ describe('needsAttention', () => {
 
   it('says what did not load under its heading, and reads again on Reload', async () => {
     fake.answer('GET /v1/attention', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    fake.answer('GET /v1/stats/proposals', measured(0, 0, 0))
     const wrapper = await card()
 
     expect(wrapper.find('h2').text()).toBe('What else needs a person')
@@ -303,5 +308,103 @@ describe('needsAttention', () => {
 
     expect(fake.made('GET /v1/attention')).toHaveLength(2)
     expect(wrapper.find('section').exists()).toBe(false)
+  })
+
+  describe('the possible matches across projects', () => {
+    const two: Item[] = [items[0]!, items[3]!, { kind: 'proposals', project: web, count: 17, filter: { project: 'acme-web', q: 'status:all judgement:all identity:proposed' } }, items[4]!]
+    const lineTexts = (wrapper: VueWrapper) => wrapper.findAll('li').map(line => line.find('span').text())
+    const under = (wrapper: VueWrapper) => wrapper.find('[data-matches-answered]')
+
+    beforeEach(() => {
+      fake.answer('GET /v1/attention', answer(two))
+      fake.answer('GET /v1/stats/proposals', measured(14, 5, 20))
+    })
+
+    it('are one line, where the platform sent one a project, with how people answered, and lead to the findings across projects', async () => {
+      const wrapper = await card()
+
+      expect(lineTexts(wrapper)).toEqual([
+        'Run #9 of acme-api was refused when read: The result is not valid JSON.',
+        '20 possible matches to confirm. Of the 19 people decided, 14 were one finding and 5 were two.',
+        '3 new in run #16 of acme-web, not judged yet',
+      ])
+      const link = new URL(wrapper.findAll('li a')[1]!.attributes('href')!, 'https://example.com')
+      expect(link.pathname).toBe('/findings')
+      expect(link.searchParams.get('q')).toBe('status:all judgement:all identity:proposed')
+      expect(under(wrapper).exists()).toBe(false)
+      expect(new URL(fake.made('GET /v1/stats/proposals')[0]!.url).search).toBe('')
+    })
+
+    it('are compared by whoever may decide somewhere, and opened by anyone else', async () => {
+      expect((await card()).findAll('li a')[1]!.text()).toBe('Open the findings')
+      useSession().me.value = triager
+      expect((await card()).findAll('li a')[1]!.text()).toBe('Compare them')
+    })
+
+    it('say how many wait, and no more, while none was answered', async () => {
+      fake.answer('GET /v1/stats/proposals', measured(0, 0, 20))
+
+      expect(lineTexts(await card())).toContain('20 possible matches to confirm')
+    })
+
+    it('leave how people answered under the lines once none waits', async () => {
+      fake.answer('GET /v1/attention', answer([items[0]!]))
+      fake.answer('GET /v1/stats/proposals', measured(14, 5, 0))
+      const wrapper = await card()
+
+      expect(lineTexts(wrapper)).toEqual(['Run #9 of acme-api was refused when read: The result is not valid JSON.'])
+      expect(under(wrapper).text()).toBe('Of the 19 possible matches people decided, 14 were one finding and 5 were two.')
+    })
+
+    it('draw the part for how people answered, with nothing else to say', async () => {
+      fake.answer('GET /v1/attention', answer([]))
+      fake.answer('GET /v1/stats/proposals', measured(1, 0, 0))
+      const wrapper = await card()
+
+      expect(wrapper.find('h2').text()).toBe('What else needs a person')
+      expect(wrapper.find('ul').exists()).toBe(false)
+      expect(under(wrapper).text()).toBe('The one possible match people decided was one finding.')
+    })
+
+    it('keep the platform\'s lines, and say so, when how people answered does not load, and read it again on Reload', async () => {
+      fake.answer('GET /v1/stats/proposals', problem(500, 'internal', 'The platform failed.'))
+      const wrapper = await card()
+
+      expect(lineTexts(wrapper)).toContain('3 possible matches to confirm in acme-payments')
+      expect(lineTexts(wrapper)).toContain('17 possible matches to confirm in acme-web')
+      expect(wrapper.get('[role="alert"]').text()).toContain('How people answered the possible matches did not load: The platform failed. Reload to try again.')
+
+      fake.answer('GET /v1/stats/proposals', measured(14, 5, 20))
+      await wrapper.get('[role="alert"] button').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(lineTexts(wrapper)).toContain('20 possible matches to confirm. Of the 19 people decided, 14 were one finding and 5 were two.')
+    })
+
+    it('wait for the measure before any line of matches is drawn, marked as still reading', async () => {
+      platform.current = async request => new URL(request.url).pathname === '/v1/stats/proposals' ? new Promise<Response>(() => {}) : fake.fetch(request)
+      const wrapper = await card()
+
+      expect(lineTexts(wrapper).filter(line => line.includes('possible'))).toEqual([])
+      expect(wrapper.find('[data-loading]').exists()).toBe(true)
+    })
+
+    it('stay among the eight lines, however many there are before them', async () => {
+      const runs = Array.from({ length: 8 }, (_, index): Item => ({ kind: 'run-refused', project: api, run: index + 1, reason: 'The result is not valid JSON.' }))
+      fake.answer('GET /v1/attention', answer(runs))
+      const lines = lineTexts(await card())
+
+      expect(lines).toHaveLength(8)
+      expect(lines.at(-1)).toContain('20 possible matches to confirm.')
+    })
+
+    it('are the project\'s own on a dashboard, which reads no measure', async () => {
+      const wrapper = await card({ project: 'acme-payments' })
+
+      expect(lineTexts(wrapper)).toContain('3 possible matches to confirm')
+      expect(fake.made('GET /v1/stats/proposals')).toHaveLength(0)
+      expect(under(wrapper).exists()).toBe(false)
+    })
   })
 })

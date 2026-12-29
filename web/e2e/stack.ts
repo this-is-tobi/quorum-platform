@@ -105,6 +105,15 @@ export function markResolvedByRule(project: string, finding: number, evidence: {
 }
 
 /**
+ * Moves the first sighting of every finding of a project of the shared server's database back by so many days, as though the
+ * platform had shown them that long. No upload makes one: a finding is first seen when its run is received. The image's
+ * superuser makes it, as `refuseRun` does.
+ */
+export function ageFindings(project: string, days: number) {
+  sql(`update findings set first_seen_at = first_seen_at - make_interval(days => ${Number(days)}) where project_id = (select id from projects where slug = ${quoted(project)})`, sharedDatabase, 'postgres')
+}
+
+/**
  * Drops a database once a killed platform's sessions have ended: they are the app role's, which the owner
  * may not end, and the server ends each a moment after its process died. The last error is thrown after
  * the bound.

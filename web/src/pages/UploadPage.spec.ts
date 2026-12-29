@@ -165,14 +165,6 @@ describe('uploadPage', () => {
     it('goes to the projects page while every project is archived, where an admin restores one', async () => {
       fake.answer('GET /v1/projects', { body: [archived] })
 
-      const { router } = await page('/upload', [{ path: '/projects', name: 'projects', component: { render: () => null } }])
-
-      expect(router.currentRoute.value.fullPath).toBe('/projects')
-    })
-
-    it('goes to the overview while every project is archived and the projects page has no route', async () => {
-      fake.answer('GET /v1/projects', { body: [archived] })
-
       const { router } = await page('/upload')
 
       expect(router.currentRoute.value.fullPath).toBe('/')

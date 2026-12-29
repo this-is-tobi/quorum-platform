@@ -1,28 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { firstRunFoot, firstRunWords, signInBy, stepsLabel } from './first-run'
+import { firstRunFoot, firstRunWords, repositoryOn, signInBy, stepsLabel } from './first-run'
 
 describe('firstRunWords', () => {
-  it('holds the page\'s title, its line, the three steps and the mark of a step done', () => {
+  it('holds the page\'s title and lead, the sign-in page\'s line, the three steps and the mark of a step done', () => {
     expect(firstRunWords).toEqual({
-      title: 'Welcome to quorum-platform',
+      title: 'No project yet',
+      lead: 'Your organization\'s findings, kept across runs and judged by people. Three steps lead to the first one.',
       line: 'Your organization\'s findings, kept across runs and triaged.',
       add: 'Add a repository',
       send: 'Send a first result',
-      sendLine: expect.any(Function),
-      read: 'Read and triage',
-      readLine: 'The project\'s dashboard shows what the panel kept, and what nobody has judged.',
-      done: 'Done',
-      anyone: 'Welcome. No project yet: an admin adds the first repository.',
+      sendLine: { before: 'Run quorum with ', code: '-f json', after: ' and upload the file, or add one job to its CI.' },
+      nextSeats: 'The next run\'s findings take these seats.',
+      read: 'Read and judge',
+      readLine: 'The dashboard shows what the panel kept, and what nobody has judged.',
+      done: 'done',
+      anyone: 'An admin adds the first repository.',
     })
   })
 
-  it('says the second step\'s line with the step to CI only for a person who may add it', () => {
-    expect(firstRunWords.sendLine(true)).toEqual({ before: 'Upload a first result: run quorum with ', code: '-f json', after: ', then drop the file on Upload, or add one step to its CI.' })
-    expect(firstRunWords.sendLine(false)).toEqual({ before: 'Upload a first result: run quorum with ', code: '-f json', after: ', then drop the file on Upload.' })
+  it('says the repository of a step done and the branch it is read on', () => {
+    expect(repositoryOn('code.example.com/acme/mobile', 'main')).toBe('code.example.com/acme/mobile, on main.')
   })
 
-  it('names the card of the steps', () => {
-    expect(stepsLabel).toBe('Three steps to a first triage')
+  it('names the steps', () => {
+    expect(stepsLabel).toBe('Three steps to a first judgement')
   })
 })
 

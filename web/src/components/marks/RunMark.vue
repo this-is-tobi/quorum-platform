@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * How far a run can be relied on, as a shape: a disc with a check for one read whole, a triangle for one with gaps,
- * a ring for one stored and not read, a disc with a cross for one refused. It is `aria-hidden`: the words beside it
- * say which.
+ * a ring for one stored and not read, a disc with a cross for one refused. A step that is done takes the disc with a
+ * check too. It is `aria-hidden`: the words beside it say which.
  */
 withDefaults(defineProps<{ state: 'whole' | 'gaps' | 'unread' | 'refused', size?: number }>(), { size: 18 })
 

@@ -2,7 +2,7 @@
 
 **Quorum platform** is a self-hosted platform over [quorum](https://github.com/this-is-tobi/quorum), the code-review CLI: run quorum anywhere, upload its result, and the platform keeps every run's findings. It follows each finding from one run to the next, lets people triage them with typed reasons that stay on record, and draws what the panel's votes and people's decisions mean, on a dashboard for each project and one across them. It is one Go binary with its web app inside, over PostgreSQL, and quorum needs nothing of it: the platform reads quorum's result files, and never the other way round.
 
-![A project's dashboard in the light theme: five tiles, the open findings by judgement for each profile, and what needs attention](./docs/images/dashboard-light.png)
+![A project's dashboard in the light theme: the open findings by judgement for each profile, and what needs attention](./docs/images/dashboard-light.png)
 
 ![The same dashboard in the dark theme](./docs/images/dashboard-dark.png)
 
@@ -57,7 +57,7 @@ Each of these is held by a control that a test runs against: one organization's 
 *Using it*
 - [Projects](./docs/20-using/05-projects.md) *- The projects page, adding a project, a project's settings, and what archiving and restoring one keeps and refuses*
 - [The queue and triage](./docs/20-using/10-the-queue-and-triage.md) *- The queue and its filter line, the finding's page, the three axes a person decides on and what each code means, when a judgement expires, what a suppression hides and what ends it, two people deciding at once, and the evidence a decision keeps*
-- [Dashboards and graphs](./docs/20-using/15-dashboards-and-graphs.md) *- Each figure and graph of a project's dashboard and of the overview, what each counts and leaves out, and how every count opens the list it counts*
+- [Dashboards and graphs](./docs/20-using/15-dashboards-and-graphs.md) *- Each figure and graph of a project's dashboard and of the projects page, what each counts and leaves out, and how every count opens the list it counts*
 - [Runs and history](./docs/20-using/20-runs-and-history.md) *- How a verdict becomes a finding of the project, what makes two verdicts one finding, the history of a finding run by run, and why one run that does not see a finding resolves nothing*
 - [Results from CI](./docs/20-using/25-results-from-ci.md) *- What a submission from CI is, what a project trusts of a CI so that a job may submit, `quorum-runner submit`, the lines it prints and what each exit means*
 - [Roles and members](./docs/20-using/30-roles-and-members.md) *- The three roles and what each holds, the first admin, the last admin, and how a role is given*
@@ -82,7 +82,7 @@ Each of these is held by a control that a test runs against: one organization's 
 
 ## Status
 
-Version 0.3.0 brings results from CI and follows a finding through an edit: a CI job submits with the token its CI gives it, held to a trust binding of the project; a finding whose row was edited is proposed as the older one, for a person to confirm or split; and a project's rule can resolve a finding that complete runs on the default branch no longer see. Around them, projects are added, edited, archived and restored in the app, an overview and a dashboard for each project open the list behind every count, and a queue takes filters, sorting and batches of decisions, in light, dark and more contrast, on a laptop or a phone. Every action is a button, and every page can be used with the keyboard alone. A person can upload a result too, in the browser, with the API or from a terminal. The platform runs no review and holds no provider key. The browser suite checks every view in every theme at two widths for accessibility, and that the page makes no request off its origin.
+Version 0.3.0 brings results from CI and follows a finding through an edit: a CI job submits with the token its CI gives it, held to a trust binding of the project; a finding whose row was edited is proposed as the older one, for a person to confirm or split; and a project's rule can resolve a finding that complete runs on the default branch no longer see. Around them, projects are added, edited, archived and restored in the app, the projects page and a dashboard for each project open the list behind every count, and a queue takes filters, sorting and batches of decisions, in light, dark and more contrast, on a laptop or a phone. Every action is a button, and every page can be used with the keyboard alone. A person can upload a result too, in the browser, with the API or from a terminal. The platform runs no review and holds no provider key. The browser suite checks every view in every theme at two widths for accessibility, and that the page makes no request off its origin.
 
 ## Licence
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nameOf, repositoryLink, slugFrom, slugOf } from './repository'
+import { afterSlashes, nameOf, repositoryLink, slugFrom, slugOf } from './repository'
 
 describe('nameOf', () => {
   it.each([
@@ -97,5 +97,12 @@ describe('repositoryLink', () => {
     [''],
   ])('does not link %s, which the platform would refuse as a repository', (repository) => {
     expect(repositoryLink(repository)).toBeUndefined()
+  })
+})
+
+describe('afterSlashes', () => {
+  it('cuts an address after each slash, where a line may break, and loses nothing of it', () => {
+    expect(afterSlashes('code.example.com/acme/payments')).toEqual(['code.example.com/', 'acme/', 'payments'])
+    expect(afterSlashes('code.example.com')).toEqual(['code.example.com'])
   })
 })

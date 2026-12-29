@@ -8428,7 +8428,7 @@
             "description": "Error"
           }
         },
-        "summary": "The overview's tiles, counted over every project the person holds a role on",
+        "summary": "The figures of the projects page, counted over every project the person holds a role on",
         "tags": [
           "stats"
         ],

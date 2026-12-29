@@ -1,19 +1,17 @@
 import type { RouteLocationRaw } from 'vue-router'
 
-/** What a mark is drawn in: a judgement, the count's single colour or the ordinal ramp. */
-export type Mark = 'undecided' | 'true' | 'not-exploitable' | 'false' | 'count' | 'ramp-1' | 'ramp-2' | 'ramp-3'
+/** What a mark is drawn in: the count's single colour or a step of the ordinal ramp. */
+export type Mark = 'count' | 'ramp-1' | 'ramp-2' | 'ramp-3'
 
 /** A tooltip's lines: the first is its title, the rest its values; text only. */
 export type Tip = readonly [string, ...string[]]
 
-/** One piece of a bar or a column: what it is drawn in, how much it holds, what a pointer reads and where a click goes. */
+/** One piece of a column: what it is drawn in, how much it holds, what a pointer reads and where a click goes. */
 export interface Segment {
   mark: Mark
   value: number
   tip: Tip
   to?: RouteLocationRaw
-  /** What is written inside the piece when it is wide enough; its count when none is given. */
-  label?: string
 }
 
 /** One entry of a legend: a mark's swatch. */
@@ -39,16 +37,6 @@ interface TableCell {
 export interface TableRow {
   key: string
   cells: Record<string, TableCell>
-}
-
-/** A row of the horizontal stacked bars: a group, its pieces in order, and the words after the bar. */
-export interface BarRow {
-  key: string
-  label: string
-  to?: RouteLocationRaw
-  segments: Segment[]
-  end: string
-  endTip?: Tip
 }
 
 /** A column of the stacked columns: its pieces from the bottom up, and what is written under it. */

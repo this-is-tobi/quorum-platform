@@ -75,7 +75,7 @@ describe('judgementTime', () => {
     expect(wrapper.text()).toContain('A hollow dot is a week with fewer than 5 judged.')
   })
 
-  it('reads every project\'s weeks on the overview', async () => {
+  it('reads every project\'s weeks across projects', async () => {
     await graph({})
 
     expect(new URL(fake.made('GET /v1/stats/judgement-time')[0]!.url).searchParams.has('project')).toBe(false)

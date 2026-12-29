@@ -37,7 +37,7 @@ let mounted: VueWrapper | undefined
 async function page(path = '/projects/api/settings/members') {
   const component = { render: () => null }
   const router = createRouter({ history: createMemoryHistory(), routes: [
-    { path: '/', name: 'overview', component },
+    { path: '/', name: 'projects', component },
     { path: '/settings/teams/:team', name: 'team', component },
     { path: '/projects/:project/settings', name: 'project-settings', component },
     { path: '/projects/:project/settings/members', name: 'project-members', component },

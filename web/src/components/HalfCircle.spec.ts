@@ -12,7 +12,7 @@ const draw = (props: InstanceType<typeof HalfCircle>['$props'], slots: Record<st
 
 describe('halfCircle', () => {
   it('is one image named by what is open and how it is judged', () => {
-    const wrapper = draw({ seating: seatsOf(counts, pageRoom), label: halfCircleLabel(31, counts, 0) })
+    const wrapper = draw({ seating: seatsOf(counts, pageRoom), label: halfCircleLabel(31, counts, 0, 0) })
 
     const images = wrapper.findAll('[role="img"]')
     expect(images).toHaveLength(1)
@@ -20,7 +20,7 @@ describe('halfCircle', () => {
   })
 
   it('says in its name what is suppressed, which has no seat', () => {
-    const wrapper = draw({ seating: seatsOf(counts, pageRoom), label: halfCircleLabel(34, counts, 3) })
+    const wrapper = draw({ seating: seatsOf(counts, pageRoom), label: halfCircleLabel(34, counts, 3, 0) })
 
     expect(wrapper.find('[role="img"]').attributes('aria-label')).toBe('34 open findings: 12 undecided, 7 true, 4 not exploitable, 8 false, 3 suppressed')
     expect(wrapper.findAllComponents(StateShape)).toHaveLength(31)

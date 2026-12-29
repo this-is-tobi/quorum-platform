@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { defaultQ, filterLink, isFiltered, parseQ, parseSort, queueQuery, runQueue, writeQ } from './filters'
+import { defaultQ, filterLink, isFiltered, parseQ, parseSort, proposedAcross, queueQuery, runQueue, writeQ } from './filters'
 
 const page = { render: () => null }
 
@@ -199,5 +199,11 @@ describe('isFiltered', () => {
     expect(isFiltered('status:open judgement:all')).toBe(true)
     expect(isFiltered(`${defaultQ} list:all`)).toBe(true)
     expect(isFiltered(`${defaultQ} owner:me`)).toBe(true)
+  })
+})
+
+describe('proposedAcross', () => {
+  it('asks for every finding a possible match waits on, of any project, whatever its status and judgement', () => {
+    expect(proposedAcross).toEqual({ q: 'status:all judgement:all identity:proposed' })
   })
 })

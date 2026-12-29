@@ -57,7 +57,7 @@ func TestOrgSummaryCountsWhatTheTilesSay(t *testing.T) {
 		t.Errorf("the runs of the week are %+v, want %+v: the one with a gap is alpha's, the one stored is gamma's", got.RunsLast7Days, want)
 	}
 	if got.NoDecisionAfter14Days.Count != 0 || got.NoDecisionAfter14Days.Of != 0 {
-		t.Errorf("nothing was shown for 14 days yet, the tile says %+v", got.NoDecisionAfter14Days)
+		t.Errorf("nothing was shown for 14 days yet, the summary says %+v", got.NoDecisionAfter14Days)
 	}
 
 	t.Run("a finding shown 14 days is stale when nobody decided it", func(t *testing.T) {
@@ -65,10 +65,10 @@ func TestOrgSummaryCountsWhatTheTilesSay(t *testing.T) {
 		after := get[stats.OrgSummary](e, "/v1/stats/summary")
 		stale := after.NoDecisionAfter14Days
 		if stale.Count != 4 || stale.Of != 8 {
-			t.Errorf("the tile says %d of %d, want 4 of 8: every finding is 15 days old, the 4 nobody judged undecided", stale.Count, stale.Of)
+			t.Errorf("the summary says %d of %d, want 4 of 8: every finding is 15 days old, the 4 nobody judged undecided", stale.Count, stale.Of)
 		}
 		if stale.Filter == nil || stale.Filter.Q != "status:open judgement:undecided age:14-" || stale.OfFilter == nil || stale.OfFilter.Q != "status:all judgement:all age:14-" {
-			t.Errorf("the tile's filters are %+v and %+v, want the undecided and the all of age:14-", stale.Filter, stale.OfFilter)
+			t.Errorf("the stale filters are %+v and %+v, want the undecided and the all of age:14-", stale.Filter, stale.OfFilter)
 		}
 		if after.RunsLast7Days.Count != 0 {
 			t.Errorf("%d runs in the last 7 days a fortnight on, want none", after.RunsLast7Days.Count)

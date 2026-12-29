@@ -14,7 +14,7 @@ import { checkAgainLabel, signOutLabel, stillNoRole } from '~/lib/words/shell'
  * Where a person who is signed in and holds no role is shown who they are, and what an
  * admin needs to give them one (the design's 5.10). The page has no menu around it, so it holds the way out. An admin
  * may give the role while the page is open: `Check again`, and the tab regaining the focus, read who is signed in
- * again, and the page is left for the overview once a role is held (or for the sign-in, which the router's guard
+ * again, and the page is left for the projects page once a role is held (or for the sign-in, which the router's guard
  * picks, when the session ended). A person who asked is told when there is still none, and one who came back to the tab is
  * not. A read that is under way is not asked again. The identity is whole and selectable with
  * one click, with a `Copy` for the person to hand it to the admin.

@@ -6,8 +6,6 @@ type Week = components['schemas']['JudgementWeek']
 
 /** The graphs' titles, the design's section 6 (G1 by what its bars are of). */
 export const graphTitles = {
-  openByProject: 'Open findings by judgement, per project',
-  openByProfile: 'Open findings by judgement, per profile',
   kept: 'What each run kept',
   age: 'How long they have waited',
   judgement: 'How soon a first judgement comes',
@@ -34,10 +32,8 @@ export function heldCaption(undecided: number): string {
   return `Counts findings a person judged. ${left} Each finding's votes, lens by lens, are on its page.`
 }
 
-/** The headers of the open findings' table: the group is a project or a profile. */
-export function openColumns(by: 'project' | 'profile') {
-  return { group: by === 'project' ? 'Project' : 'Profile', open: 'Open', undecided: 'Undecided', true: 'True', notExploitable: 'Not exploitable', false: 'False', unreviewed: 'Unreviewed' }
-}
+/** The headers of the open findings' table, a row for each profile. */
+export const openColumns = { group: 'Profile', open: 'Open', undecided: 'Undecided', true: 'True', notExploitable: 'Not exploitable', false: 'False', unreviewed: 'Unreviewed' } as const
 
 /** The headers of the kept findings' table. */
 export const keptColumns = { run: 'Run', received: 'Received', kept: 'Kept', new: 'New', seen: 'Seen before', wholeAbsent: 'Not seen, reviewed whole', noEvidence: 'Not seen, no evidence', gaps: 'Gaps' } as const
@@ -109,7 +105,7 @@ export const graphWhat = {
   usage: 'the time and tokens of each run',
 } as const
 
-/** What a graph of the overview says while no run has come to any project. */
+/** What a graph across projects says while no run has come to any project. */
 export const noRunInAnyProject = 'No run yet in any project.'
 
 /** What G3 says under its axis. */
@@ -127,7 +123,6 @@ export const graphEmpty = {
 
 /** What a graph of every project says when it holds nothing to draw: the same cases as `graphEmpty`, said of the organization's projects. */
 export const graphEmptyAcross = {
-  open: { title: 'No project has an open finding.' },
   judgement: { title: 'No finding has been judged by a person yet.' },
 } as const
 
@@ -148,21 +143,6 @@ export function openDescription(label: string | undefined, undecided: number, op
   return label === undefined || undecided === 0
     ? 'No open finding is undecided.'
     : `${label} has the most undecided findings: ${count(undecided)} of ${count(open)} open.`
-}
-
-/** A piece of a bar: its count and judgement, then the group it is of. */
-export function openSegmentTip(value: number, judgement: keyof typeof judgementNames, group: string, open: number): [string, string] {
-  return [`${count(value)} ${judgementNames[judgement]}`, `${group} · of ${count(open)} open`]
-}
-
-/** The words after a bar. */
-export function openEnd(open: number, undecided: number): string {
-  return `${count(open)} open · ${count(undecided)} undecided`
-}
-
-/** The tooltip of the words after a bar, which counts the unreviewed findings the bar leaves out. */
-export function openEndTip(open: number, undecided: number, unreviewed: number): [string, string] {
-  return [`${count(open)} open`, `${count(undecided)} undecided · ${unreviewed === 0 ? 'no unreviewed' : `${count(unreviewed)} unreviewed, which the panel could not vote on`}`]
 }
 
 // ── G2 ──

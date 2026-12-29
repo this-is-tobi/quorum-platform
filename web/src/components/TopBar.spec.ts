@@ -70,7 +70,7 @@ afterEach(() => {
 })
 
 describe('topBar', () => {
-  it('starts with the brand, which leads to the overview, and ends with the person\'s menu', async () => {
+  it('starts with the brand, which leads to the projects, and ends with the person\'s menu', async () => {
     const { wrapper } = await bar('/projects')
 
     const brand = wrapper.find('header a')
@@ -112,13 +112,13 @@ describe('topBar', () => {
 
   it('draws the organization\'s pages outside a project, and an admin\'s for an admin alone', async () => {
     const admin = await bar('/')
-    expect(links(admin.wrapper)).toEqual(['Overview', 'Projects', 'Findings', 'Members', 'Teams', 'Platform', 'Audit log'])
+    expect(links(admin.wrapper)).toEqual(['Projects', 'Findings', 'Members', 'Teams', 'Platform', 'Audit log'])
     admin.wrapper.unmount()
     useSession().reset()
 
     const viewer = await bar('/', { role: 'viewer' })
 
-    expect(links(viewer.wrapper)).toEqual(['Overview', 'Projects', 'Findings'])
+    expect(links(viewer.wrapper)).toEqual(['Projects', 'Findings'])
   })
 
   it('draws no page for a person with no role', async () => {

@@ -17,7 +17,7 @@ import { rolesWith } from '~/lib/roles'
 import { lookingForProject, projectUnchecked, unknownProject } from '~/lib/words/dashboard'
 import { allowedWords, deviceLead, deviceWords, reviewCaution, reviewWords } from '~/lib/words/device'
 import { deniedWords, failureWords, problemTitle } from '~/lib/words/problems'
-import { goToOverview } from '~/lib/words/shell'
+import { goToProjects } from '~/lib/words/shell'
 import { localTime } from '~/lib/words/values'
 
 /**
@@ -141,8 +141,8 @@ async function decide(decision: 'allow' | 'deny') {
         <ShownText :text="unknownProject(slug)" />
       </h1>
       <Button as-child variant="outline" size="sm">
-        <RouterLink :to="{ name: 'overview' }">
-          {{ goToOverview }}
+        <RouterLink :to="{ name: 'projects' }">
+          {{ goToProjects }}
         </RouterLink>
       </Button>
     </section>

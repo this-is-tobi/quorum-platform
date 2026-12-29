@@ -156,9 +156,9 @@ describe('the build\'s budget', () => {
     const bundle = bundleOf(
       chunk('assets/index.js', 'x', { isEntry: true }),
       chunk('assets/charts.js', 'y', { name: 'charts', imports: ['assets/DashboardPage.js'] }),
-      chunk('assets/OverviewPage.js', 'z', {
+      chunk('assets/ProjectsPage.js', 'z', {
         isDynamicEntry: true,
-        facadeModuleId: '/work/web/src/pages/OverviewPage.vue',
+        facadeModuleId: '/work/web/src/pages/ProjectsPage.vue',
         imports: ['assets/charts.js', 'assets/DashboardPage.js'],
       }),
       chunk('assets/DashboardPage.js', 'w', {
@@ -171,7 +171,7 @@ describe('the build\'s budget', () => {
 
     expect(problems).toEqual([
       'assets/charts.js imports the page DashboardPage, which no chunk may: a page\'s code is loaded alone, by its route.',
-      'assets/OverviewPage.js imports the page DashboardPage, which no chunk may: a page\'s code is loaded alone, by its route.',
+      'assets/ProjectsPage.js imports the page DashboardPage, which no chunk may: a page\'s code is loaded alone, by its route.',
     ])
   })
 

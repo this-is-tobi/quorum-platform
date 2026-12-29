@@ -10,13 +10,14 @@ import { useStats } from '~/composables/useStats'
 import { filterLink } from '~/lib/filters'
 import { countsOf, judged } from '~/lib/seats'
 import { shownText } from '~/lib/shown-text'
-import { foldersNote, foldersWhat, folderWords, waitingOf } from '~/lib/words/dashboard'
+import { foldersNote, foldersWhat, folderWords, waitingInFolder, waitingOf } from '~/lib/words/dashboard'
 import { countsWords } from '~/lib/words/seats'
 import { count } from '~/lib/words/values'
 
 /**
  * The folders with the most to judge, each as a bar of its findings, for a project with more than a half circle
- * seats. A bar is as long as its folder's seated findings; the name opens them, and the count the ones that wait.
+ * seats. A bar is as long as its folder's seated findings; the name opens them, and the count the ones that wait,
+ * whose link is named with the folder too, since the figure alone does not say whose it is.
  */
 const props = defineProps<{ project: string }>()
 
@@ -31,6 +32,7 @@ const rows = computed(() => {
   return groups.map(({ group, counts }) => {
     const name = folderWords(group.key)
     const figure = count(group.undecided.count)
+    const said = waitingOf(group.undecided.count, group.open.count, group.suppressed.count)
     return {
       key: group.key,
       name,
@@ -38,9 +40,10 @@ const rows = computed(() => {
       most,
       label: `${shownText(name)}: ${countsWords(counts)}`,
       figure,
-      rest: waitingOf(group.undecided.count, group.open.count, group.suppressed.count).slice(figure.length),
+      rest: said.slice(figure.length),
       open: filterLink(group.open.filter, router),
       waiting: group.undecided.count > 0 ? filterLink(group.undecided.filter, router) : undefined,
+      waitingName: waitingInFolder(said, group.key),
     }
   })
 })
@@ -60,7 +63,7 @@ const rows = computed(() => {
         <div data-bar class="min-w-0 max-sm:col-span-2 max-sm:row-start-2">
           <StateBar :counts="row.counts" :max="row.most" :label="row.label" />
         </div>
-        <component :is="row.waiting ? RouterLink : 'span'" data-waiting :to="row.waiting" class="flex min-h-6 items-center justify-end text-right text-muted-foreground">
+        <component :is="row.waiting ? RouterLink : 'span'" data-waiting :to="row.waiting" :aria-label="row.waiting ? row.waitingName : undefined" class="flex min-h-6 items-center justify-end text-right text-muted-foreground">
           <span class="text-balance"><b class="font-[650] text-foreground">{{ row.figure }}</b>{{ row.rest }}</span>
         </component>
       </li>

@@ -35,21 +35,26 @@ A result of a review is what the platform reads. The result of a judgment, which
 
 ## The first run
 
-An admin who signs in to a platform with no project lands on the first run page, which is three steps to a first triage:
+An admin who signs in to a platform with no project lands on the first run, the projects page of a platform that holds none: every seat of its half circle is free, and under it stand three steps to a first judgement.
 
 ```text
-Welcome to quorum-platform
-Your organization's findings, kept across runs and triaged.
+No project yet
+Your organization's findings, kept across runs and judged by people. Three steps lead to the first one.
 1  Add a repository
-   Repository, Name, Slug, Default branch                  [Add the project]
+   Repository, Name, Slug, Default branch
+   [Add the project]
 2  Send a first result
-   Upload a first result: run quorum with -f json, then drop the file on Upload, or add one step to its CI.
-3  Read and triage
-   The project's dashboard shows what the panel kept, and what nobody has judged.
+   Run quorum with -f json and upload the file, or add one job to its CI.
+3  Read and judge
+   The dashboard shows what the panel kept, and what nobody has judged.
 Reads results of quorum 0.18.0 to 0.22.x · your sign-in: <the provider's host>
 ```
 
-The second step names two ways to send a first result: the upload that the next section describes, and a step in the project's CI, which [Results from CI](../20-using/25-results-from-ci.md) sets up from the project's settings. The form of the first step is the one `Add a project` opens on the projects page. The name and the slug are filled from the repository as you type it, until you write your own: the name is the repository's `<name>` as it is written (`payments` for `https://code.example.com/acme/payments`), the slug `<owner>-<name>` in lower case (`acme-payments`); the default branch is `main`. `Add the project` adds it and leads to the project's dashboard, which reads `Waiting for a first run`. The card of the three steps stays under that title, with the first step marked `Done`, for as long as it is the organization's only project and no run of it has been read: a second project, or a first run read, takes the card away. There the second step's line names the step to CI to an admin alone, the role that manages the project's settings, and says only the upload to a triager or a viewer. Anyone else sees `Welcome. No project yet: an admin adds the first repository.` The line at the foot says which releases of quorum the platform reads (`0.18.0 to 0.22.x` here, the `x` for every later patch of the last), and how you sign in: the provider's host, or `a one-time code on this machine`.
+The line at the foot says which releases of quorum the platform reads (`0.18.0 to 0.22.x` here, the `x` for every later patch of the last), and how you sign in: the provider's host, or `a one-time code on this machine`. Anyone but an admin reads the first run's half circle, its title and the two sentences under it, then `An admin adds the first repository.` in place of the steps and that line.
+
+The second step names two ways to send a first result: the upload that the next section describes, and a step in the project's CI, which [Results from CI](../20-using/25-results-from-ci.md) sets up from the project's settings. The form of the first step is the one `Add a project` opens on the projects page. The name and the slug are filled from the repository as you type it, until you write your own: the name is the repository's `<name>` as it is written (`payments` for `https://code.example.com/acme/payments`), the slug `<owner>-<name>` in lower case (`acme-payments`); the default branch is `main`.
+
+`Add the project` adds it and leads to the project's dashboard, which reads `Waiting for a first run`. The three steps stay under that head, the first one `done` with the repository and its branch under it, and `Send a first result` the current one, until a run of the project has been read. Every project no run has reached shows them, the first one or the tenth.
 
 Every project after the first is added from the projects page: `Projects` in the bar at the top, then `Add a project`, which opens the same four fields in a dialog, or `Add a project` at the end of the project switcher's list. [Projects](../20-using/05-projects.md) says what the page holds, and what a project's settings and its archive are.
 

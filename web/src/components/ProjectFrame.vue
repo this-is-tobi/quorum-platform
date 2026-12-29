@@ -9,7 +9,7 @@ import { Button } from '~/components/ui/button'
 import { Skeleton } from '~/components/ui/skeleton'
 import { useProjects } from '~/composables/useProjects'
 import { lookingForProject, projectUnchecked, unknownProject } from '~/lib/words/dashboard'
-import { goToOverview } from '~/lib/words/shell'
+import { goToProjects } from '~/lib/words/shell'
 
 /**
  * A page of one project, and what is said in its place while the list of projects does not hold the address's. A project the list
@@ -32,8 +32,8 @@ const slow = computed(() => props.address.slow.value)
         <ShownText :text="unknownProject(slug)" />
       </h1>
       <Button as-child variant="outline" size="sm">
-        <RouterLink :to="{ name: 'overview' }">
-          {{ goToOverview }}
+        <RouterLink :to="{ name: 'projects' }">
+          {{ goToProjects }}
         </RouterLink>
       </Button>
     </section>

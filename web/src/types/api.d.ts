@@ -954,7 +954,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The overview's tiles, counted over every project the person holds a role on */
+        /** The figures of the projects page, counted over every project the person holds a role on */
         get: operations["get-stats-summary"];
         put?: never;
         post?: never;

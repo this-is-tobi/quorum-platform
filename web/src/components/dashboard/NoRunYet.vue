@@ -16,6 +16,7 @@ import HeroLayout from './HeroLayout.vue'
 const props = defineProps<{ project: string, name: string, mayUpload: boolean, mayAddCi: boolean }>()
 
 const seating = freeSeats(31, pageRoom)
+const empty = computed(() => emptyDescription(props.name, props.mayAddCi))
 const ciSettings = computed(() => ({ name: 'project-settings', params: { project: props.project }, hash: `#${ciAnchor}` }))
 </script>
 
@@ -29,7 +30,7 @@ const ciSettings = computed(() => ({ name: 'project-settings', params: { project
       {{ firstRunTitle }}
     </h1>
     <p class="mt-3.5 max-w-[46ch] text-muted-foreground wrap-anywhere">
-      <ShownText :text="emptyDescription(name, mayAddCi)" />
+      <ShownText :text="empty.before" /><code class="font-mono text-[13px] whitespace-nowrap">{{ empty.code }}</code>{{ empty.after }}
     </p>
     <div v-if="mayUpload || mayAddCi" class="mt-5.5 flex flex-wrap gap-2.5">
       <Button v-if="mayUpload" as-child>

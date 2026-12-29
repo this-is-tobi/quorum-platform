@@ -12,7 +12,7 @@ type OfProject = typeof projectPath | typeof labelsPath
 
 /**
  * The reads a card makes (Decision 12): each is its own request, so that a card fails and loads alone. The
- * aggregates, a project's own answer, which holds the summary of its dashboard's tiles, and how far its labels are.
+ * aggregates, a project's own answer, which holds the summary its dashboard draws, and how far its labels are.
  */
 export type StatsPath = '/v1/stats/summary' | '/v1/stats/open' | '/v1/stats/runs' | '/v1/stats/age' | '/v1/stats/judgement-time' | '/v1/stats/held' | '/v1/stats/proposals' | '/v1/attention' | OfProject
 

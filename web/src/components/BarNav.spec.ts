@@ -58,7 +58,7 @@ describe('barNav', () => {
 
     const outside = await nav('/')
 
-    expect(outside.wrapper.findAll('nav a').map(link => link.attributes('href'))).toEqual(['/', '/projects', '/findings', '/settings/members', '/settings/teams', '/settings/platform', '/settings/audit'])
+    expect(outside.wrapper.findAll('nav a').map(link => link.attributes('href'))).toEqual(['/', '/findings', '/settings/members', '/settings/teams', '/settings/platform', '/settings/audit'])
   })
 
   it.each([
@@ -67,7 +67,7 @@ describe('barNav', () => {
     ['/projects/acme-payments/findings/12', 'Findings'],
     ['/projects/acme-payments/runs/3', 'Runs'],
     ['/projects/acme-payments/settings/members', 'Settings'],
-    ['/', 'Overview'],
+    ['/', 'Projects'],
     ['/projects', 'Projects'],
     ['/settings/teams/payments', 'Teams'],
     ['/settings/audit', 'Audit log'],

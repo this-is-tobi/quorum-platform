@@ -24,11 +24,12 @@ const legacy = project('acme-legacy', 'Acme legacy', { archivedAt: '2026-11-01T1
 const page = { render: () => null }
 const mounted: VueWrapper[] = []
 
-async function switcher(path = '/projects/acme-payments/findings', extraRoutes: string[] = []) {
+// The projects page is the root: `withProjects` names it in the router, as the app's does.
+async function switcher(path = '/projects/acme-payments/findings', withProjects = false) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', name: 'overview', component: page },
+      { path: '/', name: withProjects ? 'projects' : undefined, component: page },
       { path: '/projects/:project/upload', name: 'upload', component: page },
       { path: '/projects/:project/findings', name: 'queue', component: page },
       { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: page },
@@ -36,7 +37,6 @@ async function switcher(path = '/projects/acme-payments/findings', extraRoutes: 
       { path: '/projects/:project/runs/:run(\\d+)', name: 'run', component: page },
       { path: '/projects/:project/device', name: 'device', component: page },
       { path: '/projects/:project', name: 'dashboard', component: page },
-      ...extraRoutes.map(name => ({ path: `/${name}`, name, component: page })),
     ],
   })
   await router.push(path)
@@ -95,7 +95,7 @@ describe('projectSwitcher', () => {
   })
 
   it('keeps the list to the projects: the search before it and the links after it are outside the listbox', async () => {
-    const { wrapper } = await switcher('/projects/acme-payments/findings', ['projects'])
+    const { wrapper } = await switcher('/projects/acme-payments/findings', true)
     await open(wrapper)
 
     const list = document.body.querySelector('[role="listbox"]')!
@@ -220,28 +220,28 @@ describe('projectSwitcher', () => {
     without.wrapper.unmount()
     document.body.replaceChildren()
 
-    const { wrapper } = await switcher('/projects/acme-payments/findings', ['projects'])
+    const { wrapper } = await switcher('/projects/acme-payments/findings', true)
     await open(wrapper)
 
     const link = [...document.body.querySelectorAll('a')].find(anchor => anchor.textContent?.trim() === 'All projects')!
-    expect(link.getAttribute('href')).toBe('/projects')
+    expect(link.getAttribute('href')).toBe('/')
   })
 
   const person = (permissions: string[]) => ({ name: 'Ada', issuerHost: 'sso.example.com', subject: 'ada', mode: 'oidc' as const, role: 'admin', permissions, projects: 0, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const } })
 
   it('offers an admin Add a project, which opens the dialog on the projects page, and anyone else nothing of the kind', async () => {
     useSession().me.value = person(['projects.read', 'projects.manage'])
-    const admin = await switcher('/projects/acme-payments/findings', ['projects'])
+    const admin = await switcher('/projects/acme-payments/findings', true)
     await open(admin.wrapper)
 
     const link = [...document.body.querySelectorAll('a')].find(anchor => anchor.textContent?.trim() === 'Add a project')!
-    expect(link.getAttribute('href')).toBe('/projects#add-project')
+    expect(link.getAttribute('href')).toBe('/#add-project')
     expect([...document.body.querySelectorAll('a')].map(anchor => anchor.textContent?.trim())).toEqual(['All projects', 'Add a project'])
     admin.wrapper.unmount()
     document.body.replaceChildren()
 
     useSession().me.value = person(['projects.read'])
-    const viewer = await switcher('/projects/acme-payments/findings', ['projects'])
+    const viewer = await switcher('/projects/acme-payments/findings', true)
     await open(viewer.wrapper)
 
     expect([...document.body.querySelectorAll('a')].map(anchor => anchor.textContent?.trim())).toEqual(['All projects'])
@@ -249,13 +249,13 @@ describe('projectSwitcher', () => {
 
   it('closes after Add a project, and goes to the projects page with the hash that opens the dialog', async () => {
     useSession().me.value = person(['projects.read', 'projects.manage'])
-    const { wrapper, router } = await switcher('/projects/acme-payments/findings', ['projects'])
+    const { wrapper, router } = await switcher('/projects/acme-payments/findings', true)
     await open(wrapper)
 
     ;[...document.body.querySelectorAll('a')].find(anchor => anchor.textContent?.trim() === 'Add a project')!.click()
     await flushPromises()
 
-    expect(router.currentRoute.value.fullPath).toBe('/projects#add-project')
+    expect(router.currentRoute.value.fullPath).toBe('/#add-project')
     expect(options()).toEqual([])
   })
 

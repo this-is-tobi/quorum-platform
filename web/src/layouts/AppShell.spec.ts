@@ -84,7 +84,7 @@ describe('appShell', () => {
     const { wrapper } = await shell('/settings/members')
 
     expect(wrapper.find('header').element.compareDocumentPosition(wrapper.find('main').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(pages(wrapper)).toEqual(['Overview', 'Projects', 'Findings', 'Members', 'Teams', 'Platform', 'Audit log'])
+    expect(pages(wrapper)).toEqual(['Projects', 'Findings', 'Members', 'Teams', 'Platform', 'Audit log'])
     expect(switcher(wrapper).exists()).toBe(false)
   })
 
@@ -110,7 +110,7 @@ describe('appShell', () => {
 
     const { wrapper } = await shell('/', '', 1)
 
-    expect(pages(wrapper)).toEqual(['Overview', 'Projects', 'Findings'])
+    expect(pages(wrapper)).toEqual(['Projects', 'Findings'])
   })
 
   it('asks who is signed in again, and leaves for the no-role page, when the last project a person held is gone from the list', async () => {

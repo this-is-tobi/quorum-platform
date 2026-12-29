@@ -1,5 +1,5 @@
 import { shownText } from '~/lib/shown-text'
-import { count, duration, plural } from './values'
+import { count, countInWords, plural, startingCapital } from './values'
 
 /** What a figure reads while it is unknown: a project that no run has reached. */
 export const noValue = '—'
@@ -20,11 +20,6 @@ export function defaultBranch(branch: string): string {
   return `default branch ${branch}`
 }
 
-/** The part of an open count that says how many of the open findings are suppressed, which the count holds: nothing at none. */
-export function suppressedPart(suppressed: number): string {
-  return suppressed > 0 ? ` · ${count(suppressed)} suppressed` : ''
-}
-
 /** What a run says of its gaps: `no gap`, `1 gap`, `2 gaps`. */
 export function gapWords(gaps: number): string {
   return gaps === 0 ? 'no gap' : plural(gaps, 'gap')
@@ -39,24 +34,6 @@ export function aroundTime(line: string, time: string): [string, string] {
   return at < 0 ? [line, ''] : [line.slice(0, at), line.slice(at + time.length)]
 }
 
-/** The median time of the week's decisions, or that none was timed. */
-export function medianLine(medianMs: number | undefined): string {
-  return medianMs === undefined ? 'no decision timed yet' : `median ${duration(medianMs)} to decide`
-}
-
-/** What the count of the findings nobody decided for 14 days is of, or that none was shown that long. */
-export function staleLine(shown: number): string {
-  return shown === 0 ? 'none shown 14 days or more' : `of ${count(shown)} shown 14 days or more`
-}
-
-/** A tile that is one link, named by its label, its value, its line and the words of its action: what a screen reader reads of it. */
-export function tileName(label: string, value: string, line: string | undefined, action?: string): string {
-  return [`${label}: ${value}`, line, action].filter(part => part !== undefined).join(', ')
-}
-
-// A count up to twelve is written in letters where it starts the title.
-const inLetters = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
-
 /** The page's title: how many findings wait for a person, or why none does. */
 export function waitingTitle({ open, undecided, suppressed }: { open: number, undecided: number, suppressed: number }): string {
   if (open === 0) {
@@ -68,7 +45,7 @@ export function waitingTitle({ open, undecided, suppressed }: { open: number, un
   if (undecided === 0) {
     return 'Nothing waits for a person'
   }
-  return `${inLetters[undecided - 1] ?? count(undecided)} ${undecided === 1 ? 'finding waits' : 'findings wait'} for a person`
+  return `${startingCapital(countInWords(undecided))} ${undecided === 1 ? 'finding waits' : 'findings wait'} for a person`
 }
 
 /** What the panel kept and is still open: nothing when nothing is. */
@@ -122,9 +99,12 @@ export function seatScale(per: number): string {
 /** The title of a project no result has reached. */
 export const firstRunTitle = 'Waiting for a first run'
 
-/** The sentence under it; it names CI's step to a role that can add it, with the link that leads to the settings card where CI's trust is set. */
-export function emptyDescription(project: string, withCi: boolean): string {
-  return `No result has reached ${project} yet. Run quorum with -f json and upload the file${withCi ? ', or add one step to its CI' : ''}.`
+/**
+ * The sentence under it, cut around the flag it holds, which the page draws as code; it names CI's step to a role that
+ * can add it, with the link that leads to the settings card where CI's trust is set.
+ */
+export function emptyDescription(project: string, withCi: boolean): { before: string, code: string, after: string } {
+  return { before: `No result has reached ${project} yet. Run quorum with `, code: '-f json', after: ` and upload the file${withCi ? ', or add one step to its CI' : ''}.` }
 }
 
 export const addCiStep = 'Add one step to its CI'
@@ -167,6 +147,11 @@ export function waitingOf(undecided: number, open: number, suppressed = 0): stri
 /** The name of a profile's link to what waits: what the link shows, then the profile, which the link alone does not say. */
 export function waitingIn(waiting: string, profile: string): string {
   return `${waiting}, profile ${shownText(profile)}`
+}
+
+/** The name of a folder's link to what waits, as a profile's: what the link shows, then the folder. */
+export function waitingInFolder(waiting: string, folder: string): string {
+  return `${waiting}, folder ${shownText(folderWords(folder))}`
 }
 
 /** Which folders the list of folders holds, of those with an open finding. */

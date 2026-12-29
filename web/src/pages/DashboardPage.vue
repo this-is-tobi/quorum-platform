@@ -16,23 +16,21 @@ import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { Skeleton } from '~/components/ui/skeleton'
 import { useAddressProject } from '~/composables/useAddressProject'
-import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { useStats } from '~/composables/useStats'
 import { lookingForProject, projectUnchecked, unknownProject } from '~/lib/words/dashboard'
-import { goToOverview } from '~/lib/words/shell'
+import { goToProjects } from '~/lib/words/shell'
 
 /**
  * A project's dashboard: what waits for a person as seats in a half circle, what else needs one, where the findings
  * are, what each run kept, the profiles, the last run, how the judging goes and how far the labels are. Each part
  * loads and fails on its own, and what several of them read is read here, once. While no run has reached the project,
- * the page draws free seats and the ways to send a result, over the steps to a first triage where it is the
- * organization's only project. A project the list does not hold is said once and never replaced by another.
+ * the page draws free seats and the ways to send a result, over the steps to a first judgement. A project the list
+ * does not hold is said once and never replaced by another.
  */
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
-const projects = useProjects()
 const slug = computed(() => String(route.params.project))
 
 // The project's own answer holds the summary of its dashboard.
@@ -56,7 +54,6 @@ const week = computed(() => summary.value && { judged: summary.value.judgedLast7
 // An archived project takes no result and no decision.
 const archived = computed(() => project.value?.archivedAt !== undefined)
 const noRun = computed(() => summary.value !== undefined && summary.value.lastRun === undefined)
-const firstSteps = computed(() => projects.list.value?.length === 1 && address.project.value !== undefined && !archived.value)
 const mayUpload = computed(() => session.can('runs.upload', slug.value) && !archived.value)
 // A CI job's trust is set in the settings, by the role that manages it.
 const mayAddCi = computed(() => router.hasRoute('project-settings') && session.can('projects.write', slug.value) && !archived.value)
@@ -68,8 +65,8 @@ const mayAddCi = computed(() => router.hasRoute('project-settings') && session.c
       <ShownText :text="unknownProject(slug)" />
     </h1>
     <Button as-child variant="outline" size="sm">
-      <RouterLink :to="{ name: 'overview' }">
-        {{ goToOverview }}
+      <RouterLink :to="{ name: 'projects' }">
+        {{ goToProjects }}
       </RouterLink>
     </Button>
   </section>
@@ -91,7 +88,7 @@ const mayAddCi = computed(() => router.hasRoute('project-settings') && session.c
   </section>
   <section v-else-if="noRun" class="flex flex-col gap-11">
     <NoRunYet :project="slug" :name="name" :may-upload="mayUpload" :may-add-ci="mayAddCi" />
-    <FirstSteps v-if="firstSteps" added :may-add-ci="mayAddCi" />
+    <FirstSteps v-if="project && !archived" added :project="project" />
   </section>
   <section v-else class="flex flex-col gap-11">
     <WhatWaits :project="slug" :name="name" :open="open" :oldest="summary?.oldestUndecided" :may-decide="session.can('decisions.write', slug) && !archived" :may-upload="mayUpload" />

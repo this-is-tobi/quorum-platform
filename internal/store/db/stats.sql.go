@@ -727,7 +727,7 @@ type OrgSummaryCountsRow struct {
 	StaleOf    int32
 }
 
-// The overview's tiles over every project the caller holds: how many projects, how many findings are open and how many of
+// The summary of every project the caller holds: how many projects, how many findings are open and how many of
 // them undecided, how many are suppressed, and how many findings that were first seen 14 days ago or more are
 // shown, and of them how many are open and undecided. A suppressed finding is open and none of the others.
 func (q *Queries) OrgSummaryCounts(ctx context.Context, arg OrgSummaryCountsParams) (OrgSummaryCountsRow, error) {
@@ -1059,7 +1059,7 @@ type ProjectSummaryCountsRow struct {
 	StaleOf    int32
 }
 
-// The same tiles for one project, with how many of its open findings the panel could not review.
+// The same counts for one project, with how many of its open findings the panel could not review.
 func (q *Queries) ProjectSummaryCounts(ctx context.Context, arg ProjectSummaryCountsParams) (ProjectSummaryCountsRow, error) {
 	row := q.db.QueryRow(ctx, projectSummaryCounts, arg.Now, arg.ProjectID)
 	var i ProjectSummaryCountsRow

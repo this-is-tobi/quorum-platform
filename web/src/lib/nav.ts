@@ -18,7 +18,6 @@ export interface NavItem {
  * The bar's pages, in their order. A later task adds the row of a page when the page exists.
  */
 export const navItems: readonly NavItem[] = [
-  { name: 'overview', label: pageNames.overview, scope: 'org' },
   { name: 'projects', label: pageNames.projects, scope: 'org' },
   { name: 'findings', label: pageNames.findings, scope: 'org' },
   { name: 'dashboard', label: pageNames.dashboard, scope: 'project' },

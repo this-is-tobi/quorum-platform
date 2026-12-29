@@ -10,8 +10,10 @@ import { addedToast, addForm } from '~/lib/words/projects'
  * The dialog that adds a project (the design's 5.2), for an admin: the form the first run draws too. On success the
  * dialog closes and says `Added <project>.`, and the form goes to the project's dashboard once the shell's list holds
  * the project. The form is drawn only while the dialog is open, so the fields of an earlier opening are never the next one's.
+ * Where the focus goes when it closes is the page's to say (`closeAutoFocus`): an address opens it too, which has no control
+ * to return to.
  */
-const emit = defineEmits<{ added: [project: { slug: string, name: string }] }>()
+const emit = defineEmits<{ added: [project: { slug: string, name: string }], closeAutoFocus: [event: Event] }>()
 const open = defineModel<boolean>('open', { default: false })
 
 const { say } = useToast()
@@ -25,7 +27,7 @@ function added(project: { slug: string, name: string }) {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent :aria-describedby="undefined">
+    <DialogContent :aria-describedby="undefined" @close-auto-focus="emit('closeAutoFocus', $event)">
       <DialogHeader>
         <DialogTitle>{{ addForm.title }}</DialogTitle>
       </DialogHeader>

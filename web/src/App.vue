@@ -16,13 +16,13 @@ import AppShell from '~/layouts/AppShell.vue'
 import BareLayout from '~/layouts/BareLayout.vue'
 import { onStepUpRequired } from '~/lib/api'
 import { loadStepUpDialog } from '~/lib/step-up-dialog'
-import { goToOverview, pageFailed, pageFailedOffSite, reloadLabel, stepUpDialogName } from '~/lib/words/shell'
+import { goToProjects, pageFailed, pageFailedOffSite, reloadLabel, stepUpDialogName } from '~/lib/words/shell'
 
 /**
  * The app: the layout the route names (`meta.layout`), the page in it, or in the page's place what the
  * platform said when it did not load, or that the page's code did not load twice; the toasts; the chart
  * patterns and the dialog that asks a person to confirm it is them, once each; for a page that did not load at an address off this
- * site, no reload but the way back to the overview; and the polite live region that says what a display choice did to a screen reader.
+ * site, no reload but the way back to the projects page; and the polite live region that says what a display choice did to a screen reader.
  */
 const route = useRoute()
 const session = useSession()
@@ -84,8 +84,8 @@ const nonce = (document.querySelector('meta[property="csp-nonce"]') as HTMLMetaE
         <template v-else>
           <p>{{ pageFailedOffSite }}</p>
           <Button as-child variant="outline" size="sm">
-            <RouterLink :to="{ name: 'overview' }">
-              {{ goToOverview }}
+            <RouterLink :to="{ name: 'projects' }">
+              {{ goToProjects }}
             </RouterLink>
           </Button>
         </template>

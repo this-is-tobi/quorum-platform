@@ -125,15 +125,20 @@ test('makes no element, no dialog and no request off the platform\'s origin for 
     for (const drawn of [...ready, ...links.map(link => page.locator(`a[href="${link}"]`))]) {
       await expect(drawn.first(), address).toBeVisible()
     }
-    expect(await page.evaluate(reachable), address).toEqual(looks(links))
+    const found = await page.evaluate(reachable)
+    expect({ ...found, links: found.links.toSorted() }, address).toEqual(looks(links.toSorted()))
   }
 
   const where = { project, finding: 0 }
-  for (const name of ['queue', 'runs', 'run', 'dashboard', 'overview']) {
+  for (const name of ['queue', 'runs', 'run', 'dashboard']) {
     const view = viewNamed(name)
     // The dashboard links the project's repository, an https address the admin gave, and no other.
     await inspect(view.path(where), [view.ready(page)], name === 'dashboard' ? [`https://code.example.com/example/${project}`] : [])
   }
+  // The projects page links the repository of each project it lists, each an address an admin gave, and no other.
+  const listed = await (await page.request.get('/v1/projects')).json() as Array<{ repository: string, archivedAt?: string }>
+  const projects = viewNamed('projects')
+  await inspect(projects.path(where), [projects.ready(page)], listed.filter(one => one.archivedAt === undefined).map(one => one.repository))
   const finding = viewNamed('finding')
   for (const { input } of corpus.inputs) {
     const row = rows.find(candidate => candidate.summary === input)

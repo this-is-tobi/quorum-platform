@@ -6,7 +6,7 @@ With no identity provider set, the platform is made for one person on one machin
 
 1. **Clone and start it.** `git clone`, then `make compose-up`, which makes the passwords with `compose/make-secrets.sh` and runs `docker compose up --build`. [With Docker Compose](#with-docker-compose) says what each step does, and the first build takes a few minutes.
 2. **Sign in.** When the console prints `sign in at http://localhost:8080/sign-in/local with the code ...`, open <http://localhost:8080> and type the code. [The code](#the-code) says the rest.
-3. **Add a repository.** The first page, `Welcome to quorum-platform`, asks for a repository and fills the name and the slug from it. [The first run](./30-your-first-upload.md#the-first-run) says what it holds.
+3. **Add a repository.** The first page, `No project yet`, asks for a repository and fills the name and the slug from it. [The first run](./30-your-first-upload.md#the-first-run) says what it holds.
 4. **Upload a result.** Run quorum with `-f json` and drop its file on `Upload`: [the upload page](./30-your-first-upload.md#the-upload-page) says what each answer is.
 5. **Read the dashboard.** The project's dashboard shows what the panel kept and what nobody has judged, and each count opens the list it counts: [the dashboard](./30-your-first-upload.md#the-dashboard) is drawn there.
 

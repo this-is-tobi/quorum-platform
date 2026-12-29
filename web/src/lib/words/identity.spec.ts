@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { identityWords, mergedBanner, openCanonical, proposalCard, proposalLead, proposalsLine } from './identity'
+import { identityWords, matchesAnswered, mergedBanner, openCanonical, proposalCard, proposalLead } from './identity'
 
 type Proposal = components['schemas']['Proposal']
 
@@ -85,19 +85,29 @@ describe('an alias\'s banner', () => {
   })
 })
 
-describe('the overview\'s line of the proposals', () => {
-  it('says how many of those decided were confirmed, how many were split and how many wait', () => {
-    expect(proposalsLine({ confirmed: 12, split: 3, pending: 2 })).toBe('Proposals: 12 of 15 decided were confirmed, 3 split, 2 waiting')
-    expect(proposalsLine({ confirmed: 0, split: 4, pending: 0 })).toBe('Proposals: 0 of 4 decided were confirmed, 4 split, 0 waiting')
-    expect(proposalsLine({ confirmed: 1200, split: 34, pending: 1 })).toBe('Proposals: 1,200 of 1,234 decided were confirmed, 34 split, 1 waiting')
+describe('how people answered the possible matches', () => {
+  it('says how many of those decided were one finding and how many two, after the line of those that wait', () => {
+    expect(matchesAnswered({ confirmed: 14, split: 5 })).toBe('Of the 19 people decided, 14 were one finding and 5 were two.')
+    expect(matchesAnswered({ confirmed: 1, split: 1200 })).toBe('Of the 1,201 people decided, 1 was one finding and 1,200 were two.')
+    expect(matchesAnswered({ confirmed: 3, split: 0 })).toBe('Of the 3 people decided, 3 were one finding and 0 were two.')
   })
 
-  it('says none is decided yet when some wait, and never a percentage', () => {
-    expect(proposalsLine({ confirmed: 0, split: 0, pending: 2 })).toBe('Proposals: none decided yet, 2 waiting')
-    expect(proposalsLine({ confirmed: 3, split: 1, pending: 0 })).not.toContain('%')
+  it('names what was decided where it stands alone, with no line of waiting matches before it', () => {
+    expect(matchesAnswered({ confirmed: 14, split: 5 }, true)).toBe('Of the 19 possible matches people decided, 14 were one finding and 5 were two.')
   })
 
-  it('has no line when the platform made no proposal', () => {
-    expect(proposalsLine({ confirmed: 0, split: 0, pending: 0 })).toBeUndefined()
+  it('says the one match people decided as one', () => {
+    expect(matchesAnswered({ confirmed: 0, split: 1 }, true)).toBe('The one possible match people decided was two.')
+  })
+
+  // After a line of matches that wait, the one decided is said as another one: `1 possible match to confirm` is not it.
+  it('says the one already decided after the line of those that wait', () => {
+    expect(matchesAnswered({ confirmed: 1, split: 0 })).toBe('The one already decided was one finding.')
+    expect(matchesAnswered({ confirmed: 0, split: 1 })).toBe('The one already decided was two.')
+  })
+
+  it('says nothing while none is decided, and never a percentage', () => {
+    expect(matchesAnswered({ confirmed: 0, split: 0 })).toBeUndefined()
+    expect(matchesAnswered({ confirmed: 3, split: 1 })).not.toContain('%')
   })
 })

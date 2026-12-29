@@ -11,7 +11,7 @@ import { shownText } from '~/lib/shown-text'
 import { pageNames, productName, titleJoiner } from '~/lib/words/shell'
 import { numbered } from '~/lib/words/values'
 
-/** One step from the overview to a page, which the document's title names. */
+/** One step from the projects page to a page, which the document's title names. */
 export interface Crumb {
   label: string
   /** The label stands in for a name not known yet (a project's slug before the list is read): the title leaves it out. */
@@ -24,7 +24,7 @@ declare module 'vue-router' {
     public?: boolean
     /** The layout that frames the page: the app's shell, or a bare card for the pages before a person has a role. */
     layout: 'app' | 'bare'
-    /** The steps from the overview to the page, which are, last first, the document's title. */
+    /** The steps from the projects page to the page, which are, last first, the document's title. */
     crumbs: (route: RouteLocationNormalized) => Crumb[]
     /** What a page that is the queue lists: one project's findings, or the organization's across its projects. */
     scope?: 'project' | 'org'
@@ -32,7 +32,7 @@ declare module 'vue-router' {
 }
 
 /**
- * The document's title: the crumbs, last first, then the product. The overview every crumb list starts
+ * The document's title: the crumbs, last first, then the product. The projects page every crumb list starts
  * from is left out of a longer list, since every page of the app would say it, and so is a crumb that stands in
  * for a name not known yet: the title names the page alone until then, and never a slug. Each label is drawn as
  * the text it is, as a person or a result may have written it.
@@ -52,7 +52,7 @@ export function crumbsOf(route: RouteLocationNormalized): Crumb[] {
   return (route.meta.crumbs as RouteMeta['crumbs'] | undefined)?.(route) ?? []
 }
 
-const overview: Crumb = { label: pageNames.overview }
+const home: Crumb = { label: pageNames.projects }
 
 // A project's crumb is its name once the list is loaded, and its slug, provisionally, until then.
 function projectCrumb(route: RouteLocationNormalized): Crumb {
@@ -61,16 +61,16 @@ function projectCrumb(route: RouteLocationNormalized): Crumb {
   return { label: name ?? slug, provisional: name === undefined }
 }
 
-const projectPage = (label: string) => (route: RouteLocationNormalized): Crumb[] => [overview, projectCrumb(route), { label }]
+const projectPage = (label: string) => (route: RouteLocationNormalized): Crumb[] => [home, projectCrumb(route), { label }]
 
 // Who holds what on the project is a page of its settings.
 function projectMembers(route: RouteLocationNormalized): Crumb[] {
-  return [overview, projectCrumb(route), { label: pageNames.settings }, { label: pageNames.members }]
+  return [home, projectCrumb(route), { label: pageNames.settings }, { label: pageNames.members }]
 }
 
 // A page numbered within one of the project's lists.
 function numberedPage(label: string, param: 'finding' | 'run') {
-  return (route: RouteLocationNormalized): Crumb[] => [overview, projectCrumb(route), { label }, { label: numbered(Number(route.params[param])) }]
+  return (route: RouteLocationNormalized): Crumb[] => [home, projectCrumb(route), { label }, { label: numbered(Number(route.params[param])) }]
 }
 
 const chooser = { name: 'upload-chooser' } as const
@@ -96,22 +96,22 @@ async function chooseUpload(to: RouteLocationNormalized): Promise<true | RouteLo
 
 /**
  * The app's routes, each page loaded alone when it is first opened. The shell answers every path that is not the
- * API's, the sign-in's or an asset, so the router decides what a path shows (Decision 17): the overview, the
- * projects, the findings across projects, a project's dashboard, queue, findings, runs, blind labels, upload, settings, members and the page where a person
+ * API's, the sign-in's or an asset, so the router decides what a path shows (Decision 17): the projects, the
+ * findings across projects, a project's dashboard, queue, findings, runs, blind labels, upload, settings, members and the page where a person
  * allows a terminal's code, the upload that has no project yet, the members, the teams, a team, the
  * platform and the audit log of the settings, and for a path it does not know the not-found page. 0.1.0's `/projects/:project/summary`
- * and `/admin` redirect to their new addresses, with the query and the hash kept, and `/upload` to the upload of the
- * project last visited.
+ * and `/admin`, and `/projects`, which held the list of projects before `/` did, redirect to their new addresses, with the
+ * query and the hash kept, and `/upload` to the upload of the project last visited.
  */
 export const routes: RouteRecordRaw[] = [
   { path: '/sign-in', name: 'sign-in', component: () => import('~/pages/SignInPage.vue'), meta: { public: true, layout: 'bare', crumbs: () => [{ label: pageNames.signIn }] } },
   { path: '/sign-in/local', name: 'sign-in-local', component: () => import('~/pages/LocalSignInPage.vue'), meta: { public: true, layout: 'bare', crumbs: () => [{ label: pageNames.signIn }] } },
   { path: '/no-role', name: 'no-role', component: () => import('~/pages/NoRolePage.vue'), meta: { layout: 'bare', crumbs: () => [{ label: pageNames.noRole }] } },
-  { path: '/', name: 'overview', component: () => import('~/pages/OverviewPage.vue'), meta: { layout: 'app', crumbs: () => [{ label: pageNames.overview }] } },
-  { path: '/projects', name: 'projects', component: () => import('~/pages/ProjectsPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.projects }] } },
+  { path: '/', name: 'projects', component: () => import('~/pages/ProjectsPage.vue'), meta: { layout: 'app', crumbs: () => [home] } },
+  { path: '/projects', redirect: { name: 'projects' } },
   { path: '/projects/:project', name: 'dashboard', component: () => import('~/pages/DashboardPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.dashboard) } },
   { path: '/projects/:project/summary', redirect: { name: 'dashboard' } },
-  { path: '/findings', name: 'findings', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', scope: 'org', crumbs: () => [overview, { label: pageNames.findings }] } },
+  { path: '/findings', name: 'findings', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', scope: 'org', crumbs: () => [home, { label: pageNames.findings }] } },
   { path: '/projects/:project/findings', name: 'queue', component: () => import('~/pages/QueuePage.vue'), meta: { layout: 'app', scope: 'project', crumbs: projectPage(pageNames.findings) } },
   { path: '/projects/:project/findings/:finding(\\d+)', name: 'finding', component: () => import('~/pages/FindingPage.vue'), meta: { layout: 'app', crumbs: numberedPage(pageNames.findings, 'finding') } },
   { path: '/projects/:project/runs', name: 'runs', component: () => import('~/pages/RunsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.runs) } },
@@ -121,14 +121,14 @@ export const routes: RouteRecordRaw[] = [
   { path: '/projects/:project/settings', name: 'project-settings', component: () => import('~/pages/ProjectSettingsPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.settings) } },
   { path: '/projects/:project/settings/members', name: 'project-members', component: () => import('~/pages/ProjectMembersPage.vue'), meta: { layout: 'app', crumbs: projectMembers } },
   { path: '/projects/:project/device', name: 'device', component: () => import('~/pages/DeviceSignInPage.vue'), meta: { layout: 'app', crumbs: projectPage(pageNames.device) } },
-  { path: '/upload', name: 'upload-chooser', component: () => import('~/pages/UploadPage.vue'), beforeEnter: chooseUpload, meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.upload }] } },
-  { path: '/settings/members', name: 'members', component: () => import('~/pages/MembersPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.members }] } },
-  { path: '/settings/teams', name: 'teams', component: () => import('~/pages/TeamsPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.teams }] } },
-  { path: '/settings/teams/:team', name: 'team', component: () => import('~/pages/TeamPage.vue'), meta: { layout: 'app', crumbs: route => [overview, { label: pageNames.teams }, { label: String(route.params.team) }] } },
-  { path: '/settings/platform', name: 'platform', component: () => import('~/pages/PlatformPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.platform }] } },
-  { path: '/settings/audit', name: 'audit-log', component: () => import('~/pages/AuditLogPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.audit }] } },
+  { path: '/upload', name: 'upload-chooser', component: () => import('~/pages/UploadPage.vue'), beforeEnter: chooseUpload, meta: { layout: 'app', crumbs: () => [home, { label: pageNames.upload }] } },
+  { path: '/settings/members', name: 'members', component: () => import('~/pages/MembersPage.vue'), meta: { layout: 'app', crumbs: () => [home, { label: pageNames.members }] } },
+  { path: '/settings/teams', name: 'teams', component: () => import('~/pages/TeamsPage.vue'), meta: { layout: 'app', crumbs: () => [home, { label: pageNames.teams }] } },
+  { path: '/settings/teams/:team', name: 'team', component: () => import('~/pages/TeamPage.vue'), meta: { layout: 'app', crumbs: route => [home, { label: pageNames.teams }, { label: String(route.params.team) }] } },
+  { path: '/settings/platform', name: 'platform', component: () => import('~/pages/PlatformPage.vue'), meta: { layout: 'app', crumbs: () => [home, { label: pageNames.platform }] } },
+  { path: '/settings/audit', name: 'audit-log', component: () => import('~/pages/AuditLogPage.vue'), meta: { layout: 'app', crumbs: () => [home, { label: pageNames.audit }] } },
   { path: '/admin', redirect: { name: 'members' } },
-  { path: '/:path(.*)*', name: 'not-found', component: () => import('~/pages/NotFoundPage.vue'), meta: { layout: 'app', crumbs: () => [overview, { label: pageNames.nothingHere }] } },
+  { path: '/:path(.*)*', name: 'not-found', component: () => import('~/pages/NotFoundPage.vue'), meta: { layout: 'app', crumbs: () => [home, { label: pageNames.nothingHere }] } },
 ]
 
 // The control that held the focus is gone, or hidden: the page it was on has left.

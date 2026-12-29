@@ -1,21 +1,32 @@
 import { readsResultsOf } from './shell'
 
-/** The first run's title, its line (the sign-in page's too), its three steps, the mark of a step done, and what anyone but an admin reads. */
+/**
+ * The first run's title and lead, the sign-in page's line, the three steps, which a project with no run draws too, the
+ * mark of a step done, and what anyone but an admin reads.
+ */
 export const firstRunWords = {
-  title: 'Welcome to quorum-platform',
+  title: 'No project yet',
+  lead: 'Your organization\'s findings, kept across runs and judged by people. Three steps lead to the first one.',
   line: 'Your organization\'s findings, kept across runs and triaged.',
   add: 'Add a repository',
   send: 'Send a first result',
-  /** The second step's line: the step to CI is named to a person who may add it (the dashboard's empty state does the same). */
-  sendLine: (withCi: boolean) => ({ before: 'Upload a first result: run quorum with ', code: '-f json', after: `, then drop the file on Upload${withCi ? ', or add one step to its CI' : ''}.` }),
-  read: 'Read and triage',
-  readLine: 'The project\'s dashboard shows what the panel kept, and what nobody has judged.',
-  done: 'Done',
-  anyone: 'Welcome. No project yet: an admin adds the first repository.',
+  /** The second step's line before a project is there, cut around the flag it holds, which the page draws as code. */
+  sendLine: { before: 'Run quorum with ', code: '-f json', after: ' and upload the file, or add one job to its CI.' },
+  /** The second step's line of a project that no run has reached, under whose half circle of free seats it stands. */
+  nextSeats: 'The next run\'s findings take these seats.',
+  read: 'Read and judge',
+  readLine: 'The dashboard shows what the panel kept, and what nobody has judged.',
+  done: 'done',
+  anyone: 'An admin adds the first repository.',
 } as const
 
-/** The name of the card of steps, on the first run and on the dashboard of the first project. */
-export const stepsLabel = 'Three steps to a first triage'
+/** Under the first step, done: the project's repository as a person reads it, and the branch it is read on. */
+export function repositoryOn(repository: string, branch: string): string {
+  return `${repository}, on ${branch}.`
+}
+
+/** The name of the steps, and their heading on a project's dashboard. */
+export const stepsLabel = 'Three steps to a first judgement'
 
 /** The first run's last line: the releases of quorum the platform reads, and how the person signed in. */
 export function firstRunFoot(first: string, last: string, signIn: string): string {

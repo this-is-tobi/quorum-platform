@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attentionTitle, attentionWhat, compareThem, gaps, judgeThem, newNotJudged, openFindings, openRun, possibleMatches, refused, staleFindings, storedUnread, undecidedOld } from './attention'
+import { attentionTitle, attentionWhat, compareThem, gaps, judgeThem, matchesLine, matchesWhat, newNotJudged, openFindings, openRun, possibleMatches, refused, staleFindings, storedUnread, undecidedOld } from './attention'
 
 describe('the words of what needs attention', () => {
   it('names the part and its links, by what the person may do', () => {
@@ -17,18 +17,24 @@ describe('the words of what needs attention', () => {
     expect(staleFindings(1204, 2000)).toBe('1,204 have had no decision for 14 days, of 2,000 shown that long')
   })
 
-  it('says the undecided findings older than 30 days, with the project on the overview only', () => {
+  it('says the undecided findings older than 30 days, with the project only across projects', () => {
     expect(undecidedOld(12, 'acme-payments')).toBe('12 undecided findings older than 30 days in acme-payments')
     expect(undecidedOld(8)).toBe('8 undecided findings older than 30 days')
     expect(undecidedOld(1)).toBe('1 undecided finding older than 30 days')
     expect(undecidedOld(1204)).toBe('1,204 undecided findings older than 30 days')
   })
 
-  it('says the proposals that wait for an answer, with the project on the overview only', () => {
+  it('says the proposals that wait for an answer, with the project only across projects', () => {
     expect(possibleMatches(3, 'acme-payments')).toBe('3 possible matches to confirm in acme-payments')
     expect(possibleMatches(3)).toBe('3 possible matches to confirm')
     expect(possibleMatches(1, 'acme-payments')).toBe('1 possible match to confirm in acme-payments')
     expect(possibleMatches(1204)).toBe('1,204 possible matches to confirm')
+  })
+
+  it('says the matches that wait across projects, then how people answered the others, and what did not load', () => {
+    expect(matchesLine(20, 'Of the 19 people decided, 14 were one finding and 5 were two.')).toBe('20 possible matches to confirm. Of the 19 people decided, 14 were one finding and 5 were two.')
+    expect(matchesLine(1)).toBe('1 possible match to confirm')
+    expect(matchesWhat).toBe('how people answered the possible matches')
   })
 
   it('says the findings a run found first that nobody judged', () => {

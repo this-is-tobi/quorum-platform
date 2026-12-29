@@ -6,7 +6,6 @@ import { itemOf, navItems, pagesAt } from './nav'
 describe('navItems', () => {
   it('lists the pages of the bar in their order, with the figure beside the findings', () => {
     expect(navItems.map(({ name, label, scope, count }) => ({ name, label, scope, count }))).toEqual([
-      { name: 'overview', label: 'Overview', scope: 'org', count: undefined },
       { name: 'projects', label: 'Projects', scope: 'org', count: undefined },
       { name: 'findings', label: 'Findings', scope: 'org', count: undefined },
       { name: 'dashboard', label: 'Dashboard', scope: 'project', count: undefined },
@@ -50,11 +49,11 @@ describe('pagesAt', () => {
   const labels = (path: string, who?: Parameters<typeof at>[1]) => at(path, who).map(item => item.label)
 
   it.each(['/', '/projects', '/findings', '/upload', '/no/such/page'])('gives the organization\'s pages outside a project, at %s', (path) => {
-    expect(labels(path)).toEqual(['Overview', 'Projects', 'Findings'])
+    expect(labels(path)).toEqual(['Projects', 'Findings'])
   })
 
   it('adds the administration for an admin, after the organization\'s pages', () => {
-    expect(labels('/', { admin: true })).toEqual(['Overview', 'Projects', 'Findings', 'Members', 'Teams', 'Platform', 'Audit log'])
+    expect(labels('/', { admin: true })).toEqual(['Projects', 'Findings', 'Members', 'Teams', 'Platform', 'Audit log'])
   })
 
   it('gives the pages of the project inside one, and no page of the organization or of the administration', () => {

@@ -39,7 +39,7 @@ async function page(options: { me?: ReturnType<typeof person>, slug?: string, li
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', name: 'overview', component },
+      { path: '/', name: 'projects', component },
       { path: '/projects/:project/settings', name: 'project-settings', component: ProjectSettingsPage },
       { path: '/projects/:project/settings/members', name: 'project-members', component },
     ],
@@ -410,7 +410,7 @@ describe('projectSettingsPage', () => {
 
       expect(wrapper.find('h1').text()).toBe('No such project: gone is not one you can read.')
       expect(wrapper.find('form').exists()).toBe(false)
-      expect(wrapper.find('a').text()).toBe('Go to the overview')
+      expect(wrapper.find('a').text()).toBe('Go to your projects')
     })
 
     it('draws the settings when the read of the list brings a project created elsewhere, and never says it unknown', async () => {

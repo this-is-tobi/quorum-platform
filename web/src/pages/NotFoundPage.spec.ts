@@ -9,7 +9,7 @@ async function page(path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', name: 'overview', component: { render: () => null } },
+      { path: '/', name: 'projects', component: { render: () => null } },
       { path: '/:path(.*)*', name: 'not-found', component: NotFoundPage },
     ],
   })
@@ -26,17 +26,17 @@ afterEach(() => {
 })
 
 describe('notFoundPage', () => {
-  it('says the address that was asked for is no page of the platform, and leads back to the overview', async () => {
+  it('says the address that was asked for is no page of the platform, and leads back to your projects', async () => {
     const { wrapper, router } = await page('/nothing/here')
 
     expect(wrapper.find('h1').text()).toBe('Nothing here: /nothing/here is no page of the platform.')
     const back = wrapper.find('a')
-    expect(back.text()).toBe('Go to the overview')
+    expect(back.text()).toBe('Go to your projects')
     expect(back.attributes('href')).toBe('/')
 
     await back.trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.name).toBe('overview')
+    expect(router.currentRoute.value.name).toBe('projects')
   })
 
   it('draws a path that holds a hidden character with its label, as the text it is', async () => {

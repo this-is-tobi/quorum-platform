@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asOf, commitWords, compactCount, count, dollars, duration, durationTick, localDateTime, localTime, numbered, plural, relativeTime, sizeWords, usd } from './values'
+import { asOf, commitWords, compactCount, count, countInWords, dollars, duration, durationTick, localDateTime, localTime, numbered, plural, relativeTime, sizeWords, startingCapital, usd } from './values'
 
 describe('duration', () => {
   it.each([
@@ -201,5 +201,17 @@ describe('commitWords', () => {
     ['abc', 'abc'],
   ])('writes the commit %s as %s', (commit, words) => {
     expect(commitWords(commit)).toBe(words)
+  })
+})
+
+describe('startingCapital', () => {
+  it('writes the first letter as a capital, and leaves a figure and nothing as they are', () => {
+    expect(['two runs', '13 runs', ''].map(startingCapital)).toEqual(['Two runs', '13 runs', ''])
+  })
+})
+
+describe('countInWords', () => {
+  it('writes a count up to twelve in letters and a larger one, or none, in figures', () => {
+    expect([1, 2, 12, 13, 1204, 0].map(countInWords)).toEqual(['one', 'two', 'twelve', '13', '1,204', '0'])
   })
 })
