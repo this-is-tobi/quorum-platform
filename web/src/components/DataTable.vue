@@ -1,12 +1,8 @@
 <script setup lang="ts" generic="Row">
-import { ArrowUpDown } from '@lucide/vue'
-import { useMediaQuery } from '@vueuse/core'
 import { computed, nextTick, onMounted, onUpdated, useTemplateRef, watch } from 'vue'
+import ShownText from '~/components/ShownText.vue'
 import { Checkbox } from '~/components/ui/checkbox'
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
-import { cn } from '~/lib/cn'
-import { stackedQuery } from '~/lib/stacked'
-import { sortBy, columns as words } from '~/lib/words/queue'
+import { columns as words } from '~/lib/words/queue'
 
 /**
  * The queue's data grid (the design's section 7, the APG's data grid): the server sorts, filters and pages, so the table
@@ -15,28 +11,35 @@ import { sortBy, columns as words } from '~/lib/words/queue'
  * and last control of the row, Ctrl+Home and Ctrl+End to the first and last row loaded, Page Up and Page Down 10 rows, and
  * a move past the last row loaded asks for the next page and goes on when it comes. Space is the checkbox's own and
  * Shift+Space selects the row from any of its controls; Enter is the claim's link's and the menu button's own. A key
- * while a menu or a dialog is open is theirs. Under 640 pixels each row is a card (`styles/stack.css`: the mockup's grid of
- * areas, which the cells' `data-column` name), and the head, which
- * is only clipped there (its words stay for assistive technology), has no control in the grid's roving set: the first
- * Tab lands on the first row, and the Up arrow stays on it.
+ * while a menu or a dialog is open is theirs.
+ *
+ * With `groupOf`, each run of rows of one group is a row group of its own, headed by a row that says what they share. A
+ * heading is a row of the grid, counted by `aria-rowcount` and `aria-rowindex`, but no finding: no key stops on it. The
+ * rows are laid out as CSS grids (`styles/stack.css`), which can drop a table's own roles, so each part names its own.
  */
 interface Column {
   key: string
+  /** The column's heading, which assistive technology alone reads. */
   label: string
-  /** The head is a button that asks for this sort. */
-  sortable?: boolean
-  /** The head is read by assistive technology alone, as the column of a row's menu. */
-  srOnly?: boolean
   /** The cell of this column heads its row. */
   rowHeader?: boolean
   class?: string
+}
+
+interface Group {
+  key: string
+  label: string
+  /** What leads the heading's words, when the label alone does not say which group it is. */
+  lead?: string
 }
 
 const props = defineProps<{
   columns: Column[]
   rows: Row[]
   rowKey: (row: Row) => string
-  /** How many rows the filter shows over every page: the grid's `aria-rowcount` is this and the header. */
+  /** The group a row is drawn under: a change of key from one row to the next starts another. */
+  groupOf?: (row: Row) => Group
+  /** How many rows the filter shows over every page. */
   total: number
   selectable: boolean
   selected: Set<string>
@@ -44,25 +47,57 @@ const props = defineProps<{
   label: string
   /** The name of a row's checkbox. */
   selectLabel: (row: Row) => string
-  sort?: { column: string, direction: 'ascending' | 'descending' }
 }>()
 
-const emit = defineEmits<{ select: [keys: Set<string>], loadMore: [], sort: [column: string] }>()
+const emit = defineEmits<{ select: [keys: Set<string>], loadMore: [] }>()
 
 defineSlots<{
   /** What a column shows of a row. */
   cell: (props: { row: Row, column: Column, index: number }) => unknown
 }>()
 
+/** A row group as it is drawn: each row with its place among the rows given (`index`) and among the grid's (`at`). */
+interface Body {
+  key: string
+  group?: string
+  head?: Group & { at: number }
+  rows: { row: Row, index: number, at: number }[]
+}
+
+const bodies = computed(() => {
+  const drawn: Body[] = []
+  // How often each group has been headed: a group may come back, and its body keeps its key when a row before it goes.
+  const times = new Map<string, number>()
+  let at = 1 // the head is the first row
+  for (const [index, row] of props.rows.entries()) {
+    const group = props.groupOf?.(row)
+    let body = drawn.at(-1)
+    if (body === undefined || body.group !== group?.key) {
+      const time = times.get(group?.key ?? '') ?? 0
+      times.set(group?.key ?? '', time + 1)
+      body = { key: JSON.stringify([group?.key, time]), group: group?.key, head: group && { ...group, at: ++at }, rows: [] }
+      drawn.push(body)
+    }
+    body.rows.push({ row, index, at: ++at })
+  }
+  return drawn
+})
+
+// Every row of the grid: the head, the headings and the findings. While a page of a grouped grid is still to come, how
+// many headings it will have is not known, which WAI-ARIA says as -1.
+const rowCount = computed(() => {
+  if (props.groupOf === undefined) {
+    return props.total + 1
+  }
+  return props.rows.length < props.total ? -1 : 1 + bodies.value.length + props.rows.length
+})
+
 const grid = useTemplateRef<HTMLTableElement>('grid')
 
-// The controls of a cell: what the arrows move between, and what holds the one tab stop. While the table is stacked its head
-// is clipped to a pixel, so its controls are none of them.
-const stacked = useMediaQuery(stackedQuery)
+// The controls of a cell: what the arrows move between, and what holds the one tab stop.
 const controlSelector = 'a[href], button:not([disabled]), input:not([disabled])'
-const everyControl = (scope: Element): HTMLElement[] => [...scope.querySelectorAll<HTMLElement>(controlSelector)]
-const controlsOf = (scope: Element): HTMLElement[] => everyControl(scope).filter(control => !stacked.value || control.closest('thead') === null)
-const rowEls = (): HTMLTableRowElement[] => [...(grid.value?.querySelectorAll('tr') ?? [])]
+const controlsOf = (scope: Element): HTMLElement[] => [...scope.querySelectorAll<HTMLElement>(controlSelector)]
+const rowEls = (): HTMLTableRowElement[] => [...(grid.value?.querySelectorAll<HTMLTableRowElement>('tr:not([data-group])') ?? [])]
 const keyOf = (row: Element) => (row as HTMLElement).dataset.key ?? 'header'
 
 /** Where a control is: its row (the header's key is `header`), its place among the rows, its cell and its place in the cell. */
@@ -111,7 +146,7 @@ function sync() {
     return
   }
   const stop = remembered() ?? controlsOf(grid.value)[0]
-  for (const control of everyControl(grid.value)) {
+  for (const control of controlsOf(grid.value)) {
     control.setAttribute('tabindex', control === stop ? '0' : '-1')
   }
 }
@@ -125,8 +160,6 @@ function onFocusin(event: FocusEvent) {
 
 onMounted(sync)
 onUpdated(sync)
-// The screen changed width: the head's controls come into the roving set, or leave it.
-watch(stacked, sync, { flush: 'post' })
 
 // The keys that went past the last row loaded: where they were going, for when the next page has come.
 let pending: { from: number, delta: number, cell: number } | undefined
@@ -151,7 +184,7 @@ function moveRows(here: Place, delta: number) {
     pending = { from: here.index, delta, cell: here.cell }
     emit('loadMore')
   }
-  // A page up stops at the first finding; the header, whose buttons sort, is reached with the Up arrow.
+  // A page up stops at the first finding; the header, whose checkbox selects every row, is reached with the Up arrow.
   const floor = Math.abs(delta) > 1 && here.index > 0 ? 1 : 0
   focusRowAt(Math.max(floor, Math.min(target, last)), here.cell, here.item)
 }
@@ -266,9 +299,6 @@ function toggleAll() {
   emit('select', next)
 }
 
-const ariaSort = (column: Column) => props.sort?.column === column.key ? props.sort.direction : undefined
-const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] uppercase'
-
 defineExpose({
   /** Puts the focus on a row, counted from the first, in the column the focus was in. */
   focusRow: (index: number) => focusRowAt(index + 1, place?.cell ?? 0),
@@ -281,60 +311,58 @@ defineExpose({
 </script>
 
 <template>
-  <div data-slot="table-container" class="relative w-full overflow-auto">
-    <table
-      ref="grid"
-      data-slot="table"
-      role="grid"
-      :aria-multiselectable="selectable || undefined"
-      class="qp-stack qp-grid w-full text-sm"
-      :aria-label="label"
-      :aria-rowcount="total + 1"
-      @keydown.capture="onKeydown"
-      @focusin="onFocusin"
-    >
-      <TableHeader>
-        <TableRow aria-rowindex="1" class="h-10 hover:bg-transparent">
-          <TableHead v-if="selectable" scope="col" class="w-11 pr-0 pl-5">
+  <table
+    ref="grid"
+    role="grid"
+    :aria-multiselectable="selectable || undefined"
+    class="qp-grid"
+    :aria-label="label"
+    :aria-rowcount="rowCount"
+    @keydown.capture="onKeydown"
+    @focusin="onFocusin"
+  >
+    <thead role="rowgroup">
+      <tr role="row" aria-rowindex="1" :class="!selectable && 'sr-only'">
+        <th v-if="selectable" scope="col" role="columnheader" data-column="select">
+          <label class="inline-flex min-h-6 items-center gap-4">
             <Checkbox class="size-6" :model-value="allSelected ? true : someSelected ? 'indeterminate' : false" :aria-label="words.select" @click="toggleAll" />
-          </TableHead>
-          <TableHead v-for="column in columns" :key="column.key" scope="col" :aria-sort="ariaSort(column)" :class="cn(heading, column.class)">
-            <button
-              v-if="column.sortable"
-              type="button"
-              :aria-label="sortBy(column.label)"
-              class="hover:text-foreground inline-flex min-h-6 items-center gap-1 rounded-sm uppercase"
-              @click="emit('sort', column.key)"
-            >
-              {{ column.label }}
-              <ArrowUpDown class="size-3.5" aria-hidden="true" />
-            </button>
-            <span v-else :class="column.srOnly && 'sr-only'">{{ column.label }}</span>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        <TableRow
-          v-for="(row, index) in rows"
-          :key="rowKey(row)"
-          :data-key="rowKey(row)"
-          :aria-rowindex="index + 2"
-          :aria-selected="selectable ? selected.has(rowKey(row)) : undefined"
-          class="h-(--qp-row) aria-selected:bg-selected aria-selected:hover:bg-selected"
-        >
-          <TableCell v-if="selectable" data-column="select" class="w-11 pr-0 pl-5">
-            <Checkbox class="size-6" :model-value="selected.has(rowKey(row))" :aria-label="selectLabel(row)" @click="toggle(rowKey(row), $event.shiftKey)" />
-          </TableCell>
-          <template v-for="column in columns" :key="column.key">
-            <TableHead v-if="column.rowHeader" scope="row" :data-column="column.key" :class="cn('h-auto font-normal', column.class)">
-              <slot name="cell" :row="row" :column="column" :index="index" />
-            </TableHead>
-            <TableCell v-else :data-column="column.key" :data-label="column.srOnly ? undefined : column.label" :class="column.class">
-              <slot name="cell" :row="row" :column="column" :index="index" />
-            </TableCell>
+            <span aria-hidden="true">{{ words.select }}</span>
+          </label>
+        </th>
+        <th v-for="column in columns" :key="column.key" scope="col" role="columnheader" class="sr-only">
+          {{ column.label }}
+        </th>
+      </tr>
+    </thead>
+    <tbody v-for="body in bodies" :key="body.key" role="rowgroup">
+      <tr v-if="body.head" role="row" data-group :aria-rowindex="body.head.at">
+        <th scope="rowgroup" role="rowheader" :colspan="columns.length + (selectable ? 1 : 0)">
+          <template v-if="body.head.lead !== undefined">
+            <b><ShownText :text="body.head.lead" /></b>{{ ' ' }}
           </template>
-        </TableRow>
-      </TableBody>
-    </table>
-  </div>
+          <ShownText :text="body.head.label" />
+        </th>
+      </tr>
+      <tr
+        v-for="{ row, index, at } in body.rows"
+        :key="rowKey(row)"
+        role="row"
+        :data-key="rowKey(row)"
+        :aria-rowindex="at"
+        :aria-selected="selectable ? selected.has(rowKey(row)) : undefined"
+      >
+        <td v-if="selectable" role="gridcell" data-column="select">
+          <Checkbox class="size-6" :model-value="selected.has(rowKey(row))" :aria-label="selectLabel(row)" @click="toggle(rowKey(row), $event.shiftKey)" />
+        </td>
+        <template v-for="column in columns" :key="column.key">
+          <th v-if="column.rowHeader" scope="row" role="rowheader" :data-column="column.key" :class="column.class">
+            <slot name="cell" :row="row" :column="column" :index="index" />
+          </th>
+          <td v-else role="gridcell" :data-column="column.key" :class="column.class">
+            <slot name="cell" :row="row" :column="column" :index="index" />
+          </td>
+        </template>
+      </tr>
+    </tbody>
+  </table>
 </template>

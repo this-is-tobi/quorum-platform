@@ -40,11 +40,11 @@ Every control of the app is reached and worked by keyboard, in the order it is r
 
 ### The queue's grid
 
-The queue is a data grid with one tab stop: `Tab` enters it at the last control the focus was on, or the first, and leaves it at the next `Tab`. Inside, the arrows move the focus:
+The queue's list is a data grid with one tab stop: `Tab` enters it at the last control the focus was on, or the first, and leaves it at the next `Tab`. Ordered by file, a file's heading is a row of the grid that no key stops on. Inside, the arrows move the focus:
 
 | Key | Does |
 | --- | --- |
-| `Up`, `Down` | Move a row, keeping the column; `Up` from the first row reaches the header, whose `Level` and `Seen` buttons sort |
+| `Up`, `Down` | Move a finding, keeping the column; `Up` from the first reaches `Select all shown` |
 | `Left`, `Right` | Move among the row's checkbox, claim link and menu button |
 | `Home`, `End` | Go to the first and the last control of the row |
 | `Ctrl+Home`, `Ctrl+End` | Go to the first and the last row loaded |
@@ -62,8 +62,8 @@ A click with `Shift` on a row's checkbox selects the rows from the last one tick
 | A menu (a row's `Triage #<n>`, your name's) | `Enter`, `Space` or `Down` opens it; `Up` and `Down` move, a letter jumps to the item that begins with it, `Enter` chooses, `Escape` closes and gives the focus back to its button |
 | A dialog | Holds the focus while it is open; `Tab` and `Shift+Tab` go round it, `Escape` closes it, and the focus goes back to what opened it |
 | A choice of radio buttons (the reason of a dialog) | `Tab` enters the group, the arrows choose |
-| A select (`Status`, `Judgement`, `Sort`) | The browser's own: `Up`, `Down`, a letter, `Enter` |
-| A switch (`Show discarded findings`) | `Space` |
+| A select (`Judgement`, `Order`, `Status`) | The browser's own: `Up`, `Down`, a letter, `Enter` |
+| A checkbox (`Show discarded findings`) | `Space` |
 | The toasts | `Alt+T` moves the focus to them, where `Undo` is a button; a toast with an action stays 8 seconds, and waits while the pointer is over it or the focus is in it |
 
 ## How it is checked
@@ -74,7 +74,7 @@ The browser suite holds the accessibility of the app to what this page says, in 
 - **The keyboard paths.** A finding is judged from the queue, a batch of ten is judged from the bulk bar, a finding is opened from the dashboard and a project is chosen in the switcher, each with `Tab`, `Enter`, `Space`, `Escape` and the arrows alone, and the focus stays on a decision's button while it is recorded, on the finding's page and on the bulk bar, in the three browsers.
 - **Focus is never hidden.** Tabbing through the queue with ten rows selected, and through the dashboard, no control that has the focus lies outside the window, under the header or under the bulk bar (WCAG 2.4.11).
 - **Targets.** Every button and link of every view is at least 24 by 24 pixels, or no other target or undersized target's circle of 24 pixels meets it (WCAG 2.5.8). A mark of a chart is the one kind left out, since the same link is in the `Table` view of its card.
-- **Forced colours.** With `forced-colors: active`, each mark of a chart wears its pattern: a true judgement's, a false one's and a not exploitable one's, and an undecided one is the page's own background colour, since a colour no longer tells them apart. The words of a chart and the labels' meter take the system's colours. A switch that is on is filled with the system's highlight colour, and of a row of choices, such as a graph's `Chart` and `Table` or the tabs of a page, the chosen one alone has an edge.
+- **Forced colours.** With `forced-colors: active`, each mark of a chart wears its pattern: a true judgement's, a false one's and a not exploitable one's, and an undecided one is the page's own background colour, since a colour no longer tells them apart. The words of a chart and the labels' meter take the system's colours. A box that is ticked says it with its mark, drawn in the text's colour, and of a row of choices, such as a graph's `Chart` and `Table` or the tabs of a page, the chosen one alone has an edge.
 - **Reduced motion.** With `prefers-reduced-motion: reduce`, no animation is running once a view is drawn, and no element eases a transform for longer than a blink.
 
 ## Next

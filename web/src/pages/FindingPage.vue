@@ -51,9 +51,10 @@ const { say: announce } = useAnnouncer()
 
 const project = computed(() => String(route.params.project))
 const number = computed(() => Number(route.params.finding))
-// What the address carries of the queue the person came from, as the platform reads it: the filter line and the sort go to it only when the address holds them.
+// What the address carries of the queue the person came from, as the platform reads it: the filter line goes to it only
+// when the address holds one, and the sort always, the app's default being by file and the platform's by level.
 const q = computed(() => typeof route.query.q === 'string' && route.query.q.trim() !== '' ? route.query.q : undefined)
-const sort = computed(() => typeof route.query.sort === 'string' ? parseSort(route.query.sort) : undefined)
+const sort = computed(() => parseSort(route.query.sort))
 
 // An answer keeps the finding it was asked for, its project and its number.
 const load = useLoad(loadingFinding, async () => {

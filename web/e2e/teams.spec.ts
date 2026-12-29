@@ -25,7 +25,7 @@ async function projectWith(prefix: string): Promise<string> {
   return slug
 }
 
-const bar = (page: Page) => page.getByRole('region', { name: 'Bulk triage' })
+const bar = (page: Page) => page.getByRole('region', { name: 'Selected findings' })
 
 test('shows a person what they may do on each project they hold a role on, and nothing of any other', async ({ page, playwright }) => {
   const [decided, readAlone, hidden] = [await projectWith('outsider-triager'), await projectWith('outsider-viewer'), await projectWith('outsider-none')]
@@ -94,11 +94,11 @@ test('decides across projects the findings a person may, and leaves the others a
   await signIn(page, people.outsider.subject)
 
   await page.goto(`/findings?q=status:open+file:${file}`)
-  await expect(page.locator('tbody tr')).toHaveCount(5)
+  await expect(page.locator('tbody tr[data-key]')).toHaveCount(5)
   await expect(page.getByRole('button', { name: /^Triage #/ })).toHaveCount(3)
   await page.getByRole('checkbox', { name: 'Select all shown', exact: true }).click()
   await expect(bar(page)).toContainText('3 of 5 selected: you cannot decide 2 of them.')
-  await bar(page).getByRole('button', { name: 'Mark true', exact: true }).click()
+  await bar(page).getByRole('button', { name: 'True', exact: true }).click()
 
   await expect(page.getByRole('region', { name: /Notifications/ }).getByText('Recorded true on 3 findings.', { exact: true })).toBeVisible()
   expect(await queueOf(admin, decided, 'judgement:true')).toHaveLength(3)

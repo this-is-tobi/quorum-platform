@@ -66,18 +66,26 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
     return row!
   }
 
-  await page.goto(`/projects/${project}/findings`)
-  await expect(page.locator('tbody tr')).toHaveCount(rows.length)
-  const drawn = await page.locator('tbody tr').evaluateAll(trs => trs.map(tr => ({
-    href: tr.querySelector('a')?.getAttribute('href') ?? '',
-    where: tr.querySelector('th .font-mono')?.textContent ?? '',
-    claim: tr.querySelector('th a')?.textContent ?? '',
-  })))
-  for (const { name, input, showHidden } of wellFormed) {
-    const row = rowOf(input)
-    const queued = drawn.find(candidate => candidate.href === findingPath(row.number))
-    // The place line is the file and its line, and the finding's number: a queue row does not carry the rule.
-    expect(queued, name).toEqual({ href: findingPath(row.number), where: `${showHidden}:${row.line} · #${row.number}`, claim: showHidden })
+  // By file, a file's name heads its findings and each one's pill says its line. In any other order the name stands under
+  // the claim.
+  for (const order of ['', '?sort=level']) {
+    await page.goto(`/projects/${project}/findings${order}`)
+    await expect(page.locator('tbody tr[data-key]')).toHaveCount(rows.length)
+    const drawn = await page.locator('tbody tr[data-key]').evaluateAll(trs => trs.map((tr) => {
+      const name = tr.parentElement!.querySelector('tr[data-group] th [data-shown-text]') ?? tr.querySelector('[data-place] [data-shown-text]')
+      return {
+        finding: tr.querySelector('th a')?.getAttribute('href')?.split('?')[0] ?? '',
+        where: name?.textContent ?? '',
+        line: tr.querySelector('.qp-pill [aria-hidden]')?.textContent ?? '',
+        number: tr.querySelector('[data-under]')?.textContent?.split(',')[0] ?? '',
+        claim: tr.querySelector('th a')?.textContent ?? '',
+      }
+    }))
+    for (const { name, input, showHidden } of wellFormed) {
+      const row = rowOf(input)
+      const queued = drawn.find(candidate => candidate.finding === findingPath(row.number))
+      expect(queued, `${name} ${order}`).toEqual({ finding: findingPath(row.number), where: showHidden, line: String(row.line), number: `#${row.number}`, claim: showHidden })
+    }
   }
 
   for (const { name, input, showHidden } of wellFormed) {

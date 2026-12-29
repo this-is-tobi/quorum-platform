@@ -8,8 +8,8 @@ import { defaultQ } from '~/lib/filters'
 
 /**
  * The most confident undecided finding of a project, for `Judge the next one`; none when nothing waits. Its address
- * always says `sort=level`. While the read that would name it is refused, the address is the list of findings, which
- * the same sort heads with that one, so that the way to judge is not lost with it. It is read again as the counts
+ * always says `sort=level`. While the read that would name it is refused, the address is the list of findings by
+ * confidence, which that one heads, so that the way to judge is not lost with it. It is read again as the counts
  * beside it are, so that the two agree; `loading` says that no read has answered yet.
  */
 export function useNextFinding(project: () => string): { to: ComputedRef<RouteLocationRaw | undefined>, loading: ComputedRef<boolean> } {
@@ -30,7 +30,7 @@ export function useNextFinding(project: () => string): { to: ComputedRef<RouteLo
 
   const to = computed<RouteLocationRaw | undefined>(() => {
     if (load.error.value !== undefined) {
-      return { name: 'queue', params: { project: project() } }
+      return { name: 'queue', params: { project: project() }, query: { sort: 'level' } }
     }
     const next = load.data.value
     return next?.finding === undefined ? undefined : { name: 'finding', params: { project: next.project, finding: next.finding }, query: { sort: 'level' } }

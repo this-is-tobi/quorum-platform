@@ -308,7 +308,7 @@ describe('the retired classes', () => {
 })
 
 // A control is told by its edge, and focus by the one outline: the kit's shadows and halos are taken off each.
-const controls = ['button', 'checkbox', 'input', 'native-select', 'radio-group', 'switch', 'tabs', 'textarea', 'toggle', 'toggle-group']
+const controls = ['button', 'checkbox', 'input', 'native-select', 'radio-group', 'tabs', 'textarea', 'toggle', 'toggle-group']
 
 describe('the kit\'s controls', () => {
   it.each(controls)('%s casts no shadow and draws no halo beside the focus outline', (control) => {

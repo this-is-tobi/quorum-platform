@@ -126,15 +126,19 @@ async function selectRows(page: Page) {
   }
 }
 
-/**
- * Ticks every row of the queue across projects, some of which the person reads and does not decide: the first, and the last with
- * Shift, since a phone's stacked rows have no head to tick them all from.
- */
+/** Ticks every row of the queue across projects, some of which the person reads and does not decide: the first, and the last with Shift. */
 async function selectEveryRow(page: Page) {
   await expect(queueGrid(page)).toBeVisible()
   const boxes = page.getByRole('checkbox', { name: /^Select finding/ })
   await boxes.first().click()
   await boxes.last().click({ modifiers: ['Shift'] })
+}
+
+/** Ticks the first row of the queue and takes the pointer off it, so that the row is drawn as selected and nothing else. */
+async function selectOneRow(page: Page) {
+  await expect(queueGrid(page)).toBeVisible()
+  await page.getByRole('checkbox', { name: /^Select finding/ }).first().click()
+  await page.mouse.move(0, 0)
 }
 
 /** Opens the menu of the queue's first row, and with a name picks that item of it. */
@@ -151,7 +155,7 @@ function rowMenu(item?: string) {
 /** Ticks the first three rows of the queue and asks why they are false, from the bulk bar. */
 async function askWhyThreeAreFalse(page: Page) {
   await selectRows(page)
-  await page.getByRole('region', { name: 'Bulk triage' }).getByRole('button', { name: 'Mark false…', exact: true }).click()
+  await page.getByRole('region', { name: 'Selected findings' }).getByRole('button', { name: 'False', exact: true }).click()
 }
 
 /** Opens the person's menu, in the header at every width: the display choices and the way out. */
@@ -472,8 +476,9 @@ export const mainViews: View[] = [
   { name: 'upload', path: () => '/upload', as: people.admin.subject, ready: page => page.getByRole('combobox', { name: 'Project', exact: true }) },
   { name: 'queue', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: queueGrid },
   { name: 'queue-chips', path: ({ project }) => `/projects/${project}/findings?q=status:open+judgement:all+run:1+new:1+age:0-`, as: people.admin.subject, ready: page => page.getByText('Run #1', { exact: true }) },
-  { name: 'queue-sorted', path: ({ project }) => `/projects/${project}/findings?sort=last-seen`, as: people.admin.subject, ready: page => page.getByRole('columnheader', { name: /Seen/ }).and(page.locator('[aria-sort="descending"]')) },
-  { name: 'queue-selected', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('region', { name: 'Bulk triage' }), steps: selectRows },
+  { name: 'queue-sorted', path: ({ project }) => `/projects/${project}/findings?sort=last-seen`, as: people.admin.subject, ready: page => page.getByRole('grid').locator('[data-place]').first() },
+  { name: 'queue-selected', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('region', { name: 'Selected findings' }), steps: selectRows },
+  { name: 'queue-selected-false', path: ({ project }) => `/projects/${project}/findings?q=status:all+judgement:false`, as: people.admin.subject, ready: page => page.getByRole('region', { name: 'Selected findings' }), steps: selectOneRow },
   { name: 'queue-menu', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('menu'), steps: rowMenu() },
   { name: 'queue-why-false', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: rowMenu('Mark false…') },
   { name: 'queue-why-not-exploitable', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: expiresAfter, steps: rowMenu('Mark not exploitable…') },

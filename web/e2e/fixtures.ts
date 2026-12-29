@@ -379,9 +379,9 @@ export interface QueueRow {
   lifecycle: string
 }
 
-/** The queue of a project, as the API reads it for a filter line. */
-export async function queueOf(request: APIRequestContext, project: string, q = ''): Promise<QueueRow[]> {
-  const response = await request.get(`/v1/projects/${project}/findings`, { params: q === '' ? {} : { q } })
+/** The queue of a project, as the API reads it for a filter line, in the API's own order or in the one asked for. */
+export async function queueOf(request: APIRequestContext, project: string, q = '', sort?: 'file'): Promise<QueueRow[]> {
+  const response = await request.get(`/v1/projects/${project}/findings`, { params: { ...(q === '' ? {} : { q }), ...(sort && { sort }) } })
   expect(response.ok(), `reading the queue of ${project}: ${response.status()}`).toBe(true)
   const body: { rows: QueueRow[] } = await response.json()
   return body.rows

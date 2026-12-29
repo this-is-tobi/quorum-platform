@@ -1,6 +1,7 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
 import {
+  anyProfile,
   batchRecorded,
   batchTitle,
   batchWords,
@@ -9,34 +10,39 @@ import {
   columns,
   conflictToast,
   emptyStates,
+  everyProject,
   filterLabels,
   footer,
   gridLabel,
+  judgementCounted,
   judgementOptions,
+  levelAndProfile,
   levelOptions,
   listSuppressed,
   loadingWhat,
+  moreFilters,
+  moreFiltersHeld,
   notDecided,
   orgLine,
   partial,
   pathPlaceholder,
-  place,
   projectLine,
   proofsLine,
   recorded,
   recordedOn,
   removeFilter,
   rowMenu,
-  seenCell,
   selectFinding,
+  sentence,
   showDiscarded,
   showMore,
   shownOf,
-  sortBy,
   sortOptions,
   statusOptions,
   suppressedHidden,
+  titleAcross,
   tooMany,
+  underClaim,
   unreviewedPrefix,
 } from './queue'
 
@@ -52,31 +58,44 @@ describe('the queue\'s words', () => {
     expect(orgLine(1, 4, 9)).toBe('1 project · 4 undecided of 9 open')
   })
 
-  it('labels the bar\'s controls and words their options, the design\'s 5.4', () => {
-    expect(filterLabels).toEqual({ filter: 'Filter', status: 'Status', judgement: 'Judgement', profile: 'Profile', level: 'Level', path: 'Path', project: 'Project', sort: 'Sort' })
-    expect(statusOptions).toEqual([{ value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' }, { value: 'all', label: 'All' }])
+  it('reads the filter as a sentence, each choice with a name of its own', () => {
+    expect(sentence).toEqual({ show: 'Show', from: 'from', at: 'at', in: 'in', by: 'by' })
+    expect(filterLabels).toEqual({ judgement: 'Judgement', profile: 'Profile', level: 'Confidence', project: 'Project', sort: 'Order', status: 'Status', path: 'Part of the path', filter: 'The filter, typed' })
     expect(judgementOptions).toEqual([
-      { value: 'undecided', label: 'Undecided' },
-      { value: 'true', label: 'True' },
-      { value: 'false', label: 'False' },
-      { value: 'not-exploitable', label: 'Not exploitable' },
-      { value: 'all', label: 'All' },
+      { value: 'undecided', label: 'undecided' },
+      { value: 'true', label: 'true' },
+      { value: 'not-exploitable', label: 'not exploitable' },
+      { value: 'false', label: 'false' },
+      { value: 'all', label: 'every judgement' },
     ])
+    expect(anyProfile).toBe('any profile')
+    expect(everyProject).toBe('every project')
     expect(levelOptions).toEqual([
-      { value: 'all', label: 'All' },
-      { value: 'high', label: 'High' },
-      { value: 'medium', label: 'Medium' },
-      { value: 'low', label: 'Low' },
-      { value: 'unreviewed', label: 'Unreviewed' },
+      { value: 'all', label: 'any confidence' },
+      { value: 'high', label: 'high confidence' },
+      { value: 'medium', label: 'medium confidence' },
+      { value: 'low', label: 'low confidence' },
+      { value: 'unreviewed', label: 'unreviewed' },
     ])
+    expect(sortOptions).toEqual([
+      { value: 'file', label: 'file' },
+      { value: 'level', label: 'confidence' },
+      { value: 'first-seen', label: 'oldest first' },
+      { value: 'last-seen', label: 'newest first' },
+    ])
+    expect(judgementCounted('undecided', 1204)).toBe('undecided, 1,204')
+  })
+
+  it('words what More filters holds, the design\'s 5.4', () => {
+    expect(moreFilters).toBe('More filters')
+    expect(moreFiltersHeld).toBe('It stays open while one of its filters is set.')
+    expect(statusOptions).toEqual([{ value: 'open', label: 'open' }, { value: 'resolved', label: 'resolved' }, { value: 'all', label: 'open and resolved' }])
     expect(pathPlaceholder).toBe('contains…')
     expect(showDiscarded).toBe('Show discarded findings')
-    expect(sortOptions).toEqual([
-      { value: 'level', label: 'Level, then latest seen' },
-      { value: 'first-seen', label: 'Oldest first' },
-      { value: 'last-seen', label: 'Newest first' },
-      { value: 'file', label: 'Path' },
-    ])
+  })
+
+  it('titles the findings across projects', () => {
+    expect(titleAcross).toBe('Findings of every project')
   })
 
   it('words the chips of a link\'s filter, each with the button that removes it', () => {
@@ -95,16 +114,22 @@ describe('the queue\'s words', () => {
     expect(chips.clear).toBe('Clear filters')
   })
 
-  it('names the columns and what a row says', () => {
-    expect(columns).toEqual({ select: 'Select all shown', project: 'Project', level: 'Level', finding: 'Finding', profile: 'Profile', votes: 'Votes', triage: 'Triage', seen: 'Seen' })
+  it('names the columns for assistive technology', () => {
+    expect(columns).toEqual({ select: 'Select all shown', line: 'Line', finding: 'Finding', votes: 'Votes', details: 'Details', triage: 'Triage' })
     expect(selectFinding(12)).toBe('Select finding #12')
-    expect(sortBy('Seen')).toBe('Sort by Seen')
-    expect(seenCell(5, 13, 4)).toBe('#5–#13 · 4 runs')
-    expect(seenCell(3, 3, 1)).toBe('#3–#3 · 1 run')
     expect(unreviewedPrefix).toBe('unreviewed: ')
-    expect(place('src/api/files.ts', 42, undefined, 12)).toBe('src/api/files.ts:42 · #12')
-    expect(place('src/io/save.ts', 8, 'io-errors', 21)).toBe('src/io/save.ts:8 · io-errors · #21')
-    expect(place('', 0, undefined, 3)).toBe('(no path) · #3')
+  })
+
+  it('says under a claim the finding\'s number, its rule, the runs that held it and, once judged, what it is', () => {
+    expect(underClaim({ number: 142, rule: 'missing-ownership', firstRun: 21, run: 24, runs: 3 })).toBe('#142, missing-ownership, #21–#24 in 3 runs')
+    expect(underClaim({ number: 12, firstRun: 24, run: 24, runs: 1 })).toBe('#12, run #24')
+    expect(underClaim({ number: 9, firstRun: 3, run: 5, runs: 2 }, 'true, resolved')).toBe('#9, #3–#5 in 2 runs, true, resolved')
+  })
+
+  it('says a finding\'s confidence and profile in words, the profile alone for one the panel did not keep', () => {
+    expect(levelAndProfile({ list: 'kept', level: 'high', profile: 'access-control' })).toBe('high, access-control')
+    expect(levelAndProfile({ list: 'discarded', level: 'high', profile: 'security' })).toBe('security')
+    expect(levelAndProfile({ list: 'kept', profile: 'security' })).toBe('security')
   })
 
   it('words a row\'s menu', () => {
@@ -119,12 +144,13 @@ describe('the queue\'s words', () => {
   })
 
   it('words the bulk bar and the dialogs\' titles for a batch', () => {
-    expect(bulk.label).toBe('Bulk triage')
+    expect(bulk.label).toBe('Selected findings')
+    expect(bulk.actions).toEqual({ true: 'True', 'not-exploitable': 'Not exploitable', false: 'False', undecided: 'Set undecided', resolve: 'Resolve', reopen: 'Reopen' })
     expect(bulk.selected(3, 3)).toBe('3 selected')
     expect(bulk.selected(1200, 1000)).toBe('1,000 of 1,200 selected: you cannot decide 200 of them.')
     expect(bulk.selected(3, 0)).toBe('3 selected: you cannot decide them.')
     expect(bulk.selected(1, 0)).toBe('1 selected: you cannot decide it.')
-    expect(bulk.clear).toBe('Clear selection')
+    expect(bulk.clear).toBe('Clear')
     expect(bulk.selectAllMatching(80)).toBe('Select all 80 matching this filter')
     expect(batchTitle('Why false?', 3)).toBe('Why false? (3 findings)')
     expect(batchTitle('Why not exploitable?', 1)).toBe('Why not exploitable? (1 finding)')

@@ -52,11 +52,11 @@ describe('useNextFinding', () => {
     expect(read.to.value).toBeUndefined()
   })
 
-  it('opens the list of findings, which its default sort heads with that one, when the read is refused', async () => {
+  it('opens the list of findings by confidence, which that one heads, when the read is refused', async () => {
     fake.answer('GET /v1/projects/acme-payments/findings', problem(500, 'internal', 'The platform failed.'))
     const { to } = await next(() => 'acme-payments')
 
-    expect(to.value).toEqual({ name: 'queue', params: { project: 'acme-payments' } })
+    expect(to.value).toEqual({ name: 'queue', params: { project: 'acme-payments' }, query: { sort: 'level' } })
   })
 
   it('reads it again when the tab comes back to an answer of more than 5 minutes ago, and keeps it until then', async () => {

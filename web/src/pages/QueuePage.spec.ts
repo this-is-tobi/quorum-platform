@@ -124,15 +124,24 @@ async function page(at = '/projects/acme-payments/findings') {
 }
 
 const grid = () => document.body.querySelector('table')
-const bodyRows = (wrapper: VueWrapper) => wrapper.findAll('tbody tr')
-const cell = (wrapper: VueWrapper, rowIndex: number, name: string) => bodyRows(wrapper)[rowIndex]!.find(`[data-label="${name}"]`).text()
-const triageCells = (wrapper: VueWrapper) => bodyRows(wrapper).map((_, index) => cell(wrapper, index, 'Triage'))
+// The rows of findings: a file's heading is a row of the grid and none of these.
+const bodyRows = (wrapper: VueWrapper) => wrapper.findAll('tbody tr:not([data-group])')
+const headings = (wrapper: VueWrapper) => wrapper.findAll('tr[data-group] th').map(th => th.text().replace(/\s+/g, ' '))
+const cell = (wrapper: VueWrapper, rowIndex: number, column: string) => bodyRows(wrapper)[rowIndex]!.find(`[data-column="${column}"]`)
+// What a row says its finding is, after the runs that held it: nothing, for one that is undecided and open.
+function triageOf(wrapper: VueWrapper, rowIndex: number): string {
+  return /(?:in \d+ runs|run #\d+), (.+)$/.exec(bodyRows(wrapper)[rowIndex]!.find('[data-under]').text())?.[1] ?? 'undecided'
+}
+const triageCells = (wrapper: VueWrapper) => bodyRows(wrapper).map((_, index) => triageOf(wrapper, index))
+// The judgement each row's line wears.
+const worn = (wrapper: VueWrapper) => bodyRows(wrapper).map(tr => tr.find('.qp-pill').classes().find(name => name.startsWith('qp-pill-'))!.slice('qp-pill-'.length))
 const checkbox = (wrapper: VueWrapper, number: number) => wrapper.find(`[role="checkbox"][aria-label="Select finding #${number}"]`)
 const bulkBar = () => document.body.querySelector<HTMLElement>('[data-slot="bulk-bar"]')
 const button = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLElement>('button')].find(candidate => candidate.textContent?.trim() === name)
 const menuItem = (name: string) => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === name)!
 const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
 const profileSelect = (wrapper: VueWrapper) => wrapper.find('select[id$="-profile"]').findAll('option').map(option => option.text())
+const judgementSelect = () => document.body.querySelector<HTMLSelectElement>('select[id$="-judgement"]')!
 
 async function openMenu(wrapper: VueWrapper, number: number) {
   await wrapper.find(`button[aria-label="Triage #${number}"]`).trigger('keydown', { key: 'Enter' })
@@ -220,31 +229,82 @@ afterEach(() => {
 })
 
 describe('queuePage', () => {
-  it('titles the page, says what the project holds, and draws the grid, each row and what is under it', async () => {
+  it('titles the page, says what the project holds, and draws the grid, each file\'s rows under its name, and what is under it', async () => {
+    fake.answer(payment, { body: queue([row(1, { file: 'src/a.ts' }), row(2, { file: 'src/a.ts', level: 'low', rule: 'io-errors' }), row(3, { list: 'unreviewed', level: undefined, file: 'src/b.ts' })]) })
     const { wrapper } = await page()
 
     expect(wrapper.find('h1').text()).toBe('Findings')
     expect(wrapper.find('header p').text()).toBe('Acme payments · 12 undecided of 24 open')
     expect(grid()!.getAttribute('aria-label')).toBe('Findings of Acme payments')
-    expect(wrapper.findAll('thead th').map(th => th.text())).toEqual(['', 'Level', 'Finding', 'Profile', 'Votes', 'Triage', 'Seen', 'Triage'])
-    expect(bodyRows(wrapper).map(tr => tr.findAll('th, td').map(part => part.text()))).toEqual([
-      ['', 'high', 'Claim 1.src/file-1.ts:10 · #1', 'security', '3 of 3', 'undecided', '#2–#4 · 3 runs', ''],
-      ['', 'low', 'Claim 2.src/file-2.ts:20 · io-errors · #2', 'security', '3 of 3', 'undecided', '#2–#4 · 3 runs', ''],
-      ['', '—', 'unreviewed: Claim 3.src/file-3.ts:30 · #3', 'security', '3 of 3', 'undecided', '#2–#4 · 3 runs', ''],
-    ])
-    expect(wrapper.text()).toContain('3 of 3')
+    expect(wrapper.findAll('thead th').map(th => th.text())).toEqual(['Select all shown', 'Line', 'Finding', 'Votes', 'Details', 'Triage'])
+    expect(headings(wrapper)).toEqual(['src/a.ts', 'src/b.ts'])
+    expect(cell(wrapper, 0, 'line').text()).toBe('1010 in src/a.ts: finding #1, undecided')
+    expect(cell(wrapper, 0, 'finding').text()).toBe('Claim 1.#1, #2–#4 in 3 runs')
+    expect(cell(wrapper, 1, 'finding').text()).toBe('Claim 2.#2, io-errors, #2–#4 in 3 runs')
+    expect(cell(wrapper, 2, 'finding').text()).toBe('unreviewed: Claim 3.#3, #2–#4 in 3 runs')
+    expect(wrapper.findAll('tbody tr:not([data-group]) [data-column="details"]').map(part => part.text())).toEqual(['all three keep ithigh, security', 'all three keep itlow, security', 'all three keep itsecurity'])
     expect(wrapper.text()).toContain('unreviewed findings are always shown · 2 discarded hidden · run #4 of ccccccc is a full result')
     expect(wrapper.text()).toContain('Proof: none validated, no validator runs on this platform yet.')
     expect(wrapper.find('a[href="/projects/acme-payments/findings/2"]').text()).toBe('Claim 2.')
   })
 
-  it('draws the claim in the text colour, wrapped at 375 px as the mockup\'s is, and the triage with no border of its own', async () => {
+  it('draws a row\'s line as a pill that wears its judgement, with the words of the map for who cannot see it', async () => {
+    fake.answer(payment, { body: queue([row(1, { line: 48 }), row(2, { line: 0, judgement: { value: 'true' } }), row(3, { judgement: { value: 'not-exploitable', reason: 'mitigated' } }), row(4, { judgement: { value: 'false', reason: 'wrong-claim' } })]) })
+    const { wrapper } = await page()
+
+    const pill = cell(wrapper, 0, 'line').find('.qp-pill')
+    expect(pill.find('[aria-hidden="true"]').text()).toBe('48')
+    expect(pill.find('.sr-only').text()).toBe('48 in src/file-1.ts: finding #1, undecided')
+    expect(cell(wrapper, 1, 'line').find('[aria-hidden="true"]').text()).toBe('#2')
+    expect(worn(wrapper)).toEqual(['undecided', 'true', 'not-exploitable', 'false'])
+  })
+
+  it('says a finding\'s judgement in words under its claim once it is judged or resolved, and nothing while it waits', async () => {
+    fake.answer(payment, { body: queue([
+      row(1),
+      row(2, { judgement: { value: 'true' } }),
+      row(3, { judgement: { value: 'true' }, lifecycle: 'resolved' }),
+      row(4, { judgement: { value: 'false', reason: 'wrong-claim' } }),
+      row(5, { lifecycle: 'resolved' }),
+      row(6, { judgement: { value: 'undecided', expired: { on: '2026-12-02T10:00:00Z' } } as Row['judgement'] }),
+    ]) })
+    const { wrapper } = await page()
+
+    expect(triageCells(wrapper)).toEqual(['undecided', 'true', 'true, resolved', 'false: wrong claim', 'undecided, resolved', expect.stringMatching(/^undecided: not exploitable expired on /)])
+    expect(cell(wrapper, 0, 'finding').text()).toBe('Claim 1.#1, #2–#4 in 3 runs')
+    expect(cell(wrapper, 2, 'finding').text()).toBe('Claim 3.#3, #2–#4 in 3 runs, true, resolved')
+  })
+
+  it('draws the votes as marks named by their count, and says who dissents and who failed beside them', async () => {
+    fake.answer(payment, { body: queue([row(1, { votes: { kept: 2, total: 3, dissent: ['defenses'], failed: [] } }), row(2, { votes: { kept: 2, total: 3, dissent: [], failed: [{ lens: 'impact', kind: 'http', status: 503 }] } })]) })
+    const { wrapper } = await page()
+
+    expect(cell(wrapper, 0, 'votes').find('[role="img"]').attributes('aria-label')).toBe('2 of 3 keep it')
+    expect(cell(wrapper, 0, 'details').text()).toBe('defenses dissentshigh, security')
+    expect(cell(wrapper, 1, 'details').text()).toBe('impact failed (503)high, security')
+  })
+
+  it('draws the names of the lenses in the votes\' words as the text they are', async () => {
+    fake.answer(payment, { body: queue([row(1, { votes: { kept: 2, total: 3, dissent: [`de${String.fromCharCode(0x202E)}fenses`], failed: [] } })]) })
+    const { wrapper } = await page()
+
+    expect(cell(wrapper, 0, 'details').text()).toContain('de<U+202E>fenses dissents')
+  })
+
+  it('by confidence, heads no file and says each row\'s file under its claim', async () => {
+    const { wrapper } = await page('/projects/acme-payments/findings?sort=level')
+
+    expect(headings(wrapper)).toEqual([])
+    expect(cell(wrapper, 0, 'finding').text()).toBe('Claim 1.src/file-1.ts#1, #2–#4 in 3 runs')
+    expect(new URL(fake.made(payment).at(-1)!.url).searchParams.get('sort')).toBe('level')
+  })
+
+  it('draws the claim in the text colour, its link reaching over its row', async () => {
     const { wrapper } = await page()
 
     const claim = wrapper.find('a[href="/projects/acme-payments/findings/1"]')
-    expect(claim.classes()).toEqual(expect.arrayContaining(['text-foreground', 'hover:text-link', 'max-sm:whitespace-normal']))
+    expect(claim.classes()).toEqual(expect.arrayContaining(['text-foreground', 'after:absolute', 'after:inset-0']))
     expect(claim.classes()).not.toContain('text-link')
-    expect(bodyRows(wrapper)[0]!.find('[data-label="Triage"] [data-slot="badge"]').classes()).toEqual(expect.arrayContaining(['border-transparent', 'px-0']))
   })
 
   it('offers to upload a result to a person who can, and to no one else', async () => {
@@ -279,26 +339,72 @@ describe('queuePage', () => {
     expect(exports()).toBe(0)
   })
 
-  it('reads the project\'s queue with no line or sort the address does not hold, and the filter the address does', async () => {
+  it('reads the project\'s queue by file, with no line the address does not hold, and in the order and filter it does hold', async () => {
     await page()
-    expect(new URL(fake.made(payment)[0]!.url).search).toBe('')
+    expect(new URL(fake.made(payment)[0]!.url).search).toBe('?sort=file')
     mounted!.unmount()
 
-    await page('/projects/acme-payments/findings?q=file%3Asrc&sort=file')
+    await page('/projects/acme-payments/findings?q=file%3Asrc&sort=first-seen')
 
     expect(new URL(fake.made(payment)[1]!.url).searchParams.get('q')).toBe('file:src')
-    expect(new URL(fake.made(payment)[1]!.url).searchParams.get('sort')).toBe('file')
+    expect(new URL(fake.made(payment)[1]!.url).searchParams.get('sort')).toBe('first-seen')
+  })
+
+  it('reads a line of white space the server parts words with as no line, and sends one the server takes for a word', async () => {
+    await page(`/projects/acme-payments/findings?q=${encodeURIComponent(String.fromCharCode(0x85, 0x20))}`)
+    expect(new URL(fake.made(payment)[0]!.url).searchParams.get('q')).toBeNull()
+    mounted!.unmount()
+
+    await page(`/projects/acme-payments/findings?q=${encodeURIComponent(String.fromCharCode(0xFEFF))}`)
+    expect(new URL(fake.made(payment)[1]!.url).searchParams.get('q')).toBe(String.fromCharCode(0xFEFF))
+  })
+
+  it('counts beside the chosen judgement what the list holds of it, and no count while another is read', async () => {
+    fake.answer(payment, { body: queue([row(1), row(2)], { shown: 12, total: 31 }) })
+    const { router } = await page()
+    expect(judgementSelect().selectedOptions[0]!.textContent!.trim()).toBe('undecided, 12')
+
+    let release!: () => void
+    gate = { match: request => new URL(request.url).searchParams.get('q') !== null, open: new Promise<void>((resolve) => { release = resolve }) }
+    fake.answer(payment, { body: queue([row(1)], { shown: 3, total: 31 }) })
+    await router.push('/projects/acme-payments/findings?q=status%3Aopen+judgement%3Atrue')
+    await flushPromises()
+    expect(judgementSelect().selectedOptions[0]!.textContent!.trim()).toBe('true')
+
+    release()
+    await flushPromises()
+    expect(judgementSelect().selectedOptions[0]!.textContent!.trim()).toBe('true, 3')
+  })
+
+  it('keeps the headings of the rows it shows until the rows of another order come', async () => {
+    fake.answer(payment, { body: queue([row(1, { file: 'src/a.ts' }), row(2, { file: 'src/b.ts' }), row(3, { file: 'src/a.ts' })]) })
+    const { wrapper, router } = await page('/projects/acme-payments/findings?sort=level')
+    expect(headings(wrapper)).toEqual([])
+
+    let release!: () => void
+    gate = { match: request => new URL(request.url).searchParams.get('sort') === 'file', open: new Promise<void>((resolve) => { release = resolve }) }
+    fake.answer(payment, { body: queue([row(1, { file: 'src/a.ts' }), row(3, { file: 'src/a.ts' }), row(2, { file: 'src/b.ts' })]) })
+    await router.push('/projects/acme-payments/findings')
+    await flushPromises()
+    // The rows are still in the order of confidence: headed by file, src/a.ts would be named twice.
+    expect(headings(wrapper)).toEqual([])
+    expect(wrapper.findAll('[data-place]')).toHaveLength(3)
+
+    release()
+    await flushPromises()
+    expect(headings(wrapper)).toEqual(['src/a.ts', 'src/b.ts'])
+    expect(wrapper.find('[data-place]').exists()).toBe(false)
   })
 
   it('offers the project\'s profiles to the filter, and those of the rows when the platform does not say them', async () => {
     const { wrapper } = await page()
 
     expect(fake.made('GET /v1/stats/open')[0]!.url).toContain('by=profile&project=acme-payments')
-    expect(profileSelect(wrapper)).toEqual(['All', 'code-review', 'security'])
+    expect(profileSelect(wrapper)).toEqual(['any profile', 'code-review', 'security'])
     wrapper.unmount()
 
     fake.answer('GET /v1/stats/open', problem(500, 'internal', 'Nothing.'))
-    expect(profileSelect((await page()).wrapper)).toEqual(['All', 'security'])
+    expect(profileSelect((await page()).wrapper)).toEqual(['any profile', 'security'])
   })
 
   describe('states', () => {
@@ -366,6 +472,15 @@ describe('queuePage', () => {
       expect(router.currentRoute.value.query.q).toBe('status:open judgement:true level:high suppression:suppressed')
     })
 
+    it('draws the empty half circle over an empty list, which only the eye reads', async () => {
+      fake.answer(payment, { body: queue([], { shown: 0, total: 9 }) })
+      const { wrapper } = await page('/projects/acme-payments/findings?q=status%3Aopen%20file%3Anone')
+
+      const figure = wrapper.get('[data-slot="empty"] figure')
+      expect(figure.attributes('aria-hidden')).toBe('true')
+      expect(figure.findAll('circle')).toHaveLength(11)
+    })
+
     it('says no result was read yet, with Upload a result', async () => {
       fake.answer(payment, { body: queue([], { lastRun: undefined, readRuns: 0, total: 0, discardedHidden: 0 }) })
       const { wrapper } = await page()
@@ -399,7 +514,7 @@ describe('queuePage', () => {
       expect(grid()!.contains(document.activeElement)).toBe(true)
     })
 
-    it('puts the focus on the Filter line when the button leaves and no row came', async () => {
+    it('puts the focus on the filter\'s first choice when the button leaves and no row came', async () => {
       fake.answer(payment, { body: queue([], { shown: 0, total: 2, discardedHidden: 2 }) })
       await page()
       const shownButton = button(document.body, 'Show discarded findings')!
@@ -409,7 +524,7 @@ describe('queuePage', () => {
       await flushPromises()
 
       expect(grid()).toBeNull()
-      expect(document.activeElement).toBe(document.body.querySelector('input[type="search"]'))
+      expect(document.activeElement).toBe(judgementSelect())
     })
 
     it('puts the focus on the grid when the empty state\'s Clear filters leaves for the rows it read', async () => {
@@ -441,32 +556,23 @@ describe('queuePage', () => {
   })
 
   describe('sort', () => {
-    it('follows the address: the select, and the one header that sorts the column', async () => {
+    it('follows the address in the order choice, and no heading of the grid sorts', async () => {
       const { wrapper } = await page('/projects/acme-payments/findings?sort=last-seen')
 
       expect((wrapper.find('select[id$="-sort"]').element as HTMLSelectElement).value).toBe('last-seen')
-      expect(wrapper.findAll('thead th').filter(th => th.attributes('aria-sort') !== undefined).map(th => [th.text(), th.attributes('aria-sort')])).toEqual([['Seen', 'descending']])
+      expect(wrapper.find('thead [aria-sort]').exists()).toBe(false)
+      expect(wrapper.findAll('thead button:not([role="checkbox"])')).toHaveLength(0)
+      expect(headings(wrapper)).toEqual([])
     })
 
-    it('has Level sort by level, and Seen newest first and, pressed again, oldest first, which the select and the address follow', async () => {
-      const { wrapper, router } = await page('/projects/acme-payments/findings?sort=file')
-      expect(wrapper.findAll('thead th[aria-sort]')).toHaveLength(0)
+    it('writes the order chosen into the address and reads in it', async () => {
+      const { wrapper, router } = await page()
 
-      await wrapper.find('button[aria-label="Sort by Level"]').trigger('click')
+      await wrapper.find('select[id$="-sort"]').setValue('level')
       await flushPromises()
-      expect(router.currentRoute.value.query.sort).toBeUndefined()
-      expect(wrapper.find('thead th[aria-sort]').attributes('aria-sort')).toBe('ascending')
 
-      await wrapper.find('button[aria-label="Sort by Seen"]').trigger('click')
-      await flushPromises()
-      expect(router.currentRoute.value.query.sort).toBe('last-seen')
-      expect((wrapper.find('select[id$="-sort"]').element as HTMLSelectElement).value).toBe('last-seen')
-
-      await wrapper.find('button[aria-label="Sort by Seen"]').trigger('click')
-      await flushPromises()
-      expect(router.currentRoute.value.query.sort).toBe('first-seen')
-      expect(wrapper.find('thead th[aria-sort]').attributes('aria-sort')).toBe('ascending')
-      expect(new URL(fake.made(payment).at(-1)!.url).searchParams.get('sort')).toBe('first-seen')
+      expect(router.currentRoute.value.query.sort).toBe('level')
+      expect(new URL(fake.made(payment).at(-1)!.url).searchParams.get('sort')).toBe('level')
     })
   })
 
@@ -475,10 +581,10 @@ describe('queuePage', () => {
       useSession().me.value = viewer
       const { wrapper } = await page()
 
-      expect(wrapper.findAll('[role="checkbox"]')).toHaveLength(0)
+      expect(wrapper.findAll('table [role="checkbox"]')).toHaveLength(0)
       expect(wrapper.findAll('button[aria-label^="Triage"]')).toHaveLength(0)
       expect(bulkBar()).toBeNull()
-      expect(wrapper.findAll('thead th').map(th => th.text())).toEqual(['Level', 'Finding', 'Profile', 'Votes', 'Triage', 'Seen'])
+      expect(wrapper.findAll('thead th').map(th => th.text())).toEqual(['Line', 'Finding', 'Votes', 'Details'])
       expect(wrapper.find('a[href="/projects/acme-payments/findings/1"]').exists()).toBe(true)
     })
   })
@@ -507,7 +613,7 @@ describe('queuePage', () => {
 
       const { wrapper: other } = await page('/projects/acme-web/findings')
       expect(other.find('button[aria-label^="Triage"]').exists()).toBe(false)
-      expect(other.findAll('[role="checkbox"]')).toHaveLength(0)
+      expect(other.findAll('table [role="checkbox"]')).toHaveLength(0)
     })
 
     it('has across projects a menu on the rows they may decide alone', async () => {
@@ -522,7 +628,7 @@ describe('queuePage', () => {
 
       await select(wrapper, 1, 2, 3)
       expect(bulkBar()!.textContent).toContain('2 of 3 selected: you cannot decide 1 of them.')
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
 
       expect((await fake.made(batch)[0]!.json() as { items: unknown[] }).items).toEqual([{ project: 'acme-payments', finding: 1, run: 4 }, { project: 'acme-payments', finding: 3, run: 4 }])
@@ -545,6 +651,7 @@ describe('queuePage', () => {
       const { wrapper } = await page()
 
       await openMenu(wrapper, 2)
+      expect(menuItem('Open finding #2').classList.contains('text-foreground')).toBe(true)
 
       expect([...document.body.querySelectorAll('[role="menuitem"]')].map(item => item.textContent?.trim())).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Resolve', 'Open finding #2'])
       expect(menuItem('Open finding #2').getAttribute('href')).toBe('/projects/acme-payments/findings/2')
@@ -571,7 +678,7 @@ describe('queuePage', () => {
       expect(await fake.made(decideOf('acme-payments', 1))[0]!.json()).toEqual({ axis: 'judgement', value: 'true', follows: 'j1', run: 3 })
       expect(said()[0]).toBe('Recorded: true.')
       expect(said()[1]!.action!.label).toBe('Undo')
-      expect(cell(wrapper, 0, 'Triage')).toBe('true')
+      expect(triageOf(wrapper, 0)).toBe('true')
       expect(bodyRows(wrapper)).toHaveLength(2)
       expect(fake.made(projectsList)).toHaveLength(1)
     })
@@ -588,7 +695,7 @@ describe('queuePage', () => {
       await undo()
 
       expect(await fake.made(decideOf('acme-payments', 1))[1]!.json()).toEqual({ axis: 'judgement', value: 'false', reason: 'wrong-claim', follows: 'j2', run: 3 })
-      expect(cell(wrapper, 0, 'Triage')).toBe('false: wrong claim')
+      expect(triageOf(wrapper, 0)).toBe('false: wrong claim')
       expect(said()[0]).toBe('Recorded: false: wrong claim.')
       expect(fake.made(projectsList).length).toBeGreaterThanOrEqual(2)
     })
@@ -603,7 +710,7 @@ describe('queuePage', () => {
 
       expect(await fake.made(decideOf('acme-payments', 1))[0]!.json()).toMatchObject({ axis: 'lifecycle', value: 'resolved' })
       expect(said()[0]).toBe('Recorded: resolved.')
-      expect(cell(wrapper, 0, 'Triage')).toBe('undecided, resolved')
+      expect(triageOf(wrapper, 0)).toBe('undecided, resolved')
     })
 
     it('opens the dialog of Mark false…, records the reason it was given, and returns the focus to the row\'s menu button', async () => {
@@ -840,7 +947,7 @@ describe('queuePage', () => {
         const { wrapper, router } = await page()
         await askFalse(wrapper, 2)
 
-        await router.push('/projects/acme-payments/findings?sort=file')
+        await router.push('/projects/acme-payments/findings?sort=level')
         await flushPromises()
         open()
         await flushPromises()
@@ -898,7 +1005,9 @@ describe('queuePage', () => {
 
       expect(said()[0]).toBe('Someone else decided this finding since you opened it: the page now shows their decision.')
       expect(mark()).toBe('failed')
-      expect(cell(wrapper, 0, 'Triage')).toBe('false: wrong claim')
+      expect(triageOf(wrapper, 0)).toBe('false: wrong claim')
+      // Every read of a finding says its order, as the list does: the platform's own default is another.
+      expect(new URL(fake.made('GET /v1/projects/acme-payments/findings/1')[0]!.url).searchParams.get('sort')).toBe('file')
     })
 
     it('says what a role that cannot decide is told, when the platform refuses', async () => {
@@ -938,7 +1047,7 @@ describe('queuePage', () => {
       const { wrapper } = await page()
       await select(wrapper, 1, 2, 3)
 
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
 
       expect(await fake.made(batch)[0]!.json()).toEqual({
@@ -958,9 +1067,9 @@ describe('queuePage', () => {
       fake.answer(batch, { body: { batch: 'b1', recorded: 1, outcomes: [{ outcome: 'recorded', project: 'acme-payments', finding: 1, decision: decision('n1', 'judgement', 'true') }] } })
       const { wrapper } = await page()
       await select(wrapper, 1)
-      button(bulkBar()!, 'Mark true')!.focus()
+      button(bulkBar()!, 'True')!.focus()
 
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
 
       expect(grid()!.contains(document.activeElement)).toBe(true)
@@ -969,9 +1078,9 @@ describe('queuePage', () => {
     it('clears the selection with its button, and puts the focus on the grid', async () => {
       const { wrapper } = await page()
       await select(wrapper, 1, 2)
-      button(bulkBar()!, 'Clear selection')!.focus()
+      button(bulkBar()!, 'Clear')!.focus()
 
-      button(bulkBar()!, 'Clear selection')!.click()
+      button(bulkBar()!, 'Clear')!.click()
       await flushPromises()
 
       expect(bulkBar()).toBeNull()
@@ -984,7 +1093,7 @@ describe('queuePage', () => {
       fake.answer(batch, { body: recordedAll('true') })
       const { wrapper } = await page()
       await select(wrapper, 1, 2, 3)
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
 
       fake.answer(batch, { body: { batch: 'b2', recorded: 3, outcomes: [
@@ -1012,7 +1121,7 @@ describe('queuePage', () => {
       const { wrapper } = await page()
       await select(wrapper, 1, 2, 3)
 
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
 
       expect(said()[0]).toBe('Recorded on 2 of 3: 1 finding was decided by someone else since you loaded them. The queue now shows their decisions.')
@@ -1029,7 +1138,7 @@ describe('queuePage', () => {
       const { wrapper } = await page()
       await select(wrapper, 1, 2)
 
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
 
       expect(said()[0]).toBe('Recorded on 0 of 2: 2 findings were decided by someone else since you loaded them. The queue now shows their decisions.')
@@ -1047,7 +1156,7 @@ describe('queuePage', () => {
       const { wrapper } = await page()
       await select(wrapper, 1, 2, 3)
 
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
 
       expect(said()[0]).toBe('Recorded on 1 of 3: 2 findings could not be decided; the queue now shows them as they are.')
@@ -1060,8 +1169,8 @@ describe('queuePage', () => {
       const { wrapper } = await page()
       await select(wrapper, 1, 2)
 
-      button(bulkBar()!, 'Mark false…')!.focus()
-      button(bulkBar()!, 'Mark false…')!.click()
+      button(bulkBar()!, 'False')!.focus()
+      button(bulkBar()!, 'False')!.click()
       await flushPromises()
       expect(document.getElementById(dialog()!.getAttribute('aria-labelledby')!)?.textContent).toBe('Why false? (2 findings)')
       await recordInDialog('Wrong claim', 'Record false')
@@ -1075,7 +1184,7 @@ describe('queuePage', () => {
     it('returns the focus to the bar\'s button when the dialog is cancelled', async () => {
       const { wrapper } = await page()
       await select(wrapper, 1)
-      const opener = button(bulkBar()!, 'Mark not exploitable…')!
+      const opener = button(bulkBar()!, 'Not exploitable')!
       opener.focus()
       opener.click()
       await flushPromises()
@@ -1093,7 +1202,7 @@ describe('queuePage', () => {
       const open = holdDialogs()
       const { wrapper } = await page()
       await select(wrapper, 1, 2)
-      const opener = button(bulkBar()!, 'Mark false…')!
+      const opener = button(bulkBar()!, 'False')!
       opener.focus()
       opener.click()
       await flushPromises()
@@ -1123,7 +1232,7 @@ describe('queuePage', () => {
       await wrapper.find('thead [role="checkbox"]').trigger('click')
       await flushPromises()
 
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
 
       expect(said()[0]).toBe('At most 100 findings at once: narrow the filter.')
@@ -1162,7 +1271,7 @@ describe('queuePage', () => {
       await flushPromises()
 
       expect(button(bulkBar()!, 'Select all 4 matching this filter')).toBeUndefined()
-      expect(document.activeElement).toBe(button(bulkBar()!, 'Mark true'))
+      expect(document.activeElement).toBe(button(bulkBar()!, 'True'))
     })
 
     it('does not offer to select what more than 100 findings match', async () => {
@@ -1200,7 +1309,8 @@ describe('queuePage', () => {
     expect(new URL(fake.made(payment).at(-1)!.url).searchParams.get('cursor')).toBe('c1')
     expect(wrapper.findAll('button').some(candidate => candidate.text() === 'Show more findings')).toBe(false)
     expect(bulkBar()!.textContent).toContain('1 selected')
-    expect(grid()!.getAttribute('aria-rowcount')).toBe('5')
+    // The head, four files' names and four findings.
+    expect(grid()!.getAttribute('aria-rowcount')).toBe('9')
   })
 
   it('puts the focus on the first row Show more findings added, when its button leaves with the last page', async () => {
@@ -1258,26 +1368,34 @@ describe('queuePage', () => {
       expect(wrapper.text()).not.toContain('Projects did not load')
     })
 
-    it('reads /v1/findings, says what the organization holds, and puts the Project column first, each finding linking to its project\'s', async () => {
+    it('reads /v1/findings, says what the organization holds, and heads each file with its project, each finding linking to its project\'s', async () => {
       const { wrapper } = await page('/findings')
 
+      expect(wrapper.find('h1').text()).toBe('Findings of every project')
       expect(wrapper.find('header p').text()).toBe('2 projects · 15 undecided of 29 open')
       expect(grid()!.getAttribute('aria-label')).toBe('Findings across projects')
-      expect(wrapper.findAll('thead th').map(th => th.text())).toEqual(['', 'Project', 'Level', 'Finding', 'Profile', 'Votes', 'Triage', 'Seen', 'Triage'])
-      expect(bodyRows(wrapper).map(tr => tr.find('[data-label="Project"]').text())).toEqual(['Acme web', 'Acme payments'])
+      expect(headings(wrapper)).toEqual(['Acme web src/file-7.ts', 'Acme payments src/file-7.ts'])
+      // A heading is seen before its rows and not read on the way through them: the row's line names the project too.
+      expect(bodyRows(wrapper).map(tr => tr.find('.qp-pill .sr-only').text())).toEqual(['Acme web, 70 in src/file-7.ts: finding #7, undecided', 'Acme payments, 70 in src/file-7.ts: finding #7, undecided'])
       expect(bodyRows(wrapper).map(tr => tr.find('a[href*="/findings/"]').attributes('href'))).toEqual(['/projects/acme-web/findings/7', '/projects/acme-payments/findings/7'])
       expect(wrapper.find('header a').attributes('href')).toBe('/upload')
     })
 
+    it('says each row\'s project before its file under the claim, when no heading does', async () => {
+      const { wrapper } = await page('/findings?sort=level')
+
+      expect(bodyRows(wrapper).map(tr => tr.find('[data-place]').text().replace(/\s+/g, ' '))).toEqual(['Acme web src/file-7.ts', 'Acme payments src/file-7.ts'])
+    })
+
     it('links each finding with the filter less its project words and the sort, so the finding page walks that finding\'s own project', async () => {
-      const { wrapper } = await page('/findings?q=status%3Aall%20project%3Aacme-web%20file%3Asrc&sort=file')
+      const { wrapper } = await page('/findings?q=status%3Aall%20project%3Aacme-web%20file%3Asrc&sort=level')
 
       const links = bodyRows(wrapper).map(tr => new URL(tr.find('a[href*="/findings/"]').attributes('href')!, 'https://example.com'))
       expect(links.map(link => link.pathname)).toEqual(['/projects/acme-web/findings/7', '/projects/acme-payments/findings/7'])
-      expect(links.map(link => [link.searchParams.get('q'), link.searchParams.get('sort')])).toEqual([['status:all judgement:undecided file:src', 'file'], ['status:all judgement:undecided file:src', 'file']])
+      expect(links.map(link => [link.searchParams.get('q'), link.searchParams.get('sort')])).toEqual([['status:all judgement:undecided file:src', 'level'], ['status:all judgement:undecided file:src', 'level']])
     })
 
-    it('draws the Project select first, which writes the project word', async () => {
+    it('draws the Project choice, which writes the project word', async () => {
       const { wrapper, router } = await page('/findings')
 
       await wrapper.find('select[id$="-project"]').setValue('acme-web')
@@ -1290,12 +1408,12 @@ describe('queuePage', () => {
     it('offers the profiles of the project the filter names, and only those of the rows once the word is taken away', async () => {
       fake.answer('GET /v1/stats/open', { body: { asOf: '2026-12-09T10:00:00Z', by: 'profile', groups: [{ key: 'security' }, { key: 'code-review' }] } })
       const { wrapper } = await page('/findings?q=status%3Aopen%20judgement%3Aundecided%20project%3Aacme-web')
-      expect(profileSelect(wrapper)).toEqual(['All', 'code-review', 'security'])
+      expect(profileSelect(wrapper)).toEqual(['any profile', 'code-review', 'security'])
 
       await wrapper.find('select[id$="-project"]').setValue('all')
       await flushPromises()
 
-      expect(profileSelect(wrapper)).toEqual(['All', 'security'])
+      expect(profileSelect(wrapper)).toEqual(['any profile', 'security'])
     })
 
     it('keeps the Project select on an archived project the filter names, which the active list does not hold', async () => {
@@ -1303,7 +1421,7 @@ describe('queuePage', () => {
 
       const select = wrapper.find('select[id$="-project"]')
       expect((select.element as HTMLSelectElement).value).toBe('old-project')
-      expect(select.findAll('option').map(option => option.text())).toEqual(['All', 'Acme payments', 'Acme web', 'old-project'])
+      expect(select.findAll('option').map(option => option.text())).toEqual(['every project', 'Acme payments', 'Acme web', 'old-project'])
     })
 
     it('records a decision on each finding in the project its row names, and tells two findings with one number apart', async () => {
@@ -1316,7 +1434,7 @@ describe('queuePage', () => {
       await flushPromises()
       expect(bulkBar()!.textContent).toContain('2 selected')
 
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
 
       expect((await fake.made(batch)[0]!.json()).items.map((item: { project: string }) => item.project)).toEqual(['acme-web', 'acme-payments'])
@@ -1391,7 +1509,7 @@ describe('queuePage', () => {
       fake.answer(batch, problem(500, 'internal', 'The platform failed.'))
       const { wrapper } = await page()
       await select(wrapper, 1, 2, 3)
-      const records = button(bulkBar()!, 'Mark true')!
+      const records = button(bulkBar()!, 'True')!
       records.focus()
       // The platform recorded the first finding before it failed.
       fake.answer(payment, { body: queue([...decided('true', 1), row(2), row(3)]) })
@@ -1413,7 +1531,7 @@ describe('queuePage', () => {
       fake.answer(batch, { body: { batch: 'b1', recorded: 3, outcomes: [1, 2, 3].map(n => ({ outcome: 'recorded', project: 'acme-payments', finding: n, decision: decision(`n${n}`, 'judgement', 'true') })) } })
       const { wrapper } = await page()
       await select(wrapper, 1, 2, 3)
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
       expect(triageCells(wrapper)).toEqual(['true', 'true', 'true'])
       let posts = 0
@@ -1435,7 +1553,7 @@ describe('queuePage', () => {
       fake.answer(batch, problem(422, 'decision.invalid', 'reason: false needs wrong-claim or checked-elsewhere'))
       const { wrapper } = await page()
       await select(wrapper, 1, 2)
-      button(bulkBar()!, 'Mark false…')!.click()
+      button(bulkBar()!, 'False')!.click()
       await flushPromises()
 
       await recordInDialog('Wrong claim', 'Record false')
@@ -1468,7 +1586,7 @@ describe('queuePage', () => {
       fake.answer(batch, { body: { batch: 'b1', recorded: 1, outcomes: [{ outcome: 'recorded', project: 'acme-payments', finding: 1, decision: decision('n1', 'judgement', 'true') }] } })
       const { wrapper, router } = await page()
       await select(wrapper, 1)
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await flushPromises()
       expect(standingUndos()).toHaveLength(1)
 
@@ -1536,7 +1654,7 @@ describe('queuePage', () => {
 
       expect(bulkBar()).toBeNull()
       expect(standingUndos()).toEqual([])
-      expect(bodyRows(wrapper).map(tr => tr.find('th').text())).toEqual(['Web claim.src/file-1.ts:10 · #1'])
+      expect(bodyRows(wrapper).map(tr => tr.find('th').text())).toEqual(['Web claim.#1, #2–#4 in 3 runs'])
       expect(wrapper.find('header p').text()).toBe('Acme web · 3 undecided of 5 open')
       expect(wrapper.findAll('[aria-selected="true"]')).toHaveLength(0)
     })
@@ -1582,7 +1700,7 @@ describe('queuePage', () => {
       fake.answer(batch, { body: { batch: 'b1', recorded: 1, outcomes: [{ outcome: 'recorded', project: 'acme-payments', finding: 1, decision: decision('n1', 'judgement', 'true') }] } })
       const { wrapper, router } = await page()
       await select(wrapper, 1)
-      button(bulkBar()!, 'Mark true')!.click()
+      button(bulkBar()!, 'True')!.click()
       await wrapper.findAll('button').find(candidate => candidate.text() === 'Show more findings')!.trigger('click')
       await flushPromises()
 
@@ -1597,20 +1715,22 @@ describe('queuePage', () => {
       expect(bodyRows(wrapper)[0]!.text()).toContain('Web claim.')
     })
 
-    it('goes from the project\'s queue to the organization\'s and back, each with its own columns and rows', async () => {
+    it('goes from the project\'s queue to the organization\'s and back, each with its own title, headings and rows', async () => {
       const { wrapper, router } = await page()
       await select(wrapper, 1)
 
       await router.push('/findings')
       await flushPromises()
       expect(bulkBar()).toBeNull()
-      expect(wrapper.findAll('thead th').map(th => th.text())).toContain('Project')
+      expect(wrapper.find('h1').text()).toBe('Findings of every project')
+      expect(headings(wrapper)).toEqual(['Acme web src/file-5.ts'])
       expect(bodyRows(wrapper)).toHaveLength(1)
       expect(wrapper.find('header p').text()).toBe('2 projects · 15 undecided of 29 open')
 
       await router.push('/projects/acme-payments/findings')
       await flushPromises()
-      expect(wrapper.findAll('thead th').map(th => th.text())).not.toContain('Project')
+      expect(wrapper.find('h1').text()).toBe('Findings')
+      expect(headings(wrapper)).toEqual(['src/file-1.ts', 'src/file-2.ts', 'src/file-3.ts'])
       expect(bodyRows(wrapper)).toHaveLength(3)
     })
 
