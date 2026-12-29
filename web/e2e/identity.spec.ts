@@ -49,11 +49,11 @@ test('a person confirms a proposal and the two findings become one', async ({ pa
   await expect(ask).toBeVisible()
   await ask.getByRole('link').click()
   await expect(page.locator('[data-chip]')).toHaveText('Possible matches')
-  await expect(page.locator('tbody tr')).toHaveCount(2)
+  await expect(page.locator('tbody tr[data-key]')).toHaveCount(2)
   expect(await listed(slug, 'status:all judgement:all identity:proposed')).toEqual([older, fresh])
 
   // The new finding's page says what the platform asks, and draws the two findings' evidence side by side.
-  await page.locator('tbody tr').filter({ hasText: new RegExp(`#${fresh}\\b`) }).getByRole('link').first().click()
+  await page.locator('tbody tr[data-key]').filter({ hasText: new RegExp(`#${fresh}\\b`) }).getByRole('link').first().click()
   await expect(claim(page)).toBeVisible()
   await expect(page.getByText(`first seen run #2 · in 1 run · identity: possibly the same as #${older}`)).toBeVisible()
   await expect(proposal(page).locator('h2')).toHaveText('Possibly the same finding')
@@ -122,7 +122,7 @@ test('a split proposal leaves both findings listed', async ({ page }) => {
   expect(await listed(slug, 'status:all judgement:all')).toEqual([older, fresh])
   expect(await listed(slug, 'status:all judgement:all identity:proposed')).toEqual([])
   await page.goto(`/projects/${slug}/findings?q=status:all+judgement:all`)
-  await expect(page.locator('tbody tr')).toHaveCount(2)
+  await expect(page.locator('tbody tr[data-key]')).toHaveCount(2)
   await page.goto(`/projects/${slug}`)
   await expect(page.getByText(/possible match/)).toHaveCount(0)
 

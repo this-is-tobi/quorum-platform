@@ -144,20 +144,23 @@ export function isFiltered(q: string): boolean {
   return writeQ(parseQ(q)) !== defaultQ
 }
 
-/** The orders the platform's queue takes, the first of them the default. */
-const sorts = ['level', 'first-seen', 'last-seen', 'file'] as const
+/** The orders the platform's queue takes, the first of them the app's default. */
+const sorts = ['file', 'level', 'first-seen', 'last-seen'] as const
 export type Sort = typeof sorts[number]
 
-/** The sort the address names; the default for none, or for one the platform does not take. */
+/**
+ * The sort the address names; by file for none, or for one the platform does not take. The platform's own default is by
+ * level, so every read of a queue says its sort.
+ */
 export function parseSort(value: unknown): Sort {
-  return typeof value === 'string' && oneOf(sorts, value) ? value : 'level'
+  return typeof value === 'string' && oneOf(sorts, value) ? value : 'file'
 }
 
-/** The address' query for a filter line and a sort: the default of either is left out, so that the default queue has a plain address. */
+/** The address' query for a filter line and a sort: the app's default of either is left out, so that the default queue has a plain address. */
 export function queueQuery(q: string, sort: Sort): LocationQueryRaw {
   return {
     ...(q === defaultQ ? {} : { q }),
-    ...(sort === 'level' ? {} : { sort }),
+    ...(sort === 'file' ? {} : { sort }),
   }
 }
 
@@ -169,5 +172,5 @@ export const proposedAcross: QueueFilter = { q: writeQ({ ...parseQ(defaultQ), st
 
 /** The queue of one run's findings, whatever their status or judgement: the address' query that opens `run:<n> status:all judgement:all`. */
 export function runQueue(run: number): LocationQueryRaw {
-  return queueQuery(writeQ({ ...parseQ(defaultQ), status: 'all', judgement: 'all', run }), 'level')
+  return queueQuery(writeQ({ ...parseQ(defaultQ), status: 'all', judgement: 'all', run }), 'file')
 }

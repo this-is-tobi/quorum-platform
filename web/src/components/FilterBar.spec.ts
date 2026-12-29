@@ -27,6 +27,12 @@ function labelled(name: string) {
 const select = (name: string) => labelled(name) as HTMLSelectElement
 const field = (name: string) => labelled(name) as HTMLInputElement
 const text = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, ' ').trim()
+const button = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(candidate => candidate.textContent?.trim() === name)
+const more = () => button('More filters')!
+// What `More filters` opens, which stays in the page while it is closed.
+const panel = () => document.getElementById(more().getAttribute('aria-controls')!)!
+const open = () => more().getAttribute('aria-expanded') === 'true' && panel().style.display !== 'none'
+const discarded = () => field('Show discarded findings') as unknown as HTMLButtonElement
 
 async function choose(control: HTMLSelectElement, value: string) {
   control.value = value
@@ -52,46 +58,91 @@ afterEach(() => {
 })
 
 describe('filterBar', () => {
-  it('draws the filter line, five controls with their labels, the switch, the sort and how many it shows', async () => {
+  it('reads as a sentence whose choices each have a name, with how many it shows of how many', async () => {
     await bar()
 
-    expect(field('Filter').value).toBe('status:open judgement:undecided')
-    expect(select('Status').value).toBe('open')
-    expect([...select('Status').options].map(option => option.textContent)).toEqual(['Open', 'Resolved', 'All'])
     expect(select('Judgement').value).toBe('undecided')
-    expect([...select('Judgement').options].map(option => option.textContent)).toEqual(['Undecided', 'True', 'False', 'Not exploitable', 'All'])
+    expect([...select('Judgement').options].map(option => option.textContent!.trim())).toEqual(['undecided', 'true', 'not exploitable', 'false', 'every judgement'])
     expect(select('Profile').value).toBe('all')
-    expect([...select('Profile').options].map(option => option.textContent)).toEqual(['All', 'best-practices', 'security'])
-    expect(select('Level').value).toBe('all')
-    expect([...select('Level').options].map(option => option.textContent)).toEqual(['All', 'High', 'Medium', 'Low', 'Unreviewed'])
-    expect(field('Path').placeholder).toBe('contains…')
-    expect(document.body.querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('false')
-    expect(text(document.body)).toContain('Show discarded findings')
-    expect(select('Sort').value).toBe('level')
-    expect([...select('Sort').options].map(option => option.textContent)).toEqual(['Level, then latest seen', 'Oldest first', 'Newest first', 'Path'])
+    expect([...select('Profile').options].map(option => option.textContent!.trim())).toEqual(['any profile', 'best-practices', 'security'])
+    expect(select('Confidence').value).toBe('all')
+    expect([...select('Confidence').options].map(option => option.textContent!.trim())).toEqual(['any confidence', 'high confidence', 'medium confidence', 'low confidence', 'unreviewed'])
+    expect(select('Order').value).toBe('file')
+    expect([...select('Order').options].map(option => option.textContent!.trim())).toEqual(['file', 'confidence', 'oldest first', 'newest first'])
+    expect(text(select('Judgement').closest('[data-sentence]'))).toMatch(/^Show .*from .*at .*by /)
     expect(text(document.body)).toContain('12 of 24')
-    expect(document.body.querySelector('select[name], select')!.closest('[data-slot="native-select-wrapper"]')).not.toBeNull()
   })
 
-  it('has no Project select in a project, and puts it first across projects, over the projects it was given', async () => {
+  it('says how many the chosen judgement shows when the page holds that count, and the word alone for the others', async () => {
+    await bar('/projects/acme/findings', { selectedCount: 12 })
+
+    expect([...select('Judgement').options].map(option => option.textContent!.trim())).toEqual(['undecided, 12', 'true', 'not exploitable', 'false', 'every judgement'])
+  })
+
+  it('has no Project choice in a project, and puts it before the order across projects, over the projects it was given', async () => {
     await bar()
     expect(labelled('Project')).toBeNull()
     mounted!.unmount()
 
     await bar('/findings?q=status:open+judgement:undecided+project:beta', { scope: 'org', projects: [{ slug: 'acme', name: 'Acme' }, { slug: 'beta', name: 'Beta' }] })
 
-    const labels = [...document.body.querySelectorAll('label')].map(label => label.textContent?.trim())
-    expect(labels.indexOf('Project')).toBe(1)
-    expect(labels.indexOf('Filter')).toBe(0)
+    const names = [...document.body.querySelectorAll('[data-sentence] label')].map(label => text(label))
+    expect(names).toEqual(['Judgement', 'Profile', 'Confidence', 'Project', 'Order'])
+    expect(text(select('Judgement').closest('[data-sentence]'))).toMatch(/at .*in .*by /)
     expect(select('Project').value).toBe('beta')
-    expect([...select('Project').options].map(option => [option.value, option.textContent])).toEqual([['all', 'All'], ['acme', 'Acme'], ['beta', 'Beta']])
+    expect([...select('Project').options].map(option => [option.value, option.textContent!.trim()])).toEqual([['all', 'every project'], ['acme', 'Acme'], ['beta', 'Beta']])
+  })
+
+  it('keeps the status, the path, the discarded findings and the typed line behind More filters, closed until asked', async () => {
+    await bar()
+    expect(more().getAttribute('aria-expanded')).toBe('false')
+    expect(panel().style.display).toBe('none')
+
+    more().click()
+    await flushPromises()
+
+    expect(open()).toBe(true)
+    expect(panel().contains(select('Status'))).toBe(true)
+    expect([...select('Status').options].map(option => option.textContent!.trim())).toEqual(['open', 'resolved', 'open and resolved'])
+    expect(select('Status').value).toBe('open')
+    expect(field('Part of the path').placeholder).toBe('contains…')
+    expect(panel().contains(field('Part of the path'))).toBe(true)
+    expect(discarded().getAttribute('role')).toBe('checkbox')
+    expect(discarded().getAttribute('aria-checked')).toBe('false')
+    expect(field('The filter, typed').value).toBe('status:open judgement:undecided')
+    expect(panel().contains(field('The filter, typed'))).toBe(true)
+
+    more().click()
+    await flushPromises()
+    expect(open()).toBe(false)
+  })
+
+  it.each([
+    ['a status', 'status:resolved'],
+    ['a part of the path', 'file:src'],
+    ['the discarded findings', 'list:all'],
+    ['a word of its own', 'owner:me'],
+  ])('is open when the address sets %s, which only it shows', async (_, word) => {
+    await bar(`/projects/acme/findings?q=${encodeURIComponent(word)}`)
+
+    expect(open()).toBe(true)
+  })
+
+  it('stays closed for what the sentence or a chip already shows, and opens when the address comes to set more', async () => {
+    const { router } = await bar('/projects/acme/findings?q=judgement:true+level:high+profile:security+run:2&sort=level')
+    expect(open()).toBe(false)
+
+    await router.push('/projects/acme/findings?q=status:all')
+    await flushPromises()
+
+    expect(open()).toBe(true)
   })
 
   it('offers a project the filter names that the list does not hold, an archived one, so that the select is never blank while it applies', async () => {
     await bar('/findings?q=status:open+judgement:undecided+project:old', { scope: 'org', projects: [{ slug: 'acme', name: 'Acme' }, { slug: 'beta', name: 'Beta' }] })
 
     expect(select('Project').value).toBe('old')
-    expect([...select('Project').options].map(option => [option.value, option.textContent])).toEqual([['all', 'All'], ['acme', 'Acme'], ['beta', 'Beta'], ['old', 'old']])
+    expect([...select('Project').options].map(option => [option.value, option.textContent!.trim()])).toEqual([['all', 'every project'], ['acme', 'Acme'], ['beta', 'Beta'], ['old', 'old']])
     mounted!.unmount()
 
     await bar('/findings?q=project:beta', { scope: 'org', projects: [{ slug: 'acme', name: 'Acme' }, { slug: 'beta', name: 'Beta' }] })
@@ -112,12 +163,21 @@ describe('filterBar', () => {
     expect(router.currentRoute.value.query).toEqual({ q: 'status:open judgement:all owner:me' })
     await choose(select('Status'), 'resolved')
     await choose(select('Profile'), 'security')
-    await choose(select('Level'), 'high')
+    await choose(select('Confidence'), 'high')
     expect(router.currentRoute.value.query).toEqual({ q: 'status:resolved judgement:all profile:security level:high owner:me' })
 
     router.back()
     await flushPromises()
     expect(router.currentRoute.value.query.q).toBe('status:resolved judgement:all profile:security owner:me')
+  })
+
+  it('takes a line of white space the server parts words with for the default one, and keeps U+FEFF as a word', async () => {
+    await bar(`/projects/acme/findings?q=${encodeURIComponent(`${nextLine} `)}`)
+    expect(field('The filter, typed').value).toBe('status:open judgement:undecided')
+    mounted!.unmount()
+
+    await bar(`/projects/acme/findings?q=${encodeURIComponent(mark)}`)
+    expect(field('The filter, typed').value).toBe(mark)
   })
 
   it('leaves the address plain at the default line, and keeps the sort in it', async () => {
@@ -128,23 +188,24 @@ describe('filterBar', () => {
     expect(router.currentRoute.value.query).toEqual({ sort: 'first-seen' })
   })
 
-  it('writes the switch as list:all, and takes it away', async () => {
+  it('writes the checkbox of the discarded findings as list:all, and takes it away', async () => {
     const { router } = await bar()
-    const toggle = document.body.querySelector<HTMLElement>('[role="switch"]')!
 
-    toggle.click()
+    discarded().click()
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ q: 'status:open judgement:undecided list:all' })
+    expect(discarded().getAttribute('aria-checked')).toBe('true')
 
-    await bar('/projects/acme/findings?q=status:open+judgement:undecided+list:all')
-    expect(document.body.querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('true')
+    discarded().click()
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
   })
 
   it('writes the path after 300 ms without typing, and not before', async () => {
     const { router } = await bar()
 
-    await type(field('Path'), 'src')
-    await type(field('Path'), 'src/api')
+    await type(field('Part of the path'), 'src')
+    await type(field('Part of the path'), 'src/api')
     await vi.advanceTimersByTimeAsync(299)
     expect(router.currentRoute.value.query).toEqual({})
     await vi.advanceTimersByTimeAsync(1)
@@ -156,40 +217,40 @@ describe('filterBar', () => {
   it('takes the white space out of a path, which a word of the line cannot hold', async () => {
     const { router } = await bar()
 
-    await type(field('Path'), `src a${mark}p${nextLine}i`)
+    await type(field('Part of the path'), `src a${mark}p${nextLine}i`)
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
 
     expect(router.currentRoute.value.query.q).toBe(`status:open judgement:undecided file:srca${mark}pi`)
   })
 
-  it('writes the sort into the address, and leaves the filter as it is', async () => {
+  it('writes the order into the address, by file being the plain one, and leaves the filter as it is', async () => {
     const { router } = await bar('/projects/acme/findings?q=status:all+judgement:all')
 
-    await choose(select('Sort'), 'first-seen')
-    expect(router.currentRoute.value.query).toEqual({ q: 'status:all judgement:all', sort: 'first-seen' })
-    await choose(select('Sort'), 'level')
+    await choose(select('Order'), 'level')
+    expect(router.currentRoute.value.query).toEqual({ q: 'status:all judgement:all', sort: 'level' })
+    await choose(select('Order'), 'file')
     expect(router.currentRoute.value.query).toEqual({ q: 'status:all judgement:all' })
   })
 
-  it('follows the sort and the line of the address', async () => {
-    const { router } = await bar('/projects/acme/findings?sort=file')
-    expect(select('Sort').value).toBe('file')
+  it('follows the order and the line of the address', async () => {
+    const { router } = await bar('/projects/acme/findings?sort=level')
+    expect(select('Order').value).toBe('level')
 
     await router.push('/projects/acme/findings?q=status:resolved+judgement:all+level:low')
     await flushPromises()
 
-    expect(field('Filter').value).toBe('status:resolved judgement:all level:low')
+    expect(field('The filter, typed').value).toBe('status:resolved judgement:all level:low')
     expect(select('Status').value).toBe('resolved')
-    expect(select('Level').value).toBe('low')
-    expect(select('Sort').value).toBe('level')
+    expect(select('Confidence').value).toBe('low')
+    expect(select('Order').value).toBe('file')
   })
 
   it('applies a typed line in the words the server reads in it', async () => {
     const { router } = await bar()
 
-    await type(field('Filter'), `  judgement:all${nextLine}folder:src/a${mark}b `)
-    field('Filter').closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await type(field('The filter, typed'), `  judgement:all${nextLine}folder:src/a${mark}b `)
+    field('The filter, typed').closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await flushPromises()
 
     expect(router.currentRoute.value.query).toEqual({ q: `judgement:all folder:src/a${mark}b` })
@@ -198,16 +259,16 @@ describe('filterBar', () => {
   it('applies the line as it was typed with Enter, and nothing before', async () => {
     const { router } = await bar()
 
-    await type(field('Filter'), 'judgement:all colour:red')
+    await type(field('The filter, typed'), 'judgement:all colour:red')
     expect(router.currentRoute.value.query).toEqual({})
-    field('Filter').closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    field('The filter, typed').closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await flushPromises()
 
     expect(router.currentRoute.value.query).toEqual({ q: 'judgement:all colour:red' })
     expect(select('Judgement').value).toBe('all')
 
-    await type(field('Filter'), '  status:open   judgement:undecided ')
-    field('Filter').closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await type(field('The filter, typed'), '  status:open   judgement:undecided ')
+    field('The filter, typed').closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({})
   })
@@ -251,14 +312,14 @@ describe('filterBar', () => {
     await bar('/projects/acme/findings?q=folder:.')
 
     expect([...document.body.querySelectorAll('[data-chip]')].map(chip => text(chip))).toEqual(['at the root'])
-    expect(field('Path').value).toBe('')
+    expect(field('Part of the path').value).toBe('')
   })
 
   it('shows the proposals filter of a Needs attention link as a chip, removed by its button', async () => {
     const { router } = await bar('/projects/acme/findings?q=status:all+judgement:all+identity:proposed')
 
     expect([...document.body.querySelectorAll('[data-chip]')].map(chip => text(chip))).toEqual(['Possible matches'])
-    expect(field('Filter').value).toBe('status:all judgement:all identity:proposed')
+    expect(field('The filter, typed').value).toBe('status:all judgement:all identity:proposed')
 
     document.body.querySelector<HTMLElement>('[data-chip] button')!.click()
     await flushPromises()
@@ -269,7 +330,7 @@ describe('filterBar', () => {
     const { router } = await bar('/projects/acme/findings?q=status:open+judgement:all+suppression:suppressed')
 
     expect([...document.body.querySelectorAll('[data-chip]')].map(chip => text(chip))).toEqual(['suppressed'])
-    expect(field('Filter').value).toBe('status:open judgement:all suppression:suppressed')
+    expect(field('The filter, typed').value).toBe('status:open judgement:all suppression:suppressed')
     expect(document.body.querySelector('[data-chip] button')!.getAttribute('aria-label')).toBe('Remove the filter suppressed')
 
     document.body.querySelector<HTMLElement>('[data-chip] button')!.click()
@@ -281,7 +342,7 @@ describe('filterBar', () => {
     expect([...document.body.querySelectorAll('[data-chip]')].map(chip => text(chip))).toEqual(['with suppressed'])
   })
 
-  it('puts the focus on the next chip\'s button when a chip leaves, else the previous one\'s, else the Filter line', async () => {
+  it('puts the focus on the next chip\'s button when a chip leaves, else the previous one\'s, else the first choice', async () => {
     await bar('/projects/acme/findings?q=status:open+judgement:undecided+run:16+new:3+age:31-90')
     const buttons = () => [...document.body.querySelectorAll<HTMLElement>('[data-chip] button')]
     const names = () => buttons().map(button => button.getAttribute('aria-label'))
@@ -301,10 +362,10 @@ describe('filterBar', () => {
     buttons()[0]!.click()
     await flushPromises()
     expect(buttons()).toHaveLength(0)
-    expect(document.activeElement).toBe(field('Filter'))
+    expect(document.activeElement).toBe(select('Judgement'))
   })
 
-  it('puts the focus on the Filter line when Clear filters leaves', async () => {
+  it('puts the focus on the first choice when Clear filters leaves', async () => {
     await bar('/projects/acme/findings?q=status:all+judgement:all+run:2')
     const clear = [...document.body.querySelectorAll<HTMLElement>('button')].find(button => button.textContent?.trim() === 'Clear filters')!
 
@@ -312,8 +373,8 @@ describe('filterBar', () => {
     clear.click()
     await flushPromises()
 
-    expect([...document.body.querySelectorAll('button')].some(button => button.textContent?.trim() === 'Clear filters')).toBe(false)
-    expect(document.activeElement).toBe(field('Filter'))
+    expect(button('Clear filters')).toBeUndefined()
+    expect(document.activeElement).toBe(select('Judgement'))
   })
 
   it('words an age with no end, and draws no chip for no such filter', async () => {
@@ -330,12 +391,12 @@ describe('filterBar', () => {
     expect([...document.body.querySelectorAll('button')].some(button => button.textContent?.trim() === 'Clear filters')).toBe(false)
     mounted!.unmount()
 
-    const { router } = await bar('/projects/acme/findings?q=status:all+judgement:all+run:2&sort=file')
+    const { router } = await bar('/projects/acme/findings?q=status:all+judgement:all+run:2&sort=level')
     const clear = [...document.body.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Clear filters')!
     clear.click()
     await flushPromises()
 
-    expect(router.currentRoute.value.query).toEqual({ sort: 'file' })
+    expect(router.currentRoute.value.query).toEqual({ sort: 'level' })
   })
 
   it('does not call the same filter in another order a change', async () => {
@@ -344,13 +405,118 @@ describe('filterBar', () => {
     expect([...document.body.querySelectorAll('button')].some(button => button.textContent?.trim() === 'Clear filters')).toBe(false)
   })
 
-  it('shows the title of a filter the platform refused in an alert, under the line, as text', async () => {
-    await bar('/projects/acme/findings?q=colour:red', { problem: `Unknown filter colour${String.fromCharCode(0x202E)}: use status.` })
+  it('opens More filters on a filter the platform refused, and says its title under the typed line, as text', async () => {
+    await bar('/projects/acme/findings', { problem: `Unknown filter colour${String.fromCharCode(0x202E)}: use status.` })
 
+    expect(open()).toBe(true)
+    const line = field('The filter, typed')
     const alert = document.body.querySelector('[role="alert"]')!
-    expect(alert.getAttribute('data-slot')).toBe('alert')
     expect(text(alert)).toBe('Unknown filter colour<U+202E>: use status.')
-    expect(alert.compareDocumentPosition(field('Filter')) & Node.DOCUMENT_POSITION_PRECEDING).toBe(Node.DOCUMENT_POSITION_PRECEDING)
+    expect(line.getAttribute('aria-invalid')).toBe('true')
+    expect(line.getAttribute('aria-describedby')).toBe(alert.id)
+    expect(alert.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_PRECEDING).toBe(Node.DOCUMENT_POSITION_PRECEDING)
+  })
+
+  it('opens More filters when a refusal comes after the page is drawn, and says none once it is gone', async () => {
+    const { wrapper } = await bar()
+    expect(open()).toBe(false)
+
+    await wrapper.setProps({ problem: 'Unknown filter colour: use status.' })
+    expect(open()).toBe(true)
+
+    await wrapper.setProps({ problem: '' })
+    expect(document.body.querySelector('[role="alert"]')).toBeNull()
+    expect(field('The filter, typed').hasAttribute('aria-invalid')).toBe(false)
+  })
+
+  it.each([
+    ['a filter the address sets', '/projects/acme/findings?q=status:resolved', { problem: '' }],
+    ['a line the platform refused', '/projects/acme/findings', { problem: 'Unknown filter colour: use status.' }],
+  ])('keeps More filters open over %s, and says why the button does nothing', async (_what, at, props) => {
+    await bar(at, props)
+    expect(open()).toBe(true)
+    expect(more().getAttribute('aria-disabled')).toBe('true')
+    const description = document.getElementById(more().getAttribute('aria-describedby')!)!
+    expect(text(description)).toBe('It stays open while one of its filters is set.')
+    // Read as the button's description alone: in the reading order too, it would be read twice.
+    expect(description.hidden).toBe(true)
+
+    more().click()
+    await flushPromises()
+
+    expect(open()).toBe(true)
+    expect(document.body.querySelectorAll('[role="alert"]')).toHaveLength(props.problem ? 1 : 0)
+  })
+
+  it('lets a person open and close More filters while nothing holds it open', async () => {
+    await bar()
+    more().click()
+    await flushPromises()
+    expect(open()).toBe(true)
+    expect(more().hasAttribute('aria-disabled')).toBe(false)
+    expect(more().hasAttribute('aria-describedby')).toBe(false)
+
+    more().click()
+    await flushPromises()
+    expect(open()).toBe(false)
+  })
+
+  it('opens More filters again for every line that needs it, whatever was pressed before', async () => {
+    const { router } = await bar('/projects/acme/findings?q=file:src')
+    await router.push('/projects/acme/findings?q=status:resolved')
+    await flushPromises()
+    more().click()
+    await flushPromises()
+
+    router.back()
+    await flushPromises()
+
+    expect(router.currentRoute.value.query.q).toBe('file:src')
+    expect(open()).toBe(true)
+  })
+
+  it('closes More filters with the filters cleared, unless a person had opened it', async () => {
+    await bar('/projects/acme/findings?q=status:resolved')
+    button('Clear filters')!.click()
+    await flushPromises()
+    expect(open()).toBe(false)
+    mounted!.unmount()
+    document.body.replaceChildren()
+
+    await bar()
+    more().click()
+    await flushPromises()
+    await choose(select('Status'), 'resolved')
+    button('Clear filters')!.click()
+    await flushPromises()
+    expect(open()).toBe(true)
+    expect(more().hasAttribute('aria-disabled')).toBe(false)
+  })
+
+  it('does not close More filters under the person\'s focus when what held it open goes', async () => {
+    await bar('/projects/acme/findings?q=file:src')
+    const part = field('Part of the path')
+    part.focus()
+
+    await type(part, '')
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(open()).toBe(true)
+    expect(more().hasAttribute('aria-disabled')).toBe(false)
+    expect(document.activeElement).toBe(part)
+  })
+
+  it.each(['/projects/beta/findings', '/findings'])('starts More filters closed at %s, after a person opened it in a project', async (next) => {
+    const { wrapper, router } = await bar()
+    more().click()
+    await flushPromises()
+
+    await router.push(next)
+    await wrapper.setProps({ scope: next === '/findings' ? 'org' : 'project' })
+    await flushPromises()
+
+    expect(open()).toBe(false)
   })
 
   it('offers the profile of a line even when the project\'s profiles do not hold it', async () => {

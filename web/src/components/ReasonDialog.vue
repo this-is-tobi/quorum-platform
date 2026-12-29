@@ -109,13 +109,13 @@ function record() {
       </DialogHeader>
       <form class="grid gap-4" @submit.prevent="record">
         <FieldSet class="gap-2">
-          <FieldLegend :id="`${id}-legend`" variant="label" class="mb-0">
+          <FieldLegend :id="`${id}-legend`" variant="label" class="mb-2">
             {{ reasonGroup.legend }}
           </FieldLegend>
           <RadioGroup v-model="reason" required :aria-labelledby="`${id}-legend`" class="gap-2" :aria-invalid="unchosen || refusedReasons ? 'true' : undefined" :aria-describedby="reasonsDescribedBy || undefined">
-            <Label v-for="option in words.reasons" :key="option.value" :for="`${id}-${option.value}`" class="hover:bg-muted/60 has-[[data-state=checked]]:border-foreground has-[[data-state=checked]]:bg-muted cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 leading-5 font-normal transition-colors">
+            <Label v-for="option in words.reasons" :key="option.value" :for="`${id}-${option.value}`" class="border-input hover:border-foreground has-[[data-state=checked]]:border-foreground has-[[data-state=checked]]:bg-muted cursor-pointer items-center gap-3 rounded-lg border-[1.5px] px-4 py-2.5 leading-5 font-medium transition-colors has-[[data-state=checked]]:font-semibold">
               <RadioGroupItem :id="`${id}-${option.value}`" :value="option.value" class="size-6" />
-              <span class="pt-0.5">{{ option.words }}</span>
+              <span>{{ option.words }}</span>
             </Label>
           </RadioGroup>
           <p v-if="unchosen" :id="`${id}-choose`" role="alert" class="text-destructive text-sm">

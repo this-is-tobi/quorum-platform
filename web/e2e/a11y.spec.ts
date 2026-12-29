@@ -423,7 +423,7 @@ test.describe('the views of the shared server', () => {
     for (let row = 0; row < 10; row += 1) {
       await boxes.nth(row).click()
     }
-    await expect(page.getByRole('region', { name: 'Bulk triage' })).toContainText('10 selected')
+    await expect(page.getByRole('region', { name: 'Selected findings' })).toContainText('10 selected')
     await expectNoneHidden(page, 'Tab', 'the queue with ten rows selected', 25)
     await expectNoneHidden(page, 'Shift+Tab', 'the queue with ten rows selected, backwards', 25)
 
@@ -501,28 +501,30 @@ test.describe('the views of the shared server', () => {
 
     // Forced colours paint every background the canvas and every edge the text's colour, the transparent ones too: a state
     // told by a fill or by which pill has an edge is lost unless it names a system colour.
-    test('a switch shows whether it is on, and a pill whether it is chosen, under forced colours', async ({ page }) => {
+    test('a checkbox shows whether it is checked, and a pill whether it is chosen, under forced colours', async ({ page }) => {
       await open(page, viewNamed('queue'), shared)
       const system = await page.evaluate(() => {
         const probe = document.createElement('div')
         document.body.append(probe)
-        const colours = ['Canvas', 'CanvasText', 'Highlight', 'HighlightText'].map((name) => {
+        const colours = ['Canvas', 'CanvasText', 'Highlight'].map((name) => {
           probe.style.backgroundColor = name
           return getComputedStyle(probe).backgroundColor
         })
         probe.remove()
-        const [canvas, text, highlight, highlightText] = colours as [string, string, string, string]
-        return { canvas, text, highlight, highlightText }
+        const [canvas, text, highlight] = colours as [string, string, string]
+        return { canvas, text, highlight }
       })
 
-      const discarded = page.getByRole('switch', { name: 'Show discarded findings' })
-      const thumb = discarded.locator('[data-slot="switch-thumb"]')
-      await expect(discarded, 'the track of a switch that is off').toHaveCSS('background-color', system.canvas)
-      await expect(thumb, 'the thumb of a switch that is off').toHaveCSS('background-color', system.text)
+      // A box that is checked says it with its mark, which forced colours draw in the text's colour as they do its edge.
+      await page.getByRole('button', { name: 'More filters' }).click()
+      const discarded = page.getByRole('checkbox', { name: 'Show discarded findings' })
+      const mark = discarded.locator('svg')
+      await expect(discarded, 'the edge of a box that is off').toHaveCSS('border-top-color', system.text)
+      await expect(mark, 'the mark of a box that is off').toHaveCount(0)
       await discarded.click()
       await expect(discarded).toBeChecked()
-      await expect(discarded, 'the track of a switch that is on').toHaveCSS('background-color', system.highlight)
-      await expect(thumb, 'the thumb of a switch that is on').toHaveCSS('background-color', system.highlightText)
+      await expect(mark, 'the mark of a box that is on').toBeVisible()
+      await expect(mark, 'the colour of the mark').toHaveCSS('color', system.text)
 
       // The outline of the focus, reached by the keyboard, stays one that shows.
       await discarded.focus()
@@ -532,7 +534,7 @@ test.describe('the views of the shared server', () => {
       await expect(discarded).toHaveCSS('outline-style', 'solid')
       await expect(discarded).toHaveCSS('outline-width', '3px')
       await expect(discarded).not.toHaveCSS('outline-color', system.canvas)
-      // No page disables a switch today: the kit's dimming is what would say so, and forced colours leave it.
+      // A box that cannot be pressed is dimmed, which forced colours leave.
       await discarded.evaluate(element => element.setAttribute('disabled', ''))
       await expect(discarded).toHaveCSS('opacity', '0.5')
 

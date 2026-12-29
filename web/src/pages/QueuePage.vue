@@ -3,23 +3,21 @@ import type { ToastAction } from '~/composables/useToast'
 import type { Draft, Replaced, TriageAction } from '~/lib/decision'
 import type { Sort } from '~/lib/filters'
 import type { components } from '~/types/api'
-import { Ellipsis, FileCode, ListFilter, Upload } from '@lucide/vue'
+import { Ellipsis, FileCode } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import BulkBar from '~/components/BulkBar.vue'
 import DataTable from '~/components/DataTable.vue'
 import ExportButton from '~/components/ExportButton.vue'
 import FilterBar from '~/components/FilterBar.vue'
-import JudgementBadge from '~/components/JudgementBadge.vue'
-import LevelBadge from '~/components/LevelBadge.vue'
+import HalfCircle from '~/components/HalfCircle.vue'
+import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '~/components/ui/empty'
 import { Skeleton } from '~/components/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '~/components/ui/tooltip'
 import VotePips from '~/components/VotePips.vue'
 import { useBatchDecide } from '~/composables/useBatchDecide'
 import { useLoad } from '~/composables/useLoad'
@@ -31,15 +29,16 @@ import { useSession } from '~/composables/useSession'
 import { usePageToasts } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
 import { draftOf, itemKey, maxBatch, replacedBy, rowAfter, rowWith } from '~/lib/decision'
-import { defaultQ, isFiltered, parseQ, parseSort, queueQuery, writeQ } from '~/lib/filters'
+import { defaultQ, isFiltered, parseQ, parseSort, queueQuery, wordsOf, writeQ } from '~/lib/filters'
 import { focusLost } from '~/lib/focus'
 import { loadReasonDialogs } from '~/lib/reason-dialogs'
 import { rolesWith } from '~/lib/roles'
+import { freeSeats, rowRoom } from '~/lib/seats'
 import { shownText } from '~/lib/shown-text'
 import { triageLooks } from '~/lib/triage'
-import { uploadResult } from '~/lib/words/dashboard'
-import { claimWords } from '~/lib/words/finding'
-import { decisionWords } from '~/lib/words/judgement'
+import { findingWords, linePill, uploadResult } from '~/lib/words/dashboard'
+import { claimWords, placeWords } from '~/lib/words/finding'
+import { decisionWords, judgementValueWords, judgementWords } from '~/lib/words/judgement'
 import { failureWords, problemTitle } from '~/lib/words/problems'
 import { undo } from '~/lib/words/projects'
 import {
@@ -51,30 +50,32 @@ import {
   emptyStates,
   footer,
   gridLabel,
+  levelAndProfile,
   listSuppressed,
   loadingWhat,
   orgLine,
-  place,
   projectLine,
   proofsLine,
   recorded,
   recordedOn,
   rowMenu,
-  seenCell,
   selectFinding,
   showDiscarded,
   showMore,
   suppressedHidden,
+  titleAcross,
   tooMany,
+  underClaim,
 } from '~/lib/words/queue'
 import { pageNames } from '~/lib/words/shell'
+import { votesWords } from '~/lib/words/votes'
 
 /**
  * The queue (the design's 5.4): the findings of a project, or across projects, as the filter in the address keeps them, in
- * the order of its `sort`: the filter bar writes the address, a data grid draws the rows, and a person triages one
- * finding from its menu or several from the bulk bar, whose batch one `Undo` takes back. The filter line goes to the
- * API as written, which parses it and answers an unknown word in its own words (PF22): the page parses nothing it
- * sends. The page is one component for the project's queue and the queue across projects, and for every project: a new
+ * the order of its `sort`, by file when it names none: the filter writes the address, a data grid draws the rows, by file
+ * each file's under its name, and a person triages one finding from its menu or several from the bulk bar, whose batch one
+ * `Undo` takes back. The filter line goes to the API as written, which parses it and answers an unknown word in its own
+ * words (PF22): the page parses nothing it sends. The page is one component for the project's queue and the queue across projects, and for every project: a new
  * project or scope forgets everything of the last (rows, selection, dialogs, the toast's `Undo`) and drops any answer
  * that was still on its way for it. A decided row stays where it is and says what holds now; the queue is read again
  * when the person asks.
@@ -93,9 +94,9 @@ const { say, fail, partly, dismiss: dismissToast, forget: forgetToasts } = usePa
 
 const scope = computed(() => route.meta.scope)
 const slug = computed(() => scope.value === 'project' ? String(route.params.project) : undefined)
-// What the address says, as the API reads it: the line and the sort go to the API only when the address holds them.
-const rawQ = computed(() => typeof route.query.q === 'string' && route.query.q.trim() !== '' ? route.query.q : undefined)
-const rawSort = computed(() => typeof route.query.sort === 'string' ? route.query.sort : undefined)
+// What the address says, as the API reads it: the line goes to the API only when the address holds one that is more than
+// white space, and the order always, the app's default being by file and the platform's by level.
+const rawQ = computed(() => typeof route.query.q === 'string' && wordsOf(route.query.q).length > 0 ? route.query.q : undefined)
 const sort = computed(() => parseSort(route.query.sort))
 const state = computed(() => parseQ(rawQ.value ?? defaultQ))
 
@@ -104,12 +105,14 @@ const batchDecide = useBatchDecide(() => slug.value)
 const recording = computed(() => rowDecide.recording.value || batchDecide.recording.value)
 
 const rows = shallowRef<Row[]>([])
-const meta = shallowRef<Omit<Queue, 'rows'>>()
+// What the last answer said besides its rows, and the line and the order it was read for: the address may already name
+// others while the rows drawn are still these.
+const meta = shallowRef<Omit<Queue, 'rows'> & { line?: string, sort: Sort }>()
 const selected = ref(new Set<string>())
 const profiles = shallowRef<string[]>([])
 const loadingMore = useLoadMore(loadingWhat.more)
 const grid = useTemplateRef<{ focusStop: () => void, focusRow: (index: number) => void }>('grid')
-const filterBar = useTemplateRef<{ focusLine: () => void }>('filterBar')
+const filterBar = useTemplateRef<{ focusFilter: () => void }>('filterBar')
 // An empty state's button was pressed: when the read it asked for has come, the focus it held is put somewhere that stays.
 let settleAfterLoad = false
 
@@ -120,7 +123,7 @@ const rowKey = (row: Row) => itemKey(row.project?.slug ?? slug.value ?? '', row.
 const projectOf = (row: Row) => row.project?.slug ?? slug.value ?? ''
 
 async function fetchQueue(cursor?: string, limit?: number): Promise<Queue> {
-  const query = { q: rawQ.value, sort: rawSort.value === undefined ? undefined : sort.value, cursor, limit }
+  const query = { q: rawQ.value, sort: sort.value, cursor, limit }
   const { data } = slug.value === undefined
     ? await api.GET('/v1/findings', { params: { query } })
     : await api.GET('/v1/projects/{project}/findings', { params: { path: { project: slug.value }, query } })
@@ -133,7 +136,7 @@ async function fetchQueue(cursor?: string, limit?: number): Promise<Queue> {
 function take(queue: Queue, kept: Row[] = []) {
   const { rows: page, ...rest } = queue
   rows.value = [...kept, ...page]
-  meta.value = rest
+  meta.value = { ...rest, line: rawQ.value, sort: sort.value }
 }
 
 const load = useLoad(loadingWhat.queue, () => {
@@ -180,7 +183,7 @@ function forget() {
 // A new project or scope forgets what the last one showed (and every answer still on its way for it); a new filter or sort
 // keeps the rows until the new ones arrive. A route that is not the queue is the page going: nothing is read for it.
 const scopeKey = computed(() => scope.value === undefined ? undefined : `${scope.value}:${slug.value ?? ''}`)
-watch([scopeKey, rawQ, rawSort], ([key], [before]) => {
+watch([scopeKey, rawQ, sort], ([key], [before]) => {
   if (key === undefined) {
     return
   }
@@ -246,43 +249,31 @@ const heading = computed(() => {
 })
 const label = computed(() => shownText(gridLabel(scope.value === 'org' ? undefined : projects.current.value?.name ?? slug.value)))
 
-// The columns balance as the mockup's do: the claim and its path take what is left and are cut with an ellipsis (whole in the
-// DOM), the votes stay on one line, and what can wait leaves as the screen narrows: `Seen` under 1,280 px in a project's queue and
-// under 1,536 across projects. Across projects, `Profile` and the votes' pips leave under 1,280 px as well: at 1,024 px that grid
-// is 791 px wide with the claim at its 112-px minimum, in a card of 702. A project's queue keeps its `Profile` and fits. Under
-// 1,280 px the cells' padding is a little closer. Stacked, a row shows its profile and drops `Seen`.
 const columns = computed(() => [
-  ...scope.value === 'org' ? [{ key: 'project', label: columnWords.project, class: 'whitespace-nowrap max-xl:px-1.5' }] : [],
-  { key: 'level', label: columnWords.level, sortable: true, class: 'w-24 max-xl:px-1.5' },
-  { key: 'finding', label: columnWords.finding, rowHeader: true, class: 'w-full max-w-0 min-w-36 max-xl:min-w-28 max-xl:px-1.5' },
-  { key: 'profile', label: columnWords.profile, class: scope.value === 'org' ? 'whitespace-nowrap max-xl:px-1.5 sm:max-xl:hidden' : 'whitespace-nowrap max-xl:px-1.5' },
-  { key: 'votes', label: columnWords.votes, class: 'max-w-64 whitespace-nowrap max-xl:max-w-52 max-xl:px-1.5' },
-  { key: 'triage', label: columnWords.triage, class: 'whitespace-nowrap max-xl:px-1.5' },
-  { key: 'seen', label: columnWords.seen, sortable: true, class: scope.value === 'org' ? 'whitespace-nowrap max-2xl:hidden' : 'whitespace-nowrap max-xl:hidden' },
-  ...mayDecide.value ? [{ key: 'menu', label: columnWords.triage, srOnly: true, class: 'w-12 pr-3 text-right' }] : [],
+  { key: 'line', label: columnWords.line },
+  { key: 'finding', label: columnWords.finding, rowHeader: true },
+  { key: 'votes', label: columnWords.votes },
+  { key: 'details', label: columnWords.details },
+  ...mayDecide.value ? [{ key: 'menu', label: columnWords.triage }] : [],
 ])
 
-// The header that sorts says which way: `Seen` newest first by default, oldest first when pressed again.
-const sorted = computed(() => {
-  switch (sort.value) {
-    case 'level': return { column: 'level', direction: 'ascending' as const }
-    case 'last-seen': return { column: 'seen', direction: 'descending' as const }
-    case 'first-seen': return { column: 'seen', direction: 'ascending' as const }
-    default: return undefined
-  }
-})
+// By file, each file's rows stand under its name, which the project's leads across projects, where the same path may be
+// in two.
+const fileOf = (row: Row) => ({ key: JSON.stringify([projectOf(row), row.file]), label: placeWords(row.file, undefined), lead: row.project?.name })
+const groupOf = computed(() => meta.value?.sort === 'file' ? fileOf : undefined)
 
-function goTo(order: Sort) {
-  void router.push({ path: route.path, query: queueQuery(rawQ.value ?? defaultQ, order) })
+// What a row's line says to who cannot see its pill: the words of the map by file, with the project where only a heading
+// would name it.
+function lineWords(row: Row): string {
+  const words = findingWords(row.number, shownText(placeWords(row.file, undefined)), row.line ?? 0, judgementValueWords({ value: row.judgement.value }))
+  return row.project === undefined || groupOf.value === undefined ? words : `${shownText(row.project.name)}, ${words}`
 }
 
-function sortBy(column: string) {
-  if (column === 'level') {
-    goTo('level')
-  } else if (column === 'seen') {
-    goTo(sort.value === 'last-seen' ? 'first-seen' : 'last-seen')
-  }
-}
+// What a finding is, said once it is judged, expired or resolved: while it waits, the pill alone says so.
+const stateOf = (row: Row) => row.judgement.value === 'undecided' && row.judgement.expired === undefined && row.lifecycle !== 'resolved' ? undefined : judgementWords(row.judgement, row.lifecycle)
+
+// The half circle of an empty list: seats with no finding in them.
+const noSeats = freeSeats(11, rowRoom)
 
 const selectedRows = computed(() => rows.value.filter(row => selected.value.has(rowKey(row))))
 const decidableRows = computed(() => selectedRows.value.filter(decides))
@@ -317,13 +308,13 @@ async function selectAllMatching() {
   })
 }
 
-// A row or a button the focus was on has gone: the grid takes it, else the filter line, so that it is never left on the page's body.
+// A row or a button the focus was on has gone: the grid takes it, else the filter, so that it is never left on the page's body.
 // A toast's Undo is one that goes: it is pressed, answers, and its toast is replaced.
 async function settleFocus() {
   await nextTick()
   if (focusLost()) {
     if (grid.value === null) {
-      filterBar.value?.focusLine()
+      filterBar.value?.focusFilter()
     } else {
       grid.value.focusStop()
     }
@@ -369,7 +360,7 @@ function refusalWords(error: unknown, project = slug.value): string {
 // Someone decided the finding first: the row says what holds now, as its page reads it (0.1.0).
 async function rereadFinding(row: Row, mine: number) {
   try {
-    const { data } = await api.GET('/v1/projects/{project}/findings/{finding}', { params: { path: { project: projectOf(row), finding: row.number } } })
+    const { data } = await api.GET('/v1/projects/{project}/findings/{finding}', { params: { path: { project: projectOf(row), finding: row.number }, query: { sort: sort.value } } })
     if (data === undefined) {
       throw new Error('the platform answered the finding with nothing')
     }
@@ -619,44 +610,41 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
 </script>
 
 <template>
-  <TooltipProvider :delay-duration="300">
-    <section class="flex flex-col gap-6">
-      <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-        <div class="min-w-0">
-          <h1 class="qp-title">
-            {{ pageNames.findings }}
-          </h1>
-          <!-- The line has its room before the list of projects it counts from is read, so that the rows stay where they are. -->
-          <p class="mt-1 min-h-5 text-sm text-muted-foreground wrap-anywhere">
-            <ShownText v-if="heading" :text="heading" />
-          </p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <!-- What leaves the platform is a project's, an archived one's too: across projects there is no one file. -->
-          <ExportButton v-if="slug !== undefined && holds('findings.export')" :project="slug" :name="projects.current.value?.name ?? slug" />
-          <Button v-if="mayUpload" as-child variant="outline">
-            <RouterLink :to="uploadTo">
-              <Upload aria-hidden="true" />
-              {{ uploadResult }}
-            </RouterLink>
-          </Button>
-        </div>
-      </header>
+  <section class="flex flex-col gap-5">
+    <PageHead :title="scope === 'org' ? titleAcross : pageNames.findings">
+      <!-- The line has its room before the list of projects it counts from is read, so that the rows stay where they are. -->
+      <template #lead>
+        <p class="min-h-6 text-sm">
+          <ShownText v-if="heading" :text="heading" />
+        </p>
+      </template>
+      <template #actions>
+        <!-- What leaves the platform is a project's, an archived one's too: across projects there is no one file. -->
+        <ExportButton v-if="slug !== undefined && holds('findings.export')" :project="slug" :name="projects.current.value?.name ?? slug" />
+        <Button v-if="mayUpload" as-child variant="outline">
+          <RouterLink :to="uploadTo">
+            {{ uploadResult }}
+          </RouterLink>
+        </Button>
+      </template>
+    </PageHead>
 
-      <!-- Inside a project the bar's switcher says it. -->
-      <ProjectsFailed v-if="scope === 'org' && projects.failure.value !== null" :title="projects.failure.value" />
+    <!-- Inside a project the bar's switcher says it. -->
+    <ProjectsFailed v-if="scope === 'org' && projects.failure.value !== null" :title="projects.failure.value" />
 
-      <section aria-label="The queue" class="qp-sheet text-card-foreground">
-        <FilterBar
-          ref="filterBar"
-          :scope="scope ?? 'project'"
-          :profiles="profileOptions"
-          :projects="projects.active.value"
-          :shown="meta?.shown"
-          :total="meta?.total"
-          :problem="filterProblem"
-        />
+    <section aria-label="The queue" class="flex flex-col gap-5">
+      <FilterBar
+        ref="filterBar"
+        :scope="scope ?? 'project'"
+        :profiles="profileOptions"
+        :projects="projects.active.value"
+        :shown="meta?.shown"
+        :total="meta?.total"
+        :selected-count="meta && meta.line === rawQ ? meta.shown : undefined"
+        :problem="filterProblem"
+      />
 
+      <div v-if="failed || loading || meta" class="qp-sheet text-card-foreground overflow-clip">
         <div v-if="failed" class="p-5">
           <ProblemNotice :message="load.words.value" @reload="load.reload()" />
         </div>
@@ -668,37 +656,27 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
           <Skeleton v-if="load.slow.value" class="mt-3 h-40 w-full" />
         </div>
         <template v-else-if="meta">
-          <Empty v-if="rows.length === 0" class="border-0">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <ListFilter v-if="!noResult && !noKept" />
-                <Upload v-else-if="noResult" />
-                <ListFilter v-else />
-              </EmptyMedia>
-              <EmptyTitle v-if="noResult">
-                {{ emptyStates.noResult }}
-              </EmptyTitle>
-              <EmptyTitle v-else-if="noKept">
-                {{ emptyStates.noKept(meta.readRuns, meta.discardedHidden) }}
-              </EmptyTitle>
-              <EmptyTitle v-else>
-                {{ emptyStates.noMatch }}
-              </EmptyTitle>
-            </EmptyHeader>
-            <EmptyContent v-if="noResult ? mayUpload : noKept ? meta.discardedHidden > 0 : filtered">
-              <Button v-if="noResult" as-child variant="outline" size="sm">
+          <div v-if="rows.length === 0" data-slot="empty" class="grid justify-items-center gap-4 px-7 py-12 text-center">
+            <HalfCircle :seating="noSeats" label="" aria-hidden="true" class="w-[150px]" />
+            <h2 class="qp-heading">
+              {{ noResult ? emptyStates.noResult : noKept ? emptyStates.noKept(meta.readRuns, meta.discardedHidden) : emptyStates.noMatch }}
+            </h2>
+            <template v-if="noResult">
+              <Button v-if="mayUpload" as-child variant="outline">
                 <RouterLink :to="uploadTo">
                   {{ uploadResult }}
                 </RouterLink>
               </Button>
-              <Button v-else-if="noKept" type="button" variant="outline" size="sm" @click="showDiscardedFindings">
+            </template>
+            <template v-else-if="noKept">
+              <Button v-if="meta.discardedHidden > 0" type="button" variant="outline" @click="showDiscardedFindings">
                 {{ showDiscarded }}
               </Button>
-              <Button v-else type="button" variant="outline" size="sm" @click="clearFilters">
-                {{ chips.clear }}
-              </Button>
-            </EmptyContent>
-          </Empty>
+            </template>
+            <Button v-else-if="filtered" type="button" variant="outline" @click="clearFilters">
+              {{ chips.clear }}
+            </Button>
+          </div>
 
           <DataTable
             v-else
@@ -706,36 +684,39 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
             :columns="columns"
             :rows="rows"
             :row-key="rowKey"
+            :group-of="groupOf"
             :total="meta.shown"
             :selectable="mayDecide"
             :selected="selected"
             :label="label"
             :select-label="row => selectFinding(row.number)"
-            :sort="sorted"
             @select="selected = $event"
-            @sort="sortBy"
             @load-more="more()"
           >
             <template #cell="{ row, column }">
-              <ShownText v-if="column.key === 'project'" :text="row.project?.name ?? ''" class="block max-w-28 truncate max-xl:max-w-20 max-sm:max-w-none max-sm:whitespace-normal" />
-              <LevelBadge v-else-if="column.key === 'level'" :list="row.list" :level="row.level" />
-              <div v-else-if="column.key === 'finding'" class="min-w-0 text-left">
-                <Tooltip>
-                  <TooltipTrigger as-child>
-                    <RouterLink :to="findingTo(row)" class="block truncate leading-6 font-medium text-foreground hover:text-link max-sm:whitespace-normal">
-                      <ShownText :text="claimWords(row)" />
-                    </RouterLink>
-                  </TooltipTrigger>
-                  <TooltipContent class="max-w-md">
-                    <ShownText :text="claimWords(row)" />
-                  </TooltipContent>
-                </Tooltip>
-                <ShownText :text="place(row.file, row.line, row.rule, row.number)" class="block font-mono text-xs/4 text-muted-foreground [overflow-wrap:anywhere] sm:truncate" />
-              </div>
-              <ShownText v-else-if="column.key === 'profile'" :text="row.profile" />
-              <VotePips v-else-if="column.key === 'votes'" :votes="row.votes" :class="scope === 'org' && 'sm:max-xl:[&_[data-pips]]:hidden'" />
-              <JudgementBadge v-else-if="column.key === 'triage'" :judgement="row.judgement" :lifecycle="row.lifecycle" class="border-transparent px-0" />
-              <span v-else-if="column.key === 'seen'" class="text-muted-foreground">{{ seenCell(row.firstRun, row.run, row.runs) }}</span>
+              <span v-if="column.key === 'line'" class="qp-pill" :class="`qp-pill-${row.judgement.value}`">
+                <span aria-hidden="true">{{ linePill(row.line ?? 0, row.number) }}</span>
+                <span class="sr-only">{{ lineWords(row) }}</span>
+              </span>
+              <template v-else-if="column.key === 'finding'">
+                <RouterLink :to="findingTo(row)" class="text-foreground text-base leading-[1.4] font-semibold wrap-anywhere after:absolute after:inset-0 hover:underline">
+                  <ShownText :text="claimWords(row)" />
+                </RouterLink>
+                <p v-if="!groupOf" data-place class="text-muted-foreground mt-0.5 font-mono text-[13.5px] wrap-anywhere">
+                  <template v-if="row.project">
+                    <b class="text-foreground mr-1.5 font-sans font-semibold"><ShownText :text="row.project.name" /></b>{{ ' ' }}
+                  </template>
+                  <ShownText :text="placeWords(row.file, undefined)" />
+                </p>
+                <p data-under class="text-muted-foreground text-sm leading-[1.4] wrap-anywhere">
+                  <ShownText :text="underClaim(row, stateOf(row))" />
+                </p>
+              </template>
+              <VotePips v-else-if="column.key === 'votes'" :votes="row.votes" />
+              <template v-else-if="column.key === 'details'">
+                <ShownText :text="votesWords(row.votes)" class="font-semibold" />
+                <ShownText :text="levelAndProfile(row)" class="text-muted-foreground" />
+              </template>
               <DropdownMenu v-else-if="column.key === 'menu' && decides(row)" :modal="false">
                 <DropdownMenuTrigger as-child>
                   <Button type="button" variant="ghost" size="icon-sm" :aria-label="rowMenu.label(row.number)">
@@ -754,7 +735,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem as-child>
-                    <RouterLink :to="findingTo(row)">
+                    <RouterLink :to="findingTo(row)" class="text-foreground hover:no-underline">
                       <FileCode aria-hidden="true" />
                       {{ rowMenu.open(row.number) }}
                     </RouterLink>
@@ -763,44 +744,44 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
               </DropdownMenu>
             </template>
           </DataTable>
-
-          <div class="flex flex-col items-start gap-1 border-t px-5 py-3.5 text-sm text-muted-foreground">
-            <p><ShownText :text="footer(meta.discardedHidden, meta.lastRun)" /></p>
-            <p v-if="meta.hidden.suppressed > 0" class="flex flex-wrap items-center gap-x-2">
-              {{ suppressedHidden(meta.hidden.suppressed) }}
-              <Button type="button" variant="link" size="sm" class="h-6 px-1" @click="listTheSuppressed">
-                {{ listSuppressed }}
-              </Button>
-            </p>
-            <p>{{ proofsLine }}</p>
-            <Button v-if="meta.next" type="button" variant="outline" size="sm" class="mt-2 self-center" :busy="loadingMore.pending.value" @click="more()">
-              {{ showMore }}
-            </Button>
-            <p v-if="loadingMore.words.value" role="status" class="self-center">
-              <ShownText :text="loadingMore.words.value" />
-            </p>
-          </div>
         </template>
-      </section>
+      </div>
 
-      <BulkBar
-        v-if="mayDecide && meta"
-        :count="selected.size"
-        :deciding="decidableRows.length"
-        :all-resolved="decidableRows.length > 0 && decidableRows.every(row => row.lifecycle === 'resolved')"
-        :every-shown-selected="everyShownSelected"
-        :loaded="rows.length"
-        :matching="meta.shown"
-        :busy="recording"
-        @act="start($event, decidableRows, false)"
-        @clear="clearSelection"
-        @select-all="selectAllMatching"
-      />
-
-      <template v-if="reasonDialogs.loaded.value">
-        <component :is="reasonDialogs.loaded.value.whyFalse" v-model:open="falseOpen" :project="dialogProject" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
-        <component :is="reasonDialogs.loaded.value.whyNotExploitable" v-model:open="notExploitableOpen" :project="dialogProject" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
-      </template>
+      <div v-if="meta" class="text-muted-foreground flex flex-col items-start gap-1 text-sm">
+        <p><ShownText :text="footer(meta.discardedHidden, meta.lastRun)" /></p>
+        <p v-if="meta.hidden.suppressed > 0" class="flex flex-wrap items-center gap-x-2">
+          {{ suppressedHidden(meta.hidden.suppressed) }}
+          <Button type="button" variant="link" size="sm" class="h-6 px-1" @click="listTheSuppressed">
+            {{ listSuppressed }}
+          </Button>
+        </p>
+        <p>{{ proofsLine }}</p>
+        <Button v-if="meta.next" type="button" variant="outline" size="sm" class="mt-2 self-center" :busy="loadingMore.pending.value" @click="more()">
+          {{ showMore }}
+        </Button>
+        <p v-if="loadingMore.words.value" role="status" class="self-center">
+          <ShownText :text="loadingMore.words.value" />
+        </p>
+      </div>
     </section>
-  </TooltipProvider>
+
+    <BulkBar
+      v-if="mayDecide && meta"
+      :count="selected.size"
+      :deciding="decidableRows.length"
+      :all-resolved="decidableRows.length > 0 && decidableRows.every(row => row.lifecycle === 'resolved')"
+      :every-shown-selected="everyShownSelected"
+      :loaded="rows.length"
+      :matching="meta.shown"
+      :busy="recording"
+      @act="start($event, decidableRows, false)"
+      @clear="clearSelection"
+      @select-all="selectAllMatching"
+    />
+
+    <template v-if="reasonDialogs.loaded.value">
+      <component :is="reasonDialogs.loaded.value.whyFalse" v-model:open="falseOpen" :project="dialogProject" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+      <component :is="reasonDialogs.loaded.value.whyNotExploitable" v-model:open="notExploitableOpen" :project="dialogProject" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+    </template>
+  </section>
 </template>

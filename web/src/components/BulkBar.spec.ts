@@ -30,9 +30,9 @@ describe('bulkBar', () => {
   it('says how many are selected, and offers the actions the design names, each a button', () => {
     const wrapper = bar()
 
-    expect(wrapper.find('[role="region"]').attributes('aria-label')).toBe('Bulk triage')
+    expect(wrapper.find('[role="region"]').attributes('aria-label')).toBe('Selected findings')
     expect(wrapper.text()).toContain('2 selected')
-    expect(buttons()).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Resolve', 'Clear selection'])
+    expect(buttons()).toEqual(['True', 'Not exploitable', 'False', 'Set undecided', 'Resolve', 'Clear'])
   })
 
   it.each([
@@ -44,7 +44,7 @@ describe('bulkBar', () => {
     const wrapper = bar(props)
 
     expect(wrapper.find('[data-slot="bulk-count"]').text()).toBe(words)
-    expect(buttons()).toEqual(props.deciding === 0 ? ['Clear selection'] : ['Mark true', 'Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Resolve', 'Clear selection'])
+    expect(buttons()).toEqual(props.deciding === 0 ? ['Clear'] : ['True', 'Not exploitable', 'False', 'Set undecided', 'Resolve', 'Clear'])
   })
 
   it('says what a button does with the action it names', async () => {
@@ -54,14 +54,14 @@ describe('bulkBar', () => {
     }
     await flushPromises()
 
-    expect(wrapper.emitted('act')).toEqual([['true'], ['false'], ['not-exploitable'], ['undecided'], ['resolve']])
+    expect(wrapper.emitted('act')).toEqual([['true'], ['not-exploitable'], ['false'], ['undecided'], ['resolve']])
     expect(wrapper.emitted('clear')).toHaveLength(1)
   })
 
   it('offers Reopen in place of Resolve when every selected finding is resolved', () => {
     bar({ allResolved: true })
 
-    expect(buttons()).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Set back to undecided', 'Reopen', 'Clear selection'])
+    expect(buttons()).toEqual(['True', 'Not exploitable', 'False', 'Set undecided', 'Reopen', 'Clear'])
   })
 
   it('offers every finding that matches when every shown row is selected, more match, and 100 or fewer do', async () => {
@@ -83,7 +83,7 @@ describe('bulkBar', () => {
     await flushPromises()
 
     expect(buttons().some(name => name?.includes('matching'))).toBe(false)
-    expect(document.activeElement?.textContent?.trim()).toBe('Mark true')
+    expect(document.activeElement?.textContent?.trim()).toBe('True')
   })
 
   it('leaves the focus where it is when that button leaves and the focus was elsewhere', async () => {
@@ -129,12 +129,12 @@ describe('bulkBar', () => {
 
     // The buttons are busy, not disabled, so that the focus a press had stays on them.
     expect([...document.body.querySelectorAll('button')].map(button => [button.textContent?.trim(), button.getAttribute('aria-disabled') === 'true', button.disabled])).toEqual([
-      ['Mark true', true, false],
-      ['Mark false…', true, false],
-      ['Mark not exploitable…', true, false],
-      ['Set back to undecided', true, false],
+      ['True', true, false],
+      ['Not exploitable', true, false],
+      ['False', true, false],
+      ['Set undecided', true, false],
       ['Resolve', true, false],
-      ['Clear selection', false, false],
+      ['Clear', false, false],
     ])
   })
 })

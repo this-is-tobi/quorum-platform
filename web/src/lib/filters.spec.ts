@@ -160,23 +160,23 @@ describe('writeQ', () => {
 })
 
 describe('parseSort', () => {
-  it('reads the four sorts the API takes, and the level for any other', () => {
+  it('reads the four sorts the API takes, and by file for any other', () => {
     expect(parseSort('first-seen')).toBe('first-seen')
     expect(parseSort('last-seen')).toBe('last-seen')
     expect(parseSort('file')).toBe('file')
     expect(parseSort('level')).toBe('level')
-    expect(parseSort('newest')).toBe('level')
-    expect(parseSort(undefined)).toBe('level')
-    expect(parseSort(['file'])).toBe('level')
+    expect(parseSort('newest')).toBe('file')
+    expect(parseSort(undefined)).toBe('file')
+    expect(parseSort(['level'])).toBe('file')
   })
 })
 
 describe('queueQuery', () => {
   it('leaves the default line and the default sort out of the address', () => {
-    expect(queueQuery(defaultQ, 'level')).toEqual({})
-    expect(queueQuery('judgement:all status:open', 'level')).toEqual({ q: 'judgement:all status:open' })
+    expect(queueQuery(defaultQ, 'file')).toEqual({})
+    expect(queueQuery('judgement:all status:open', 'file')).toEqual({ q: 'judgement:all status:open' })
     expect(queueQuery(defaultQ, 'first-seen')).toEqual({ sort: 'first-seen' })
-    expect(queueQuery('status:all', 'file')).toEqual({ q: 'status:all', sort: 'file' })
+    expect(queueQuery('status:all', 'level')).toEqual({ q: 'status:all', sort: 'level' })
   })
 })
 

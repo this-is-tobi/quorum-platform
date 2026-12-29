@@ -98,6 +98,11 @@
   outline-offset: 2px;
 }
 
+/* The bulk bar is drawn in the inverse of the page, where the ring's blue can read under 3:1: its outline is the bar's text colour. */
+[data-slot="bulk-bar"] :focus-visible {
+  outline-color: var(--card);
+}
+
 @layer base {
   /* What the focus or a link scrolls into view keeps some room above it: the bar scrolls away with the page. */
   html {

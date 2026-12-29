@@ -298,7 +298,8 @@ test('shows a conflict and then the other person\'s decision, on a page that was
 
 test('walks Next past the first page of a queue of 67 findings, in the filter and the sort of the address', async ({ page }) => {
   const slug = await projectWith('walk', runCFile())
-  const rows = await queueOf(admin, slug)
+  // At a plain address the page walks the app's own order, by file.
+  const rows = await queueOf(admin, slug, '', 'file')
   expect(rows).toHaveLength(50)
   const last = rows.at(-1)!
   await signIn(page, people.triager.subject)
@@ -327,7 +328,7 @@ test('walks Next past the first page of a queue of 67 findings, in the filter an
 
 test('keeps a finding the person just judged out of the filter on its page, with a Next that goes on', async ({ page }) => {
   const slug = await projectWith('judged-out')
-  const [first, second] = await queueOf(admin, slug)
+  const [first, second] = await queueOf(admin, slug, '', 'file')
   await signIn(page, people.triager.subject)
   await page.goto(`/projects/${slug}/findings/${first!.number}`)
   await expect(pager(page)).toContainText('1 of 7')

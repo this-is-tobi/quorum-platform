@@ -75,7 +75,7 @@ describe('reasonDialog', () => {
       const rows = [...group.querySelectorAll('label')]
       expect(rows).toHaveLength(2)
       for (const row of rows) {
-        expect(row.classList.contains('border')).toBe(true)
+        expect(row.classList.contains('border-[1.5px]')).toBe(true)
         expect(row.contains(row.querySelector('[role="radio"]'))).toBe(true)
       }
     })

@@ -3,10 +3,10 @@ import type { QueueRow } from './fixtures'
 import { changedResult, decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
-// The queue, in Chromium (Decision 23), as a triager works it: the filter bar writing the address, the sorts, a row's menu and
+// The queue, in Chromium (Decision 23), as a triager works it: the filter bar writing the address, the orders, a row's menu and
 // the bulk bar with their toasts and `Undo`, and the queue across projects. The admin adds a project of its own to each test
-// and reads back through the API what the page recorded. The test of the grid at 375 pixels, where the head's controls
-// leave the keys' reach, is tagged `@browsers`: Firefox and WebKit run it, since their click and tab focus differ.
+// and reads back through the API what the page recorded. The test of the keys on the grid at 375 pixels is tagged
+// `@browsers`: Firefox and WebKit run it, since their click and tab focus differ.
 
 let admin: APIRequestContext
 
@@ -39,9 +39,16 @@ const openProject = (page: Page, slug: string, query = '') => openQueue(page, `/
 const toast = (page: Page) => page.getByRole('region', { name: /Notifications/ })
 // A toast's whole text: the toaster also announces it in a live region of its own, which this does not read.
 const said = (page: Page, text: string) => toast(page).getByText(text, { exact: true })
-const rowOf = (page: Page, summary: string) => page.locator('tbody tr', { hasText: summary })
-const triageOf = (page: Page, summary: string) => rowOf(page, summary).locator('[data-label="Triage"]')
-const bar = (page: Page) => page.getByRole('region', { name: 'Bulk triage' })
+// The findings' rows: a file's heading is a row of the grid and no finding.
+const findingRows = (page: Page) => page.locator('tbody tr[data-key]')
+const headings = (page: Page) => page.locator('tbody tr[data-group]')
+const rowOf = (page: Page, summary: string) => findingRows(page).filter({ hasText: summary })
+// What a row says of its triage stands after its runs, in the line under its claim: nothing while it is undecided.
+const triageOf = (page: Page, summary: string) => rowOf(page, summary).locator('[data-under]')
+const runs = String.raw`(?:in \d+ runs|run #\d+)`
+const undecided = new RegExp(`${runs}$`)
+const saying = (state: string) => new RegExp(`${runs}, ${state.replaceAll(/[()]/g, String.raw`\$&`)}$`)
+const bar = (page: Page) => page.getByRole('region', { name: 'Selected findings' })
 const tick = (page: Page, number: number) => page.getByRole('checkbox', { name: `Select finding #${number}`, exact: true }).click()
 const queryOf = (page: Page) => () => new URL(page.url()).searchParams.get('q')
 const focusInGrid = (page: Page) => expect.poll(() => page.evaluate(() => document.querySelector('[role="grid"]')?.contains(document.activeElement) ?? false), 'the focus is on the grid').toBe(true)
@@ -92,13 +99,17 @@ test('writes each filter into the address, one step of the history each, and goe
 
   await page.getByLabel('Judgement', { exact: true }).selectOption('all')
   await expect.poll(queryOf(page)).toBe('status:open judgement:all')
-  await page.getByLabel('Level', { exact: true }).selectOption('high')
+  await page.getByLabel('Confidence', { exact: true }).selectOption('high')
   await expect.poll(queryOf(page)).toBe('status:open judgement:all level:high')
-  await page.getByLabel('Path', { exact: true }).fill('src/db')
+  const more = page.getByRole('button', { name: 'More filters' })
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await more.click()
+  await page.getByLabel('Part of the path', { exact: true }).fill('src/db')
   await expect.poll(queryOf(page)).toBe('status:open judgement:all level:high file:src/db')
-  const shown = await page.locator('tbody tr').count()
-  expect(shown).toBeGreaterThan(0)
-  await expect(page.locator('tbody tr', { hasText: 'src/db' })).toHaveCount(shown)
+  // By file, a file's name heads its findings: every heading is of the part of the path asked for.
+  await expect(findingRows(page).first()).toBeVisible()
+  await expect(headings(page).filter({ hasText: 'src/db' }).first()).toBeVisible()
+  await expect(headings(page).filter({ hasNotText: 'src/db' })).toHaveCount(0)
 
   await page.goBack()
   await expect.poll(queryOf(page)).toBe('status:open judgement:all level:high')
@@ -109,12 +120,12 @@ test('writes each filter into the address, one step of the history each, and goe
   await expect(page.getByLabel('Judgement', { exact: true })).toHaveValue('undecided')
   await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0)
 
-  // The switch adds the discarded findings, the line the person types is applied as it is, and Clear filters takes them all away.
-  await page.getByRole('switch', { name: 'Show discarded findings' }).click()
+  // The checkbox adds the discarded findings, the line the person types is applied as it is, and Clear filters takes them all away.
+  await page.getByRole('checkbox', { name: 'Show discarded findings' }).click()
   await expect.poll(queryOf(page)).toBe('status:open judgement:undecided list:all')
-  await expect(page.locator('tbody tr')).toHaveCount(9)
-  await expect(page.locator('tbody tr', { hasText: 'discarded: ' })).toHaveCount(2)
-  await page.getByRole('searchbox', { name: 'Filter', exact: true }).fill('status:all level:low')
+  await expect(findingRows(page)).toHaveCount(9)
+  await expect(findingRows(page).filter({ hasText: 'discarded: ' })).toHaveCount(2)
+  await page.getByRole('searchbox', { name: 'The filter, typed', exact: true }).fill('status:all level:low')
   await page.keyboard.press('Enter')
   await expect.poll(queryOf(page)).toBe('status:all level:low')
   // Nothing here is low: once the list is read, its empty state offers a `Clear filters` of its own beside the bar's.
@@ -123,7 +134,7 @@ test('writes each filter into the address, one step of the history each, and goe
   await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(2)
   await empty.getByRole('button', { name: 'Clear filters' }).click()
   await expect.poll(queryOf(page)).toBeNull()
-  await expect(page.locator('tbody tr')).toHaveCount(7)
+  await expect(findingRows(page)).toHaveCount(7)
 })
 
 test('draws the filters a link carries as chips, each taken away by its button', async ({ page }) => {
@@ -150,35 +161,30 @@ test('draws the marks of a row as their shapes alone, with no stroke of the char
   await expect(disc).toHaveCSS('shape-rendering', 'auto')
 })
 
-test('sorts by each sort, from the select and from the headers, which follow one another and the address', async ({ page }) => {
+test('orders the list each way from the sentence, which the address follows, and heads it by file in one of them', async ({ page }) => {
   const slug = await projectWith('sorts')
   await openProject(page, slug)
-  const sort = page.getByLabel('Sort', { exact: true })
-  const claims = () => page.locator('tbody tr th a').allInnerTexts()
-  const expected = async (order: string) => (await apiRows(slug, order)).map(row => row.list === 'kept' ? row.summary : `${row.list}: ${row.summary}`)
+  const order = page.getByLabel('Order', { exact: true })
+  const claims = () => findingRows(page).locator('th a').allInnerTexts()
+  const expected = async (sort: string) => (await apiRows(slug, sort)).map(row => row.list === 'kept' ? row.summary : `${row.list}: ${row.summary}`)
+  await expect(order).toHaveValue('file')
+  await expect.poll(claims).toEqual(await expected('file'))
 
-  for (const [value, label] of [['file', 'Path'], ['first-seen', 'Oldest first'], ['last-seen', 'Newest first'], ['level', 'Level, then latest seen']] as const) {
-    await sort.selectOption({ label })
-    await expect.poll(() => new URL(page.url()).searchParams.get('sort')).toBe(value === 'level' ? null : value)
+  for (const [value, label] of [['level', 'confidence'], ['first-seen', 'oldest first'], ['last-seen', 'newest first'], ['file', 'file']] as const) {
+    await order.selectOption({ label })
+    await expect.poll(() => new URL(page.url()).searchParams.get('sort')).toBe(value === 'file' ? null : value)
     await expect.poll(claims).toEqual(await expected(value))
+    await expect.poll(async () => await headings(page).count() > 0).toBe(value === 'file')
   }
 
-  // The header buttons: Level, and Seen newest first and, pressed again, oldest first.
-  await page.getByRole('button', { name: 'Sort by Seen' }).click()
-  await expect(sort).toHaveValue('last-seen')
-  await expect(page.getByRole('columnheader', { name: /Seen/ })).toHaveAttribute('aria-sort', 'descending')
-  await page.getByRole('button', { name: 'Sort by Seen' }).click()
-  await expect(sort).toHaveValue('first-seen')
-  await expect(page.getByRole('columnheader', { name: /Seen/ })).toHaveAttribute('aria-sort', 'ascending')
-  await page.getByRole('button', { name: 'Sort by Level' }).click()
-  await expect(sort).toHaveValue('level')
-  await expect(page.getByRole('columnheader', { name: /Level/ })).toHaveAttribute('aria-sort', 'ascending')
-  await expect(page.getByRole('columnheader', { name: /Seen/ })).not.toHaveAttribute('aria-sort', /./)
+  // The headings of the columns sort nothing: the sentence does.
+  await expect(page.getByRole('button', { name: /^Sort by/ })).toHaveCount(0)
+  await expect(page.locator('[aria-sort]')).toHaveCount(0)
 
   // A sort that is in the address when the queue is opened is the one drawn.
-  await page.goto(`/projects/${slug}/findings?sort=file`)
-  await expect(sort).toHaveValue('file')
-  await expect.poll(claims).toEqual(await expected('file'))
+  await page.goto(`/projects/${slug}/findings?sort=level`)
+  await expect(order).toHaveValue('level')
+  await expect.poll(claims).toEqual(await expected('level'))
 })
 
 test('judges one finding from its row\'s menu, and takes it back with Undo', async ({ page }) => {
@@ -191,23 +197,25 @@ test('judges one finding from its row\'s menu, and takes it back with Undo', asy
   await page.getByRole('menuitem', { name: 'Mark true', exact: true }).click()
 
   await expect(said(page, 'Recorded: true.')).toBeVisible()
-  await expect(triageOf(page, first!.summary)).toHaveText('true')
+  await expect(triageOf(page, first!.summary)).toHaveText(saying('true'))
+  // The line's pill wears the judgement too.
+  await expect(rowOf(page, first!.summary).locator('.qp-pill')).toHaveClass(/qp-pill-true/)
   expect((await decisionsOf(admin, slug, first!.number))[0]).toMatchObject({ axis: 'judgement', value: 'true', decider: { name: people.triager.name } })
   await expect(page.getByRole('button', { name: `Triage #${first!.number}`, exact: true })).toBeFocused()
 
   await toast(page).getByRole('button', { name: 'Undo' }).click()
   await expect(said(page, 'Recorded: undecided.')).toBeVisible()
-  await expect(triageOf(page, first!.summary)).toHaveText('undecided')
+  await expect(triageOf(page, first!.summary)).toHaveText(undecided)
   expect((await decisionsOf(admin, slug, first!.number)).map(decision => decision.value)).toEqual(['undecided', 'true'])
   await focusInGrid(page)
 
   // Resolve and Reopen are the lifecycle's own decisions.
   await openMenu(page, first!.number)
   await page.getByRole('menuitem', { name: 'Resolve', exact: true }).click()
-  await expect(triageOf(page, first!.summary)).toHaveText('undecided, resolved')
+  await expect(triageOf(page, first!.summary)).toHaveText(saying('undecided, resolved'))
   await openMenu(page, first!.number)
   await page.getByRole('menuitem', { name: 'Reopen', exact: true }).click()
-  await expect(triageOf(page, first!.summary)).toHaveText('undecided')
+  await expect(triageOf(page, first!.summary)).toHaveText(undecided)
   expect((await decisionsOf(admin, slug, first!.number))[0]).toMatchObject({ axis: 'lifecycle', value: 'open' })
 })
 
@@ -227,7 +235,7 @@ test('records a reason from a row\'s menu, in the dialog of its judgement, and g
   await why.getByRole('button', { name: 'Record false' }).click()
   await expect(why).toBeHidden()
   await expect(said(page, 'Recorded: false: checked elsewhere (1 location).')).toBeVisible()
-  await expect(triageOf(page, first!.summary)).toHaveText('false: checked elsewhere (1 location)')
+  await expect(triageOf(page, first!.summary)).toHaveText(saying('false: checked elsewhere (1 location)'))
   expect((await decisionsOf(admin, slug, first!.number))[0]).toMatchObject({ value: 'false', reason: 'checked-elsewhere', locations: ['src/guard.ts:3-9'], note: 'The guard stops it.' })
   await expect(page.getByRole('button', { name: `Triage #${first!.number}`, exact: true })).toBeFocused()
 
@@ -275,9 +283,31 @@ test('says the dialog did not load when its code does not arrive, gives the focu
   expect(await decisionsOf(admin, slug, first!.number)).toEqual([])
 })
 
+test('keeps a selected row\'s colour under the pointer, which tints the others', async ({ page }) => {
+  const slug = await projectWith('hover')
+  await openProject(page, slug)
+  const colourOf = (name: string) => page.evaluate((token) => {
+    const probe = document.createElement('div')
+    probe.style.backgroundColor = `var(${token})`
+    document.body.append(probe)
+    const colour = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return colour
+  }, name)
+  const [selected, other] = [findingRows(page).first(), findingRows(page).nth(1)]
+
+  await selected.getByRole('checkbox').click()
+  await selected.hover()
+  await expect(selected).toHaveCSS('background-color', await colourOf('--qp-selected'))
+
+  await other.hover()
+  await expect(other).toHaveCSS('background-color', await colourOf('--muted'))
+})
+
 test('judges ten findings from the bulk bar in one batch, and takes the batch back with one Undo', async ({ page }) => {
   const slug = await projectWith('bulk', runCFile())
-  const ten = (await queueOf(admin, slug)).slice(0, 10)
+  // The first ten in the order the list draws them, by file, which its first page holds.
+  const ten = (await apiRows(slug, 'file')).slice(0, 10)
   await openProject(page, slug)
   await expect(bar(page)).toHaveCount(0)
 
@@ -285,12 +315,12 @@ test('judges ten findings from the bulk bar in one batch, and takes the batch ba
     await tick(page, row.number)
   }
   await expect(bar(page)).toContainText('10 selected')
-  await bar(page).getByRole('button', { name: 'Mark true', exact: true }).click()
+  await bar(page).getByRole('button', { name: 'True', exact: true }).click()
 
   await expect(said(page, 'Recorded true on 10 findings.')).toBeVisible()
   await expect(bar(page)).toHaveCount(0)
   for (const row of ten) {
-    await expect(triageOf(page, row.summary).first()).toHaveText('true')
+    await expect(triageOf(page, row.summary).first()).toHaveText(saying('true'))
     expect((await decisionsOf(admin, slug, row.number))[0]).toMatchObject({ axis: 'judgement', value: 'true', decider: { name: people.triager.name } })
   }
   // The bar that held the focus has gone: the grid takes it.
@@ -299,7 +329,7 @@ test('judges ten findings from the bulk bar in one batch, and takes the batch ba
   await toast(page).getByRole('button', { name: 'Undo' }).click()
   await expect(said(page, 'Recorded: undecided.')).toBeVisible()
   for (const row of ten) {
-    await expect(triageOf(page, row.summary).first()).toHaveText('undecided')
+    await expect(triageOf(page, row.summary).first()).toHaveText(undecided)
     expect((await decisionsOf(admin, slug, row.number)).map(decision => decision.value)).toEqual(['undecided', 'true'])
   }
 })
@@ -312,7 +342,7 @@ test('records a reason for a batch from the dialog titled with how many findings
     await tick(page, row.number)
   }
 
-  await bar(page).getByRole('button', { name: 'Mark false…', exact: true }).click()
+  await bar(page).getByRole('button', { name: 'False', exact: true }).click()
   const why = page.getByRole('dialog', { name: 'Why false? (3 findings)', exact: true })
   await expect(why).toBeVisible()
   await why.getByRole('radio', { name: /^Wrong claim/ }).click()
@@ -321,7 +351,7 @@ test('records a reason for a batch from the dialog titled with how many findings
 
   await expect(said(page, 'Recorded false: wrong claim on 3 findings.')).toBeVisible()
   for (const row of three) {
-    await expect(triageOf(page, row.summary)).toHaveText('false: wrong claim')
+    await expect(triageOf(page, row.summary)).toHaveText(saying('false: wrong claim'))
     expect((await decisionsOf(admin, slug, row.number))[0]).toMatchObject({ axis: 'judgement', value: 'false', reason: 'wrong-claim', note: 'Not what the claim says.' })
   }
   await focusInGrid(page)
@@ -329,14 +359,15 @@ test('records a reason for a batch from the dialog titled with how many findings
 
 test('selects a range with Shift and a click, all shown with the header, and clears the selection with the focus on the grid', async ({ page }) => {
   const slug = await projectWith('range')
-  const rows = await queueOf(admin, slug)
+  // In the order the list draws them, by file.
+  const rows = await apiRows(slug, 'file')
   await openProject(page, slug)
 
   await tick(page, rows[0]!.number)
   await page.getByRole('checkbox', { name: `Select finding #${rows[3]!.number}`, exact: true }).click({ modifiers: ['Shift'] })
   await expect(bar(page)).toContainText('4 selected')
 
-  await bar(page).getByRole('button', { name: 'Clear selection' }).click()
+  await bar(page).getByRole('button', { name: 'Clear', exact: true }).click()
   await expect(bar(page)).toHaveCount(0)
   await focusInGrid(page)
 
@@ -349,17 +380,17 @@ test('selects a range with Shift and a click, all shown with the header, and cle
 test('selects every finding the filter matches, up to a hundred, reading the rest first', async ({ page }) => {
   const slug = await projectWith('select-all', runCFile())
   await openProject(page, slug)
-  await expect(page.locator('tbody tr')).toHaveCount(50)
+  await expect(findingRows(page)).toHaveCount(50)
 
   await page.getByRole('checkbox', { name: 'Select all shown' }).click()
   await expect(bar(page)).toContainText('50 selected')
   await bar(page).getByRole('button', { name: 'Select all 67 matching this filter' }).click()
 
-  await expect(page.locator('tbody tr')).toHaveCount(67)
+  await expect(findingRows(page)).toHaveCount(67)
   await expect(bar(page)).toContainText('67 selected')
   await expect(bar(page).getByRole('button', { name: /matching this filter/ })).toHaveCount(0)
   // The button left under the focus: it is on the bar's first action.
-  await expect(bar(page).getByRole('button', { name: 'Mark true' })).toBeFocused()
+  await expect(bar(page).getByRole('button', { name: 'True', exact: true })).toBeFocused()
 })
 
 test('shows a conflict from a row\'s menu and then the other person\'s decision in the row', async ({ page }) => {
@@ -374,7 +405,7 @@ test('shows a conflict from a row\'s menu and then the other person\'s decision 
   await page.getByRole('menuitem', { name: 'Mark true', exact: true }).click()
 
   await expect(said(page, 'Someone else decided this finding since you opened it: the page now shows their decision.')).toBeVisible()
-  await expect(triageOf(page, first!.summary)).toHaveText('false: wrong claim')
+  await expect(triageOf(page, first!.summary)).toHaveText(saying('false: wrong claim'))
   // Nothing of the loser's was recorded.
   expect(await decisionsOf(admin, slug, first!.number)).toMatchObject([{ value: 'false', decider: { name: people.admin.name } }])
 })
@@ -388,22 +419,22 @@ test('says which findings of a batch another person decided first, and shows the
   }
 
   await decide(admin, slug, second!.number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', run: 1, elapsedMs: 4000 })
-  await bar(page).getByRole('button', { name: 'Mark true', exact: true }).click()
+  await bar(page).getByRole('button', { name: 'True', exact: true }).click()
 
   await expect(said(page, 'Recorded on 2 of 3: 1 finding was decided by someone else since you loaded them. The queue now shows their decisions.')).toBeVisible()
-  await expect(triageOf(page, first!.summary)).toHaveText('true')
-  await expect(triageOf(page, second!.summary)).toHaveText('false: wrong claim')
-  await expect(triageOf(page, third!.summary)).toHaveText('true')
+  await expect(triageOf(page, first!.summary)).toHaveText(saying('true'))
+  await expect(triageOf(page, second!.summary)).toHaveText(saying('false: wrong claim'))
+  await expect(triageOf(page, third!.summary)).toHaveText(saying('true'))
   expect(await decisionsOf(admin, slug, second!.number)).toHaveLength(1)
 
   // Undo takes back what was recorded and leaves the other person's decision alone.
   await toast(page).getByRole('button', { name: 'Undo' }).click()
-  await expect(triageOf(page, first!.summary)).toHaveText('undecided')
-  await expect(triageOf(page, second!.summary)).toHaveText('false: wrong claim')
+  await expect(triageOf(page, first!.summary)).toHaveText(undecided)
+  await expect(triageOf(page, second!.summary)).toHaveText(saying('false: wrong claim'))
   expect(await decisionsOf(admin, slug, second!.number)).toHaveLength(1)
 })
 
-test('lists the findings of every project, with the Project column, and judges across them in one batch', async ({ page }) => {
+test('lists the findings of every project, each file headed with its project, and judges across them in one batch', async ({ page }) => {
   const tag = freshSlug('across')
   const own = (name: string) => changedResult('all-profiles', (result) => {
     for (const list of ['kept', 'unreviewed'] as const) {
@@ -416,18 +447,20 @@ test('lists the findings of every project, with the Project column, and judges a
   await openQueue(page, `/findings?q=${encodeURIComponent(`status:open judgement:undecided file:${tag}`)}`)
 
   await expect(page.getByRole('grid', { name: 'Findings across projects' })).toBeVisible()
-  await expect(page.getByRole('columnheader', { name: 'Project', exact: true })).toBeVisible()
   await expect(page.getByLabel('Project', { exact: true })).toBeVisible()
-  await expect(page.locator('tbody tr')).toHaveCount(14)
-  await expect(page.locator('tbody tr [data-label="Project"]', { hasText: one })).toHaveCount(7)
-  await expect(page.locator('tbody tr [data-label="Project"]', { hasText: two })).toHaveCount(7)
+  await expect(findingRows(page)).toHaveCount(14)
+  // A heading names its file's project, and a finding's pill says it too.
+  for (const slug of [one, two]) {
+    await expect(headings(page).filter({ hasText: slug }).first()).toBeVisible()
+    await expect(findingRows(page).filter({ hasText: slug })).toHaveCount(7)
+  }
 
   // The same number in two projects: each row is its own finding.
   const boxes = page.getByRole('checkbox', { name: /^Select finding/ })
   await boxes.nth(0).click()
   await boxes.nth(13).click()
   await expect(bar(page)).toContainText('2 selected')
-  await bar(page).getByRole('button', { name: 'Mark true', exact: true }).click()
+  await bar(page).getByRole('button', { name: 'True', exact: true }).click()
   await expect(said(page, 'Recorded true on 2 findings.')).toBeVisible()
   const decided = []
   for (const slug of [one, two]) {
@@ -441,8 +474,8 @@ test('lists the findings of every project, with the Project column, and judges a
   // The Project select writes the project word, and a finding's link goes to its own project.
   await page.getByLabel('Project', { exact: true }).selectOption(two)
   await expect.poll(queryOf(page)).toContain(`project:${two}`)
-  await expect(page.locator('tbody tr')).toHaveCount(6)
-  await page.locator('tbody tr th a').first().click()
+  await expect(findingRows(page)).toHaveCount(6)
+  await findingRows(page).locator('th a').first().click()
   // The link carries the filter less its project word, so that the finding page walks that project's list.
   await expect(page).toHaveURL(new RegExp(`/projects/${two}/findings/\\d+\\?q=status:open\\+judgement:undecided\\+file:`))
 })
@@ -476,21 +509,21 @@ test('keeps the focused row in sight, clear of the bulk bar, while the arrows mo
 test('moves through the grid with the keys, and goes on to the next page when a key passes the last row', async ({ page }) => {
   const slug = await projectWith('paged', runCFile())
   await openProject(page, slug)
-  await expect(page.locator('tbody tr')).toHaveCount(50)
+  await expect(findingRows(page)).toHaveCount(50)
 
   await page.getByRole('checkbox', { name: /^Select finding/ }).first().focus()
   await page.keyboard.press('ArrowRight')
-  await expect(page.locator('tbody tr').first().getByRole('link')).toBeFocused()
+  await expect(findingRows(page).first().getByRole('link')).toBeFocused()
   await page.keyboard.press('ArrowDown')
-  await expect(page.locator('tbody tr').nth(1).getByRole('link')).toBeFocused()
+  await expect(findingRows(page).nth(1).getByRole('link')).toBeFocused()
   await page.keyboard.press('Home')
-  await expect(page.locator('tbody tr').nth(1).getByRole('checkbox')).toBeFocused()
+  await expect(findingRows(page).nth(1).getByRole('checkbox')).toBeFocused()
   await page.keyboard.press('Control+End')
-  await expect(page.locator('tbody tr').nth(49).getByRole('checkbox')).toBeFocused()
+  await expect(findingRows(page).nth(49).getByRole('checkbox')).toBeFocused()
 
   await page.keyboard.press('ArrowDown')
-  await expect(page.locator('tbody tr')).toHaveCount(67)
-  await expect(page.locator('tbody tr').nth(50).getByRole('checkbox')).toBeFocused()
+  await expect(findingRows(page)).toHaveCount(67)
+  await expect(findingRows(page).nth(50).getByRole('checkbox')).toBeFocused()
 
   // Shift and Space selects the row from any of its controls, and Space the checkbox in focus.
   await page.keyboard.press('Space')
@@ -500,37 +533,43 @@ test('moves through the grid with the keys, and goes on to the next page when a 
   await expect(bar(page)).toHaveCount(0)
 })
 
-test('lands the first Tab into the stacked grid on the first row\'s first control, the head drawing none', { tag: '@browsers' }, async ({ page }) => {
-  const slug = await projectWith('stacked')
+test('lands the first Tab into the grid at 375 pixels on Select all shown, and the arrows go down the findings, not the headings', { tag: '@browsers' }, async ({ page }) => {
+  const slug = await projectWith('narrow-keys')
   await page.setViewportSize({ width: 375, height: 800 })
   await openProject(page, slug)
 
   // Tab from the top of the page until the focus meets the grid: it enters at the grid's one tab stop.
-  const first = page.locator('tbody tr').first().getByRole('checkbox')
+  const all = page.getByRole('checkbox', { name: 'Select all shown' })
   for (let step = 0; step < 80; step++) {
     await page.keyboard.press('Tab')
     if (await page.evaluate(() => document.querySelector('[role="grid"]')?.contains(document.activeElement) ?? false)) {
       break
     }
   }
-  await expect(first).toBeFocused()
+  await expect(all).toBeFocused()
 
-  // Up from the first row stays there: the head's controls are not in the set.
-  await page.keyboard.press('ArrowUp')
-  await expect(first).toBeFocused()
+  for (const at of [0, 1, 2]) {
+    await page.keyboard.press('ArrowDown')
+    await expect(findingRows(page).nth(at).getByRole('checkbox')).toBeFocused()
+  }
+  for (let step = 0; step < 3; step++) {
+    await page.keyboard.press('ArrowUp')
+  }
+  await expect(all).toBeFocused()
 })
 
 test('reads the next page on Show more findings', async ({ page }) => {
   const slug = await projectWith('more', runCFile())
   await openProject(page, slug)
-  await expect(page.locator('tbody tr')).toHaveCount(50)
+  await expect(findingRows(page)).toHaveCount(50)
 
   await page.getByRole('button', { name: 'Show more findings' }).click()
 
-  await expect(page.locator('tbody tr')).toHaveCount(67)
+  await expect(findingRows(page)).toHaveCount(67)
   await expect(page.getByRole('button', { name: 'Show more findings' })).toHaveCount(0)
   // The button left under the focus: it is on the first row the page added (the 51st), not on the body.
-  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('tr')?.getAttribute('aria-rowindex'))).toBe('52')
+  const added = await findingRows(page).nth(50).getAttribute('data-key')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('tr')?.getAttribute('data-key'))).toBe(added)
 })
 
 test('says why the queue is empty, for no run, no kept finding and no match, and what a refused filter was', async ({ page }) => {
@@ -555,6 +594,7 @@ test('says why the queue is empty, for no run, no kept finding and no match, and
 
   await page.goto(`/projects/${full}/findings?q=colour:red`)
   await expect(page.getByRole('alert')).toHaveText('Unknown filter colour: use status, judgement, profile, list, file, folder, level, run, new, age, identity or suppression.')
+  await expect(page.getByRole('button', { name: 'More filters' })).toHaveAccessibleDescription('It stays open while one of its filters is set.')
   await page.goto(`/projects/${full}/findings?q=status:closed`)
   await expect(page.getByRole('alert')).toHaveText('Filter status takes open, resolved or all.')
 })
@@ -566,7 +606,7 @@ test('shows a viewer the findings with no checkbox, no bulk bar and no row menu'
   await page.goto(`/projects/${slug}/findings`)
 
   await expect(page.getByRole('grid')).toBeVisible()
-  await expect(page.locator('tbody tr')).toHaveCount(7)
+  await expect(findingRows(page)).toHaveCount(7)
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Triage #/ })).toHaveCount(0)
   await expect(bar(page)).toHaveCount(0)
@@ -593,48 +633,30 @@ test('is one page for the project and for every project: the selection of the qu
   await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
 })
 
-// What fits and what is laid out, measured in the browser: the queue's columns at 1,280 and 1,024 px, the room the bulk bar
-// leaves, and the stacked rows and filter bar at 375 px.
-function fits(page: Page) {
-  return page.evaluate(() => {
-    const wrapper = document.querySelector('[data-slot="table-container"]')!
-    return { scroll: wrapper.scrollWidth, client: wrapper.clientWidth }
-  })
+// What fits and what is laid out, measured in the browser: the list at 1,280 and 1,024 px, the room the bulk bar leaves, and
+// the rows and the filter at 375 px.
+
+/** The parts of the page and of the list that are wider than their own room. */
+function spills(page: Page) {
+  return page.evaluate(() => [document.documentElement, ...document.querySelectorAll<HTMLElement>('.qp-sheet, .qp-grid tr, .qp-grid th, .qp-grid td')]
+    .filter(part => part.getClientRects().length > 0 && !part.closest('.sr-only') && part.scrollWidth > part.clientWidth)
+    .map(part => `${part.tagName} ${part.textContent!.trim().slice(0, 40)}`))
 }
-function shownColumns(page: Page) {
-  return page.evaluate(() => [...document.querySelectorAll<HTMLElement>('thead th')]
-    .filter(head => head.getClientRects().length > 0)
-    .map(head => head.querySelector('.sr-only') ? '' : head.textContent!.trim())
-    .filter(Boolean))
-}
-const rowHeights = (page: Page) => page.evaluate(() => [...document.querySelectorAll('tbody tr')].map(row => Math.round(row.getBoundingClientRect().height)))
 
 for (const width of [1280, 1024]) {
-  test(`fits the grid in its card at ${width} px, on a project's queue and across projects, every row one height`, async ({ page }) => {
+  test(`fits the list in its sheet at ${width} px, on a project's queue and across projects, with no text cut`, async ({ page }) => {
     const slug = await projectWith(`fit-${width}`)
     await page.setViewportSize({ width, height: 900 })
     await openProject(page, slug)
-    await expect(page.locator('tbody tr')).toHaveCount(7)
-
-    const project = await fits(page)
-    expect(await shownColumns(page)).toEqual(['Level', 'Finding', 'Profile', 'Votes', 'Triage', ...width === 1280 ? ['Seen'] : []])
-    expect(project.scroll).toBeLessThanOrEqual(project.client)
-    expect(new Set(await rowHeights(page)).size).toBe(1)
+    await expect(findingRows(page)).toHaveCount(7)
+    expect(await spills(page)).toEqual([])
 
     await page.goto(`/findings?q=${encodeURIComponent(`status:open judgement:undecided project:${slug}`)}`)
     await expect(page.getByRole('grid', { name: 'Findings across projects' })).toBeVisible()
-    await expect(page.locator('tbody tr')).toHaveCount(7)
-    const across = await fits(page)
-    // Across projects the grid is 791 px wide at 1,024 with the claim at its minimum, in a card of 702: `Profile` waits for 1,280.
-    expect(await shownColumns(page)).toEqual(['Project', 'Level', 'Finding', ...width === 1280 ? ['Profile'] : [], 'Votes', 'Triage'])
-    expect(across.scroll).toBeLessThanOrEqual(across.client)
-    expect(new Set(await rowHeights(page)).size).toBe(1)
-    // The text cut by the stylesheet is whole in the page, and the votes of a kept finding are never cut.
-    await expect(page.locator('tbody tr', { hasText: '0 of 3, 3 failed' }).first()).toHaveCount(1)
-    const cut = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-column="votes"] [data-shown-text]')]
-      .filter(votes => votes.scrollWidth > votes.clientWidth && !votes.textContent!.includes('failed'))
-      .map(votes => votes.textContent))
-    expect(cut).toEqual([])
+    await expect(findingRows(page)).toHaveCount(7)
+    expect(await spills(page)).toEqual([])
+    // The words of the votes are whole, those of a finding whose lenses all failed too.
+    await expect(findingRows(page).locator('[data-column="details"]').filter({ hasText: '3 failed' }).first()).toBeVisible()
   })
 }
 
@@ -660,7 +682,7 @@ test('stands a toast above the bulk bar, which it does not cover', async ({ page
   await page.setViewportSize({ width: 1280, height: 900 })
   await openProject(page, slug)
   await tick(page, first!.number)
-  await bar(page).getByRole('button', { name: 'Mark true', exact: true }).click()
+  await bar(page).getByRole('button', { name: 'True', exact: true }).click()
   await expect(toast(page).getByText(/^Recorded true on 1 finding/)).toBeVisible()
 
   await tick(page, second!.number)
@@ -673,47 +695,45 @@ test('stands a toast above the bulk bar, which it does not cover', async ({ page
   })).toBe(true)
 })
 
-test('lays a stacked row out as its mockup does: the menu on the level\'s line, the values after their labels', async ({ page }) => {
-  const slug = await projectWith('stack-rows')
+test('lays a row out at 375 px as its drawing does: the menu on the claim\'s first line, the votes and their words under it', async ({ page }) => {
+  const slug = await projectWith('narrow-rows')
   await page.setViewportSize({ width: 375, height: 800 })
   await openProject(page, slug)
-  await expect(page.locator('tbody tr')).toHaveCount(7)
+  await expect(findingRows(page)).toHaveCount(7)
 
-  const lines = await page.evaluate(() => [...document.querySelectorAll('tbody tr')].map((row) => {
-    const box = (element: Element | null) => element?.getBoundingClientRect()
-    const level = box(row.querySelector('[data-column="level"]'))!
-    const menu = box(row.querySelector('[data-slot="dropdown-menu-trigger"]'))!
-    const seen = row.querySelector('[data-column="seen"]')!
+  const rows = await findingRows(page).evaluateAll(found => found.map((row) => {
+    const box = (part: string) => row.querySelector(part)!.getBoundingClientRect()
+    const claim = box('[data-column="finding"]')
+    const menu = box('[data-slot="dropdown-menu-trigger"]')
+    const votes = box('[data-column="votes"]')
+    const words = box('[data-column="details"]')
     return {
-      levelMiddle: level.top + level.height / 2,
-      menuMiddle: menu.top + menu.height / 2,
-      seen: getComputedStyle(seen).display,
-      values: Object.fromEntries(['profile', 'votes', 'triage'].map(column => [column, Math.round(box(row.querySelector(`[data-column="${column}"] > *`))!.left)])),
+      menuMiddle: menu.top + menu.height / 2 - claim.top,
+      menuLeft: menu.left - claim.right,
+      votes: [votes.left - claim.left, votes.top - claim.bottom],
+      words: [words.left - claim.left, words.top - votes.bottom],
     }
   }))
-  for (const line of lines) {
-    expect(Math.abs(line.levelMiddle - line.menuMiddle)).toBeLessThanOrEqual(4)
-    expect(line.seen).toBe('none')
+  for (const row of rows) {
+    expect(Math.abs(row.menuMiddle - 12)).toBeLessThanOrEqual(8)
+    expect(row.menuLeft).toBeGreaterThanOrEqual(0)
+    expect(row.votes[0]).toBe(0)
+    expect(row.votes[1]).toBeGreaterThanOrEqual(0)
+    expect(row.words[0]).toBe(0)
+    expect(row.words[1]).toBeGreaterThanOrEqual(0)
   }
-  for (const column of ['profile', 'votes', 'triage'] as const) {
-    expect(new Set(lines.map(line => line.values[column])).size, `${column} values start at one x`).toBe(1)
-  }
-  // Each label is 5.5rem (88 px) wide: the three values start at the same x.
-  expect(new Set(lines.flatMap(line => Object.values(line.values))).size).toBe(1)
 })
 
-test('stretches the filter bar\'s controls to the card\'s right edge at 375 px, the upload link keeping its own width', async ({ page }) => {
-  const slug = await projectWith('stack-filters')
-  await page.setViewportSize({ width: 375, height: 800 })
-  await openProject(page, slug)
+for (const width of [375, 320]) {
+  test(`scrolls nothing sideways at ${width} px, the filter's panel open`, async ({ page }) => {
+    const slug = await projectWith(`narrow-${width}`)
+    await page.setViewportSize({ width, height: 800 })
+    await openProject(page, slug)
+    await page.getByRole('button', { name: 'More filters' }).click()
+    await expect(page.getByLabel('Part of the path', { exact: true })).toBeVisible()
 
-  const rights = []
-  for (const name of ['Status', 'Judgement', 'Profile', 'Level', 'Sort']) {
-    rights.push((await page.getByLabel(name, { exact: true }).boundingBox())!)
-  }
-  rights.push((await page.getByLabel('Path', { exact: true }).boundingBox())!)
-  const edges = rights.map(box => box.x + box.width)
-  expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1)
-  const upload = (await page.getByRole('link', { name: 'Upload a result' }).first().boundingBox())!
-  expect(upload.width).toBeLessThan(200)
-})
+    expect(await spills(page)).toEqual([])
+    const right = await page.evaluate(() => Math.max(...[...document.querySelectorAll('main select, main input, main button')].map(control => control.getBoundingClientRect().right)))
+    expect(right).toBeLessThanOrEqual(width)
+  })
+}

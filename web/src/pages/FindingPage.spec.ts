@@ -317,12 +317,12 @@ describe('findingPage', () => {
       expect(next!.attributes('rel')).toBe('next')
     })
 
-    it('asks the platform for the neighbours in the filter and the sort the address carries, and in the default when it carries none', async () => {
+    it('asks the platform for the neighbours in the filter the address carries and in its sort, which is by file when it names none', async () => {
       await page()
       await page(`${route}?q=file%3Asrc&sort=file`)
 
       const [plain, carried] = fake.made(get).map(request => new URL(request.url).searchParams)
-      expect([plain!.get('q'), plain!.get('sort')]).toEqual([null, null])
+      expect([plain!.get('q'), plain!.get('sort')]).toEqual([null, 'file'])
       expect([carried!.get('q'), carried!.get('sort')]).toEqual(['file:src', 'file'])
     })
 

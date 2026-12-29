@@ -1,9 +1,10 @@
 import type { components } from '~/types/api'
-import { placeWords } from './finding'
+import { levelWords } from './finding'
 import { decisionWords } from './judgement'
 import { commitWords, count, numbered, plural } from './values'
 
 type LastRun = components['schemas']['LastRun']
+type Row = components['schemas']['FindingRow']
 type Decision = components['schemas']['Decision']
 type BatchResult = components['schemas']['DecisionBatchResult']
 type BatchOutcome = BatchResult['outcomes'][number]
@@ -21,55 +22,70 @@ export function orgLine(projects: number, undecided: number, open: number): stri
   return `${plural(projects, 'project')} · ${count(undecided)} undecided of ${count(open)} open`
 }
 
-/** The labels of the filter bar's controls. */
+/** The filter's sentence: the words between its choices. */
+export const sentence = { show: 'Show', from: 'from', at: 'at', in: 'in', by: 'by' } as const
+
+/** The names of the sentence's choices and of More filters' fields. */
 export const filterLabels = {
-  filter: 'Filter',
-  status: 'Status',
   judgement: 'Judgement',
   profile: 'Profile',
-  level: 'Level',
-  path: 'Path',
+  level: 'Confidence',
   project: 'Project',
-  sort: 'Sort',
+  sort: 'Order',
+  status: 'Status',
+  path: 'Part of the path',
+  filter: 'The filter, typed',
 } as const
 
-/** What an option that takes every value is called. */
-export const allOption = 'All'
-
-export const statusOptions = [
-  { value: 'open', label: 'Open' },
-  { value: 'resolved', label: 'Resolved' },
-  { value: 'all', label: allOption },
-] as const
+/** What the sentence says for no choice of profile, and for none of project. */
+export const anyProfile = 'any profile'
+export const everyProject = 'every project'
 
 export const judgementOptions = [
-  { value: 'undecided', label: 'Undecided' },
-  { value: 'true', label: 'True' },
-  { value: 'false', label: 'False' },
-  { value: 'not-exploitable', label: 'Not exploitable' },
-  { value: 'all', label: allOption },
+  { value: 'undecided', label: 'undecided' },
+  { value: 'true', label: 'true' },
+  { value: 'not-exploitable', label: 'not exploitable' },
+  { value: 'false', label: 'false' },
+  { value: 'all', label: 'every judgement' },
 ] as const
 
+/** A choice of `Judgement` with how many findings it shows, where the page holds the count. */
+export function judgementCounted(label: string, shown: number): string {
+  return `${label}, ${count(shown)}`
+}
+
 export const levelOptions = [
-  { value: 'all', label: allOption },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' },
-  { value: 'unreviewed', label: 'Unreviewed' },
+  { value: 'all', label: 'any confidence' },
+  { value: 'high', label: 'high confidence' },
+  { value: 'medium', label: 'medium confidence' },
+  { value: 'low', label: 'low confidence' },
+  { value: 'unreviewed', label: 'unreviewed' },
+] as const
+
+/** The button that opens the filters the sentence does not hold. */
+export const moreFilters = 'More filters'
+
+/** What the button says of itself to a screen reader while it cannot close what it opened. */
+export const moreFiltersHeld = 'It stays open while one of its filters is set.'
+
+export const statusOptions = [
+  { value: 'open', label: 'open' },
+  { value: 'resolved', label: 'resolved' },
+  { value: 'all', label: 'open and resolved' },
 ] as const
 
 /** The path field's placeholder. */
 export const pathPlaceholder = 'contains…'
 
-/** The switch that adds the discarded findings to the list, and the state's button that does the same. */
+/** The checkbox that adds the discarded findings to the list, and the state's button that does the same. */
 export const showDiscarded = 'Show discarded findings'
 
-/** The sorts, each the value of the address' `sort` (the default first, W10). */
+/** The orders, each the value of the address' `sort` (the app's default first). */
 export const sortOptions = [
-  { value: 'level', label: 'Level, then latest seen' },
-  { value: 'first-seen', label: 'Oldest first' },
-  { value: 'last-seen', label: 'Newest first' },
-  { value: 'file', label: 'Path' },
+  { value: 'file', label: 'file' },
+  { value: 'level', label: 'confidence' },
+  { value: 'first-seen', label: 'oldest first' },
+  { value: 'last-seen', label: 'newest first' },
 ] as const
 
 /** The chips of the filters a link carries, and the button that clears every filter. */
@@ -94,17 +110,18 @@ export function shownOf(shown: number, total: number): string {
   return `${count(shown)} of ${count(total)}`
 }
 
-/** The grid's column heads; the first is the name of the header's checkbox. */
+/** The grid's column heads, which assistive technology alone reads; the first is the name of the header's checkbox. */
 export const columns = {
   select: 'Select all shown',
-  project: 'Project',
-  level: 'Level',
+  line: 'Line',
   finding: 'Finding',
-  profile: 'Profile',
   votes: 'Votes',
+  details: 'Details',
   triage: 'Triage',
-  seen: 'Seen',
 } as const
+
+/** The page's title across projects. */
+export const titleAcross = 'Findings of every project'
 
 /** The grid's name: the project it lists the findings of, or the organization's projects. */
 export function gridLabel(project: string | undefined): string {
@@ -116,22 +133,22 @@ export function selectFinding(number: number): string {
   return `Select finding ${numbered(number)}`
 }
 
-/** The name of the button of a header that sorts. */
-export function sortBy(column: string): string {
-  return `Sort by ${column}`
-}
-
-/** The runs that held a finding, from the first to the last. */
-export function seenCell(first: number, last: number, runs: number): string {
-  return `${numbered(first)}–${numbered(last)} · ${plural(runs, 'run')}`
-}
-
 /** What stands before the claim of a finding the panel could not review. */
 export const unreviewedPrefix = 'unreviewed: '
 
-/** The line under a claim: its place, the rule when it has one, and its number. */
-export function place(file: string, line: number | undefined, rule: string | undefined, number: number): string {
-  return `${placeWords(file, line)}${rule === undefined ? '' : ` · ${rule}`} · ${numbered(number)}`
+/**
+ * The small line under a claim: the finding's number, its rule when it has one, the runs that held it and, once it is
+ * judged or resolved, what it is (`state`).
+ */
+export function underClaim({ number, rule, firstRun, run, runs }: Pick<Row, 'number' | 'rule' | 'firstRun' | 'run' | 'runs'>, state?: string): string {
+  const seen = runs === 1 ? `run ${numbered(run)}` : `${numbered(firstRun)}–${numbered(run)} in ${plural(runs, 'run')}`
+  return [numbered(number), rule, seen, state].filter(part => part !== undefined).join(', ')
+}
+
+/** A finding's confidence and its profile in words; the profile alone for one the panel did not keep, which has none. */
+export function levelAndProfile(row: Pick<Row, 'list' | 'level' | 'profile'>): string {
+  const level = levelWords(row)
+  return level === '—' ? row.profile : `${level}, ${row.profile}`
 }
 
 /** A row's menu. */
@@ -146,9 +163,11 @@ export const rowMenu = {
   open: (number: number) => `Open finding ${numbered(number)}`,
 } as const
 
-/** The bulk bar, which takes the row menu's words for its actions. */
+/** The bar of a selection: its name, its buttons and what it says of those selected. */
 export const bulk = {
-  label: 'Bulk triage',
+  label: 'Selected findings',
+  /** The bar's buttons, shorter than a row menu's items: the bar's name says what they act on. */
+  actions: { true: 'True', 'not-exploitable': 'Not exploitable', false: 'False', undecided: 'Set undecided', resolve: 'Resolve', reopen: 'Reopen' },
   /** How many are selected and, when the person may not decide them all, how many of them they cannot. */
   selected: (n: number, deciding: number) => {
     if (deciding === n) {
@@ -158,7 +177,7 @@ export const bulk = {
       ? `${count(n)} selected: you cannot decide ${n === 1 ? 'it' : 'them'}.`
       : `${count(deciding)} of ${count(n)} selected: you cannot decide ${count(n - deciding)} of them.`
   },
-  clear: 'Clear selection',
+  clear: 'Clear',
   selectAllMatching: (total: number) => `Select all ${count(total)} matching this filter`,
 } as const
 

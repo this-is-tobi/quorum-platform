@@ -1,37 +1,40 @@
 <script setup lang="ts">
 import type { FilterState } from '~/lib/filters'
-import { CircleAlert, X } from '@lucide/vue'
+import { ChevronDownIcon, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ShownText from '~/components/ShownText.vue'
-import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
+import { Checkbox } from '~/components/ui/checkbox'
 import { Input } from '~/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
-import { Switch } from '~/components/ui/switch'
 import { defaultQ, isFiltered, parseQ, parseSort, queueQuery, wordsOf, writeQ } from '~/lib/filters'
 import { focusLost } from '~/lib/focus'
 import { shownText } from '~/lib/shown-text'
-import { allOption, chips as chipWords, filterLabels, judgementOptions, levelOptions, pathPlaceholder, removeFilter, showDiscarded, shownOf, sortOptions, statusOptions } from '~/lib/words/queue'
+import { anyProfile, chips as chipWords, everyProject, filterLabels, judgementCounted, judgementOptions, levelOptions, moreFilters, moreFiltersHeld, pathPlaceholder, removeFilter, sentence, showDiscarded, shownOf, sortOptions, statusOptions } from '~/lib/words/queue'
 
 /**
- * The queue's filter bar (the design's 5.4): the filter line as text, which Enter applies, and the controls that write
- * the same line: each change replaces the address' `q` and is one step of the history, the path after 300 ms of no typing.
- * The line is the platform's (PF22): the bar draws the words it knows, keeps the others as they are, and shows the title of
- * a line the platform refused in an alert under the line. What a link carries that no control draws (`folder`, `run`,
- * `new`, `age`, `identity` and `suppression`) is a chip, removed by its button. Across projects the `Project` select comes
- * first. A chip's button and `Clear filters` leave the page when they are used: the focus goes to the next chip's button,
- * else the previous one's, else the `Filter` line, so that it is never left on the body.
+ * The queue's filter (the design's 5.4), as a sentence of choices: `Show [undecided] from [any profile] at [any confidence]
+ * by [file]`, across projects with `in [every project]`. `More filters` holds the status, a part of the path, the
+ * discarded findings and the filter line as text, which Enter applies; it is open while the address sets one of them,
+ * and on a line the platform refused, whose title stands under the typed line. Each change replaces the address' `q` and
+ * is one step of the history, the path after 300 ms of no typing. The line is the platform's (PF22): the bar draws the
+ * words it knows and keeps the others as they are. What a link carries that no control draws (`folder`, `run`, `new`,
+ * `age`, `identity` and `suppression`) is a chip, removed by its button. A chip's button and `Clear filters` leave the
+ * page when they are used: the focus goes to the next chip's button, else the previous one's, else the first choice, so
+ * that it is never left on the body.
  */
 const props = defineProps<{
   scope: 'project' | 'org'
-  /** The profiles a project's findings come from, which the `Profile` select offers. */
+  /** The profiles a project's findings come from, which the `Profile` choice offers. */
   profiles: string[]
-  /** The projects the `Project` select offers, across projects; the one the filter names is offered too, an archived one. */
+  /** The projects the `Project` choice offers, across projects; the one the filter names is offered too, an archived one. */
   projects: Array<{ slug: string, name: string }>
   shown?: number
   total?: number
-  /** The title of the filter the platform refused, to be shown under the line. */
+  /** How many the chosen judgement lists, when the page holds that count for the line the address names now. */
+  selectedCount?: number
+  /** The title of the filter the platform refused, to be shown under the typed line. */
   problem?: string
 }>()
 
@@ -39,7 +42,8 @@ const route = useRoute()
 const router = useRouter()
 const id = useId()
 
-const q = computed(() => typeof route.query.q === 'string' && route.query.q.trim() !== '' ? route.query.q : defaultQ)
+// A line of white space alone is no line, as the server reads it.
+const q = computed(() => typeof route.query.q === 'string' && wordsOf(route.query.q).length > 0 ? route.query.q : defaultQ)
 const sort = computed(() => parseSort(route.query.sort))
 const state = computed(() => parseQ(q.value))
 const filtered = computed(() => isFiltered(q.value))
@@ -64,14 +68,15 @@ function write(change: Partial<FilterState>) {
 }
 
 const root = useTemplateRef<HTMLElement>('root')
-const filterLine = () => root.value?.querySelector<HTMLElement>(`[id="${id}-line"]`)
+// The first choice of the sentence, which is always on the page.
+const firstChoice = () => root.value?.querySelector<HTMLElement>(`[id="${id}-judgement"]`)
 
 async function removeChip(change: Partial<FilterState>, index: number) {
   await write(change)
   await nextTick()
   if (focusLost()) {
     const buttons = [...root.value?.querySelectorAll<HTMLElement>('[data-chip] button') ?? []]
-    ;(buttons[index] ?? buttons[index - 1] ?? filterLine())?.focus()
+    ;(buttons[index] ?? buttons[index - 1] ?? firstChoice())?.focus()
   }
 }
 
@@ -79,7 +84,7 @@ async function clearFilters() {
   await go(defaultQ)
   await nextTick()
   if (focusLost()) {
-    filterLine()?.focus()
+    firstChoice()?.focus()
   }
 }
 
@@ -97,6 +102,33 @@ function typePath(value: string | number) {
 }
 onBeforeUnmount(() => clearTimeout(timer))
 
+// More filters is open while the address sets what only it shows, or the platform refuses the line, and its button then
+// does nothing; otherwise it is as the person left it.
+const needsMore = computed(() => state.value.status !== 'open' || state.value.file !== '' || state.value.discarded || state.value.rest !== '')
+const held = computed(() => needsMore.value || Boolean(props.problem))
+const byHand = ref(false)
+const opened = computed(() => held.value || byHand.value)
+const panel = useTemplateRef<HTMLElement>('panel')
+// What a person is using does not close under them: a change they make in it may remove what held it open.
+watch(held, (now) => {
+  if (!now && panel.value?.contains(document.activeElement)) {
+    byHand.value = true
+  }
+})
+watch(() => route.params.project, () => {
+  byHand.value = false
+})
+function toggleMore() {
+  if (!held.value) {
+    byHand.value = !byHand.value
+  }
+}
+
+const judgements = computed(() => judgementOptions.map(option => ({
+  value: option.value,
+  label: option.value === state.value.judgement && props.selectedCount !== undefined ? judgementCounted(option.label, props.selectedCount) : option.label,
+})))
+
 const profileOptions = computed(() => [...new Set([...props.profiles, ...state.value.profile === 'all' ? [] : [state.value.profile]])].toSorted((a, b) => a.localeCompare(b)))
 
 const projectOptions = computed(() => state.value.project === undefined || props.projects.some(project => project.slug === state.value.project) ? props.projects : [...props.projects, { slug: state.value.project, name: state.value.project }])
@@ -111,110 +143,127 @@ const chips = computed(() => [
 ])
 
 defineExpose({
-  /** Puts the focus on the filter line. */
-  focusLine: () => filterLine()?.focus(),
+  /** Puts the focus on the first choice of the filter. */
+  focusFilter: () => firstChoice()?.focus(),
 })
 
-const label = 'text-muted-foreground'
-const control = 'h-8 py-1'
-// Under 640 px each control takes the width its label leaves, so that every one ends at the card's right edge.
-const field = 'flex items-center gap-2 max-sm:w-full max-sm:*:data-[slot=native-select-wrapper]:min-w-0 max-sm:*:data-[slot=native-select-wrapper]:flex-1'
+// A word of the sentence and its choice wrap as one, so that no word is left at the end of a line without it.
+const part = 'inline-flex max-w-full items-center gap-2'
+const choice = 'h-9 py-0 text-[15px]'
+// The profiles and the projects are read apart from the list: their choices keep one width, so that nothing under the
+// sentence moves when the names arrive.
+const named = `${choice} w-44`
+const field = 'grid gap-1.5 text-[15px] font-semibold'
 </script>
 
 <template>
-  <div ref="root" class="flex flex-col gap-2.5 border-b px-5 py-3.5">
-    <form class="flex flex-wrap items-center gap-x-2 gap-y-1" @submit.prevent="apply">
-      <label :for="`${id}-line`" :class="label">{{ filterLabels.filter }}</label>
-      <Input :id="`${id}-line`" v-model="line" type="search" autocomplete="off" spellcheck="false" class="h-8 min-w-0 flex-1 font-mono sm:max-w-xl" :aria-invalid="problem ? true : undefined" />
-    </form>
-    <Alert v-if="problem" variant="destructive">
-      <CircleAlert />
-      <AlertDescription>
-        <ShownText :text="problem" />
-      </AlertDescription>
-    </Alert>
-
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <div v-if="scope === 'org'" :class="field">
-        <label :for="`${id}-project`" :class="label">{{ filterLabels.project }}</label>
-        <NativeSelect :id="`${id}-project`" :model-value="state.project ?? 'all'" class="min-w-34" :class="[control]" @update:model-value="write({ project: $event === 'all' ? undefined : String($event) })">
+  <div ref="root" class="flex flex-col gap-3">
+    <div data-sentence class="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-2 text-base">
+      <span :class="part">
+        {{ sentence.show }}
+        <label :for="`${id}-judgement`" class="sr-only">{{ filterLabels.judgement }}</label>
+        <NativeSelect :id="`${id}-judgement`" :model-value="state.judgement" :class="choice" @update:model-value="write({ judgement: String($event) as FilterState['judgement'] })">
+          <NativeSelectOption v-for="option in judgements" :key="option.value" :value="option.value">
+            {{ option.label }}
+          </NativeSelectOption>
+        </NativeSelect>
+      </span>
+      <span :class="part">
+        {{ sentence.from }}
+        <label :for="`${id}-profile`" class="sr-only">{{ filterLabels.profile }}</label>
+        <NativeSelect :id="`${id}-profile`" :model-value="state.profile" :class="named" @update:model-value="write({ profile: String($event) })">
           <NativeSelectOption value="all">
-            {{ allOption }}
+            {{ anyProfile }}
+          </NativeSelectOption>
+          <NativeSelectOption v-for="profile in profileOptions" :key="profile" :value="profile">
+            {{ shownText(profile) }}
+          </NativeSelectOption>
+        </NativeSelect>
+      </span>
+      <span :class="part">
+        {{ sentence.at }}
+        <label :for="`${id}-level`" class="sr-only">{{ filterLabels.level }}</label>
+        <NativeSelect :id="`${id}-level`" :model-value="state.level" :class="choice" @update:model-value="write({ level: String($event) as FilterState['level'] })">
+          <NativeSelectOption v-for="option in levelOptions" :key="option.value" :value="option.value">
+            {{ option.label }}
+          </NativeSelectOption>
+        </NativeSelect>
+      </span>
+      <span v-if="scope === 'org'" :class="part">
+        {{ sentence.in }}
+        <label :for="`${id}-project`" class="sr-only">{{ filterLabels.project }}</label>
+        <NativeSelect :id="`${id}-project`" :model-value="state.project ?? 'all'" :class="named" @update:model-value="write({ project: $event === 'all' ? undefined : String($event) })">
+          <NativeSelectOption value="all">
+            {{ everyProject }}
           </NativeSelectOption>
           <NativeSelectOption v-for="project in projectOptions" :key="project.slug" :value="project.slug">
             {{ shownText(project.name) }}
           </NativeSelectOption>
         </NativeSelect>
-      </div>
+      </span>
+      <span :class="part">
+        {{ sentence.by }}
+        <label :for="`${id}-sort`" class="sr-only">{{ filterLabels.sort }}</label>
+        <NativeSelect :id="`${id}-sort`" :model-value="sort" :class="choice" @update:model-value="go(q, parseSort($event))">
+          <NativeSelectOption v-for="option in sortOptions" :key="option.value" :value="option.value">
+            {{ option.label }}
+          </NativeSelectOption>
+        </NativeSelect>
+      </span>
+      <button
+        type="button"
+        class="border-input bg-card text-foreground aria-expanded:border-foreground inline-flex h-9 items-center gap-1.5 rounded-full border-[1.5px] px-3.5 text-sm font-semibold aria-disabled:cursor-default aria-disabled:opacity-50 aria-expanded:[&_svg]:rotate-180"
+        :aria-expanded="opened"
+        :aria-controls="`${id}-more`"
+        :aria-disabled="held || undefined"
+        :aria-describedby="held ? `${id}-held` : undefined"
+        @click="toggleMore"
+      >
+        {{ moreFilters }}
+        <ChevronDownIcon class="size-4" aria-hidden="true" />
+      </button>
+      <span v-if="held" :id="`${id}-held`" hidden>{{ moreFiltersHeld }}</span>
+      <p v-if="shown !== undefined && total !== undefined" class="ml-auto text-sm tabular-nums" aria-live="polite">
+        {{ shownOf(shown, total) }}
+      </p>
+    </div>
+
+    <div v-show="opened" :id="`${id}-more`" ref="panel" class="qp-sheet grid gap-x-6 gap-y-4 p-5 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-end">
       <div :class="field">
-        <label :for="`${id}-status`" :class="label">{{ filterLabels.status }}</label>
-        <NativeSelect :id="`${id}-status`" :model-value="state.status" class="min-w-34" :class="[control]" @update:model-value="write({ status: String($event) as FilterState['status'] })">
+        <label :for="`${id}-status`">{{ filterLabels.status }}</label>
+        <NativeSelect :id="`${id}-status`" :model-value="state.status" class="w-full" @update:model-value="write({ status: String($event) as FilterState['status'] })">
           <NativeSelectOption v-for="option in statusOptions" :key="option.value" :value="option.value">
             {{ option.label }}
           </NativeSelectOption>
         </NativeSelect>
       </div>
       <div :class="field">
-        <label :for="`${id}-judgement`" :class="label">{{ filterLabels.judgement }}</label>
-        <NativeSelect :id="`${id}-judgement`" :model-value="state.judgement" class="min-w-34" :class="[control]" @update:model-value="write({ judgement: String($event) as FilterState['judgement'] })">
-          <NativeSelectOption v-for="option in judgementOptions" :key="option.value" :value="option.value">
-            {{ option.label }}
-          </NativeSelectOption>
-        </NativeSelect>
+        <label :for="`${id}-path`">{{ filterLabels.path }}</label>
+        <Input :id="`${id}-path`" :model-value="path" :placeholder="pathPlaceholder" autocomplete="off" spellcheck="false" class="h-10 min-w-0 font-mono font-normal" @update:model-value="typePath" />
       </div>
-      <div :class="field">
-        <label :for="`${id}-profile`" :class="label">{{ filterLabels.profile }}</label>
-        <NativeSelect :id="`${id}-profile`" :model-value="state.profile" class="min-w-34" :class="[control]" @update:model-value="write({ profile: String($event) })">
-          <NativeSelectOption value="all">
-            {{ allOption }}
-          </NativeSelectOption>
-          <NativeSelectOption v-for="profile in profileOptions" :key="profile" :value="profile">
-            {{ shownText(profile) }}
-          </NativeSelectOption>
-        </NativeSelect>
-      </div>
-      <div :class="field">
-        <label :for="`${id}-level`" :class="label">{{ filterLabels.level }}</label>
-        <NativeSelect :id="`${id}-level`" :model-value="state.level" class="min-w-34" :class="[control]" @update:model-value="write({ level: String($event) as FilterState['level'] })">
-          <NativeSelectOption v-for="option in levelOptions" :key="option.value" :value="option.value">
-            {{ option.label }}
-          </NativeSelectOption>
-        </NativeSelect>
-      </div>
-      <div :class="field">
-        <label :for="`${id}-path`" :class="label">{{ filterLabels.path }}</label>
-        <Input :id="`${id}-path`" :model-value="path" :placeholder="pathPlaceholder" autocomplete="off" spellcheck="false" class="w-52 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1" :class="[control]" @update:model-value="typePath" />
-      </div>
-    </div>
-
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <div class="flex items-center gap-2">
-        <Switch :id="`${id}-discarded`" class="h-6 w-10 px-1" :model-value="state.discarded" @update:model-value="write({ discarded: $event })" />
+      <div class="flex min-h-10 items-center gap-2.5 text-[15px]">
+        <Checkbox :id="`${id}-discarded`" class="size-6" :model-value="state.discarded" @update:model-value="write({ discarded: $event === true })" />
         <label :for="`${id}-discarded`">{{ showDiscarded }}</label>
       </div>
-      <div :class="field">
-        <label :for="`${id}-sort`" :class="label">{{ filterLabels.sort }}</label>
-        <NativeSelect :id="`${id}-sort`" :model-value="sort" class="min-w-48" :class="[control]" @update:model-value="go(q, parseSort($event))">
-          <NativeSelectOption v-for="option in sortOptions" :key="option.value" :value="option.value">
-            {{ option.label }}
-          </NativeSelectOption>
-        </NativeSelect>
-      </div>
-      <p v-if="shown !== undefined && total !== undefined" class="text-muted-foreground ml-auto tabular-nums max-sm:ml-0" aria-live="polite">
-        {{ shownOf(shown, total) }}
-      </p>
-      <Button v-if="filtered" type="button" variant="link" size="sm" class="h-6 px-1" @click="clearFilters">
-        {{ chipWords.clear }}
-      </Button>
+      <form class="sm:col-span-3" :class="field" @submit.prevent="apply">
+        <label :for="`${id}-line`">{{ filterLabels.filter }}</label>
+        <Input :id="`${id}-line`" v-model="line" type="search" autocomplete="off" spellcheck="false" class="h-10 min-w-0 font-mono font-normal" :aria-invalid="problem ? true : undefined" :aria-describedby="problem ? `${id}-problem` : undefined" />
+        <p v-if="problem" :id="`${id}-problem`" role="alert" class="text-destructive wrap-anywhere">
+          <ShownText :text="problem" />
+        </p>
+      </form>
     </div>
 
-    <div v-if="chips.length > 0" class="flex flex-wrap gap-2">
-      <span v-for="(chip, index) in chips" :key="chip.key" data-chip class="bg-muted inline-flex h-7 items-center gap-1 rounded-sm pr-1 pl-2.5 text-xs/4 font-medium">
+    <div v-if="chips.length > 0 || filtered" class="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <span v-for="(chip, index) in chips" :key="chip.key" data-chip class="border-input bg-card inline-flex items-center gap-1 rounded-full border-[1.5px] py-0.5 pr-1 pl-3.5 text-sm font-semibold wrap-anywhere">
         {{ chip.words }}
-        <button type="button" :aria-label="removeFilter(chip.words)" class="text-muted-foreground hover:bg-card hover:text-foreground inline-grid size-6 place-items-center rounded-sm" @click="removeChip(chip.change, index)">
+        <button type="button" :aria-label="removeFilter(chip.words)" class="text-muted-foreground hover:bg-muted hover:text-foreground inline-grid size-6 shrink-0 place-items-center rounded-full" @click="removeChip(chip.change, index)">
           <X class="size-3.5" aria-hidden="true" />
         </button>
       </span>
+      <Button v-if="filtered" type="button" variant="link" size="sm" class="h-6 px-1" @click="clearFilters">
+        {{ chipWords.clear }}
+      </Button>
     </div>
   </div>
 </template>
