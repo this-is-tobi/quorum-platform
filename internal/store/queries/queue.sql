@@ -19,13 +19,15 @@
 -- a finding whose suppression has expired is listed as one that was never suppressed.
 --
 -- The sort is level (rank, then the most recently seen), first-seen (the oldest first), last-seen (the most
--- recently seen first) or file (path, line); each ends in the number. Each finding has one tuple of five keys,
--- k1 to k5, all ascending: the rank for level and else 0; the negated microseconds of the last time it was seen
--- for level and last-seen, the microseconds of the first time for first-seen and else 0; the path for file, in
--- byte order, and else empty; the line for file and else 0; the number. Across projects two findings may hold
--- all five alike, since each project numbers its own: the project's slug is the sixth key, which breaks that
--- tie and which a project's own queue holds constant. A number picks one finding, whatever else is asked of it.
--- The cursor is the keys of the last row of the page before, and the page has at most the limit's rows.
+-- recently seen first) or file (path, line, and across projects by project first); each ends in the number. Each
+-- finding has one tuple of keys, all ascending: k1, the rank for level and else 0; k2, the negated microseconds
+-- of the last time it was seen for level and last-seen, the microseconds of the first time for first-seen and
+-- else 0; k_project, the project's slug for file and else empty, so that a list that heads each file with its
+-- name names no file twice; k3, the path for file, in byte order, and else empty; k4, the line for file and else
+-- 0; and k5, the number. In the other three sorts two projects may hold findings alike in all of these, since
+-- each project numbers its own: the slug is the last key, which breaks that tie. A project's own queue holds
+-- both of its slug's keys constant. A number picks one finding, whatever else is asked of it. The cursor is the
+-- keys of the last row of the page before, and the page has at most the limit's rows.
 --
 -- An alias, a finding a confirmed proposal merged into another, is in no queue: the findings are those that are merged
 -- into none, but for the one a number picks, which is how the page of an alias is read. A finding a run holds an
@@ -73,6 +75,7 @@ with base as (
              when 'last-seen' then -round(extract(epoch from fs.last_seen_at) * 1000000)
              when 'first-seen' then round(extract(epoch from fs.first_seen_at) * 1000000)
              else 0 end)::bigint as k2,
+        (case sqlc.arg(sort)::text when 'file' then p.slug else '' end)::text collate "C" as k_project,
         (case sqlc.arg(sort)::text when 'file' then fs.file else '' end)::text collate "C" as k3,
         (case sqlc.arg(sort)::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
@@ -106,10 +109,12 @@ from m
 where (sqlc.narg(number)::int is null or m.number = sqlc.narg(number)::int)
   and m.matched and m.listed
   and (sqlc.narg(after_k1)::int is null
-       or (m.k1, m.k2, m.k3, m.k4, m.number, m.project_slug collate "C")
-          > (sqlc.narg(after_k1)::int, sqlc.narg(after_k2)::bigint, sqlc.narg(after_k3)::text collate "C",
-             sqlc.narg(after_k4)::int, sqlc.narg(after_k5)::int, sqlc.narg(after_slug)::text collate "C"))
-order by m.k1, m.k2, m.k3 collate "C", m.k4, m.number, m.project_slug collate "C"
+       or (m.k1, m.k2, m.k_project, m.k3, m.k4, m.number, m.project_slug collate "C")
+          > (sqlc.narg(after_k1)::int, sqlc.narg(after_k2)::bigint,
+             (case sqlc.arg(sort)::text when 'file' then sqlc.narg(after_slug)::text else '' end) collate "C",
+             sqlc.narg(after_k3)::text collate "C", sqlc.narg(after_k4)::int, sqlc.narg(after_k5)::int,
+             sqlc.narg(after_slug)::text collate "C"))
+order by m.k1, m.k2, m.k_project collate "C", m.k3 collate "C", m.k4, m.number, m.project_slug collate "C"
 limit sqlc.arg(row_limit)::int;
 
 -- name: QueueCounts :one
@@ -119,7 +124,8 @@ limit sqlc.arg(row_limit)::int;
 -- rest of the filter keeps and the list shows, whose suppression holds now, none for a filter that asks for them. A
 -- finding is read here as QueueRows reads it.
 --
--- And, when the caller names a number, where that finding stands in the same order, as the sort keys read it:
+-- And, when the caller names a number, where that finding stands in the same order, as the sort keys read it
+-- (without the project's, which is the same for every finding of the one project this is asked of):
 -- the finding before it and the finding after it among those the filter shows, and its place from 1 when the
 -- filter shows it. The finding may be one the filter does not show (one just judged out of the list it was
 -- read in): its neighbours are those around the place it would hold. The number is the project's, so the

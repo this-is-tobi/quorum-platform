@@ -1,11 +1,13 @@
 package findings_test
 
 import (
+	"cmp"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
@@ -207,6 +209,69 @@ func TestACursorWalksTheQueueAcrossProjectsWithoutRepeatOrGapWhenProjectsTie(t *
 				t.Errorf("by %s the pages repeat or skip a finding: %v", sort, joined)
 			}
 		})
+	}
+}
+
+// walked reads a queue page after page, limit rows to a page, and returns the rows in the order the pages give them.
+func walked(t *testing.T, read func(url.Values) (*httptest.ResponseRecorder, findings.Queue), limit string) []findings.FindingRow {
+	t.Helper()
+	var out []findings.FindingRow
+	params := url.Values{"q": {everything}, "sort": {"file"}, "limit": {limit}}
+	for page := 0; page < 30; page++ {
+		rec, queue := read(params)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("page %d of %s answered %d %q", page, limit, rec.Code, rec.Body)
+		}
+		out = append(out, queue.Rows...)
+		if queue.Next == "" {
+			return out
+		}
+		params.Set("cursor", queue.Next)
+	}
+	t.Fatalf("the pages of %s never end", limit)
+	return nil
+}
+
+func TestByFileTheQueueAcrossProjectsReadsOneProjectAfterAnother(t *testing.T) {
+	// Alpha and beta hold the same paths, each with a finding in both. Beta gets its findings first, so that the order
+	// of the projects is their slugs' and not the order they were filled in.
+	e := newEnv(t)
+	e.AddProject("beta")
+	e.upload("beta", fixtureBytes(t, "all-profiles.json"))
+	e.upload("alpha", fixtureBytes(t, "all-profiles.json"))
+
+	place := func(a, b findings.FindingRow) int {
+		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Number, b.Number))
+	}
+	_, whole := e.orgAt(url.Values{"q": {everything}, "sort": {"file"}, "limit": {"200"}})
+	if len(whole.Rows) != 18 || slugsOf(t, whole)["alpha"] != 9 || whole.Rows[0].File == whole.Rows[len(whole.Rows)-1].File {
+		t.Fatalf("the queue across projects lists %d findings %v, want nine of each project, in more than one file", len(whole.Rows), slugsOf(t, whole))
+	}
+	named := func(rows []findings.FindingRow) []string {
+		out := make([]string, len(rows))
+		for i, r := range rows {
+			slug := ""
+			if r.Project != nil {
+				slug = r.Project.Slug + "/"
+			}
+			out[i] = slug + keyOf(r)
+		}
+		return out
+	}
+	across := named(slices.SortedFunc(slices.Values(whole.Rows), func(a, b findings.FindingRow) int {
+		return cmp.Or(strings.Compare(a.Project.Slug, b.Project.Slug), place(a, b))
+	}))
+	for _, limit := range []string{"1", "2", "200"} {
+		if got := named(walked(t, e.orgAt, limit)); !slices.Equal(got, across) {
+			t.Errorf("by file the pages of %s run\n%v\nwant\n%v", limit, got, across)
+		}
+	}
+
+	// A project's own queue is read by path, then line, then number, as before.
+	alpha := e.queueSorted(everything, "file")
+	own := named(slices.SortedFunc(slices.Values(alpha.Rows), place))
+	if got := named(walked(t, e.queueAt, "1")); len(own) != 9 || !slices.Equal(got, own) {
+		t.Errorf("by file alpha's pages of 1 run %v, want %v", got, own)
 	}
 }
 

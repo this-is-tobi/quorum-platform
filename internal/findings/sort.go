@@ -24,7 +24,7 @@ const (
 	SortFirstSeen Sort = "first-seen"
 	// SortLastSeen puts the most recently seen finding first.
 	SortLastSeen Sort = "last-seen"
-	// SortFile is the path in byte order, then the line.
+	// SortFile is the path in byte order, then the line; across projects, one project's findings and then the next's.
 	SortFile Sort = "file"
 )
 
@@ -40,8 +40,9 @@ var (
 
 // cursor is the place in the queue after which a page begins: the keys of the last row of the page before, as the
 // queue's query computes them for the sort it was given. A key the sort does not use is 0, or empty. The queue across
-// projects adds the project's slug, since two projects may each hold a finding of the same number and place; it
-// is empty on a project's own queue, whose cursor does not name it.
+// projects adds the project's slug, since two projects may each hold a finding of the same number and place, and
+// by file one project's findings come before the next's; it is empty on a project's own queue, whose cursor does
+// not name it.
 type cursor struct {
 	sort       Sort
 	k1         int32

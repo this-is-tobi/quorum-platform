@@ -266,7 +266,8 @@ type QueueCountsRow struct {
 // rest of the filter keeps and the list shows, whose suppression holds now, none for a filter that asks for them. A
 // finding is read here as QueueRows reads it.
 //
-// And, when the caller names a number, where that finding stands in the same order, as the sort keys read it:
+// And, when the caller names a number, where that finding stands in the same order, as the sort keys read it
+// (without the project's, which is the same for every finding of the one project this is asked of):
 // the finding before it and the finding after it among those the filter shows, and its place from 1 when the
 // filter shows it. The finding may be one the filter does not show (one just judged out of the list it was
 // read in): its neighbours are those around the place it would hold. The number is the project's, so the
@@ -370,42 +371,43 @@ with base as (
         fs.judgement_id, fs.judgement, fs.judgement_reason, fs.judgement_locations,
         fs.judgement_expires_at, fs.lifecycle_id,
         p.slug as project_slug, p.name as project_name,
-        coalesce(fs.judgement = 'not-exploitable' and fs.judgement_expires_at <= $9::timestamptz, false)::boolean as judgement_expired,
+        coalesce(fs.judgement = 'not-exploitable' and fs.judgement_expires_at <= $10::timestamptz, false)::boolean as judgement_expired,
         fs.lifecycle,
         fs.suppression_value, fs.suppression_expires_at,
-        coalesce(fs.suppression_value = 'suppressed' and fs.suppression_expires_at <= $9::timestamptz, false)::boolean as suppression_expired,
-        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $9::timestamptz) as suppression,
-        ($10::text = 'all' or fs.lifecycle = $10::text)
-        and ($11::text = 'all'
-             or effective_judgement(fs.judgement, fs.judgement_expires_at, $9::timestamptz) = $11::text)
-        and ($12::text = '' or fs.profile = $12::text)
-        and ($13::text = '' or strpos(lower(fs.file), lower($13::text)) > 0)
-        and ($14::text = '' or folder_of(fs.file) = $14::text)
-        and not exists (select 1 from unnest($15::text[]) as t(word)
+        coalesce(fs.suppression_value = 'suppressed' and fs.suppression_expires_at <= $10::timestamptz, false)::boolean as suppression_expired,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $10::timestamptz) as suppression,
+        ($11::text = 'all' or fs.lifecycle = $11::text)
+        and ($12::text = 'all'
+             or effective_judgement(fs.judgement, fs.judgement_expires_at, $10::timestamptz) = $12::text)
+        and ($13::text = '' or fs.profile = $13::text)
+        and ($14::text = '' or strpos(lower(fs.file), lower($14::text)) > 0)
+        and ($15::text = '' or folder_of(fs.file) = $15::text)
+        and not exists (select 1 from unnest($16::text[]) as t(word)
                         where strpos(lower(concat_ws(' ', fs.file, fs.category, fs.rule, fs.function, fs.summary)), lower(t.word)) = 0)
-        and (case $16::text when '' then true when 'unreviewed' then fs.list = 'unreviewed'
-             else fs.list = 'kept' and fs.confidence = $16::text end)
-        and ($17::int is null or exists (
+        and (case $17::text when '' then true when 'unreviewed' then fs.list = 'unreviewed'
+             else fs.list = 'kept' and fs.confidence = $17::text end)
+        and ($18::int is null or exists (
              select 1 from occurrences o2 join runs r2 on r2.id = o2.run_id
-             where o2.finding_id = fs.id and r2.number = $17::int)
+             where o2.finding_id = fs.id and r2.number = $18::int)
              or exists (
              select 1 from findings a2 join occurrences o2 on o2.finding_id = a2.id join runs r2 on r2.id = o2.run_id
-             where a2.merged_into is not null and a2.merged_into = fs.id and r2.number = $17::int))
-        and ($18::int is null or fs.first_run = $18::int)
-        and ($19::int is null or age_days(fs.first_seen_at, $9::timestamptz) >= $19::int)
-        and ($20::int is null or age_days(fs.first_seen_at, $9::timestamptz) <= $20::int)
-        and ($21::text = '' or fs.id in (
+             where a2.merged_into is not null and a2.merged_into = fs.id and r2.number = $18::int))
+        and ($19::int is null or fs.first_run = $19::int)
+        and ($20::int is null or age_days(fs.first_seen_at, $10::timestamptz) >= $20::int)
+        and ($21::int is null or age_days(fs.first_seen_at, $10::timestamptz) <= $21::int)
+        and ($22::text = '' or fs.id in (
              select mp.finding_id from match_proposals mp where mp.state = 'pending'
              union select mp.candidate_id from match_proposals mp where mp.state = 'pending')) as matched_aside,
-        (case $22::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $22::text end) as listed,
-        (case $23::text when 'level' then fs.rank else 0 end)::int as k1,
-        (case $23::text
+        (case $23::text when '' then fs.list <> 'discarded' when 'all' then true else fs.list = $23::text end) as listed,
+        (case $4::text when 'level' then fs.rank else 0 end)::int as k1,
+        (case $4::text
              when 'level' then -round(extract(epoch from fs.last_seen_at) * 1000000)
              when 'last-seen' then -round(extract(epoch from fs.last_seen_at) * 1000000)
              when 'first-seen' then round(extract(epoch from fs.first_seen_at) * 1000000)
              else 0 end)::bigint as k2,
-        (case $23::text when 'file' then fs.file else '' end)::text collate "C" as k3,
-        (case $23::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
+        (case $4::text when 'file' then p.slug else '' end)::text collate "C" as k_project,
+        (case $4::text when 'file' then fs.file else '' end)::text collate "C" as k3,
+        (case $4::text when 'file' then coalesce(fs.line, 0) else 0 end)::int as k4
     from finding_state fs
     join projects p on p.id = fs.project_id
     where ($24::boolean or fs.project_id = any($25::uuid[]))
@@ -414,7 +416,7 @@ with base as (
       and ($26::uuid is not null or $27::text is not null or p.archived_at is null)
       and (fs.merged_into is null or fs.number = $1::int)
 ), m as (
-    select base.id, base.number, base.profile, base.file, base.category, base.last_seen_at, base.fingerprint, base.function, base.first_run, base.last_run, base.occurrences, base.first_seen_at, base.occurrence_id, base.list, base.line, base.rule, base.summary, base.confidence, base.kept_votes, base.total_votes, base.rank, base.judgement_id, base.judgement, base.judgement_reason, base.judgement_locations, base.judgement_expires_at, base.lifecycle_id, base.project_slug, base.project_name, base.judgement_expired, base.lifecycle, base.suppression_value, base.suppression_expires_at, base.suppression_expired, base.suppression, base.matched_aside, base.listed, base.k1, base.k2, base.k3, base.k4,
+    select base.id, base.number, base.profile, base.file, base.category, base.last_seen_at, base.fingerprint, base.function, base.first_run, base.last_run, base.occurrences, base.first_seen_at, base.occurrence_id, base.list, base.line, base.rule, base.summary, base.confidence, base.kept_votes, base.total_votes, base.rank, base.judgement_id, base.judgement, base.judgement_reason, base.judgement_locations, base.judgement_expires_at, base.lifecycle_id, base.project_slug, base.project_name, base.judgement_expired, base.lifecycle, base.suppression_value, base.suppression_expires_at, base.suppression_expired, base.suppression, base.matched_aside, base.listed, base.k1, base.k2, base.k_project, base.k3, base.k4,
         base.matched_aside and (case $28::text when 'all' then true when 'suppressed' then base.suppression = 'suppressed'
                                 else base.suppression = 'none' end) as matched
     from base
@@ -437,21 +439,24 @@ from m
 where ($1::int is null or m.number = $1::int)
   and m.matched and m.listed
   and ($2::int is null
-       or (m.k1, m.k2, m.k3, m.k4, m.number, m.project_slug collate "C")
-          > ($2::int, $3::bigint, $4::text collate "C",
-             $5::int, $6::int, $7::text collate "C"))
-order by m.k1, m.k2, m.k3 collate "C", m.k4, m.number, m.project_slug collate "C"
-limit $8::int
+       or (m.k1, m.k2, m.k_project, m.k3, m.k4, m.number, m.project_slug collate "C")
+          > ($2::int, $3::bigint,
+             (case $4::text when 'file' then $5::text else '' end) collate "C",
+             $6::text collate "C", $7::int, $8::int,
+             $5::text collate "C"))
+order by m.k1, m.k2, m.k_project collate "C", m.k3 collate "C", m.k4, m.number, m.project_slug collate "C"
+limit $9::int
 `
 
 type QueueRowsParams struct {
 	Number      *int32
 	AfterK1     *int32
 	AfterK2     *int64
+	Sort        string
+	AfterSlug   *string
 	AfterK3     *string
 	AfterK4     *int32
 	AfterK5     *int32
-	AfterSlug   *string
 	RowLimit    int32
 	Now         time.Time
 	Status      string
@@ -467,7 +472,6 @@ type QueueRowsParams struct {
 	AgeTo       *int32
 	Identity    string
 	List        string
-	Sort        string
 	AllProjects bool
 	Projects    []uuid.UUID
 	ProjectID   *uuid.UUID
@@ -536,13 +540,15 @@ type QueueRowsRow struct {
 // a finding whose suppression has expired is listed as one that was never suppressed.
 //
 // The sort is level (rank, then the most recently seen), first-seen (the oldest first), last-seen (the most
-// recently seen first) or file (path, line); each ends in the number. Each finding has one tuple of five keys,
-// k1 to k5, all ascending: the rank for level and else 0; the negated microseconds of the last time it was seen
-// for level and last-seen, the microseconds of the first time for first-seen and else 0; the path for file, in
-// byte order, and else empty; the line for file and else 0; the number. Across projects two findings may hold
-// all five alike, since each project numbers its own: the project's slug is the sixth key, which breaks that
-// tie and which a project's own queue holds constant. A number picks one finding, whatever else is asked of it.
-// The cursor is the keys of the last row of the page before, and the page has at most the limit's rows.
+// recently seen first) or file (path, line, and across projects by project first); each ends in the number. Each
+// finding has one tuple of keys, all ascending: k1, the rank for level and else 0; k2, the negated microseconds
+// of the last time it was seen for level and last-seen, the microseconds of the first time for first-seen and
+// else 0; k_project, the project's slug for file and else empty, so that a list that heads each file with its
+// name names no file twice; k3, the path for file, in byte order, and else empty; k4, the line for file and else
+// 0; and k5, the number. In the other three sorts two projects may hold findings alike in all of these, since
+// each project numbers its own: the slug is the last key, which breaks that tie. A project's own queue holds
+// both of its slug's keys constant. A number picks one finding, whatever else is asked of it. The cursor is the
+// keys of the last row of the page before, and the page has at most the limit's rows.
 //
 // An alias, a finding a confirmed proposal merged into another, is in no queue: the findings are those that are merged
 // into none, but for the one a number picks, which is how the page of an alias is read. A finding a run holds an
@@ -553,10 +559,11 @@ func (q *Queries) QueueRows(ctx context.Context, arg QueueRowsParams) ([]QueueRo
 		arg.Number,
 		arg.AfterK1,
 		arg.AfterK2,
+		arg.Sort,
+		arg.AfterSlug,
 		arg.AfterK3,
 		arg.AfterK4,
 		arg.AfterK5,
-		arg.AfterSlug,
 		arg.RowLimit,
 		arg.Now,
 		arg.Status,
@@ -572,7 +579,6 @@ func (q *Queries) QueueRows(ctx context.Context, arg QueueRowsParams) ([]QueueRo
 		arg.AgeTo,
 		arg.Identity,
 		arg.List,
-		arg.Sort,
 		arg.AllProjects,
 		arg.Projects,
 		arg.ProjectID,
