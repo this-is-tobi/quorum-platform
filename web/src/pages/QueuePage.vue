@@ -140,8 +140,8 @@ function take(queue: Queue, kept: Row[] = []) {
 }
 
 const load = useLoad(loadingWhat.queue, () => {
-  // A next page asked for before the queue was read again is not this queue's.
-  loadingMore.reset()
+  // A next page asked for until the queue is read is that queue's: it waits for the cursor of the queue that is read.
+  loadingMore.rereading()
   return fetchQueue()
 })
 // The rows follow the answer `useLoad` kept: a reading that a newer one replaced changes nothing.
@@ -151,6 +151,7 @@ watch(load.data, (queue) => {
     const held = new Set(rows.value.map(rowKey))
     selected.value = new Set([...selected.value].filter(key => held.has(key)))
     settleAfterRead()
+    loadingMore.reset()
   }
 })
 // A queue that is refused or did not load shows no rows of the one before.
@@ -160,6 +161,7 @@ watch(load.error, (failure) => {
     meta.value = undefined
     selected.value = new Set()
     settleAfterRead()
+    loadingMore.reset()
   }
 })
 
@@ -177,7 +179,6 @@ function forget() {
   selected.value = new Set()
   dialog.value = undefined
   refusal.value = ''
-  loadingMore.reset()
 }
 
 // A new project or scope forgets what the last one showed (and every answer still on its way for it); a new filter or sort
@@ -279,24 +280,41 @@ const selectedRows = computed(() => rows.value.filter(row => selected.value.has(
 const decidableRows = computed(() => selectedRows.value.filter(decides))
 const everyShownSelected = computed(() => rows.value.length > 0 && selectedRows.value.length === rows.value.length)
 
+// While the queue is read again the ask is held: the cursor is taken when the page is read, so that it is the one of the list
+// then shown. An ask made of a project the page has since left reads nothing.
 async function more(then?: (page: Queue) => void) {
-  const after = meta.value?.next
-  if (after === undefined) {
+  if (meta.value?.next === undefined) {
     return
   }
   const mine = epoch
-  let firstAdded: number | undefined
-  await loadingMore.run(() => fetchQueue(after, then === undefined ? undefined : maxBatch), (page) => {
-    if (mine === epoch) {
-      firstAdded = rows.value.length
-      take(page, rows.value)
-      then?.(page)
+  await loadingMore.run(async () => {
+    const after = meta.value?.next
+    return mine !== epoch || after === undefined ? undefined : fetchQueue(after, then === undefined ? undefined : maxBatch)
+  }, (page) => {
+    if (mine !== epoch) {
+      return
+    }
+    if (page === undefined) {
+      // The list that was read has nothing more: the button that asked may have left with the one before.
+      void settleFocus()
+      return
+    }
+    const firstAdded = rows.value.length
+    take(page, rows.value)
+    if (then === undefined) {
+      void focusAdded(firstAdded)
+    } else {
+      then(page)
     }
   })
-  // The button that asked for the page leaves with the last one: the focus goes to the first row it added.
+}
+
+// The button that asked for the page leaves with the last one: the focus goes to the first row it added.
+async function focusAdded(index: number) {
+  const mine = epoch
   await nextTick()
-  if (mine === epoch && firstAdded !== undefined && then === undefined && focusLost()) {
-    grid.value?.focusRow(firstAdded)
+  if (mine === epoch && focusLost()) {
+    grid.value?.focusRow(index)
   }
 }
 
@@ -380,7 +398,6 @@ async function rereadFinding(row: Row, mine: number) {
 // filter reads it (its first page, nothing selected), and the counts with it, so that the page says what was recorded.
 function readAgain() {
   selected.value = new Set()
-  loadingMore.reset()
   void projects.refresh()
   void load.reload()
 }
