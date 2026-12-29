@@ -100,6 +100,9 @@ func TestTheQueueAcrossProjectsListsActiveProjects(t *testing.T) {
 	if kept := e.org("status:all judgement:all level:high file:handler"); slugsOf(t, kept)["alpha"] != 1 || slugsOf(t, kept)["beta"] != 1 {
 		t.Errorf("level:high file:handler lists %v, want alpha's and beta's", slugsOf(t, kept))
 	}
+	if in := e.org("status:all judgement:all level:high folder:src"); slugsOf(t, in)["alpha"] == 0 || slugsOf(t, in)["beta"] != 1 {
+		t.Errorf("level:high folder:src lists %v, want alpha's and beta's", slugsOf(t, in))
+	}
 
 	// A project's own queue reads its own findings, archived or not, names no project in its rows, and counts the project's runs.
 	_, alpha := e.queueAt(url.Values{"q": {everything}, "limit": {"200"}})
@@ -121,9 +124,9 @@ func TestTheQueueAcrossProjectsHasItsOwnWordAndItsOwnRoute(t *testing.T) {
 		code, title  string
 	}{
 		{"the word project on a project's queue", "/v1/projects/alpha/findings?q=project:beta", http.StatusUnprocessableEntity, "filter.unknown",
-			"Unknown filter project: use status, judgement, profile, list, file, level, run, new, age, identity or suppression."},
+			"Unknown filter project: use status, judgement, profile, list, file, folder, level, run, new, age, identity or suppression."},
 		{"an unknown word across projects", "/v1/findings?q=colour:red", http.StatusUnprocessableEntity, "filter.unknown",
-			"Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age, identity, suppression or project."},
+			"Unknown filter colour: use status, judgement, profile, list, file, folder, level, run, new, age, identity, suppression or project."},
 		{"the word project with no slug", "/v1/findings?q=project:", http.StatusUnprocessableEntity, "filter.invalid", "Filter project takes a project's slug."},
 		{"a line that is no text", "/v1/findings?q=project:%FF", http.StatusUnprocessableEntity, "filter.invalid", "The filter line may not hold U+0000 or bytes that are no text."},
 		{"a project's cursor across projects", "/v1/findings?cursor=" + firstCursor(t, e), http.StatusUnprocessableEntity, "request.invalid",

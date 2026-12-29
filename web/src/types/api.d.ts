@@ -903,7 +903,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The open findings by judgement, for each project or each profile of one */
+        /** The open findings by judgement, for each project, or each profile or folder of one */
         get: operations["get-stats-open"];
         put?: never;
         post?: never;
@@ -2563,9 +2563,9 @@ export interface components {
         OpenGroup: {
             /** @description Of those, the ones judged false, that are not suppressed. */
             false: components["schemas"]["Counted"];
-            /** @description The project's slug or the profile's id. */
+            /** @description The project's slug, the profile's id, or the folder's path, . for the root. */
             key: string;
-            /** @description The project's name, or the profile's id. */
+            /** @description The project's name, the profile's id or the folder's path; the slug for a total. */
             label: string;
             /** @description Of those, the ones judged not exploitable, and not expired, that are not suppressed. */
             notExploitable: components["schemas"]["Counted"];
@@ -2590,9 +2590,16 @@ export interface components {
              * @description What the groups are of.
              * @enum {string}
              */
-            by: "project" | "profile";
-            /** @description Groups with an open finding, by undecided, then open, then key. */
+            by: "project" | "profile" | "folder";
+            /**
+             * Format: int64
+             * @description How many folders hold an open finding; the groups are the eight with most to judge.
+             */
+            folders?: number;
+            /** @description Groups with an open finding, by undecided, then open, then key in byte order for folders. */
             groups: components["schemas"]["OpenGroup"][];
+            /** @description The project's own counts, for the profiles or the folders of one. */
+            total?: components["schemas"]["OpenGroup"];
         };
         OrgSummary: {
             /**
@@ -4620,7 +4627,7 @@ export interface operations {
     "list-findings": {
         parameters: {
             query?: {
-                /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown. */
+                /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, folder, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown. */
                 q?: string;
                 /** @description The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number. */
                 sort?: "level" | "first-seen" | "last-seen" | "file";
@@ -5569,9 +5576,9 @@ export interface operations {
     "get-stats-open": {
         parameters: {
             query: {
-                /** @description The groups: every project's, or one project's profiles. */
-                by: "project" | "profile";
-                /** @description The project's slug: required by profile, and not given by project. */
+                /** @description The groups: every project's, or one project's profiles or folders. A folder is the one a file sits in, not those above it. */
+                by: "project" | "profile" | "folder";
+                /** @description The project's slug: required by profile and folder, and not given by project. */
                 project?: string;
             };
             header?: never;

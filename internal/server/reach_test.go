@@ -34,7 +34,7 @@ var heldReads = map[string]reads{
 	"/v1/settings/triage":      {others: []string{""}},
 	"/v1/attention":            {spans: []string{"", "?project=beta"}, others: []string{"?project=alpha"}},
 	"/v1/stats/summary":        {spans: []string{""}},
-	"/v1/stats/open":           {spans: []string{"?by=project", "?by=profile&project=beta"}, others: []string{"?by=profile&project=alpha"}},
+	"/v1/stats/open":           {spans: []string{"?by=project", "?by=profile&project=beta", "?by=folder&project=beta"}, others: []string{"?by=profile&project=alpha", "?by=folder&project=alpha"}},
 	"/v1/stats/runs":           {spans: []string{"?project=beta"}, others: []string{"?project=alpha"}},
 	"/v1/stats/age":            {spans: []string{"", "?project=beta"}, others: []string{"?project=alpha"}},
 	"/v1/stats/judgement-time": {spans: []string{"", "?project=beta"}, others: []string{"?project=alpha"}},

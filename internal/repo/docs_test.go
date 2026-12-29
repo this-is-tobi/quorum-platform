@@ -395,6 +395,8 @@ func TestTheMigrationNumberTheDocsQuoteIsTheNumberOfMigrations(t *testing.T) {
 		{"the schema the binary holds, when it is not this one", "schema 0008 is newer than this binary's 0009\n", 7, []string{"this binary's 0009"}},
 		{"the count in words", "built by seven migrations embedded in the binary\n", 7, nil},
 		{"the count in words, when it is not this one", "built by six migrations embedded in the binary\n", 7, []string{"built by six migrations"}},
+		{"a count of two words", "built by twenty-one migrations embedded in the binary\n", 21, nil},
+		{"a count of two words, when it is not this one", "built by twenty-one migrations embedded in the binary\n", 7, []string{"built by twenty-one migrations"}},
 	} {
 		if got := wrongMigrationNumbers(tc.body, tc.count); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: wrongMigrationNumbers = %v, want %v", tc.name, got, tc.want)
@@ -424,8 +426,8 @@ func TestTheMigrationNumberTheDocsQuoteIsTheNumberOfMigrations(t *testing.T) {
 
 var (
 	migrationFile     = regexp.MustCompile(`^\d+_.+\.sql$`)
-	migrationSentence = regexp.MustCompile(`migrated the database from 0 to (\d+)|the database is already at (\d+)|this binary's (\d{4})|built by (\w+) migrations`)
-	numberWords       = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"}
+	migrationSentence = regexp.MustCompile(`migrated the database from 0 to (\d+)|the database is already at (\d+)|this binary's (\d{4})|built by ([\w-]+) migrations`)
+	numberWords       = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "twenty-one"}
 )
 
 // wrongMigrationNumbers are the sentences of a text that name another number of migrations than

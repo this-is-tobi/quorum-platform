@@ -31,6 +31,9 @@ func TestParseFilterReadsTheWordsOfTheDashboards(t *testing.T) {
 		{"age:0-0", with(func(f *findings.Filter) { f.AgeFrom, f.AgeTo = number(0), number(0) })},
 		{"age:0-36500", with(func(f *findings.Filter) { f.AgeFrom, f.AgeTo = number(0), number(36500) })},
 		{"identity:proposed", with(func(f *findings.Filter) { f.Identity = "proposed" })},
+		{"folder:src/a", with(func(f *findings.Filter) { f.Folder = "src/a" })},
+		{"folder:.", with(func(f *findings.Filter) { f.Folder = "." })},
+		{"folder:src folder:src/a", with(func(f *findings.Filter) { f.Folder = "src/a" })},
 		{"level:high level:low run:1 run:2 age:1-2 age:3-", with(func(f *findings.Filter) { f.Level, f.Run, f.AgeFrom = "low", number(2), number(3) })},
 	}
 	for _, row := range rows {
@@ -51,8 +54,10 @@ func TestParseFilterRefusesTheDashboardsWordsInTheirOwnWords(t *testing.T) {
 		age         = "Filter age takes <from>-<to> in days, or <from>- for no end."
 		identity    = "Filter identity takes proposed."
 		suppression = "Filter suppression takes none, suppressed or all."
+		folder      = "Filter folder takes a folder's path, or . for the root."
 	)
 	rows := []struct{ line, code, title string }{
+		{"folder:", "filter.invalid", folder},
 		{"level:critical", "filter.invalid", level},
 		{"level:", "filter.invalid", level},
 		{"level:all", "filter.invalid", level},
@@ -79,8 +84,8 @@ func TestParseFilterRefusesTheDashboardsWordsInTheirOwnWords(t *testing.T) {
 		{"suppression:", "filter.invalid", suppression},
 		{"suppression:lifted", "filter.invalid", suppression},
 		{"suppression:Suppressed", "filter.invalid", suppression},
-		{"owner:me", "filter.unknown", "Unknown filter owner: use status, judgement, profile, list, file, level, run, new, age, identity or suppression."},
-		{"project:alpha", "filter.unknown", "Unknown filter project: use status, judgement, profile, list, file, level, run, new, age, identity or suppression."},
+		{"owner:me", "filter.unknown", "Unknown filter owner: use status, judgement, profile, list, file, folder, level, run, new, age, identity or suppression."},
+		{"project:alpha", "filter.unknown", "Unknown filter project: use status, judgement, profile, list, file, folder, level, run, new, age, identity or suppression."},
 	}
 	for _, row := range rows {
 		t.Run(row.line, func(t *testing.T) {
@@ -100,6 +105,7 @@ func TestParseOrgFilterReadsTheWordProjectAndTheWordsOfAProjectsQueue(t *testing
 		{"", findings.Filter{Status: "open", Judgement: "undecided"}},
 		{"project:acme-payments", findings.Filter{Status: "open", Judgement: "undecided", Project: "acme-payments"}},
 		{"project:a project:b level:high", findings.Filter{Status: "open", Judgement: "undecided", Project: "b", Level: "high"}},
+		{"folder:src/a project:a", findings.Filter{Status: "open", Judgement: "undecided", Project: "a", Folder: "src/a"}},
 	}
 	for _, row := range rows {
 		t.Run(row.line, func(t *testing.T) {
@@ -111,7 +117,7 @@ func TestParseOrgFilterReadsTheWordProjectAndTheWordsOfAProjectsQueue(t *testing
 	}
 	for line, want := range map[string]string{
 		"project:":     "filter.invalid: Filter project takes a project's slug.",
-		"owner:me":     "filter.unknown: Unknown filter owner: use status, judgement, profile, list, file, level, run, new, age, identity, suppression or project.",
+		"owner:me":     "filter.unknown: Unknown filter owner: use status, judgement, profile, list, file, folder, level, run, new, age, identity, suppression or project.",
 		"level:severe": "filter.invalid: Filter level takes high, medium, low or unreviewed.",
 	} {
 		if _, err := findings.ParseOrgFilter(line); err == nil || err.Error() != want {

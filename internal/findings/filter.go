@@ -18,6 +18,7 @@ const (
 	wordProfile   = "profile"
 	wordList      = "list"
 	wordFile      = "file"
+	wordFolder    = "folder"
 	wordLevel     = "level"
 	wordRun       = "run"
 	wordNew       = "new"
@@ -31,12 +32,17 @@ const (
 	suppressed    = "suppressed"
 )
 
+// MaxLine is the most characters the API takes for a filter line, which each operation that reads one states as the
+// maxLength of its q. The aggregates write no filter longer than this.
+const MaxLine = 500
+
 // maxAgeDays is the oldest age a filter may name, in whole days: a hundred years, past anything a project holds.
 const maxAgeDays = 36500
 
 // Filter is a queue's filter line as the platform reads it. The zero value of a field is its default when
 // the person said nothing: the open findings, the undecided ones, of every profile; the kept and the
-// unreviewed ones, which hides the discarded; every file; no free text; and the findings that are not suppressed.
+// unreviewed ones, which hides the discarded; every file, in every folder; no free text; and the findings that are not
+// suppressed.
 type Filter struct {
 	// Status is open, resolved or all.
 	Status string
@@ -48,6 +54,8 @@ type Filter struct {
 	List string
 	// File is part of a file's path, empty for every file.
 	File string
+	// Folder is the folder a file sits in, exactly, "." for the repository's root; empty for every folder.
+	Folder string
 	// Text are the words of free text, each of which a finding's file, category, rule, function or summary holds.
 	Text []string
 	// Level is high, medium or low for a kept finding of that confidence, or unreviewed for the list of that name; empty for any.
@@ -72,7 +80,7 @@ type Filter struct {
 // and what follows it. A word that has a colon after something else, such as a path and a line, is free text.
 var keyed = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_-]*):(.*)$`)
 
-// values are what each word takes, other than a profile's id and a file's path.
+// values are what each word takes, other than a profile's id and a path.
 var values = map[string][]string{
 	wordStatus:    {"open", "resolved", all},
 	wordJudgement: {"undecided", "true", "false", "not-exploitable", all},
@@ -97,7 +105,7 @@ func unknown(word string, across bool) *problem.Problem {
 	}
 	return problem.New(http.StatusUnprocessableEntity, "filter.unknown",
 		"Unknown filter "+word+": use "+wordStatus+", "+wordJudgement+", "+wordProfile+", "+wordList+", "+wordFile+", "+
-			wordLevel+", "+wordRun+", "+wordNew+last)
+			wordFolder+", "+wordLevel+", "+wordRun+", "+wordNew+last)
 }
 
 func unsuitable(word string) *problem.Problem {
@@ -107,6 +115,8 @@ func unsuitable(word string) *problem.Problem {
 		takes = "a profile's id or all"
 	case wordFile:
 		takes = "part of a file's path"
+	case wordFolder:
+		takes = "a folder's path, or . for the root"
 	case wordLevel:
 		takes = "high, medium, low or unreviewed"
 	case wordRun, wordNew:
@@ -132,7 +142,7 @@ func unreadable() *problem.Problem {
 // ParseFilter reads the filter line of a project's queue as the person typed it, the one parser of it: the web app
 // sends the text and parses nothing. The line is words separated by white space, each a filter, `status:open` or
 // `judgement:undecided`, or free text. A filter said twice is the last one said. A word that names a filter
-// the platform does not have is a *problem.Problem, 422 filter.unknown, whose title names the word and the eleven
+// the platform does not have is a *problem.Problem, 422 filter.unknown, whose title names the word and the twelve
 // that exist, and a value a filter does not take, or a line that holds U+0000 or bytes that are no text, is 422
 // filter.invalid: each word is handed to the database as text, which holds neither.
 func ParseFilter(text string) (Filter, error) { return parse(text, false) }
@@ -157,7 +167,7 @@ func parse(text string, across bool) (Filter, error) {
 			if !slices.Contains(values[key], value) {
 				return Filter{}, unsuitable(key)
 			}
-		case wordProfile, wordFile:
+		case wordProfile, wordFile, wordFolder:
 			if value == "" {
 				return Filter{}, unsuitable(key)
 			}
@@ -193,6 +203,8 @@ func parse(text string, across bool) (Filter, error) {
 			}
 		case wordFile:
 			f.File = value
+		case wordFolder:
+			f.Folder = value
 		case wordLevel:
 			f.Level = value
 		case wordRun:

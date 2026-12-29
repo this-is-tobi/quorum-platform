@@ -317,10 +317,10 @@ describe('queuePage', () => {
     })
 
     it('shows the title of a filter the platform refused under the line, and no rows', async () => {
-      fake.answer(payment, problem(422, 'filter.unknown', 'Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age, identity or suppression.'))
+      fake.answer(payment, problem(422, 'filter.unknown', 'Unknown filter colour: use status, judgement, profile, list, file, folder, level, run, new, age, identity or suppression.'))
       const { wrapper } = await page('/projects/acme-payments/findings?q=colour%3Ared')
 
-      expect(wrapper.find('[role="alert"]').text()).toBe('Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age, identity or suppression.')
+      expect(wrapper.find('[role="alert"]').text()).toBe('Unknown filter colour: use status, judgement, profile, list, file, folder, level, run, new, age, identity or suppression.')
       expect(grid()).toBeNull()
       expect(wrapper.text()).not.toContain('did not load')
     })

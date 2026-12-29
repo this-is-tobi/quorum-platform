@@ -7,12 +7,12 @@
 -- names, archived or not: the queue across projects leaves archived projects out unless its filter names one. It is never more
 -- than the projects the caller holds: every one, or those listed, and none for a caller that names neither.
 -- The filter is the caller's: the status and the judgement, either of which may be all; a profile, empty for
--- all; part of the file's path; the words of free text, each of which the finding's file, category, rule,
--- function or summary holds; the list, which is empty for the kept and the unreviewed findings, all, or one of
--- the three; the level, empty for any, high, medium or low for a kept finding of that confidence, or
--- unreviewed; the findings a run holds an occurrence of; the findings a run found first; and the finding's
--- age in whole days, from and to, either of which may be none. QueueCounts reads the same filter, and says
--- the same of each finding, which a test holds.
+-- all; part of the file's path; the folder the file sits in, as folder_of says it, empty for every one; the words
+-- of free text, each of which the finding's file, category, rule, function or summary holds; the list, which is
+-- empty for the kept and the unreviewed findings, all, or one of the three; the level, empty for any, high, medium
+-- or low for a kept finding of that confidence, or unreviewed; the findings a run holds an occurrence of; the
+-- findings a run found first; and the finding's age in whole days, from and to, either of which may be none.
+-- QueueCounts reads the same filter, and says the same of each finding, which a test holds.
 --
 -- The suppression is none, which keeps the findings whose suppression does not hold now, suppressed, which keeps the findings
 -- whose does, or all. A suppression holds until the time it expires at, which a finding reads as the time the caller says it is:
@@ -49,6 +49,7 @@ with base as (
              or effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = sqlc.arg(judgement)::text)
         and (sqlc.arg(profile)::text = '' or fs.profile = sqlc.arg(profile)::text)
         and (sqlc.arg(file)::text = '' or strpos(lower(fs.file), lower(sqlc.arg(file)::text)) > 0)
+        and (sqlc.arg(folder)::text = '' or folder_of(fs.file) = sqlc.arg(folder)::text)
         and not exists (select 1 from unnest(sqlc.arg(texts)::text[]) as t(word)
                         where strpos(lower(concat_ws(' ', fs.file, fs.category, fs.rule, fs.function, fs.summary)), lower(t.word)) = 0)
         and (case sqlc.arg(level)::text when '' then true when 'unreviewed' then fs.list = 'unreviewed'
@@ -133,6 +134,7 @@ with base as (
              or effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) = sqlc.arg(judgement)::text)
         and (sqlc.arg(profile)::text = '' or fs.profile = sqlc.arg(profile)::text)
         and (sqlc.arg(file)::text = '' or strpos(lower(fs.file), lower(sqlc.arg(file)::text)) > 0)
+        and (sqlc.arg(folder)::text = '' or folder_of(fs.file) = sqlc.arg(folder)::text)
         and not exists (select 1 from unnest(sqlc.arg(texts)::text[]) as t(word)
                         where strpos(lower(concat_ws(' ', fs.file, fs.category, fs.rule, fs.function, fs.summary)), lower(t.word)) = 0)
         and (case sqlc.arg(level)::text when '' then true when 'unreviewed' then fs.list = 'unreviewed'

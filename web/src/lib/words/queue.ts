@@ -74,6 +74,7 @@ export const sortOptions = [
 
 /** The chips of the filters a link carries, and the button that clears every filter. */
 export const chips = {
+  folder: (folder: string) => folder === '.' ? 'at the root' : `folder ${folder}`,
   run: (run: number) => `Run ${numbered(run)}`,
   newIn: (run: number) => `New in run ${numbered(run)}`,
   age: (from: number, to?: number) => to === undefined ? `${from} days old or more` : `${from} to ${to} days old`,

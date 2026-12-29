@@ -182,7 +182,7 @@ func TestEveryCountEqualsTheQueueAtItsFilter(t *testing.T) {
 	e := agreeEnv(t)
 	across := []string{"/v1/stats/summary", "/v1/stats/open?by=project", "/v1/stats/age", "/v1/attention", "/v1/projects"}
 	ofAlpha := []string{
-		"/v1/stats/open?by=profile&project=alpha", "/v1/stats/age?project=alpha", "/v1/attention?project=alpha",
+		"/v1/stats/open?by=profile&project=alpha", "/v1/stats/open?by=folder&project=alpha", "/v1/stats/age?project=alpha", "/v1/attention?project=alpha",
 		"/v1/stats/held?by=agreement&project=alpha", "/v1/stats/held?by=level&project=alpha", "/v1/stats/held?by=profile&project=alpha", "/v1/projects/alpha",
 	}
 	e.requireAgreement(t, slices.Concat(across, ofAlpha, []string{

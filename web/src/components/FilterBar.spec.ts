@@ -6,6 +6,10 @@ import FilterBar from './FilterBar.vue'
 
 let mounted: VueWrapper | undefined
 
+// Built in code, since neither can be seen in a file: U+FEFF, which parts no words, and U+0085, which parts them.
+const mark = String.fromCharCode(0xFEFF)
+const nextLine = String.fromCharCode(0x85)
+
 async function bar(at = '/projects/acme/findings', props: Record<string, unknown> = {}) {
   const page = { render: () => null }
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/projects/:project/findings', component: page }, { path: '/findings', component: page }] })
@@ -152,11 +156,11 @@ describe('filterBar', () => {
   it('takes the white space out of a path, which a word of the line cannot hold', async () => {
     const { router } = await bar()
 
-    await type(field('Path'), 'src api')
+    await type(field('Path'), `src a${mark}p${nextLine}i`)
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
 
-    expect(router.currentRoute.value.query.q).toBe('status:open judgement:undecided file:srcapi')
+    expect(router.currentRoute.value.query.q).toBe(`status:open judgement:undecided file:srca${mark}pi`)
   })
 
   it('writes the sort into the address, and leaves the filter as it is', async () => {
@@ -179,6 +183,16 @@ describe('filterBar', () => {
     expect(select('Status').value).toBe('resolved')
     expect(select('Level').value).toBe('low')
     expect(select('Sort').value).toBe('level')
+  })
+
+  it('applies a typed line in the words the server reads in it', async () => {
+    const { router } = await bar()
+
+    await type(field('Filter'), `  judgement:all${nextLine}folder:src/a${mark}b `)
+    field('Filter').closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toEqual({ q: `judgement:all folder:src/a${mark}b` })
   })
 
   it('applies the line as it was typed with Enter, and nothing before', async () => {
@@ -208,6 +222,36 @@ describe('filterBar', () => {
     document.body.querySelector<HTMLElement>('[data-chip] button')!.click()
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ q: 'status:open judgement:undecided new:3 age:31-90' })
+  })
+
+  it('shows the folder of a count\'s link as a chip, its unseen characters drawn, removed by its button', async () => {
+    const { router } = await bar(`/projects/acme/findings?q=${encodeURIComponent('status:open judgement:undecided folder:src/a\u202Eb')}`)
+
+    expect([...document.body.querySelectorAll('[data-chip]')].map(chip => text(chip))).toEqual(['folder src/a<U+202E>b'])
+    expect(document.body.querySelector('[data-chip] button')!.getAttribute('aria-label')).toBe('Remove the filter folder src/a<U+202E>b')
+
+    document.body.querySelector<HTMLElement>('[data-chip] button')!.click()
+    await flushPromises()
+
+    expect(router.currentRoute.value.query.q).toBeUndefined()
+    expect(document.body.querySelectorAll('[data-chip]')).toHaveLength(0)
+  })
+
+  it('keeps a folder whose name holds U+FEFF whole, drawn on its chip and written back by a control', async () => {
+    const folder = `src/a${mark}b`
+    const { router } = await bar(`/projects/acme/findings?q=${encodeURIComponent(`folder:${folder}`)}`)
+
+    expect([...document.body.querySelectorAll('[data-chip]')].map(chip => text(chip))).toEqual(['folder src/a<U+FEFF>b'])
+    await choose(select('Judgement'), 'all')
+
+    expect(router.currentRoute.value.query.q).toBe(`status:open judgement:all folder:${folder}`)
+  })
+
+  it('words the root\'s folder, which the path field leaves alone', async () => {
+    await bar('/projects/acme/findings?q=folder:.')
+
+    expect([...document.body.querySelectorAll('[data-chip]')].map(chip => text(chip))).toEqual(['at the root'])
+    expect(field('Path').value).toBe('')
   })
 
   it('shows the proposals filter of a Needs attention link as a chip, removed by its button', async () => {

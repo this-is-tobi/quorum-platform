@@ -190,6 +190,11 @@ func TestTheQueueFiltersByStatusJudgementProfileListFileAndText(t *testing.T) {
 		{"the unreviewed list", "status:all judgement:all list:unreviewed", []string{fetch}},
 		{"the kept list", "status:all judgement:all list:kept", []string{query, handler, save, build, names, token}},
 		{"every list", everything, []string{query, handler, save, build, names, token, loader, handlerLate, fetch}},
+		{"a folder, and nothing under it", "status:all judgement:all folder:src", []string{handler, names}},
+		{"a folder, over every list", "status:all judgement:all list:all folder:src", []string{handler, handlerLate, names}},
+		{"a folder is written as the path is, in its case", "status:all judgement:all folder:SRC", nil},
+		{"a part of a folder's name is no folder", "status:all judgement:all folder:src/d", nil},
+		{"the root, where the fixture has no file", "status:all judgement:all folder:.", nil},
 		{"part of a file's path", "status:all judgement:all file:src/net", []string{fetch}},
 		{"part of a file's path, in any case", "status:all judgement:all file:HANDLER", []string{handler}},
 		{"part of a file's path, over every list", "status:all judgement:all list:all file:handler", []string{handler, handlerLate}},
@@ -601,7 +606,7 @@ func TestAQueueRowNamesTheDecisionsThatHoldItsAxesAndTheRunItShows(t *testing.T)
 }
 
 func TestParseFilterRefusesAnUnknownWord(t *testing.T) {
-	const title = "Unknown filter colour: use status, judgement, profile, list, file, level, run, new, age, identity or suppression."
+	const title = "Unknown filter colour: use status, judgement, profile, list, file, folder, level, run, new, age, identity or suppression."
 	e := newEnv(t)
 	for _, q := range []string{"colour:red", "status:open colour:red", "colour:red  status:open", "status:open  profile:all colour:"} {
 		rec, _ := e.queueAt(url.Values{"q": {q}})

@@ -9,7 +9,7 @@ import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
 import { Switch } from '~/components/ui/switch'
-import { defaultQ, isFiltered, parseQ, parseSort, queueQuery, writeQ } from '~/lib/filters'
+import { defaultQ, isFiltered, parseQ, parseSort, queueQuery, wordsOf, writeQ } from '~/lib/filters'
 import { focusLost } from '~/lib/focus'
 import { shownText } from '~/lib/shown-text'
 import { allOption, chips as chipWords, filterLabels, judgementOptions, levelOptions, pathPlaceholder, removeFilter, showDiscarded, shownOf, sortOptions, statusOptions } from '~/lib/words/queue'
@@ -18,10 +18,10 @@ import { allOption, chips as chipWords, filterLabels, judgementOptions, levelOpt
  * The queue's filter bar (the design's 5.4): the filter line as text, which Enter applies, and the controls that write
  * the same line: each change replaces the address' `q` and is one step of the history, the path after 300 ms of no typing.
  * The line is the platform's (PF22): the bar draws the words it knows, keeps the others as they are, and shows the title of
- * a line the platform refused in an alert under the line. What a link carries that no control draws (`run`, `new`, `age`,
- * `identity` and `suppression`) is a chip, removed by its button. Across projects the `Project` select comes first. A chip's button and `Clear
- * filters` leave the page when they are used: the focus goes to the next chip's button, else the previous one's, else the
- * `Filter` line, so that it is never left on the body.
+ * a line the platform refused in an alert under the line. What a link carries that no control draws (`folder`, `run`,
+ * `new`, `age`, `identity` and `suppression`) is a chip, removed by its button. Across projects the `Project` select comes
+ * first. A chip's button and `Clear filters` leave the page when they are used: the focus goes to the next chip's button,
+ * else the previous one's, else the `Filter` line, so that it is never left on the body.
  */
 const props = defineProps<{
   scope: 'project' | 'org'
@@ -53,7 +53,7 @@ watch(() => state.value.file, (now) => {
   path.value = now
 })
 
-const words = (text: string) => text.trim().split(/\s+/).filter(word => word !== '').join(' ')
+const words = (text: string) => wordsOf(text).join(' ')
 
 function go(text: string, order = sort.value) {
   return router.push({ path: route.path, query: queueQuery(text, order) })
@@ -93,7 +93,7 @@ function typePath(value: string | number) {
   path.value = String(value)
   clearTimeout(timer)
   // A word of the line holds no white space.
-  timer = setTimeout(() => write({ file: String(value).replaceAll(/\s+/g, '') }), 300)
+  timer = setTimeout(() => write({ file: wordsOf(String(value)).join('') }), 300)
 }
 onBeforeUnmount(() => clearTimeout(timer))
 
@@ -102,6 +102,7 @@ const profileOptions = computed(() => [...new Set([...props.profiles, ...state.v
 const projectOptions = computed(() => state.value.project === undefined || props.projects.some(project => project.slug === state.value.project) ? props.projects : [...props.projects, { slug: state.value.project, name: state.value.project }])
 
 const chips = computed(() => [
+  ...state.value.folder === undefined ? [] : [{ key: 'folder', words: chipWords.folder(shownText(state.value.folder)), change: { folder: undefined } }],
   ...state.value.run === undefined ? [] : [{ key: 'run', words: chipWords.run(state.value.run), change: { run: undefined } }],
   ...state.value.newIn === undefined ? [] : [{ key: 'new', words: chipWords.newIn(state.value.newIn), change: { newIn: undefined } }],
   ...state.value.age === undefined ? [] : [{ key: 'age', words: chipWords.age(state.value.age.from, state.value.age.to), change: { age: undefined } }],

@@ -21,7 +21,7 @@ func TestQueueRowsCountsAndNeighboursReadOneFilter(t *testing.T) {
 	e.decide(e.queue(everything).Rows[3].Number, map[string]any{"axis": "lifecycle", "value": "resolved"})
 	for _, q := range []string{
 		"", everything, "status:all judgement:all", "status:all judgement:all level:high", "status:all judgement:all list:kept profile:security",
-		"status:all judgement:true", "status:resolved judgement:all list:all", "status:all judgement:all file:src/", "judgement:all age:0-36500",
+		"status:all judgement:true", "status:resolved judgement:all list:all", "status:all judgement:all file:src/", "status:all judgement:all folder:src", "judgement:all age:0-36500",
 	} {
 		for _, sort := range sorts {
 			t.Run(fmt.Sprintf("%s by %s", q, sort), func(t *testing.T) {

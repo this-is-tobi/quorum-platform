@@ -337,7 +337,7 @@ func TestStatsOfAnotherOrganizationAreNeverRead(t *testing.T) {
 		t.Errorf("the judgement time counts %d first judgements, want the one of this organization", sumJudged(got))
 	}
 	for _, path := range []string{
-		"/v1/stats/open?by=profile&project=" + secret, "/v1/stats/runs?project=" + secret, "/v1/stats/age?project=" + secret,
+		"/v1/stats/open?by=profile&project=" + secret, "/v1/stats/open?by=folder&project=" + secret, "/v1/stats/runs?project=" + secret, "/v1/stats/age?project=" + secret,
 		"/v1/stats/judgement-time?project=" + secret, "/v1/stats/held?by=level&project=" + secret, "/v1/attention?project=" + secret,
 	} {
 		status, problem := e.problemOf(path)

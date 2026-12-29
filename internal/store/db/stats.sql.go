@@ -828,6 +828,83 @@ func (q *Queries) ProjectCountsAll(ctx context.Context, arg ProjectCountsAllPara
 	return items, nil
 }
 
+const projectOpenByFolder = `-- name: ProjectOpenByFolder :many
+with open_findings as (
+    select
+        folder_of(fs.file) as folder, fs.list,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression
+    from finding_state fs
+    where fs.project_id = $2::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
+)
+select
+    o.folder as key, o.folder as label,
+    (count(*))::int as open,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'true'))::int as is_true,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'not-exploitable'))::int as not_exploitable,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'false'))::int as is_false,
+    (count(*) filter (where o.suppression = 'none' and o.list = 'unreviewed'))::int as unreviewed,
+    (count(*) filter (where o.suppression = 'suppressed'))::int as suppressed,
+    (count(*) over ())::int as folders
+from open_findings o
+group by o.folder
+order by undecided desc, open desc, o.folder collate "C"
+limit 8
+`
+
+type ProjectOpenByFolderParams struct {
+	Now       time.Time
+	ProjectID uuid.UUID
+}
+
+type ProjectOpenByFolderRow struct {
+	Key            string
+	Label          string
+	Open           int32
+	Undecided      int32
+	IsTrue         int32
+	NotExploitable int32
+	IsFalse        int32
+	Unreviewed     int32
+	Suppressed     int32
+	Folders        int32
+}
+
+// The folders of a project that hold an open finding, counted as OrgOpenByProject counts projects: a finding counts in the
+// folder its file sits in, and in none above it. The eight with the most undecided, then the most open, then the first by
+// the path's bytes, each with how many folders there are in all, which eight rows do not say.
+func (q *Queries) ProjectOpenByFolder(ctx context.Context, arg ProjectOpenByFolderParams) ([]ProjectOpenByFolderRow, error) {
+	rows, err := q.db.Query(ctx, projectOpenByFolder, arg.Now, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectOpenByFolderRow
+	for rows.Next() {
+		var i ProjectOpenByFolderRow
+		if err := rows.Scan(
+			&i.Key,
+			&i.Label,
+			&i.Open,
+			&i.Undecided,
+			&i.IsTrue,
+			&i.NotExploitable,
+			&i.IsFalse,
+			&i.Unreviewed,
+			&i.Suppressed,
+			&i.Folders,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const projectOpenByProfile = `-- name: ProjectOpenByProfile :many
 with open_findings as (
     select
@@ -897,6 +974,57 @@ func (q *Queries) ProjectOpenByProfile(ctx context.Context, arg ProjectOpenByPro
 		return nil, err
 	}
 	return items, nil
+}
+
+const projectOpenTotal = `-- name: ProjectOpenTotal :one
+with open_findings as (
+    select
+        fs.list,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, $1::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, $1::timestamptz) as suppression
+    from finding_state fs
+    where fs.project_id = $2::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
+)
+select
+    (count(*))::int as open,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'true'))::int as is_true,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'not-exploitable'))::int as not_exploitable,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'false'))::int as is_false,
+    (count(*) filter (where o.suppression = 'none' and o.list = 'unreviewed'))::int as unreviewed,
+    (count(*) filter (where o.suppression = 'suppressed'))::int as suppressed
+from open_findings o
+`
+
+type ProjectOpenTotalParams struct {
+	Now       time.Time
+	ProjectID uuid.UUID
+}
+
+type ProjectOpenTotalRow struct {
+	Open           int32
+	Undecided      int32
+	IsTrue         int32
+	NotExploitable int32
+	IsFalse        int32
+	Unreviewed     int32
+	Suppressed     int32
+}
+
+// A project's open findings counted as one group, for the folders, of which only eight are read.
+func (q *Queries) ProjectOpenTotal(ctx context.Context, arg ProjectOpenTotalParams) (ProjectOpenTotalRow, error) {
+	row := q.db.QueryRow(ctx, projectOpenTotal, arg.Now, arg.ProjectID)
+	var i ProjectOpenTotalRow
+	err := row.Scan(
+		&i.Open,
+		&i.Undecided,
+		&i.IsTrue,
+		&i.NotExploitable,
+		&i.IsFalse,
+		&i.Unreviewed,
+		&i.Suppressed,
+	)
+	return i, err
 }
 
 const projectSummaryCounts = `-- name: ProjectSummaryCounts :one

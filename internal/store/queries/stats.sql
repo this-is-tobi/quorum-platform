@@ -61,6 +61,53 @@ from open_findings o
 group by o.profile
 order by undecided desc, open desc, o.profile;
 
+-- name: ProjectOpenByFolder :many
+-- The folders of a project that hold an open finding, counted as OrgOpenByProject counts projects: a finding counts in the
+-- folder its file sits in, and in none above it. The eight with the most undecided, then the most open, then the first by
+-- the path's bytes, each with how many folders there are in all, which eight rows do not say.
+with open_findings as (
+    select
+        folder_of(fs.file) as folder, fs.list,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, sqlc.arg(now)::timestamptz) as suppression
+    from finding_state fs
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
+)
+select
+    o.folder as key, o.folder as label,
+    (count(*))::int as open,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'true'))::int as is_true,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'not-exploitable'))::int as not_exploitable,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'false'))::int as is_false,
+    (count(*) filter (where o.suppression = 'none' and o.list = 'unreviewed'))::int as unreviewed,
+    (count(*) filter (where o.suppression = 'suppressed'))::int as suppressed,
+    (count(*) over ())::int as folders
+from open_findings o
+group by o.folder
+order by undecided desc, open desc, o.folder collate "C"
+limit 8;
+
+-- name: ProjectOpenTotal :one
+-- A project's open findings counted as one group, for the folders, of which only eight are read.
+with open_findings as (
+    select
+        fs.list,
+        effective_judgement(fs.judgement, fs.judgement_expires_at, sqlc.arg(now)::timestamptz) as judgement,
+        effective_suppression(fs.suppression_value, fs.suppression_expires_at, sqlc.arg(now)::timestamptz) as suppression
+    from finding_state fs
+    where fs.project_id = sqlc.arg(project_id)::uuid and fs.lifecycle = 'open' and fs.list in ('kept', 'unreviewed') and fs.merged_into is null
+)
+select
+    (count(*))::int as open,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'undecided'))::int as undecided,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'true'))::int as is_true,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'not-exploitable'))::int as not_exploitable,
+    (count(*) filter (where o.suppression = 'none' and o.judgement = 'false'))::int as is_false,
+    (count(*) filter (where o.suppression = 'none' and o.list = 'unreviewed'))::int as unreviewed,
+    (count(*) filter (where o.suppression = 'suppressed'))::int as suppressed
+from open_findings o;
+
 -- name: OrgSummaryCounts :one
 -- The overview's tiles over every project the caller holds: how many projects, how many findings are open and how many of
 -- them undecided, how many are suppressed, and how many findings that were first seen 14 days ago or more are
