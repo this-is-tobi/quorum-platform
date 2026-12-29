@@ -38,7 +38,7 @@ export function scannerWords(foundBy: Record<string, unknown> | undefined): stri
 }
 
 /** What stands between the words of a decision. */
-export const headSeparator = ' · '
+const headSeparator = ' · '
 
 /**
  * Where a finding comes from, under its claim (Decisions 34 and 35): its profile, its category, and the id of its rule when it
@@ -106,7 +106,7 @@ export interface EvidenceRow {
   /** The diff's own mark: `+`, `-` or a space. */
   marker: string
   text: string
-  /** The row that shows the cited line, which is marked `▸`. */
+  /** The row that shows the cited line, which a page marks. */
   cited: boolean
 }
 
@@ -252,14 +252,8 @@ function excerptsOf(related: Record<string, unknown>): Array<components['schemas
 }
 
 /** A place of the related code, its lines apart from what it is of the name: `<file>:<start>-<end>` and `, the definition of <name>` or `, a caller of <name>`, with ` (cut)` for one cut at its cap. */
-function excerptParts(excerpt: components['schemas']['LabelPlace']): { place: string, words: string } {
+export function excerptParts(excerpt: components['schemas']['LabelPlace']): { place: string, words: string } {
   return { place: `${excerpt.file}:${excerpt.start}-${excerpt.end}`, words: `, ${excerpt.kind === 'definition' ? 'the definition of' : 'a caller of'} ${excerpt.name}${excerpt.cut ? ' (cut)' : ''}` }
-}
-
-/** A place of the related code on one line: `place` and `words` as `excerptParts` gives them. */
-export function excerptWords(excerpt: components['schemas']['LabelPlace']): string {
-  const { place, words } = excerptParts(excerpt)
-  return `${place}${words}`
 }
 
 /** How a source names the commit related code is read at, as quorum's reports say it. */

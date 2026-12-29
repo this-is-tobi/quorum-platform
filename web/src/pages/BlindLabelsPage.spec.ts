@@ -6,6 +6,7 @@ import { toast } from 'vue-sonner'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { fakePlatform, platformConfig, problem } from '~/test/platform'
+import { stubResizeObserver } from '~/test/resize'
 import BlindLabelsPage from './BlindLabelsPage.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -117,7 +118,20 @@ async function say(wrapper: Wrapper, value: LabelAnswer['answer'], more: Partial
 
 const lastBody = async (path: string) => await fake.made(path).at(-1)!.json() as Record<string, unknown>
 
+const covered = 'What the panel said stays covered until you answer.'
+const head = (wrapper: Wrapper) => wrapper.get('[data-slot="finding-head"]')
+const panel = (wrapper: Wrapper) => wrapper.get('[data-slot="panel"]')
+const wires = (wrapper: Wrapper) => wrapper.findAll('svg[data-wires] path')
+/** The colour of the rules over and under the claim: the judgement's once it is told, the undecided one until then. */
+const rule = (wrapper: Wrapper) => head(wrapper).classes().filter(name => name.startsWith('border-(--qp-'))
+const votes = (wrapper: Wrapper) => wrapper.findAll('ol[aria-label="Votes"] li').map(line => [line.get('h2').text(), line.find('p').exists() ? line.get('p').text() : ''])
+/** A page as it is written, less the ids a mount numbers for itself. */
+const written = (wrapper: Wrapper) => wrapper.html().replaceAll(/(reka-[a-z-]+|\bv)-\d+(-\d+)*/g, '$1-n')
+
 beforeEach(() => {
+  // A window wide enough for the panel to stand beside the code, where the wires are.
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 940px)', media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+  stubResizeObserver()
   fake = fakePlatform()
   platform.current = fake.fetch
   vi.mocked(toast).mockClear()
@@ -133,66 +147,146 @@ afterEach(() => {
   vi.useRealTimers()
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   document.body.replaceChildren()
+  vi.unstubAllGlobals()
 })
 
 describe('blindLabelsPage, before the answer', () => {
-  it('shows the claim, where it is and the code it cites, and asks one question', async () => {
+  it('heads the page with how far the person is, on one line with a small h1', async () => {
     const { wrapper } = await page()
-    const text = wrapper.text()
+    const title = wrapper.get('h1')
 
-    expect(wrapper.find('h1').text()).toBe('Blind labels')
-    expect(text).toContain('Say whether each claim is true before you see what the panel said. Your first answer is kept as it is.')
-    expect(text).toContain('You answered 12. 31 are left.')
-    expect(wrapper.find('#label-claim').text()).toBe('The claim')
-    expect(text).toContain('The query is built from the request.')
-    expect(text).toContain('security · injection · rule cwe-89')
-    expect(text).toContain('src/query.ts:42')
-    expect(text).toContain('at 3333333')
-    expect(wrapper.find('a[href="https://github.com/example/project/blob/3333333333333333333333333333333333333333/src/query.ts#L42"]').text()).toBe('View on github.com')
-    expect(wrapper.findAll('ol[aria-label="Evidence"] li').map(row => row.attributes('aria-current'))).toEqual([undefined, 'location'])
-    expect(text).toContain('src/db.ts:10-24, the definition of run')
-    expect(text).toContain('src/api.ts:3-9, a caller of handle (cut)')
-    expect(wrapper.find('form').text()).toContain('Is the claim true?')
+    expect(title.text()).toBe('Blind labels')
+    expect(title.classes()).not.toContain('qp-title')
+    expect(title.element.nextElementSibling!.textContent!.trim()).toBe('You answered 12. 31 are left.')
+    expect(title.element.parentElement!.classList.contains('flex')).toBe(true)
+  })
+
+  it('says what public views leave out after how far the person is, beside the title', async () => {
+    queueOf({ publicViews: 4 })
+    const { wrapper } = await page()
+
+    expect(wrapper.get('h1 + p').text()).toBe('You answered 12. 31 are left. 4 more come from public views, which withhold what was discarded, so they are left out.')
+  })
+
+  it('draws the claim under the cited line, with where it comes from and where the line is, and asks one question', async () => {
+    const { wrapper } = await page()
+    const claim = wrapper.get('#label-claim')
+
+    expect(claim.element.tagName).toBe('H2')
+    expect(claim.attributes('tabindex')).toBe('-1')
+    expect(claim.text()).toBe('The query is built from the request.')
+    expect(rule(wrapper)).toEqual(['border-(--qp-undecided)'])
+    expect(wrapper.get('article > p').text()).toBe('src/query.ts')
+    expect([...wrapper.get('article').element.querySelectorAll('ol[tabindex], h2')].map(part => part.getAttribute('aria-label') ?? part.tagName)).toEqual(['Evidence, up to the cited line', 'H2'])
+    expect(wrapper.findAll('article ol[tabindex] li').map(row => row.attributes('aria-current'))).toEqual([undefined, 'location'])
+    const [from, where] = head(wrapper).findAll(':scope > p')
+    expect(from!.text()).toBe('Found by security under injection, rule cwe-89.')
+    expect([...where!.element.children].map(part => part.textContent!.trim())).toEqual(['Line 42 at 3333333', 'View on github.com'])
+    const forge = head(wrapper).get('a')
+    expect(forge.attributes('href')).toBe('https://github.com/example/project/blob/3333333333333333333333333333333333333333/src/query.ts#L42')
+    expect(forge.attributes()).toMatchObject({ rel: 'noopener noreferrer', referrerpolicy: 'no-referrer' })
+    const form = head(wrapper).get('form')
+    expect(form.get('legend').text()).toBe('Is the claim true?')
+    expect(form.get('legend').classes()).toContain('sr-only')
+    expect(form.get('[role="radiogroup"]').attributes('aria-labelledby')).toBe(form.get('legend').attributes('id'))
+    expect(form.findAll('label').map(row => row.text())).toEqual(['True: the code does what the claim says', 'False: the code does not', 'True, and not exploitable here', 'I cannot tell'])
+    expect(form.findAll('[data-state="checked"]')).toEqual([])
     expect(buttons(wrapper)).toEqual(['Answer', 'Skip'])
+    expect(form.element.textContent!.trim()).toMatch(/Skip\s*Your first answer is kept as it is\.$/)
+    expect(wrapper.text()).not.toContain('Say whether each claim is true')
     // A page that opens leaves the focus where the person has it.
     expect(document.activeElement).toBe(document.body)
+  })
+
+  it('lists the related code under the sheet, each place in words', async () => {
+    const { wrapper } = await page()
+    const related = wrapper.get('section[aria-labelledby="label-related"]')
+
+    expect(wrapper.get('article').element.compareDocumentPosition(related.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(related.get('h2').text()).toBe('Related code')
+    expect(related.findAll('li').map(line => line.text())).toEqual(['src/db.ts:10-24, the definition of run', 'src/api.ts:3-9, a caller of handle (cut)'])
+    // The places are in the code's face, as on a finding's page.
+    expect(related.findAll('li .font-mono').map(place => place.text())).toEqual(['src/db.ts:10-24', 'src/api.ts:3-9'])
   })
 
   it('says a rule named like its category once', async () => {
     fake.answer(queuePath, { body: { item: { ...second, rule: second.category }, answered: 0, left: 1, publicViews: 0 } })
     const { wrapper } = await page()
 
-    expect(wrapper.find('section[aria-labelledby="label-claim"] p').text()).toBe('code-review · logic-error')
+    expect(head(wrapper).get('p').text()).toBe('Found by code-review under logic-error.')
   })
 
-  it('says a finding of a whole file by its file alone, and that no code is quoted, with no card for related code there is none of', async () => {
+  it('says a finding of a whole file by its file alone, and that no code is quoted, with nothing of related code there is none of', async () => {
     fake.answer(queuePath, { body: { item: second, answered: 0, left: 1, publicViews: 0 } })
     const { wrapper } = await page()
+    const code = wrapper.get('article')
 
-    expect(wrapper.text()).toContain('code-review · logic-error')
-    expect(wrapper.text()).toContain('src/loop.ts')
-    expect(wrapper.text()).not.toContain('src/loop.ts:0')
-    expect(wrapper.text()).toContain('The result quotes no code.')
+    expect(code.get(':scope > p').text()).toBe('src/loop.ts')
+    expect(code.findAll(':scope > p')[1]!.text()).toBe('The result quotes no code.')
+    expect(code.find('ol').exists()).toBe(false)
+    expect(head(wrapper).findAll(':scope > p').map(line => line.text())).toEqual(['Found by code-review under logic-error.'])
+    expect(wrapper.text()).not.toContain('Line ')
     expect(wrapper.text()).not.toContain('Related code')
     expect(wrapper.findAll('a')).toEqual([])
   })
 
-  it('draws the result\'s text as the text it is', async () => {
-    fake.answer(queuePath, { body: { item: { ...first, claim: `<b>The${String.fromCharCode(0x202E)} query</b>` }, answered: 0, left: 1, publicViews: 0 } })
+  it('says the line of a claim with no code under where it comes from, and the file alone over it', async () => {
+    fake.answer(queuePath, { body: { item: { ...first, evidence: undefined, citedRow: undefined, link: undefined }, answered: 0, left: 1, publicViews: 0 } })
     const { wrapper } = await page()
 
-    expect(wrapper.text()).toContain('<b>The<U+202E> query</b>')
+    expect(wrapper.get('article > p').text()).toBe('src/query.ts')
+    expect(head(wrapper).findAll(':scope > p')[1]!.text()).toBe('Line 42 at 3333333')
+  })
+
+  it('draws the result\'s text as the text it is', async () => {
+    const override = String.fromCharCode(0x202E)
+    fake.answer(queuePath, { body: { item: { ...first, claim: `<b>The${override} query</b>`, file: `src/${override}.ts` }, answered: 0, left: 1, publicViews: 0 } })
+    const { wrapper } = await page()
+
+    expect(wrapper.get('#label-claim').text()).toBe('<b>The<U+202E> query</b>')
+    expect(wrapper.get('article > p').text()).toBe('src/<U+202E>.ts')
     expect(wrapper.find('b').exists()).toBe(false)
   })
 
-  it('asks for an answer when none is chosen, and sends nothing', async () => {
+  it('puts one sentence in the panel\'s place, with no mark and no wire', async () => {
     const { wrapper } = await page()
 
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
+    expect(panel(wrapper).text()).toBe(covered)
+    expect(panel(wrapper).find('svg').exists()).toBe(false)
+    expect(wrapper.find('[data-seat]').exists()).toBe(false)
+    expect(wrapper.find('svg[data-wires]').exists()).toBe(false)
+  })
+
+  it('draws the same page before the answer for a kept, a discarded and an unreviewed finding', async () => {
+    const failed = { lens: 'impact', keep: false, failure: { kind: 'timeout' } }
+    // What a platform must not send of a claim, and this page must not draw were it sent.
+    const told = [
+      { list: 'kept', level: 'high', votes: verdict.votes, judgement: { value: 'true' } },
+      { list: 'discarded', votes: [{ lens: 'impact', keep: false }], judgement: { value: 'false' } },
+      { list: 'unreviewed', votes: [failed], judgement: { value: 'undecided' } },
+    ]
+    const drawn: string[] = []
+    for (const of of told) {
+      fake.answer(queuePath, { body: { item: { ...first, ...of, verdict: of }, answered: 12, left: 31, publicViews: 0 } })
+      const { wrapper } = await page()
+      drawn.push(written(wrapper))
+    }
+
+    expect(new Set(drawn).size).toBe(1)
+    expect(drawn[0]).toContain(covered)
+    expect(drawn[0]).not.toContain('data-seat')
+    expect(drawn[0]).not.toContain('data-wires')
+  })
+
+  it('asks for an answer when none is chosen, sends nothing, and puts the focus on the first choice, not chosen', async () => {
+    const { wrapper } = await page()
+
+    await press(wrapper, 'Answer')
 
     expect(wrapper.find('form [role="alert"]').text()).toBe('Choose an answer.')
     expect(fake.made(answerPath)).toHaveLength(0)
+    expect(document.activeElement).toBe(wrapper.find('button[role="radio"][value="true"]').element)
+    expect(wrapper.findAll('[role="radio"][data-state="checked"]')).toEqual([])
     await choose(wrapper, 'true')
     expect(wrapper.find('form [role="alert"]').exists()).toBe(false)
   })
@@ -208,6 +302,7 @@ describe('blindLabelsPage, before the answer', () => {
     expect(wrapper.text()).toContain('The loop never ends.')
     expect(wrapper.text()).not.toContain('The query is built')
     expect(wrapper.find('[data-state="checked"]').exists()).toBe(false)
+    expect(panel(wrapper).text()).toBe(covered)
     expect(document.activeElement).toBe(wrapper.find('#label-claim').element)
   })
 })
@@ -222,14 +317,55 @@ describe('blindLabelsPage, the answer', () => {
 
     expect(await lastBody(answerPath)).toEqual({ occurrence: first.occurrence, stage: 'blind', answer: 'false', elapsedMs: 41_000 })
     const sentence = wrapper.find('#label-verdict')
+    expect(sentence.element.tagName).toBe('H3')
+    expect(sentence.attributes('tabindex')).toBe('-1')
     expect(sentence.text()).toBe('You said false. The panel kept it with high confidence, 2 votes of 3.')
+    expect(head(wrapper).element.contains(sentence.element)).toBe(true)
     expect(document.activeElement).toBe(sentence.element)
     expect(wrapper.text()).toContain('You answered 13. 30 are left.')
-    expect(wrapper.text()).toContain('The query is built from the request.')
-    expect(wrapper.findAll('[data-slot="votes"] li').map(line => line.text())).toEqual(['reachabilitykeepThe route calls it.', 'impactkeepIt reads any row.', 'defensesrejectA guard may stop it.'])
+    expect(wrapper.get('#label-claim').text()).toBe('The query is built from the request.')
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain(covered)
+    expect(panel(wrapper).get('[data-tally]').text().replaceAll(/\s+/g, ' ')).toBe('2 keep it1 rejects it')
+    expect(votes(wrapper)).toEqual([['reachability keeps it', 'The route calls it.'], ['impact keeps it', 'It reads any row.'], ['defenses rejects it', 'A guard may stop it.']])
+    expect(head(wrapper).text()).toContain('The finding is undecided.')
+    expect(rule(wrapper)).toEqual(['border-(--qp-undecided)'])
     expect(wrapper.find('a[href="/projects/example/findings/128"]').text()).toBe('Open finding #128')
-    expect(wrapper.text()).toContain('undecided')
-    expect(buttons(wrapper)).toEqual(['Next finding', 'Change my answer', 'Record it as the judgement'])
+    expect(buttons(wrapper)).toEqual(['Next finding', 'Record it as the judgement', 'Change my answer'])
+  })
+
+  it('says what holds the finding beside its mark, and colours the claim\'s rules by it, only once answered', async () => {
+    const { wrapper } = await page()
+    expect(rule(wrapper)).toEqual(['border-(--qp-undecided)'])
+    expect(wrapper.text()).not.toContain('The finding is')
+
+    await say(wrapper, 'true', { judgement: { value: 'false', reason: 'wrong-claim' } })
+
+    expect(rule(wrapper)).toEqual(['border-(--qp-false)'])
+    const holds = head(wrapper).findAll('p').find(line => line.text() === 'The finding is false: wrong claim.')!
+    expect(holds.get('svg').attributes('aria-hidden')).toBe('true')
+  })
+
+  it('wires each vote that says something to the code once the answer is given, and none before', async () => {
+    const { wrapper } = await page()
+    expect(wires(wrapper)).toEqual([])
+
+    await say(wrapper, 'false', { verdict: { ...verdict, votes: [...verdict.votes, { lens: 'history', keep: false, failure: { kind: 'timeout' } }] } })
+
+    expect(wrapper.findAll('[data-seat]')).toHaveLength(4)
+    expect(wires(wrapper)).toHaveLength(3)
+    expect(wires(wrapper).map(wire => wire.attributes('stroke-dasharray'))).toEqual([undefined, undefined, '2 5'])
+  })
+
+  it('says a claim the panel left unreviewed, with each vote that failed and no wire to it', async () => {
+    const { wrapper } = await page()
+
+    await say(wrapper, 'true', { verdict: { list: 'unreviewed', votes: [{ lens: 'impact', keep: false, failure: { kind: 'timeout' } }] } })
+
+    expect(wrapper.get('#label-verdict').text()).toBe('You said true. The panel left it unreviewed.')
+    expect(panel(wrapper).get('[data-tally]').text().replaceAll(/\s+/g, ' ')).toBe('0 keep it0 reject it1 failed')
+    expect(votes(wrapper)[0]![0]).toMatch(/^impact failed: /)
+    expect(wires(wrapper)).toEqual([])
   })
 
   it('keeps nothing of the last finding once the next one is shown', async () => {
@@ -240,10 +376,21 @@ describe('blindLabelsPage, the answer', () => {
 
     expect(new URL(fake.made(queuePath).at(-1)!.url).searchParams.get('after')).toBe(first.finding)
     expect(wrapper.text()).toContain('The loop never ends.')
-    for (const gone of ['The query is built', 'You said', 'The panel kept it', 'The route calls it.', '#128', 'security']) {
+    for (const gone of ['The query is built', 'You said', 'The panel kept it', 'The route calls it.', '#128', 'security', 'data-seat', 'data-wires', 'The finding is']) {
       expect(wrapper.html()).not.toContain(gone)
     }
+    expect(panel(wrapper).text()).toBe(covered)
     expect(document.activeElement).toBe(wrapper.find('#label-claim').element)
+  })
+
+  it('takes nothing of the last judgement to the next claim', async () => {
+    const { wrapper } = await page()
+    await say(wrapper, 'true', { judgement: { value: 'true' } })
+    expect(rule(wrapper)).toEqual(['border-(--qp-true)'])
+
+    await press(wrapper, 'Next finding')
+
+    expect(rule(wrapper)).toEqual(['border-(--qp-undecided)'])
   })
 
   it('keeps nothing of the last finding either when the next one loads at the second try', async () => {
@@ -317,9 +464,15 @@ describe('blindLabelsPage, a change of mind', () => {
     await press(wrapper, 'Change my answer')
 
     expect(wrapper.text()).toContain('Your first answer stays, and is the one that counts as blind.')
+    expect(wrapper.get('legend').text()).toBe('What do you say now?')
+    expect(wrapper.get('legend').classes()).not.toContain('sr-only')
+    expect(wrapper.text()).not.toContain('Your first answer is kept as it is.')
     expect(wrapper.findAll('button[role="radio"]').map(radio => radio.attributes('value'))).toEqual(['true', 'not-exploitable', 'unsure'])
     expect(buttons(wrapper)).toEqual(['Change it', 'Cancel'])
     expect(wrapper.find('form').element.contains(document.activeElement)).toBe(true)
+    expect(wrapper.text()).toContain('The finding is undecided.')
+    expect(wrapper.find('a[href="/projects/example/findings/128"]').exists()).toBe(true)
+    expect(votes(wrapper)).toHaveLength(3)
 
     await say(wrapper, 'true', { stage: 'revised' })
 
@@ -328,6 +481,20 @@ describe('blindLabelsPage, a change of mind', () => {
     expect(document.activeElement).toBe(wrapper.find('#label-verdict').element)
     expect(wrapper.text()).toContain('You answered 13. 30 are left.')
     expect(buttons(wrapper)).toEqual(['Next finding', 'Record it as the judgement'])
+  })
+
+  it('says that nothing is chosen of the change too, sends nothing, and puts the focus on its first choice, not chosen', async () => {
+    const { wrapper } = await page()
+    await say(wrapper, 'true')
+    await press(wrapper, 'Change my answer')
+
+    await press(wrapper, 'Change it')
+
+    expect(wrapper.find('form [role="alert"]').text()).toBe('Choose an answer.')
+    expect(fake.made(answerPath)).toHaveLength(1)
+    // The answer they gave is not offered again, so the first of the others is `false`.
+    expect(document.activeElement).toBe(wrapper.find('button[role="radio"][value="false"]').element)
+    expect(wrapper.findAll('[role="radio"][data-state="checked"]')).toEqual([])
   })
 
   it('goes back to the verdict on Cancel, with the focus on the button that asked', async () => {
@@ -363,7 +530,7 @@ describe('blindLabelsPage, the judgement', () => {
     const held = 'dddddddd-4444-4444-8444-444444444444'
     const { wrapper } = await page()
     await say(wrapper, 'true', { judgement: { value: 'false', reason: 'wrong-claim' }, judgementDecision: held })
-    expect(wrapper.text()).toContain('false: wrong claim')
+    expect(wrapper.text()).toContain('The finding is false: wrong claim.')
     expect(fake.made(decisionPath)).toHaveLength(0)
     fake.answer(decisionPath, { status: 201, body: decision })
 
@@ -371,9 +538,12 @@ describe('blindLabelsPage, the judgement', () => {
 
     expect(await lastBody(decisionPath)).toEqual({ axis: 'judgement', value: 'true', run: 7, follows: held })
     expect(vi.mocked(toast).mock.lastCall![0]).toBe('Recorded: true.')
-    expect(wrapper.text()).not.toContain('false: wrong claim')
+    expect(wrapper.text()).toContain('The finding is true.')
+    expect(rule(wrapper)).toEqual(['border-(--qp-true)'])
     expect(button(wrapper, 'Record it as the judgement')).toBeUndefined()
     expect(document.activeElement).toBe(button(wrapper, 'Next finding')!.element)
+    // The verdict is not said again, nor the focus taken back to it.
+    expect(wrapper.get('#label-verdict').text()).toBe('You said true. The panel kept it with high confidence, 2 votes of 3.')
   })
 
   it('asks for the reason a false judgement needs before it records one', async () => {
@@ -394,7 +564,8 @@ describe('blindLabelsPage, the judgement', () => {
 
     expect(await lastBody(decisionPath)).toEqual({ axis: 'judgement', value: 'false', reason: 'wrong-claim', run: 7 })
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
-    expect(wrapper.text()).toContain('false: wrong claim')
+    expect(wrapper.text()).toContain('The finding is false: wrong claim.')
+    expect(rule(wrapper)).toEqual(['border-(--qp-false)'])
   })
 
   it('offers no judgement for a person who cannot tell, nor the one that holds already', async () => {
@@ -407,6 +578,20 @@ describe('blindLabelsPage, the judgement', () => {
     expect(buttons(wrapper)).toEqual(['Next finding', 'Change my answer'])
   })
 
+  // What holds is what was read with the verdict: a decision made between it and the change is met as a conflict, which shows it.
+  it('keeps the judgement that was read when the answer is changed', async () => {
+    const { wrapper } = await page()
+    await say(wrapper, 'false')
+    await press(wrapper, 'Change my answer')
+
+    await say(wrapper, 'true', { stage: 'revised', judgement: { value: 'false', reason: 'wrong-claim' }, judgementDecision: decision.id })
+
+    expect(wrapper.text()).toContain('The finding is undecided.')
+    fake.answer(decisionPath, { status: 201, body: decision })
+    await press(wrapper, 'Record it as the judgement')
+    expect(await lastBody(decisionPath)).toEqual({ axis: 'judgement', value: 'true', run: 7 })
+  })
+
   it('shows the judgement someone else made first', async () => {
     const { wrapper } = await page()
     await say(wrapper, 'true')
@@ -415,7 +600,7 @@ describe('blindLabelsPage, the judgement', () => {
     await press(wrapper, 'Record it as the judgement')
 
     expect(vi.mocked(toast).mock.lastCall![0]).toBe('Someone else decided this finding since you opened it: the page now shows their decision.')
-    expect(wrapper.text()).toContain('false: checked elsewhere (1 location)')
+    expect(wrapper.text()).toContain('The finding is false: checked elsewhere (1 location).')
     expect(button(wrapper, 'Record it as the judgement')).toBeDefined()
   })
 
@@ -430,13 +615,22 @@ describe('blindLabelsPage, the judgement', () => {
   })
 })
 
+/** A state with no claim: the page's own title, and neither the panel nor a word of it. */
+function holdsNoPanel(wrapper: Wrapper) {
+  expect(wrapper.get('h1').text()).toBe('Blind labels')
+  expect(wrapper.find('[data-slot="panel"]').exists()).toBe(false)
+  expect(wrapper.text()).not.toContain('panel')
+  expect(wrapper.find('form').exists()).toBe(false)
+}
+
 describe('blindLabelsPage, with nothing to answer', () => {
   it('says that everything is answered, and that public views withhold what was discarded', async () => {
     fake.answer(queuePath, { body: { answered: 12, left: 0, publicViews: 0 } })
     const all = await page()
     expect(all.wrapper.text()).toContain('Nothing left to label')
     expect(all.wrapper.text()).toContain('You answered or decided on every finding of a full result.')
-    expect(all.wrapper.find('form').exists()).toBe(false)
+    expect(all.wrapper.get('h1 + p').text()).toBe('You answered 12. 0 are left.')
+    holdsNoPanel(all.wrapper)
 
     fake.answer(queuePath, { body: { answered: 0, left: 0, publicViews: 6 } })
     const views = await page()
@@ -459,6 +653,7 @@ describe('blindLabelsPage, with nothing to answer', () => {
 
     expect(wrapper.text()).toContain('Your role, viewer, cannot label findings: a triager or an admin can.')
     expect(fake.made(queuePath)).toHaveLength(0)
+    holdsNoPanel(wrapper)
   })
 
   it('asks for nothing of an archived project', async () => {
@@ -467,6 +662,7 @@ describe('blindLabelsPage, with nothing to answer', () => {
 
     expect(wrapper.text()).toContain('An archived project has nothing to label.')
     expect(fake.made(queuePath)).toHaveLength(0)
+    holdsNoPanel(wrapper)
   })
 
   it('says a project the list does not hold is unknown', async () => {
@@ -480,11 +676,24 @@ describe('blindLabelsPage, with nothing to answer', () => {
     fake.answer(queuePath, problem(500, 'internal', 'The platform failed.'))
     const { wrapper } = await page()
     expect(wrapper.find('[role="alert"]').text()).toContain('The next finding did not load: The platform failed. Reload to try again.')
+    holdsNoPanel(wrapper)
 
     queueOf()
     await press(wrapper, 'Reload')
 
     expect(wrapper.text()).toContain('The query is built from the request.')
+  })
+
+  it('says a slow load under its title', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    platform.current = request => new URL(request.url).pathname.endsWith('/audit-queue') ? new Promise(() => {}) : fake.fetch(request)
+    const { wrapper } = await page()
+
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+
+    expect(wrapper.get('[role="status"]').text()).toBe('Loading the next finding…')
+    holdsNoPanel(wrapper)
   })
 })
 

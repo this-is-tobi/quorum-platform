@@ -10,13 +10,13 @@ export type LabelValue = components['schemas']['LabelAnswer']['answer']
 
 /** What the page of the blind labels says, but for the sentences that follow what the platform answered. */
 export const labelWords = {
-  lead: 'Say whether each claim is true before you see what the panel said. Your first answer is kept as it is.',
+  /** What stands in the panel's place before the answer, which says nothing of the panel, not even that anyone voted. */
+  covered: 'What the panel said stays covered until you answer.',
+  firstKept: 'Your first answer is kept as it is.',
   /** What a role that cannot label attempted, for `Your role, <role>, cannot label findings: <the roles that can> can.` */
   action: 'label findings',
   loading: 'the next finding',
   archived: 'An archived project has nothing to label.',
-  claim: 'The claim',
-  code: 'The code it cites',
   noCode: 'The result quotes no code.',
   related: 'Related code',
   question: 'Is the claim true?',
@@ -29,8 +29,6 @@ export const labelWords = {
   choose: 'Choose an answer.',
   answer: 'Answer',
   skip: 'Skip',
-  votes: 'Votes',
-  judgement: 'Judgement',
   change: 'Change my answer',
   changeNote: 'Your first answer stays, and is the one that counts as blind.',
   changeQuestion: 'What do you say now?',
@@ -42,8 +40,6 @@ export const labelWords = {
   goingOn: (title: string) => `${title} Here is the next one.`,
   unreached: 'The answer did not reach the platform',
   open: (number: number) => `Open finding ${numbered(number)}`,
-  /** The commit whose files the review read, after the place of the finding. */
-  at: (commit: string) => `at ${commitWords(commit)}`,
 } as const satisfies { answers: ReadonlyArray<{ value: LabelValue, words: string }>, [key: string]: unknown }
 
 /** How far the person is: `You answered 12. 31 are left.`, then the findings that public views leave out, when there are any. */
@@ -54,6 +50,18 @@ export function progressWords({ answered, left, publicViews }: Pick<LabelQueue, 
       ? ' 1 more comes from a public view, which withholds what was discarded, so it is left out.'
       : ` ${count(publicViews)} more come from public views, which withhold what was discarded, so they are left out.`
   return `You answered ${count(answered)}. ${count(left)} ${left === 1 ? 'is' : 'are'} left.${out}`
+}
+
+/**
+ * Where the claim is, on the line under where it comes from: `Line 31 at 3f2a9c1`, the line the run wrote and the commit whose
+ * files its review read. Either stands alone, and a finding of a whole file, at line 0, has no line to say.
+ */
+export function lineWords(line: number | undefined, commit: string | undefined): string {
+  const at = commit === undefined || commit === '' ? '' : commitWords(commit)
+  if (line === undefined || line < 1) {
+    return at === '' ? '' : `At ${at}`
+  }
+  return at === '' ? `Line ${line}` : `Line ${line} at ${at}`
 }
 
 const said: Record<LabelValue, string> = {

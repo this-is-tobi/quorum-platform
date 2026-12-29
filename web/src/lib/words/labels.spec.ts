@@ -4,6 +4,7 @@ import {
   disagreementWords,
   labelledWords,
   labelWords,
+  lineWords,
   meterWords,
   nothingToLabel,
   progressWords,
@@ -56,7 +57,27 @@ describe('nothingToLabel', () => {
   })
 })
 
+describe('lineWords', () => {
+  it('says the line the claim cites and the commit whose files the review read, in seven characters', () => {
+    expect(lineWords(31, '3f2a9c1d0e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c')).toBe('Line 31 at 3f2a9c1')
+  })
+
+  it('says either alone, no line for a finding of a whole file, and nothing of neither', () => {
+    expect(lineWords(31, undefined)).toBe('Line 31')
+    expect(lineWords(31, '')).toBe('Line 31')
+    expect(lineWords(0, '3f2a9c1d')).toBe('At 3f2a9c1')
+    expect(lineWords(undefined, '3f2a9c1d')).toBe('At 3f2a9c1')
+    expect(lineWords(0, undefined)).toBe('')
+    expect(lineWords(undefined, '')).toBe('')
+  })
+})
+
 describe('labelWords', () => {
+  it('says in the panel\'s place that it stays covered, and under the buttons that the first answer is kept, neither saying a thing of the panel', () => {
+    expect(labelWords.covered).toBe('What the panel said stays covered until you answer.')
+    expect(labelWords.firstKept).toBe('Your first answer is kept as it is.')
+  })
+
   it('asks one question with four answers, whose values are the platform\'s', () => {
     expect(labelWords.question).toBe('Is the claim true?')
     expect(labelWords.answers.map(answer => answer.value)).toEqual(['true', 'false', 'not-exploitable', 'unsure'])

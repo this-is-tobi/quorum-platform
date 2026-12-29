@@ -284,7 +284,7 @@ test('draws the claims to label and the verdicts as text, whatever a result puts
     // The last claim stays, with its verdict, until the next one takes its place: the question says which of the two is there.
     await expect(main.getByRole('button', { name: 'Answer', exact: true })).toBeVisible()
     await expect(left(answered)).toBeVisible()
-    drawn.push(await main.locator('#label-claim + p').textContent())
+    drawn.push(await main.locator('#label-claim').textContent())
     expect(await page.evaluate(reachable), `claim ${answered}`).toEqual(noneBut([]))
 
     await main.getByRole('radio', { name: 'I cannot tell', exact: true }).click()

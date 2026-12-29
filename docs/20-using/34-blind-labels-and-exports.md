@@ -30,9 +30,9 @@ Other people's labels are shown to nobody, before you answer or after.
 
 ## Answering
 
-Open `Blind labels`, in the bar of the project's pages, at `/projects/<project>/labels`. It shows one claim, and how far you are: `You answered 12. 31 are left.`
+Open `Blind labels`, in the bar of the project's pages, at `/projects/<project>/labels`. It shows one claim, and how far you are: `You answered 12. 31 are left.` The claim reads as on [a finding's page](./10-the-queue-and-triage.md#the-finding-page-in-the-browser): under the line it cites, with where it comes from under it. The panel's place, beside the code and under it on a narrow screen, holds one sentence until you answer: `What the panel said stays covered until you answer.`
 
-1. **Read the claim**, the code it cites and, for a run of a CI job on GitHub, the file at that commit, through `View on github.com`.
+1. **Read the claim**, the code it cites, the places of the related code under it and, for a run of a CI job on GitHub, the file at that commit, through `View on github.com`.
 2. **Choose an answer**, then `Answer`:
 
    | On the page | In the API | Choose it when |
@@ -43,7 +43,7 @@ Open `Blind labels`, in the bar of the project's pages, at `/projects/<project>/
    | `I cannot tell` | `unsure` | What you were shown does not settle it |
 
    `Skip` goes to the next finding and keeps nothing. The one you skipped comes again after the last.
-3. **Read the verdict**, which takes the question's place: `You said false. The panel kept it with high confidence, 3 votes of 4.` Under it are each vote with its reason, and the judgement the finding holds. `Open finding #128` leads to its page.
+3. **Read the verdict**, which takes the question's place: `You said false. The panel kept it with high confidence, 3 votes of 4.` Under it is the judgement the finding holds, `The finding is undecided.`, and `Open finding #128`, which leads to its page. The votes, each with its reason, take the covered sentence's place, as on a finding's page: from 940 pixels a wire goes from the cited line, or from the claim when no line is cited, to the mark of each vote, and none to one that failed.
 4. **`Next finding`** brings the next claim, with nothing of this one left on the page.
 
 No keyboard shortcut answers, since a key pressed by mistake would be kept as your blind answer.

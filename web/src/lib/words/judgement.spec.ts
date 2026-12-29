@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { decisionWords, judgementValueWords, judgementWords, reasonGroup, whyFalse, whyNotExploitable } from './judgement'
+import { decisionWords, holdsWords, judgementValueWords, judgementWords, reasonGroup, whyFalse, whyNotExploitable } from './judgement'
 
 type State = components['schemas']['JudgementState']
 type Decision = components['schemas']['Decision']
@@ -49,6 +49,20 @@ describe('judgementWords', () => {
     expect(judgementValueWords({ value: 'false', reason: 'a-later-reason' })).toBe('false: a-later-reason')
     expect(judgementValueWords({ value: 'not-exploitable' })).toBe('not exploitable')
     expect(judgementValueWords({ value: 'not-exploitable', reason: 'constructor' })).toBe('not exploitable: constructor')
+  })
+})
+
+describe('holdsWords', () => {
+  it('says what holds the finding\'s judgement, in the words of its badge', () => {
+    expect(holdsWords({ value: 'undecided' })).toBe('The finding is undecided.')
+    expect(holdsWords({ value: 'true' })).toBe('The finding is true.')
+    expect(holdsWords({ value: 'false', reason: 'wrong-claim' })).toBe('The finding is false: wrong claim.')
+    expect(holdsWords({ value: 'false', reason: 'checked-elsewhere', locations: ['a.ts:1-2'] })).toBe('The finding is false: checked elsewhere (1 location).')
+    expect(holdsWords({ value: 'not-exploitable', reason: 'mitigated' })).toBe('The finding is not exploitable: mitigated.')
+  })
+
+  it('says that a judgement expired, and on which day', () => {
+    expect(holdsWords({ value: 'undecided', expired: { on: '2026-12-02T12:00:00Z' } })).toBe('The finding is undecided: not exploitable expired on 2026-12-02.')
   })
 })
 

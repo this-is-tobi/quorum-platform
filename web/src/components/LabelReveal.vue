@@ -4,28 +4,27 @@ import type { LabelValue } from '~/lib/words/labels'
 import type { components } from '~/types/api'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import JudgementBadge from '~/components/JudgementBadge.vue'
 import LabelQuestion from '~/components/LabelQuestion.vue'
+import StateMark from '~/components/marks/StateMark.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import VoteList from '~/components/VoteList.vue'
 import { useDecide } from '~/composables/useDecide'
 import { useOnDemandDialog } from '~/composables/useOnDemandDialog'
 import { usePageToasts } from '~/composables/useToast'
 import { draftOf } from '~/lib/decision'
 import { focusLost } from '~/lib/focus'
 import { loadReasonDialogs } from '~/lib/reason-dialogs'
-import { voteLine } from '~/lib/words/finding'
-import { decisionWords } from '~/lib/words/judgement'
+import { decisionWords, holdsWords } from '~/lib/words/judgement'
 import { labelWords, verdictWords } from '~/lib/words/labels'
 import { conflictToast, loadingWhat, recorded } from '~/lib/words/queue'
 
 /**
- * What a person is shown once their answer is kept: what they said beside what the panel did, its votes with their reasons, and what
- * holds the finding's judgement. They may change their mind once (`change`, which the page sends), and record what they say as the
- * judgement, which an answer never is by itself: `true` at once, the two others through the dialog that asks for their reason,
- * loaded when it is first asked for. The decision is of the run whose claim they read, and follows the judgement shown here, so
- * that one made since by someone else is a conflict, which shows theirs. The page makes the card anew for each finding.
+ * What a person is shown under the claim once their answer is kept, in the question's place: what they said beside what the panel did,
+ * and what holds the finding's judgement. The panel's votes stand beside the code, where the page draws them. They may change their mind
+ * once (`change`, which the page sends), and record what they say as the judgement, which an answer never is by itself: `true` at once,
+ * the two others through the dialog that asks for their reason, loaded when it is first asked for. The decision is of the run whose claim
+ * they read, and follows the judgement shown here (`held`, which the page reads too, for the colour of its rules), so that one made since
+ * by someone else is a conflict, which shows theirs. The page makes the card anew for each finding.
  */
 const props = defineProps<{
   project: string
@@ -37,13 +36,13 @@ const props = defineProps<{
   refusal: string
 }>()
 const emit = defineEmits<{ change: [answer: LabelValue], next: [], forget: [] }>()
+const held = defineModel<Pick<components['schemas']['LabelAnswer'], 'judgement' | 'judgementDecision'>>('held', { required: true })
 
 const toasts = usePageToasts()
 const card = useTemplateRef<HTMLElement>('card')
 const sentence = useTemplateRef<HTMLElement>('sentence')
 
 const now = computed(() => props.said.at(-1)!)
-const votes = computed(() => props.answer.verdict.votes.map(voteLine))
 
 // The sentence takes the focus as the card is drawn and again once a change is kept: the form that held it is gone.
 const changing = ref(false)
@@ -70,15 +69,13 @@ async function keep() {
   control('change')?.focus()
 }
 
-const judgement = ref(props.answer.judgement)
-const judgementDecision = ref(props.answer.judgementDecision)
 const deciding = useDecide({
   project: () => props.project,
   finding: () => props.answer.number,
-  shown: () => ({ run: props.answer.run, judgementDecision: judgementDecision.value }),
+  shown: () => ({ run: props.answer.run, judgementDecision: held.value.judgementDecision }),
 })
 const recording = computed(() => deciding.recording.value !== '')
-const mayRecord = computed(() => now.value !== 'unsure' && now.value !== judgement.value.value)
+const mayRecord = computed(() => now.value !== 'unsure' && now.value !== held.value.judgement.value)
 
 const reasonDialogs = useOnDemandDialog(loadingWhat.dialog, loadReasonDialogs, toasts)
 const dialog = ref<'' | 'false' | 'not-exploitable'>('')
@@ -95,8 +92,10 @@ async function record(draft: Draft) {
   const made = outcome.kind === 'recorded' ? outcome.decision : outcome.kind === 'conflict' ? outcome.current : undefined
   if (made !== undefined) {
     const { value, reason, locations } = made
-    judgement.value = { value: value as typeof judgement.value.value, ...(reason === undefined ? {} : { reason }), ...(locations === undefined ? {} : { locations }) }
-    judgementDecision.value = made.id
+    held.value = {
+      judgement: { value: value as typeof held.value.judgement.value, ...(reason === undefined ? {} : { reason }), ...(locations === undefined ? {} : { locations }) },
+      judgementDecision: made.id,
+    }
   }
   if (outcome.kind === 'recorded') {
     toasts.say(recorded(decisionWords(outcome.decision)))
@@ -136,26 +135,19 @@ function closeAutoFocus(event: Event) {
 </script>
 
 <template>
-  <div ref="card" class="flex flex-col gap-4">
-    <h2 id="label-verdict" ref="sentence" tabindex="-1" class="qp-heading outline-none">
+  <div ref="card">
+    <h3 id="label-verdict" ref="sentence" tabindex="-1" class="mt-[18px] text-[19px]/[1.35] font-[640] font-stretch-[108%] text-pretty">
       {{ verdictWords(said, answer.verdict) }}
-    </h2>
-
-    <section aria-labelledby="label-votes">
-      <h3 id="label-votes" class="mb-3 text-sm/5 font-semibold">
-        {{ labelWords.votes }}
-      </h3>
-      <VoteList :votes="votes" class="text-sm" />
-    </section>
-
-    <dl class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-4 text-sm">
-      <dt class="text-muted-foreground">
-        {{ labelWords.judgement }}
-      </dt>
-      <dd>
-        <JudgementBadge :judgement="judgement" lifecycle="open" />
-      </dd>
-    </dl>
+    </h3>
+    <div class="mt-2.5 flex flex-wrap items-center gap-x-[18px] gap-y-1">
+      <p class="flex items-center gap-2">
+        <StateMark :judgement="held.judgement.value" />
+        {{ holdsWords(held.judgement) }}
+      </p>
+      <RouterLink :to="{ name: 'finding', params: { project, finding: answer.number } }" class="text-link inline-flex min-h-6 items-center font-semibold underline underline-offset-3">
+        <ShownText :text="labelWords.open(answer.number)" />
+      </RouterLink>
+    </div>
 
     <LabelQuestion
       v-if="changing"
@@ -168,28 +160,21 @@ function closeAutoFocus(event: Event) {
       @send="emit('change', $event)"
       @leave="keep"
     >
-      <p class="text-sm text-muted-foreground">
+      <p class="text-muted-foreground mt-1 text-sm">
         {{ labelWords.changeNote }}
       </p>
     </LabelQuestion>
-    <template v-else>
-      <div class="flex flex-wrap gap-2 xl:flex-col xl:items-stretch">
-        <Button type="button" data-action="next" :busy="busy" @click="emit('next')">
-          {{ labelWords.next }}
-        </Button>
-        <Button v-if="said.length === 1" type="button" variant="outline" data-action="change" :busy="recording" @click="change">
-          {{ labelWords.change }}
-        </Button>
-        <Button v-if="mayRecord" type="button" variant="outline" data-action="record" :busy="recording" @click="ask">
-          {{ labelWords.record }}
-        </Button>
-      </div>
-      <p class="text-sm">
-        <RouterLink :to="{ name: 'finding', params: { project, finding: answer.number } }" class="inline-flex min-h-6 items-center text-foreground underline underline-offset-3">
-          <ShownText :text="labelWords.open(answer.number)" />
-        </RouterLink>
-      </p>
-    </template>
+    <div v-else class="mt-[18px] flex flex-wrap gap-2.5">
+      <Button type="button" data-action="next" :busy="busy" @click="emit('next')">
+        {{ labelWords.next }}
+      </Button>
+      <Button v-if="mayRecord" type="button" variant="outline" data-action="record" :busy="recording" @click="ask">
+        {{ labelWords.record }}
+      </Button>
+      <Button v-if="said.length === 1" type="button" variant="outline" data-action="change" :busy="recording" @click="change">
+        {{ labelWords.change }}
+      </Button>
+    </div>
 
     <template v-if="reasonDialogs.loaded.value">
       <component

@@ -86,6 +86,14 @@ describe('codeSheet', () => {
     expect(sheet().text()).not.toContain('quoted code')
   })
 
+  it('marks the cited row of a finding of a whole file, at line 0, and numbers none', () => {
+    const wrapper = sheet({ rows: evidenceRows(evidence, 1, 0), quoted: true })
+
+    expect(wrapper.get('[aria-current="location"]').text()).toContain('const text = params.name')
+    expect(wrapper.findAll('li').map(row => row.element.querySelector('span')!.textContent)).toEqual(['', '', ''])
+    expect(wrapper.text()).not.toContain('line 0')
+  })
+
   it('draws the rows with no column of numbers when none has one, as the two sides of a possible match', () => {
     const wrapper = sheet({ rows: evidenceRows(evidence, undefined, 41) })
 
