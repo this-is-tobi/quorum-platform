@@ -54,6 +54,8 @@ const findingPath = (number: number) => `/projects/${project}/findings/${number}
 const wellFormed = vectors.vectors.filter(vector => vector.wellFormed)
 
 test('draws every vector input as quorum shows it, on the queue and the finding page', { tag: '@browsers' }, async ({ page }) => {
+  // A page for each vector: on a loaded machine that is more than the default time.
+  test.setTimeout(90_000)
   expect(vectors.format).toBe('quorum-inert-text/1')
   expect(wellFormed.length).toBeGreaterThan(30)
   await signIn(page, people.admin.subject)
@@ -102,6 +104,8 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
 })
 
 test('makes no element, no dialog and no request off the platform\'s origin for an XSS corpus', { tag: '@browsers' }, async ({ page, offOrigin }) => {
+  // A page for each input of the corpus, after the main ones.
+  test.setTimeout(90_000)
   const dialogs: string[] = []
   page.on('dialog', (dialog) => {
     dialogs.push(dialog.message())
