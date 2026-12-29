@@ -121,6 +121,15 @@ line.qp-grid {
 .qp-key-dash { width: 18px; height: 0; border-top: 2px dashed var(--qp-ramp-2); }
 .qp-key-hollow { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--qp-ramp-3); }
 
+/*
+ * A state bar (StateBar.vue): pieces in the legend's paint, each as wide as its count's share. Its own paint under
+ * forced colours, as the legend's swatches, so that the patterns below tell the pieces apart. That needs room: under
+ * 6px a piece is mostly its edge and the four look alike, and 6px holds one whole tile of the dots. So no piece is
+ * narrower, and the bar is never narrower than its pieces and their gaps, however small its share.
+ */
+.qp-state-bar { display: flex; gap: 2px; height: 14px; min-width: min-content; forced-color-adjust: none; }
+.qp-state-bar > .qp-sw { flex: 1 1 0; width: auto; height: auto; min-width: 6px; }
+
 /* Where they are laid out. */
 .qp-bar {
   display: grid;
