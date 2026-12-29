@@ -16,7 +16,7 @@ A project's findings are a queue a person works through, and every decision a pe
 
 The two ids and the run are what a decision made from a row sends, as `follows` and `run`, so that a person who decides from the queue follows the decision they saw and is shown the occurrence they saw, [as a decision says](#a-decision).
 
-The order is the order to read in, and `sort` chooses it. `level`, the default, puts the high findings first, then the medium, then the low, then the unreviewed, then the discarded; and within each, the finding a run saw most recently first. `first-seen` puts the oldest finding first, `last-seen` the most recently seen first, and `file` orders by path, in byte order, then by line. Each ends in the finding's number, so that two findings never tie. A finding that two runs saw is placed by the later one.
+The order is the order to read in, and `sort` chooses it. `level`, the default, puts the high findings first, then the medium, then the low, then the unreviewed, then the discarded; and within each, the finding a run saw most recently first. `first-seen` puts the oldest finding first, `last-seen` the most recently seen first, and `file` orders by path, in byte order, then by line, and across projects takes one project after another, in the order of their slugs. Each ends in the finding's number, so that two findings never tie. A finding that two runs saw is placed by the later one.
 
 ### The filter
 
@@ -103,7 +103,7 @@ The address' `sort` is the order of the list, which `Order` shows and changes.
 
 | `Order` says | `sort` | Order |
 | --- | --- | --- |
-| `file` | None, the web app's default | By path, then line. A file's name heads its findings |
+| `file` | None, the web app's default | By path, then line; across projects, by project first. A file's name heads its findings |
 | `confidence` | `level` | High first, then medium, low, unreviewed, discarded; each most recently seen first |
 | `oldest first` | `first-seen` | The finding first seen longest ago first |
 | `newest first` | `last-seen` | The most recently seen first |
@@ -146,7 +146,7 @@ An action decides the findings selected in one request, each with the decision a
 
 ### Across projects
 
-`/findings` is the queue of every active project the person holds a role on: the same list with each project named, a `Project` choice in the sentence, and each finding linked to its project's page. A decision is made in the project of the row, and one batch may hold findings of several projects. The numbers of two projects' findings are their own, which the project's name tells apart. By file the list is by path and then line across projects too, so two projects that hold the same path can take turns, and the file is headed again each time.
+`/findings` is the queue of every active project the person holds a role on: the same list with each project named, a `Project` choice in the sentence, and each finding linked to its project's page. A decision is made in the project of the row, and one batch may hold findings of several projects. The numbers of two projects' findings are their own, which the project's name tells apart. By file the list takes one project after another, in the order of their slugs, and goes by path and then line within each, so that a path two projects hold is headed once under each.
 
 A person may decide on some projects and only read others. A row of a project they only read has no menu, and the bar counts what they may decide of what they selected: `3 of 5 selected: you cannot decide 2 of them.` Its actions decide those 3 and leave the others as they are. With none to decide it says `5 selected: you cannot decide them.` and offers `Clear` alone.
 

@@ -5866,13 +5866,13 @@
             }
           },
           {
-            "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number.",
+            "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line; across projects, by project first). Each ends in the finding's number.",
             "explode": false,
             "in": "query",
             "name": "sort",
             "schema": {
               "default": "level",
-              "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number.",
+              "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line; across projects, by project first). Each ends in the finding's number.",
               "enum": [
                 "level",
                 "first-seen",
@@ -6656,13 +6656,13 @@
             }
           },
           {
-            "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number.",
+            "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line; across projects, by project first). Each ends in the finding's number.",
             "explode": false,
             "in": "query",
             "name": "sort",
             "schema": {
               "default": "level",
-              "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number.",
+              "description": "The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line; across projects, by project first). Each ends in the finding's number.",
               "enum": [
                 "level",
                 "first-seen",

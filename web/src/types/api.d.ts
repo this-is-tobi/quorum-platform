@@ -4148,7 +4148,7 @@ export interface operations {
             query?: {
                 /** @description The filter line as the person typed it: the words of a project's queue, and project, which takes a project's slug and lists that project, archived or not. An unknown word is 422 filter.unknown. */
                 q?: string;
-                /** @description The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number. */
+                /** @description The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line; across projects, by project first). Each ends in the finding's number. */
                 sort?: "level" | "first-seen" | "last-seen" | "file";
                 /** @description The next of a page before, as that page gave it. It holds for the sort that page was read in. */
                 cursor?: string;
@@ -4629,7 +4629,7 @@ export interface operations {
             query?: {
                 /** @description The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, folder, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown. */
                 q?: string;
-                /** @description The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number. */
+                /** @description The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line; across projects, by project first). Each ends in the finding's number. */
                 sort?: "level" | "first-seen" | "last-seen" | "file";
                 /** @description The next of a page before, as that page gave it. It holds for the sort that page was read in. */
                 cursor?: string;
