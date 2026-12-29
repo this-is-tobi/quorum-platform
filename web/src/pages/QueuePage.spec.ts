@@ -1341,6 +1341,164 @@ describe('queuePage', () => {
     expect(document.activeElement).toBe(button(document.body, 'Show more findings'))
   })
 
+  describe('a next page asked for while the list is read again', () => {
+    const showMore = () => button(document.body, 'Show more findings')
+    const claims = (wrapper: VueWrapper) => bodyRows(wrapper).map(tr => tr.find('a').text())
+    // The requests for a next page, which alone name a cursor.
+    const nextPages = (project = 'acme-payments') => fake.made(queueOf(project))
+      .map(request => new URL(request.url).searchParams)
+      .filter(search => search.has('cursor'))
+
+    // Holds the first page of another list back, and no next page: one asked for too soon is seen at once.
+    function holdFirstPage(match: (search: URLSearchParams) => boolean) {
+      let release!: () => void
+      const open = new Promise<void>((resolve) => { release = resolve })
+      gate = {
+        match: (request) => {
+          const search = new URL(request.url).searchParams
+          return !search.has('cursor') && match(search)
+        },
+        open,
+      }
+      return release
+    }
+
+    // A list of two pages, read once; what is asked for next is answered in the order given.
+    async function listThen(...answers: Array<{ status?: number, body?: unknown }>) {
+      fake.answer(payment, { body: queue([row(1), row(2)], { shown: 4, total: 4, next: 'c1' }) })
+      const opened = await page()
+      fake.answer(payment, () => answers.shift()!)
+      return opened
+    }
+
+    async function press() {
+      const more = showMore()!
+      more.focus()
+      more.click()
+      await flushPromises()
+      return more
+    }
+
+    it.each([
+      ['another filter', '/projects/acme-payments/findings?q=judgement:all', (search: URLSearchParams) => search.get('q') === 'judgement:all', { q: 'judgement:all', sort: 'file' }],
+      ['another order', '/projects/acme-payments/findings?sort=level', (search: URLSearchParams) => search.get('sort') === 'level', { q: null, sort: 'level' }],
+    ])('reads the next page of %s once its first one has come, with its cursor', async (_, address, match, asked) => {
+      const { wrapper, router } = await listThen(
+        { body: queue([row(3), row(4)], { shown: 4, total: 4, next: 'd1' }) },
+        { body: queue([row(5), row(6)], { shown: 4, total: 4 }) },
+      )
+      const release = holdFirstPage(match)
+      await router.push(address)
+      await flushPromises()
+
+      const more = await press()
+
+      expect(nextPages()).toEqual([])
+      expect(more.getAttribute('aria-busy')).toBe('true')
+
+      release()
+      await flushPromises()
+
+      expect(nextPages()).toHaveLength(1)
+      expect({ cursor: nextPages()[0]!.get('cursor'), q: nextPages()[0]!.get('q'), sort: nextPages()[0]!.get('sort') }).toEqual({ cursor: 'd1', ...asked })
+      expect(claims(wrapper)).toEqual(['Claim 3.', 'Claim 4.', 'Claim 5.', 'Claim 6.'])
+      // The button leaves with the last page: the focus it held goes to the first row that page added.
+      expect(showMore()).toBeUndefined()
+      expect(bodyRows(wrapper)[2]!.element.contains(document.activeElement)).toBe(true)
+    })
+
+    it('asks for nothing when the new list has one page, and leaves no button busy', async () => {
+      const { wrapper, router } = await listThen(
+        { body: queue([row(3)]) },
+        { body: queue([row(1)], { shown: 2, total: 2, next: 'c2' }) },
+      )
+      const release = holdFirstPage(search => search.get('q') === 'judgement:all')
+      await router.push('/projects/acme-payments/findings?q=judgement:all')
+      await flushPromises()
+      await press()
+
+      release()
+      await flushPromises()
+
+      expect(nextPages()).toEqual([])
+      expect(claims(wrapper)).toEqual(['Claim 3.'])
+      expect(showMore()).toBeUndefined()
+      // The button left with the list it was of: the focus is not left on the page's body.
+      expect(grid()!.contains(document.activeElement)).toBe(true)
+
+      // Nor is the ask kept for the list after it.
+      await router.push('/projects/acme-payments/findings')
+      await flushPromises()
+      expect(nextPages()).toEqual([])
+      expect(showMore()!.getAttribute('aria-busy')).toBeNull()
+    })
+
+    it('asks for nothing when the new list is refused', async () => {
+      const { wrapper, router } = await listThen(
+        problem(400, 'filter.unknown', 'Unknown filter colour.'),
+        { body: queue([row(1)], { shown: 2, total: 2, next: 'c2' }) },
+      )
+      const release = holdFirstPage(search => search.get('q') === 'colour:red')
+      await router.push('/projects/acme-payments/findings?q=colour:red')
+      await flushPromises()
+      await press()
+
+      release()
+      await flushPromises()
+
+      expect(nextPages()).toEqual([])
+      expect(bodyRows(wrapper)).toHaveLength(0)
+      expect(showMore()).toBeUndefined()
+
+      // Nor is the ask kept for the list after it.
+      await router.push('/projects/acme-payments/findings')
+      await flushPromises()
+      expect(nextPages()).toEqual([])
+      expect(showMore()!.getAttribute('aria-busy')).toBeNull()
+    })
+
+    it('waits for the list of the last address when the address changes again meanwhile', async () => {
+      const { wrapper, router } = await listThen(
+        { body: queue([row(3)], { shown: 2, total: 2, next: 'd1' }) },
+        { body: queue([row(4)], { shown: 2, total: 2, next: 'e1' }) },
+        { body: queue([row(5)], { shown: 2, total: 2 }) },
+      )
+      const release = holdFirstPage(search => search.get('q') !== null)
+      await router.push('/projects/acme-payments/findings?q=judgement:all')
+      await flushPromises()
+      await press()
+
+      await router.push('/projects/acme-payments/findings?q=judgement:true')
+      await flushPromises()
+      expect(nextPages()).toEqual([])
+
+      release()
+      await flushPromises()
+
+      expect(nextPages().map(search => [search.get('cursor'), search.get('q')])).toEqual([['e1', 'judgement:true']])
+      expect(claims(wrapper)).toEqual(['Claim 4.', 'Claim 5.'])
+    })
+
+    it('forgets what was asked of a project the page has left', async () => {
+      fake.answer(queueOf('acme-web'), { body: queue([row(7)], { shown: 2, total: 2, next: 'w1' }) })
+      const { wrapper, router } = await listThen({ body: queue([row(3)], { shown: 2, total: 2, next: 'd1' }) })
+      const release = holdFirstPage(search => search.get('q') === 'judgement:all')
+      await router.push('/projects/acme-payments/findings?q=judgement:all')
+      await flushPromises()
+      await press()
+
+      await router.push('/projects/acme-web/findings')
+      await flushPromises()
+      release()
+      await flushPromises()
+
+      expect(nextPages()).toEqual([])
+      expect(nextPages('acme-web')).toEqual([])
+      expect(claims(wrapper)).toEqual(['Claim 7.'])
+      expect(showMore()!.getAttribute('aria-busy')).toBeNull()
+    })
+  })
+
   describe('across projects', () => {
     beforeEach(() => {
       fake.answer('GET /v1/findings', { body: queue([
