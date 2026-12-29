@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
-import { GitMerge, Loader2Icon, Split } from '@lucide/vue'
+import { Loader2Icon } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
-import EvidenceRows from '~/components/EvidenceRows.vue'
+import CodeSheet from '~/components/CodeSheet.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '~/components/ui/alert-dialog'
@@ -13,13 +13,14 @@ import { useToast } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
-import { placeWords, triageCard } from '~/lib/words/finding'
+import { evidenceRows, placeWords, triageCard } from '~/lib/words/finding'
 import { proposalCard, proposalLead } from '~/lib/words/identity'
 import { deniedWords, failureWords, problemTitle } from '~/lib/words/problems'
 
 /**
  * The card of a finding that may be the same as another one an edit moved (`Possibly the same finding`): what the platform
- * asks, the two findings' evidence side by side, and the two answers, `Confirm: one finding` and `Split: two findings`. The
+ * asks, the two findings side by side, each a sheet with its claim over its code, a wire between them, and the two answers,
+ * `Confirm: one finding` and `Split: two findings`. The
  * card reads the finding's proposals and draws the one the page names, so the page keys it by finding and proposal. A confirm
  * merges the new finding into the older one and the platform has no way back from it, so it asks first, in an alert dialog that
  * takes `Cancel` as its first focus and gives the focus back to the button that opened it when it closes without an answer.
@@ -69,15 +70,25 @@ watch(named, () => {
 
 const attempt = () => ({ role: props.role, action: proposalCard.action, can: rolesWith('decisions.write') })
 const denied = computed(() => deniedWords(attempt()))
+const lead = computed(() => named.value && proposalLead(named.value, props.proposal.role))
 const sides = computed(() => {
   const given = named.value
   return given === undefined
     ? []
     : [
-        { key: 'new', title: proposalCard.fresh(given), found: given.finding },
-        { key: 'older', title: proposalCard.older(given), found: given.candidate },
+        { key: 'new', title: proposalCard.fresh(given), found: given.finding, rows: evidenceRows(given.finding.evidence, undefined, given.finding.line) },
+        { key: 'older', title: proposalCard.older(given), found: given.candidate, rows: evidenceRows(given.candidate.evidence, undefined, given.candidate.line) },
       ]
 })
+
+// A side's ends of what joins the two sheets: a ring on each, and the line, which the first draws.
+const joined = [
+  'relative min-w-0 before:absolute before:left-[21px] before:z-[1] before:size-3 before:rounded-full before:border-2 before:border-input before:bg-card',
+  'first:before:-bottom-1.5 last:before:-top-1.5 first:after:absolute first:after:top-full first:after:left-[26px] first:after:h-7 first:after:border-l-2 first:after:border-input',
+  'min-[940px]:first:before:top-[calc(50%-6px)] min-[940px]:first:before:-right-1.5 min-[940px]:first:before:bottom-auto min-[940px]:first:before:left-auto',
+  'min-[940px]:last:before:top-[calc(50%-6px)] min-[940px]:last:before:-left-1.5',
+  'min-[940px]:first:after:top-1/2 min-[940px]:first:after:left-full min-[940px]:first:after:h-0 min-[940px]:first:after:w-14 min-[940px]:first:after:border-t-2 min-[940px]:first:after:border-l-0',
+]
 
 const asking = ref(false)
 const recording = ref<'' | 'confirm' | 'split'>('')
@@ -157,41 +168,48 @@ function closeAutoFocus(event: Event) {
 </script>
 
 <template>
-  <section v-if="!gone" aria-labelledby="proposal-title" class="qp-sheet p-5 text-card-foreground">
-    <h2 id="proposal-title" class="qp-heading mb-4">
+  <section v-if="!gone" aria-labelledby="proposal-title" class="mb-11">
+    <h2 id="proposal-title" class="qp-heading mb-1.5">
       {{ proposalCard.title }}
     </h2>
     <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
-    <template v-else-if="named">
-      <p class="max-w-240 text-sm">
-        <ShownText :text="proposalLead(named, proposal.role)" />
+    <template v-else-if="named && lead">
+      <p class="max-w-[92ch] text-muted-foreground">
+        <ShownText :text="lead.before" />
+        <ShownText class="font-mono text-sm" :text="lead.code" />
+        <ShownText :text="lead.after" />
       </p>
-      <div class="mt-4 grid gap-x-6 gap-y-5 md:grid-cols-2">
-        <div v-for="side in sides" :key="side.key" class="min-w-0">
-          <h3 class="text-sm/5 font-medium">
-            {{ side.title }}
-          </h3>
-          <p class="mt-1 font-mono text-sm wrap-anywhere">
-            <ShownText :text="placeWords(side.found.file, side.found.line)" />
-          </p>
-          <p class="my-2 text-sm text-muted-foreground wrap-anywhere">
-            <ShownText :text="side.found.summary" />
-          </p>
-          <EvidenceRows :evidence="side.found.evidence" :line="side.found.line" />
+      <!-- The line and its two rings between the sheets say nothing: the headings and the lead say what the two are. Under the
+           width where the sheets stack, it runs down between them. -->
+      <div class="my-5 grid gap-y-7 min-[940px]:grid-cols-2 min-[940px]:gap-x-14">
+        <div v-for="side in sides" :key="side.key" :class="joined">
+          <CodeSheet :file="side.found.file" :rows="side.rows" class="h-full [&>ol]:pb-3.5">
+            <template #head>
+              <div class="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 bg-muted px-[22px] py-[11px]">
+                <h3 class="text-[15px]/[1.45] font-[650]">
+                  {{ side.title }}
+                </h3>
+                <p class="font-mono text-[13.5px]/[1.45] wrap-anywhere text-muted-foreground min-[940px]:ml-auto">
+                  <ShownText :text="placeWords(side.found.file, side.found.line)" />
+                </p>
+              </div>
+              <p class="px-[22px] pt-3.5 pb-3 text-pretty wrap-anywhere">
+                <ShownText :text="side.found.summary" />
+              </p>
+            </template>
+          </CodeSheet>
         </div>
       </div>
 
-      <p v-if="!canDecide && !archived" class="mt-4 text-sm">
+      <p v-if="!canDecide && !archived" class="text-sm">
         <ShownText :text="denied" />
       </p>
-      <div v-else-if="canDecide && !archived" role="group" :aria-label="proposalCard.title" class="mt-4 flex flex-wrap gap-2">
+      <div v-else-if="canDecide && !archived" role="group" :aria-label="proposalCard.title" class="flex flex-wrap gap-2">
         <Button ref="confirmButton" type="button" variant="outline" data-action="confirm" :busy="recording !== ''" @click="ask">
-          <GitMerge aria-hidden="true" />
           {{ proposalCard.confirm }}
         </Button>
         <Button type="button" variant="outline" data-action="split" :busy="recording !== ''" @click="send('split')">
           <Loader2Icon v-if="recording === 'split'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          <Split v-else aria-hidden="true" />
           {{ recording === 'split' ? triageCard.recording : proposalCard.split }}
         </Button>
       </div>

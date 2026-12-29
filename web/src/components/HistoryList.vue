@@ -30,19 +30,19 @@ async function showAll() {
 
 <template>
   <div>
-    <ul ref="list" class="grid">
+    <ul ref="list" class="grid wrap-anywhere">
       <li
         v-for="(item, index) in shown"
         :key="item.run"
         :tabindex="index === historyShown ? -1 : undefined"
-        class="relative pb-3.5 pl-5.5 outline-none last:pb-0 before:absolute before:top-1.5 before:left-0.75 before:size-2.25 before:rounded-full after:absolute after:top-4.75 after:bottom-px after:left-1.75 after:w-px after:bg-border last:after:hidden"
-        :class="item.state === 'found' ? 'before:bg-foreground' : 'before:bg-card before:shadow-[inset_0_0_0_1.5px_var(--muted-foreground)]'"
+        class="relative py-[7px] pl-7 outline-none first:pt-0 before:absolute before:top-[11px] before:left-0 before:z-[1] before:size-3.5 before:rounded-full before:border-2 first:before:top-1 after:absolute after:top-3 after:-bottom-3.5 after:left-1.5 after:w-0.5 after:bg-input last:after:hidden"
+        :class="item.state === 'found' ? 'before:border-foreground before:bg-foreground forced-colors:before:bg-[CanvasText]' : 'before:border-input before:bg-background forced-colors:before:bg-[Canvas]'"
       >
         <template v-for="(part, at) in historyParts(item)" :key="at">
-          <RouterLink v-if="part.kind === 'run'" :to="{ name: 'run', params: { project, run: item.run } }" class="inline-flex min-h-6 min-w-6 items-center justify-center font-medium text-foreground underline-offset-2 hover:text-link hover:underline">
+          <RouterLink v-if="part.kind === 'run'" :to="{ name: 'run', params: { project, run: item.run } }" class="-mx-1 inline-flex min-h-6 min-w-6 items-center justify-center px-1 font-semibold text-link underline underline-offset-3">
             <ShownText :text="part.text" />
           </RouterLink>
-          <ShownText v-else-if="part.kind === 'path'" :text="part.text" class="font-mono text-xs/4" />
+          <ShownText v-else-if="part.kind === 'path'" :text="part.text" class="font-mono text-sm" />
           <ShownText v-else :text="part.text" />
         </template>
       </li>

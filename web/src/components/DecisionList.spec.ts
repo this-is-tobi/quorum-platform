@@ -114,6 +114,20 @@ describe('decisionList', () => {
     expect(time.attributes('title')).toMatch(/^2026-12-05 \d\d:30 /)
   })
 
+  it('draws the mark of a judgement beside its line, hidden from a screen reader since the words say it, and none beside another', () => {
+    const wrapper = mount(DecisionList, { props: { decisions: [
+      decision({ id: 'f', value: 'false', reason: 'wrong-claim', createdAt: '2026-12-05T11:30:00Z' }),
+      decision({ id: 'r', axis: 'lifecycle', value: 'resolved', createdAt: '2026-12-05T11:00:00Z' }),
+      decision({ id: 's', axis: 'suppression', value: 'suppressed', createdAt: '2026-12-05T10:00:00Z' }),
+    ] } })
+
+    const [judged, resolved, suppressed] = wrapper.findAll('li')
+    expect(judged!.get('svg').classes()).toContain('text-(--qp-false)')
+    expect(judged!.get('svg').attributes('aria-hidden')).toBe('true')
+    expect(resolved!.find('svg').exists()).toBe(false)
+    expect(suppressed!.find('svg').exists()).toBe(false)
+  })
+
   it('puts the note on a line of its own and draws a name and a note as the text they are', () => {
     const hidden = String.fromCharCode(0x202E)
     const wrapper = mount(DecisionList, { props: { decisions: [decision({ decider: { name: `Te${hidden}ss` }, note: `A proxy${hidden} stops it.\nSecond line.` })] } })

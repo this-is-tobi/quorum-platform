@@ -61,10 +61,11 @@ export function historyWords(item: HistoryItem): string {
   return historyParts(item).map(part => part.text).join('')
 }
 
-/** The card's title: how many runs the history covers. */
-export function historyHeading(runs: number): string {
-  return `History · ${plural(runs, 'run')}`
-}
+/** The history's title, and how many runs it covers, said beside it. */
+export const history = {
+  title: 'Its history',
+  runs: (runs: number) => plural(runs, 'run'),
+} as const
 
 /** The button that shows the runs past the first ten. */
 export function showAllRuns(runs: number): string {

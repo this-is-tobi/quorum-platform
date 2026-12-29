@@ -197,12 +197,12 @@ async function askToSuppress(page: Page) {
   await trigger.click()
 }
 
-/** Opens the dialog of a button of the finding page's triage card, which asks why before it records. */
-function askWhy(button: string) {
+/** Chooses a judgement of the finding page's form, which shows the reasons it needs, whose code the page reads when it is first asked for. */
+function chooseJudgement(choice: string) {
   return async (page: Page) => {
-    const trigger = page.getByRole('button', { name: button, exact: true })
-    await expect(trigger).toBeVisible()
-    await trigger.click()
+    const radio = page.getByRole('radio', { name: choice, exact: true })
+    await expect(radio).toBeVisible()
+    await radio.click()
   }
 }
 
@@ -392,15 +392,15 @@ async function cardOfCiRead(page: Page) {
 // The dialog that suppresses a finding is done once it says until when, which it reads: the days the organization set.
 const suppressUntil = (page: Page) => page.getByText(/^Until \d{4}-\d{2}-\d{2} \(\d+ days?, the organization's setting\)$/)
 
-// The dialog that asks why a finding is not exploitable is done once it says after how many days the judgement expires, which it reads.
+// The reasons of a not exploitable judgement, in a dialog or on a finding's page, are done once they say after how many days it expires, which they read.
 const expiresAfter = (page: Page) => page.getByText(/^It expires after \d+ days?, then reads undecided again\.$/)
 
-// The same dialog, with the admin's `Never expire` checked, is done once its line says that the judgement never expires.
+// The same, with the admin's `Never expire` checked, is done once the line says that the judgement never expires.
 const neverExpires = (page: Page) => page.getByText('It never expires.', { exact: true })
 
-/** Opens `Why not exploitable?` of the finding page, waits until it has read the days, and checks `Never expire`. */
-async function askWhyNeverExpires(page: Page) {
-  await askWhy('Mark not exploitable…')(page)
+/** Chooses `Not exploitable` on the finding page, waits until it has read the days, and checks `Never expire`. */
+async function chooseNeverExpires(page: Page) {
+  await chooseJudgement('Not exploitable')(page)
   await expect(expiresAfter(page)).toBeVisible()
   await page.getByRole('checkbox', { name: 'Never expire', exact: true }).click()
 }
@@ -498,9 +498,9 @@ export const mainViews: View[] = [
   { name: 'finding-suppressed', path: ({ project, suppressed }) => `/projects/${project}/findings/${suppressed}`, as: people.admin.subject, ready: page => page.getByText(/Suppressed by .+ · until \d{4}-\d{2}-\d{2} · re-check when its row changes/) },
   { name: 'finding-resolved-by-rule', path: ({ project, resolvedByRule }) => `/projects/${project}/findings/${resolvedByRule}`, as: people.admin.subject, ready: page => page.getByText(/^Resolved by the rule after 3 complete runs on main: not seen in runs #\d+, #\d+ and #\d+ \(.+ reviewed whole\)/) },
   { name: 'finding-suppress-dialog', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: suppressUntil, steps: askToSuppress },
-  { name: 'finding-why-false', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Why false?', exact: true }), steps: askWhy('Mark false…') },
-  { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: expiresAfter, steps: askWhy('Mark not exploitable…') },
-  { name: 'finding-why-not-exploitable-never', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: neverExpires, steps: askWhyNeverExpires },
+  { name: 'finding-why-false', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('radio', { name: /^Wrong claim/ }), steps: chooseJudgement('False') },
+  { name: 'finding-why-not-exploitable', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: expiresAfter, steps: chooseJudgement('Not exploitable') },
+  { name: 'finding-why-not-exploitable-never', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: neverExpires, steps: chooseNeverExpires },
   { name: 'finding-viewer', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot triage: a triager or an admin can.', { exact: true }) },
   { name: 'finding-proposal', path: ({ proposed, proposedFinding }) => `/projects/${proposed}/findings/${proposedFinding}`, as: people.admin.subject, ready: page => page.locator('[data-action="confirm"]') },
   { name: 'finding-proposal-confirm', path: ({ proposed, proposedFinding }) => `/projects/${proposed}/findings/${proposedFinding}`, as: people.admin.subject, ready: page => page.locator('[role="alertdialog"]'), steps: askToConfirm },

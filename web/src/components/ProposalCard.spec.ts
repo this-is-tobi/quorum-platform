@@ -83,6 +83,12 @@ describe('proposalCard', () => {
     expect(wrapper.text()).toContain('This finding may be #123 after an edit: the same profile, file, category and function, handleUpload. Confirm to make them one finding, keeping #123\'s history and triage; split to keep them apart.')
   })
 
+  it('draws the function in the lead as code, as the drawing does', async () => {
+    const wrapper = await card()
+
+    expect(wrapper.get('h2 + p .font-mono').text()).toBe('handleUpload')
+  })
+
   it('leads with the new finding\'s number on the page of the older one', async () => {
     fake.answer('GET /v1/projects/acme-payments/findings/123/proposals', { body: { proposals: [proposal] } })
     const wrapper = await card({ finding: 123, reference: { id, other: 130, role: 'candidate' } })
@@ -94,7 +100,7 @@ describe('proposalCard', () => {
     const wrapper = await card()
 
     expect(wrapper.findAll('h3').map(heading => heading.text())).toEqual(['#130, new in run #20', '#123, last seen in run #19'])
-    const blocks = wrapper.findAll('h3').map(heading => heading.element.parentElement!)
+    const blocks = wrapper.findAll('[data-sheet]').map(sheet => sheet.element)
     expect(blocks.map(block => block.querySelector('p')?.textContent)).toEqual(['src/upload.ts:41', 'src/upload.ts:38'])
     expect(blocks.map(block => block.textContent)).toEqual([
       expect.stringContaining('The handler reads the whole body.'),
@@ -104,6 +110,20 @@ describe('proposalCard', () => {
       [' function handleUpload(request) {', '+  const body = request.read()', '   return store(body)'],
       [' function handleUpload(request) {', '+  const all = request.readAll()'],
     ])
+  })
+
+  it('draws each side as a sheet with its claim over its code, whose rows have no number and no row marked, since neither side names its cited line', async () => {
+    const wrapper = await card()
+
+    const sheets = wrapper.findAll('[data-sheet]')
+    expect(sheets).toHaveLength(2)
+    for (const sheet of sheets) {
+      const claim = [...sheet.element.querySelectorAll('p')].at(-1)!
+      const code = sheet.element.querySelector('ol')!
+      expect(claim.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(sheet.find('[aria-current]').exists()).toBe(false)
+      expect(sheet.findAll('li span:first-child').map(number => number.text())).toEqual(sheet.findAll('li').map(() => ''))
+    }
   })
 
   it('draws a finding with no evidence as its title and its claim only', async () => {

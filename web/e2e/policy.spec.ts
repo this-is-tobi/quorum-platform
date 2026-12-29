@@ -235,7 +235,7 @@ test('draws a proposal, its question and an alias with nothing that fetches or l
 })
 
 // The finding page of a suppression, under the enforced policy: the dialog that asks for it is a chunk the page reads when it is first
-// asked for, and the lines that say it, the card's and the decisions', draw a person's name and a date and nothing that fetches or links
+// asked for, and the lines that say it, the banner's and the decisions', draw a person's name and a date and nothing that fetches or links
 // off the origin. The fixture fails the test on a violation, and on a request off the origin.
 test('draws the suppress dialog, a suppression and its lines with nothing that fetches or links off the origin, on the finding page', async ({ page, playwright }) => {
   const admin = await signedIn(playwright, people.admin.subject)

@@ -59,8 +59,9 @@ test('shows a person what they may do on each project they hold a role on, and n
   // A finding is decided on one, and on the other says who can.
   const finding = (await queueOf(admin, decided))[0]!.number
   await page.goto(`/projects/${decided}/findings/${finding}`)
-  await page.getByRole('button', { name: 'Mark true', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Set back to undecided', exact: true })).toBeVisible()
+  await page.getByRole('radio', { name: 'True', exact: true }).click()
+  await page.getByRole('button', { name: 'Record it as true', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Set undecided', exact: true })).toBeVisible()
   expect((await decisionsOf(admin, decided, finding))[0]).toMatchObject({ value: 'true', decider: { name: people.outsider.name } })
   await page.goto(`/projects/${readAlone}/findings/${(await queueOf(admin, readAlone))[0]!.number}`)
   await expect(page.getByText('Your role, viewer, cannot triage: a triager or an admin can.', { exact: true })).toBeVisible()

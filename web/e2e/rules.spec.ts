@@ -38,7 +38,10 @@ async function projectWith(prefix: string, file = resultFile('minimal')) {
 const toast = (page: Page) => page.getByRole('region', { name: /Notifications/ })
 // A toast's whole text: the toaster also announces it in a live region of its own, which this does not read.
 const said = (page: Page, text: string) => toast(page).getByText(text, { exact: true })
-const triage = (page: Page) => page.locator('#triage')
+// The acts under a finding's facts, and the button of a suppression's banner over its code.
+const act = (page: Page, name: string) => page.locator('[data-acts]').getByRole('button', { name, exact: true })
+const lift = (page: Page) => page.locator('[data-slot="suppressed-banner"]').getByRole('button', { name: 'Lift the suppression', exact: true })
+const decisions = (page: Page) => page.locator('dt', { hasText: /^\s*Decisions\s*$/ }).locator('xpath=following-sibling::dd[1]')
 const rowOf = (page: Page) => page.locator('tbody tr', { hasText: summary })
 
 async function openFinding(page: Page, slug: string, number: number) {
@@ -51,7 +54,7 @@ test('a person suppresses a finding with a re-check and it leaves the queue', as
   const { slug, number } = await projectWith('suppress')
   await openFinding(page, slug, number)
 
-  await triage(page).getByRole('button', { name: 'Suppress', exact: true }).click()
+  await act(page, 'Suppress').click()
   const dialog = page.getByRole('dialog', { name: `Suppress #${number}`, exact: true })
   await expect(dialog.getByText('A suppressed finding leaves the queue until its suppression ends. It hides this finding alone.')).toBeVisible()
   await expect(dialog.getByText(/^Until \d{4}-\d{2}-\d{2} \(180 days, the organization's setting\)$/)).toBeVisible()
@@ -61,8 +64,8 @@ test('a person suppresses a finding with a re-check and it leaves the queue', as
 
   await expect(said(page, 'Recorded: suppressed.')).toBeVisible()
   await expect(dialog).toBeHidden()
-  await expect(triage(page).getByRole('button', { name: 'Lift the suppression', exact: true })).toBeFocused()
-  await expect(page.getByRole('region', { name: 'Decisions', exact: true })).toContainText(/Suppressed by .+ · until \d{4}-\d{2}-\d{2} · re-check when its row changes/)
+  await expect(lift(page)).toBeFocused()
+  await expect(decisions(page)).toContainText(/Suppressed by .+ · until \d{4}-\d{2}-\d{2} · re-check when its row changes/)
   const [suppression] = await decisionsOf(admin, slug, number)
   expect(suppression).toMatchObject({ axis: 'suppression', value: 'suppressed', recheck: 'row', deciderType: 'person', note: 'A fixture the tests read.' })
   expect(suppression!.expiresAt).toBeDefined()
@@ -79,9 +82,9 @@ test('a person suppresses a finding with a re-check and it leaves the queue', as
   // Lifting it brings the finding back to the default list.
   await rowOf(page).getByRole('link', { name: summary }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(summary)
-  await triage(page).getByRole('button', { name: 'Lift the suppression', exact: true }).click()
+  await lift(page).click()
   await expect(said(page, 'Recorded: suppression lifted.')).toBeVisible()
-  await expect(triage(page).getByRole('button', { name: 'Suppress', exact: true })).toBeFocused()
+  await expect(act(page, 'Suppress')).toBeFocused()
   await page.goto(`/projects/${slug}/findings`)
   await expect(rowOf(page)).toHaveCount(1)
   await expect(page.getByText('suppressed finding', { exact: false })).toHaveCount(0)
@@ -90,7 +93,7 @@ test('a person suppresses a finding with a re-check and it leaves the queue', as
 test('a re-check that fires when a later run changes the row lifts the suppression, and the finding is listed again', async ({ page }) => {
   const { slug, number } = await projectWith('recheck')
   await openFinding(page, slug, number)
-  await triage(page).getByRole('button', { name: 'Suppress', exact: true }).click()
+  await act(page, 'Suppress').click()
   await page.getByRole('dialog', { name: `Suppress #${number}`, exact: true }).getByRole('button', { name: 'Suppress', exact: true }).click()
   await expect(said(page, 'Recorded: suppressed.')).toBeVisible()
   expect(await queueOf(admin, slug)).toEqual([])
@@ -113,8 +116,8 @@ test('a re-check that fires when a later run changes the row lifts the suppressi
   expect(lifted).toMatchObject({ axis: 'suppression', value: 'none', deciderType: 'rule', recheck: 'row', run: 3 })
 
   await page.reload()
-  await expect(page.getByRole('region', { name: 'Decisions', exact: true })).toContainText('Suppression lifted by the rule: its row changed in run #3')
-  await expect(triage(page).getByRole('button', { name: 'Suppress', exact: true })).toBeVisible()
+  await expect(decisions(page)).toContainText('Suppression lifted by the rule: its row changed in run #3')
+  await expect(act(page, 'Suppress')).toBeVisible()
 })
 
 // A CI job's push to main, as a forge of the suite's makes it: the platform of this describe trusts the forge, and the results
@@ -202,8 +205,8 @@ test.describe('against a platform of its own that trusts a CI forge', () => {
 
     await page.goto(`${stack.appURL}/projects/${project}/findings/${number}`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(summary)
-    await expect(page.getByRole('region', { name: 'Decisions', exact: true })).toContainText('Resolved by the rule after 3 complete runs on main: not seen in runs #2, #3 and #4 (src/handler.ts reviewed whole)')
-    await expect(triage(page).getByRole('button', { name: 'Reopen', exact: true })).toBeVisible()
+    await expect(decisions(page)).toContainText('Resolved by the rule after 3 complete runs on main: not seen in runs #2, #3 and #4 (src/handler.ts reviewed whole)')
+    await expect(act(page, 'Reopen')).toBeVisible()
 
     // A run that finds it again reopens it, by the rule, and the line says which run.
     expect(await push(true, 4005)).toBe(5)
@@ -211,7 +214,7 @@ test.describe('against a platform of its own that trusts a CI forge', () => {
     const [reopened] = await decisionsOf(local, project, number)
     expect(reopened).toMatchObject({ axis: 'lifecycle', value: 'open', deciderType: 'rule', foundIn: 5 })
     await page.reload()
-    await expect(page.getByRole('region', { name: 'Decisions', exact: true })).toContainText('Reopened by the rule: found again in run #5')
+    await expect(decisions(page)).toContainText('Reopened by the rule: found again in run #5')
   })
 })
 

@@ -80,11 +80,11 @@ describe('reasonDialog', () => {
       }
     })
 
-    it('are followed by a note of three lines, a textarea that holds at most 2,000 characters', async () => {
+    it('are followed by a note of two lines, a textarea that holds at most 2,000 characters', async () => {
       await dialog()
 
       const note = [...document.body.querySelectorAll<HTMLTextAreaElement>('[role="dialog"] textarea')].find(field => field.id.endsWith('-note'))!
-      expect(note.getAttribute('rows')).toBe('3')
+      expect(note.getAttribute('rows')).toBe('2')
       expect(note.maxLength).toBe(2000)
       expect(document.body.querySelector('[role="dialog"] input[type="text"]')).toBeNull()
     })

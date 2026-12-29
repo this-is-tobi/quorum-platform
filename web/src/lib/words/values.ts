@@ -125,10 +125,15 @@ export function relativeTime(at: string | Date, now: Date): string {
   if (elapsed < 2 * day) {
     return 'yesterday'
   }
-  if (elapsed < 31 * day) {
+  if (!saidAsDate(when, now)) {
     return `${Math.floor(elapsed / day)} days ago`
   }
   return localDate(when)
+}
+
+/** Whether `relativeTime` says a moment as its date, past 30 days, which a sentence puts `on` before. */
+export function saidAsDate(at: string | Date, now: Date): boolean {
+  return isTime(at) && now.getTime() - new Date(at).getTime() >= 31 * day
 }
 
 /** The moment a card's figures were read, as `as of 14:02` on the browser's 24-hour clock; nothing for a time that is none. */
