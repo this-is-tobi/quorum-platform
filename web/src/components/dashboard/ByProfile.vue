@@ -51,7 +51,7 @@ const description = computed(() => {
   return openDescription(top?.label, top?.undecided.count ?? 0, top?.open.count ?? 0)
 })
 
-const table = computed(() => openTable('profile', groups.value, router))
+const table = computed(() => openTable(groups.value, router))
 </script>
 
 <template>

@@ -5,8 +5,8 @@ import { uploadResult } from '~/lib/words/dashboard'
 import { noRunInAnyProject } from '~/lib/words/graphs'
 
 /**
- * Whether the organization has projects and no run has come to any of them, which is when every card of the
- * overview says so (the design's 5.1) and the tiles read `—`. It reads the shell's list, and the projects of it that
+ * Whether the organization has projects and no run has come to any of them, which is when each graph of the
+ * projects page says so in its place. It reads the shell's list, and the projects of it that
  * take results alone (an archived project's run is no run of the organization's), so it is false until the list is
  * loaded and while it holds no such project. A list that says no run
  * while it is read again is not known to say it still (a run may have come since): it is false, never true, until

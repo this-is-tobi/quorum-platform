@@ -181,6 +181,19 @@ describe('whereTheyAre', () => {
 
     expect(asked('[data-name] a')).toBe('status:open judgement:all suppression:all folder:apps/checkout')
     expect(asked('a[data-waiting]')).toBe('status:open judgement:undecided folder:apps/checkout')
+    // The figure alone does not say whose it is: its link's name holds what it shows, then the folder.
+    expect(folder.get('a[data-waiting]').attributes('aria-label')).toBe('61 of 80 wait, folder apps/checkout/')
+    expect(folder.get('a[data-waiting]').text()).toBe('61 of 80 wait')
+  })
+
+  it('names no count that is not a link', async () => {
+    total = { undecided: 200 }
+    folders = { folders: 1, groups: [openGroup('apps', { true: 2 }, 'folder:apps')] }
+
+    const figure = barRows(await part())[0]!.get('[data-waiting]')
+
+    expect(figure.element.tagName).toBe('SPAN')
+    expect(figure.attributes('aria-label')).toBeUndefined()
   })
 
   it('draws a folder with no filter as text, and a character a person could not see made visible', async () => {

@@ -34,7 +34,7 @@ async function page(path = '/projects/example-project/device') {
     history: createMemoryHistory(),
     routes: [
       { path: '/projects/:project/device', name: 'device', component: DeviceSignInPage },
-      { path: '/', name: 'overview', component: { render: () => null } },
+      { path: '/', name: 'projects', component: { render: () => null } },
     ],
   })
   await router.push(path)
@@ -345,7 +345,7 @@ describe('deviceSignInPage, what takes the form away', () => {
     expect(wrapper.text()).not.toContain('Type the code it shows')
   })
 
-  it('says a project the list does not hold is none, and offers the overview, never another project in its place', async () => {
+  it('says a project the list does not hold is none, and offers the projects, never another project in its place', async () => {
     const { wrapper } = await page('/projects/not-there/device')
 
     expect(wrapper.find('h1').text()).toBe('No such project: not-there is not one you can read.')

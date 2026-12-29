@@ -1,4 +1,6 @@
-import { count } from './values'
+import type { components } from '~/types/api'
+import { shownText } from '~/lib/shown-text'
+import { count, countInWords, numbered, plural, startingCapital } from './values'
 
 export { searchProjects } from './shell'
 
@@ -17,9 +19,6 @@ export function activeTab(n: number): string {
 export function archivedTab(n: number): string {
   return `Archived (${count(n)})`
 }
-
-/** The table's columns. */
-export const listColumns = { project: 'Project', repository: 'Repository', lastRun: 'Last run', open: 'Open', undecided: 'Undecided', actions: 'Actions' } as const
 
 /** The name of a row's menu button. */
 export function actionsFor(project: string): string {
@@ -107,17 +106,8 @@ export function restoredToast(project: string): string {
 /** The banner on every page of an archived project. */
 export const archivedBanner = 'This project is archived: it reads as it was and takes no new result.'
 
-/** The empty state of an organization with no project. */
-export const noProjectsTitle = 'No project yet.'
-
-/** What anyone but an admin is told while the organization has no project. */
-export const anAdminAdds = 'An admin adds the first repository.'
-
 /** The empty state of the Active tab while every project of the organization is archived. */
 export const noActive = 'No active project.'
-
-/** The empty state of the Archived tab. */
-export const noArchived = 'No archived project.'
 
 /** The empty state of a search that holds no project: the words are a person's, drawn as the text they are. */
 export function noMatch(words: string): string {
@@ -126,3 +116,96 @@ export function noMatch(words: string): string {
 
 /** The empty state's button that empties the search. */
 export const clearSearch = 'Clear the search'
+
+/**
+ * The page's headline: how many findings wait for a person and in how many of the active projects, so that it adds up to
+ * the rows under it, or why none does.
+ */
+export function waitingHeadline(findings: number, waiting: number, active: number): string {
+  if (active === 0) {
+    return 'Every project is archived'
+  }
+  if (findings === 0) {
+    return active === 1 ? 'Nothing waits in your project' : `Nothing waits in your ${count(active)} projects`
+  }
+  return `${count(findings)} ${findings === 1 ? 'finding waits' : 'findings wait'} in ${count(waiting)} ${waiting === 1 ? 'project' : 'projects'}`
+}
+
+/**
+ * The sentences under the headline: the week's runs, then what some of them did not read and the projects no run has
+ * reached, each part left out when it is none, and nothing at all when every part is. Without the week's figures, what
+ * the list alone says of the projects with no run stands.
+ */
+export function weekSentences(week: { runs: number, withGap: number, storedUnread: number } | undefined, noRun: number): string | undefined {
+  const { runs = 0, withGap = 0, storedUnread = 0 } = week ?? {}
+  const came = runs === 0 ? '' : `${startingCapital(countInWords(runs))} ${runs === 1 ? 'run' : 'runs'} came in the last 7 days.`
+  const short = [
+    withGap > 0 ? `${countInWords(withGap)} read less than ${withGap === 1 ? 'it was' : 'they were'} given` : '',
+    storedUnread > 0 ? `${countInWords(storedUnread)} ${storedUnread === 1 ? 'is' : 'are'} stored and not read` : '',
+    noRun > 0 ? `${countInWords(noRun)} ${noRun === 1 ? 'project has' : 'projects have'} had no run yet` : '',
+  ].filter(part => part !== '')
+  const rest = short.length === 0 ? '' : `${startingCapital(short.length === 1 ? short[0]! : `${short.slice(0, -1).join(', ')}, and ${short.at(-1)}`)}.`
+  return [came, rest].filter(sentence => sentence !== '').join(' ') || undefined
+}
+
+/** The word beside a row's count of what waits. */
+export function waitWord(undecided: number): string {
+  return undecided === 1 ? 'waits' : 'wait'
+}
+
+/** How many of a project's findings are open, under how many of them wait. */
+export function ofOpen(open: number): string {
+  return `of ${count(open)} open`
+}
+
+/** What a seat of a row's half circle stands for, where the findings are too many for one each. */
+export function oneSeatIs(per: number): string {
+  return `one seat is ${count(per)}`
+}
+
+/** How long ago the platform first saw the oldest undecided finding of a project, under its counts. */
+export function oldestLine(days: number): string {
+  return days === 0 ? 'the oldest seen today' : `the oldest ${count(days)} ${days === 1 ? 'day' : 'days'}`
+}
+
+/** The name of a row's count: what the link shows, then the project, which the link alone does not say. */
+export function countInProject(shown: string, project: string): string {
+  return `${shown}, project ${shownText(project)}`
+}
+
+/** What stands for the counts of a project no run has reached. */
+export const nothingToJudge = 'Nothing to judge'
+
+/** A row's last run, by its number. */
+export function runName(run: number): string {
+  return `Run ${numbered(run)}`
+}
+
+/** What became of a row's last run after its time, nothing for one that was read whole. */
+export function lastRunState(run: Pick<components['schemas']['ProjectLastRun'], 'gaps' | 'status'>): string | undefined {
+  if (run.status === 'read') {
+    return run.gaps ? plural(run.gaps, 'gap') : undefined
+  }
+  return run.status === 'stored-unread' ? 'stored, not read' : 'refused when read'
+}
+
+/** What a screen reader is told of a last run that was read whole, where the eye has the run's mark. */
+export const readWhole = 'read whole'
+
+/** A row's last run of a project no result has reached. */
+export const noRunYet = 'No run yet'
+
+/** How a project no result has reached gets one. */
+export const sendAResult = 'Upload a result, or send one from CI'
+
+/** What the page names while it loads the first run's code, or when that did not load. */
+export const firstStepsWhat = 'the first steps'
+
+/** What the page names while it loads a dialog's code, or when that did not load. */
+export const dialogWhat = 'the dialog'
+
+/** What the page names when the summary of every project it reads did not load. */
+export const summaryOfAllWhat = 'the summary of every project'
+
+/** What the page names when the figures of the rows' half circles did not load. */
+export const findingsByProjectWhat = 'the findings by project'

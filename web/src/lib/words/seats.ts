@@ -20,9 +20,19 @@ export function countsWords(counts: JudgedCounts): string {
   return judged.filter(judgement => counts[judgement] > 0).map(judgement => countWords(judgement, counts[judgement])).join(', ')
 }
 
-/** The half circle's name: how many findings are open, how they are judged and how many of them are suppressed. */
-export function halfCircleLabel(open: number, counts: JudgedCounts, suppressed: number): string {
+/** A count of the findings that are suppressed: `4 suppressed`. */
+export function suppressedCount(n: number): string {
+  return `${count(n)} ${suppressedWord}`
+}
+
+/** A count of the findings the panel could not review: `2 unreviewed`. */
+export function unreviewedCount(n: number): string {
+  return `${count(n)} ${unreviewedWord}`
+}
+
+/** The half circle's name: how many findings are open, how they are judged, and how many of them are suppressed and unreviewed. */
+export function halfCircleLabel(open: number, counts: JudgedCounts, suppressed: number, unreviewed: number): string {
   const head = `${count(open)} open ${open === 1 ? 'finding' : 'findings'}`
-  const parts = [countsWords(counts), suppressed > 0 ? `${count(suppressed)} ${suppressedWord}` : ''].filter(part => part !== '')
+  const parts = [countsWords(counts), suppressed > 0 ? suppressedCount(suppressed) : '', unreviewed > 0 ? unreviewedCount(unreviewed) : ''].filter(part => part !== '')
   return parts.length === 0 ? head : `${head}: ${parts.join(', ')}`
 }

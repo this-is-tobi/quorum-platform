@@ -2,7 +2,7 @@
 
 **Quorum platform** is a self-hosted platform over [quorum](https://github.com/this-is-tobi/quorum), the code-review CLI: run quorum anywhere, upload its result, and the platform keeps every run's findings. It follows each finding from one run to the next, lets people triage them with typed reasons that stay on record, and draws what the panel's votes and people's decisions mean, on a dashboard for each project and one across them. It is one Go binary with its web app inside, over PostgreSQL, and quorum needs nothing of it: the platform reads quorum's result files, and never the other way round.
 
-![A project's dashboard in the light theme: five tiles, the open findings by judgement for each profile, and what needs attention](./images/dashboard-light.png)
+![A project's dashboard in the light theme: the open findings by judgement for each profile, and what needs attention](./images/dashboard-light.png)
 
 ![The same dashboard in the dark theme](./images/dashboard-dark.png)
 
@@ -31,7 +31,7 @@ Nothing needs reading in order. Pick what you came to do. Each track lists its p
 ### B. Work through findings
 
 1. [Projects](./20-using/05-projects.md) — the projects page, adding a project, a project's settings, and what archiving and restoring one keeps and refuses.
-2. [Dashboards and graphs](./20-using/15-dashboards-and-graphs.md) — each figure and graph of a project's dashboard and of the overview, what each counts and leaves out, and how every count opens the list it counts.
+2. [Dashboards and graphs](./20-using/15-dashboards-and-graphs.md) — each figure and graph of a project's dashboard and of the projects page, what each counts and leaves out, and how every count opens the list it counts.
 3. [The queue and triage](./20-using/10-the-queue-and-triage.md) — the queue and its filter, the finding's page, the three axes a person decides on, and the evidence a decision keeps.
 4. [Runs and history](./20-using/20-runs-and-history.md) — how a verdict becomes a finding of the project, what makes two verdicts one finding, and the history of a finding run by run.
 5. [Results from CI](./20-using/25-results-from-ci.md) — what a project trusts of a CI so that a job may submit, `quorum-runner submit`, and each line and exit it ends with.

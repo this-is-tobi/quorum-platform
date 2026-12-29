@@ -164,14 +164,16 @@ test.describe('against a platform of its own, in the OIDC mode', { tag: '@browse
     await expect(first.waiting.getByRole('button', { name: 'Check again' })).toBeFocused()
     await first.give()
     await first.waiting.getByRole('button', { name: 'Check again' }).click()
-    await expect(first.waiting.getByRole('heading', { name: 'Welcome. No project yet: an admin adds the first repository.' })).toBeVisible()
+    await expect(first.waiting.getByRole('heading', { name: 'No project yet' })).toBeVisible()
+    await expect(first.waiting.getByText('An admin adds the first repository.', { exact: true })).toBeVisible()
     await first.context.close()
 
     // The focus coming back to the window reads it again, with no click.
     const second = await wait(people.triager.subject, 'triager')
     await second.give()
     await second.waiting.evaluate(() => window.dispatchEvent(new Event('focus')))
-    await expect(second.waiting.getByRole('heading', { name: 'Welcome. No project yet: an admin adds the first repository.' })).toBeVisible()
+    await expect(second.waiting.getByRole('heading', { name: 'No project yet' })).toBeVisible()
+    await expect(second.waiting.getByText('An admin adds the first repository.', { exact: true })).toBeVisible()
     await second.context.close()
     await admin.dispose()
   })
@@ -183,7 +185,7 @@ test.describe('against a platform of its own, in the OIDC mode', { tag: '@browse
     await page.getByRole('link', { name: `Sign in with localhost:${stack.ports.provider}` }).click()
 
     await expect(page).toHaveURL(`${stack.appURL}/`)
-    await expect(page.getByRole('heading', { name: 'Welcome to quorum-platform' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'No project yet' })).toBeVisible()
     await expect(page.locator('p[data-first-run-foot]')).toHaveText(`Reads results of quorum 0.18.0 to 0.22.x · your sign-in: localhost:${stack.ports.provider}`)
     await page.getByRole('button', { name: people.admin.name }).click()
     await expect(page.getByRole('menu')).toContainText(`localhost:${stack.ports.provider} · admin`)
@@ -215,7 +217,7 @@ test.describe('against a platform of its own, in the local mode', { tag: '@brows
     await page.getByLabel('One-time code').fill(code)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
-    await expect(page.getByRole('heading', { name: 'Welcome to quorum-platform' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'No project yet' })).toBeVisible()
     await expect(page.locator('p[data-first-run-foot]')).toContainText('your sign-in: a one-time code on this machine')
     await page.locator('header button[aria-haspopup="menu"]').click()
     await expect(page.getByRole('menu')).toContainText('a one-time code on this machine · admin')

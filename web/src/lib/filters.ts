@@ -7,8 +7,8 @@ export type QueueFilter = components['schemas']['QueueFilter']
 /**
  * The queue a count opens (W6): the project's own, or the one across projects (the `findings` route). A count
  * that no filter lists exactly has none, and so has a filter across projects in a router that has no `findings`
- * route: both are drawn as text, never as a link that leads nowhere. The platform wrote the filter, and the app
- * never builds one.
+ * route: both are drawn as text, never as a link that leads nowhere. The platform writes each count's filter; the
+ * one the app writes for a count is `proposedAcross`.
  */
 export function filterLink(filter: QueueFilter | undefined, router: Router): RouteLocationRaw | undefined {
   if (filter === undefined) {
@@ -160,6 +160,12 @@ export function queueQuery(q: string, sort: Sort): LocationQueryRaw {
     ...(sort === 'level' ? {} : { sort }),
   }
 }
+
+/**
+ * The findings a possible match waits on, across projects: the one queue the app writes itself, since the proposals'
+ * measure counts them with no queue, unlike the line of one project's matches.
+ */
+export const proposedAcross: QueueFilter = { q: writeQ({ ...parseQ(defaultQ), status: 'all', judgement: 'all', identity: 'proposed' }) }
 
 /** The queue of one run's findings, whatever their status or judgement: the address' query that opens `run:<n> status:all judgement:all`. */
 export function runQueue(run: number): LocationQueryRaw {

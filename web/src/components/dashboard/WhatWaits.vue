@@ -47,7 +47,7 @@ const seating = computed(() => {
   const each = counts.value
   return each && judged.some(judgement => each[judgement] > 0) ? seatsOf(each, pageRoom) : emptyRoom
 })
-const label = computed(() => total.value === undefined || counts.value === undefined ? '' : halfCircleLabel(total.value.open.count, counts.value, total.value.suppressed.count))
+const label = computed(() => total.value === undefined || counts.value === undefined ? '' : halfCircleLabel(total.value.open.count, counts.value, total.value.suppressed.count, total.value.unreviewed.count))
 
 const title = computed(() => total.value && waitingTitle({ open: total.value.open.count, undecided: total.value.undecided.count, suppressed: total.value.suppressed.count }))
 

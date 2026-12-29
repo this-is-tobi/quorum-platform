@@ -33,11 +33,11 @@ test('shows a person what they may do on each project they hold a role on, and n
   await giveProjectRole(playwright, admin, readAlone, people.outsider.subject, 'viewer')
   await signIn(page, people.outsider.subject)
 
-  // The overview and the switcher hold the two projects, and offer no project to add: that is the organization's.
+  // The projects page and the switcher hold the two projects, and offer no project to add: that is the organization's.
   await page.goto('/')
   await expect(page.getByRole('main').getByRole('link', { name: decided, exact: true }).first()).toBeVisible()
   await expect(page.getByRole('main').getByRole('link', { name: readAlone, exact: true }).first()).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Overview', 'Projects', 'Findings'])
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Projects', 'Findings'])
   await expect(page.getByText('Add a project', { exact: true })).toHaveCount(0)
   await page.goto(`/projects/${decided}/runs`)
   await switcherOf(page).click()

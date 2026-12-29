@@ -67,7 +67,7 @@ const browsers = [
 ] as const
 
 // One worker, against the binary `make build` wrote, which this starts on loopback: the tests share its one
-// organization, and the overview's figures count every project of it, so a test that uploads beside them changes
+// organization, and the projects page's figures count every project of it, so a test that uploads beside them changes
 // them. The suite runs in parts instead (`--shard`), each with a server and a database of its own: a job each in CI,
 // and side by side on one machine with `make e2e-web-parts`.
 // `fullyParallel` is what lets a part hold some of a file's tests: with it off a file is never divided, and the

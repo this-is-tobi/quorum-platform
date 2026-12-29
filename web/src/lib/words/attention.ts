@@ -26,7 +26,7 @@ export function staleFindings(findings: number, shown: number): string {
   return `${count(findings)} ${findings === 1 ? 'has' : 'have'} had no decision for 14 days, of ${count(shown)} shown that long`
 }
 
-// A line names its project on the overview, where it stands among several, and not on the project's own dashboard.
+// A line names its project across projects, where it stands among several, and not on the project's own dashboard.
 const of = (project: string | undefined) => project === undefined ? '' : ` of ${project}`
 
 /** Findings nobody decided in over 30 days: `12 undecided findings older than 30 days in acme-payments`. */
@@ -38,6 +38,14 @@ export function undecidedOld(findings: number, project?: string): string {
 export function possibleMatches(proposals: number, project?: string): string {
   return `${count(proposals)} possible ${proposals === 1 ? 'match' : 'matches'} to confirm${project === undefined ? '' : ` in ${project}`}`
 }
+
+/** The line of the matches that wait across projects, then how people answered the others. */
+export function matchesLine(waiting: number, answered?: string): string {
+  return answered === undefined ? possibleMatches(waiting) : `${possibleMatches(waiting)}. ${answered}`
+}
+
+/** What the part names when how people answered the matches did not load. */
+export const matchesWhat = 'how people answered the possible matches'
 
 /** The findings a run found first that nobody judged. */
 export function newNotJudged(findings: number, run: number, project?: string): string {

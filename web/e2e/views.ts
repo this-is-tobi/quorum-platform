@@ -60,13 +60,10 @@ const heading = (name: string | RegExp) => (page: Page) => page.getByRole('headi
 // A dashboard is drawn once its last part is: each part loads on its own, which a check of the page waits out too.
 const lastPart = heading(/^Labels$/)
 
-// A `ready` of the run, the overview and the platform page that waited on a role and a name for a region or a figure crashed
+// A `ready` of the run, the first page and the platform page that waited on a role and a name for a region or a figure crashed
 // Playwright's Firefox in the axe scan that follows, on the same page and every time (measured with no fixture of the suite in the
 // way): those three wait on a heading, a text or an attribute selector instead, as the dashboard does. No rule is known beyond
 // them: `runs` waits on a named figure and passes in Firefox.
-// The overview is done once its last graph is: the time to a first judgement, or its empty card.
-const lastOverviewGraph = (page: Page) => page.locator('[role="figure"][aria-label="How soon a first judgement comes"]').or(page.getByText('No finding has been judged by a person yet.', { exact: true }))
-
 /** Waits until the dashboard has said how far the project's labels are, which its graphs do not wait for. */
 async function labelsSaid(page: Page) {
   await expect(page.locator('section[aria-label="Labels"] p').first()).toBeVisible()
@@ -100,18 +97,19 @@ async function refuseRun(page: Page) {
   }))
 }
 
-// The projects page is done once its table is drawn.
-const projectsTable = (page: Page) => page.getByRole('table')
+// The projects page is done once its last part is, under the rows: each part loads on its own.
+const projectsLastPart = heading(/^How the judging goes$/)
+const projectRows = (page: Page) => page.getByRole('list', { name: 'Projects', exact: true })
 
 /** Opens the Archived tab of the projects page. */
 async function showArchived(page: Page) {
-  await expect(projectsTable(page)).toBeVisible()
+  await expect(projectRows(page)).toBeVisible()
   await page.getByRole('tab', { name: /^Archived \(/ }).click()
 }
 
 /** Opens a project's row menu on the projects page and picks `Archive…`, which asks before it archives. */
 async function askToArchive(page: Page, { project }: Where) {
-  await expect(projectsTable(page)).toBeVisible()
+  await expect(projectRows(page)).toBeVisible()
   await page.getByRole('button', { name: `Actions for ${project}`, exact: true }).click()
   await page.getByRole('menuitem', { name: 'Archive…', exact: true }).click()
 }
@@ -531,12 +529,11 @@ export const mainViews: View[] = [
   { name: 'dashboard-suppressed', path: ({ allSuppressed }) => `/projects/${allSuppressed}`, as: people.admin.subject, ready: lastPart, steps: labelsSaid },
   { name: 'dashboard-empty', path: ({ empty }) => `/projects/${empty}`, as: people.admin.subject, ready: heading('Waiting for a first run') },
   { name: 'dashboard-failed', path: ({ project }) => `/projects/${project}`, as: people.admin.subject, ready: page => page.getByText('The age of undecided findings did not load', { exact: false }), before: refuseAge },
-  { name: 'overview', path: () => '/', as: people.admin.subject, ready: lastOverviewGraph },
-  { name: 'projects', path: () => '/projects', as: people.admin.subject, ready: projectsTable },
-  { name: 'projects-archived', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('tab', { name: /^Archived \(/, selected: true }), steps: showArchived },
-  { name: 'projects-add', path: () => '/projects#add-project', as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Add a project', exact: true }) },
-  { name: 'projects-archive-dialog', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('alertdialog', { name: /^Archive .+\?$/ }), steps: askToArchive },
-  { name: 'projects-viewer', path: () => '/projects', as: people.viewer.subject, ready: projectsTable },
+  { name: 'projects', path: () => '/', as: people.admin.subject, ready: projectsLastPart },
+  { name: 'projects-archived', path: () => '/', as: people.admin.subject, ready: page => page.getByRole('tab', { name: /^Archived \(/, selected: true }), steps: showArchived },
+  { name: 'projects-add', path: () => '/#add-project', as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Add a project', exact: true }) },
+  { name: 'projects-archive-dialog', path: () => '/', as: people.admin.subject, ready: page => page.getByRole('alertdialog', { name: /^Archive .+\?$/ }), steps: askToArchive },
+  { name: 'projects-viewer', path: () => '/', as: people.viewer.subject, ready: projectsLastPart },
   { name: 'project-settings', path: ({ project }) => `/projects/${project}/settings`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Save changes', exact: true }), steps: cardOfCiRead },
   { name: 'settings-ci', path: ({ ci }) => `/projects/${ci}/settings`, as: people.admin.subject, ready: jobToCopy },
   { name: 'settings-ci-off', path: ({ project }) => `/projects/${project}/settings`, as: people.admin.subject, ready: page => page.getByText('This platform trusts no CI issuer, so results arrive by upload, or from a terminal with a person\'s sign-in. An operator sets QUORUM_PLATFORM_CI_ISSUERS.', { exact: true }), before: trustNoIssuer },
@@ -574,20 +571,20 @@ export const mainViews: View[] = [
   { name: 'audit-log-broken', path: () => '/settings/audit', as: people.admin.subject, ready: page => page.getByText('The chain is broken at entry 12', { exact: true }), before: breakTheChain },
   { name: 'audit-log-empty', path: () => '/settings/audit', as: people.admin.subject, ready: page => page.getByText('Nothing is recorded yet.', { exact: true }), before: answerNoEntry },
   { name: 'audit-log-no-match', path: ({ empty }) => `/settings/audit?what=runs&project=${empty}`, as: people.admin.subject, ready: page => page.getByText('Nothing recorded matches.', { exact: true }) },
-  { name: 'person-menu', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('menu'), steps: openPersonMenu },
+  { name: 'person-menu', path: () => '/', as: people.admin.subject, ready: page => page.getByRole('menu'), steps: openPersonMenu },
   { name: 'project-switcher', path: ({ project }) => `/projects/${project}/runs`, as: people.admin.subject, ready: page => page.getByRole('listbox'), steps: openSwitcher },
-  { name: 'bar-menu', path: () => '/projects', as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Menu', exact: true }), steps: openBarMenu, onlyAt: 375 },
+  { name: 'bar-menu', path: () => '/', as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Menu', exact: true }), steps: openBarMenu, onlyAt: 375 },
   { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },
 ]
 
-/** The overview of projects no run has reached, which needs a platform whose projects have none. */
-export const overviewNoRun: View = { name: 'overview-no-run', path: () => '/', as: people.admin.subject, ready: page => page.getByText('No run yet in any project.').first() }
+/** The projects page while no run has reached any project, which needs a platform whose projects have none. */
+export const projectsNoRun: View = { name: 'projects-no-run', path: () => '/', as: people.admin.subject, ready: page => page.getByText('No run yet in any project.').first() }
 
 /** The first run page of an admin, which needs a platform with no project. */
-export const welcome: View = { name: 'welcome', path: () => '/', as: people.admin.subject, ready: heading('Welcome to quorum-platform') }
+export const welcome: View = { name: 'welcome', path: () => '/', as: people.admin.subject, ready: heading('No project yet') }
 
 /** The first run page of a viewer, who is told who adds the first repository. */
-export const welcomeViewer: View = { name: 'welcome-viewer', path: () => '/', as: people.viewer.subject, ready: heading('Welcome. No project yet: an admin adds the first repository.') }
+export const welcomeViewer: View = { name: 'welcome-viewer', path: () => '/', as: people.viewer.subject, ready: page => page.getByText('An admin adds the first repository.', { exact: true }) }
 
 /** The members of an organization of one person, which needs a platform no one else has signed in to. */
 export const membersAlone: View = { name: 'members-alone', path: () => '/settings/members', as: people.admin.subject, ready: page => page.getByText('Invite colleagues: they appear here after their first sign-in.', { exact: true }) }

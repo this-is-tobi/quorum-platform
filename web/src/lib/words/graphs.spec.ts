@@ -39,9 +39,6 @@ import {
   noRunInAnyProject,
   openColumns,
   openDescription,
-  openEnd,
-  openEndTip,
-  openSegmentTip,
   shortDate,
   thisWeek,
   timeLines,
@@ -57,8 +54,6 @@ import {
 describe('the graphs\' titles, captions and table headers', () => {
   it('gives each graph the title of the design', () => {
     expect(graphTitles).toEqual({
-      openByProject: 'Open findings by judgement, per project',
-      openByProfile: 'Open findings by judgement, per profile',
       kept: 'What each run kept',
       age: 'How long they have waited',
       judgement: 'How soon a first judgement comes',
@@ -86,8 +81,7 @@ describe('the graphs\' titles, captions and table headers', () => {
   })
 
   it('gives each table its headers', () => {
-    expect(openColumns('profile')).toEqual({ group: 'Profile', open: 'Open', undecided: 'Undecided', true: 'True', notExploitable: 'Not exploitable', false: 'False', unreviewed: 'Unreviewed' })
-    expect(openColumns('project').group).toBe('Project')
+    expect(openColumns).toEqual({ group: 'Profile', open: 'Open', undecided: 'Undecided', true: 'True', notExploitable: 'Not exploitable', false: 'False', unreviewed: 'Unreviewed' })
     expect(keptColumns).toEqual({ run: 'Run', received: 'Received', kept: 'Kept', new: 'New', seen: 'Seen before', wholeAbsent: 'Not seen, reviewed whole', noEvidence: 'Not seen, no evidence', gaps: 'Gaps' })
     expect(ageColumns).toEqual({ age: 'Age', undecided: 'Undecided' })
     expect(judgementColumns).toEqual({ week: 'Week of', judged: 'Judged', median: 'Median', p90: '90th percentile' })
@@ -135,7 +129,6 @@ describe('the graphs\' titles, captions and table headers', () => {
 
   it('says what an empty graph of every project says, never of "this project"', () => {
     expect(graphEmptyAcross).toEqual({
-      open: { title: 'No project has an open finding.' },
       judgement: { title: 'No finding has been judged by a person yet.' },
     })
     expect(JSON.stringify(graphEmptyAcross)).not.toContain('this project')
@@ -151,14 +144,6 @@ describe('the words of the open findings (G1)', () => {
   it('describes the group with the most undecided findings, or that none is undecided', () => {
     expect(openDescription('security', 7, 13)).toBe('security has the most undecided findings: 7 of 13 open.')
     expect(openDescription(undefined, 0, 0)).toBe('No open finding is undecided.')
-  })
-
-  it('says a segment and the end of a bar', () => {
-    expect(openSegmentTip(7, 'undecided', 'security', 13)).toEqual(['7 undecided', 'security · of 13 open'])
-    expect(openSegmentTip(3, 'not-exploitable', 'security', 13)).toEqual(['3 not exploitable', 'security · of 13 open'])
-    expect(openEnd(13, 7)).toBe('13 open · 7 undecided')
-    expect(openEndTip(13, 7, 0)).toEqual(['13 open', '7 undecided · no unreviewed'])
-    expect(openEndTip(5, 2, 1)).toEqual(['5 open', '2 undecided · 1 unreviewed, which the panel could not vote on'])
   })
 })
 

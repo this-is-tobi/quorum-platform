@@ -7,10 +7,10 @@ import { useSession } from '~/composables/useSession'
 import { api, ApiProblem, onSessionEnded } from '~/lib/api'
 import LocalSignInPage from '~/pages/LocalSignInPage.vue'
 import NotFoundPage from '~/pages/NotFoundPage.vue'
-import OverviewPage from '~/pages/OverviewPage.vue'
+import ProjectsPage from '~/pages/ProjectsPage.vue'
 import SignInPage from '~/pages/SignInPage.vue'
 import { fakePlatform, problem } from '~/test/platform'
-import { createAppRouter, documentTitle, openSignInWhenTheSessionEnds, routes, uploadTarget } from './router'
+import { createAppRouter, crumbsOf, documentTitle, openSignInWhenTheSessionEnds, routes, uploadTarget } from './router'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
 
@@ -51,12 +51,12 @@ afterEach(() => {
 })
 
 describe('router', () => {
-  it('shows the overview for the root, to a person with a role, and the not-found page for a path it does not know', async () => {
+  it('shows the projects for the root, to a person with a role, and the not-found page for a path it does not know', async () => {
     platformOf('oidc', 'admin')
 
     const root = await go('/')
-    expect(root.currentRoute.value.name).toBe('overview')
-    expect(root.currentRoute.value.matched[0]?.components?.default).toBe(OverviewPage)
+    expect(root.currentRoute.value.name).toBe('projects')
+    expect(root.currentRoute.value.matched[0]?.components?.default).toBe(ProjectsPage)
 
     for (const path of ['/runs/3', '/projects/example/findings/seven', '/projects/example/runs/three', '/no/such/page']) {
       const router = await go(path)
@@ -137,13 +137,14 @@ describe('router', () => {
     expect(device.currentRoute.value.params).toEqual({ project: 'example' })
   })
 
-  it('keeps the hash that opens the add dialog on the projects page', async () => {
+  it('sends /projects to the root, its query and the hash that opens the add dialog kept, under the title Projects', async () => {
     platformOf('oidc', 'admin')
 
-    const router = await go('/projects#add-project')
+    const router = await go('/projects?q=x#add-project')
 
+    expect(router.currentRoute.value.fullPath).toBe('/?q=x#add-project')
     expect(router.currentRoute.value.name).toBe('projects')
-    expect(router.currentRoute.value.hash).toBe('#add-project')
+    expect(documentTitle(crumbsOf(router.currentRoute.value))).toBe('Projects · quorum-platform')
   })
 
   it('resolves /projects/acme/summary?x=1 to the dashboard of acme with x=1', async () => {
@@ -385,7 +386,7 @@ describe('router', () => {
     fake.answer('GET /v1/me', { body: { ...person(''), projects: 1 } })
     fake.answer('GET /v1/projects', { body: [acme] })
 
-    for (const [path, name] of [['/', 'overview'], ['/projects/acme/findings', 'queue'], ['/sign-in', 'overview'], ['/no-role', 'overview']]) {
+    for (const [path, name] of [['/', 'projects'], ['/projects/acme/findings', 'queue'], ['/sign-in', 'projects'], ['/no-role', 'projects']]) {
       useProjects().reset()
       const router = await go(path!)
 
@@ -409,7 +410,7 @@ describe('router', () => {
     for (const path of ['/sign-in', '/sign-in/local', '/no-role']) {
       const router = await go(path)
 
-      expect(router.currentRoute.value.name).toBe('overview')
+      expect(router.currentRoute.value.name).toBe('projects')
       expect(router.currentRoute.value.fullPath).toBe('/')
     }
   })
@@ -434,7 +435,7 @@ describe('router', () => {
   ] as const)('sends a person signed in in the %s mode away from %s, which has nothing to say to them', async (mode, path) => {
     platformOf(mode, 'admin')
 
-    expect((await go(path)).currentRoute.value.name).toBe('overview')
+    expect((await go(path)).currentRoute.value.name).toBe('projects')
   })
 
   it('takes a person at the other mode\'s sign-in page to the one of the platform\'s mode when it asks them to confirm', async () => {
@@ -548,28 +549,28 @@ describe('route meta', () => {
   })
 
   it.each([
-    ['/', ['Overview']],
+    ['/', ['Projects']],
     ['/sign-in', ['Sign in']],
     ['/no-role', ['No role']],
-    ['/projects/acme', ['Overview', 'acme', 'Dashboard']],
-    ['/projects/acme/findings', ['Overview', 'acme', 'Findings']],
-    ['/projects/acme/findings/12', ['Overview', 'acme', 'Findings', '#12']],
-    ['/projects/acme/runs', ['Overview', 'acme', 'Runs']],
-    ['/projects/acme/runs/3', ['Overview', 'acme', 'Runs', '#3']],
-    ['/projects/acme/labels', ['Overview', 'acme', 'Blind labels']],
-    ['/projects/acme/upload', ['Overview', 'acme', 'Upload']],
-    ['/projects/acme/settings', ['Overview', 'acme', 'Settings']],
-    ['/projects/acme/device', ['Overview', 'acme', 'Allow a submission']],
-    ['/projects', ['Overview', 'Projects']],
-    ['/findings', ['Overview', 'Findings']],
-    ['/upload', ['Overview', 'Upload']],
-    ['/projects/acme/settings/members', ['Overview', 'acme', 'Settings', 'Members']],
-    ['/settings/members', ['Overview', 'Members']],
-    ['/settings/teams', ['Overview', 'Teams']],
-    ['/settings/teams/payments', ['Overview', 'Teams', 'payments']],
-    ['/settings/platform', ['Overview', 'Platform']],
-    ['/settings/audit', ['Overview', 'Audit log']],
-    ['/nothing/here', ['Overview', 'Nothing here']],
+    ['/projects/acme', ['Projects', 'acme', 'Dashboard']],
+    ['/projects/acme/findings', ['Projects', 'acme', 'Findings']],
+    ['/projects/acme/findings/12', ['Projects', 'acme', 'Findings', '#12']],
+    ['/projects/acme/runs', ['Projects', 'acme', 'Runs']],
+    ['/projects/acme/runs/3', ['Projects', 'acme', 'Runs', '#3']],
+    ['/projects/acme/labels', ['Projects', 'acme', 'Blind labels']],
+    ['/projects/acme/upload', ['Projects', 'acme', 'Upload']],
+    ['/projects/acme/settings', ['Projects', 'acme', 'Settings']],
+    ['/projects/acme/device', ['Projects', 'acme', 'Allow a submission']],
+    ['/projects', ['Projects']],
+    ['/findings', ['Projects', 'Findings']],
+    ['/upload', ['Projects', 'Upload']],
+    ['/projects/acme/settings/members', ['Projects', 'acme', 'Settings', 'Members']],
+    ['/settings/members', ['Projects', 'Members']],
+    ['/settings/teams', ['Projects', 'Teams']],
+    ['/settings/teams/payments', ['Projects', 'Teams', 'payments']],
+    ['/settings/platform', ['Projects', 'Platform']],
+    ['/settings/audit', ['Projects', 'Audit log']],
+    ['/nothing/here', ['Projects', 'Nothing here']],
   ])('names the crumbs of %s', async (path, labels) => {
     expect((await crumbsAt(path)).map(crumb => crumb.label)).toEqual(labels)
   })
@@ -613,7 +614,6 @@ describe('routes', () => {
       'members',
       'no-role',
       'not-found',
-      'overview',
       'platform',
       'project-members',
       'project-settings',
@@ -654,24 +654,24 @@ describe('uploadTarget', () => {
 })
 
 describe('documentTitle', () => {
-  it('writes the crumbs last first, without the overview they all start from, then the product', () => {
-    expect(documentTitle([{ label: 'Overview' }, { label: 'acme-payments' }, { label: 'Findings' }, { label: '#12' }])).toBe('#12 · Findings · acme-payments · quorum-platform')
-    expect(documentTitle([{ label: 'Overview' }, { label: 'Upload' }])).toBe('Upload · quorum-platform')
+  it('writes the crumbs last first, without the projects page they all start from, then the product', () => {
+    expect(documentTitle([{ label: 'Projects' }, { label: 'acme-payments' }, { label: 'Findings' }, { label: '#12' }])).toBe('#12 · Findings · acme-payments · quorum-platform')
+    expect(documentTitle([{ label: 'Projects' }, { label: 'Upload' }])).toBe('Upload · quorum-platform')
   })
 
-  it('keeps the only crumb of a page that has no overview before it', () => {
-    expect(documentTitle([{ label: 'Overview' }])).toBe('Overview · quorum-platform')
+  it('keeps the only crumb of a page that has no other before it', () => {
+    expect(documentTitle([{ label: 'Projects' }])).toBe('Projects · quorum-platform')
     expect(documentTitle([{ label: 'Sign in' }])).toBe('Sign in · quorum-platform')
     expect(documentTitle([])).toBe('quorum-platform')
   })
 
   it('leaves out a crumb that stands in for a name not yet known, and names the page alone', () => {
-    expect(documentTitle([{ label: 'Overview' }, { label: 'acme-payments', provisional: true }, { label: 'Dashboard' }])).toBe('Dashboard · quorum-platform')
-    expect(documentTitle([{ label: 'Overview' }, { label: 'acme-payments', provisional: true }, { label: 'Findings' }, { label: '#12' }])).toBe('#12 · Findings · quorum-platform')
-    expect(documentTitle([{ label: 'Overview' }, { label: 'Acme payments' }, { label: 'Dashboard' }])).toBe('Dashboard · Acme payments · quorum-platform')
+    expect(documentTitle([{ label: 'Projects' }, { label: 'acme-payments', provisional: true }, { label: 'Dashboard' }])).toBe('Dashboard · quorum-platform')
+    expect(documentTitle([{ label: 'Projects' }, { label: 'acme-payments', provisional: true }, { label: 'Findings' }, { label: '#12' }])).toBe('#12 · Findings · quorum-platform')
+    expect(documentTitle([{ label: 'Projects' }, { label: 'Acme payments' }, { label: 'Dashboard' }])).toBe('Dashboard · Acme payments · quorum-platform')
   })
 
   it('draws a crumb that holds a hidden character as its label', () => {
-    expect(documentTitle([{ label: 'Overview' }, { label: `Pro${String.fromCharCode(0x202E)}ject` }])).toBe('Pro<U+202E>ject · quorum-platform')
+    expect(documentTitle([{ label: 'Projects' }, { label: `Pro${String.fromCharCode(0x202E)}ject` }])).toBe('Pro<U+202E>ject · quorum-platform')
   })
 })

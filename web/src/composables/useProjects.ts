@@ -97,7 +97,7 @@ export function useProjects() {
   return {
     /** The projects the person may read, the archived ones too, `null` until they are loaded, and while the load failed. */
     list,
-    /** The projects of the list that take results: what the overview counts and lists. Empty until the list is loaded. */
+    /** The projects of the list that take results: what the projects page counts and lists. Empty until the list is loaded. */
     active,
     /** The projects of the list that were archived. Empty until the list is loaded. */
     archived,

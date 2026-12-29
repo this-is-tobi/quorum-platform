@@ -1,7 +1,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiProblem } from '~/lib/api'
-import { useLoad } from './useLoad'
+import { failureOf, useLoad } from './useLoad'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -14,6 +14,13 @@ afterEach(() => {
 function slow<T>(value: T, ms: number): () => Promise<T> {
   return () => new Promise(resolve => setTimeout(resolve, ms, value))
 }
+
+describe('failureOf', () => {
+  it('says what did not load and why, and nothing while nothing failed', () => {
+    expect(failureOf('The platform failed.', 'the findings by project')).toBe('The findings by project did not load: The platform failed. Reload to try again.')
+    expect(failureOf(undefined, 'the findings by project')).toBe('')
+  })
+})
 
 describe('useLoad', () => {
   it('says nothing while a load is fast, so that a quick one never flashes', async () => {

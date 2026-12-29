@@ -3,13 +3,12 @@ import ClaimsHeld from '~/components/charts/graphs/ClaimsHeld.vue'
 import JudgementTime from '~/components/charts/graphs/JudgementTime.vue'
 import UndecidedAge from '~/components/charts/graphs/UndecidedAge.vue'
 import { judgedWeek, partTitles } from '~/lib/words/dashboard'
-import WeekEverywhere from './WeekEverywhere.vue'
 
 /**
- * How a project's findings are judged: the week in a sentence, then how long the undecided have waited, how soon a
- * first judgement comes and how often the panel was right, side by side. With no project it reads every one the
- * person holds, without the last graph, which the platform answers for one project at a time. A project's week is
- * what its page already read; while it says none, the sentence waits.
+ * How findings are judged: the week in a sentence, then how long the undecided have waited, how soon a first judgement
+ * comes and how often the panel was right, side by side. With no project the graphs are of every one the person holds,
+ * without the last, which the platform answers for one project at a time. The week is what the page already read;
+ * while it says none, the sentence waits.
  */
 defineProps<{ project?: string, week?: { judged: number, medianMs?: number } }>()
 
@@ -25,7 +24,6 @@ const graph = 'min-w-0 border-border py-6 not-first:border-t min-[940px]:px-7 mi
     <p v-if="week" data-week class="mb-3 text-sm">
       {{ judgedWeek(week.judged, week.medianMs) }}
     </p>
-    <WeekEverywhere v-else-if="project === undefined" />
     <div class="qp-sheet grid px-4 sm:px-7" :class="project === undefined ? 'min-[940px]:grid-cols-2' : 'min-[940px]:grid-cols-3'">
       <UndecidedAge :project="project" level="h3" surface="none" :class="graph" />
       <JudgementTime :project="project" level="h3" surface="none" :class="graph" />

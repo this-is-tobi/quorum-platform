@@ -44,7 +44,6 @@ export const switcherLabel = 'Choose a project'
 
 /** What the bar's items, the lines above a title and the document's title call each page. */
 export const pageNames = {
-  overview: 'Overview',
   projects: 'Projects',
   dashboard: 'Dashboard',
   findings: 'Findings',
@@ -187,8 +186,8 @@ export function notFound(path: string): string {
 /** The anchor of the settings' card `Results from CI`, which a link of the dashboard ends in. */
 export const ciAnchor = 'results-from-ci'
 
-/** The not-found page's button, which leads back to the overview. */
-export const goToOverview = 'Go to the overview'
+/** The way back from a page that shows nothing else, to the projects page. */
+export const goToProjects = 'Go to your projects'
 
 /** What the shell says in the page's place when the page's code did not load twice in a row, as after a deploy. */
 export const pageFailed = 'This page did not load. Reload to try again.'

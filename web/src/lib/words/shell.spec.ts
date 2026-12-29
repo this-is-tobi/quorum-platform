@@ -11,7 +11,7 @@ import {
   contrastLabel,
   darkLabel,
   densityLabel,
-  goToOverview,
+  goToProjects,
   identityLine,
   lightLabel,
   localSignIn,
@@ -70,7 +70,6 @@ describe('the shell\'s words', () => {
 
   it('names the pages the bar and the document\'s title share', () => {
     expect(pageNames).toEqual({
-      overview: 'Overview',
       projects: 'Projects',
       dashboard: 'Dashboard',
       findings: 'Findings',
@@ -131,7 +130,7 @@ describe('the shell\'s words', () => {
   it('says the page that is not there, with its path as the text it is, and the way back', () => {
     expect(notFound('/nothing/here')).toBe('Nothing here: /nothing/here is no page of the platform.')
     expect(notFound(`/a${String.fromCharCode(0x202E)}b`)).toBe('Nothing here: /a<U+202E>b is no page of the platform.')
-    expect(goToOverview).toBe('Go to the overview')
+    expect(goToProjects).toBe('Go to your projects')
   })
 
   it('says a page whose code did not load, and how to go on', () => {

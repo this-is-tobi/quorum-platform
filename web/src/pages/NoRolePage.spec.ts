@@ -148,7 +148,7 @@ describe('noRolePage', () => {
   })
 
   describe('check again', () => {
-    it('reads who is signed in again on Check again, and goes on to the overview once a role is held', async () => {
+    it('reads who is signed in again on Check again, and goes on to the projects once a role is held', async () => {
       useSession().me.value = ada
       const { wrapper, router } = await page()
       fake.answer('GET /v1/me', { body: triager })
@@ -192,7 +192,7 @@ describe('noRolePage', () => {
       expect(region.text()).toBe('Still no role. An admin gives it on the Members page.')
     })
 
-    it('goes on to the overview once a role is held on a project alone', async () => {
+    it('goes on to the projects once a role is held on a project alone', async () => {
       useSession().me.value = ada
       const { wrapper, router } = await page()
       fake.answer('GET /v1/me', { body: { ...ada, projects: 1 } })

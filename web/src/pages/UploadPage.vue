@@ -72,7 +72,7 @@ watch([() => projects.list.value, routed], ([list, wanted]) => {
     void router.replace('/')
   } else if (wanted === undefined && slugs.value.length === 0) {
     // Every project is archived, so none takes a result: the projects page lists them, and an admin restores one there.
-    void router.replace(router.hasRoute('projects') ? { name: 'projects' } : '/')
+    void router.replace('/')
   }
 }, { immediate: true })
 
@@ -139,7 +139,7 @@ async function send(file: File) {
   phase.value = { state: 'uploading', size: sizeWords(file.size) }
   try {
     const uploaded: UploadOutcome = await uploadResult(slug, file)
-    // The list the shell holds has not the run: the bar, the switcher and the overview read it again.
+    // The list the shell holds has not the run: the bar, the switcher and the projects page read it again.
     void projects.refresh()
     // The words name the project as the rest of the app does, and the link leads to the project the result went to, whatever the address holds since.
     const name = projects.list.value?.find(listed => listed.slug === uploaded.project)?.name ?? uploaded.project

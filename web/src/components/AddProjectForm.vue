@@ -19,9 +19,10 @@ import { addForm } from '~/lib/words/projects'
  * other under the fields. On success it waits for the shell's list to hold the new project, says `added`, and goes
  * to the project's dashboard, which therefore never has to look for it. `busy` is true from the submit to the end of that
  * move, so that the page that draws the form can keep drawing it until it is gone. `prefix` keeps the ids of two forms apart; the
- * `actions` slot holds what comes before the submit button (the dialog's `Cancel`).
+ * `actions` slot holds what comes before the submit button (the dialog's `Cancel`), and ends the row at the right; alone,
+ * the button stands under the fields at the left.
  */
-const props = withDefaults(defineProps<{ prefix?: string, columns?: boolean }>(), { prefix: 'add', columns: false })
+const props = withDefaults(defineProps<{ prefix?: string }>(), { prefix: 'add' })
 const emit = defineEmits<{ added: [project: components['schemas']['Project']] }>()
 // True from the submit to the end of the move to the new dashboard, so that what draws the form can stay as it is until then.
 const busy = defineModel<boolean>('busy', { default: false })
@@ -63,11 +64,10 @@ async function add() {
 
 // A field's help, and its error while it has one, which a screen reader reads after the field's name.
 const describedBy = (id: string, error: string) => error === '' ? `${id}-help` : `${id}-help ${id}-error`
-const spanning = computed(() => props.columns ? 'sm:col-span-2' : undefined)
 </script>
 
 <template>
-  <form class="grid gap-4" :class="columns ? 'sm:grid-cols-2' : undefined" @submit.prevent="add">
+  <form class="grid gap-4" @submit.prevent="add">
     <Field>
       <FieldLabel :for="ids.repository">
         {{ addForm.repository }}
@@ -126,10 +126,10 @@ const spanning = computed(() => props.columns ? 'sm:col-span-2' : undefined)
       </FieldLabel>
       <Input :id="ids.branch" v-model="defaultBranch" required autocomplete="off" spellcheck="false" class="font-mono" />
     </Field>
-    <p v-if="formRefusal" role="alert" class="text-destructive text-sm" :class="spanning">
+    <p v-if="formRefusal" role="alert" class="text-destructive text-sm">
       <ShownText :text="formRefusal" />
     </p>
-    <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end" :class="spanning">
+    <div class="flex flex-col-reverse gap-2 sm:flex-row" :class="$slots.actions ? 'sm:justify-end' : 'items-start'">
       <slot name="actions" />
       <Button type="submit" :busy="busy">
         {{ addForm.submit }}

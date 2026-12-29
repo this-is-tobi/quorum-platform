@@ -26,21 +26,26 @@ describe('countsWords', () => {
 
 describe('halfCircleLabel', () => {
   it('says what is open and how it is judged, and what of it is suppressed when something is', () => {
-    expect(halfCircleLabel(31, counts(12, 7, 4, 8), 0)).toBe('31 open findings: 12 undecided, 7 true, 4 not exploitable, 8 false')
-    expect(halfCircleLabel(34, counts(12, 7, 4, 8), 3)).toBe('34 open findings: 12 undecided, 7 true, 4 not exploitable, 8 false, 3 suppressed')
+    expect(halfCircleLabel(31, counts(12, 7, 4, 8), 0, 0)).toBe('31 open findings: 12 undecided, 7 true, 4 not exploitable, 8 false')
+    expect(halfCircleLabel(34, counts(12, 7, 4, 8), 3, 0)).toBe('34 open findings: 12 undecided, 7 true, 4 not exploitable, 8 false, 3 suppressed')
+  })
+
+  it('says what the panel could not review after what is suppressed, when something is', () => {
+    expect(halfCircleLabel(34, counts(12, 7, 4, 8), 3, 2)).toBe('34 open findings: 12 undecided, 7 true, 4 not exploitable, 8 false, 3 suppressed, 2 unreviewed')
+    expect(halfCircleLabel(31, counts(12, 7, 4, 8), 0, 1240)).toBe('31 open findings: 12 undecided, 7 true, 4 not exploitable, 8 false, 1,240 unreviewed')
   })
 
   it('takes the singular where one is meant', () => {
-    expect(halfCircleLabel(1, counts(1), 0)).toBe('1 open finding: 1 undecided')
+    expect(halfCircleLabel(1, counts(1), 0, 0)).toBe('1 open finding: 1 undecided')
   })
 
   it('groups a long count', () => {
-    expect(halfCircleLabel(1240, counts(412, 186, 94, 548), 0)).toBe('1,240 open findings: 412 undecided, 186 true, 94 not exploitable, 548 false')
+    expect(halfCircleLabel(1240, counts(412, 186, 94, 548), 0, 0)).toBe('1,240 open findings: 412 undecided, 186 true, 94 not exploitable, 548 false')
   })
 
   it('says nothing is judged where every open finding is suppressed, or none is open', () => {
-    expect(halfCircleLabel(3, counts(0), 3)).toBe('3 open findings: 3 suppressed')
-    expect(halfCircleLabel(0, counts(0), 0)).toBe('0 open findings')
+    expect(halfCircleLabel(3, counts(0), 3, 0)).toBe('3 open findings: 3 suppressed')
+    expect(halfCircleLabel(0, counts(0), 0, 0)).toBe('0 open findings')
   })
 })
 

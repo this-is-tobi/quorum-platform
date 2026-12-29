@@ -41,6 +41,18 @@ export function count(n: number): string {
   return fullCount.format(n)
 }
 
+const inLetters = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
+
+/** A count as a sentence says it: up to twelve in letters, else in figures. */
+export function countInWords(n: number): string {
+  return inLetters[n - 1] ?? count(n)
+}
+
+/** Words that start a sentence: the first letter as a capital. */
+export function startingCapital(words: string): string {
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
+}
+
 /** A count on an axis, in the fewest characters: `950`, `1k`, `61k`, `412k`, `1.2M`. */
 export function compactCount(n: number): string {
   if (n < 1000) {

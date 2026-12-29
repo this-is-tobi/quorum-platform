@@ -97,7 +97,7 @@ describe('membersPage', () => {
     expect(rows.every(tr => tr.classes().includes('h-(--qp-row)'))).toBe(true)
   })
 
-  it('stacks as the projects table does: the row\'s header heads it and each other cell names its column', async () => {
+  it('stacks: the row\'s header heads it and each other cell names its column', async () => {
     const wrapper = await page()
 
     expect(wrapper.get('table').classes()).toContain('qp-stack')

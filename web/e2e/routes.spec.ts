@@ -116,7 +116,7 @@ test.describe('on the shared server, as the admin', () => {
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
     await expect(page).toHaveTitle('Nothing here · quorum-platform')
 
-    await page.getByRole('link', { name: 'Go to the overview' }).click()
+    await page.getByRole('link', { name: 'Go to your projects' }).click()
     await expect(page.getByRole('heading', { level: 1, name: notFound })).toHaveCount(0)
   })
 
@@ -211,14 +211,14 @@ test.describe('against a platform of its own, in the OIDC mode, with no project'
     await stack?.stop()
   })
 
-  test('opens the overview at /, and leaves the sign-in pages and the no-role page for it, for a person with a role', async ({ page }) => {
+  test('opens the projects page at /, and leaves the sign-in pages and the no-role page for it, for a person with a role', async ({ page }) => {
     await signIn(page, people.admin.subject, stack.appURL)
 
     for (const path of ['/', '/sign-in', '/sign-in/local', '/no-role']) {
       await page.goto(`${stack.appURL}${path}`)
 
       await endsAt(page, '/')
-      await opensHeading(page, 'Welcome to quorum-platform')
+      await opensHeading(page, 'No project yet')
     }
   })
 
@@ -235,7 +235,7 @@ test.describe('against a platform of its own, in the OIDC mode, with no project'
     await page.goto(`${stack.appURL}/upload`)
 
     await endsAt(page, '/')
-    await opensHeading(page, 'Welcome to quorum-platform')
+    await opensHeading(page, 'No project yet')
   })
 })
 

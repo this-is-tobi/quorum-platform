@@ -21,6 +21,11 @@ export function loadWords(what: string, state: { error: unknown, pending: boolea
   return state.pending && state.slow ? `Loading ${what}…` : ''
 }
 
+/** The words of a read that failed, from the title of its failure as `useStats` gives it: nothing while there is none. */
+export function failureOf(error: string | undefined, what: string): string {
+  return error === undefined ? '' : loadWords(what, { error, pending: false, slow: false })
+}
+
 /**
  * A view's load (Decision 34): the data, whether it is pending, and the words the view
  * shows in place of it while it is slow or after it failed: `Loading <what>…` once it has

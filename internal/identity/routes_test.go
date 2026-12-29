@@ -906,7 +906,7 @@ func counts(t *testing.T, e *env) map[string]int {
 	n["the queue across projects shows"], n["the queue across projects holds"] = count(t, across, "shown"), count(t, across, "total")
 	summary := at(t, e.get("/v1/projects/alpha"), "summary")
 	n["the project's open"], n["the project's undecided"] = count(t, summary, "open", "total"), count(t, summary, "triage", "undecided")
-	n["the project's undecided tile"], n["the project's stale"] = count(t, summary, "undecided", "count"), count(t, summary, "noDecisionAfter14Days", "count")
+	n["the summary's undecided"], n["the project's stale"] = count(t, summary, "undecided", "count"), count(t, summary, "noDecisionAfter14Days", "count")
 	n["the project's judged"] = count(t, summary, "judgedLast7Days")
 	n["the project's suppressed"] = count(t, summary, "suppressed")
 	overview := e.get("/v1/stats/summary")
@@ -949,7 +949,7 @@ func TestAMergedFindingIsCountedOnce(t *testing.T) {
 		before := counts(t, e)
 		for name, want := range map[string]int{
 			"the project's queue shows": 2, "the project's queue holds": 2, "the queue across projects shows": 2, "the queue across projects holds": 2,
-			"the project's open": 2, "the project's undecided": 2, "the project's undecided tile": 2, "the project's stale": 2,
+			"the project's open": 2, "the project's undecided": 2, "the summary's undecided": 2, "the project's stale": 2,
 			"the overview's open": 2, "the overview's undecided": 2, "the overview's stale": 2, "the overview's shown for 14 days": 2,
 			"the open findings of the projects": 2, "the open findings of the profiles": 2, "the findings of the oldest age": 2,
 			"the project list's open": 2, "the project list's undecided": 2,
@@ -966,7 +966,7 @@ func TestAMergedFindingIsCountedOnce(t *testing.T) {
 		after := counts(t, e)
 		for name, want := range map[string]int{
 			"the project's queue shows": 1, "the project's queue holds": 1, "the queue across projects shows": 1, "the queue across projects holds": 1,
-			"the project's open": 1, "the project's undecided": 1, "the project's undecided tile": 1, "the project's stale": 1,
+			"the project's open": 1, "the project's undecided": 1, "the summary's undecided": 1, "the project's stale": 1,
 			"the overview's open": 1, "the overview's undecided": 1, "the overview's stale": 1, "the overview's shown for 14 days": 1,
 			"the open findings of the projects": 1, "the open findings of the profiles": 1, "the findings of the oldest age": 1,
 			"the project list's open": 1, "the project list's undecided": 1,
@@ -1023,7 +1023,7 @@ func TestASuppressedFindingIsLeftOutOfEveryCountOfWork(t *testing.T) {
 		{"the new finding of a proposal is suppressed", 2, map[string]int{
 			// Finding 2 is what a pending proposal is about, and what run 2 made.
 			"the project's queue shows": 1, "the project's queue holds": 2, "the queue across projects shows": 1, "the queue across projects holds": 2,
-			"the queue hides": 1, "the project's open": 2, "the project's undecided": 1, "the project's undecided tile": 1, "the project's stale": 1,
+			"the queue hides": 1, "the project's open": 2, "the project's undecided": 1, "the summary's undecided": 1, "the project's stale": 1,
 			"the project's suppressed": 1, "the overview's open": 2, "the overview's undecided": 1, "the overview's stale": 1,
 			"the overview's shown for 14 days": 1, "the overview's suppressed": 1,
 			"the open findings of the projects": 2, "the open findings of the profiles": 2, "the findings of the oldest age": 1,
@@ -1032,7 +1032,7 @@ func TestASuppressedFindingIsLeftOutOfEveryCountOfWork(t *testing.T) {
 		}},
 		{"the finding of a proposal that it may be the same as is suppressed", 1, map[string]int{
 			"the project's queue shows": 1, "the project's queue holds": 2, "the queue across projects shows": 1, "the queue across projects holds": 2,
-			"the queue hides": 1, "the project's open": 2, "the project's undecided": 1, "the project's undecided tile": 1, "the project's stale": 1,
+			"the queue hides": 1, "the project's open": 2, "the project's undecided": 1, "the summary's undecided": 1, "the project's stale": 1,
 			"the project's suppressed": 1, "the overview's open": 2, "the overview's undecided": 1, "the overview's stale": 1,
 			"the overview's shown for 14 days": 1, "the overview's suppressed": 1,
 			"the open findings of the projects": 2, "the open findings of the profiles": 2, "the findings of the oldest age": 1,

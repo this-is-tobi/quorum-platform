@@ -18,7 +18,7 @@ const added = { slug: 'acme-payments', name: 'payments', repository: 'https://co
 let fake: ReturnType<typeof fakePlatform>
 let mounted: VueWrapper | undefined
 
-async function form(props: { prefix?: string, columns?: boolean } = {}, slots: Record<string, string> = {}) {
+async function form(props: { prefix?: string } = {}, slots: Record<string, string> = {}) {
   const component = { render: () => null }
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component }, { path: '/projects/:project', name: 'dashboard', component }] })
   await router.push('/')
@@ -48,9 +48,16 @@ describe('addProjectForm', () => {
     expect((await form()).wrapper.find('input').attributes('id')).toBe('add-repository')
   })
 
-  it('lays the fields in two columns on a wide screen when asked, and in one otherwise', async () => {
-    expect((await form({ columns: true })).wrapper.find('form').classes()).toContain('sm:grid-cols-2')
-    expect((await form()).wrapper.find('form').classes()).not.toContain('sm:grid-cols-2')
+  it('lays the fields in one column, with the submit button under them at the left unless something comes before it', async () => {
+    const alone = (await form()).wrapper
+    const buttons = () => alone.get('button[type="submit"]').element.parentElement!.className.split(' ')
+    expect(alone.get('form').classes()).not.toContain('sm:grid-cols-2')
+    expect(buttons()).toContain('items-start')
+    expect(buttons()).not.toContain('sm:justify-end')
+
+    mounted!.unmount()
+    const dialog = (await form({}, { actions: '<button type="button">Cancel</button>' })).wrapper
+    expect(dialog.get('button[type="submit"]').element.parentElement!.className.split(' ')).toContain('sm:justify-end')
   })
 
   it('shows an example in each of the three text fields, and sets the helps at 12 px', async () => {

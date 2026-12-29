@@ -16,12 +16,13 @@ import (
 )
 
 const (
-	// week is how far back the tiles' week reaches.
+	// week is how far back a summary's week reaches.
 	week = 7 * 24 * time.Hour
 	day  = 24 * time.Hour
 )
 
-// OrgSummary is the overview's tiles.
+// OrgSummary is the figures of every project together, which the projects page says in its sentences and in the first
+// line of what needs a person.
 type OrgSummary struct {
 	AsOf                  time.Time `json:"asOf" doc:"The time every number of the answer is of."`
 	Projects              int       `json:"projects" doc:"The active projects the person holds a role on, which every number of the answer is of."`
@@ -65,7 +66,7 @@ func openAllWords(more ...string) []string {
 	return append(openWords("", more...), wordAnySuppression)
 }
 
-// staleOf is the stale tile of a project, or of every project when its slug is empty.
+// staleOf is what nobody decided for 14 days in a project, or in every project when its slug is empty.
 func staleOf(project string, count, of int) Stale {
 	return Stale{
 		Count:    count,
@@ -85,7 +86,7 @@ func medianOf(decided int32, median float64) *int64 {
 }
 
 func registerSummary(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time) {
-	register(a, reg, "get-stats-summary", "/v1/stats/summary", "The overview's tiles, counted over every project the person holds a role on", read,
+	register(a, reg, "get-stats-summary", "/v1/stats/summary", "The figures of the projects page, counted over every project the person holds a role on", read,
 		func(ctx context.Context, _ *struct{}) (*summaryOutput, error) {
 			var out OrgSummary
 			asOf, err := snapshot(ctx, s, clock, read, func(q *db.Queries, reach authz.Reach, now time.Time) error {
@@ -136,7 +137,7 @@ type Tiles struct {
 	OldestUndecided       *OldestUndecided
 }
 
-// ProjectTiles reads the tiles of a project as of now, in the snapshot q belongs to, so that they are of the same
+// ProjectTiles reads a project's Tiles as of now, in the snapshot q belongs to, so that they are of the same
 // state as the rest of the summary.
 func ProjectTiles(ctx context.Context, q *db.Queries, project uuid.UUID, slug string, now time.Time) (Tiles, error) {
 	counts, err := q.ProjectSummaryCounts(ctx, db.ProjectSummaryCountsParams{ProjectID: project, Now: now})

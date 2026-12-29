@@ -76,8 +76,8 @@ describe('app', () => {
 
     expect(wrapper.find('header').exists()).toBe(true)
     expect(wrapper.find('main#main h1').text()).toBe('Upload a result')
-    expect(wrapper.findAll('pattern#qp-tx-true')).toHaveLength(1)
-    expect(wrapper.findAll('svg[aria-hidden="true"] pattern')).toHaveLength(5)
+    expect(wrapper.findAll('pattern#qp-tx-ramp-2')).toHaveLength(1)
+    expect(wrapper.findAll('svg[aria-hidden="true"] pattern')).toHaveLength(1)
   })
 
   it('frames the pages before a role in the bare layout, with no bar', async () => {
@@ -141,7 +141,7 @@ describe('app', () => {
     expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load.')
     expect(wrapper.find('main [role="alert"]').text()).not.toContain('Reload')
     expect(wrapper.find('main [role="alert"] button').exists()).toBe(false)
-    expect(wrapper.find('main [role="alert"] a').text()).toBe('Go to the overview')
+    expect(wrapper.find('main [role="alert"] a').text()).toBe('Go to your projects')
     expect(wrapper.find('main [role="alert"] a').attributes('href')).toBe('/')
     expect(assign).not.toHaveBeenCalled()
     assign.mockRestore()
@@ -162,7 +162,7 @@ describe('app', () => {
     expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load.')
     expect(wrapper.find('main [role="alert"]').text()).not.toContain('Reload')
     expect(wrapper.find('main [role="alert"] button').exists()).toBe(false)
-    expect(wrapper.find('main [role="alert"] a').text()).toBe('Go to the overview')
+    expect(wrapper.find('main [role="alert"] a').text()).toBe('Go to your projects')
     expect(wrapper.find('main [role="alert"] a').attributes('href')).toBe('/')
     expect(assign).not.toHaveBeenCalled()
     assign.mockRestore()

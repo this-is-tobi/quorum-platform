@@ -12,7 +12,7 @@ import { pagesAt } from '~/lib/nav'
 import { productName } from '~/lib/words/shell'
 
 /**
- * The bar at the top of every signed-in page (Decision 16): the brand, which leads to the overview, then inside a project
+ * The bar at the top of every signed-in page (Decision 16): the brand, which leads to the projects page, then inside a project
  * a slash and the project's switcher, then the pages of where the address is, and the person's menu. It scrolls away with
  * the page. Under 940 px the pages are behind a button, after the person's menu. Under 560 px, and from 940 to 1,160 px
  * where the pages need the room, the brand shows its mark alone. A long project name is cut short before the pages give way.
@@ -35,7 +35,7 @@ const undecided = computed(() => projects.current.value?.counts?.undecided.count
 <template>
   <header class="bg-card border-b">
     <div class="mx-auto flex min-h-15 w-full max-w-316 items-center gap-x-6.5 px-8 py-2 max-[1160px]:gap-x-3.5 max-[940px]:flex-wrap max-[940px]:px-4.5" :class="failed && 'flex-wrap'">
-      <RouterLink :to="{ name: 'overview' }" class="text-foreground inline-flex min-h-6 shrink-0 items-center gap-2.5 text-[17px] font-bold hover:no-underline">
+      <RouterLink :to="{ name: 'projects' }" class="text-foreground inline-flex min-h-6 shrink-0 items-center gap-2.5 text-[17px] font-bold hover:no-underline">
         <BrandMark />
         <span class="max-[560px]:sr-only min-[940px]:max-[1160px]:sr-only">{{ productName }}</span>
       </RouterLink>

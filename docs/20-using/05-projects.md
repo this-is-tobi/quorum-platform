@@ -1,35 +1,39 @@
 # Projects
 
-A project is a repository the organization follows, and what results are uploaded to. The projects page lists them, an admin adds one, edits its details, archives it when it is retired and restores it, and whoever holds a role in the organization reads them all. A person who holds one on some projects alone, their own or [a team's](./32-teams-and-projects.md), reads those and is told of no other. The page is `Projects` in the bar at the top, outside a project, at `/projects`; inside one, the switcher's `All projects` leads there.
+A project is a repository the organization follows, and what results are uploaded to. The projects page lists them, an admin adds one, edits its details, archives it when it is retired and restores it, and whoever holds a role in the organization reads them all. A person who holds one on some projects alone, their own or [a team's](./32-teams-and-projects.md), reads those and is told of no other. The projects page is the first page of the app, at `/`: `Projects` in the bar at the top, outside a project, and the platform's name on every page lead there, and so does the switcher's `All projects` inside a project. `/projects` is sent on to it.
 
 ## The list
 
-The page reads `Projects`, with two tabs, `Active (<n>)` and `Archived (<n>)`, each with how many projects it holds, and a field, `Search projects`, that finds a project by its name, its slug or its repository as you type. The search is the browser's: a deployment's projects fit one page, and the platform is asked once, for every project, archived ones included.
+The page's title says how many findings wait for a person and in how many projects, `433 findings wait in 4 projects`, or why none does: `Nothing waits in your 4 projects`, or `Every project is archived`. Under it, sentences say [what the last 7 days brought](./15-dashboards-and-graphs.md#the-projects-page).
 
-| Column | It says |
+Each project is a row. Those with the most findings to judge come first, then by name, with the projects no result has reached last among equals; the archived ones come by name. A row holds:
+
+| Part | It says |
 | --- | --- |
-| `Project` | The name, which opens the project's dashboard, with the slug under it. On the `Archived` tab, `archived` after the name |
-| `Repository` | The repository as a link: its host and its owner and name, such as `code.example.com/acme/payments`, which leads to `https://code.example.com/acme/payments` |
-| `Last run` | The time of the last run the project received, or `Awaiting first run` |
-| `Open` | The open findings, which lead to the queue that lists them |
-| `Undecided` | The open findings that wait for a judgement, which lead to the queue that lists them |
+| Half circle | The project's open findings that are not suppressed, one to a seat as on its dashboard; past 35 of them a seat stands for several, and the row says so, `one seat is 50`. An archived project and one no result has reached have none |
+| Name | It opens the project's dashboard, and so does the rest of the row. Under it the slug, where it differs from the name, and the repository as a link: its host and its owner and name, such as `code.example.com/acme/payments`, which leads to `https://code.example.com/acme/payments` |
+| What waits | `12 wait` over `of 31 open`, each a link to the queue that lists those findings; then, where there are some, `4 suppressed, 2 unreviewed`, each a link to those findings, the suppressed ones having no seat in the half circle and the unreviewed ones sitting by their judgement; then `the oldest 21 days`: how long ago the platform first saw the oldest one nobody has judged. A project no result has reached says `Nothing to judge` |
+| Last run | `Run #12`, its time and, when it was not read whole, `2 gaps`, `stored, not read` or `refused when read`; a run read whole has its mark alone, which a screen reader is told as `read whole`. A project no result has reached says `No run yet` and `Upload a result, or send one from CI`; an archived one says when it was archived in place of the time |
 
-The link is built from the repository's parts that the platform validated when the project was added or changed, and never from anything a result held: a repository that is not `https` has no link, and is shown as the text it is.
+The repository's link is built from the repository's parts that the platform validated when the project was added or changed, and never from anything a result held: a repository that is not `https` has no link, and is shown as the text it is.
 
 Each row ends with a menu, `Actions for <project>`, with `Open`, which goes to the dashboard, and `Settings`, and, for an admin, `Archive…` on an active project and `Restore` on an archived one.
 
+Once a project is archived, two tabs, `Active (<n>)` and `Archived (<n>)`, each with how many projects it holds, stand over the list. Past eight projects, a field, `Search projects`, finds one by its name, its slug or its repository as you type. The search is the browser's: a deployment's projects fit one page, and the platform is asked once, for every project, archived ones included.
+
+Under the list, across every active project, stand [What else needs a person and How the judging goes](./15-dashboards-and-graphs.md#the-projects-page).
+
 The page says what it holds when it holds none of what you asked for:
 
-- `No project yet.` while the organization has none, with `Add a project` for an admin and `An admin adds the first repository.` for anyone else.
+- While the organization has no project, it is [the first run](../10-getting-started/30-your-first-upload.md#the-first-run) instead.
 - `No active project.` on the `Active` tab while every project is archived, with `Add a project` for an admin.
-- `No archived project.` on an `Archived` tab that is empty.
 - `No project matches “<what you typed>”.` when the search finds none, with `Clear the search`.
 
-A list that did not load is said, with how to go on, and the page draws no action then: what an admin may do rests on a list that is there.
+A list that did not load is said, with how to go on, and the page draws no action then: what an admin may do rests on a list that is there. The half circles and the week's figures are read apart from the list: when either does not load, the page says which, with `Reload`, and the rows stay. The first run and the two dialogs are loaded when they are first needed: a first run that did not load says so under the page's title, with `Reload`, and a dialog that did not says so in a message with `Reload`, while the button that asked for it asks again.
 
 ## Adding a project
 
-`Add a project`, at the head of the page and in the project switcher's popup, after its list of projects, opens a dialog for an admin; the address `/projects#add-project` opens it too, so that a link can lead to it. Its fields:
+`Add a project`, at the head of the page and in the project switcher's popup, after its list of projects, opens a dialog for an admin; the address `/#add-project` opens it too, so that a link can lead to it (`/projects#add-project` is sent on to it). Its fields:
 
 | Field | What it takes |
 | --- | --- |
@@ -66,9 +70,9 @@ An archived project reads as it was: its dashboard, findings, runs, decisions an
 - **Results.** An upload is refused with 409 `project.archived`, `<project> is archived: it takes no new result.`, before the result is read, whether the upload page, the API or a script sends it. The upload page offers the projects that take results, and says the platform's words if it is opened at an archived project's address.
 - **Decisions.** A decision on one of its findings is refused the same way.
 - **Edits.** Its details are read-only until it is restored.
-- **Totals.** The overview's counts, its projects card and the organization's figures leave the project out, and the project switcher lists it under `Archived`.
+- **Totals.** The projects page's title and sentences, the parts under its list and the organization's figures leave the project out, its row moves to the `Archived` tab, and the project switcher lists it under `Archived`.
 
-`Restore` acts at once, from the banner or a row's menu on the `Archived` tab: `Restored <project>.` Archiving and restoring are each idempotent, and a result stored unread before the archive is still read once the platform gains its release, since that is no new result. [What an archive refuses](../30-security/10-the-boundary.md#an-archived-project) says how the platform holds the refusal.
+`Restore` acts at once, from the banner or a row's menu on the `Archived` tab: `Restored <project>.` With the last archived project restored, the tabs go. Archiving and restoring are each idempotent, and a result stored unread before the archive is still read once the platform gains its release, since that is no new result. [What an archive refuses](../30-security/10-the-boundary.md#an-archived-project) says how the platform holds the refusal.
 
 ## Who may do what
 

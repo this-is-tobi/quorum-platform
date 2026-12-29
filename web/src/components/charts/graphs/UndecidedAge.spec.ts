@@ -76,7 +76,7 @@ describe('undecidedAge', () => {
     expect(wrapper.find('.qp-caption').text()).toBe('Age counts from the run that first found the finding, not from when its code was written.')
   })
 
-  it('reads the age of every project\'s on the overview', async () => {
+  it('reads the age of every project\'s findings across projects', async () => {
     await graph({})
 
     expect(new URL(fake.made('GET /v1/stats/age')[0]!.url).searchParams.has('project')).toBe(false)
@@ -152,7 +152,7 @@ describe('undecidedAge', () => {
     expect(rowsOf(wrapper)).toHaveLength(4)
   })
 
-  it('says no run came to any project, with the upload, instead of four empty rows, on the overview', async () => {
+  it('says no run came to any project, with the upload, instead of four empty rows, across projects', async () => {
     useProjects().list.value = [listed('acme-web'), listed('acme-api')]
     useSession().me.value = uploader
     const wrapper = await graph({})
@@ -163,7 +163,7 @@ describe('undecidedAge', () => {
     expect(wrapper.text()).not.toContain('this project')
   })
 
-  it('draws its bins on the overview once a run came to a project, and on a project\'s own dashboard whatever the list says', async () => {
+  it('draws its bins across projects once a run came to a project, and on a project\'s own dashboard whatever the list says', async () => {
     useProjects().list.value = [listed('acme-web', { number: 2 })]
     expect(rowsOf(await graph({}))).toHaveLength(4)
 

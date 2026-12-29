@@ -86,8 +86,7 @@ The layout is the frame a page stands in: the app's, or the bare one of the page
 
 | Path | Name | Page |
 | --- | --- | --- |
-| `/` | `overview` | The overview of every project's findings, runs and judgements, or the first run's page while no project exists |
-| `/projects` | `projects` | The projects, active and archived, which an admin adds, edits, archives and restores |
+| `/` | `projects` | The first page: the projects, active and archived, with what waits in each, what else needs a person and how the judging goes; or the first run's page while no project exists |
 | `/projects/:project` | `dashboard` | A project's dashboard |
 | `/findings` | `findings` | The queue across projects: the findings of every active project, each row naming its project |
 | `/projects/:project/findings` | `queue` | A project's queue |
@@ -106,14 +105,15 @@ The layout is the frame a page stands in: the app's, or the bare one of the page
 | `/settings/platform` | `platform` | What the platform chose |
 | `/settings/audit` | `audit-log` | The audit trail, which an admin of the organization reads |
 | `/sign-in`, `/sign-in/local`, `/no-role` | `sign-in`, `sign-in-local`, `no-role` | The pages before a role, in a bare card with no bar |
-| Any other path | `not-found` | `Nothing here: <path> is no page of the platform.`, inside the shell, with `Go to the overview` |
+| Any other path | `not-found` | `Nothing here: <path> is no page of the platform.`, inside the shell, with `Go to your projects` |
 
-The sign-in pages are the only routes open to a person who is not signed in; the no-role page needs a session. The guard sends a person where their session says they belong: the sign-in page of the platform's mode when no one is signed in, the no-role page when they hold no role, and the overview for a person with a role who opens any of the three. One case is left alone, the sign-in page that asks a person who is signed in to [confirm it is them](../30-security/30-sign-in.md#confirming-it-is-you).
+The sign-in pages are the only routes open to a person who is not signed in; the no-role page needs a session. The guard sends a person where their session says they belong: the sign-in page of the platform's mode when no one is signed in, the no-role page when they hold no role, and the projects page for a person with a role who opens any of the three. One case is left alone, the sign-in page that asks a person who is signed in to [confirm it is them](../30-security/30-sign-in.md#confirming-it-is-you).
 
-**Addresses of the first version** keep working, each sent to its new address with its query and its hash:
+**Earlier addresses** keep working, each sent to its new address with its query and its hash:
 
 | Address | Goes to |
 | --- | --- |
+| `/projects` | `/` |
 | `/projects/:project/summary` | `/projects/:project` |
 | `/admin` | `/settings/members` |
 | `/upload` | `/projects/<project>/upload` when the project last visited, which the browser keeps as `qp-project`, is one the person may read; else it stays, as the upload with no project |
@@ -146,9 +146,9 @@ The build fails, with every overrun listed, when a part is past its budget. It c
 
 The dashboards' charts are drawn by the app's own templates: SVG and HTML elements written in Vue components under `web/src/components/`, over `d3-array` for the two things arithmetic does badly, a nice maximum and its ticks. Nothing else of d3 is used. In the SVG ones, positions along x are percentages of the plot's width and along y are pixels, so nothing measures the page to place a mark, and a line is a `<line>` between two neighbouring points. The one thing measured is the plot's width, by a resize observer, to thin the labels of an axis: each label takes the widest label's estimated width and a gap, every n-th label is drawn so that none touches its neighbour, and the first and the last are kept where they fit, at any width and not at a breakpoint's. The chunk the build names `charts` holds the generic chart layer (the card, the legend, the table, the tooltip, the scales and the marks), `d3-array` and `internmap`; the graphs under `components/charts/graphs/` go with the pages that import them, so only a page that draws a chart loads them.
 
-Each chart has the same parts: a card with its title, its legend, a sentence for a reader of the plot, its caption, and a switch between the chart and its table. The table is a real `<table>` with every value as text and every count a link to the findings it counts, and it is the keyboard path: the plot is a figure (`role="figure"`, named by the title and described by that sentence) whose drawn marks are links that no key reaches, so a page of charts does not put dozens of stops between its controls. The links a chart writes in words, a profile's name and what waits of it on a project's dashboard and the counts of the undecided findings by age, are reached with Tab, and each is named with what it counts. A pointer's tooltip is text only, stays while the pointer is over its mark or over it, and goes with Escape. Every text a chart draws, a project's name and a profile's id included, goes through the shown text, as every other text a result or a person wrote does.
+Each chart has the same parts: a card with its title, its legend, a sentence for a reader of the plot, its caption, and a switch between the chart and its table. The table is a real `<table>` with every value as text and every count a link to the findings it counts, and it is the keyboard path: the plot is a figure (`role="figure"`, named by the title and described by that sentence) whose drawn marks are links that no key reaches, so a page of charts does not put dozens of stops between its controls. The links a chart writes in words, a profile's name and what waits of it on a project's dashboard and the counts of the undecided findings by age, are reached with Tab, and each is named with what it counts. A pointer's tooltip is text only, stays while the pointer is over its mark or over it, and goes with Escape. Every text a chart draws, a profile's id included, goes through the shown text, as every other text a result or a person wrote does.
 
-A colour is a class that reads one of the theme's data tokens, never a value a page passes, so the four palettes (light, dark, and each with more contrast) reach every mark from one stylesheet, `web/src/styles/charts.css`. The judgements differ by their shape as well as their colour: undecided is a fill with an edge, true a solid, not exploitable dotted and false struck. A count is written inside a piece only where it reads, and the tooltip and the table hold the others. Under forced colours the page's own colours are dropped, so the judgements are told apart by texture instead: three patterns of the system's colours (45 degrees for true, minus 45 for false, both for not exploitable). `ChartPatterns` draws every texture once in the shell, and the marks fill with them. Charts never animate.
+A colour is a class that reads one of the theme's data tokens, never a value a page passes, so the four palettes (light, dark, and each with more contrast) reach every mark from one stylesheet, `web/src/styles/charts.css`. The judgements differ by their shape as well as their colour: undecided is a fill with an edge, true a solid, not exploitable dotted and false struck. Under forced colours the page's own colours are dropped, so what colour alone would tell apart is told by texture: the pieces of a bar by judgement, by patterns of the system's colours (45 degrees for true, minus 45 for false, both for not exploitable), and the middle step of a chart's ramp by one SVG pattern, which `ChartPatterns` draws once in the shell, its legend's swatch striped at 45 degrees. Charts never animate.
 
 The policy needs nothing of them. A chart is markup the template writes, not a string made into markup, so it needs no `innerHTML`; it has no `style` attribute, and the one object `:style` binding of the charts places the tooltip through the browser's style object; and it loads no image, font or data URL.
 

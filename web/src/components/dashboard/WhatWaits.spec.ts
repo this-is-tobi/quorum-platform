@@ -179,6 +179,14 @@ describe('whatWaits', () => {
     expect(wrapper.get('figcaption strong').text()).toBe('0')
   })
 
+  it('names what the panel could not review in the half circle, after what is suppressed', async () => {
+    fake.answer('GET /v1/stats/open', answer({ ...drawn, suppressed: 3, unreviewed: 2 }))
+
+    const wrapper = await head()
+
+    expect(wrapper.getComponent(HalfCircle).props('label')).toBe('34 open findings: 12 undecided, 7 true, 4 not exploitable, 8 false, 3 suppressed, 2 unreviewed')
+  })
+
   it('says that nothing is open, with free seats and no key', async () => {
     fake.answer('GET /v1/stats/open', answer({}))
 

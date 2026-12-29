@@ -7,19 +7,22 @@ import RunMark from '~/components/marks/RunMark.vue'
 import StateMark from '~/components/marks/StateMark.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
-import { loadWords } from '~/composables/useLoad'
+import { failureOf } from '~/composables/useLoad'
 import { useSession } from '~/composables/useSession'
 import { useStats } from '~/composables/useStats'
-import { filterLink } from '~/lib/filters'
-import { attentionTitle, attentionWhat, compareThem, gaps, judgeThem, newNotJudged, openFindings, openRun, possibleMatches, refused, staleFindings, storedUnread, undecidedOld } from '~/lib/words/attention'
+import { filterLink, proposedAcross } from '~/lib/filters'
+import { attentionTitle, attentionWhat, compareThem, gaps, judgeThem, matchesLine, matchesWhat, newNotJudged, openFindings, openRun, possibleMatches, refused, staleFindings, storedUnread, undecidedOld } from '~/lib/words/attention'
+import { matchesAnswered } from '~/lib/words/identity'
 
 /**
  * What else needs a person (the design's 5.1): at most eight lines, each a count or a run and where to go on it, in
- * the order the platform sent them, each opened by the mark of what it is about. On a project's dashboard the lines
- * are of that project and leave its name out, and the findings nobody decided for 14 days come first, as the page's
- * summary counted them; across projects each line names its project. On an archived project, which takes no
- * decision, the lines that ask for one are left out and the runs' lines stay. With nothing to say the part is not
- * drawn at all, so while its read runs it draws no heading unless it already holds a line. It loads and fails on its own.
+ * the order the platform sent them, each opened by the mark of what it is about. The findings nobody decided for 14
+ * days come first, as the page's summary counted them. On a project's dashboard the lines are of that project and leave
+ * its name out; across projects each line names its project, and the possible matches, which the platform sends one a
+ * project, are one line, with how people answered the others, read from the proposals' measure; where none waits, that
+ * sentence stands under the part. On an archived project, which takes no decision, the lines that ask for one are left
+ * out and the runs' lines stay. With nothing to say the part is not drawn at all, so while its read runs it draws no
+ * heading unless it already holds a line. It loads and fails on its own, and so does the measure.
  */
 type Item = components['schemas']['AttentionItem']
 type Filter = components['schemas']['QueueFilter']
@@ -29,6 +32,8 @@ const router = useRouter()
 const session = useSession()
 
 const stats = useStats('/v1/attention', () => props.project === undefined ? {} : { project: props.project })
+// A part is of one project or of all of them for as long as it lives, so only the latter reads the measure.
+const measure = props.project === undefined ? useStats('/v1/stats/proposals', () => ({})) : undefined
 
 interface Line {
   key: string
@@ -37,10 +42,15 @@ interface Line {
   link: { label: string, to: RouteLocationRaw } | undefined
 }
 
-// A link to findings asks whoever may decide on them to do it, and anyone else to open them.
-function toFindings(filter: Filter | undefined, project: string, asks: string) {
+// A link to findings asks whoever may decide on them to do it, and anyone else to open them; across projects, whoever may
+// decide on those of any.
+function toFindings(filter: Filter | undefined, project: string | undefined, asks: string) {
   const to = filterLink(filter, router)
-  return to === undefined ? undefined : { label: session.can('decisions.write', project) ? asks : openFindings, to }
+  if (to === undefined) {
+    return undefined
+  }
+  const may = project === undefined ? session.canSomewhere('decisions.write') : session.can('decisions.write', project)
+  return { label: may ? asks : openFindings, to }
 }
 
 function lineOf(item: Item): Line | undefined {
@@ -70,28 +80,48 @@ function lineOf(item: Item): Line | undefined {
 
 const staleLine = computed<Line[]>(() => props.archived || !props.stale?.count
   ? []
-  : [{ key: 'stale', text: staleFindings(props.stale.count, props.stale.of), link: toFindings(props.stale.filter, props.project ?? '', judgeThem) }])
+  : [{ key: 'stale', text: staleFindings(props.stale.count, props.stale.of), link: toFindings(props.stale.filter, props.project, judgeThem) }])
 
 const asksForDecision = (item: Item) => item.kind === 'undecided-old' || item.kind === 'new-not-judged' || item.kind === 'proposals'
-const lines = computed(() => [
-  ...staleLine.value,
-  ...(stats.data.value?.items ?? [])
-    .filter(item => !props.archived || !asksForDecision(item))
-    .map(lineOf)
-    .filter(line => line !== undefined),
-].slice(0, 8))
-const failure = computed(() => stats.error.value === undefined ? '' : loadWords(attentionWhat, { error: stats.error.value, pending: false, slow: false }))
+const linesOf = (items: Item[]) => items.map(lineOf).filter(line => line !== undefined)
+
+const answers = computed(() => measure?.data.value ?? undefined)
+const matches = computed<Line | undefined>(() => answers.value?.pending
+  ? { key: 'matches', text: matchesLine(answers.value.pending, matchesAnswered(answers.value)), link: toFindings(proposedAcross, undefined, compareThem) }
+  : undefined)
+const answered = computed(() => answers.value?.pending === 0 ? matchesAnswered(answers.value, true) : undefined)
+
+const lines = computed(() => {
+  const items = (stats.data.value?.items ?? []).filter(item => !props.archived || !asksForDecision(item))
+  // Where the measure is read it alone says the matches; where it did not load, the platform's lines stand.
+  const measured = measure !== undefined && measure.error.value === undefined
+  const others = [...staleLine.value, ...linesOf(measured ? items.filter(item => item.kind !== 'proposals') : items)]
+  if (matches.value === undefined) {
+    return others.slice(0, 8)
+  }
+  // The one line stands where the platform's first stood, else last, and is never the line the eight leave out.
+  const at = items.findIndex(item => item.kind === 'proposals')
+  const before = at < 0 ? others.length : staleLine.value.length + linesOf(items.slice(0, at)).length
+  const kept = others.slice(0, 7)
+  kept.splice(before, 0, matches.value)
+  return kept
+})
+
+const failure = computed(() => failureOf(stats.error.value, attentionWhat))
+const measureFailure = computed(() => failureOf(measure?.error.value, matchesWhat))
+const inSheet = computed(() => lines.value.length > 0 || failure.value !== '' || measureFailure.value !== '')
 // Not all there is to say is known yet: what waits for the page's parts waits for this one by its mark.
-const reading = computed(() => stats.data.value === null && stats.error.value === undefined)
+const reading = computed(() => [stats, ...(measure ? [measure] : [])].some(read => read.data.value === null && read.error.value === undefined))
 </script>
 
 <template>
-  <section v-if="lines.length > 0 || failure" :aria-label="attentionTitle" :data-loading="reading ? '' : undefined">
+  <section v-if="inSheet || answered" :aria-label="attentionTitle" :data-loading="reading ? '' : undefined">
     <h2 class="qp-heading mb-3.5">
       {{ attentionTitle }}
     </h2>
-    <div class="qp-sheet text-card-foreground">
+    <div v-if="inSheet" class="qp-sheet text-card-foreground">
       <ProblemNotice v-if="failure" class="m-3 w-auto" :message="failure" @reload="stats.reload()" />
+      <ProblemNotice v-if="measureFailure" class="m-3 w-auto" :message="measureFailure" @reload="measure?.reload()" />
       <ul v-if="lines.length > 0" class="divide-y">
         <li v-for="line in lines" :key="line.key" class="grid grid-cols-[1.125rem_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1 px-6.5 py-3 max-sm:grid-cols-[1.125rem_minmax(0,1fr)] max-sm:px-4.5">
           <RunMark v-if="line.run" :state="line.run" />
@@ -103,6 +133,9 @@ const reading = computed(() => stats.data.value === null && stats.error.value ==
         </li>
       </ul>
     </div>
+    <p v-if="answered" data-matches-answered class="text-muted-foreground text-sm not-first:mt-2.5">
+      {{ answered }}
+    </p>
   </section>
   <span v-else-if="reading" data-loading hidden />
 </template>

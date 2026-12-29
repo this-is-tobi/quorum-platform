@@ -49,18 +49,26 @@ afterEach(() => {
 
 describe('firstRun', () => {
   describe('for an admin', () => {
-    it('welcomes with the platform\'s line, and lays out the three steps with the repository form in the first', async () => {
+    it('heads the page with a half circle of free seats, no finding, and what the platform is for', async () => {
       const { wrapper } = await page()
 
-      expect(wrapper.find('h1').text()).toBe('Welcome to quorum-platform')
-      expect(wrapper.text()).toContain('Your organization\'s findings, kept across runs and triaged.')
-      expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Add a repository', 'Send a first result', 'Read and triage'])
-      expect(wrapper.text()).toContain('Upload a first result: run quorum with -f json, then drop the file on Upload, or add one step to its CI.')
-      expect(wrapper.text()).toContain('The project\'s dashboard shows what the panel kept, and what nobody has judged.')
+      expect(wrapper.find('h1').text()).toBe('No project yet')
+      expect(wrapper.text()).toContain('Your organization\'s findings, kept across runs and judged by people. Three steps lead to the first one.')
+      expect(wrapper.get('[role="img"]').attributes('aria-label')).toBe('No finding yet: every seat is empty')
+      expect(wrapper.text()).toMatch(/0\s*findings/)
+      expect(wrapper.text()).not.toContain('An admin adds the first repository.')
+    })
+
+    it('lays out the three steps under it, with the repository form in the first', async () => {
+      const { wrapper } = await page()
+
+      expect(wrapper.findAll('li h2').map(heading => heading.text())).toEqual(['Add a repository', 'Send a first result', 'Read and judge'])
+      expect(wrapper.text()).toContain('Run quorum with -f json and upload the file, or add one job to its CI.')
+      expect(wrapper.text()).toContain('The dashboard shows what the panel kept, and what nobody has judged.')
       expect(wrapper.findAll('li')[0]!.findAll('label').map(label => label.text())).toEqual(['Repository', 'Name', 'Slug', 'Default branch'])
       expect(wrapper.find('button[type="submit"]').text()).toBe('Add the project')
       expect((wrapper.find('#first-branch').element as HTMLInputElement).value).toBe('main')
-      expect(wrapper.text()).not.toContain('Done')
+      expect(wrapper.text()).not.toContain('done')
     })
 
     it('says the releases the platform reads and the person\'s sign-in at the foot', async () => {
@@ -69,12 +77,11 @@ describe('firstRun', () => {
       expect(wrapper.find('p[data-first-run-foot]').text()).toBe('Reads results of quorum 0.18.0 to 0.22.x · your sign-in: sso.example.com')
     })
 
-    it('sits as high as the mockup\'s: the layout\'s padding alone above the head, and a small foot line', async () => {
+    it('closes with a note under the steps', async () => {
       const { wrapper } = await page()
 
-      expect(wrapper.element.className).not.toMatch(/\bsm:py-8\b/)
-      expect(wrapper.find('p[data-first-run-foot]').classes()).toContain('text-xs/4')
-      expect(wrapper.find('p[data-first-run-foot]').classes()).not.toContain('text-sm')
+      expect(wrapper.find('p[data-first-run-foot]').classes()).toContain('text-sm')
+      expect(wrapper.find('section').element.compareDocumentPosition(wrapper.find('p[data-first-run-foot]').element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     })
 
     it('says that later patches are read while the platform holds one release alone, and draws the sign-in as the text it is', async () => {
@@ -136,23 +143,26 @@ describe('firstRun', () => {
       expect(wrapper.find('#first-slug').element.closest('[data-slot="field"]')!.querySelector('[role="alert"]')!.textContent).toBe('Another project of the organization is called acme-payments.')
     })
 
-    it('marks the first step Done, with its form hidden, once the list holds a project', async () => {
+    it('says the first step done, with its form hidden, once the list holds a project', async () => {
       fake.answer('GET /v1/projects', { body: [project] })
       const { wrapper } = await page()
       await useProjects().load()
       await flushPromises()
 
-      expect(wrapper.findAll('li')[0]!.text()).toContain('Done')
+      expect(wrapper.findAll('li')[0]!.text()).toContain('done')
       expect(wrapper.find('form').element.closest('[hidden]')).not.toBeNull()
-      expect(wrapper.findAll('li')[1]!.text()).not.toContain('Done')
+      expect(wrapper.findAll('li')[1]!.text()).not.toContain('done')
     })
   })
 
   describe('for anyone else', () => {
-    it('says one line: an admin adds the first repository, and draws no steps, no form and no foot', async () => {
+    it('reads the same head and that an admin adds the first repository, with no steps, form or foot', async () => {
       const { wrapper } = await page({ isAdmin: false })
 
-      expect(wrapper.find('h1').text()).toBe('Welcome. No project yet: an admin adds the first repository.')
+      expect(wrapper.find('h1').text()).toBe('No project yet')
+      expect(wrapper.text()).toContain('Three steps lead to the first one.')
+      expect(wrapper.text()).toContain('An admin adds the first repository.')
+      expect(wrapper.get('[role="img"]').attributes('aria-label')).toBe('No finding yet: every seat is empty')
       expect(wrapper.find('section').exists()).toBe(false)
       expect(wrapper.find('form').exists()).toBe(false)
       expect(wrapper.find('p[data-first-run-foot]').exists()).toBe(false)

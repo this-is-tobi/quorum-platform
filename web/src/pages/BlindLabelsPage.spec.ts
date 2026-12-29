@@ -79,7 +79,7 @@ async function page(path = '/projects/example/labels') {
     routes: [
       { path: '/projects/:project/labels', name: 'blind-labels', component: BlindLabelsPage },
       { path: '/projects/:project/findings/:finding', name: 'finding', component: { render: () => null } },
-      { path: '/', name: 'overview', component: { render: () => null } },
+      { path: '/', name: 'projects', component: { render: () => null } },
     ],
   })
   await router.push(path)

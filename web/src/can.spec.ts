@@ -10,9 +10,8 @@ import { describe, expect, it } from 'vitest'
 // the only places that ask of the organization, each with why.
 const ofTheOrganization = new Map([
   ['components/ArchiveBanner.vue', ['projects.manage']], // restoring a project is the organization's admin's alone, as the next five are
+  ['components/ProjectRows.vue', ['projects.manage']],
   ['components/ProjectSwitcher.vue', ['projects.manage']],
-  ['components/ProjectTable.vue', ['projects.manage']],
-  ['pages/OverviewPage.vue', ['projects.manage']],
   ['pages/ProjectsPage.vue', ['projects.manage']],
   ['pages/ProjectSettingsPage.vue', ['projects.manage']],
   ['pages/UploadPage.vue', ['projects.manage']],

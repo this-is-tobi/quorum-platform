@@ -22,7 +22,6 @@ import {
   lookingForProject,
   mapNote,
   mapWhat,
-  medianLine,
   noSummary,
   noValue,
   oldestSentence,
@@ -33,15 +32,13 @@ import {
   readNext,
   seatScale,
   seenWords,
-  staleLine,
   summaryWhat,
-  suppressedPart,
   suppressedUnlisted,
-  tileName,
   unknownProject,
   uploadResult,
   waitCaption,
   waitingIn,
+  waitingInFolder,
   waitingOf,
   waitingTitle,
 } from './dashboard'
@@ -51,18 +48,6 @@ describe('the dashboard\'s words', () => {
     expect(aroundTime('last run #16 of 7b2e4d0 (2h ago, a full result)', '2h ago')).toEqual(['last run #16 of 7b2e4d0 (', ', a full result)'])
     expect(aroundTime('2h ago · 4 kept · no gap', '2h ago')).toEqual(['', ' · 4 kept · no gap'])
     expect(aroundTime('nothing of it', '2h ago')).toEqual(['nothing of it', ''])
-  })
-
-  it('says the median of the decisions, or that none was timed', () => {
-    expect(medianLine(72_000)).toBe('median 1m12s to decide')
-    expect(medianLine(undefined)).toBe('no decision timed yet')
-  })
-
-  it('says what the stale tile is of', () => {
-    expect(staleLine(0)).toBe('none shown 14 days or more')
-    expect(staleLine(3)).toBe('of 3 shown 14 days or more')
-    expect(staleLine(17)).toBe('of 17 shown 14 days or more')
-    expect(staleLine(1204)).toBe('of 1,204 shown 14 days or more')
   })
 
   it('says that a project in the address is none the list holds, as the text the address is', () => {
@@ -161,6 +146,12 @@ describe('the dashboard\'s words', () => {
     expect(waitingIn('1 of 4 waits', `ci${String.fromCharCode(0x202E)}`)).toBe('1 of 4 waits, profile ci<U+202E>')
   })
 
+  it('names a folder\'s link to what waits with what it shows, then the folder, the root by its path', () => {
+    expect(waitingInFolder('7 of 12 wait', 'src/api')).toBe('7 of 12 wait, folder src/api/')
+    expect(waitingInFolder('1 of 1 waits', '.')).toBe('1 of 1 waits, folder ./')
+    expect(waitingInFolder('2 of 3 wait', `src/${String.fromCharCode(0x202E)}`)).toBe('2 of 3 wait, folder src/<U+202E>/')
+  })
+
   it('says which folders the list holds', () => {
     expect(foldersNote(8, 42)).toBe('The 8 folders of 42 with the most to judge. A folder opens its findings.')
     expect(foldersNote(3, 3)).toBe('The folders with the most to judge come first. A folder opens its findings.')
@@ -206,18 +197,13 @@ describe('the dashboard\'s words', () => {
 
   it('says what a project with no run shows', () => {
     expect(firstRunTitle).toBe('Waiting for a first run')
-    expect(emptyDescription('acme-payments', true)).toBe('No result has reached acme-payments yet. Run quorum with -f json and upload the file, or add one step to its CI.')
-    expect(emptyDescription('acme-payments', false)).toBe('No result has reached acme-payments yet. Run quorum with -f json and upload the file.')
+    expect(emptyDescription('acme-payments', true)).toEqual({ before: 'No result has reached acme-payments yet. Run quorum with ', code: '-f json', after: ' and upload the file, or add one step to its CI.' })
+    expect(emptyDescription('acme-payments', false)).toEqual({ before: 'No result has reached acme-payments yet. Run quorum with ', code: '-f json', after: ' and upload the file.' })
     expect(addCiStep).toBe('Add one step to its CI')
   })
 
-  it('keeps the words other pages read: the overview\'s tiles, the default branch and what failed', () => {
+  it('keeps the words other pages read: a figure not known, the default branch and what failed', () => {
     expect(noValue).toBe('—')
-    expect(suppressedPart(1204)).toBe(' · 1,204 suppressed')
-    expect(suppressedPart(0)).toBe('')
-    expect(tileName('Open', '24', '12 undecided')).toBe('Open: 24, 12 undecided')
-    expect(tileName('Judged, last 7 days', '9', undefined)).toBe('Judged, last 7 days: 9')
-    expect(tileName('Undecided', '22', undefined, 'Open the findings')).toBe('Undecided: 22, Open the findings')
     expect(defaultBranch('main')).toBe('default branch main')
     expect(summaryWhat).toBe('the summary')
     expect([mapWhat, foldersWhat, profilesWhat]).toEqual(['the findings by file', 'the findings by folder', 'the findings by profile'])

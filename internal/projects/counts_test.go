@@ -151,7 +151,7 @@ func TestProjectSummaryGainsTheTilesFields(t *testing.T) {
 	// 14 days or more: names (20), token (14) and fetch (40) are undecided; the judged ones and the resolved one were first seen just now.
 	same("the stale ones", stats.Counted{Count: stale.Count, Filter: stale.Filter}, 3, "status:open judgement:undecided age:14-")
 	if stale.Of != 3 || stale.OfFilter == nil || stale.OfFilter.Q != "status:all judgement:all age:14-" {
-		t.Errorf("the stale tile is of %d by %+v, want the 3 findings shown 14 days", stale.Of, stale.OfFilter)
+		t.Errorf("the stale count is of %d by %+v, want the 3 findings shown 14 days", stale.Of, stale.OfFilter)
 	}
 	oldest := got.OldestUndecided
 	if oldest == nil || oldest.Days != 40 || oldest.Profile != "security" || oldest.Level != "" ||

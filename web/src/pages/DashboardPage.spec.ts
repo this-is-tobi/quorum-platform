@@ -78,7 +78,7 @@ function answerAll(body: Project = project) {
   fake.answer('GET /v1/projects/acme-payments/labels', { body: labels })
 }
 
-// `others` are the organization's other projects: with one, the project is not its only, and no card of first steps shows.
+// `others` are the organization's other projects.
 async function page(me: Me = admin, listed: Project | null = project, others: Project[] = []) {
   useSession().me.value = me
   useProjects().list.value = listed === null ? [] : [listed, ...others]
@@ -86,7 +86,7 @@ async function page(me: Me = admin, listed: Project | null = project, others: Pr
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', name: 'overview', component },
+      { path: '/', name: 'projects', component },
       { path: '/projects/:project', name: 'dashboard', component },
       { path: '/projects/:project/findings', name: 'queue', component },
       { path: '/projects/:project/findings/:finding', name: 'finding', component },
@@ -233,9 +233,11 @@ describe('dashboardPage', () => {
       expect(wrapper.get('[role="img"]').attributes('aria-label')).toBe('No finding yet: every seat is empty')
       expect(wrapper.text()).toMatch(/0\s*findings/)
       expect(wrapper.text()).toContain(withCi)
+      expect(wrapper.get('h1 + p code').text()).toBe('-f json')
+      expect(wrapper.get('h1 + p code').classes()).toContain('whitespace-nowrap')
       expect(links(wrapper, 'Upload a result')).toEqual(['/projects/acme-payments/upload'])
       expect(links(wrapper, 'Add one step to its CI')).toEqual(['/projects/acme-payments/settings#results-from-ci'])
-      expect(headings(wrapper)).toEqual([])
+      expect(headings(wrapper)).toEqual(['Three steps to a first judgement'])
     })
 
     it.each([['a triager', triager], ['a viewer', viewer]])('names no step to CI to %s, who cannot manage its trust', async (_who, me) => {
@@ -254,50 +256,52 @@ describe('dashboardPage', () => {
 
       expect(links(wrapper, 'Upload a result')).toEqual([])
       expect(links(wrapper, 'Add one step to its CI')).toEqual([])
-      expect(wrapper.find('section[aria-label="Three steps to a first triage"]').exists()).toBe(false)
+      expect(wrapper.find('section[aria-label="Three steps to a first judgement"]').exists()).toBe(false)
     })
   })
 
-  describe('the card of steps to a first triage', () => {
+  describe('the steps to a first judgement', () => {
     const awaiting = { ...project, summary: { ...summary, lastRun: undefined, open: { total: 0, byProfile: [] } } }
-    const steps = (wrapper: VueWrapper) => wrapper.find('section[aria-label="Three steps to a first triage"]')
+    const steps = (wrapper: VueWrapper) => wrapper.find('section[aria-label="Three steps to a first judgement"]')
+    const other = { ...project, slug: 'acme-web', name: 'Acme web' }
 
-    it('follows the head while the organization\'s only project has no run read, with its first step Done', async () => {
+    it('follow the head while the project has no run read, under a heading, with the first step done', async () => {
       fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
       const wrapper = await page(admin, awaiting)
       const items = steps(wrapper).findAll('li')
 
-      expect(items.map(item => item.find('h2').text())).toEqual(['Add a repository', 'Send a first result', 'Read and triage'])
-      expect(items.map(item => item.text().includes('Done'))).toEqual([true, false, false])
+      expect(steps(wrapper).get('h2').text()).toBe('Three steps to a first judgement')
+      expect(items.map(item => item.get('h3').text())).toEqual(['Add a repository', 'Send a first result', 'Read and judge'])
+      expect(items.map(item => item.text().includes('done'))).toEqual([true, false, false])
+      expect(items[0]!.get('p').text()).toBe('code.example.com/acme/payments, on main.')
       expect(steps(wrapper).find('form').exists()).toBe(false)
       expect(wrapper.find('h1').element.compareDocumentPosition(steps(wrapper).element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
       // The head holds the ways to send a result: the steps say what to do.
       expect(steps(wrapper).findAll('a')).toEqual([])
     })
 
-    it('says the step to its CI in the second step\'s line to the role that may add it, and not to one that may not', async () => {
+    it('say the same to every role, which the head alone tells apart', async () => {
       fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
 
-      const line = async (me: Me) => steps(await page(me, awaiting)).findAll('li')[1]!.find('p').text()
-      expect(await line(admin)).toBe('Upload a first result: run quorum with -f json, then drop the file on Upload, or add one step to its CI.')
-      mounted?.unmount()
-      expect(await line(triager)).toBe('Upload a first result: run quorum with -f json, then drop the file on Upload.')
-      mounted?.unmount()
-      expect(await line(viewer)).toBe('Upload a first result: run quorum with -f json, then drop the file on Upload.')
+      for (const me of [admin, triager, viewer]) {
+        const line = steps(await page(me, awaiting)).findAll('li')[1]!.get('p').text()
+        expect(line).toBe('The next run\'s findings take these seats.')
+        mounted?.unmount()
+      }
     })
 
-    it('leaves once a run is read', async () => {
+    it('are drawn for any project with no run, not for the organization\'s first one alone', async () => {
+      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
+      const wrapper = await page(admin, awaiting, [other])
+
+      expect(steps(wrapper).exists()).toBe(true)
+    })
+
+    it('leave once a run is read', async () => {
       expect(steps(await page()).exists()).toBe(false)
     })
 
-    it('is not drawn for a second project: the organization is past its first', async () => {
-      fake.answer('GET /v1/projects/acme-payments', { body: awaiting })
-      const wrapper = await page(admin, awaiting, [{ ...project, slug: 'acme-web', name: 'Acme web' }])
-
-      expect(steps(wrapper).exists()).toBe(false)
-    })
-
-    it('is not drawn before the project\'s own summary says it has no run', async () => {
+    it('are not drawn before the project\'s own summary says it has no run', async () => {
       let release: () => void = () => undefined
       const held = new Promise<void>((resolve) => { release = resolve })
       platform.current = async (request) => {
@@ -415,7 +419,7 @@ describe('dashboardPage', () => {
     const wrapper = await page(admin, null)
 
     expect(wrapper.find('h1').text()).toBe('No such project: acme-payments is not one you can read.')
-    expect(wrapper.find('a').text()).toBe('Go to the overview')
+    expect(wrapper.find('a').text()).toBe('Go to your projects')
     expect(headings(wrapper)).toEqual([])
     expect(wrapper.findAll('section')).toHaveLength(1)
     expect(wrapper.findAll('[role="alert"]')).toHaveLength(0)

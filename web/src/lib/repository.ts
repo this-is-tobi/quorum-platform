@@ -76,3 +76,8 @@ export function repositoryLink(repository: string): RepositoryLink | undefined {
   const path = `${owner}/${name}`
   return { href: `https://${host.toLowerCase()}/${path}`, host: host.toLowerCase(), path }
 }
+
+/** An address cut after each slash: it breaks there on a narrow screen, never inside a word of it. */
+export function afterSlashes(address: string): string[] {
+  return address.split(/(?<=\/)/)
+}

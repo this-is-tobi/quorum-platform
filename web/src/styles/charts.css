@@ -1,8 +1,8 @@
 /*
  * The marks of the charts (Decision 14): every colour is a class reading a token of tokens.css, never a prop,
  * so the themes, the more-contrast palettes and forced colours reach each mark from one place. Charts never
- * animate. The four judgements differ by their shape as well as their colour, and forced colours tell them by
- * a texture of the system's colours; ChartPatterns draws both kinds of texture once in the shell.
+ * animate. Under forced colours the steps of a ramp, and the judgements of a bar, are told by the system's two
+ * colours and a texture; ChartPatterns draws the chart's one texture once in the shell.
  */
 
 .qp-chart-svg {
@@ -29,46 +29,15 @@ line.qp-grid {
   font-variant-numeric: tabular-nums;
 }
 
-.qp-seg {
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-
-/*
- * Undecided is the mark with an edge, true a solid, not exploitable dotted and false struck, the last two on the
- * card with an edge. A nested svg clips the outer half of an edge in the bars, which leaves it thinner there.
- */
-.qp-m-undecided { fill: var(--qp-mark); stroke: var(--qp-undecided); stroke-width: 1.5px; }
-.qp-m-true { fill: var(--qp-true); }
-.qp-m-not-exploitable { fill: url(#qp-fill-not-exploitable); stroke: var(--qp-not-exploitable); stroke-width: 1.5px; }
-.qp-m-false { fill: url(#qp-fill-false); stroke: var(--qp-false); stroke-width: 1px; }
 .qp-m-count { fill: var(--qp-count); }
 /* The lightest step is close to the card: its edge is what shows where it ends. */
 .qp-m-ramp-1 { fill: var(--qp-ramp-1); stroke: var(--input); stroke-width: 1px; }
 .qp-m-ramp-2 { fill: var(--qp-ramp-2); }
 .qp-m-ramp-3 { fill: var(--qp-ramp-3); }
 
-/* The last piece of a bar or a column is drawn twice, rounded and then square over the half where it starts. */
-.qp-square-start { clip-path: inset(0 50% 0 0); }
+/* The last piece of a column is drawn twice, rounded and then square over the half where it starts. */
 .qp-square-foot { clip-path: inset(50% 0 0 0); }
 
-/* What the textures above are drawn with. */
-.qp-tx-ground { fill: var(--card); }
-.qp-tx-dot { fill: var(--qp-not-exploitable); }
-.qp-tx-strike { fill: var(--qp-false); }
-
-/*
- * The words inside a piece, only where they read at 12px: on the mark, a true solid and the two full neutrals. A
- * count on a texture or on a light step is not written, and the tooltip and the table hold it.
- */
-.qp-on-undecided { fill: var(--qp-mark-ink); }
-.qp-on-true { fill: var(--qp-on); }
-.qp-on-count, .qp-on-ramp-3 { fill: var(--primary-foreground); }
-.qp-on-not-exploitable, .qp-on-false, .qp-on-ramp-1, .qp-on-ramp-2 { display: none; }
-
-.qp-gap { fill: var(--card); }
 .qp-hit { fill: transparent; }
 .qp-mark { cursor: pointer; }
 .qp-mark:focus { outline: none; }
@@ -146,39 +115,6 @@ line.qp-grid {
 .qp-pill-false, .qp-pill-false:hover { color: var(--qp-false); text-decoration-line: line-through; }
 
 /* Where they are laid out. */
-.qp-bar {
-  display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-}
-
-.qp-bar-label {
-  overflow: hidden;
-  min-height: 24px;
-  line-height: 24px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.qp-bar-track {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  min-width: 0;
-}
-
-.qp-bar-track > svg { flex: none; }
-
-.qp-bar-end {
-  font-size: 12px;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .qp-cplot {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr);
@@ -194,29 +130,21 @@ line.qp-grid {
 
 .qp-cplot-next { margin-top: 10px; }
 
-/* More contrast: each piece gets the text colour's outline, and the gaps give way to it. */
+/* More contrast: each piece and swatch gets the text colour's outline. */
 :root[data-contrast="more"] .qp-m { stroke: var(--foreground); stroke-width: 1px; }
-:root[data-contrast="more"] .qp-gap { display: none; }
 :root[data-contrast="more"] .qp-sw { box-shadow: 0 0 0 1px var(--foreground); }
 
 @media (prefers-contrast: more) {
   :root:not([data-contrast]) .qp-m { stroke: var(--foreground); stroke-width: 1px; }
-  :root:not([data-contrast]) .qp-gap { display: none; }
   :root:not([data-contrast]) .qp-sw { box-shadow: 0 0 0 1px var(--foreground); }
 }
 
 /* A label with no room beside its neighbours is not drawn, at any width: the table keeps it. */
 .qp-alt { display: none; }
 
-/* Under 640 pixels the counts inside the pieces go too. */
-@media (max-width: 639px) {
-  .qp-seg { display: none; }
-  .qp-bar { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-}
-
 /*
- * Forced colours: the marks keep their own paint (`forced-color-adjust: none`) so that each judgement can be
- * told by its texture and every other mark by the system's two colours. The legend's swatches are painted the same way.
+ * Forced colours: the marks keep their own paint (`forced-color-adjust: none`) so that each judgement and each
+ * step can be told by its texture and every other mark by the system's two colours. The legend's swatches are painted the same way.
  */
 @media (forced-colors: active) {
   .qp-chart, .qp-legend { forced-color-adjust: none; color: CanvasText; }
@@ -224,12 +152,9 @@ line.qp-grid {
   /* A word that names a theme's colour would keep it over the system's background. */
   .qp-chart :not(a):is(.text-foreground, .text-muted-foreground) { color: CanvasText; }
   .qp-m { stroke: CanvasText; stroke-width: 1px; }
-  .qp-m-undecided, .qp-m-ramp-1 { fill: Canvas; }
-  .qp-m-true, .qp-m-ramp-2 { fill: url(#qp-tx-true); }
-  .qp-m-false { fill: url(#qp-tx-false); }
-  .qp-m-not-exploitable { fill: url(#qp-tx-not-exploitable); }
+  .qp-m-ramp-1 { fill: Canvas; }
+  .qp-m-ramp-2 { fill: url(#qp-tx-ramp-2); }
   .qp-m-count, .qp-m-ramp-3 { fill: CanvasText; }
-  .qp-gap, .qp-seg { display: none; }
   .qp-tick { fill: CanvasText; }
   line.qp-grid, .qp-axis { stroke: GrayText; }
   .qp-reach, .qp-band-likely { stroke: CanvasText; }

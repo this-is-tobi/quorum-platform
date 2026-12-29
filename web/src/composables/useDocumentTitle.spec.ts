@@ -12,8 +12,8 @@ async function titled(path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', component: page, meta: { layout: 'app', crumbs: () => [{ label: 'Overview' }] } },
-      { path: '/projects/:project/runs', component: page, meta: { layout: 'app', crumbs: () => [{ label: 'Overview' }, { label: useProjects().list.value?.[0]?.name ?? 'acme', provisional: useProjects().list.value === null }, { label: 'Runs' }] } },
+      { path: '/', component: page, meta: { layout: 'app', crumbs: () => [{ label: 'Projects' }] } },
+      { path: '/projects/:project/runs', component: page, meta: { layout: 'app', crumbs: () => [{ label: 'Projects' }, { label: useProjects().list.value?.[0]?.name ?? 'acme', provisional: useProjects().list.value === null }, { label: 'Runs' }] } },
     ],
   })
   await router.push(path)
@@ -39,7 +39,7 @@ afterEach(() => {
 describe('useDocumentTitle', () => {
   it('writes the crumbs of the route, last first, then the product, and follows the route', async () => {
     const router = await titled('/')
-    expect(document.title).toBe('Overview · quorum-platform')
+    expect(document.title).toBe('Projects · quorum-platform')
 
     useProjects().list.value = [project]
     await router.push('/projects/acme/runs')

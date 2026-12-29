@@ -2,11 +2,11 @@
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { Button } from '~/components/ui/button'
-import { goToOverview, notFound } from '~/lib/words/shell'
+import { goToProjects, notFound } from '~/lib/words/shell'
 
 /**
  * What the shell shows for an address no route owns (Decision 17): the address that was asked for, as the text
- * it is, since a person typed it or a link carried it, and the way back to the overview. The route catches
+ * it is, since a person typed it or a link carried it, and the way back to the projects page. The route catches
  * every path, whole, so a path holding a hidden character is drawn with its labels.
  */
 const route = useRoute()
@@ -21,8 +21,8 @@ const path = computed(() => `/${[route.params.path ?? []].flat().join('/')}`)
     </h1>
     <div class="mt-4">
       <Button as-child>
-        <RouterLink :to="{ name: 'overview' }">
-          {{ goToOverview }}
+        <RouterLink :to="{ name: 'projects' }">
+          {{ goToProjects }}
         </RouterLink>
       </Button>
     </div>
