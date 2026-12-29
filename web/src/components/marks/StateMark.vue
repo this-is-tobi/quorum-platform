@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { judgementColours } from './colours'
+import StateShape from './StateShape.vue'
 
 /**
  * A judgement as a shape: a ring for undecided, a disc for true, a ring with a dot for not exploitable and a struck
@@ -9,23 +11,11 @@ import { computed } from 'vue'
  */
 const props = withDefaults(defineProps<{ judgement: string, size?: number }>(), { size: 18 })
 
-const colours = {
-  undecided: 'text-(--qp-undecided)',
-  true: 'text-(--qp-true)',
-  'not-exploitable': 'text-(--qp-not-exploitable)',
-  false: 'text-(--qp-false)',
-}
-
-const kind = computed(() => (Object.hasOwn(colours, props.judgement) ? props.judgement : 'undecided') as keyof typeof colours)
+const kind = computed(() => (Object.hasOwn(judgementColours, props.judgement) ? props.judgement : 'undecided') as keyof typeof judgementColours)
 </script>
 
 <template>
-  <svg class="qp-glyph shrink-0 forced-colors:text-[CanvasText]" :class="colours[kind]" :width="size" :height="size" viewBox="0 0 20 20" aria-hidden="true">
-    <circle v-if="kind === 'true'" cx="10" cy="10" r="10" fill="currentColor" />
-    <template v-else>
-      <circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="3" />
-      <circle v-if="kind === 'not-exploitable'" cx="10" cy="10" r="3.6" fill="currentColor" />
-      <path v-else-if="kind === 'false'" d="M5 15L15 5" stroke="currentColor" stroke-width="3" />
-    </template>
+  <svg class="qp-glyph shrink-0 forced-colors:text-[CanvasText]" :class="judgementColours[kind]" :width="size" :height="size" viewBox="0 0 20 20" aria-hidden="true">
+    <StateShape :kind="kind" :x="10" :y="10" :radius="10" />
   </svg>
 </template>
