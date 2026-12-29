@@ -142,6 +142,7 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		"/v1/stats/summary",
 		"/v1/stats/open?by=project",
 		"/v1/stats/open?by=profile&project=acme-payments",
+		"/v1/stats/open?by=folder&project=acme-payments",
 		"/v1/stats/runs?project=acme-payments",
 		// The caps of the two aggregates a person can widen: the runs a graph draws, and the weeks of judgements; and the
 		// runs page's list, at the most runs a page holds.
@@ -166,6 +167,8 @@ func TestStatsAnswerWithinTheirBoundsAt1000FindingsAnd100Runs(t *testing.T) {
 		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall&sort=level&limit=200",
 		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall&sort=first-seen&limit=200",
 		"/v1/projects/acme-payments/findings?q=status%3Aall+judgement%3Aall&sort=file&limit=200",
+		// A folder's findings, which the dashboard lists: every file of the seed sits in src.
+		"/v1/projects/acme-payments/findings?q=status%3Aopen+judgement%3Aall+folder%3Asrc&sort=file&limit=200",
 		"/v1/projects/acme-payments/findings/500?q=status%3Aall+judgement%3Aall&sort=last-seen",
 		"/v1/projects/acme-payments/findings/500?q=status%3Aopen+judgement%3Aundecided&sort=file",
 		"/v1/projects/acme-payments/findings/500/proposals",

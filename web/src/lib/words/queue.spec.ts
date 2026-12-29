@@ -85,6 +85,8 @@ describe('the queue\'s words', () => {
     expect(chips.age(31, 90)).toBe('31 to 90 days old')
     expect(chips.age(31)).toBe('31 days old or more')
     expect(chips.identity).toBe('Possible matches')
+    expect(chips.folder('src/a')).toBe('folder src/a')
+    expect(chips.folder('.')).toBe('at the root')
     expect(chips.suppressed).toBe('suppressed')
     expect(chips.withSuppressed).toBe('with suppressed')
     expect(removeFilter('Run #16')).toBe('Remove the filter Run #16')

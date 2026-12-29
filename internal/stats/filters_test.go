@@ -1,6 +1,7 @@
 package stats
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/quorum-platform/internal/findings"
@@ -28,6 +29,11 @@ func TestQueueOfWritesTheFilterOrNoneAtAll(t *testing.T) {
 	if got := queueOf("", "status:all"); got == nil || got.Project != "" {
 		t.Errorf("queueOf with no project = %+v, want the queue across projects", got)
 	}
+	// The most the API takes for a line is counted in characters, not bytes.
+	longest := strings.Repeat("é", findings.MaxLine-len("folder:"))
+	if got := queueOf("alpha", "folder:"+longest); got == nil {
+		t.Errorf("queueOf of a line of %d characters is none, want the filter: the API takes it", findings.MaxLine)
+	}
 	for name, words := range map[string][]string{
 		"a value with a space":        {"status:open", "profile:two words"},
 		"a value with a tab":          {"profile:a\tb"},
@@ -37,6 +43,7 @@ func TestQueueOfWritesTheFilterOrNoneAtAll(t *testing.T) {
 		"every profile named as one":  {"profile:all"},
 		"a value of white space only": {"file: "},
 		"a no-break space in a value": {"profile:a" + string(rune(0xA0)) + "b"},
+		"a line the API takes not":    {"folder:" + longest + "é"},
 	} {
 		if got := queueOf("alpha", words...); got != nil {
 			t.Errorf("queueOf(%s) = %+v, want none: a filter that does not say what it counts is no filter", name, got)
@@ -48,7 +55,7 @@ func TestQueueOfWritesTheFilterOrNoneAtAll(t *testing.T) {
 func TestEveryWordTheAggregatesWriteIsOneTheQueueParses(t *testing.T) {
 	for _, line := range []string{
 		wordOpen, wordAnyStatus, wordAnyJudgement, wordUndecided, wordTrue, wordFalse, wordNotExploitable, wordUnreviewed, wordKept,
-		profileWord + "security", levelWord + "high", levelWord + "unreviewed", newWord + "16", ageWords(8, nil), ageWords(0, new(7)),
+		folderWord + "src/a", folderWord + ".", profileWord + "security", levelWord + "high", levelWord + "unreviewed", newWord + "16", ageWords(8, nil), ageWords(0, new(7)),
 	} {
 		if _, err := findings.ParseFilter(line); err != nil {
 			t.Errorf("the queue refuses %q, which the aggregates write: %v", line, err)

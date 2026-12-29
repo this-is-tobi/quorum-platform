@@ -196,7 +196,7 @@ type FindingPage struct {
 
 type queueInput struct {
 	Project string `path:"project" doc:"The project's slug."`
-	Q       string `query:"q" maxLength:"500" doc:"The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown."`
+	Q       string `query:"q" maxLength:"500" doc:"The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, folder, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown."`
 	Sort    Sort   `query:"sort" enum:"level,first-seen,last-seen,file" default:"level" doc:"The order: level (high first, then the most recently seen), first-seen (the oldest first), last-seen (the most recently seen first) or file (by path, then line). Each ends in the finding's number."`
 	Cursor  string `query:"cursor" maxLength:"4096" doc:"The next of a page before, as that page gave it. It holds for the sort that page was read in."`
 	Limit   int32  `query:"limit" default:"50" minimum:"1" maximum:"200" doc:"How many findings a page holds."`
@@ -316,7 +316,7 @@ func queueParams(in scope, f Filter, sort Sort, now time.Time) db.QueueRowsParam
 		texts = []string{}
 	}
 	return db.QueueRowsParams{
-		AllProjects: in.reach.All, Projects: in.reach.Projects, ProjectID: in.project, ProjectSlug: in.slug, Now: now, Status: f.Status, Judgement: f.Judgement, Profile: f.Profile, File: f.File, Texts: texts,
+		AllProjects: in.reach.All, Projects: in.reach.Projects, ProjectID: in.project, ProjectSlug: in.slug, Now: now, Status: f.Status, Judgement: f.Judgement, Profile: f.Profile, File: f.File, Folder: f.Folder, Texts: texts,
 		List: f.List, Level: f.Level, Run: f.Run, NewIn: f.New, AgeFrom: f.AgeFrom, AgeTo: f.AgeTo, Identity: f.Identity,
 		Suppression: suppressionOf(f), Sort: string(sort),
 	}
@@ -334,7 +334,7 @@ func suppressionOf(f Filter) string {
 func countsParams(p db.QueueRowsParams) db.QueueCountsParams {
 	return db.QueueCountsParams{
 		AllProjects: p.AllProjects, Projects: p.Projects,
-		Status: p.Status, Judgement: p.Judgement, Now: p.Now, Profile: p.Profile, File: p.File, Texts: p.Texts, Level: p.Level, Run: p.Run,
+		Status: p.Status, Judgement: p.Judgement, Now: p.Now, Profile: p.Profile, File: p.File, Folder: p.Folder, Texts: p.Texts, Level: p.Level, Run: p.Run,
 		NewIn: p.NewIn, AgeFrom: p.AgeFrom, AgeTo: p.AgeTo, Identity: p.Identity, Suppression: p.Suppression, List: p.List, Sort: p.Sort,
 		ProjectID: p.ProjectID, ProjectSlug: p.ProjectSlug, Number: p.Number,
 	}

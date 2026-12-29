@@ -2988,11 +2988,11 @@
             "description": "Of those, the ones judged false, that are not suppressed."
           },
           "key": {
-            "description": "The project's slug or the profile's id.",
+            "description": "The project's slug, the profile's id, or the folder's path, . for the root.",
             "type": "string"
           },
           "label": {
-            "description": "The project's name, or the profile's id.",
+            "description": "The project's name, the profile's id or the folder's path; the slug for a total.",
             "type": "string"
           },
           "notExploitable": {
@@ -3045,16 +3045,26 @@
             "description": "What the groups are of.",
             "enum": [
               "project",
-              "profile"
+              "profile",
+              "folder"
             ],
             "type": "string"
           },
+          "folders": {
+            "description": "How many folders hold an open finding; the groups are the eight with most to judge.",
+            "format": "int64",
+            "type": "integer"
+          },
           "groups": {
-            "description": "Groups with an open finding, by undecided, then open, then key.",
+            "description": "Groups with an open finding, by undecided, then open, then key in byte order for folders.",
             "items": {
               "$ref": "#/components/schemas/OpenGroup"
             },
             "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/OpenGroup",
+            "description": "The project's own counts, for the profiles or the folders of one."
           }
         },
         "required": [
@@ -6635,12 +6645,12 @@
             }
           },
           {
-            "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown.",
+            "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, folder, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown.",
             "explode": false,
             "in": "query",
             "name": "q",
             "schema": {
-              "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown.",
+              "description": "The filter line as the person typed it: status:open  judgement:undecided  profile:all, and the words status, judgement, profile, list, file, folder, level, run, new, age, identity and suppression, with free text. An unknown word is 422 filter.unknown.",
               "maxLength": 500,
               "type": "string"
             }
@@ -8229,27 +8239,28 @@
         "operationId": "get-stats-open",
         "parameters": [
           {
-            "description": "The groups: every project's, or one project's profiles.",
+            "description": "The groups: every project's, or one project's profiles or folders. A folder is the one a file sits in, not those above it.",
             "explode": false,
             "in": "query",
             "name": "by",
             "required": true,
             "schema": {
-              "description": "The groups: every project's, or one project's profiles.",
+              "description": "The groups: every project's, or one project's profiles or folders. A folder is the one a file sits in, not those above it.",
               "enum": [
                 "project",
-                "profile"
+                "profile",
+                "folder"
               ],
               "type": "string"
             }
           },
           {
-            "description": "The project's slug: required by profile, and not given by project.",
+            "description": "The project's slug: required by profile and folder, and not given by project.",
             "explode": false,
             "in": "query",
             "name": "project",
             "schema": {
-              "description": "The project's slug: required by profile, and not given by project.",
+              "description": "The project's slug: required by profile and folder, and not given by project.",
               "maxLength": 64,
               "type": "string"
             }
@@ -8277,7 +8288,7 @@
             "description": "Error"
           }
         },
-        "summary": "The open findings by judgement, for each project or each profile of one",
+        "summary": "The open findings by judgement, for each project, or each profile or folder of one",
         "tags": [
           "stats"
         ],

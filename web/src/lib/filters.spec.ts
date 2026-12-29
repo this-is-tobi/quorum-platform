@@ -4,6 +4,10 @@ import { defaultQ, filterLink, isFiltered, parseQ, parseSort, queueQuery, runQue
 
 const page = { render: () => null }
 
+// Built in code, since neither can be seen in a file: U+FEFF, which parts no words, and U+0085, which parts them.
+const mark = String.fromCharCode(0xFEFF)
+const nextLine = String.fromCharCode(0x85)
+
 function routerWith(...names: string[]) {
   return createRouter({
     history: createMemoryHistory(),
@@ -81,6 +85,21 @@ describe('parseQ', () => {
     expect(parseQ('status:closed')).toMatchObject({ status: 'open', rest: 'status:closed' })
   })
 
+  it('draws the folder word, and leaves one with no folder in rest', () => {
+    expect(parseQ('folder:src/a').folder).toBe('src/a')
+    expect(parseQ('folder:.')).toMatchObject({ folder: '.', rest: '' })
+    expect(parseQ('folder: free')).toMatchObject({ rest: 'folder: free' })
+    expect(parseQ(defaultQ).folder).toBeUndefined()
+  })
+
+  it('parts a line where the server does: U+FEFF stays in a name, and U+0085 parts two words', () => {
+    const line = `status:open judgement:all file:src/a${mark}b/x.ts folder:src/a${mark}b`
+
+    expect(writeQ(parseQ(line))).toBe(line)
+    expect(parseQ(line)).toMatchObject({ file: `src/a${mark}b/x.ts`, folder: `src/a${mark}b`, rest: '' })
+    expect(parseQ(`folder:src${nextLine}free`)).toMatchObject({ folder: 'src', rest: 'free' })
+  })
+
   it('takes the last of a word said twice', () => {
     expect(parseQ('judgement:true judgement:false')).toMatchObject({ judgement: 'false', rest: '' })
   })
@@ -121,6 +140,8 @@ describe('writeQ', () => {
       'status:open judgement:all suppression:suppressed',
       'status:open judgement:all suppression:all',
       'status:open judgement:undecided identity:proposed suppression:all project:acme owner:me',
+      'status:open judgement:all folder:src/a',
+      'status:open judgement:undecided list:all file:x folder:. run:16',
     ]) {
       expect(writeQ(parseQ(q)), q).toBe(q)
     }

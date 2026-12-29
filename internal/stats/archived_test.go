@@ -16,7 +16,7 @@ func TestTheOrganizationsAggregatesLeaveArchivedProjectsOut(t *testing.T) {
 		"/v1/stats/summary", "/v1/stats/open?by=project", "/v1/stats/age", "/v1/stats/judgement-time", "/v1/attention",
 	}
 	beta := []string{
-		"/v1/stats/open?by=profile&project=beta", "/v1/stats/age?project=beta", "/v1/stats/judgement-time?project=beta",
+		"/v1/stats/open?by=profile&project=beta", "/v1/stats/open?by=folder&project=beta", "/v1/stats/age?project=beta", "/v1/stats/judgement-time?project=beta",
 		"/v1/attention?project=beta", "/v1/stats/runs?project=beta", "/v1/stats/held?by=level&project=beta",
 	}
 	bodies := func(paths []string) map[string]string {

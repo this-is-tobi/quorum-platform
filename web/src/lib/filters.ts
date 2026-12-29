@@ -28,6 +28,8 @@ export interface FilterState {
   profile: string
   level: 'all' | 'high' | 'medium' | 'low' | 'unreviewed'
   file: string
+  /** The folder a finding's file sits in, exactly, `.` for the repository's root, which a count of a folder asks for. */
+  folder?: string
   discarded: boolean
   run?: number
   newIn?: number
@@ -53,6 +55,14 @@ const keyed = /^([A-Z][\w-]*):(.*)$/i
 const runNumber = /^\d{1,9}$/
 const ageShape = /^(\d{1,9})-(\d{1,9})?$/
 
+// What parts two words of a line: Unicode's White_Space, which is what Go's unicode.IsSpace holds and so what the
+// server splits on. Not \s, which has U+FEFF and lacks U+0085: a name that holds the first would be cut in two here
+// and not there, and the next change of a control would rewrite the line into one that lists something else.
+const space = /\p{White_Space}+/u
+
+/** The words of a filter line, or of what is typed into one, parted where the server parts them. */
+export const wordsOf = (line: string): string[] => line.split(space).filter(word => word !== '')
+
 const oneOf = <T extends string>(values: readonly T[], value: string): value is T => (values as readonly string[]).includes(value)
 
 function readAge(value: string): FilterState['age'] {
@@ -73,7 +83,7 @@ function readAge(value: string): FilterState['age'] {
 export function parseQ(q: string): FilterState {
   const state: FilterState = { status: 'open', judgement: 'undecided', profile: 'all', level: 'all', file: '', discarded: false, rest: '' }
   const rest: string[] = []
-  for (const word of q.split(/\s+/).filter(candidate => candidate !== '')) {
+  for (const word of wordsOf(q)) {
     const found = keyed.exec(word)
     const key = found?.[1]
     const value = found?.[2] ?? ''
@@ -89,6 +99,8 @@ export function parseQ(q: string): FilterState {
       state.discarded = true
     } else if (key === 'file' && value !== '') {
       state.file = value
+    } else if (key === 'folder' && value !== '') {
+      state.folder = value
     } else if ((key === 'run' || key === 'new') && runNumber.test(value) && Number(value) >= 1) {
       state[key === 'run' ? 'run' : 'newIn'] = Number(value)
     } else if (key === 'age' && readAge(value) !== undefined) {
@@ -107,7 +119,7 @@ export function parseQ(q: string): FilterState {
   return state
 }
 
-/** The line the bar writes, in one order: status, judgement, profile, level, list, file, run, new, age, identity, suppression, project, then `rest`. */
+/** The line the bar writes, in one order: status, judgement, profile, level, list, file, folder, run, new, age, identity, suppression, project, then `rest`. */
 export function writeQ(state: FilterState): string {
   return [
     `status:${state.status}`,
@@ -116,6 +128,7 @@ export function writeQ(state: FilterState): string {
     state.level === 'all' ? '' : `level:${state.level}`,
     state.discarded ? 'list:all' : '',
     state.file === '' ? '' : `file:${state.file}`,
+    state.folder === undefined ? '' : `folder:${state.folder}`,
     state.run === undefined ? '' : `run:${state.run}`,
     state.newIn === undefined ? '' : `new:${state.newIn}`,
     state.age === undefined ? '' : `age:${state.age.from}-${state.age.to ?? ''}`,

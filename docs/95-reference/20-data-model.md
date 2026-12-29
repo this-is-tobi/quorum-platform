@@ -1,6 +1,6 @@
 # The data model
 
-The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by twenty migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
+The platform keeps everything in one PostgreSQL database, 16 or later, whose schema is built by twenty-one migrations embedded in the binary. This page is what those migrations make: the tables, the rule that holds every row of them to one organization, the two roles that connect, and what is kept for later releases.
 
 **Every table forces row-level security, and the role the server connects as owns none of them.** A query that forgets to name its organization reads nothing and writes nothing, whatever the code around it does.
 
@@ -30,6 +30,7 @@ Every table but `organizations` holds an `org_id`. Identifiers are `uuid`s from 
 | `00018_audit_trail` | `audit_entries`, `audit_checks` | The organization's audit trail, one chain: each entry has a number, `seq`, from 1 with no gap, who acted, what was done to what, a `detail` of codes, ids and numbers, the hash of the entry before it and its own ([the audit trail](../30-security/40-the-audit-trail.md) says how a hash is made and checked). An entry refers to no person, binding or project by a foreign key, so that the trail outlives what it names, and a check holds that a person and a CI job have an id and that a rule and the platform have none. `audit_checks` holds what [each check of the chain](../30-security/40-the-audit-trail.md#the-daily-check) found: the number and the hash of the last entry that held, and the first that did not with why, `changed`, `unlinked` or `missing`, both set or both null. Both force row-level security with the `tenant` policy. The rollback deletes the trail |
 | `00019_step_up` | `sessions`, `logins` | How recent a sign-in is. `sessions` gains `auth_at`, when the person signed in, by the provider's word or as the code of one machine was typed: a session begun before it, or whose provider does not say, holds none, and its person signs in again before they [change who can do what](../30-security/30-sign-in.md#confirming-it-is-you). `logins` gains `step_up_person` and `step_up_session`, whom a sign-in begun to confirm a person must be of and the hash of the session it ends, both set or both null. The rollback drops the three columns |
 | `00020_label_answers` | `label_answers` | What a person said of a finding's claim [before the platform showed them the verdict](../20-using/34-blind-labels-and-exports.md), `blind`, and what they said once after, `revised`: `true`, `false`, `not-exploitable` or `unsure`, with how long they took. A row names the finding and the occurrence whose claim the person read, one for each finding, person and stage, and is never changed. It forces row-level security with the `tenant` policy. The rollback deletes the labels |
+| `00021_folder_of` | `folder_of` | The folder a file sits in: what a path holds before its last slash, `.` for a file at the repository's root and `/` for one whose only slash begins its path, so it is never empty. The open findings of a project are counted by it, and the queue's [`folder` word](../20-using/10-the-queue-and-triage.md#the-queue) compares a finding with it, so that a count and its list cannot disagree. It reads no table, is `immutable` and `parallel safe`, and has no grant of its own, as the functions of `00008_finding_state` have none |
 
 Each migration has its `-- +goose Down`, which drops what it made. A down migration is run by hand and never by the platform.
 
@@ -109,10 +110,10 @@ quorum-platform migrate down-to <version>  # by hand: back to a version, 0 for n
 ```
 
 ```text
-migrated the database from 0 to 20; organization default
+migrated the database from 0 to 21; organization default
 ```
 
-`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 20; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
+`migrate` is run with the owner's credentials, once, before the server: on a cluster in an init container of each pod, under Compose in a one-shot service. It takes a lock the database holds for as long as it runs, so two pods that start together migrate once, and the second finds nothing left to do and says `the database is already at 21; organization default`. It writes the organization, named by `QUORUM_PLATFORM_ORGANIZATION`, and the `deployment` row when there are none, with the organization bound in the same transaction, and renames the organization when the setting changed.
 
 A database that does not answer is waited for, every second, for five minutes. After that `migrate` exits with code 1:
 
@@ -134,8 +135,8 @@ The server looks at the database every five seconds, and `/readyz` answers 503 w
 | Reason | When |
 | --- | --- |
 | `the database did not answer` | The database cannot be reached, or does not answer within three seconds. It is ready again as soon as it answers |
-| `the database's schema 0019 is older than this binary's 0020: run quorum-platform migrate` | The migration was not run |
-| `the database's schema 0021 is newer than this binary's 0020: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
+| `the database's schema 0020 is older than this binary's 0021: run quorum-platform migrate` | The migration was not run |
+| `the database's schema 0022 is newer than this binary's 0021: roll the platform forward` | The platform was rolled back and the schema was not: a rollback never serves a schema it does not know |
 
 The words keep to the kind of failure. What the database said, a timeout, a refused connection or a grant that was taken away, is in the log, on the record that says the database is not ready, under `cause`.
 
