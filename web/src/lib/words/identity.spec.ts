@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { identityWords, matchesAnswered, mergedBanner, openCanonical, proposalCard, proposalLead } from './identity'
+import { identityParts, matchesAnswered, mergedBanner, openCanonical, proposalCard, proposalLead } from './identity'
 
 type Proposal = components['schemas']['Proposal']
 
@@ -16,34 +16,47 @@ const proposal: Proposal = {
   run: 20,
 }
 
-describe('the identity words of a finding\'s head', () => {
+describe('the identity of a finding, as its facts say it', () => {
+  const said = (given: Parameters<typeof identityParts>[0]) => identityParts(given).map(part => 'finding' in part ? `#${part.finding}` : part.text).join('')
+
   it('says a finding with a proposal that waits is possibly the same as the other side, whichever side it is', () => {
-    expect(identityWords({ aliases: [], proposal: { id: proposal.id, other: 123, role: 'new' } })).toBe('identity: possibly the same as #123')
-    expect(identityWords({ aliases: [], proposal: { id: proposal.id, other: 130, role: 'candidate' } })).toBe('identity: possibly the same as #130')
+    expect(said({ aliases: [], proposal: { id: proposal.id, other: 123, role: 'new' } })).toBe('possibly the same as #123')
+    expect(said({ aliases: [], proposal: { id: proposal.id, other: 130, role: 'candidate' } })).toBe('possibly the same as #130')
   })
 
   it('says a finding no proposal waits for is exact', () => {
-    expect(identityWords({ aliases: [] })).toBe('identity: exact')
+    expect(said({ aliases: [] })).toBe('exact')
   })
 
   it('says the findings merged into one, in the order the platform gave them', () => {
-    expect(identityWords({ aliases: [130] })).toBe('identity: exact, with #130 merged')
-    expect(identityWords({ aliases: [130, 131] })).toBe('identity: exact, with #130 and #131 merged')
-    expect(identityWords({ aliases: [130, 131, 140] })).toBe('identity: exact, with #130, #131 and #140 merged')
+    expect(said({ aliases: [130] })).toBe('exact, with #130 merged')
+    expect(said({ aliases: [130, 131] })).toBe('exact, with #130 and #131 merged')
+    expect(said({ aliases: [130, 131, 140] })).toBe('exact, with #130, #131 and #140 merged')
   })
 
   it('says the proposal first when a finding has both', () => {
-    expect(identityWords({ aliases: [130], proposal: { id: proposal.id, other: 150, role: 'candidate' } })).toBe('identity: possibly the same as #150')
+    expect(said({ aliases: [130], proposal: { id: proposal.id, other: 150, role: 'candidate' } })).toBe('possibly the same as #150')
+  })
+
+  it('gives each finding it names apart, which a page draws as a link', () => {
+    expect(identityParts({ aliases: [130, 131] }).filter(part => 'finding' in part)).toEqual([{ finding: 130 }, { finding: 131 }])
+    expect(identityParts({ aliases: [], proposal: { id: proposal.id, other: 123, role: 'new' } })).toEqual([{ text: 'possibly the same as ' }, { finding: 123 }])
   })
 })
 
 describe('the proposal card\'s words', () => {
+  const leadOf = (side: 'new' | 'candidate') => Object.values(proposalLead(proposal, side)).join('')
+
   it('leads, on the new finding, with what it may be, after an edit, and what both findings share', () => {
-    expect(proposalLead(proposal, 'new')).toBe('This finding may be #123 after an edit: the same profile, file, category and function, handleUpload. Confirm to make them one finding, keeping #123\'s history and triage; split to keep them apart.')
+    expect(leadOf('new')).toBe('This finding may be #123 after an edit: the same profile, file, category and function, handleUpload. Confirm to make them one finding, keeping #123\'s history and triage; split to keep them apart.')
+  })
+
+  it('gives the function both findings share apart from the sentence, for it to be drawn as code', () => {
+    expect(proposalLead(proposal, 'new').code).toBe('handleUpload')
   })
 
   it('leads, on the older finding, with the new one that may be it, and the rest the same', () => {
-    expect(proposalLead(proposal, 'candidate')).toBe('#130 may be this finding after an edit: the same profile, file, category and function, handleUpload. Confirm to make them one finding, keeping #123\'s history and triage; split to keep them apart.')
+    expect(leadOf('candidate')).toBe('#130 may be this finding after an edit: the same profile, file, category and function, handleUpload. Confirm to make them one finding, keeping #123\'s history and triage; split to keep them apart.')
   })
 
   it('names the card, the two blocks of evidence, the two buttons and the two things done', () => {

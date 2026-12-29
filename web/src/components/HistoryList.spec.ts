@@ -33,8 +33,16 @@ describe('historyList', () => {
     const wrapper = mount(HistoryList, { props: { runs: 2, items: [item(1), item(2, { state: 'not-seen' })] } })
 
     const [seen, found] = wrapper.findAll('li')
-    expect(seen!.classes()).toContain('before:bg-card')
+    expect(seen!.classes()).toContain('before:bg-background')
     expect(found!.classes()).toContain('before:bg-foreground')
+  })
+
+  it('tells the two dots apart under forced colours by system colours, which keep a fill that says something', () => {
+    const wrapper = mount(HistoryList, { props: { runs: 2, items: [item(1), item(2, { state: 'not-seen' })] } })
+
+    const [seen, found] = wrapper.findAll('li')
+    expect(found!.classes()).toContain('forced-colors:before:bg-[CanvasText]')
+    expect(seen!.classes()).toContain('forced-colors:before:bg-[Canvas]')
   })
 
   it('shows the first ten runs, then Show all <r> runs shows the rest and puts the focus on the first it added', async () => {
@@ -71,6 +79,12 @@ describe('historyList', () => {
     expect(oldest!.get('a').attributes('href')).toBe('/projects/example-project/runs/3')
     expect(oldest!.findAll('a')).toHaveLength(1)
     expect(oldest!.findAll('.font-mono').map(path => path.text())).toEqual(['src/a.ts'])
+  })
+
+  it('draws a run\'s link as the finding page\'s other links are drawn, underlined in the link\'s colour', () => {
+    const wrapper = mount(HistoryList, { props: { runs: 1, items: [item(24)] } })
+
+    expect(wrapper.get('a').classes()).toEqual(expect.arrayContaining(['text-link', 'underline']))
   })
 
   it('draws a path and a scanner\'s name as the text they are', () => {

@@ -101,6 +101,7 @@ describe('suppressDialog', () => {
   it('holds a note of at most 2,000 characters and forgets what was typed when it opens again', async () => {
     await dialog()
     expect(note().maxLength).toBe(2000)
+    expect(note().getAttribute('rows')).toBe('2')
 
     radioNamed('On the date alone').click()
     note().value = 'Typed.'

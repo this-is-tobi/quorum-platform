@@ -27,6 +27,14 @@ const banner = (page: Page) => page.locator('[data-slot="merged-banner"]')
 const question = (page: Page) => page.locator('[role="alertdialog"]')
 const answer = (page: Page, which: 'confirm' | 'split') => page.locator(`[data-action="${which}"]`)
 const claim = (page: Page) => page.locator('#f-claim')
+// A fact of `What is known of it`, by its name, and the three that say what the finding is known by.
+const fact = (page: Page, term: string) => page.locator('dt', { hasText: new RegExp(`^\\s*${term}\\s*$`) }).locator('xpath=following-sibling::dd[1]')
+
+async function expectKnown(page: Page, firstSeen: string, lastSeen: string, identity: string) {
+  await expect(fact(page, 'First seen')).toHaveText(firstSeen)
+  await expect(fact(page, 'Last seen')).toHaveText(lastSeen)
+  await expect(fact(page, 'Identity')).toHaveText(identity)
+}
 // The numbers of the findings a filter lists, in the order of their numbers: the queue's own order is its sort's.
 const listed = (project: string, q: string) => queueOf(admin, project, q).then(rows => rows.map(row => row.number).sort((a, b) => a - b))
 
@@ -55,7 +63,7 @@ test('a person confirms a proposal and the two findings become one', async ({ pa
   // The new finding's page says what the platform asks, and draws the two findings' evidence side by side.
   await page.locator('tbody tr[data-key]').filter({ hasText: new RegExp(`#${fresh}\\b`) }).getByRole('link').first().click()
   await expect(claim(page)).toBeVisible()
-  await expect(page.getByText(`first seen run #2 · in 1 run · identity: possibly the same as #${older}`)).toBeVisible()
+  await expectKnown(page, 'run #2', 'run #2, found in 1 run', `possibly the same as #${older}`)
   await expect(proposal(page).locator('h2')).toHaveText('Possibly the same finding')
   await expect(proposal(page)).toContainText(`This finding may be #${older} after an edit: the same profile, file, category and function, handleUpload.`)
   await expect(proposal(page).locator('h3')).toHaveText([`#${fresh}, new in run #2`, `#${older}, last seen in run #1`])
@@ -85,18 +93,18 @@ test('a person confirms a proposal and the two findings become one', async ({ pa
   await expect(claim(page)).toBeFocused()
   await expect(proposal(page)).toHaveCount(0)
   await expect(page.locator('[data-action]')).toHaveCount(0)
-  await expect(page.locator('#triage').getByRole('button')).toHaveCount(0)
+  await expect(page.getByRole('radio')).toHaveCount(0)
   await expect(page.getByText(/^Your role, .+, cannot/)).toHaveCount(0)
 
   // The queue holds one finding of the two, and none waits for an answer.
   expect(await listed(slug, 'status:all judgement:all')).toEqual([older])
   expect(await listed(slug, 'status:all judgement:all identity:proposed')).toEqual([])
 
-  // The banner's link opens the finding that answers for it, whose head says what was merged into it, and whose runs are both.
+  // The banner's link opens the finding that answers for it, whose facts say what was merged into it, and whose runs are both.
   await banner(page).getByRole('link', { name: `Open #${older}`, exact: true }).click()
   // The link keeps the queue the person came from, so that the finding's pager still walks it.
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/findings/${older}\\?q=`))
-  await expect(page.getByText(`first seen run #1 · in 2 runs · identity: exact, with #${fresh} merged`)).toBeVisible()
+  await expectKnown(page, 'run #1', 'run #2, found in 2 runs', `exact, with #${fresh} merged`)
   await expect(banner(page)).toHaveCount(0)
 })
 
@@ -113,10 +121,10 @@ test('a split proposal leaves both findings listed', async ({ page }) => {
   await expect(proposal(page)).toHaveCount(0)
   await expect(question(page)).toHaveCount(0)
   await expect(claim(page)).toBeFocused()
-  await expect(page.getByText(`first seen run #2 · in 1 run · identity: exact`)).toBeVisible()
+  await expectKnown(page, 'run #2', 'run #2, found in 1 run', 'exact')
   await expect(banner(page)).toHaveCount(0)
-  // The finding is still one to triage: its buttons stay.
-  await expect(page.locator('#triage').getByRole('button', { name: 'Mark true', exact: true })).toBeVisible()
+  // The finding is still one to triage: its form stays.
+  await expect(page.getByRole('radio', { name: 'True', exact: true })).toBeVisible()
 
   // Both findings are listed, and nothing proposes them again.
   expect(await listed(slug, 'status:all judgement:all')).toEqual([older, fresh])
@@ -128,7 +136,7 @@ test('a split proposal leaves both findings listed', async ({ page }) => {
 
   // The older finding's page no longer says a proposal waits.
   await page.goto(`/projects/${slug}/findings/${older}`)
-  await expect(page.getByText('first seen run #1 · in 1 run · identity: exact', { exact: true })).toBeVisible()
+  await expectKnown(page, 'run #1', 'run #1, found in 1 run', 'exact')
   await expect(proposal(page)).toHaveCount(0)
 })
 
@@ -145,5 +153,5 @@ test('tells a viewer which roles can answer, draws no button, and tells the olde
   await openFinding(page, slug, older)
   await expect(proposal(page)).toContainText(`#${fresh} may be this finding after an edit: the same profile, file, category and function, handleUpload.`)
   await expect(answer(page, 'confirm')).toHaveText('Confirm: one finding')
-  await expect(page.getByText(`first seen run #1 · in 1 run · identity: possibly the same as #${fresh}`)).toBeVisible()
+  await expectKnown(page, 'run #1', 'run #1, found in 1 run', `possibly the same as #${fresh}`)
 })

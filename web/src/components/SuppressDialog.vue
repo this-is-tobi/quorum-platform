@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import type { Draft } from '~/lib/decision'
 import { computed, nextTick, ref, useId, watch } from 'vue'
+import CheckRow from '~/components/CheckRow.vue'
+import ChoiceRow from '~/components/ChoiceRow.vue'
 import ExpiryNote from '~/components/ExpiryNote.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { Checkbox } from '~/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { Field, FieldLabel, FieldLegend, FieldSet } from '~/components/ui/field'
-import { Label } from '~/components/ui/label'
-import { RadioGroup, RadioGroupItem } from '~/components/ui/radio-group'
+import { RadioGroup } from '~/components/ui/radio-group'
 import { Textarea } from '~/components/ui/textarea'
 import { useSession } from '~/composables/useSession'
 import { maxNote } from '~/lib/decision'
@@ -104,14 +104,13 @@ function record() {
       <form class="grid gap-4" @submit.prevent="record">
         <ExpiryNote field="suppressionDays" :words="until" :never="never ? words.neverExpires : ''" />
         <FieldSet class="gap-2">
-          <FieldLegend :id="`${id}-legend`" variant="label" class="mb-0">
+          <FieldLegend :id="`${id}-legend`" variant="label" class="mb-2 font-semibold data-[variant=label]:text-[15px]">
             {{ words.rechecks.legend }}
           </FieldLegend>
           <RadioGroup v-model="recheck" :aria-labelledby="`${id}-legend`" class="gap-2" :aria-invalid="refused ? 'true' : undefined" :aria-describedby="describedBy || undefined">
-            <Label v-for="option in words.rechecks.options" :key="option.value" :for="`${id}-${option.value}`" class="hover:bg-muted/60 has-[[data-state=checked]]:border-foreground has-[[data-state=checked]]:bg-muted cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 leading-5 font-normal transition-colors">
-              <RadioGroupItem :id="`${id}-${option.value}`" :value="option.value" class="size-6" />
-              <span class="pt-0.5">{{ option.words }}</span>
-            </Label>
+            <ChoiceRow v-for="option in words.rechecks.options" :id="`${id}-${option.value}`" :key="option.value" :value="option.value">
+              {{ option.words }}
+            </ChoiceRow>
           </RadioGroup>
           <p v-if="unrechecked" :id="`${id}-never`" role="alert" class="text-destructive text-sm">
             {{ words.neverNeedsRecheck }}
@@ -120,15 +119,14 @@ function record() {
             <ShownText :text="refusal" />
           </p>
         </FieldSet>
-        <Label v-if="mayNever" :for="`${id}-never-expire`" class="cursor-pointer items-start gap-2.5 leading-5 font-normal">
-          <Checkbox :id="`${id}-never-expire`" v-model="never" class="size-6" />
-          <span class="pt-0.5">{{ words.never }}</span>
-        </Label>
-        <Field>
-          <FieldLabel :for="`${id}-note`">
+        <CheckRow v-if="mayNever" :id="`${id}-never-expire`" v-model="never">
+          {{ words.never }}
+        </CheckRow>
+        <Field class="gap-1.5">
+          <FieldLabel :for="`${id}-note`" class="text-[15px] font-semibold">
             {{ words.note }}
           </FieldLabel>
-          <Textarea :id="`${id}-note`" v-model="note" rows="3" :maxlength="maxNote" class="field-sizing-fixed" />
+          <Textarea :id="`${id}-note`" v-model="note" rows="2" :maxlength="maxNote" class="field-sizing-fixed min-h-[66px]" />
         </Field>
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">

@@ -91,19 +91,25 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
   for (const { name, input, showHidden } of wellFormed) {
     const row = rowOf(input)
     await page.goto(findingPath(row.number))
-    await expect(page.locator('[data-slot="finding-head"]')).toContainText('security · high · unchecked-input')
+    await expect(page.locator('[data-slot="finding-head"] h1 + p')).toHaveText('Found by security under unchecked-input. The panel\'s confidence is high.')
     const finding = page.getByRole('main')
-    const words = await finding.evaluate(region => ({
-      head: region.querySelector('[data-slot="finding-head"]')?.textContent,
-      where: region.querySelector('h1 + p span.font-mono')?.textContent,
-      summary: region.querySelector('h1')?.textContent,
-      votes: Array.from(region.querySelectorAll('section[aria-labelledby="votes-title"] li'), li => Array.from(li.children, child => child.textContent)),
-      evidence: Array.from(region.querySelectorAll('ol[aria-label="Evidence"] li'), li => li.lastElementChild?.textContent),
-    }))
-    expect(words.head, name).toContain(`from the scanner ${showHidden}, rule ${showHidden}`)
-    expect(words.where, name).toBe(`${showHidden}:${row.line}`)
+    const words = await finding.evaluate((region) => {
+      const shown = (from: Element | null | undefined) => Array.from(from?.querySelectorAll('[data-shown-text]') ?? [], part => part.textContent)
+      const fact = (term: string) => [...region.querySelectorAll('dt')].find(name => name.textContent?.trim() === term)?.nextElementSibling
+      return {
+        file: shown(region.querySelector('article > p'))[0],
+        place: shown(fact('Place'))[0],
+        scanner: shown(fact('Scanner'))[0],
+        summary: region.querySelector('h1')?.textContent,
+        votes: Array.from(region.querySelectorAll('ol[aria-label="Votes"] li'), li => shown(li)),
+        evidence: Array.from(region.querySelectorAll('ol[aria-label^="Evidence"] li'), li => li.lastElementChild?.textContent),
+      }
+    })
+    expect(words.scanner, name).toBe(`${showHidden}, rule ${showHidden}`)
+    expect(words.file, name).toBe(showHidden)
+    expect(words.place, name).toBe(`${showHidden}:${row.line}`)
     expect(words.summary, name).toBe(showHidden)
-    expect(words.votes, name).toEqual(['reachability', 'impact', 'defenses'].map(lens => [lens, 'keep', showHidden]))
+    expect(words.votes, name).toEqual(['reachability', 'impact', 'defenses'].map(lens => [lens, 'keeps it', showHidden]))
     // The evidence is a diff drawn row by row, a tab as four spaces: only a text of one line and no tab is one row.
     if (!/[\n\t]/.test(input)) {
       expect(words.evidence, name).toEqual(['context', showHidden, 'context'])

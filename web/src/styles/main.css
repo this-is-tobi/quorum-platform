@@ -45,6 +45,8 @@
   --color-ring: var(--ring);
   --color-link: var(--qp-link);
   --color-selected: var(--qp-selected);
+  --color-mark: var(--qp-mark);
+  --color-mark-ink: var(--qp-mark-ink);
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -96,6 +98,16 @@
 :focus-visible {
   outline: 3px solid var(--ring);
   outline-offset: 2px;
+}
+
+/* A finding's code fills its sheet, which clips what stands outside it: the ring of one of its lists is drawn inside. */
+[data-sheet] > ol:focus-visible {
+  outline-offset: -3px;
+}
+
+/* A button of 24px that draws its control 3px inside itself (`ChoiceRow`, `CheckRow`): the ring stands 2px off what is drawn. */
+[data-drawn-inside]:focus-visible {
+  outline-offset: -1px;
 }
 
 /* The bulk bar is drawn in the inverse of the page, where the ring's blue can read under 3:1: its outline is the bar's text colour. */

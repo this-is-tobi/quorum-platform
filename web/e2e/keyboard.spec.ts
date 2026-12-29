@@ -159,6 +159,8 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
     const wrongClaim = why.getByRole('radio', { name: /^Wrong claim/ })
     const checkedElsewhere = why.getByRole('radio', { name: /^Checked elsewhere/ })
     await pressUntilFocused(page, wrongClaim)
+    // The ring stands 2px off the circle that is drawn, which the radio's button holds 3px inside itself.
+    await expect(wrongClaim).toHaveCSS('outline-offset', '-1px')
     await page.keyboard.press('ArrowDown')
     await expect(checkedElsewhere).toBeFocused()
     await expect(checkedElsewhere).toBeChecked()
@@ -254,30 +256,48 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
 
   // A button that waits for its own request is `aria-disabled`, not `disabled`: every engine drops the focus of a disabled
   // button to `body`, and a person at the keyboard loses their place until the answer comes.
-  test('a decision on the finding page keeps the focus on its button while it is recorded', async ({ page }) => {
+  test('a finding is judged by Tab, the arrows and Enter, and the focus stays on the button while it records', async ({ page }) => {
     const slug = await projectWith('key-busy-finding')
     const [first] = await queueOf(admin, slug)
     await signIn(page, people.admin.subject)
     await page.goto(`/projects/${slug}/findings/${first!.number}`)
+    const choice = (name: string) => page.getByRole('radio', { name, exact: true })
     // The pressed button says `Recording…` while it waits, so it is found by what it does.
-    const markTrue = page.locator('button[data-action="true"]')
-    await expect(markTrue).toHaveText('Mark true')
+    const record = page.locator('button[data-action="record"]')
+    await expect(record).toHaveText('Record the judgement')
     const { release, posts } = await holdDecisions(page)
 
-    await markTrue.focus()
+    // The choices are one stop of the Tab, and the arrows move and choose among them.
+    await pressUntilFocused(page, choice('True'))
+    await page.keyboard.press('ArrowRight')
+    await expect(choice('Not exploitable')).toBeFocused()
+    await expect(choice('Not exploitable')).toBeChecked()
+    await arrowTo(page, 'ArrowLeft', choice('True'))
+    await expect(choice('True')).toBeChecked()
+    await expect(record).toHaveText('Record it as true')
+    await pressUntilFocused(page, record)
     await page.keyboard.press('Enter')
-    await expect(markTrue).toHaveAttribute('aria-disabled', 'true')
-    await expect(markTrue).toHaveAttribute('aria-busy', 'true')
-    await expect(markTrue).toBeFocused()
-    await expect(markTrue).toHaveText('Recording…')
+    await expect(record).toHaveAttribute('aria-disabled', 'true')
+    await expect(record).toHaveAttribute('aria-busy', 'true')
+    await expect(record).toBeFocused()
+    await expect(record).toHaveText('Recording…')
     // A second press while it waits records nothing more.
     await page.keyboard.press('Enter')
-    await expect(markTrue).toBeFocused()
+    await expect(record).toBeFocused()
 
     release()
     await expect(toast(page).getByText('Recorded: true.', { exact: true })).toBeVisible()
     expect(posts(), 'the decisions sent').toBe(1)
     expect((await queueOf(admin, slug, 'status:open judgement:true')).length).toBe(1)
+
+    // The focus goes to what took the form's place; Enter opens the form again on its first choice, and Cancel gives it back.
+    const again = page.getByRole('button', { name: 'Judge it again', exact: true })
+    await expect(again).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(choice('True')).toBeFocused()
+    await pressUntilFocused(page, page.getByRole('button', { name: 'Cancel', exact: true }))
+    await page.keyboard.press('Enter')
+    await expect(again).toBeFocused()
   })
 
   test('a decision on the bulk bar keeps the focus on its button while it is recorded', async ({ page }) => {

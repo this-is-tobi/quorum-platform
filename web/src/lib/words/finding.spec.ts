@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { announceFinding, cards, claimWords, coverageWords, decisionLine, evidenceRows, expiredLine, expiresOn, findingHead, headSeparator, inBatch, levelWords, noSuchFinding, pager, placeWords, quoteWords, relatedBasisOf, relatedLines, triageCard, voteLines, voteWhy, whereParts, whereWords, withheldWords } from './finding'
+import { acts, announceFinding, answerWords, cards, claimWords, coverageWords, decisionLine, evidenceNames, evidenceRows, excerptWords, expiredLine, expiredVerdictWords, expiresOn, expiryWords, facts, fileOf, foundWords, inBatch, insideWords, judgedBy, judgeWords, lastSeenWords, levelWords, movedWords, noSuchFinding, pager, panelWords, placeWords, profileWords, quoteWords, relatedBasisOf, relatedLines, runName, scannerWords, suppressedWords, tally, triageCard, verdictWords, voteKind, voteLines, votesName, voteWhy, withheldWords } from './finding'
 
 type Page = components['schemas']['FindingPage']
 type Occurrence = components['schemas']['Occurrence']
@@ -43,40 +43,53 @@ function page(extra: Omit<Partial<Page>, 'occurrence'> & { occurrence?: Partial<
   }
 }
 
-describe('findingHead', () => {
-  it.each<[string, Page, string]>([
-    ['security', page({ occurrence: { rule: 'cwe-89' } }), 'security · high · injection · kept by 3 of 3 · rule cwe-89'],
-    ['code-review, advisory', page({ profile: 'code-review', category: 'logic-error', occurrence: { run: { ...run, failOn: 'none' } } }), 'code-review · high · logic-error · kept by 3 of 3 · advisory'],
-    ['best-practices, with its rule and unmeasured', page({ profile: 'best-practices', category: 'unchecked-io', occurrence: { confidence: 'medium', keptVotes: 2, rule: 'io-errors' } }), 'best-practices · medium · unchecked-io · kept by 2 of 3 · rule io-errors · unmeasured'],
-    ['performance, unmeasured', page({ profile: 'performance', category: 'query-in-loop', occurrence: { confidence: 'low' } }), 'performance · low · query-in-loop · kept by 3 of 3 · unmeasured'],
-    ['a user\'s own profile', page({ profile: 'team-style', category: 'naming', occurrence: { run: { ...run, failOn: 'none' } } }), 'team-style · high · naming · kept by 3 of 3 · advisory'],
-    ['a user\'s own profile that extends one', page({ profile: 'security-strict', category: 'weak-compare', occurrence: { rule: 'cwe-208' } }), 'security-strict · high · weak-compare · kept by 3 of 3 · rule cwe-208'],
-    ['a rule that is the category, said once', page({ profile: 'performance', category: 'query-in-loop', occurrence: { confidence: 'low', rule: 'query-in-loop' } }), 'performance · low · query-in-loop · kept by 3 of 3 · unmeasured'],
-    ['a rule that is not the category', page({ profile: 'performance', category: 'query-in-loop', occurrence: { confidence: 'low', rule: 'perf-12' } }), 'performance · low · query-in-loop · kept by 3 of 3 · rule perf-12 · unmeasured'],
-    ['an unreviewed finding', page({ occurrence: { list: 'unreviewed', confidence: undefined, keptVotes: 0 } }), 'security · unreviewed · injection · kept by 0 of 3'],
-    ['a scanner\'s file-level candidate, marked suppressed', page({ category: 'hardcoded-secret', occurrence: { list: 'discarded', confidence: undefined, keptVotes: 0, foundBy: { kind: 'scanner', scanner: 'example-scanner', ruleId: 'EX-1001', fileLevel: true, suppressed: true } } }), 'security · discarded · hardcoded-secret · kept by 0 of 3 · from the scanner example-scanner, rule EX-1001, file-level, marked suppressed in its report, which quorum does not honour'],
-    ['a scanner\'s candidate', page({ occurrence: { foundBy: { kind: 'scanner', scanner: 'example-scanner', ruleId: 'EX-7' } } }), 'security · high · injection · kept by 3 of 3 · from the scanner example-scanner, rule EX-7'],
-    ['a public view', page({ occurrence: { run: { ...run, view: 'public' } } }), 'security · high · injection · kept by 3 of 3'],
-  ])('heads %s', (_name, given, left) => {
-    const head = findingHead(given)
-    expect(head.right).toBe('first seen run #2 · in 3 runs')
-    expect(head.parts.map(part => `${part.separator}${part.text}`).join('')).toBe(left)
+describe('foundWords', () => {
+  it.each<[string, { profile: string, category: string, rule?: string }, string]>([
+    ['its profile and its category', { profile: 'security', category: 'injection' }, 'Found by security under injection.'],
+    ['the rule it cites', { profile: 'access-control', category: 'missing-ownership', rule: 'CWE-639' }, 'Found by access-control under missing-ownership, rule CWE-639.'],
+    ['a rule that is the category, said once', { profile: 'performance', category: 'query-in-loop', rule: 'query-in-loop' }, 'Found by performance under query-in-loop.'],
+  ])('says %s', (_name, from, words) => {
+    expect(foundWords(from)).toBe(words)
+  })
+})
+
+describe('panelWords', () => {
+  it.each<[string, string | undefined, string, string]>([
+    ['kept', 'high', 'The panel\'s confidence is high.', 'high'],
+    ['kept', undefined, 'The panel kept it.', ''],
+    ['unreviewed', undefined, 'The panel left it unreviewed.', ''],
+    ['discarded', undefined, 'The panel discarded it.', ''],
+  ])('says what the panel made of a finding in the %s list, at %s', (list, confidence, words, level) => {
+    const said = panelWords(list, confidence)
+
+    expect(`${said.before}${said.level}${said.after}`).toBe(words)
+    expect(said.level).toBe(level)
+  })
+})
+
+describe('profileWords', () => {
+  it.each<[string, Page, string | undefined]>([
+    ['nothing of a profile that fails a run and is measured', page(), undefined],
+    ['that it is advisory', page({ profile: 'code-review', occurrence: { run: { ...run, failOn: 'none' } } }), 'code-review, advisory'],
+    ['that it is unmeasured', page({ profile: 'performance' }), 'performance, unmeasured'],
+    ['both', page({ profile: 'best-practices', occurrence: { run: { ...run, failOn: 'none' } } }), 'best-practices, advisory, unmeasured'],
+  ])('says %s', (_name, given, words) => {
+    expect(profileWords(given)).toBe(words)
+  })
+})
+
+describe('scannerWords', () => {
+  it('names the scanner, its rule, a file-level candidate and a suppression quorum does not honour', () => {
+    expect(scannerWords({ kind: 'scanner', scanner: 'example-scanner', ruleId: 'EX-1001', fileLevel: true, suppressed: true }))
+      .toBe('example-scanner, rule EX-1001, file-level, marked suppressed in its report, which quorum does not honour')
+    expect(scannerWords({ kind: 'scanner', scanner: 'example-scanner', ruleId: 'EX-7' })).toBe('example-scanner, rule EX-7')
+    expect(scannerWords({ kind: 'scanner', scanner: 'example-scanner' })).toBe('example-scanner')
   })
 
-  it('puts the separator before every part but the first, so that a page draws the head with none of its own', () => {
-    const { parts } = findingHead(page({ occurrence: { rule: 'cwe-89' } }))
-
-    expect(headSeparator).toBe(' · ')
-    expect(parts.map(part => part.separator)).toEqual(['', ' · ', ' · ', ' · ', ' · '])
-  })
-
-  it('gives the level as the second part, which the page draws with its icon', () => {
-    expect(findingHead(page()).parts.slice(0, 2).map(part => part.text)).toEqual(['security', 'high'])
-    expect(findingHead(page({ occurrence: { list: 'discarded', confidence: undefined } })).parts.slice(0, 2).map(part => part.text)).toEqual(['security', 'discarded'])
-  })
-
-  it('counts one run in the singular', () => {
-    expect(findingHead(page({ firstRun: 4, runs: 1 })).right).toBe('first seen run #4 · in 1 run')
+  it('says nothing of a finding a model reported, or of a record it cannot read', () => {
+    expect(scannerWords(undefined)).toBeUndefined()
+    expect(scannerWords({ kind: 'model' })).toBeUndefined()
+    expect(scannerWords({ kind: 'scanner' })).toBeUndefined()
   })
 })
 
@@ -87,23 +100,17 @@ describe('withheldWords', () => {
   })
 })
 
-describe('whereWords', () => {
-  it.each<[string, Page, string]>([
-    ['a file and a line', page(), 'src/db/query.ts:88'],
-    ['a function', page({ function: 'runQuery' }), 'src/db/query.ts:88 · in runQuery'],
-    ['a line it moved to its quote', page({ function: 'runQuery', occurrence: { citedLine: 86 } }), 'src/db/query.ts:88 · in runQuery (cited at line 86, moved to its quote)'],
-    ['a cited line that is the line', page({ occurrence: { citedLine: 88 } }), 'src/db/query.ts:88'],
-    ['a file-level finding, at line 0', page({ occurrence: { line: 0 } }), 'src/db/query.ts'],
-    ['a finding at no line', page({ function: 'runQuery', occurrence: { line: undefined } }), 'src/db/query.ts · in runQuery'],
-    ['a finding in the part of a diff that no header names', page({ history: [{ run: 4, file: '', state: 'found', list: 'kept' }] }), '(no path):88'],
-    ['a finding with no file and no line', page({ history: [{ run: 4, file: '', state: 'found', list: 'kept' }], occurrence: { line: 0 } }), '(no path)'],
-  ])('words %s', (_name, given, words) => {
-    expect(whereWords(given)).toBe(words)
+describe('where a finding is', () => {
+  it('names the file\'s function, and says when the harness moved the line a model cited', () => {
+    expect(insideWords('runQuery')).toBe('in runQuery')
+    expect(movedWords(88, 86)).toBe('(cited at line 86, moved to its quote)')
+    expect(movedWords(88, 88)).toBe('')
+    expect(movedWords(88, undefined)).toBe('')
   })
 
-  it('splits the path and its line from what follows', () => {
-    expect(whereParts(page({ function: 'runQuery', occurrence: { citedLine: 86 } }))).toEqual({ place: 'src/db/query.ts:88', rest: ' · in runQuery (cited at line 86, moved to its quote)' })
-    expect(whereParts(page())).toEqual({ place: 'src/db/query.ts:88', rest: '' })
+  it('reads the file a finding is in from its history, none for a finding with none', () => {
+    expect(fileOf(page())).toBe('src/db/query.ts')
+    expect(fileOf(page({ history: [] }))).toBe('')
   })
 })
 
@@ -265,14 +272,15 @@ describe('relatedLines', () => {
   const read = { status: 'on', commit }
   const related = (head?: string) => page({ occurrence: { relatedCode: { excerpts, dropped: {} }, run: { ...run, ...(head === undefined ? {} : { head }), relatedCode: read } } })
 
-  it('words each excerpt, and when and at which commit the code was read, from the page\'s own fields', () => {
+  it('words each excerpt, its place apart, and when and at which commit the code was read, from the page\'s own fields', () => {
     expect(relatedLines(related('b'.repeat(40)))).toEqual([
-      'src/db/client.ts:10-24, the definition of query',
-      'src/routes/items.ts:31-40, a caller of runQuery (cut)',
-      '(read at 0c41d7e, the merge base)',
+      { place: 'src/db/client.ts:10-24', words: ', the definition of query' },
+      { place: 'src/routes/items.ts:31-40', words: ', a caller of runQuery (cut)' },
+      { words: '(read at 0c41d7e, the merge base)' },
     ])
-    expect(relatedLines(related(commit)).at(-1)).toBe('(read at 0c41d7e, HEAD)')
-    expect(relatedLines(related()).at(-1)).toBe('(read at 0c41d7e, the reviewed commit)')
+    expect(relatedLines(related(commit)).at(-1)).toEqual({ words: '(read at 0c41d7e, HEAD)' })
+    expect(relatedLines(related()).at(-1)).toEqual({ words: '(read at 0c41d7e, the reviewed commit)' })
+    expect(excerptWords({ file: 'src/a.ts', start: 1, end: 4, kind: 'definition', name: 'query', cut: false })).toBe('src/a.ts:1-4, the definition of query')
   })
 
   it('names no basis for a run that read no commit', () => {
@@ -284,8 +292,8 @@ describe('relatedLines', () => {
   })
 
   it('says why none was read, in quorum\'s words', () => {
-    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: [], dropped: {}, none: 'cited-file' } } }))).toEqual(['none: the cited file is one related code does not read'])
-    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: [], dropped: {}, none: 'a-later-reason' } } }))).toEqual(['none: a-later-reason'])
+    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: [], dropped: {}, none: 'cited-file' } } }))).toEqual([{ words: 'none: the cited file is one related code does not read' }])
+    expect(relatedLines(page({ occurrence: { relatedCode: { excerpts: [], dropped: {}, none: 'a-later-reason' } } }))).toEqual([{ words: 'none: a-later-reason' }])
   })
 
   it('says nothing for a verdict that was given no related code, and reads a malformed record as none', () => {
@@ -453,15 +461,108 @@ describe('the finding page\'s words', () => {
     expect(announceFinding(31, undefined)).toBe('Finding #31.')
   })
 
-  it('words the cards, the triage card and the missing finding', () => {
-    expect(cards.votes(3, 3)).toBe('Votes · kept by 3 of 3')
-    expect([cards.evidence, cards.context, cards.coverage, cards.related, cards.proof, cards.decisions, cards.noDecisions, cards.showAll]).toEqual(['Evidence', 'Context', 'Coverage', 'Related', 'Proof', 'Decisions', 'None yet.', 'Show all'])
-    expect(cards.proofWords).toBe('not validated: no validator runs on this platform yet')
-    expect([triageCard.title, triageCard.judgement, triageCard.lifecycle, triageCard.open, triageCard.resolved, triageCard.recording, triageCard.action]).toEqual(['Triage', 'Judgement', 'Lifecycle', 'open', 'resolved', 'Recording…', 'triage'])
-    expect(triageCard.expires('2027-06-03')).toBe('expires 2027-06-03')
-    expect(triageCard.neverExpires).toBe('never expires')
-    expect([triageCard.suppress, triageCard.lift]).toEqual(['Suppress', 'Lift the suppression'])
+  it('words the facts, the acts and the missing finding', () => {
+    expect([facts.title, facts.status, facts.place, facts.firstSeen, facts.lastSeen, facts.identity, facts.profile, facts.scanner, facts.tests, facts.related, facts.proof, facts.decisions])
+      .toEqual(['What is known of it', 'Status', 'Place', 'First seen', 'Last seen', 'Identity', 'Profile', 'Scanner', 'Tests', 'Related code', 'Proof', 'Decisions'])
+    expect([facts.open, facts.resolved]).toEqual(['open', 'resolved'])
+    expect(facts.proofWords).toBe('not validated: no validator runs on this platform yet')
+    expect([cards.noDecisions, cards.showAll]).toEqual(['None yet.', 'Show all'])
+    expect([acts.label, acts.undecided]).toEqual(['Other acts', 'Set undecided'])
+    expect([triageCard.suppress, triageCard.lift, triageCard.recording, triageCard.action]).toEqual(['Suppress', 'Lift the suppression', 'Recording…', 'triage'])
     expect(triageCard.notUndone).toBe('Not undone: another decision of this finding is still being recorded.')
     expect(noSuchFinding).toEqual({ title: 'No such finding.', back: 'Back to the findings' })
+  })
+
+  it('names the runs a finding was seen in', () => {
+    expect(runName(24)).toBe('run #24')
+    expect(lastSeenWords(3)).toBe(', found in 3 runs')
+    expect(lastSeenWords(1)).toBe(', found in 1 run')
+  })
+
+  it('names the lists of the code and of the votes', () => {
+    expect([evidenceNames.all, evidenceNames.before, evidenceNames.after]).toEqual(['Evidence', 'Evidence, up to the cited line', 'Evidence, after the cited line'])
+    expect(votesName).toBe('Votes')
+  })
+})
+
+describe('the panel\'s words', () => {
+  const vote = (lens: string, answer: string) => ({ lens, answer })
+
+  it.each<[string, string, string]>([
+    ['keep', 'keep', 'keeps it'],
+    ['reject', 'reject', 'rejects it'],
+    ['failed: a timeout', 'failed', 'failed: a timeout'],
+  ])('reads %s as the vote that is %s and says "%s"', (answer, kind, words) => {
+    expect(voteKind(answer)).toBe(kind)
+    expect(answerWords(answer)).toBe(words)
+  })
+
+  it('always counts who keeps and who rejects, and who failed only when a vote did', () => {
+    expect(tally([vote('a', 'keep'), vote('b', 'keep'), vote('c', 'reject')])).toEqual([{ count: 2, words: 'keep it' }, { count: 1, words: 'rejects it' }])
+    expect(tally([vote('a', 'keep'), vote('b', 'failed: a timeout'), vote('c', 'keep')])).toEqual([{ count: 2, words: 'keep it' }, { count: 0, words: 'reject it' }, { count: 1, words: 'failed' }])
+    expect(tally([vote('a', 'reject'), vote('b', 'reject')])).toEqual([{ count: 0, words: 'keep it' }, { count: 2, words: 'reject it' }])
+    expect(tally([vote('a', 'keep')])[0]).toEqual({ count: 1, words: 'keeps it' })
+    expect(tally([])).toEqual([{ count: 0, words: 'keep it' }, { count: 0, words: 'reject it' }])
+  })
+})
+
+describe('the judgement\'s words on the page', () => {
+  it('words the form: its three choices, what a press with none chosen says, and the button that records', () => {
+    expect(judgeWords.legend).toBe('Your judgement')
+    expect(judgeWords.choices.map(choice => [choice.value, choice.label])).toEqual([['true', 'True'], ['not-exploitable', 'Not exploitable'], ['false', 'False']])
+    expect(judgeWords.choose).toBe('Choose a judgement.')
+    expect(judgeWords.record('')).toBe('Record the judgement')
+    expect(judgeWords.record('true')).toBe('Record it as true')
+    expect(judgeWords.record('not-exploitable')).toBe('Record it as not exploitable')
+    expect(judgeWords.record('false')).toBe('Record it as false')
+    expect([judgeWords.again, judgeWords.cancel]).toEqual(['Judge it again', 'Cancel'])
+  })
+
+  it.each<[{ value: string, reason?: string }, string]>([
+    [{ value: 'undecided' }, 'Undecided'],
+    [{ value: 'true' }, 'True'],
+    [{ value: 'false', reason: 'checked-elsewhere' }, 'False: checked elsewhere'],
+    [{ value: 'false', reason: 'wrong-claim' }, 'False: wrong claim'],
+    [{ value: 'not-exploitable', reason: 'mitigated' }, 'Not exploitable: mitigated'],
+    [{ value: 'a-later-value', reason: 'a-later-reason' }, 'A-later-value: a-later-reason'],
+  ])('says the verdict %o', (judgement, words) => {
+    expect(verdictWords(judgement)).toBe(words)
+  })
+
+  it('says who judged it, when it expires, and when an expiry made it undecided again', () => {
+    const at = '2026-12-01T12:00:00Z'
+    expect(judgedBy('Tariq Triager', at, new Date('2026-12-01T12:40:00Z'))).toBe('Tariq Triager judged it ')
+    // From 31 days on the time is said as a date, which takes `on`.
+    expect(judgedBy('Tariq Triager', at, new Date('2027-01-01T11:59:59Z'))).toBe('Tariq Triager judged it ')
+    expect(judgedBy('Tariq Triager', at, new Date('2027-01-01T12:00:00Z'))).toBe('Tariq Triager judged it on ')
+    expect(expiryWords('2027-06-27T11:00:00Z')).toBe('It expires on 2027-06-27.')
+    expect(expiryWords(undefined)).toBe('It never expires.')
+    expect(expiredVerdictWords('2027-03-26T11:00:00Z')).toBe('Not exploitable expired on 2027-03-26, so it is undecided again.')
+  })
+
+  const suppressed = (extra: Partial<components['schemas']['Decision']>): components['schemas']['Decision'] => ({
+    id: 's',
+    axis: 'suppression',
+    value: 'suppressed',
+    createdAt: '2026-12-05T11:00:00Z',
+    decider: { name: 'Ada Admin' },
+    deciderType: 'person',
+    expiresAt: '2027-03-26T11:00:00Z',
+    ...extra,
+  })
+
+  it.each<[string, Partial<components['schemas']['Decision']>, string, string]>([
+    ['a re-check of its row', { recheck: 'row' }, 'Suppressed by Ada Admin until 2027-03-26.', 'It is out of the list until then, or until the line it cites changes.'],
+    ['a re-check of its file', { recheck: 'file' }, 'Suppressed by Ada Admin until 2027-03-26.', 'It is out of the list until then, or until its file changes.'],
+    ['a date and no re-check', {}, 'Suppressed by Ada Admin until 2027-03-26.', 'It is out of the list until then.'],
+    ['no date and a re-check of its row', { recheck: 'row', expiresAt: undefined }, 'Suppressed by Ada Admin.', 'It is out of the list until the line it cites changes.'],
+    ['no date and a re-check of its file', { recheck: 'file', expiresAt: undefined }, 'Suppressed by Ada Admin.', 'It is out of the list until its file changes.'],
+    ['no date and no re-check', { expiresAt: undefined }, 'Suppressed by Ada Admin.', 'It is out of the list until a person lifts it.'],
+  ])('says what ends a suppression with %s', (_name, extra, lead, rest) => {
+    expect(suppressedWords(suppressed(extra))).toEqual({ lead, rest })
+  })
+
+  it('says no more than that it is suppressed where the page holds no decision of it', () => {
+    expect(suppressedWords(undefined)).toEqual({ lead: 'Suppressed.', rest: '' })
   })
 })

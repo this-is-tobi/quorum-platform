@@ -28,6 +28,8 @@ export function stubResizeObserver() {
     }
   })
   return {
+    /** Every element an observer still watches. */
+    observed: () => [...observers.values()].flatMap(targets => [...targets]),
     /** Tells every observer of the element that it is now this wide. */
     resize(target: Element, width: number) {
       for (const [callback, targets] of observers) {

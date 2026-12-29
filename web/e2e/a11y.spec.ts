@@ -1,6 +1,7 @@
 import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from '@playwright/test'
 import type { Stack } from './stack'
 import type { View, Where } from './views'
+import type { components } from '~/types/api'
 import AxeBuilder from '@axe-core/playwright'
 import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newLargeProject, newProject, newSuppressedProject, newTeam, queueOf, resultFile, runCFile, signedIn, signIn, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
@@ -551,6 +552,28 @@ test.describe('the views of the shared server', () => {
       await toldApart(settings.getByRole('link', { name: 'Details', exact: true }), settings.getByRole('link', { name: 'Members', exact: true }), 'the settings\' links')
       const bar = page.getByRole('navigation', { name: 'Main', exact: true })
       await toldApart(bar.getByRole('link', { name: 'Settings', exact: true }), bar.getByRole('link', { name: 'Runs', exact: true }), 'the bar\'s pages')
+
+      // A judgement's pills keep their edges, so the chosen one's is Highlight, and the outline stays the focus's alone.
+      // The history's dots are told by their fill, so the finding is given a run that did not see it besides the one that did.
+      const withTwoRuns = async (opened: Page) => {
+        await opened.route(/\/v1\/projects\/[^/]+\/findings\/\d+(\?.*)?$/, async (route) => {
+          const answer = await route.fetch()
+          const finding = await answer.json() as components['schemas']['FindingPage']
+          await route.fulfill({ response: answer, json: { ...finding, history: [{ run: 1, file: finding.file, state: 'found' }, { run: 2, file: finding.file, state: 'not-seen' }] } })
+        })
+      }
+      await open(page, { ...viewNamed('finding'), before: withTwoRuns }, shared)
+      const pill = (name: string) => page.locator('label', { has: page.getByRole('radio', { name, exact: true }) })
+      await pill('False').click()
+      await expect(pill('False'), 'the chosen judgement\'s edge').toHaveCSS('border-top-color', system.highlight)
+      await expect(pill('True'), 'another judgement\'s edge').toHaveCSS('border-top-color', system.text)
+      await expect(pill('False'), 'an outline that is not the focus\'s').toHaveCSS('outline-style', 'none')
+      await expect(pill('False'), 'the chosen judgement\'s ground').toHaveCSS('background-color', system.canvas)
+      await expect(pill('False').locator('svg'), 'the chosen judgement\'s mark').toHaveCSS('color', system.text)
+
+      const dot = (words: RegExp) => page.locator('li', { hasText: words }).evaluate(line => getComputedStyle(line, '::before').backgroundColor)
+      expect(await dot(/^\s*#1 found/), 'the dot of a run that found it').toBe(system.text)
+      expect(await dot(/^\s*#2 not seen/), 'the dot of a run that did not').toBe(system.canvas)
     })
   })
 

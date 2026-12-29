@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
-import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import VoteMark from '~/components/marks/VoteMark.vue'
@@ -79,7 +79,7 @@ const post = 'POST /v1/projects/example-project/findings/7/decisions'
 let fake: ReturnType<typeof fakePlatform>
 let mounted: ReturnType<typeof mount> | undefined
 
-async function page(at = route) {
+async function page(at = route, errorHandler?: (error: unknown) => void) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -89,7 +89,7 @@ async function page(at = route) {
     ],
   })
   await router.push(at)
-  mounted = mount(FindingPage, { global: { plugins: [router] }, attachTo: document.body })
+  mounted = mount(FindingPage, { global: { plugins: [router], config: errorHandler === undefined ? {} : { errorHandler } }, attachTo: document.body })
   await flushPromises()
   return { wrapper: mounted, router }
 }
@@ -118,6 +118,24 @@ function standingUndos() {
 }
 
 const card = (wrapper: ReturnType<typeof mount>, title: string) => wrapper.findAll('section').find(section => section.find('h2').exists() && section.get('h2').text().startsWith(title))!
+// The claim under its line, with what found it and what holds or the form that judges it.
+const claim = (wrapper: ReturnType<typeof mount>) => wrapper.get('[data-slot="finding-head"]')
+const terms = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('dt').map(term => term.text())
+function fact(wrapper: ReturnType<typeof mount>, term: string) {
+  const named = wrapper.findAll('dt').find(candidate => candidate.text() === term)
+  return new DOMWrapper(named!.element.nextElementSibling as HTMLElement)
+}
+const votes = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('ol[aria-label="Votes"] li')
+const acts = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('[data-acts] button').map(button => button.text())
+const act = (wrapper: ReturnType<typeof mount>, action: string) => wrapper.get(`button[data-action="${action}"]`).trigger('click')
+const rows = (wrapper: ReturnType<typeof mount>, name: string) => wrapper.findAll(`ol[aria-label="${name}"] li`).map(row => row.element.textContent)
+const follows = (first: { element: Node }, then: { element: Node }) => (first.element.compareDocumentPosition(then.element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+async function judgeTrue(wrapper: ReturnType<typeof mount>) {
+  await wrapper.get('input[type="radio"][value="true"]').setValue()
+  await act(wrapper, 'record')
+  await flushPromises()
+}
 const pagerLinks = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav[aria-label="Findings in the queue"] a')
 const pagerButtons = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('nav[aria-label="Findings in the queue"] [data-slot="button"]')
 const dialogButton = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(candidate => candidate.textContent?.trim() === name)!
@@ -141,7 +159,7 @@ function holding(...keys: string[]) {
 
 // The dialogs' code is read once, before the specs: a page's first ask then finds it in the module cache.
 beforeAll(async () => {
-  await Promise.all([import('~/components/SuppressDialog.vue'), import('~/components/WhyFalseDialog.vue'), import('~/components/WhyNotExploitableDialog.vue')])
+  await Promise.all([import('~/components/ReasonFields.vue'), import('~/components/SuppressDialog.vue')])
 })
 
 beforeEach(() => {
@@ -164,18 +182,85 @@ afterEach(() => {
 })
 
 describe('findingPage', () => {
-  it('shows the head, the claim as the page\'s heading, where the finding is, and the evidence with the row it cites marked', async () => {
+  it('shows the file and the function over the code, the claim as the page\'s heading under the line it cites, and what found it with the panel\'s confidence', async () => {
     const { wrapper } = await page()
 
-    expect(wrapper.get('[data-slot="finding-head"]').text()).toBe('security · high · injection · kept by 2 of 3 · rule cwe-89')
-    expect(wrapper.text()).toContain('first seen run #2 · in 3 runs · identity: exact')
-    expect(wrapper.get('h1').text()).toBe('The query text is built from the request.')
-    expect(wrapper.text()).toContain('src/db/query.ts:88 · in runQuery (cited at line 86, moved to its quote)')
-    expect(wrapper.get('[data-here]').text()).toBe('#7')
-    expect(wrapper.findAll('[aria-label="Evidence"] li').map(li => li.text())).toEqual(['87 export function runQuery(params) {', '▸88+  const text = params.name', '89   return db.query(text)'])
+    expect(wrapper.get('[data-sheet]').text()).toContain('src/db/query.ts in runQuery')
+    expect(wrapper.findAll('h1').map(heading => heading.text())).toEqual(['The query text is built from the request.'])
+    expect(wrapper.get('h1').attributes()).toMatchObject({ id: 'f-claim', tabindex: '-1' })
+    expect(rows(wrapper, 'Evidence, up to the cited line')).toEqual(['87 export function runQuery(params) {', '88+  const text = params.name'])
+    expect(rows(wrapper, 'Evidence, after the cited line')).toEqual(['89   return db.query(text)'])
     expect(wrapper.get('[aria-current="location"]').text()).toContain('const text = params.name')
+    expect(follows(wrapper.get('ol[aria-label="Evidence, up to the cited line"]'), wrapper.get('h1'))).toBe(true)
+    expect(follows(wrapper.get('h1'), wrapper.get('ol[aria-label="Evidence, after the cited line"]'))).toBe(true)
+    expect(claim(wrapper).text()).toContain('Found by security under injection, rule cwe-89. The panel\'s confidence is high.')
     expect(wrapper.text()).toContain('the quoted code is in these lines')
-    expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Evidence', 'Votes · kept by 2 of 3', 'Context', 'Triage', 'Decisions', 'History · 3 runs'])
+    expect(wrapper.get('[data-here]').text()).toBe('#7')
+    expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['reachability keeps it', 'impact keeps it', 'defenses rejects it', 'What is known of it', 'Its history'])
+  })
+
+  it('draws a code with no cited line as one list, the claim after it, and with no evidence the claim after what says there is none', async () => {
+    fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, evidenceRow: undefined } } })
+    const uncited = await page()
+
+    expect(rows(uncited.wrapper, 'Evidence')).toEqual([' export function runQuery(params) {', '+  const text = params.name', '   return db.query(text)'])
+    expect(uncited.wrapper.find('[aria-current="location"]').exists()).toBe(false)
+    expect(follows(uncited.wrapper.get('ol[aria-label="Evidence"]'), uncited.wrapper.get('h1'))).toBe(true)
+    uncited.wrapper.unmount()
+    mounted = undefined
+
+    fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, evidence: undefined, evidenceRow: undefined, quoteMatched: undefined, run: { number: 4, view: 'public', failOn: 'high' } } } })
+    const bare = await page()
+
+    expect(bare.wrapper.find('ol[aria-label^="Evidence"]').exists()).toBe(false)
+    expect(bare.wrapper.get('[data-sheet]').text()).toContain('src/db/query.ts:88 in runQuery')
+    const said = bare.wrapper.findAll('p').filter(line => line.text() === 'the public view withheld reasoning and the finder\'s discarded findings')
+    expect(said).toHaveLength(1)
+    expect(said[0]!.element.closest('[data-sheet]')).not.toBeNull()
+    expect(follows(said[0]!, bare.wrapper.get('h1'))).toBe(true)
+  })
+
+  it.each([
+    ['unreviewed', 'The panel left it unreviewed.'],
+    ['discarded', 'The panel discarded it.'],
+  ])('says of a %s finding that the panel did so, after what found it, and draws no level of it', async (list, words) => {
+    fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, list, confidence: undefined } } })
+
+    const { wrapper } = await page()
+
+    expect(claim(wrapper).text()).toContain(`Found by security under injection, rule cwe-89. ${words}`)
+    expect(claim(wrapper).text()).not.toContain('confidence')
+  })
+
+  it('counts who keeps and who rejects beside the code, and who failed only when a vote did', async () => {
+    const { wrapper } = await page()
+    expect(wrapper.get('[data-tally]').text()).toContain('2 keep it')
+    expect(wrapper.get('[data-tally]').text()).toContain('1 rejects it')
+    expect(wrapper.get('[data-tally]').text()).not.toContain('failed')
+    wrapper.unmount()
+    mounted = undefined
+
+    fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, votes: [found.occurrence.votes[0]!, { lens: 'impact', keep: false, failure: 'timeout' }] } } })
+    const { wrapper: failed } = await page()
+
+    expect(failed.get('[data-tally]').text()).toContain('1 keeps it')
+    expect(failed.get('[data-tally]').text()).toContain('0 reject it')
+    expect(failed.get('[data-tally]').text()).toContain('1 failed')
+  })
+
+  it('wires each vote that did not fail to the cited line, and to the claim when no line is cited', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 940px)', media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    const cast = [...found.occurrence.votes, { lens: 'callers', keep: false, failure: 'timeout' }]
+    for (const evidenceRow of [1, undefined]) {
+      fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, evidenceRow, votes: cast } } })
+      const { wrapper } = await page()
+
+      const svg = wrapper.findAll('svg[aria-hidden="true"]').find(candidate => candidate.find('circle + circle, path').exists() && candidate.classes().includes('pointer-events-none'))!
+      expect(svg.findAll('path').map(path => path.attributes('stroke-dasharray'))).toEqual([undefined, undefined, '2 5'])
+      wrapper.unmount()
+      mounted = undefined
+    }
+    vi.unstubAllGlobals()
   })
 
   it('links the place to its file on the forge of a CI run, beside it, and to nothing for any other', async () => {
@@ -189,8 +274,9 @@ describe('findingPage', () => {
     expect(forge[0]!.attributes('rel')).toBe('noopener noreferrer')
     expect(forge[0]!.attributes('referrerpolicy')).toBe('no-referrer')
     expect(forge[0]!.attributes('target')).toBeUndefined()
-    // It stands beside the place, in the paragraph that says where the finding is.
-    expect(forge[0]!.element.closest('p')?.textContent).toContain('src/db/query.ts:88 · in runQuery (cited at line 86, moved to its quote)')
+    // It stands beside the place, in the fact that says where the finding is.
+    expect(fact(wrapper, 'Place').text()).toContain('src/db/query.ts:88 (cited at line 86, moved to its quote)')
+    expect(fact(wrapper, 'Place').element.contains(forge[0]!.element)).toBe(true)
   })
 
   it('draws no link for an upload, and none for a link the platform made of a host that is neither a host name nor an address', async () => {
@@ -205,46 +291,83 @@ describe('findingPage', () => {
     expect(other.findAll('a[rel~="noopener"]')).toHaveLength(0)
   })
 
-  it('draws Previous and Next in the outline button\'s colour, and stacks the context\'s rows in one column at 375 px', async () => {
-    const { wrapper } = await page()
+  it('says what is known of it in one order, and nothing of what the finding does not have', async () => {
+    fake.answer(get, { body: { ...found, profile: 'best-practices', aliases: [8], occurrence: { ...found.occurrence, foundBy: { kind: 'scanner', scanner: 'semgrep' }, run: { ...found.occurrence.run, failOn: 'none' } } } })
+    const full = await page()
 
-    expect(pagerLinks(wrapper).map(link => link.classes())).toEqual([expect.arrayContaining(['text-foreground']), expect.arrayContaining(['text-foreground'])])
-    expect(card(wrapper, 'Context').get('dl').classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-[7rem_minmax(0,1fr)]']))
-  })
-
-  it('draws the level of a kept finding with its signal icon, and no icon for a finding the panel did not keep', async () => {
-    const { wrapper } = await page()
-    expect(wrapper.get('[data-slot="finding-head"] svg').classes()).toContain('lucide-signal-high')
-    wrapper.unmount()
+    expect(terms(full.wrapper)).toEqual(['Status', 'Place', 'First seen', 'Last seen', 'Identity', 'Profile', 'Scanner', 'Tests', 'Related code', 'Proof', 'Decisions'])
+    full.wrapper.unmount()
     mounted = undefined
 
-    fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, list: 'unreviewed', confidence: undefined } } })
-    const unreviewed = await page()
-
-    expect(unreviewed.wrapper.get('[data-slot="finding-head"]').text()).toContain('security · unreviewed · injection')
-    expect(unreviewed.wrapper.find('[data-slot="finding-head"] svg').exists()).toBe(false)
-  })
-
-  it('shows what each lens voted, with its reasoning, then the coverage, the related code and the proof', async () => {
+    fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, testCoverage: undefined, relatedCode: undefined } } })
     const { wrapper } = await page()
 
-    const votes = card(wrapper, 'Votes').findAll('li')
-    expect(votes.map(vote => vote.text())).toEqual([
-      'reachabilitykeepIt comes from the request.',
-      'impactkeepA crafted name changes the statement.',
-      'defensesrejectSomething escapes it.',
+    expect(terms(wrapper)).toEqual(['Status', 'Place', 'First seen', 'Last seen', 'Identity', 'Proof', 'Decisions'])
+    expect(fact(wrapper, 'Status').text()).toBe('open')
+    expect(fact(wrapper, 'Proof').text()).toBe('not validated: no validator runs on this platform yet')
+  })
+
+  it('says when it was first seen and last, each run a link to it, and in how many it was found', async () => {
+    const { wrapper } = await page()
+
+    expect(fact(wrapper, 'First seen').text()).toBe('run #2')
+    expect(fact(wrapper, 'First seen').get('a').attributes('href')).toBe('/projects/example-project/runs/2')
+    expect(fact(wrapper, 'Last seen').text()).toBe('run #4, found in 3 runs')
+    expect(fact(wrapper, 'Last seen').get('a').attributes('href')).toBe('/projects/example-project/runs/4')
+    expect(fact(wrapper, 'Identity').text()).toBe('exact')
+  })
+
+  it('says the profile of an advisory or unmeasured one, and what a scanner named', async () => {
+    fake.answer(get, { body: { ...found, profile: 'code-review', occurrence: { ...found.occurrence, foundBy: { kind: 'scanner', scanner: 'semgrep', ruleId: 'tainted-sql', fileLevel: true, suppressed: true }, run: { ...found.occurrence.run, failOn: 'none' } } } })
+
+    const { wrapper } = await page()
+
+    expect(fact(wrapper, 'Profile').text()).toBe('code-review, advisory')
+    expect(fact(wrapper, 'Scanner').text()).toBe('semgrep, rule tainted-sql, file-level, marked suppressed in its report, which quorum does not honour')
+  })
+
+  it('says under the claim what holds of a judged finding, and over the form that a judgement expired', async () => {
+    fake.answer(get, { body: { ...found, judgement: { value: 'false', reason: 'wrong-claim' }, decisions: [decision({ value: 'false', reason: 'wrong-claim', note: 'The name is checked.' })] } })
+    const judged = await page()
+
+    expect(claim(judged.wrapper).get('[data-verdict]').text()).toContain('False: wrong claim')
+    expect(claim(judged.wrapper).get('[data-verdict]').text()).toContain('The name is checked.')
+    expect(claim(judged.wrapper).find('form').exists()).toBe(false)
+    judged.wrapper.unmount()
+    mounted = undefined
+
+    fake.answer(get, { body: { ...found, judgement: { value: 'undecided', expired: { on: '2027-03-26T11:00:00Z' } } } })
+    const { wrapper } = await page()
+
+    expect(claim(wrapper).text()).toContain('Not exploitable expired on 2027-03-26, so it is undecided again.')
+    expect(claim(wrapper).find('form').exists()).toBe(true)
+  })
+
+  it('draws Previous and Next as links after the finding\'s place, and the end with nowhere to go as a disabled button in their place', async () => {
+    const { wrapper } = await page()
+
+    expect(pagerLinks(wrapper).map(link => [link.text(), link.classes().includes('underline')])).toEqual([['Previous', true], ['Next', true]])
+    expect(wrapper.get('nav[aria-label="Findings in the queue"]').text()).toBe('2 of 3PreviousNext')
+  })
+
+  it('shows what each lens voted, with its mark and its reasoning, and says the coverage, the related code and the proof', async () => {
+    const { wrapper } = await page()
+
+    expect(votes(wrapper).map(vote => vote.text())).toEqual([
+      'reachability keeps itIt comes from the request.',
+      'impact keeps itA crafted name changes the statement.',
+      'defenses rejects itSomething escapes it.',
     ])
-    expect(wrapper.findAllComponents(VoteMark).map(mark => mark.props('kind'))).toEqual(['keep', 'keep', 'reject'])
-    const context = card(wrapper, 'Context')
-    expect(context.text()).toContain('Coveragethe cited line: partial')
-    expect(context.text()).toContain('Relatedsrc/db/client.ts:10-24, the definition of query(read at 0c41d7e, the merge base)')
-    expect(context.text()).toContain('Proofnot validated: no validator runs on this platform yet')
+    expect(votes(wrapper).map(vote => vote.getComponent(VoteMark).props('kind'))).toEqual(['keep', 'keep', 'reject'])
+    expect(fact(wrapper, 'Tests').text()).toBe('the cited line: partial')
+    expect(fact(wrapper, 'Related code').text()).toContain('src/db/client.ts:10-24, the definition of query')
+    expect(fact(wrapper, 'Related code').text()).toContain('(read at 0c41d7e, the merge base)')
   })
 
   it('reads the related code from the page\'s own fields, with no second request', async () => {
     const { wrapper } = await page()
 
-    expect(card(wrapper, 'Context').text()).toContain('(read at 0c41d7e, the merge base)')
+    expect(fact(wrapper, 'Related code').text()).toContain('(read at 0c41d7e, the merge base)')
     expect(fake.requests.map(request => `${request.method} ${new URL(request.url).pathname}`).filter(request => request.includes('/runs/'))).toEqual([])
   })
 
@@ -254,7 +377,7 @@ describe('findingPage', () => {
     const { wrapper } = await page()
 
     expect(wrapper.text().match(/the public view withheld reasoning and the finder's discarded findings/g)).toHaveLength(1)
-    expect(card(wrapper, 'Votes').findAll('li').map(vote => vote.text())).toEqual(['reachabilitykeep', 'impactkeep', 'defensesreject'])
+    expect(votes(wrapper).map(vote => vote.text())).toEqual(['reachability keeps it', 'impact keeps it', 'defenses rejects it'])
   })
 
   it('says when the quoted code is not in the evidence', async () => {
@@ -271,7 +394,7 @@ describe('findingPage', () => {
 
     const { wrapper } = await page()
 
-    expect(card(wrapper, 'Votes').findAll('li').map(vote => vote.text())).toEqual(['askedkeepYes.', 'absentkeepNo test covers it. · the cited line: zero'])
+    expect(votes(wrapper).map(vote => vote.text())).toEqual(['asked keeps itYes.', 'absent keeps itNo test covers it. · the cited line: zero'])
   })
 
   it('draws a claim, a path, a note and a lens that hold a hidden character as the text they are', async () => {
@@ -309,7 +432,7 @@ describe('findingPage', () => {
     it('shows Previous and Next with the finding\'s place in the list between them, and links each to its neighbour', async () => {
       const { wrapper } = await page()
 
-      expect(wrapper.get('nav[aria-label="Findings in the queue"]').text()).toBe('Previous2 of 3Next')
+      expect(wrapper.get('nav[aria-label="Findings in the queue"]').text()).toBe('2 of 3PreviousNext')
       const [previous, next] = pagerLinks(wrapper)
       expect(previous!.attributes('href')).toBe('/projects/example-project/findings/5')
       expect(previous!.attributes('rel')).toBe('prev')
@@ -337,24 +460,24 @@ describe('findingPage', () => {
     it('draws Previous disabled at the start of the list and Next disabled at its end, and counts 1 of <t> and <t> of <t>', async () => {
       fake.answer(get, { body: { ...found, neighbours: { next: 9, position: 1, total: 12 } } })
       const first = await page()
-      expect(first.wrapper.get('nav').text()).toBe('Previous1 of 12Next')
+      expect(first.wrapper.get('nav').text()).toBe('1 of 12PreviousNext')
       expect(pagerButtons(first.wrapper).map(button => [button.text(), button.element.localName, button.attributes('disabled') !== undefined])).toEqual([['Previous', 'button', true], ['Next', 'a', false]])
       first.wrapper.unmount()
       mounted = undefined
 
       fake.answer(get, { body: { ...found, neighbours: { previous: 5, position: 12, total: 12 } } })
       const last = await page()
-      expect(last.wrapper.get('nav').text()).toBe('Previous12 of 12Next')
+      expect(last.wrapper.get('nav').text()).toBe('12 of 12PreviousNext')
       expect(pagerButtons(last.wrapper).map(button => [button.text(), button.element.localName, button.attributes('disabled') !== undefined])).toEqual([['Previous', 'a', false], ['Next', 'button', true]])
     })
 
-    it('draws both disabled for a finding that is alone in its list, in the outline button\'s look', async () => {
+    it('draws both disabled for a finding that is alone in its list, where the links would be', async () => {
       fake.answer(get, { body: { ...found, neighbours: { position: 1, total: 1 } } })
 
       const { wrapper } = await page()
 
-      expect(pagerButtons(wrapper).map(button => button.attributes('disabled') !== undefined)).toEqual([true, true])
-      expect(pagerButtons(wrapper).map(button => button.attributes('data-variant'))).toEqual(['outline', 'outline'])
+      expect(pagerButtons(wrapper).map(button => [button.text(), button.attributes('disabled') !== undefined])).toEqual([['Previous', true], ['Next', true]])
+      expect(pagerButtons(wrapper).map(button => button.attributes('data-variant'))).toEqual(['link', 'link'])
       expect(pagerLinks(wrapper)).toHaveLength(0)
     })
 
@@ -363,7 +486,7 @@ describe('findingPage', () => {
 
       const { wrapper } = await page()
 
-      expect(wrapper.get('nav').text()).toBe('Previous2 in the listNext')
+      expect(wrapper.get('nav').text()).toBe('2 in the listPreviousNext')
       expect(pagerLinks(wrapper)).toHaveLength(2)
     })
 
@@ -372,7 +495,7 @@ describe('findingPage', () => {
 
       const { wrapper } = await page()
 
-      expect(wrapper.get('nav').text()).toBe('Previous1 of 1,204Next')
+      expect(wrapper.get('nav').text()).toBe('1 of 1,204PreviousNext')
     })
 
     it('goes to the next finding with the carried address, and shows it once it is read', async () => {
@@ -384,7 +507,7 @@ describe('findingPage', () => {
 
       expect(router.currentRoute.value.fullPath).toBe('/projects/example-project/findings/9?q=file:src')
       expect(wrapper.get('h1').text()).toBe('The ninth.')
-      expect(wrapper.get('nav').text()).toBe('Previous3 of 3Next')
+      expect(wrapper.get('nav').text()).toBe('3 of 3PreviousNext')
       expect(new URL(fake.made('GET /v1/projects/example-project/findings/9')[0]!.url).searchParams.get('q')).toBe('file:src')
     })
 
@@ -430,26 +553,27 @@ describe('findingPage', () => {
     })
   })
 
-  describe('the triage card', () => {
-    it('shows the judgement and the lifecycle, and the buttons of a triager', async () => {
+  describe('the triage', () => {
+    it('has the form under the claim and the acts under the facts, for a triager', async () => {
       const { wrapper } = await page()
 
-      const triage = card(wrapper, 'Triage')
-      expect(triage.text()).toContain('Judgement undecided')
-      expect(triage.text()).toContain('Lifecycleopen')
-      expect(triage.findAll('button').map(button => button.text())).toEqual(['Mark true', 'Mark false…', 'Mark not exploitable…', 'Suppress', 'Resolve'])
+      expect(claim(wrapper).findAll('input[type="radio"]')).toHaveLength(3)
+      expect(claim(wrapper).get('button[data-action="record"]').text()).toBe('Record the judgement')
+      expect(acts(wrapper)).toEqual(['Resolve', 'Suppress'])
     })
 
-    it('tells a viewer which roles can triage, and draws no button', async () => {
+    it('tells a viewer which roles can triage, and draws no button that decides', async () => {
       useSession().me.value = person('viewer', ['findings.read'])
 
       const { wrapper } = await page()
 
-      expect(card(wrapper, 'Triage').text()).toContain('Your role, viewer, cannot triage: a triager or an admin can.')
-      expect(card(wrapper, 'Triage').findAll('button')).toEqual([])
+      expect(claim(wrapper).text()).toContain('Your role, viewer, cannot triage: a triager or an admin can.')
+      expect(wrapper.findAll('button[data-action]')).toEqual([])
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(wrapper.find('[data-acts]').exists()).toBe(false)
     })
 
-    it('records a decision, and shows it in the card, the decisions and the pager once the page is read again', async () => {
+    it('records a judgement, and shows it under the claim, in the decisions and the pager once the page is read again', async () => {
       fake.answer(post, { status: 201, body: decision({}) })
       const { wrapper } = await page()
       let reads = 0
@@ -458,25 +582,27 @@ describe('findingPage', () => {
         return { body: { ...found, judgement: { value: 'true' }, decisions: [decision({})], neighbours: { previous: 5, next: 9, total: 2 } } }
       })
 
-      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-      await flushPromises()
+      await judgeTrue(wrapper)
 
       expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'judgement', value: 'true', run: 4 })
       expect(reads).toBe(1)
-      expect(card(wrapper, 'Triage').text()).toContain('Judgement true')
-      expect(card(wrapper, 'Decisions').text()).toMatch(/^Decisionstrue · Tess · /)
-      expect(wrapper.get('nav').text()).toBe('Previous2 in the listNext')
+      expect(claim(wrapper).get('[data-verdict]').text()).toContain('True')
+      expect(fact(wrapper, 'Decisions').text()).toMatch(/^true · Tess · /)
+      expect(wrapper.get('nav').text()).toBe('2 in the listPreviousNext')
       expect(toast).toHaveBeenLastCalledWith('Recorded: true.', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }))
     })
 
-    it('reads the bar\'s count again after a decision', async () => {
-      fake.answer(post, { status: 201, body: decision({}) })
+    it('reads the bar\'s count again after a decision, and says the lifecycle it made', async () => {
+      fake.answer(post, { status: 201, body: decision({ axis: 'lifecycle', value: 'resolved' }) })
       const { wrapper } = await page()
+      fake.answer(get, { body: { ...found, lifecycle: 'resolved', decisions: [decision({ axis: 'lifecycle', value: 'resolved' })] } })
 
-      await card(wrapper, 'Triage').get('button[data-action="resolve"]').trigger('click')
+      await act(wrapper, 'resolve')
       await flushPromises()
 
       expect(fake.made('GET /v1/projects')).toHaveLength(1)
+      expect(fact(wrapper, 'Status').text()).toBe('resolved')
+      expect(acts(wrapper)).toEqual(['Reopen', 'Suppress'])
     })
 
     it('shows the other person\'s decision after a conflict, from what the platform sent and the page read again', async () => {
@@ -485,23 +611,22 @@ describe('findingPage', () => {
       const { wrapper } = await page()
       fake.answer(get, { body: { ...found, judgement: { value: 'false', reason: 'wrong-claim' }, decisions: [winner] } })
 
-      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-      await flushPromises()
+      await judgeTrue(wrapper)
 
       expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.', expect.anything())
-      expect(card(wrapper, 'Triage').text()).toContain('Judgement false: wrong claim')
-      expect(card(wrapper, 'Decisions').text()).toContain('false: wrong claim · Ada')
+      expect(claim(wrapper).get('[data-verdict]').text()).toContain('False: wrong claim')
+      expect(fact(wrapper, 'Decisions').text()).toContain('false: wrong claim · Ada')
     })
 
-    it('opens a dialog from its button and records what it asks', async () => {
+    it('records a false judgement with its reason from the form, with no dialog', async () => {
       fake.answer(post, { status: 201, body: decision({ value: 'false', reason: 'wrong-claim' }) })
       const { wrapper } = await page()
 
-      await card(wrapper, 'Triage').get('button[data-action="false"]').trigger('click')
+      await wrapper.get('input[type="radio"][value="false"]').setValue()
       await flushPromises()
-      document.body.querySelector<HTMLElement>('[role="dialog"] [role="radio"]')!.click()
+      wrapper.get('[role="radio"]').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       await flushPromises()
-      dialogButton('Record false').click()
+      await act(wrapper, 'record')
       await flushPromises()
 
       expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'judgement', value: 'false', reason: 'wrong-claim' })
@@ -512,20 +637,24 @@ describe('findingPage', () => {
   describe('a suppression', () => {
     const suppressed = (extra: Partial<Decision> = {}) => decision({ id: 's', axis: 'suppression', value: 'suppressed', recheck: 'row', expiresAt: '2027-06-09T11:00:00Z', decider: { name: 'Ada Lovelace' }, ...extra })
 
-    it('is suppressed with Suppress in the triage card, which asks for its re-check in a dialog and records it, the page read again', async () => {
+    it('is suppressed with Suppress under the facts, which asks for its re-check in a dialog and records it, the banner then over the code', async () => {
       fake.answer(post, { status: 201, body: suppressed() })
       const { wrapper } = await page()
       fake.answer(get, { body: { ...found, suppression: { value: 'suppressed' }, decisions: [suppressed()] } })
 
-      await card(wrapper, 'Triage').get('button[data-action="suppress"]').trigger('click')
+      await act(wrapper, 'suppress')
       await flushPromises()
       expect(document.body.querySelector('[role="dialog"] h2')!.textContent).toBe('Suppress #7')
       dialogButton('Suppress').click()
       await flushPromises()
 
       expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'suppression', value: 'suppressed', recheck: 'row', run: 4 })
-      expect(card(wrapper, 'Triage').findAll('button').map(button => button.text())).toContain('Lift the suppression')
-      expect(card(wrapper, 'Decisions').text()).toMatch(/^DecisionsSuppressed by Ada Lovelace · until 2027-06-09 · re-check when its row changes · /)
+      const banner = wrapper.get('[data-slot="suppressed-banner"]')
+      expect(banner.text()).toContain('Suppressed by Ada Lovelace until 2027-06-09.')
+      expect(banner.text()).toContain('Lift the suppression')
+      expect(follows(banner, wrapper.get('[data-sheet]'))).toBe(true)
+      expect(acts(wrapper)).not.toContain('Suppress')
+      expect(fact(wrapper, 'Decisions').text()).toMatch(/^Suppressed by Ada Lovelace · until 2027-06-09 · re-check when its row changes · /)
       expect(toast).toHaveBeenLastCalledWith('Recorded: suppressed.', expect.not.objectContaining({ action: expect.anything() }))
     })
 
@@ -534,14 +663,14 @@ describe('findingPage', () => {
       fake.answer(get, { body: { ...found, suppression: { value: 'none' }, decisions: [suppressed({ supersededBy: 'l' }), lifted] } })
       const { wrapper } = await page()
 
-      expect(card(wrapper, 'Decisions').findAll('li').map(li => li.text().replace(/ · [^·]*$/, ''))).toEqual([
+      expect(fact(wrapper, 'Decisions').findAll('li').map(li => li.text().replace(/ · [^·]*$/, ''))).toEqual([
         'Suppression lifted by the rule: its file changed in run #20',
         'Suppressed by Ada Lovelace · until 2027-06-09 · re-check when its row changes',
       ])
 
       fake.answer(get, { body: { ...found, suppression: { value: 'none', expired: { on: '2026-12-01T11:00:00Z' } }, decisions: [suppressed({ expiresAt: '2026-12-01T11:00:00Z' })] } })
       const again = await page()
-      expect(card(again.wrapper, 'Decisions').findAll('li')[0]!.text()).toBe('Suppression expired on 2026-12-01')
+      expect(fact(again.wrapper, 'Decisions').findAll('li')[0]!.text()).toBe('Suppression expired on 2026-12-01')
     })
 
     it('is lifted at once with Lift the suppression, which follows the decision that holds it', async () => {
@@ -549,7 +678,7 @@ describe('findingPage', () => {
       fake.answer(post, { status: 201, body: decision({ id: 'l', axis: 'suppression', value: 'none', supersedes: 's' }) })
       const { wrapper } = await page()
 
-      await card(wrapper, 'Triage').get('button[data-action="lift"]').trigger('click')
+      await wrapper.get('[data-slot="suppressed-banner"] button[data-action="lift"]').trigger('click')
       await flushPromises()
 
       expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'suppression', value: 'none', follows: 's' })
@@ -580,25 +709,27 @@ describe('findingPage', () => {
       fake.answer(proposals, { body: { proposals: [proposal] } })
     })
 
-    it('says in its head that it is possibly the same as another finding while a proposal waits, whichever side it is', async () => {
+    it('says of its identity that it is possibly the same as another finding while a proposal waits, whichever side it is, and links it', async () => {
       fake.answer(get, { body: waiting })
       const { wrapper } = await page()
-      expect(wrapper.text()).toContain('first seen run #2 · in 3 runs · identity: possibly the same as #3')
+      expect(fact(wrapper, 'Identity').text()).toBe('possibly the same as #3')
+      expect(fact(wrapper, 'Identity').get('a').attributes('href')).toBe('/projects/example-project/findings/3')
       wrapper.unmount()
 
       fake.answer(get, { body: { ...found, proposal: { id: proposalId, other: 9, role: 'candidate' } } })
       const { wrapper: older } = await page()
-      expect(older.text()).toContain('first seen run #2 · in 3 runs · identity: possibly the same as #9')
+      expect(fact(older, 'Identity').text()).toBe('possibly the same as #9')
     })
 
-    it('says in its head which findings were merged into it', async () => {
+    it('says of its identity which findings were merged into it, each a link to it', async () => {
       fake.answer(get, { body: { ...found, aliases: [8, 9] } })
       const { wrapper } = await page()
 
-      expect(wrapper.text()).toContain('first seen run #2 · in 3 runs · identity: exact, with #8 and #9 merged')
+      expect(fact(wrapper, 'Identity').text()).toBe('exact, with #8 and #9 merged')
+      expect(fact(wrapper, 'Identity').findAll('a').map(link => link.attributes('href'))).toEqual(['/projects/example-project/findings/8', '/projects/example-project/findings/9'])
     })
 
-    it('draws the proposal card under the head and before the evidence, and no card for a finding no proposal waits for', async () => {
+    it('draws the proposal card above the code, and no card for a finding no proposal waits for', async () => {
       const { wrapper: alone } = await page()
       expect(alone.findAll('h2').map(heading => heading.text())).not.toContain('Possibly the same finding')
       expect(fake.made(proposals)).toHaveLength(0)
@@ -608,7 +739,8 @@ describe('findingPage', () => {
       const { wrapper } = await page()
 
       expect(fake.made(proposals)).toHaveLength(1)
-      expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Possibly the same finding', 'Evidence', 'Votes · kept by 2 of 3', 'Context', 'Triage', 'Decisions', 'History · 3 runs'])
+      expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Possibly the same finding', 'reachability keeps it', 'impact keeps it', 'defenses rejects it', 'What is known of it', 'Its history'])
+      expect(follows(card(wrapper, 'Possibly the same finding'), wrapper.get('h1'))).toBe(true)
       expect(card(wrapper, 'Possibly the same finding').text()).toContain('This finding may be #3 after an edit')
     })
 
@@ -660,7 +792,7 @@ describe('findingPage', () => {
         fake.answer(get, { body: merged })
       })
 
-      it('says under its head which finding answers for it, who made it so and when, and leads to that finding with the filter it was walked in', async () => {
+      it('says over the code which finding answers for it, who made it so and when, and leads to that finding with the filter it was walked in', async () => {
         const { wrapper } = await page(`${route}?q=status%3Aall&sort=file`)
 
         const banner = wrapper.get('[data-slot="merged-banner"]')
@@ -669,8 +801,7 @@ describe('findingPage', () => {
         expect(link.text()).toBe('Open #3')
         expect(new URL(link.attributes('href')!, 'https://example.com').pathname).toBe('/projects/example-project/findings/3')
         expect(new URL(link.attributes('href')!, 'https://example.com').searchParams.get('q')).toBe('status:all')
-        const order = wrapper.findAll('h1, [data-slot="merged-banner"], h2').map(element => element.element.matches('h1') ? 'claim' : element.element.matches('h2') ? 'card' : 'banner')
-        expect(order.slice(0, 3)).toEqual(['claim', 'banner', 'card'])
+        expect(follows(banner, wrapper.get('[data-sheet]'))).toBe(true)
       })
 
       it('draws a name that holds a hidden character as the text it is', async () => {
@@ -682,14 +813,15 @@ describe('findingPage', () => {
 
       it('keeps the record it has, the judgement and the lifecycle, and draws no button that decides, nor the line that says a role cannot', async () => {
         const { wrapper } = await page()
-        expect(card(wrapper, 'Triage').text()).toContain('Judgement undecided')
-        expect(card(wrapper, 'Triage').findAll('button')).toEqual([])
-        expect(card(wrapper, 'Triage').text()).not.toContain('Your role')
+        expect(claim(wrapper).get('[data-verdict]').text()).toBe('Undecided')
+        expect(fact(wrapper, 'Status').text()).toBe('open')
+        expect(wrapper.findAll('button[data-action]')).toEqual([])
+        expect(wrapper.text()).not.toContain('Your role')
         wrapper.unmount()
 
         useSession().me.value = person('viewer', ['findings.read'])
         const { wrapper: viewer } = await page()
-        expect(card(viewer, 'Triage').text()).not.toContain('Your role')
+        expect(viewer.text()).not.toContain('Your role')
       })
 
       it('draws no card for a proposal, which an alias has none that waits', async () => {
@@ -703,8 +835,7 @@ describe('findingPage', () => {
       fake.answer(post, problem(409, 'finding.merged', 'This finding was merged into another; record the decision on that one.'))
       const { wrapper } = await page()
 
-      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-      await flushPromises()
+      await judgeTrue(wrapper)
 
       expect(toast).toHaveBeenLastCalledWith('This finding was merged into another; record the decision on that one.', expect.anything())
       expect(toast).not.toHaveBeenCalledWith('Recorded: true.', expect.anything())
@@ -717,13 +848,12 @@ describe('findingPage', () => {
       expect(wrapper.find('[data-slot="merged-banner"]').exists()).toBe(false)
       fake.answer(get, { body: merged })
 
-      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-      await flushPromises()
+      await judgeTrue(wrapper)
 
       expect(fake.made(get)).toHaveLength(2)
       expect(wrapper.get('[data-slot="merged-banner"]').text()).toContain('Merged into #3 by Ada Lovelace on 2026-12-12.')
       expect(wrapper.findAll('a').some(link => link.text() === 'Open #3')).toBe(true)
-      expect(card(wrapper, 'Triage').findAll('button')).toEqual([])
+      expect(wrapper.findAll('button[data-action]')).toEqual([])
     })
   })
 
@@ -733,8 +863,9 @@ describe('findingPage', () => {
 
       const { wrapper } = await page()
 
-      expect(card(wrapper, 'History').findAll('li').map(li => li.text())).toEqual(['#4 found', '#3 not seen (src/db/query.ts reviewed whole)', '#2 found'])
-      expect(card(wrapper, 'Decisions').findAll('li').map(li => li.text())).toEqual([expect.stringMatching(/^true · Tess · .+ · in a batch of 10$/), expect.stringMatching(/^resolved · Ada · /)])
+      expect(card(wrapper, 'Its history').findAll('li').map(li => li.text())).toEqual(['#4 found', '#3 not seen (src/db/query.ts reviewed whole)', '#2 found'])
+      expect(card(wrapper, 'Its history').text()).toContain('3 runs')
+      expect(fact(wrapper, 'Decisions').findAll('li').map(li => li.text())).toEqual([expect.stringMatching(/^true · Tess · .+ · in a batch of 10$/), expect.stringMatching(/^resolved · Ada · /)])
     })
 
     it('says a finding a rule resolved, and one it reopened, as the rule did it, with the runs and the file the decision kept', async () => {
@@ -754,15 +885,15 @@ describe('findingPage', () => {
       fake.answer(get, { body: { ...found, lifecycle: 'resolved', decisions: [resolved] } })
       const { wrapper } = await page()
 
-      expect(card(wrapper, 'Decisions').findAll('li').map(li => li.text().replace(/ · [^·]*$/, ''))).toEqual([
+      expect(fact(wrapper, 'Decisions').findAll('li').map(li => li.text().replace(/ · [^·]*$/, ''))).toEqual([
         'Resolved by the rule after 3 complete runs on main: not seen in runs #5, #6 and #7 (src/db/query.ts reviewed whole)',
       ])
-      expect(card(wrapper, 'Triage').findAll('button').map(button => button.text())).toContain('Reopen')
+      expect(acts(wrapper)).toContain('Reopen')
       wrapper.unmount()
 
       fake.answer(get, { body: { ...found, decisions: [resolved, reopened] } })
       const { wrapper: again } = await page()
-      expect(card(again, 'Decisions').findAll('li').map(li => li.text().replace(/ · [^·]*$/, ''))).toEqual([
+      expect(fact(again, 'Decisions').findAll('li').map(li => li.text().replace(/ · [^·]*$/, ''))).toEqual([
         'Reopened by the rule: found again in run #9',
         'Resolved by the rule after 3 complete runs on main: not seen in runs #5, #6 and #7 (src/db/query.ts reviewed whole)',
       ])
@@ -771,7 +902,35 @@ describe('findingPage', () => {
     it('says None yet. for a finding nobody decided', async () => {
       const { wrapper } = await page()
 
-      expect(card(wrapper, 'Decisions').text()).toBe('DecisionsNone yet.')
+      expect(fact(wrapper, 'Decisions').text()).toBe('None yet.')
+    })
+  })
+
+  describe('a finding nothing can be decided on', () => {
+    const suppressed = { ...found, suppression: { value: 'suppressed' as const }, decisions: [decision({ id: 's', axis: 'suppression', value: 'suppressed', recheck: 'row' })] }
+    const archive = () => {
+      useProjects().list.value = [{ slug: 'example-project', name: 'Example', repository: 'https://code.example.com/example/project', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z', archivedAt: '2026-12-02T09:00:00Z', archivedBy: { name: 'Ada' } }]
+    }
+    const merged = { mergedInto: { number: 3, by: { name: 'Ada' }, at: '2026-12-02T09:00:00Z' } }
+
+    it.each([
+      ['an archived project', 'a triager', archive, {}, triager],
+      ['an archived project', 'a viewer', archive, {}, person('viewer', ['findings.read'])],
+      ['a finding merged into another', 'a triager', () => undefined, merged, triager],
+      ['a finding merged into another', 'a viewer', () => undefined, merged, person('viewer', ['findings.read'])],
+    ])('offers on %s, to %s, no form, no acts, no lifting of its suppression and no word of a role', async (_of, _who, prepare, extra, me) => {
+      useSession().me.value = me
+      prepare()
+      fake.answer(get, { body: { ...suppressed, ...extra } })
+
+      const { wrapper } = await page()
+
+      expect(wrapper.find('[data-slot="suppressed-banner"]').exists()).toBe(true)
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(wrapper.find('[data-acts]').exists()).toBe(false)
+      expect(wrapper.findAll('button[data-action]')).toEqual([])
+      expect(wrapper.text()).not.toContain('Your role')
+      expect(claim(wrapper).get('[data-verdict]').text()).toBe('Undecided')
     })
   })
 
@@ -786,6 +945,41 @@ describe('findingPage', () => {
       expect(back.attributes('href')).toBe('/projects/example-project/findings?q=file:src')
       expect(wrapper.find('h1').exists()).toBe(false)
       expect(wrapper.find('nav').exists()).toBe(false)
+    })
+
+    // What a thrown watcher or render leaves: Vue hands it to the app's handler, and warns of it on the console.
+    function listening() {
+      const thrown = vi.fn()
+      const said = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')].map(spy => spy.mockImplementation(() => undefined))
+      onTestFinished(() => said.forEach(spy => spy.mockRestore()))
+      return { thrown, expectNothing: () => [thrown, ...said].forEach(spy => expect(spy).not.toHaveBeenCalled()) }
+    }
+
+    it('says No such finding. for one gone to from a finding that was drawn, with nothing thrown', async () => {
+      fake.answer('GET /v1/projects/example-project/findings/999', problem(404, 'finding.not-found', 'No such finding.'))
+      const { thrown, expectNothing } = listening()
+      const { wrapper, router } = await page(route, thrown)
+
+      await router.push('/projects/example-project/findings/999')
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('No such finding.')
+      expect(wrapper.find('h1').exists()).toBe(false)
+      expectNothing()
+    })
+
+    it('says No such finding. when the read that follows a decision finds it gone, with nothing thrown', async () => {
+      fake.answer(post, { status: 201, body: decision({}) })
+      const { thrown, expectNothing } = listening()
+      const { wrapper } = await page(route, thrown)
+      fake.answer(get, problem(404, 'finding.not-found', 'No such finding.'))
+
+      await judgeTrue(wrapper)
+
+      expect(fake.made(post)).toHaveLength(1)
+      expect(wrapper.text()).toContain('No such finding.')
+      expect(wrapper.find('h1').exists()).toBe(false)
+      expectNothing()
     })
 
     it('says what did not load, with a Reload that asks again', async () => {
@@ -810,11 +1004,26 @@ describe('findingPage', () => {
     })
   })
 
+  describe('the filter line of the address', () => {
+    // Built in code, since it cannot be seen in a file: U+FEFF parts no words, so the server reads it as one.
+    const mark = String.fromCharCode(0xFEFF)
+
+    it('takes a line of white space alone for none, and keeps one that holds U+FEFF alone, as the queue does', async () => {
+      await page(`${route}?q=${encodeURIComponent('  ')}`)
+      expect(new URL(fake.made(get)[0]!.url).searchParams.get('q')).toBeNull()
+      mounted!.unmount()
+      mounted = undefined
+
+      await page(`${route}?q=${encodeURIComponent(mark)}`)
+      expect(new URL(fake.made(get)[1]!.url).searchParams.get('q')).toBe(mark)
+    })
+  })
+
   describe('a page reused from one finding to the next', () => {
     const other = '/projects/example-project/findings/9'
     const next = { ...found, number: 9, occurrence: { ...found.occurrence, summary: 'The ninth.' } }
 
-    it('keeps the last finding drawn while the next loads, its triage card inert, then draws the next', async () => {
+    it('keeps the last finding drawn while the next loads, its form and its acts inert, then draws the next', async () => {
       fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
       const { wrapper, router } = await page()
       const held = holding('GET /v1/projects/example-project/findings/9')
@@ -822,12 +1031,14 @@ describe('findingPage', () => {
       await router.push(other)
       await flushPromises()
       expect(wrapper.get('h1').text()).toBe('The query text is built from the request.')
-      expect(wrapper.get('#triage').element.parentElement!.hasAttribute('inert')).toBe(true)
+      expect(wrapper.get('form').element.closest('[inert]')).not.toBeNull()
+      expect(wrapper.get('[data-acts]').element.closest('[inert]')).not.toBeNull()
 
       held.release()
       await flushPromises()
       expect(wrapper.get('h1').text()).toBe('The ninth.')
-      expect(wrapper.get('#triage').element.parentElement!.hasAttribute('inert')).toBe(false)
+      expect(wrapper.get('form').element.closest('[inert]')).toBeNull()
+      expect(wrapper.get('[data-acts]').element.closest('[inert]')).toBeNull()
     })
 
     it('names the finding drawn in its header, not the one the address names, while the last stays drawn', async () => {
@@ -898,9 +1109,8 @@ describe('findingPage', () => {
       fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
       fake.answer(post, { status: 201, body: decision({}) })
       const { wrapper, router } = await page()
-      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-      await flushPromises()
-      await card(wrapper, 'Triage').get('button[data-action="false"]').trigger('click')
+      await judgeTrue(wrapper)
+      await act(wrapper, 'suppress')
       await flushPromises()
       expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
 
@@ -909,8 +1119,8 @@ describe('findingPage', () => {
 
       expect(toast.dismiss).toHaveBeenCalled()
       expect(document.body.querySelector('[role="dialog"]')).toBeNull()
-      expect(card(wrapper, 'Triage').findAll('button').every(button => button.attributes('disabled') === undefined)).toBe(true)
-      expect(card(wrapper, 'Triage').text()).toContain('Judgement undecided')
+      expect(wrapper.findAll('button[data-action]').every(button => button.attributes('aria-busy') === undefined)).toBe(true)
+      expect(wrapper.find('[data-verdict]').exists()).toBe(false)
     })
 
     it('drops the answer to a decision made on the finding that was left: no toast, no read, no change of the new one', async () => {
@@ -918,8 +1128,7 @@ describe('findingPage', () => {
       fake.answer(post, { status: 201, body: decision({}) })
       const { wrapper, router } = await page()
       const held = holding(post)
-      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-      await flushPromises()
+      await judgeTrue(wrapper)
       await router.push(other)
       await flushPromises()
       const reads = fake.made(get).length
@@ -929,7 +1138,7 @@ describe('findingPage', () => {
 
       expect(toast).not.toHaveBeenCalled()
       expect(fake.made(get)).toHaveLength(reads)
-      expect(card(wrapper, 'Triage').text()).toContain('Judgement undecided')
+      expect(wrapper.find('[data-verdict]').exists()).toBe(false)
     })
 
     it('drops a decision answered while the next finding is still loading: no toast, no Undo, no read, and the counts read again', async () => {
@@ -937,8 +1146,7 @@ describe('findingPage', () => {
       fake.answer(post, { status: 201, body: decision({}) })
       const { wrapper, router } = await page()
       const held = holding(post, 'GET /v1/projects/example-project/findings/9')
-      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-      await flushPromises()
+      await judgeTrue(wrapper)
       await router.push(other)
       await flushPromises()
       const counts = fake.made('GET /v1/projects').length
@@ -959,8 +1167,7 @@ describe('findingPage', () => {
       fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
       fake.answer(post, { status: 201, body: decision({}) })
       const { wrapper, router } = await page()
-      await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-      await flushPromises()
+      await judgeTrue(wrapper)
       const undo = (vi.mocked(toast).mock.calls.at(-1)![1] as { action: { onClick: () => void } }).action
       const held = holding('GET /v1/projects/example-project/findings/9')
 
@@ -981,8 +1188,7 @@ describe('findingPage', () => {
       it.each(['/projects/example-project/findings', '/projects/example-project/findings?q=file%3Asrc', '/'])('dismisses the Undo of its decision when the person goes to %s, and sends nothing', async (to) => {
         fake.answer(post, { status: 201, body: decision({}) })
         const { wrapper, router } = await pageInApp()
-        await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-        await flushPromises()
+        await judgeTrue(wrapper)
         expect(standingUndos()).toHaveLength(1)
 
         await router.push(to)
@@ -995,11 +1201,10 @@ describe('findingPage', () => {
       it('says an Undo is not sent while another decision of the finding is still being recorded', async () => {
         fake.answer(post, { status: 201, body: decision({}) })
         const { wrapper } = await pageInApp()
-        await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-        await flushPromises()
+        await judgeTrue(wrapper)
         const undo = (vi.mocked(toast).mock.calls.at(-1)![1] as { action: { onClick: () => void } }).action
         const held = holding(post)
-        await card(wrapper, 'Triage').get('button[data-action="resolve"]').trigger('click')
+        await act(wrapper, 'resolve')
         await flushPromises()
         vi.mocked(toast).mockClear()
 
@@ -1035,9 +1240,8 @@ describe('findingPage', () => {
         await router.push(`/projects/${to}/findings/7`)
         await flushPromises()
 
-        expect(wrapper.get('#triage').element.parentElement!.hasAttribute('inert')).toBe(true)
-        await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-        await flushPromises()
+        expect(wrapper.get('form').element.closest('[inert]')).not.toBeNull()
+        await judgeTrue(wrapper)
 
         expect(fake.made(decide(from))).toHaveLength(0)
         expect(fake.made(decide(to))).toHaveLength(0)
@@ -1049,8 +1253,7 @@ describe('findingPage', () => {
       it('drops a decision held across the change: no toast, none sent to the new project, and the counts read again', async () => {
         const { wrapper, router } = await openedWithTheOtherLoading()
         const held = holding(decide(from), read(to))
-        await card(wrapper, 'Triage').get('button[data-action="true"]').trigger('click')
-        await flushPromises()
+        await judgeTrue(wrapper)
         await router.push(`/projects/${to}/findings/7`)
         await flushPromises()
         const counts = fake.made('GET /v1/projects').length
@@ -1070,9 +1273,8 @@ describe('findingPage', () => {
 
     it('closes a dialog left open when the page moves on, sends nothing from it, and puts the focus in the pager, not on the body', async () => {
       fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
-      fake.answer(post, { status: 201, body: decision({ value: 'false', reason: 'wrong-claim' }) })
       const { wrapper, router } = await page()
-      await card(wrapper, 'Triage').get('button[data-action="false"]').trigger('click')
+      await act(wrapper, 'suppress')
       await flushPromises()
       expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
       const held = holding('GET /v1/projects/example-project/findings/9')
@@ -1090,14 +1292,12 @@ describe('findingPage', () => {
 
     it('drops a decision sent from a dialog just before the page moved on: no toast, no dialog back, no change', async () => {
       fake.answer('GET /v1/projects/example-project/findings/9', { body: next })
-      fake.answer(post, { status: 201, body: decision({ value: 'false', reason: 'wrong-claim' }) })
+      fake.answer(post, { status: 201, body: decision({ id: 's', axis: 'suppression', value: 'suppressed', recheck: 'row' }) })
       const { wrapper, router } = await page()
-      await card(wrapper, 'Triage').get('button[data-action="false"]').trigger('click')
-      await flushPromises()
-      document.body.querySelector<HTMLElement>('[role="dialog"] [role="radio"]')!.click()
+      await act(wrapper, 'suppress')
       await flushPromises()
       const held = holding(post, 'GET /v1/projects/example-project/findings/9')
-      dialogButton('Record false').click()
+      dialogButton('Suppress').click()
       await flushPromises()
       await router.push(other)
       await flushPromises()
@@ -1110,7 +1310,7 @@ describe('findingPage', () => {
       held.release()
       await flushPromises()
       expect(wrapper.get('h1').text()).toBe('The ninth.')
-      expect(card(wrapper, 'Triage').text()).toContain('Judgement undecided')
+      expect(wrapper.find('[data-slot="suppressed-banner"]').exists()).toBe(false)
     })
 
     it('shows the finding of another project, and asks that project\'s', async () => {
@@ -1122,6 +1322,22 @@ describe('findingPage', () => {
 
       expect(wrapper.get('h1').text()).toBe('Another project\'s finding.')
       expect(fake.made('GET /v1/projects/other-project/findings/7')).toHaveLength(1)
+    })
+
+    it('leads to the findings of the project that is drawn, not of the one the address names, while the last stays drawn', async () => {
+      fake.answer(get, { body: { ...found, aliases: [8] } })
+      fake.answer('GET /v1/projects/other-project/findings/7', { body: found })
+      const { wrapper, router } = await page()
+      const held = holding('GET /v1/projects/other-project/findings/7')
+
+      await router.push('/projects/other-project/findings/7')
+      await flushPromises()
+
+      expect(pagerLinks(wrapper).map(link => link.attributes('href'))).toEqual(['/projects/example-project/findings/5', '/projects/example-project/findings/9'])
+      expect(fact(wrapper, 'Identity').get('a').attributes('href')).toBe('/projects/example-project/findings/8')
+      held.release()
+      await flushPromises()
+      expect(pagerLinks(wrapper).map(link => link.attributes('href'))).toEqual(['/projects/other-project/findings/5', '/projects/other-project/findings/9'])
     })
 
     it('reads the finding again when only the filter in the address changes', async () => {

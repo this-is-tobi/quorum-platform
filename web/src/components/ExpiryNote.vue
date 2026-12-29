@@ -19,11 +19,11 @@ const expiries = useLoad(expiriesWhat, readExpiries)
 </script>
 
 <template>
-  <FieldDescription v-if="never !== ''" class="min-h-4 text-xs/4">
+  <FieldDescription v-if="never !== ''" class="min-h-[21px]">
     {{ never }}
   </FieldDescription>
   <ProblemNotice v-else-if="expiries.error.value" :message="expiries.words.value" @reload="expiries.reload()" />
-  <FieldDescription v-else class="min-h-4 text-xs/4">
+  <FieldDescription v-else class="min-h-[21px]">
     <template v-if="expiries.data.value !== undefined">
       {{ words(expiries.data.value[field]) }}
     </template>

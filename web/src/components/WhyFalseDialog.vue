@@ -4,7 +4,7 @@ import ReasonDialog from '~/components/ReasonDialog.vue'
 import { whyFalse } from '~/lib/words/judgement'
 
 /**
- * The dialog that asks why a finding is false (the design's 5.5), for a finding's page and, titled with how many findings
+ * The dialog that asks why a finding is false (the design's 5.5), for one finding of a list and, titled with how many findings
  * it decides, for a batch of the queue. See `ReasonDialog`.
  */
 defineProps<{ project?: string, count?: number, busy?: boolean, refusal?: string }>()
