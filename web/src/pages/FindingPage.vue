@@ -6,10 +6,11 @@ import { RouterLink, useRoute } from 'vue-router'
 import CodeSheet from '~/components/CodeSheet.vue'
 import DecisionList from '~/components/DecisionList.vue'
 import FindingActs from '~/components/FindingActs.vue'
+import FindingDesk from '~/components/FindingDesk.vue'
+import FindingHead from '~/components/FindingHead.vue'
 import HistoryList from '~/components/HistoryList.vue'
 import JudgeForm from '~/components/JudgeForm.vue'
 import PagerLine from '~/components/PagerLine.vue'
-import PanelWires from '~/components/PanelWires.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProposalCard from '~/components/ProposalCard.vue'
 import ShownText from '~/components/ShownText.vue'
@@ -23,7 +24,6 @@ import { useLoad } from '~/composables/useLoad'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { useTriage } from '~/composables/useTriage'
-import { useWires } from '~/composables/useWires'
 import { api, ApiProblem } from '~/lib/api'
 import { parseSort, wordsOf } from '~/lib/filters'
 import { focusLost } from '~/lib/focus'
@@ -152,24 +152,8 @@ const file = computed(() => page.value ? placeWords(fileOf(page.value), rows.val
 const withheld = computed(() => page.value && withheldWords(page.value))
 const votes = computed(() => page.value ? voteLines(page.value) : [])
 
-const desk = useTemplateRef<HTMLElement>('deskElement')
-// From the cited line, or from the claim where none is cited, to the mark of each vote that says something.
-const wires = useWires(
-  desk,
-  () => desk.value?.querySelector('[aria-current="location"]') ?? desk.value?.querySelector('#f-claim') ?? null,
-  () => [...desk.value?.querySelectorAll('[data-seat]:not([data-seat="failed"])') ?? []],
-)
-
 const found = computed(() => page.value && foundWords({ profile: page.value.profile, category: page.value.category, rule: page.value.occurrence.rule }))
 const panel = computed(() => page.value && panelWords(page.value.occurrence.list, page.value.occurrence.confidence))
-const rules: Record<string, string> = {
-  undecided: 'border-(--qp-undecided)',
-  true: 'border-(--qp-true)',
-  'not-exploitable': 'border-(--qp-not-exploitable)',
-  false: 'border-(--qp-false)',
-}
-const rule = computed(() => rules[triage.value?.held.judgement.value ?? 'undecided'] ?? rules.undecided)
-
 const lifecycle = computed(() => (triage.value?.held.lifecycle ?? page.value?.lifecycle) === 'resolved' ? facts.resolved : facts.open)
 const onForge = computed(() => page.value && viewOnForge(page.value.occurrence.link, fileOf(page.value), page.value.occurrence.line))
 const profile = computed(() => page.value && profileWords(page.value))
@@ -265,29 +249,25 @@ const factLink = 'inline-flex min-h-6 min-w-6 items-center font-semibold text-li
         />
       </div>
 
-      <div ref="deskElement" class="relative grid items-start gap-[30px] min-[940px]:grid-cols-[minmax(0,1fr)_326px] min-[940px]:gap-[70px]">
+      <FindingDesk :votes="votes">
         <CodeSheet class="min-w-0" :file="file" :inside="page.function" :rows="rows" :quoted="page.occurrence.quoteMatched" :empty="withheld">
-          <div data-slot="finding-head" class="border-y-[1.5px] px-[18px] pt-[18px] pb-[22px] last:border-b-0 min-[940px]:pt-[22px] min-[940px]:pr-[30px] min-[940px]:pb-[26px] min-[940px]:pl-[82px]" :class="rule">
-            <h1 id="f-claim" tabindex="-1" class="text-[21px]/[1.28] font-[640] tracking-[-0.012em] text-pretty wrap-anywhere font-stretch-[116%] min-[940px]:text-[25px]">
-              <ShownText :text="page.occurrence.summary" />
-            </h1>
+          <FindingHead level="h1" claim-id="f-claim" :claim="page.occurrence.summary" :judgement="triage?.held.judgement.value ?? 'undecided'">
             <p class="mt-[9px] text-muted-foreground wrap-anywhere">
               <ShownText :text="found" />{{ ' ' }}<ShownText :text="panel.before" /><b v-if="panel.level" class="font-semibold text-foreground"><ShownText :text="panel.level" /></b>{{ panel.after }}
             </p>
             <div :inert="!current" :class="!current && 'opacity-60'">
               <JudgeForm v-if="triage" :key="findingKey" :triage="triage" :may="may" :denied="denied" />
             </div>
-          </div>
+          </FindingHead>
         </CodeSheet>
-        <div class="min-w-0 pt-1">
+        <template #panel>
           <VotePanel :votes="votes">
             <p v-if="withheld && rows.length > 0" class="mb-4 text-muted-foreground">
               <ShownText :text="withheld" />
             </p>
           </VotePanel>
-        </div>
-        <PanelWires :wires="wires" :votes="votes" />
-      </div>
+        </template>
+      </FindingDesk>
 
       <div class="mt-[34px] grid items-start gap-[30px] min-[940px]:mt-[42px] min-[940px]:grid-cols-[minmax(0,1fr)_326px] min-[940px]:gap-[70px]">
         <section aria-labelledby="known-title" class="@container min-w-0">

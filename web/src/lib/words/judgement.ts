@@ -39,6 +39,11 @@ export function judgementValueWords(judgement: Judgement): string {
   return reason === undefined ? value : `${value}: ${reasonWords(reason)}`
 }
 
+/** What holds on a finding, as a sentence beside its mark: `The finding is false: wrong claim.` */
+export function holdsWords(judgement: JudgementState): string {
+  return `The finding is ${judgementValueWords(judgement)}.`
+}
+
 /**
  * What a finding's `Triage` cell says: its judgement's words, and `, resolved` when its
  * lifecycle is resolved (`open` is not said).

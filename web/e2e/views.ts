@@ -302,6 +302,12 @@ async function answerTheClaim(page: Page) {
   await page.getByRole('button', { name: 'Answer', exact: true }).click()
 }
 
+/** Answers the claim shown and asks to change the answer, whose form then takes the buttons' place. */
+async function changeTheAnswer(page: Page) {
+  await answerTheClaim(page)
+  await page.getByRole('button', { name: 'Change my answer', exact: true }).click()
+}
+
 /** Opens the dialog of a project's exports, which a page's button does. */
 async function askToExport(page: Page) {
   await page.getByRole('main').getByRole('button', { name: 'Export', exact: true }).click()
@@ -508,6 +514,7 @@ export const mainViews: View[] = [
   { name: 'finding-not-found', path: ({ project }) => `/projects/${project}/findings/999999`, as: people.admin.subject, ready: page => page.getByText('No such finding.', { exact: true }) },
   { name: 'blind-label', path: ({ project }) => `/projects/${project}/labels`, as: people.admin.subject, ready: claimToLabel },
   { name: 'blind-label-revealed', path: ({ project }) => `/projects/${project}/labels`, as: people.admin.subject, ready: page => page.getByText('You said false. The panel kept it with medium confidence, 2 votes of 3.', { exact: true }), before: answerNoAnswer, steps: answerTheClaim },
+  { name: 'blind-label-changing', path: ({ project }) => `/projects/${project}/labels`, as: people.admin.subject, ready: page => page.getByText('Your first answer stays, and is the one that counts as blind.', { exact: true }), before: answerNoAnswer, steps: changeTheAnswer },
   { name: 'blind-label-empty', path: ({ empty }) => `/projects/${empty}/labels`, as: people.admin.subject, ready: page => page.getByText('Nothing to label', { exact: true }) },
   { name: 'blind-label-viewer', path: ({ project }) => `/projects/${project}/labels`, as: people.viewer.subject, ready: page => page.getByText('Your role, viewer, cannot label findings: a triager or an admin can.', { exact: true }) },
   { name: 'export-dialog', path: ({ project }) => `/projects/${project}/findings`, as: people.admin.subject, ready: page => page.getByRole('dialog').getByRole('button', { name: 'Download the findings', exact: true }), steps: askToExport },

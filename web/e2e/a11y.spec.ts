@@ -244,14 +244,14 @@ async function axeProblems(page: Page, name: string) {
 // crashed 7 times in 10; `audit-log` never crashed in 10, then crashed 19 times in the next 30, `audit-log-empty` 5 in 10 and
 // `audit-log-no-match` 4, while `audit-log-broken` never did in 30, so the rule holds that page's every view
 // too; `blind-label` crashed 2 times in 10 and `blind-label-revealed` once, which draw the cited code as a finding does, and `blind-label-empty`
-// and `blind-label-viewer`, which draw none, never did; `export-dialog-nothing` crashed 10 times in 10, and never in 20 with no axe, while
+// and `blind-label-viewer`, which draw none, never did (`blind-label-changing` draws the code of the second and is held with it); `export-dialog-nothing` crashed 10 times in 10, and never in 20 with no axe, while
 // `export-dialog` never did in 10; and the databases of the bisection were not emptied between its invocations, so that its counts do not say that the amount of work the scan does is what crashes Firefox. Chromium scans every view in every combination
 // and WebKit once. Lift this once a Playwright release passes 50 repeats in a row of each, on a database emptied before
 // each. The rule is the view's name, so a view that a later task adds to the same pages is covered; the list of
 // findings is no such view, and the page that finds no finding draws none.
 function crashesFirefox(view: View) {
   return (/^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found')
-    || ['run', 'run-public', 'run-ci', 'blind-label', 'blind-label-revealed', 'export-dialog-nothing'].includes(view.name)
+    || ['run', 'run-public', 'run-ci', 'blind-label', 'blind-label-revealed', 'blind-label-changing', 'export-dialog-nothing'].includes(view.name)
     || /^(?:project-settings|settings-)/.test(view.name)
     || /^(?:platform|audit-log)(?:-|$)/.test(view.name)
 }

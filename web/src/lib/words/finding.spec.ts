@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { acts, announceFinding, answerWords, cards, claimWords, coverageWords, decisionLine, evidenceNames, evidenceRows, excerptWords, expiredLine, expiredVerdictWords, expiresOn, expiryWords, facts, fileOf, foundWords, inBatch, insideWords, judgedBy, judgeWords, lastSeenWords, levelWords, movedWords, noSuchFinding, pager, panelWords, placeWords, profileWords, quoteWords, relatedBasisOf, relatedLines, runName, scannerWords, suppressedWords, tally, triageCard, verdictWords, voteKind, voteLines, votesName, voteWhy, withheldWords } from './finding'
+import { acts, announceFinding, answerWords, cards, claimWords, coverageWords, decisionLine, evidenceNames, evidenceRows, excerptParts, expiredLine, expiredVerdictWords, expiresOn, expiryWords, facts, fileOf, foundWords, inBatch, insideWords, judgedBy, judgeWords, lastSeenWords, levelWords, movedWords, noSuchFinding, pager, panelWords, placeWords, profileWords, quoteWords, relatedBasisOf, relatedLines, runName, scannerWords, suppressedWords, tally, triageCard, verdictWords, voteKind, voteLines, votesName, voteWhy, withheldWords } from './finding'
 
 type Page = components['schemas']['FindingPage']
 type Occurrence = components['schemas']['Occurrence']
@@ -280,7 +280,7 @@ describe('relatedLines', () => {
     ])
     expect(relatedLines(related(commit)).at(-1)).toEqual({ words: '(read at 0c41d7e, HEAD)' })
     expect(relatedLines(related()).at(-1)).toEqual({ words: '(read at 0c41d7e, the reviewed commit)' })
-    expect(excerptWords({ file: 'src/a.ts', start: 1, end: 4, kind: 'definition', name: 'query', cut: false })).toBe('src/a.ts:1-4, the definition of query')
+    expect(excerptParts({ file: 'src/a.ts', start: 1, end: 4, kind: 'definition', name: 'query', cut: false })).toEqual({ place: 'src/a.ts:1-4', words: ', the definition of query' })
   })
 
   it('names no basis for a run that read no commit', () => {
