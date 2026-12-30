@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import type { Stack } from './stack'
-import { expect, forgeJob, freshSlug, giveRole, newProject, queueOf, signedIn, signIn, test, trustBinding } from './fixtures'
+import { expect, focusInDialog, forgeJob, freshSlug, giveRole, newProject, queueOf, signedIn, signIn, test, trustBinding } from './fixtures'
 import { main, people, root } from './server'
 import { startStack } from './stack'
 
@@ -24,6 +24,19 @@ test.afterAll(async () => {
 const dialog = (page: Page) => page.locator('[role="dialog"]')
 const question = (page: Page) => page.locator('[role="alertdialog"]')
 const noBinding = (page: Page) => page.getByText('No trust binding yet.', { exact: true })
+// A binding is three boxes, read as a list: the repository and its ids, the workflow and its events, then the project.
+const binding = (page: Page) => page.getByRole('list', { name: 'Trust binding ci' })
+const boxes = (page: Page) => binding(page).getByRole('listitem')
+
+// The whole text of a binding's three boxes, for one that no job has sent from yet.
+async function expectBoxes(page: Page, project: string, workflow = 'quorum.yml') {
+  await expect(binding(page)).toBeVisible()
+  await expect(boxes(page)).toHaveText([
+    `example/${project} repository id 74 owner id 65`,
+    `.github/workflows/${workflow} on push and pull_request`,
+    `${project} Waiting for a first submission`,
+  ], { useInnerText: true })
+}
 
 async function openSettings(page: Page, project: string, subject = people.admin.subject) {
   await signIn(page, subject)
@@ -69,8 +82,7 @@ test('an admin adds a trust binding and copies its job', async ({ page }) => {
   await dialog(page).locator('button[type="submit"]').click()
 
   await expect(dialog(page)).toBeHidden()
-  const line = `ci: example/${project} (repository id 74, owner id 65) · .github/workflows/quorum.yml · push, pull_request`
-  await expect(page.getByText(line, { exact: true })).toBeVisible()
+  await expectBoxes(page, project)
   await expect(page.locator('#ci-edit-ci')).toBeFocused()
   await expect(page.getByText('Saved the trust binding ci. The job to copy is below.', { exact: true })).toHaveCount(1)
   await expect(page.getByText('Waiting for a first submission', { exact: true })).toBeVisible()
@@ -108,9 +120,84 @@ test('an admin adds a trust binding and copies its job', async ({ page }) => {
   await page.locator('#ci-workflow').fill('.github/workflows/review.yml')
   await dialog(page).locator('button[type="submit"]').click()
   await expect(dialog(page)).toBeHidden()
-  await expect(page.getByText(`ci: example/${project} (repository id 74, owner id 65) · .github/workflows/review.yml · push, pull_request`, { exact: true })).toBeVisible()
+  await expectBoxes(page, project, 'review.yml')
   await expect(page.locator('#ci-edit-ci')).toBeFocused()
 })
+
+// The form is taller than a short window. From 26rem of height its dialog's head and foot stay and the fields scroll between
+// them; under it the whole dialog scrolls. Either way a control that takes the focus is scrolled wholly into view (WCAG 2.4.11).
+for (const [width, height] of [[1360, 500], [375, 500], [320, 256]] as const) {
+  const stays = height >= 416
+  test(`keeps each control of the binding's dialog in view, at ${width} by ${height}`, async ({ page }) => {
+    const project = freshSlug(`ci-short-${width}`)
+    await newProject(admin, project)
+    await page.setViewportSize({ width, height })
+    await openSettings(page, project)
+    await page.locator('#ci-add').click()
+    await expect(page.locator('#ci-name')).toBeVisible()
+    const held = [
+      dialog(page).getByRole('heading', { name: 'Add a trust binding', exact: true }),
+      dialog(page).getByRole('button', { name: 'Close', exact: true }),
+      dialog(page).getByRole('button', { name: 'Cancel', exact: true }),
+      dialog(page).getByRole('button', { name: 'Save the trust binding', exact: true }),
+    ]
+    const holds = async () => {
+      for (const part of stays ? held : []) {
+        await expect(part).toBeInViewport({ ratio: 1 })
+      }
+    }
+    const scrolls = stays ? dialog(page).locator('[data-fields]') : dialog(page)
+    expect(await scrolls.evaluate(part => part.scrollHeight - part.clientHeight), 'the form scrolls').toBeGreaterThan(0)
+    await holds()
+
+    // Down with Tab through every control, then back up with Shift and Tab.
+    const reached = new Set<string>()
+    for (const key of ['Tab', 'Shift+Tab']) {
+      for (let press = 0; press < 30; press += 1) {
+        await page.keyboard.press(key)
+        const focused = await focusInDialog(page)
+        expect(focused, `a control of the dialog holds the focus after ${key}`).toBeDefined()
+        reached.add(focused!.id)
+        expect(focused!.cut, `${focused!.id} cut after ${key}`).toBeLessThanOrEqual(0.5)
+      }
+    }
+    for (const id of ['ci-name', 'ci-repository', 'ci-repository-id', 'ci-owner-id', 'ci-workflow', 'ci-event-push', 'ci-event-schedule', 'Close', 'Cancel', 'Save the trust binding']) {
+      expect([...reached], `${id} was reached`).toContain(id)
+    }
+    await holds()
+  })
+}
+
+// A refusal that belongs to no field is seen, however the form was sent: with the buttons where they stay, and in a window so
+// short that the whole dialog scrolls, brought into view.
+for (const [width, height] of [[1360, 500], [375, 500], [320, 256]] as const) {
+  test(`says in view a refusal that belongs to no field, at ${width} by ${height}`, async ({ page }) => {
+    const project = freshSlug(`ci-limit-${width}`)
+    await newProject(admin, project)
+    for (let number = 1; number <= 8; number += 1) {
+      await trustBinding(admin, project, `ci-${number}`)
+    }
+    await page.setViewportSize({ width, height })
+    await openSettings(page, project)
+    await page.locator('#ci-add').click()
+    await page.locator('#ci-repository-id').fill('74')
+    await page.locator('#ci-owner-id').fill('65')
+    const refusal = dialog(page).getByRole('alert')
+    const save = dialog(page).getByRole('button', { name: 'Save the trust binding', exact: true })
+
+    // Sent with Enter, from a field.
+    await page.locator('#ci-owner-id').press('Enter')
+    await expect(refusal).toHaveText('A project holds at most 8 trust bindings.')
+    await expect(refusal).toBeInViewport({ ratio: 1 })
+
+    // Sent with Save, the form at its top: the refusal and the button that was pressed are both in view.
+    await dialog(page).locator('[data-fields]').evaluate(part => part.scrollTo(0, 0))
+    await dialog(page).evaluate(part => part.scrollTo(0, 0))
+    await save.click()
+    await expect(refusal).toBeInViewport({ ratio: 1 })
+    await expect(save).toBeInViewport({ ratio: 1 })
+  })
+}
 
 test('a triager reads the role line', async ({ page }) => {
   const project = freshSlug('ci-role')
@@ -123,7 +210,10 @@ test('a triager reads the role line', async ({ page }) => {
   await expect(page.getByText('Your role, triager, cannot manage CI\'s trust: an admin can.', { exact: true })).toBeVisible()
   await expect(page.locator('#results-from-ci')).toHaveText('Results from CI')
   await expect(page.locator('#ci-add')).toHaveCount(0)
-  await expect(page.getByText(`ci: example/${project}`)).toHaveCount(0)
+  // Nothing of the binding the project holds: no list, no ids, and not the repository it names.
+  await expect(page.getByRole('list', { name: /^Trust binding / })).toHaveCount(0)
+  await expect(page.getByText('repository id 74', { exact: true })).toHaveCount(0)
+  await expect(page.getByText(`example/${project}`, { exact: true })).toHaveCount(0)
   expect(asked.filter(url => url.includes('/trust-bindings'))).toEqual([])
 })
 
@@ -132,8 +222,7 @@ test('removing a binding asks first', async ({ page }) => {
   await newProject(admin, project)
   await trustBinding(admin, project)
   await openSettings(page, project)
-  const line = page.getByText(`ci: example/${project} (repository id 74, owner id 65)`)
-  await expect(line).toBeVisible()
+  await expectBoxes(page, project)
 
   // Escape and Cancel leave the binding where it is, and the focus on the button that asked.
   await page.locator('#ci-remove-ci').click()
@@ -145,7 +234,7 @@ test('removing a binding asks first', async ({ page }) => {
   await question(page).locator('button', { hasText: /^Cancel$/ }).click()
   await expect(question(page)).toBeHidden()
   await expect(page.locator('#ci-remove-ci')).toBeFocused()
-  await expect(line).toBeVisible()
+  await expectBoxes(page, project)
   expect((await (await admin.get(`/v1/projects/${project}/trust-bindings`)).json()).items).toHaveLength(1)
 
   // Remove takes it away, says so, and puts the focus on the button that adds one.
@@ -165,8 +254,7 @@ test('the dashboard of a project no result has reached leads to the card, which 
   await signIn(page, people.admin.subject)
   await page.goto(`/projects/${project}`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Waiting for a first run')
-  // A phone's screen from here: the card's heading sits about 670 px down the page, under the Details card, below the fold
-  // of a screen this tall.
+  // A phone's screen from here: the section's heading stands under the form of Details, below the fold of a screen this tall.
   await page.setViewportSize({ width: 390, height: 600 })
 
   await page.getByText('Add one step to its CI', { exact: true }).first().click()
@@ -223,8 +311,9 @@ test.describe('against a platform of its own that trusts a CI forge', () => {
     await expect(page.getByText('the quoted code is in these lines')).toBeVisible()
     await expect(page.getByText('View on', { exact: false })).toHaveCount(0)
 
-    // The settings card of the project's CI says that a job submitted, with the run it made.
+    // The project's box of the one binding says that a job submitted, with the run it made.
     await page.goto(`${stack.appURL}/projects/${project}/settings`)
-    await expect(page.getByText('Last submission: run #1', { exact: false })).toBeVisible()
+    await expect(boxes(page).nth(2)).toContainText(`${project} last sent run #1, `, { useInnerText: true })
+    await expect(boxes(page).nth(2).getByRole('link', { name: 'run #1', exact: true })).toBeVisible()
   })
 })

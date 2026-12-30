@@ -87,15 +87,20 @@ describe('roleSelect', () => {
     expect(document.activeElement).toBe(native())
   })
 
-  it('is described by a note under it, and by the refusal first when there is one', async () => {
-    const wrapper = select({ note: 'They are admin from the organization.', give: async () => {
+  it('is described by what the page names beside it, and by the refusal first when there is one', async () => {
+    const held = document.createElement('p')
+    held.id = 'holds-1'
+    held.textContent = 'admin'
+    document.body.append(held)
+    const wrapper = select({ describedby: 'holds-1', give: async () => {
       throw refusal('project.archived', 'acme is archived.')
     } })
     const described = () => native().getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)!.textContent)
-    expect(described()).toEqual(['They are admin from the organization.'])
+    expect(described()).toEqual(['admin'])
 
     await choose(wrapper, 'admin')
 
-    expect(described()).toEqual(['acme is archived.', 'They are admin from the organization.'])
+    expect(described()).toEqual(['acme is archived.', 'admin'])
+    held.remove()
   })
 })

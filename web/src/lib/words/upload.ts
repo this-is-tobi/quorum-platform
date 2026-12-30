@@ -1,7 +1,9 @@
 import type { components } from '~/types/api'
 import { shownText } from '~/lib/shown-text'
 import { openRun } from './attention'
+import { releaseRange } from './shell'
 import { sourceWords } from './source'
+import { count } from './values'
 
 type Outcome = components['schemas']['Outcome']
 
@@ -11,11 +13,56 @@ export interface UploadOutcome {
   outcome: Outcome
 }
 
-/** The words of an upload's answer, as the card draws them: its head, its lines under it, and apart from them the words of the link to the run. */
+/** The upload page's own words: its head, its zone, and what stands beside the zone to say how a result is made. */
+export const uploadPage = {
+  title: 'Upload a result',
+  lead: 'Run quorum anywhere, then drop the file it wrote.',
+  // Around the link, whose words are the sentence's last three.
+  ciBefore: 'CI can send results with no upload: ',
+  ciLink: 'set it up',
+  project: 'Project',
+  drop: 'Drop result.json here',
+  choose: 'Choose a file',
+  makeOne: 'To make one',
+  commandName: 'The command',
+} as const
+
+/**
+ * The two lines that write a result of a project's changes against its default branch. A person typed that branch and the
+ * line is pasted into a shell, so it is named only when the whole of it is letters, digits, `.`, `_`, `-` and `/`, starting
+ * with a letter or a digit; else `main`.
+ */
+export function makeCommand(branch = ''): string {
+  return `git diff origin/${/^[\da-z][\w./-]*$/i.test(branch) ? branch : 'main'}...HEAD \\\n  | quorum -f json > result.json`
+}
+
+/** Which releases of quorum the platform reads, from the config's range, and what becomes of a result of a newer one. */
+export function readNote(first: string, last: string): string {
+  return `A result quorum ${releaseRange(first, last)} wrote is read. A newer one is stored, and read once the platform is updated.`
+}
+
+/** What the zone's place says while the file is read: its name is a person's, so the page draws the sentence through `ShownText`. */
+export function readingWords(name: string): string {
+  return `Reading ${name}…`
+}
+
+export function uploadingWords(size: string): string {
+  return `Uploading ${size}…`
+}
+
+/** What a profile of an upload kept: its name, how many findings its seats stand for, and its figures in words. */
+interface UploadProfile {
+  profile: string
+  kept: number
+  words: string
+}
+
+/** The words of an upload's answer, as the sheet draws them: its head, the line of its source, a line for each profile, and apart from them the words of the link to the run. */
 export interface UploadWords {
-  /** The card's head: `Stored run #<n> of <project>`, or the outcome's own words. None for a result stored unread that the API sent no note with. */
+  /** The sheet's head: `Stored run #<n> of <project>`, or the outcome's own words. None for a result stored unread that the API sent no note with. */
   title?: string
-  lines: string[]
+  source?: string
+  profiles: UploadProfile[]
   /** `Open run #<n>`, which the page draws as a link to the run: for a run stored and read, and for the duplicate that names it. */
   link?: string
 }
@@ -31,16 +78,18 @@ export function uploadWords({ project, outcome }: UploadOutcome, name: string = 
   const { run } = outcome
   switch (outcome.status) {
     case 'duplicate':
-      return { title: `This result is run #${run.number} already: it was stored once, and nothing changed.`, lines: [], link: openRun(run.number) }
+      return { title: `This result is run #${run.number} already: it was stored once, and nothing changed.`, profiles: [], link: openRun(run.number) }
     case 'stored-unread':
-      return outcome.note ? { title: outcome.note, lines: [] } : { lines: [] }
+      return outcome.note ? { title: outcome.note, profiles: [] } : { profiles: [] }
     default:
       return {
         title: `Stored run #${run.number} of ${name}`,
-        lines: [
-          `${sourceWords(run.source ?? {})}, quorum ${run.quorumVersion}, ${run.view === 'public' ? 'a public view' : 'a full result'}.`,
-          ...outcome.profiles.map(p => `${p.profile}: ${p.kept} kept (${p.new} new, ${p.seen} seen before) · ${p.unreviewed} unreviewed · ${p.discarded} discarded`),
-        ],
+        source: `${sourceWords(run.source ?? {})}, quorum ${run.quorumVersion}, ${run.view === 'public' ? 'a public view' : 'a full result'}.`,
+        profiles: outcome.profiles.map(p => ({
+          profile: p.profile,
+          kept: p.kept,
+          words: `${count(p.kept)} kept, ${count(p.new)} new · ${count(p.seen)} seen before · ${count(p.unreviewed)} unreviewed · ${count(p.discarded)} discarded`,
+        })),
         link: openRun(run.number),
       }
   }

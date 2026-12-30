@@ -51,6 +51,9 @@ const section = (wrapper: VueWrapper, name: string) => wrapper.get(`section[aria
 const rows = (wrapper: VueWrapper, name = 'People') => section(wrapper, name).findAll('tbody tr')
 const selectOf = (wrapper: VueWrapper, name: string) => wrapper.get<HTMLSelectElement>(`select[aria-label^="Role of ${name} here: "]`)
 const described = (wrapper: VueWrapper, name: string) => (selectOf(wrapper, name).attributes('aria-describedby') ?? '').split(' ').filter(Boolean).map(id => document.getElementById(id)!.textContent!.trim())
+const cell = (row: ReturnType<typeof rows>[number], column: string) => row.get(`[data-label="${column}"]`).text()
+// What a person holds on the project, and where it comes from, row by row.
+const holding = (wrapper: VueWrapper) => rows(wrapper).map(row => [row.get('th [data-shown-text]').text(), cell(row, 'Holds'), cell(row, 'From')])
 const said = (words: string) => expect(toast).toHaveBeenLastCalledWith(words, expect.objectContaining({ icon: expect.anything() }))
 async function choose(wrapper: VueWrapper, name: string, word: string) {
   await selectOf(wrapper, name).setValue(word)
@@ -77,21 +80,53 @@ afterEach(() => {
 })
 
 describe('projectMembersPage', () => {
-  it('says who can do what on the project, and where each role comes from', async () => {
+  it('leads the people with the project, and draws name and identity in one column, then what is given here, held and from where', async () => {
     const { wrapper } = await page()
 
     expect(wrapper.get('h1').text()).toBe('Settings')
-    expect(wrapper.text()).toContain('Who can do what on this project. A person holds the highest of the roles below.')
-    expect(section(wrapper, 'People').findAll('th[scope="col"]').map(th => th.text())).toEqual(['Name', 'Identity', 'Role here', 'From'])
-    expect(rows(wrapper).map(tr => [tr.get('th').text(), tr.findAll('td').at(-1)!.text()])).toEqual([
-      ['Ada', 'the organization, this project'],
-      ['Bob', 'the team Payments'],
-      ['Cy', '—'],
-      ['Olga', 'this project'],
-    ])
+    expect(section(wrapper, 'People').text()).toContain('Who can do what on API. A person holds the highest of the roles they are given.')
+    expect(section(wrapper, 'People').findAll('th[scope="col"]').map(th => th.text())).toEqual(['Name', 'Role given here', 'Holds', 'From'])
+    const first = rows(wrapper)[0]!
+    expect(first.get('th [data-shown-text]').text()).toBe('Ada')
+    const identityOf = first.get('th [data-shown-text].font-mono')
+    expect(identityOf.text()).toBe('sso.example.com · ada')
+    expect(identityOf.classes()).toContain('select-all')
     expect([selectOf(wrapper, 'Ada').element.value, selectOf(wrapper, 'Bob').element.value]).toEqual(['viewer', 'no role here'])
-    expect(described(wrapper, 'Ada')).toEqual(['They are admin from the organization, so this changes nothing.'])
-    expect(described(wrapper, 'Bob')).toEqual(['They are triager from the team Payments.'])
+  })
+
+  it('says in Holds the role each holds, and in From where it comes from first, then what else they are given', async () => {
+    const { wrapper } = await page()
+
+    expect(holding(wrapper)).toEqual([
+      ['Ada', 'admin', 'the organization, over viewer from this project'],
+      ['Bob', 'triager', 'the team Payments'],
+      ['Cy', 'no role here', '—'],
+      ['Olga', 'admin', 'this project'],
+    ])
+  })
+
+  it('reads right a person given viewer here who is admin by a team, one triager by the organization with nothing given here, and one by two teams', async () => {
+    const ops = { slug: 'ops', name: 'Ops' }
+    const payments = { slug: 'payments', name: 'Payments' }
+    held = { ...held, people: [
+      member('5', 'Dee', 'admin', 'viewer', [{ from: 'project', role: 'viewer' }, { from: 'team', team: ops, role: 'admin' }]),
+      member('6', 'Eve', 'triager', 'none', [{ from: 'organization', role: 'triager' }]),
+      member('7', 'Fay', 'viewer', 'none', [{ from: 'team', team: ops, role: 'viewer' }, { from: 'team', team: payments, role: 'viewer' }]),
+    ] }
+    const { wrapper } = await page()
+
+    expect(holding(wrapper)).toEqual([
+      ['Dee', 'admin', 'the team Ops, over viewer from this project'],
+      ['Eve', 'triager', 'the organization'],
+      ['Fay', 'viewer', 'the team Ops and the team Payments'],
+    ])
+  })
+
+  it('describes the select of a person who holds more than what is given here by the two cells that say so, each after its column\'s word', async () => {
+    const { wrapper } = await page()
+
+    expect(described(wrapper, 'Ada').join(' ')).toBe('Holds admin From the organization, over viewer from this project')
+    expect(described(wrapper, 'Bob').join(' ')).toBe('Holds triager From the team Payments')
     expect(described(wrapper, 'Cy')).toEqual([])
   })
 
@@ -100,7 +135,7 @@ describe('projectMembersPage', () => {
 
     const links = wrapper.get('nav').findAll('a')
     expect(links.map(link => [link.text(), link.attributes('href'), link.attributes('aria-current')])).toEqual([
-      ['Details', '/projects/api/settings', undefined],
+      ['Project', '/projects/api/settings', undefined],
       ['Members', '/projects/api/settings/members', 'page'],
     ])
   })
@@ -116,7 +151,7 @@ describe('projectMembersPage', () => {
 
     expect(await fake.made(set('3'))[0]!.json()).toEqual({ role: 'triager' })
     said('Cy is now triager on API.')
-    expect(rows(wrapper)[2]!.findAll('td').at(-1)!.text()).toBe('this project')
+    expect(holding(wrapper)[2]).toEqual(['Cy', 'triager', 'this project'])
     expect(selectOf(wrapper, 'Cy').element.value).toBe('triager')
   })
 
@@ -130,14 +165,15 @@ describe('projectMembersPage', () => {
     await choose(wrapper, 'Bob', 'viewer')
 
     said('Bob is given viewer on API, and stays triager.')
-    expect(described(wrapper, 'Bob')).toEqual(['They are triager from the team Payments, so this changes nothing.'])
+    expect(described(wrapper, 'Bob')).toEqual(['Holds', 'triager', 'From', 'the team Payments, over viewer from this project'])
   })
 
   it('draws no select for the person themselves, who is told that another admin changes their role', async () => {
     const { wrapper } = await page()
 
     expect(wrapper.find('select[aria-label^="Role of Olga"]').exists()).toBe(false)
-    expect(rows(wrapper)[3]!.get('[data-label="Role here"]').text()).toBe('adminThis is you: another admin changes your role.')
+    expect(cell(rows(wrapper)[3]!, 'Role given here')).toBe('you: another admin changes it')
+    expect(holding(wrapper)[3]).toEqual(['Olga', 'admin', 'this project'])
   })
 
   it('lets the organization\'s admin change their own, which takes nothing from them', async () => {
@@ -175,6 +211,13 @@ describe('projectMembersPage', () => {
     expect(section((await page()).wrapper, 'Teams').findAll('a').map(link => link.attributes('href'))).toEqual(['/settings/teams/core', '/settings/teams/payments'])
   })
 
+  it('leads the teams with what a team\'s role goes to, and keeps their columns', async () => {
+    const { wrapper } = await page()
+
+    expect(section(wrapper, 'Teams').text()).toContain('A team\'s role goes to each of its people.')
+    expect(section(wrapper, 'Teams').findAll('th[scope="col"]').map(th => th.text())).toEqual(['Team', 'People', 'Role here'])
+  })
+
   it('says who makes a team while there is none', async () => {
     held = { ...held, teams: [] }
 
@@ -187,7 +230,7 @@ describe('projectMembersPage', () => {
     expect(search.attributes('aria-label')).toBe('Search people')
 
     await search.setValue('· bo')
-    expect(rows(wrapper).map(tr => tr.get('th').text())).toEqual(['Bob'])
+    expect(rows(wrapper).map(tr => tr.get('th [data-shown-text]').text())).toEqual(['Bob'])
 
     await search.setValue('nobody')
     expect(wrapper.text()).toContain('No person matches this search.')
@@ -202,7 +245,8 @@ describe('projectMembersPage', () => {
     const { wrapper } = await page()
 
     expect(wrapper.findAll('select')).toHaveLength(0)
-    expect(rows(wrapper).map(tr => tr.get('[data-label="Role here"]').text())).toEqual(['admin', 'triager', 'no role here', 'admin'])
+    expect(rows(wrapper).map(tr => cell(tr, 'Role given here'))).toEqual(['viewer', 'no role here', 'no role here', 'admin'])
+    expect(rows(wrapper).map(tr => cell(tr, 'Holds'))).toEqual(['admin', 'triager', 'no role here', 'admin'])
   })
 
   it('says which role can see it to one that cannot, and asks nothing', async () => {
@@ -248,7 +292,7 @@ describe('projectMembersPage', () => {
     answer()
     await flushPromises()
 
-    expect(rows(wrapper).map(tr => tr.get('th').text())).toEqual(['Cy'])
+    expect(rows(wrapper).map(tr => tr.get('th [data-shown-text]').text())).toEqual(['Cy'])
     expect((wrapper.get('input[type="search"]').element as HTMLInputElement).value).toBe('')
   })
 

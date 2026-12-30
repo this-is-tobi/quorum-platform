@@ -8,8 +8,7 @@ import ProjectSettingsFrame from '~/components/ProjectSettingsFrame.vue'
 import RulesCard from '~/components/RulesCard.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card'
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
+import { Field, FieldError, FieldLabel } from '~/components/ui/field'
 import { Input } from '~/components/ui/input'
 import { useAddressProject } from '~/composables/useAddressProject'
 import { useProjects } from '~/composables/useProjects'
@@ -20,13 +19,14 @@ import { settingsWords } from '~/lib/words/projects'
 
 /**
  * A project's settings (the design's 5.2): its details, which an admin edits and saves (the name, the repository and
- * the default branch; the slug is the project's address and in CI's trust, and never changes), the same values
- * read-only for anyone else and for an archived project, which the platform refuses to change, then the card of the
- * project's CI trust (`CiTrustCard`), drawn for every role, since it tells the ones that may not manage it which role
- * can, then the card of the project's rule (`RulesCard`), which resolves a finding that complete runs no longer see and is drawn for
- * every role as well, and, for an active project, for an admin of the organization, the card that archives it after the alert dialog's question. A refusal
- * of the platform is shown as its title: under the repository for a repository it does not accept, else under the
- * fields. What the address may name in place of a project that is there is the frame's to say (`ProjectSettingsFrame`).
+ * the default branch; the slug is the project's address and in CI's trust, and never changes, which the lead says), the
+ * same values as a list of facts for anyone else and for an archived project, which the platform refuses to change, then
+ * what is wired to the project from CI (`CiTrustCard`), drawn for every role, since it tells the ones that may not
+ * manage it which role can, then the project's rule (`RulesCard`), which resolves a finding that complete runs no longer
+ * see and is drawn for every role as well, and, for an active project, for an admin of the organization, the button that
+ * archives it after the alert dialog's question. A refusal of the platform is shown as its title: under the repository
+ * for a repository it does not accept, else under the fields. What the address may name in place of a project that is
+ * there is the frame's to say (`ProjectSettingsFrame`).
  */
 type Project = components['schemas']['Project']
 
@@ -128,45 +128,40 @@ function focusAfterQuestion(event: Event) {
   ;(document.getElementById(archiveButtonId) ?? document.getElementById('main'))?.focus()
 }
 
-// What anyone who may not edit reads: the same four values, as the text they are.
+// What anyone who may not edit reads: the same values, as the text they are.
 const readOnlyRows = computed(() => project.value === undefined
   ? []
   : [
       { label: settingsWords.name, value: project.value.name, mono: false },
       { label: settingsWords.repository, value: project.value.repository, mono: true },
       { label: settingsWords.defaultBranch, value: project.value.defaultBranch, mono: true },
-      { label: settingsWords.slug, value: project.value.slug, mono: true },
     ])
 </script>
 
 <template>
   <ProjectSettingsFrame :slug="slug" :address="address">
     <template v-if="project !== undefined">
-      <Card role="region" :aria-label="settingsWords.details" class="qp-sheet max-w-3xl shadow-none">
-        <CardHeader>
-          <CardTitle>
-            <h2 class="qp-heading">
-              {{ settingsWords.details }}
-            </h2>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <template v-if="!editable">
-            <dl class="grid gap-4 text-sm">
-              <div v-for="row in readOnlyRows" :key="row.label" class="grid gap-1">
-                <dt class="font-medium">
-                  {{ row.label }}
-                </dt>
-                <dd class="wrap-anywhere" :class="row.mono && 'font-mono'">
-                  <ShownText :text="row.value" />
-                </dd>
-              </div>
-            </dl>
-            <p class="text-muted-foreground mt-4 text-sm">
-              {{ settingsWords.slugNote }}
-            </p>
-          </template>
-          <form v-else class="grid gap-4" @submit.prevent="save">
+      <section aria-labelledby="settings-details" class="flex flex-col gap-4">
+        <div>
+          <h2 id="settings-details" class="qp-heading">
+            {{ settingsWords.details }}
+          </h2>
+          <p class="mt-1 text-muted-foreground wrap-anywhere">
+            {{ settingsWords.slugLead }}<ShownText :text="project.slug" class="font-mono text-foreground" />.
+          </p>
+        </div>
+        <div class="qp-sheet px-4.5 py-5 text-card-foreground min-[940px]:px-7 min-[940px]:py-6">
+          <dl v-if="!editable" class="grid gap-4 text-sm">
+            <div v-for="row in readOnlyRows" :key="row.label" class="grid gap-1">
+              <dt class="font-medium">
+                {{ row.label }}
+              </dt>
+              <dd class="wrap-anywhere" :class="row.mono && 'font-mono'">
+                <ShownText :text="row.value" />
+              </dd>
+            </div>
+          </dl>
+          <form v-else class="grid max-w-130 gap-4.5" @submit.prevent="save">
             <Field>
               <FieldLabel for="settings-name">
                 {{ settingsWords.name }}
@@ -198,55 +193,40 @@ const readOnlyRows = computed(() => project.value === undefined
               </FieldLabel>
               <Input id="settings-branch" v-model="draft.defaultBranch" required autocomplete="off" spellcheck="false" class="font-mono" />
             </Field>
-            <Field>
-              <dl>
-                <dt class="text-sm/none font-medium">
-                  {{ settingsWords.slug }}
-                </dt>
-                <dd class="mt-3 font-mono text-sm wrap-anywhere" aria-describedby="settings-slug-note">
-                  <ShownText :text="project.slug" />
-                </dd>
-              </dl>
-              <FieldDescription id="settings-slug-note">
-                {{ settingsWords.slugNote }}
-              </FieldDescription>
-            </Field>
-            <p v-if="formRefusal" role="alert" class="text-destructive text-sm">
+            <p v-if="formRefusal" role="alert" class="text-sm text-destructive">
               <ShownText :text="formRefusal" />
             </p>
             <div class="flex flex-wrap items-center gap-3">
               <Button type="submit" :busy="busy" :aria-disabled="dirty ? undefined : 'true'">
                 {{ settingsWords.save }}
               </Button>
-              <p role="status" class="text-muted-foreground text-sm">
+              <p role="status" class="text-sm text-muted-foreground">
                 {{ saved ? settingsWords.saved : '' }}
               </p>
             </div>
           </form>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       <!-- Keyed by the project, so that one project's bindings are never drawn under another's. -->
       <CiTrustCard :key="project.slug" :project="project" />
 
-      <!-- Keyed too, and before the archive card: what a rule resolves is changed by the same person who archives. -->
-      <RulesCard :key="project.slug" :project="project" class="max-w-3xl" />
+      <!-- Keyed too, and before the archive button: what a rule resolves is changed by the same person who archives. -->
+      <RulesCard :key="project.slug" :project="project" />
 
-      <Card v-if="archivable" role="region" :aria-label="settingsWords.archive" class="qp-sheet max-w-3xl shadow-none">
-        <CardHeader>
-          <CardTitle>
-            <h2 class="qp-heading">
-              {{ settingsWords.archive }}
-            </h2>
-          </CardTitle>
-          <CardDescription>{{ settingsWords.archiveNote }}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button :id="archiveButtonId" type="button" variant="outline" @click="asking = true">
-            {{ settingsWords.archiveButton }}
-          </Button>
-        </CardContent>
-      </Card>
+      <section v-if="archivable" aria-labelledby="settings-archive-title" class="flex flex-col items-start gap-3">
+        <div>
+          <h2 id="settings-archive-title" class="qp-heading">
+            {{ settingsWords.archive }}
+          </h2>
+          <p class="mt-1 text-muted-foreground">
+            {{ settingsWords.archiveNote }}
+          </p>
+        </div>
+        <Button :id="archiveButtonId" type="button" variant="destructive" class="h-auto min-h-11 max-w-full shrink py-2 text-left whitespace-normal wrap-anywhere" @click="asking = true">
+          <ShownText :text="settingsWords.archiveButton(project.name)" />
+        </Button>
+      </section>
       <ArchiveDialog v-model:open="asking" :project="project" @close-auto-focus="focusAfterQuestion" />
     </template>
   </ProjectSettingsFrame>

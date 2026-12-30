@@ -39,18 +39,21 @@ In a private repository whose settings send write tokens to workflows from fork 
 
 ### Setting it in the app
 
-An admin sets a project's trust on its settings page, in the card `Results from CI`, between `Details` and `Archive`. The dashboard of an active project no result has reached leads an admin to it with the link `Add one step to its CI`, under its title. The sentence there, and the second of the first steps, name that step to an admin alone. The card says what a CI job does here, then lists the project's bindings, one line each with `Edit` and `Remove`, and ends with `Add a trust binding`:
+An admin sets a project's trust on its settings page, in the section `Results from CI`, between `Details` and `Rules`. The dashboard of an active project no result has reached leads an admin to it with the link `Add one step to its CI`, under its title. The sentence there, and the second of the first steps, name that step to an admin alone. The section says what a CI job does here, then draws each of the project's bindings as what is wired to it: three boxes joined by a short line, the repository with its two ids, the workflow file's whole path and the events, then the project. Under them are the binding's buttons, which name it, `Edit ci` and `Remove ci`:
 
 ```text
 Results from CI
-ci: acme/payments (repository id 74, owner id 65) · .github/workflows/review.yml · push, pull_request   [Edit] [Remove]
-                                                                                       [Add a trust binding]
-Waiting for a first submission
+[ acme/payments    ]--o[ .github/workflows/review.yml ]--o[ Payments                       ]
+[ repository id 74 ]   [ on push and pull_request     ]   [ Waiting for a first submission ]
+[ owner id 65      ]   [                              ]   [                                ]
+[Add a trust binding]  [Edit ci]  [Remove ci]
 ```
 
-`Add a trust binding`, `Edit` and `Remove` ask an admin who signed in more than 10 minutes ago to [confirm it is them](./32-teams-and-projects.md#confirming-it-is-you) first.
+The boxes stand one under the other below 940 pixels, and a screen reader reads them as a list named `Trust binding ci`. With one binding, `Add a trust binding` stands in the row of its buttons; with several, under the last of them.
 
-`Add a trust binding` and `Edit` open one form. A name the project already holds is refused and never replaced, so an add cannot overwrite a binding by accident, and an edit keeps the name, which is the binding's address. Each field is the member of the binding it is named for:
+`Add a trust binding`, `Edit ci` and `Remove ci`, for a binding named `ci`, ask an admin who signed in more than 10 minutes ago to [confirm it is them](./32-teams-and-projects.md#confirming-it-is-you) first.
+
+`Add a trust binding` and `Edit ci` open one form. On a window at least 26rem tall its title and buttons stay in view while its fields scroll; on a shorter one, as on a screen zoomed far in, the whole form scrolls. A name the project already holds is refused and never replaced, so an add cannot overwrite a binding by accident, and an edit keeps the name, which is the binding's address. Each field is the member of the binding it is named for:
 
 | Field | What to write |
 | --- | --- |
@@ -61,11 +64,11 @@ Waiting for a first submission
 | `Workflow file` | The workflow that submits, `.github/workflows/quorum.yml` to start. A workflow of another repository does not match |
 | `Events` | `push` and `pull_request` to start; `workflow_dispatch` and `schedule` are the others. `pull_request_target` is not offered |
 
-The form asks nothing of the browser: the platform judges every field, and says what is wrong in its own words under the field, which is marked invalid and takes the focus (the first of the two ids for the ids, the first event for the events). The name alone is held first, since it is the last part of the route the form sends to: an empty name, or one with a slash, a space or anything but letters, digits and hyphens, is said under `Name` in the platform's words for it, `The name is 1 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit.`, and no request is made. A refusal that belongs to no field, such as a ninth binding, is said above the buttons. `Save the trust binding` saves, closes the form, says `Saved the trust binding <name>.` to a screen reader, with `The job to copy is below.` when the save is what brings the job, and puts the focus on the saved row's `Edit`; `Cancel` and Escape close it and give the focus back to the button that opened it.
+The form asks nothing of the browser: the platform judges every field, and says what is wrong in its own words under the field, which is marked invalid and takes the focus (the first of the two ids for the ids, the first event for the events). The name alone is held first, since it is the last part of the route the form sends to: an empty name, or one with a slash, a space or anything but letters, digits and hyphens, is said under `Name` in the platform's words for it, `The name is 1 to 40 lowercase letters, digits and hyphens, starting with a letter or a digit.`, and no request is made. A refusal that belongs to no field, such as a ninth binding, is said above the buttons. `Save the trust binding` saves, closes the form, says `Saved the trust binding <name>.` to a screen reader, with `The job to copy is below.` when the save is what brings the job, and puts the focus on the saved binding's `Edit ci`; `Cancel` and Escape close it and give the focus back to the button that opened it.
 
-`Remove` asks first, `Remove the trust binding <name>?`, and says what ends with it: the jobs it accepted can no longer submit, and the submit tokens it gave stop working now. `Remove` in the dialog removes it, says `Removed the trust binding <name>.` and puts the focus on `Add a trust binding`; `Cancel` and Escape remove nothing and give the focus back to the `Remove` that asked. A refusal stays in the dialog.
+`Remove ci` asks first, `Remove the trust binding ci?`, and says what ends with it: the jobs it accepted can no longer submit, and the submit tokens it gave stop working now. `Remove` in the dialog removes it, says `Removed the trust binding ci.` and puts the focus on `Add a trust binding`; `Cancel` and Escape remove nothing and give the focus back to the `Remove ci` that asked. A refusal stays in the dialog.
 
-**The job to copy** is under the list once the project holds a binding that can match a token, one whose issuer the platform trusts, with the sentences that say where the runner must reach, the platform's public address, and that a self-hosted runner runs a fork's pull request too. It is the YAML of one job, with the platform's address and the project's slug in its last line, in a block a keyboard reaches with Tab, and `Copy the job` copies it whole:
+**The job to copy** stands under the bindings once the project holds a binding that can match a token, one whose issuer the platform trusts, with the sentences that say where the runner must reach, the platform's public address, and that a self-hosted runner runs a fork's pull request too. It is the YAML of one job, with the platform's address and the project's slug in its last line, in a block a keyboard reaches with Tab, and `Copy the job` copies it whole:
 
 ```yaml
   submit:
@@ -91,15 +94,15 @@ The action is pinned by its commit, with its version in the comment, and not by 
 
 `runs-on: self-hosted` is the example's: a runner of your own network reaches a platform on it, and can carry `quorum-runner` in its image. A self-hosted runner runs any job that names it, and a fork's pull request runs its own copy of the workflow, so a fork can name it too. The fork's run holds no `id-token: write`, since GitHub makes a fork's write permissions read-only ([What a project trusts](#what-a-project-trusts) has the one exception), but a runner that is not ephemeral keeps what the fork's job left for the jobs after it, this one on the default branch among them, whose token a binding accepts: [Hardening for self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners). In a repository that takes pull requests from forks, run this job on a runner that takes one job and is removed (a just-in-time runner, as Actions Runner Controller makes), require approval of every outside contributor's run (**Require approval for all external contributors**, since the first-time options skip an author who has had a change merged), or use GitHub's runners when the platform's address is public.
 
-Under it, the card says `Waiting for a first submission` while CI has submitted nothing to the project, and `Last submission: run #17, 2h ago` once it has, the run linked and its time a time: the newest run CI submitted, which stays when its binding is removed, since the run does. While it waits, the card reads its list again whenever the tab comes back, so that a person who went to see the CI's run finds the line changed.
+The section says `Waiting for a first submission` while CI has submitted nothing to the project. Once it has, it names the newest run CI submitted, the run linked and its time a time, which stays when its binding is removed, since the run does. With one binding the project's box says it, `last sent run #17, 2h ago`; with several, a line under them does, `Last submission: run #17, 2h ago`, since the platform does not say which binding sent it, and once no binding is left that line stands under `No trust binding yet.` While it waits, the section reads its list again whenever the tab comes back, so that a person who went to see the CI's run finds it changed.
 
-What the card says in the other states:
+What the section says in the other states:
 
 - **A role that does not manage CI's trust** reads `Your role, <role>, cannot manage CI's trust: an admin can.` in place of the list, and the app asks the platform nothing for it.
-- **A platform that trusts no CI issuer** says `This platform trusts no CI issuer, so results arrive by upload, or from a terminal with a person's sign-in. An operator sets QUORUM_PLATFORM_CI_ISSUERS.`, offers no binding to add and draws no job. A binding it already holds reads `Inactive: this platform trusts no CI issuer.` and keeps `Remove`.
-- **A binding whose issuer is no longer trusted** reads `Inactive: its issuer is not trusted here any more.` It keeps `Edit`, which starts on a trusted issuer and says under `Forge` that the binding's issuer is not trusted any more and that saving moves it there, whose ids differ, and `Remove`. It matches no token, so it counts for neither the job nor the waiting line: while every binding is inactive, neither is drawn.
-- **An archived project** reads its bindings as they were, with no button and no job, under the archived banner, since it takes no new result.
-- **A card that did not load** says `Results from CI did not load: <the platform's title> Reload to try again.` with a `Reload` that asks again, and `Loading Results from CI…` once the read has taken 300 ms.
+- **A platform that trusts no CI issuer** says `This platform trusts no CI issuer, so results arrive by upload, or from a terminal with a person's sign-in. An operator sets QUORUM_PLATFORM_CI_ISSUERS.`, offers no binding to add and draws no job. A binding it already holds reads `Inactive: this platform trusts no CI issuer.` and keeps `Remove ci`.
+- **A binding whose issuer is no longer trusted** reads `Inactive: its issuer is not trusted here any more.` It keeps `Edit ci`, which starts on a trusted issuer and says under `Forge` that the binding's issuer is not trusted any more and that saving moves it there, whose ids differ, and `Remove ci`. It matches no token, so no line leads from its workflow to the project, and it counts for neither the job nor the waiting line: while every binding is inactive, neither is drawn.
+- **An archived project** reads its bindings as they were, each with its name under its boxes, with no button and no job, under the archived banner, since it takes no new result.
+- **A section that did not load** says `Results from CI did not load: <the platform's title> Reload to try again.` with a `Reload` that asks again, and `Loading Results from CI…` once the read has taken 300 ms.
 
 ### The exchange
 
@@ -189,7 +192,7 @@ Run it after the step that writes `result.json`. A job with no such permission h
 
 | Flag | What it is |
 | --- | --- |
-| `--url` | The platform's address: a scheme and a host, and no path, query, fragment or credentials. It is `https`, or `http` on this machine's loopback. The runner turns it into its origin, so `https://Platform.example.com/` and `https://platform.example.com:443` read as `https://platform.example.com`, which is the audience the platform compares, as text, with its own `QUORUM_PLATFORM_PUBLIC_URL` read in that form too, so that the address its settings card gives is the one to use |
+| `--url` | The platform's address: a scheme and a host, and no path, query, fragment or credentials. It is `https`, or `http` on this machine's loopback. The runner turns it into its origin, so `https://Platform.example.com/` and `https://platform.example.com:443` read as `https://platform.example.com`, which is the audience the platform compares, as text, with its own `QUORUM_PLATFORM_PUBLIC_URL` read in that form too, so that the address its settings give is the one to use |
 | `--project` | The project's slug, as the projects page shows it |
 | `--timeout` | How long the whole command may take, retries included, except the wait for a person at a terminal, which the code's 10 minutes bound ([From a terminal](#from-a-terminal)): `5m` by default |
 | the file | The one result file, a regular file. It is sent as it is, read from the disk as it goes, and never held whole in memory |

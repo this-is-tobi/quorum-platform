@@ -1,34 +1,37 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
-import { Clock } from '@lucide/vue'
 import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
+import BoxChain from '~/components/BoxChain.vue'
+import ChainBox from '~/components/ChainBox.vue'
 import CopyButton from '~/components/CopyButton.vue'
+import LastSubmission from '~/components/LastSubmission.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
-import RelativeTime from '~/components/RelativeTime.vue'
 import ShownText from '~/components/ShownText.vue'
 import TrustBindingForm from '~/components/TrustBindingForm.vue'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '~/components/ui/alert-dialog'
 import { Button } from '~/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useLoad } from '~/composables/useLoad'
 import { useSession } from '~/composables/useSession'
 import { useStepUp } from '~/composables/useStepUp'
 import { api, ApiProblem } from '~/lib/api'
+import { afterSlashes } from '~/lib/repository'
 import { rolesWith } from '~/lib/roles'
-import { addBinding, bindingLine, ciLead, ciOff, ciTitle, copyStep, editBinding, editName, inactiveIssuer, inactiveNoIssuer, lastSubmissionParts, manageAction, noBinding, removeBinding, removeBody, removedBinding, removeDialog, removeName, removeTitle, savedBinding, stepLabel, stepLead, stepTitle, stepYaml, theJob, waitingFirst } from '~/lib/words/ci'
+import { addBinding, bindingList, ciLead, ciOff, ciTitle, copyStep, editBinding, inactiveIssuer, inactiveNoIssuer, lastSentParts, lastSubmissionParts, manageAction, noBinding, onEvents, ownerIdWords, removeBinding, removeBody, removedBinding, removeDialog, removeTitle, repositoryIdWords, savedBinding, stepLabel, stepLead, stepTitle, stepYaml, theJob } from '~/lib/words/ci'
 import { deniedWords, failureWords, problemTitle } from '~/lib/words/problems'
 import { ciAnchor } from '~/lib/words/shell'
 
 /**
- * A project's `Results from CI` card on its settings page (the design's 5.2): what a CI job does here, the trust bindings
- * the project holds, one row each with the buttons that edit and remove it, the button that adds one, whether CI has
- * submitted yet, and the job to copy into a workflow. Only a role that manages the project's trust reads or changes it: any
- * other is told which role can, in the app's own sentence, and the platform is asked nothing. An archived project keeps its
- * bindings as they were, with no button and no job, since it takes no new result; a platform that trusts no CI issuer says
- * so, and offers no binding to add, since none could match a token.
+ * A project's `Results from CI` on its settings page (the design's 5.2): what a CI job does here; each trust binding the
+ * project holds as what is wired to it, three boxes (what a token must claim, then this project) under which stand the
+ * buttons that edit and remove it; the button that adds one; whether CI has submitted yet, in the third box when the
+ * project has one binding, else under the list, since the platform does not say which binding sent; and the job to copy
+ * into a workflow. Only a role that manages the project's trust reads or changes it: any other is told which role can,
+ * in the app's own sentence, and the platform is asked nothing. An archived project keeps its bindings as they were,
+ * with no button and no job, since it takes no new result; a platform that trusts no CI issuer says so, and offers no
+ * binding to add, since none could match a token.
  *
  * Saving and removing change the list at once from the platform's answer, and say it in the polite region, since the
  * focus moves: after a save to the saved row's `Edit`, after a remove to `Add a trust binding`. The platform holds the
@@ -112,10 +115,14 @@ useEventListener(document, 'visibilitychange', async () => {
   }
 })
 // The line is the words' own parts (`lastSubmissionParts`), drawn with the run as a link and the time as a time.
+// With one binding its third box says it; with several, a line under the list, since none of them is said to have sent it.
+const oneBinding = computed(() => items.value.length === 1)
 const submission = computed(() => {
   const last = lastSubmission.value
-  return last === undefined ? undefined : { ...lastSubmissionParts(last.run), number: last.run, at: last.at }
+  return last === undefined ? undefined : { ...(oneBinding.value ? lastSentParts(last.run) : lastSubmissionParts(last.run)), number: last.run, at: last.at }
 })
+// What is drawn once the card has its list.
+const ready = computed(() => mayManage.value && !load.error.value && !load.pending.value)
 const job = computed(() => stepYaml(submitURL.value, props.project.slug))
 // Each line is drawn through `ShownText`, as the sentence above the block is; a newline is no part of a line's text.
 const jobLines = computed(() => job.value.split('\n'))
@@ -135,6 +142,9 @@ function keep(binding: Binding) {
   items.value = [...items.value.filter(held => held.name !== binding.name), binding]
     .sort((first, second) => first.name < second.name ? -1 : first.name > second.name ? 1 : 0)
 }
+
+// A binding's long name wraps in its button rather than push the card wider.
+const bindingButton = 'h-auto min-h-8 max-w-full shrink py-1 text-left whitespace-normal wrap-anywhere'
 
 const heading = ref<HTMLElement>()
 // Where the focus goes when the question closes: the button that asked, or `Add a trust binding` once it has changed the list,
@@ -220,83 +230,105 @@ watch(() => route.hash, focusHeadingWhenLinkedTo, { flush: 'post' })
 </script>
 
 <template>
-  <Card role="region" :aria-label="ciTitle" class="qp-sheet max-w-3xl shadow-none">
-    <CardHeader>
-      <CardTitle>
-        <h2 :id="ciAnchor" ref="heading" tabindex="-1" class="qp-heading">
-          {{ ciTitle }}
-        </h2>
-      </CardTitle>
-      <CardDescription>{{ ciLead }}</CardDescription>
-    </CardHeader>
-    <CardContent class="grid gap-5">
+  <section :aria-labelledby="ciAnchor" class="flex flex-col gap-4">
+    <div>
+      <h2 :id="ciAnchor" ref="heading" tabindex="-1" class="qp-heading">
+        {{ ciTitle }}
+      </h2>
+      <p class="mt-1 max-w-[70ch] text-muted-foreground">
+        {{ ciLead }}
+      </p>
+    </div>
+
+    <div class="qp-sheet flex flex-col gap-5 px-4.5 py-5 text-card-foreground min-[940px]:px-7 min-[940px]:py-6">
       <p v-if="!mayManage" class="text-sm">
         {{ roleLine }}
       </p>
       <ProblemNotice v-else-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
       <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
-      <p v-else-if="load.pending.value" role="status" class="text-muted-foreground min-h-5 text-sm">
+      <p v-else-if="load.pending.value" role="status" class="min-h-5 text-sm text-muted-foreground">
         <ShownText v-if="load.words.value" :text="load.words.value" />
       </p>
 
       <template v-else>
-        <p v-if="!trusting" class="text-muted-foreground text-sm">
+        <p v-if="!trusting" class="text-sm text-muted-foreground">
           {{ ciOff }}
         </p>
-        <p v-else-if="items.length === 0" class="text-muted-foreground text-sm">
+        <p v-else-if="items.length === 0" class="text-sm text-muted-foreground">
           {{ noBinding }}
         </p>
 
-        <ul v-if="items.length > 0" class="grid gap-3">
-          <li v-for="binding in items" :key="binding.name" class="flex flex-wrap items-start justify-between gap-3 rounded-md border p-3">
-            <div class="grid min-w-0 flex-1 gap-1 text-sm">
-              <p class="wrap-anywhere">
-                <ShownText :text="bindingLine(binding)" />
-              </p>
-              <p v-if="inactive(binding)" class="text-muted-foreground">
-                {{ inactive(binding) }}
-              </p>
-            </div>
-            <div v-if="!archived" class="flex shrink-0 gap-2">
-              <Button v-if="trusting" :id="editId(binding.name)" type="button" variant="outline" size="sm" :aria-label="editName(binding.name)" @click="before(editId(binding.name), () => edit(binding))">
-                {{ editBinding }}
+        <ul v-if="items.length > 0" class="flex flex-col gap-7">
+          <li v-for="binding in items" :key="binding.name" class="flex min-w-0 flex-col gap-3">
+            <BoxChain :aria-label="bindingList(binding.name)">
+              <ChainBox>
+                <template #title>
+                  <ShownText :text="binding.repository" class="min-w-0 wrap-anywhere" />
+                </template>
+                <p>{{ repositoryIdWords(binding.repositoryId) }}</p>
+                <p>{{ ownerIdWords(binding.ownerId) }}</p>
+              </ChainBox>
+              <ChainBox joined>
+                <template #title>
+                  <span class="min-w-0 font-mono wrap-anywhere">
+                    <template v-for="(piece, at) in afterSlashes(binding.workflow)" :key="at"><wbr v-if="at > 0"><ShownText :text="piece" /></template>
+                  </span>
+                </template>
+                <p>{{ onEvents(binding.events) }}</p>
+              </ChainBox>
+              <!-- No line arrives from a binding that matches no token: nothing does. -->
+              <ChainBox :joined="!inactive(binding)">
+                <template #title>
+                  <ShownText :text="project.name" class="min-w-0 wrap-anywhere" />
+                </template>
+                <LastSubmission v-if="oneBinding" :project="project.slug" :submission="submission" :waiting="waiting" />
+              </ChainBox>
+            </BoxChain>
+            <p v-if="inactive(binding)" class="text-sm text-muted-foreground">
+              {{ inactive(binding) }}
+            </p>
+            <div v-if="!archived" class="flex flex-wrap items-center gap-2">
+              <Button v-if="oneBinding && mayAdd" :id="addId" type="button" variant="outline" @click="before(addId, add)">
+                {{ addBinding }}
               </Button>
-              <Button :id="removeId(binding.name)" type="button" variant="outline" size="sm" :aria-label="removeName(binding.name)" @click="before(removeId(binding.name), () => ask(binding))">
-                {{ removeBinding }}
+              <Button v-if="trusting" :id="editId(binding.name)" type="button" variant="outline" size="sm" :class="bindingButton" @click="before(editId(binding.name), () => edit(binding))">
+                <ShownText :text="editBinding(binding.name)" />
+              </Button>
+              <Button :id="removeId(binding.name)" type="button" variant="outline" size="sm" :class="bindingButton" @click="before(removeId(binding.name), () => ask(binding))">
+                <ShownText :text="removeBinding(binding.name)" />
               </Button>
             </div>
+            <p v-else class="text-sm text-muted-foreground wrap-anywhere">
+              <ShownText :text="binding.name" />
+            </p>
           </li>
         </ul>
 
-        <div v-if="mayAdd">
-          <Button :id="addId" type="button" @click="before(addId, add)">
+        <div v-if="mayAdd && !oneBinding">
+          <Button :id="addId" type="button" variant="outline" @click="before(addId, add)">
             {{ addBinding }}
           </Button>
         </div>
 
-        <p v-if="submission" class="text-sm">
-          {{ submission.before }}<RouterLink :to="{ name: 'run', params: { project: project.slug, run: submission.number } }" class="underline underline-offset-4">{{ submission.run }}</RouterLink>{{ submission.between }}<RelativeTime :at="submission.at" />
-        </p>
-        <p v-else-if="waiting" class="text-muted-foreground flex items-center gap-2 text-sm">
-          <Clock aria-hidden="true" class="size-4 shrink-0" />
-          {{ waitingFirst }}
-        </p>
-
-        <section v-if="showsJob" class="grid gap-2">
-          <h3 class="text-sm font-semibold">
-            {{ stepTitle }}
-          </h3>
-          <p class="text-muted-foreground text-sm">
-            <ShownText :text="stepLead(submitURL)" />
-          </p>
-          <pre tabindex="0" role="region" :aria-label="stepLabel" class="bg-muted text-foreground focus-visible:border-ring focus-visible:ring-ring/50 overflow-x-auto rounded-md border p-3 font-mono text-[13px]/5 outline-none select-all focus-visible:ring-3"><code><template v-for="(line, at) in jobLines" :key="at"><ShownText :text="line" />{{ at < jobLines.length - 1 ? '\n' : '' }}</template></code></pre>
-          <div>
-            <CopyButton :text="job" :name="copyStep" :what="theJob" />
-          </div>
-        </section>
+        <LastSubmission v-if="!oneBinding" :project="project.slug" :submission="submission" :waiting="waiting" class="text-sm" />
       </template>
-    </CardContent>
-  </Card>
+    </div>
+
+    <section v-if="ready && showsJob" class="mt-1 flex min-w-0 flex-col gap-2">
+      <h3 class="font-semibold">
+        {{ stepTitle }}
+      </h3>
+      <p class="max-w-[70ch] text-sm text-muted-foreground">
+        <ShownText :text="stepLead(submitURL)" />
+      </p>
+      <div class="qp-sheet min-w-0 text-card-foreground">
+        <pre tabindex="0" role="region" :aria-label="stepLabel" class="overflow-x-auto rounded-[inherit] px-5 py-4 font-mono text-[13px]/[1.7] select-all"><code><template v-for="(line, at) in jobLines" :key="at"><ShownText :text="line" />{{ at < jobLines.length - 1 ? '\n' : '' }}</template></code></pre>
+      </div>
+      <div>
+        <CopyButton :text="job" :name="copyStep" :what="theJob" />
+      </div>
+    </section>
+  </section>
 
   <TrustBindingForm
     v-model:open="formOpen"

@@ -73,13 +73,13 @@ export const settingsWords = {
   name: 'Name',
   repository: 'Repository',
   defaultBranch: 'Default branch',
-  slug: 'Slug',
-  slugNote: 'The slug names the project in addresses and in CI\'s trust: it does not change.',
+  // Ends on a space: the slug itself follows, in the code's face, then the full stop.
+  slugLead: 'The slug names the project in addresses and in CI\'s trust, and never changes: ',
   save: 'Save changes',
   saved: 'Saved.',
   archive: 'Archive',
   archiveNote: 'Archiving keeps every finding, run and decision readable, and refuses new results until the project is restored.',
-  archiveButton: 'Archive this project…',
+  archiveButton: (project: string) => `Archive ${project}`,
 } as const
 
 /** The alert dialog that asks before a project is archived. */

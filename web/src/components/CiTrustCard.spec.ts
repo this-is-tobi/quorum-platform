@@ -66,7 +66,11 @@ const dialog = () => document.body.querySelector('[role="dialog"]')
 const alertDialog = () => document.body.querySelector('[role="alertdialog"]')
 const buttons = (wrapper: VueWrapper) => wrapper.findAll('button').map(button => button.text())
 const press = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>('button')].find(candidate => candidate.textContent?.trim() === name)!.click()
-const lines = (wrapper: VueWrapper) => wrapper.findAll('li p:first-child').map(line => line.text())
+// The bindings the card lists, by the names of their lists, and what each box of one says.
+const listOf = (wrapper: VueWrapper) => wrapper.findAll('ol[aria-label]').map(list => list.attributes('aria-label')!.replace('Trust binding ', ''))
+const boxes = (wrapper: VueWrapper, name = 'ci') => wrapper.findAll(`ol[aria-label="Trust binding ${name}"] > li`).map(box => box.findAll('p').map(line => line.text()))
+const whatItClaims = ['example/project', 'repository id 74', 'owner id 65']
+const under = (wrapper: VueWrapper) => wrapper.findAll('p').filter(line => line.element.closest('ol') === null)
 
 async function type(id: string, value: string) {
   const input = document.body.querySelector<HTMLInputElement>(`[role="dialog"] #${id}`)!
@@ -101,15 +105,15 @@ afterEach(() => {
 })
 
 describe('ciTrustCard', () => {
-  it('is the card Results from CI, headed by an h2 that the dashboard\'s link leads to, with what a CI job does under it', async () => {
+  it('is the part Results from CI, headed by an h2 that the dashboard\'s link leads to, with what a CI job does under it, over its sheet', async () => {
     const wrapper = await card()
 
-    const region = wrapper.find('[role="region"]')
-    expect(region.attributes('aria-label')).toBe('Results from CI')
-    const heading = region.find('h2')
+    const part = wrapper.find('section[aria-labelledby="results-from-ci"]')
+    const heading = part.find('h2')
     expect(heading.text()).toBe('Results from CI')
     expect(heading.attributes('id')).toBe('results-from-ci')
-    expect(region.text()).toContain('A CI job sends each result here with quorum-runner, with no upload. The platform checks the job\'s token against a trust binding: the repository, the workflow and the events it accepts.')
+    expect(part.find('h2 + p').text()).toBe('A CI job sends each result here with quorum-runner, with no upload. The platform checks the job\'s token against a trust binding: the repository, the workflow and the events it accepts.')
+    expect(part.find('.qp-sheet h2').exists()).toBe(false)
   })
 
   describe('for a role that cannot read the trust', () => {
@@ -129,7 +133,7 @@ describe('ciTrustCard', () => {
       await flushPromises()
 
       expect(fake.made(listPath)).toHaveLength(1)
-      expect(wrapper.text()).toContain('ci: example/project')
+      expect(boxes(wrapper)[0]).toEqual(whatItClaims)
       expect(wrapper.text()).not.toContain('cannot manage')
     })
   })
@@ -161,7 +165,7 @@ describe('ciTrustCard', () => {
       await flushPromises()
 
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-      expect(wrapper.text()).toContain('ci: example/project')
+      expect(boxes(wrapper)[0]).toEqual(whatItClaims)
     })
 
     it('says the role\'s sentence, not the platform\'s title, when the platform refuses the role', async () => {
@@ -188,9 +192,9 @@ describe('ciTrustCard', () => {
       fake.answer(listPath, { body: listed({ issuers: [] }) })
       const wrapper = await card()
 
-      expect(wrapper.find('li').text()).toContain('ci: example/project (repository id 74, owner id 65) · .github/workflows/quorum.yml · push, pull_request')
+      expect(boxes(wrapper)).toEqual([whatItClaims, ['.github/workflows/quorum.yml', 'on push and pull_request'], ['Example']])
       expect(wrapper.find('li').text()).toContain('Inactive: this platform trusts no CI issuer.')
-      expect(buttons(wrapper)).toEqual(['Remove'])
+      expect(buttons(wrapper)).toEqual(['Remove ci'])
       expect(wrapper.find('section h3').exists()).toBe(false)
     })
   })
@@ -227,20 +231,60 @@ describe('ciTrustCard', () => {
   })
 
   describe('with a binding', () => {
-    it('lists it in one line, with Edit and Remove named for it, and Add a trust binding after', async () => {
+    it('wires what a token must claim to the project: three boxes, a list whose text is the binding whole', async () => {
+      const wrapper = await card()
+
+      expect(boxes(wrapper)).toEqual([whatItClaims, ['.github/workflows/quorum.yml', 'on push and pull_request'], ['Example', 'Waiting for a first submission']])
+      const list = wrapper.find('ol[aria-label="Trust binding ci"]')
+      expect(list.attributes('role')).toBe('list')
+      for (const said of ['example/project', 'repository id 74', 'owner id 65', '.github/workflows/quorum.yml', 'on push and pull_request', 'Example']) {
+        expect(list.text()).toContain(said)
+      }
+      expect(list.findAll(':scope > li').map(box => box.find('[data-joint][aria-hidden="true"]').exists())).toEqual([false, true, true])
+    })
+
+    it('writes the workflow\'s path whole in the code\'s face, which breaks after its slashes alone', async () => {
+      const wrapper = await card()
+
+      const title = wrapper.findAll('ol[aria-label="Trust binding ci"] > li')[1]!.find('p')
+      expect(title.text()).toBe('.github/workflows/quorum.yml')
+      expect(title.findAll('wbr')).toHaveLength(2)
+      expect(title.findAll('[data-shown-text]').every(piece => piece.classes('font-mono') || piece.element.closest('.font-mono') !== null)).toBe(true)
+    })
+
+    it('puts Add a trust binding first beside the one binding\'s Edit and Remove, which name it', async () => {
+      const wrapper = await card()
+
+      expect(buttons(wrapper).slice(0, 3)).toEqual(['Add a trust binding', 'Edit ci', 'Remove ci'])
+      for (const id of ['ci-add', 'ci-edit-ci', 'ci-remove-ci']) {
+        expect(wrapper.find(`#${id}`).attributes('aria-label'), id).toBeUndefined()
+        expect(wrapper.find('li').find(`#${id}`).exists(), id).toBe(true)
+      }
+    })
+
+    it('lists several one after the other, each with its own buttons, and Add a trust binding after them', async () => {
       fake.answer(listPath, { body: listed({ items: [binding, review] }) })
       const wrapper = await card()
 
-      expect(lines(wrapper)).toEqual([
-        'ci: example/project (repository id 74, owner id 65) · .github/workflows/quorum.yml · push, pull_request',
-        'review: example/project (repository id 75, owner id 65) · .github/workflows/review.yml · pull_request',
-      ])
-      expect(buttons(wrapper).slice(0, 5)).toEqual(['Edit', 'Remove', 'Edit', 'Remove', 'Add a trust binding'])
-      const edit = wrapper.find('#ci-edit-review')
-      expect(edit.attributes('aria-label')).toBe('Edit the trust binding review')
-      expect(wrapper.find('#ci-remove-review').attributes('aria-label')).toBe('Remove the trust binding review')
-      expect(wrapper.find('#ci-add').text()).toBe('Add a trust binding')
-      expect(wrapper.findAll('li p:first-child [data-shown-text]')).toHaveLength(2)
+      expect(listOf(wrapper)).toEqual(['ci', 'review'])
+      expect(boxes(wrapper, 'review')).toEqual([['example/project', 'repository id 75', 'owner id 65'], ['.github/workflows/review.yml', 'on pull_request'], ['Example']])
+      expect(buttons(wrapper).slice(0, 5)).toEqual(['Edit ci', 'Remove ci', 'Edit review', 'Remove review', 'Add a trust binding'])
+      expect(wrapper.findAll('li #ci-add')).toHaveLength(0)
+    })
+
+    it('says whether CI has submitted in one line under several, since the platform does not say which binding sent', async () => {
+      fake.answer(listPath, { body: listed({ items: [binding, review] }) })
+      const waiting = await card()
+      expect(under(waiting).filter(line => line.text() === 'Waiting for a first submission')).toHaveLength(1)
+      // A card left mounted would go on reading for the tests after this one.
+      waiting.unmount()
+
+      fake.answer(listPath, { body: listed({ items: [binding, review], lastSubmission: { run: 17, at: new Date(Date.now() - 2 * 3_600_000).toISOString() } }) })
+      const wrapper = await card()
+      const status = under(wrapper).find(line => line.text().startsWith('Last submission'))!
+      expect(status.text()).toBe(lastSubmissionLine(17, '2h ago'))
+      expect(status.find('a').attributes('href')).toBe('/projects/example-project/runs/17')
+      expect(wrapper.text()).not.toContain('last sent')
     })
 
     it('says an issuer that is not trusted any more beside the binding that names it, and keeps Edit, which can move it', async () => {
@@ -248,7 +292,8 @@ describe('ciTrustCard', () => {
       const wrapper = await card()
 
       expect(wrapper.find('li').text()).toContain('Inactive: its issuer is not trusted here any more.')
-      expect(buttons(wrapper)).toContain('Edit')
+      expect(wrapper.findAll('ol > li').map(box => box.find('[data-joint]').exists())).toEqual([false, true, false])
+      expect(buttons(wrapper)).toContain('Edit ci')
     })
 
     it('draws no job and no waiting line while every binding is inactive, since none could match a token', async () => {
@@ -260,7 +305,7 @@ describe('ciTrustCard', () => {
       expect(wrapper.find('section h3').exists()).toBe(false)
       expect(wrapper.find('pre').exists()).toBe(false)
       expect(wrapper.text()).not.toContain('Waiting for a first submission')
-      expect(buttons(wrapper)).toEqual(['Edit', 'Remove', 'Add a trust binding'])
+      expect(buttons(wrapper)).toEqual(['Add a trust binding', 'Edit ci', 'Remove ci'])
     })
 
     it('draws the job and the waiting line once one binding is active among inactive ones', async () => {
@@ -289,11 +334,11 @@ describe('ciTrustCard', () => {
 
       tab('visible')
       expect(wrapper.find('[role="status"]').exists()).toBe(false)
-      expect(lines(wrapper)).toHaveLength(1)
+      expect(listOf(wrapper)).toHaveLength(1)
       await flushPromises()
 
       expect(reads).toBe(2)
-      expect(wrapper.text()).toContain('Last submission: run #1, 1m ago')
+      expect(boxes(wrapper)[2]).toEqual(['Example', 'last sent run #1, 1m ago'])
       expect(wrapper.text()).not.toContain('Waiting for a first submission')
       tab('visible')
       await flushPromises()
@@ -313,21 +358,21 @@ describe('ciTrustCard', () => {
       await flushPromises()
       expect(reads).toBe(2)
       expect(wrapper.text()).toContain('Waiting for a first submission')
-      expect(lines(wrapper)).toHaveLength(1)
+      expect(listOf(wrapper)).toHaveLength(1)
       expect(wrapper.text()).not.toContain('did not load')
     })
 
-    it('says the last submission, the run linked and its time as a time, once CI has submitted', async () => {
+    it('says in the third box of the one binding the run it last sent, linked, and its time as a time', async () => {
       fake.answer(listPath, { body: listed({ lastSubmission: { run: 17, at: new Date(Date.now() - 2 * 3_600_000).toISOString() } }) })
       const wrapper = await card()
 
-      const status = wrapper.findAll('p').find(line => line.text().startsWith('Last submission'))!
-      expect(status.text()).toBe('Last submission: run #17, 2h ago')
-      expect(status.text()).toBe(lastSubmissionLine(17, '2h ago'))
+      const status = wrapper.findAll('ol > li')[2]!.findAll('p')[1]!
+      expect(status.text()).toBe('last sent run #17, 2h ago')
       expect(status.find('a').text()).toBe('run #17')
       expect(status.find('a').attributes('href')).toBe('/projects/example-project/runs/17')
       expect(status.find('time').text()).toBe('2h ago')
       expect(wrapper.text()).not.toContain('Waiting for a first submission')
+      expect(wrapper.text()).not.toContain('Last submission')
     })
 
     it('keeps the last submission of a project whose bindings were all removed, since the run is still there', async () => {
@@ -350,6 +395,8 @@ describe('ciTrustCard', () => {
       expect(block.find('code').element.textContent).toBe(stepYaml('https://platform.example.com', 'example-project'))
       const copy = wrapper.findAll('button').find(button => button.text() === 'Copy')!
       expect(copy.attributes('aria-label')).toBe('Copy the job')
+      expect(block.element.closest('.qp-sheet')).not.toBeNull()
+      expect(block.classes()).toContain('overflow-x-auto')
     })
 
     it('says the job was not copied, not the identity, where the browser gives no clipboard, and the block selects whole with one click', async () => {
@@ -407,10 +454,11 @@ describe('ciTrustCard', () => {
   })
 
   describe('for an archived project', () => {
-    it('reads the bindings as they were, with no button to add, edit or remove, and no job to copy', async () => {
+    it('reads the bindings as they were, each under its name alone, with no button to add, edit or remove, and no job to copy', async () => {
       const wrapper = await card({ project: { ...project, archivedAt: '2026-12-02T09:00:00Z' } })
 
-      expect(wrapper.find('li').text()).toContain('ci: example/project')
+      expect(boxes(wrapper)[0]).toEqual(whatItClaims)
+      expect(under(wrapper).map(line => line.text())).toContain('ci')
       expect(wrapper.findAll('button')).toHaveLength(0)
       expect(wrapper.find('section h3').exists()).toBe(false)
       expect(wrapper.find('pre').exists()).toBe(false)
@@ -452,7 +500,7 @@ describe('ciTrustCard', () => {
       const made = fake.made(putPath('ci-2'))[0]!
       expect(made.headers.get('If-None-Match')).toBe('*')
       await vi.waitFor(() => expect(dialog()).toBeNull())
-      expect(lines(wrapper).map(line => line.split(':')[0])).toEqual(['ci', 'ci-2'])
+      expect(listOf(wrapper)).toEqual(['ci', 'ci-2'])
       await vi.waitFor(() => expect(document.activeElement).toBe(wrapper.find('#ci-edit-ci-2').element))
       expect(useAnnouncer().message.value).toBe('Saved the trust binding ci-2.')
       expect(fake.made(listPath)).toHaveLength(1)
@@ -519,7 +567,7 @@ describe('ciTrustCard', () => {
       await flushPromises()
 
       await vi.waitFor(() => expect(dialog()).toBeNull())
-      await vi.waitFor(() => expect(lines(wrapper).map(line => line.split(':')[0])).toEqual(['ci', 'ci-2']))
+      await vi.waitFor(() => expect(listOf(wrapper)).toEqual(['ci', 'ci-2']))
       await vi.waitFor(() => expect(document.activeElement).toBe(wrapper.find('#ci-edit-ci-2').element))
       expect(fake.made(listPath)).toHaveLength(2)
       expect(useAnnouncer().message.value).toBe('Saved the trust binding ci-2.')
@@ -535,7 +583,7 @@ describe('ciTrustCard', () => {
       await flushPromises()
 
       expect(document.getElementById('ci-name-error')!.textContent).toBe('A trust binding of this name exists: choose another name, or edit that one.')
-      expect(lines(wrapper)).toHaveLength(1)
+      expect(listOf(wrapper)).toHaveLength(1)
     })
   })
 
@@ -555,10 +603,8 @@ describe('ciTrustCard', () => {
 
       expect(fake.made(putPath('review'))[0]!.headers.get('If-None-Match')).toBeNull()
       await vi.waitFor(() => expect(dialog()).toBeNull())
-      expect(lines(wrapper)).toEqual([
-        'ci: example/project (repository id 74, owner id 65) · .github/workflows/quorum.yml · push, pull_request',
-        'review: example/project (repository id 75, owner id 65) · .github/workflows/other.yml · pull_request',
-      ])
+      expect(listOf(wrapper)).toEqual(['ci', 'review'])
+      expect(boxes(wrapper, 'review')[1]).toEqual(['.github/workflows/other.yml', 'on pull_request'])
       await vi.waitFor(() => expect(document.activeElement).toBe(wrapper.find('#ci-edit-review').element))
     })
 
@@ -598,7 +644,7 @@ describe('ciTrustCard', () => {
     it('has the person confirm it is them before it, an edit or an add, and opens nothing', async () => {
       const wrapper = await card({ me: { ...admin, stepUp: { secondsLeft: 0, how: 'provider' } } })
 
-      for (const [name, id] of [['Add a trust binding', 'ci-add'], ['Edit', 'ci-edit-ci'], ['Remove', 'ci-remove-ci']] as const) {
+      for (const [name, id] of [['Add a trust binding', 'ci-add'], ['Edit ci', 'ci-edit-ci'], ['Remove ci', 'ci-remove-ci']] as const) {
         useStepUp().asking.value = false
         press(wrapper.element.parentElement!, name)
         await flushPromises()
@@ -634,7 +680,7 @@ describe('ciTrustCard', () => {
       await vi.waitFor(() => expect(alertDialog()).toBeNull())
       await vi.waitFor(() => expect(document.activeElement).toBe(wrapper.find('#ci-remove-review').element))
       expect(fake.made(deletePath('review'))).toHaveLength(0)
-      expect(lines(wrapper)).toHaveLength(2)
+      expect(listOf(wrapper)).toHaveLength(2)
     })
 
     it('removes the binding, says it, and puts the focus on Add a trust binding', async () => {
@@ -647,7 +693,7 @@ describe('ciTrustCard', () => {
 
       expect(fake.made(deletePath('review'))).toHaveLength(1)
       await vi.waitFor(() => expect(alertDialog()).toBeNull())
-      expect(lines(wrapper).map(line => line.split(':')[0])).toEqual(['ci'])
+      expect(listOf(wrapper)).toEqual(['ci'])
       await vi.waitFor(() => expect(document.activeElement).toBe(wrapper.find('#ci-add').element))
       expect(useAnnouncer().message.value).toBe('Removed the trust binding review.')
     })
@@ -662,7 +708,7 @@ describe('ciTrustCard', () => {
       await flushPromises()
 
       expect(alertDialog()!.querySelector('[role="alert"]')!.textContent).toBe('Example<U+202E> is archived: it takes no new result.')
-      expect(lines(wrapper)).toHaveLength(2)
+      expect(listOf(wrapper)).toHaveLength(2)
     })
   })
 

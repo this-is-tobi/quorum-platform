@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import type { UploadOutcome, UploadWords } from '~/lib/words/upload'
-import { Archive, CircleAlert, Upload } from '@lucide/vue'
+import { Archive, CircleAlert } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import HalfCircle from '~/components/HalfCircle.vue'
+import KeptMarks from '~/components/KeptMarks.vue'
 import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
-import { Card, CardContent, CardFooter, CardHeader } from '~/components/ui/card'
 import { FieldLabel } from '~/components/ui/field'
 import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
 import { Skeleton } from '~/components/ui/skeleton'
@@ -21,23 +22,27 @@ import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
 import { focusLost } from '~/lib/focus'
 import { rolesWith } from '~/lib/roles'
+import { freeSeats, pageRoom } from '~/lib/seats'
 import { uploadResult } from '~/lib/upload'
 import { lookingForProject, projectUnchecked } from '~/lib/words/dashboard'
 import { deniedWords as deniedSentence, failureWords, problemTitle } from '~/lib/words/problems'
 import { restoreAction } from '~/lib/words/projects'
-import { archivedUpload, chooseUploadProject, unknownUploadProject, uploadAnother, uploadWords } from '~/lib/words/upload'
+import { ciAnchor } from '~/lib/words/shell'
+import { archivedUpload, chooseUploadProject, makeCommand, readingWords, readNote, unknownUploadProject, uploadAnother, uploadingWords, uploadPage, uploadWords } from '~/lib/words/upload'
 import { sizeWords } from '~/lib/words/values'
 
 /**
  * The upload (the design's 5.8): a result of quorum, chosen with the button or dropped on the zone, kept exactly as it
- * is, and what became of it in the platform's own words. At `/projects/<project>/upload` the project is the address's:
- * a project the list does not hold is said and never replaced by another, an archived one takes no new result and an
- * admin may restore it, and a person whose role cannot upload is told which role can, in place of the zone. At
- * `/upload`, which no project owns yet, a select of the projects that take results chooses, and a choice goes to that
- * project's upload. Each answer is a card headed by what became of the result, with `Open run #<n>` where it names a run and
- * `Upload another`, which takes the card away and brings the zone back with the focus on its button (the zone's button
- * that was pressed is gone, so the page names the next place); a refusal is the kit's destructive alert. When an answer
- * takes the zone away under the focus, the focus goes to the card's first action, or to the alert.
+ * is, and what became of it in the platform's own words, with how to make one beside it: the command names the project's
+ * default branch, and the lead's way to CI's results is for who may manage CI's trust. At `/projects/<project>/upload`
+ * the project is the address's: a project the list does not hold is said and never replaced by another, an archived one
+ * takes no new result and an admin may restore it, and a person whose role cannot upload is told which role can, in place
+ * of the zone. At `/upload`, which no project owns yet, a select of the projects that take results chooses, and a choice
+ * goes to that project's upload. While an upload runs, what it is doing stands in the zone's place. Each answer is a sheet
+ * headed by what became of the result, with `Open run #<n>` where it names a run and `Upload another`, which takes the
+ * sheet away and brings the zone back with the focus on its button (the zone's button that was pressed is gone, so the
+ * page names the next place); a refusal is the kit's destructive alert. When the zone goes from under the focus, the
+ * focus goes to the words that took its place, then to the sheet's first action, or to the alert.
  */
 type Phase
   = | { state: 'idle' }
@@ -49,7 +54,7 @@ type Phase
 
 const router = useRouter()
 const route = useRoute()
-const { can, canSomewhere, role } = useSession()
+const { can, canSomewhere, role, config } = useSession()
 const projects = useProjects()
 const { restore } = useArchiving()
 
@@ -87,37 +92,55 @@ watch(picked, (slug) => {
 const canUpload = computed(() => routed.value === undefined ? canSomewhere('runs.upload') : can('runs.upload', routed.value))
 // What the page holds a zone for: a project that takes results, and a person who may send one.
 const takesResults = computed(() => project.value !== undefined && canUpload.value && !archived.value)
+// At `/upload`, a person who may send a result and has a project to send it to reads what the page is for.
+const chooses = computed(() => routed.value === undefined && canUpload.value && slugs.value.length > 0)
 const denied = computed(() => ({ role: role(routed.value ?? active.value[0]), action: 'upload', can: rolesWith('runs.upload') }))
 const deniedWords = computed(() => deniedSentence(denied.value))
+const range = computed(() => config.value?.quorum)
+const command = computed(() => makeCommand(project.value?.defaultBranch))
+// The way to what CI sends is for who may manage CI's trust: the section it leads to refuses anyone else.
+const managesTrust = computed(() => project.value !== undefined && can('projects.write', project.value.slug))
 
 const phase = ref<Phase>({ state: 'idle' })
 // What an upload said is of the project it was made to: another project's page does not carry it.
 watch(routed, () => {
   phase.value = { state: 'idle' }
 })
-// An upload runs from its reading to its answer: the zone and the button wait for it.
+// An upload runs from its reading to its answer.
 const busy = computed(() => phase.value.state === 'reading' || phase.value.state === 'uploading')
 // An answer takes the zone's place until `Upload another`.
 const answered = computed(() => phase.value.state === 'answered' || phase.value.state === 'refused' || phase.value.state === 'unreached')
-const answerCard = useTemplateRef<ComponentPublicInstance>('answerCard')
+const statusRegion = useTemplateRef<HTMLElement>('statusRegion')
+const answerSheet = useTemplateRef<HTMLElement>('answerSheet')
 const answerAlert = useTemplateRef<ComponentPublicInstance>('answerAlert')
 
-// The zone leaves with the answer, and the `Choose a file` that held the focus (or that WebKit's click would have left it on the page) with it:
-// the focus goes to the card's first action, else to the alert, unless the person has put it somewhere that stays.
-watch(answered, async (now) => {
+// The zone leaves while an upload runs, and the `Choose a file` that held the focus (or that WebKit's click would have left it on the page)
+// with it: the focus goes to the words in its place, unless the person has put it somewhere that stays.
+watch(busy, async (now) => {
   if (!now) {
     return
   }
   await nextTick()
   if (focusLost()) {
-    const card = answerCard.value?.$el as HTMLElement | undefined
-    const target = card?.querySelector<HTMLElement>('a, button') ?? answerAlert.value?.$el as HTMLElement | undefined
+    statusRegion.value?.focus()
+  }
+})
+
+// Then to the sheet's first action, else to the alert: from those words, which are no longer drawn as a place, or from nowhere.
+watch(answered, async (now) => {
+  if (!now) {
+    return
+  }
+  await nextTick()
+  if (focusLost() || document.activeElement === statusRegion.value) {
+    const target = answerSheet.value?.querySelector<HTMLElement>('a, button') ?? answerAlert.value?.$el as HTMLElement | undefined
     target?.focus()
   }
 })
 const picker = useTemplateRef<HTMLInputElement>('picker')
 const chooseButton = useTemplateRef<InstanceType<typeof Button>>('chooseButton')
 const over = ref(false)
+const seating = freeSeats(23, pageRoom)
 
 function unreached(error: unknown): Phase {
   return { state: 'unreached', words: failureWords('The upload did not reach the platform', error) }
@@ -168,7 +191,7 @@ function dropped(event: DragEvent) {
   }
 }
 
-// The card's button is gone with the card: the zone is back, and the focus goes to its button.
+// The sheet's button is gone with the sheet: the zone is back, and the focus goes to its button.
 async function uploadAnotherResult() {
   phase.value = { state: 'idle' }
   await nextTick()
@@ -195,14 +218,19 @@ async function restoreProject() {
     restoring.value = false
   }
 }
+
+// The zone's shape, which the words of a running upload take over in its place.
+const zone = 'flex flex-col items-center rounded-[22px] border-2 bg-card px-7 text-center text-card-foreground'
 </script>
 
 <template>
-  <section class="mx-auto flex max-w-2xl flex-col gap-6 py-4 sm:py-8">
-    <PageHead title="Upload a result">
+  <section class="flex flex-col gap-8">
+    <PageHead :title="uploadPage.title">
       <template #lead>
-        <p v-if="takesResults">
-          Run quorum anywhere with -f json, then drop its result here, or choose the file.
+        <p v-if="takesResults || chooses">
+          {{ uploadPage.lead }}<template v-if="takesResults && project && managesTrust">
+            {{ ' ' }}{{ uploadPage.ciBefore }}<RouterLink :to="{ name: 'project-settings', params: { project: project.slug }, hash: `#${ciAnchor}` }" class="font-semibold underline underline-offset-3">{{ uploadPage.ciLink }}</RouterLink>.
+          </template>
         </p>
       </template>
     </PageHead>
@@ -222,102 +250,121 @@ async function restoreProject() {
       </p>
       <Skeleton v-if="address.slow.value" class="h-24 w-full" />
     </div>
-    <div v-else-if="project || slugs.length > 0" class="qp-sheet text-card-foreground flex flex-col gap-4 p-5 sm:p-6">
-      <dl v-if="project" class="flex flex-wrap gap-x-2 text-sm">
-        <dt class="text-muted-foreground">
-          Project
-        </dt>
-        <dd class="font-medium wrap-anywhere">
-          <ShownText :text="project.name" />
-        </dd>
-      </dl>
-      <div v-else class="flex flex-col gap-2">
-        <FieldLabel for="upload-project">
-          Project
-        </FieldLabel>
-        <NativeSelect id="upload-project" v-model="picked">
-          <NativeSelectOption value="" disabled>
-            {{ chooseUploadProject }}
-          </NativeSelectOption>
-          <NativeSelectOption v-for="slug in slugs" :key="slug" :value="slug">
-            {{ slug }}
-          </NativeSelectOption>
-        </NativeSelect>
-      </div>
+    <div v-else-if="project || slugs.length > 0" class="grid items-start gap-x-13 gap-y-8" :class="takesResults ? 'min-[940px]:grid-cols-[minmax(0,1fr)_340px]' : 'max-w-2xl'">
+      <div class="flex min-w-0 flex-col gap-4">
+        <div v-if="!project" class="flex max-w-sm flex-col gap-2">
+          <FieldLabel for="upload-project">
+            {{ uploadPage.project }}
+          </FieldLabel>
+          <NativeSelect id="upload-project" v-model="picked">
+            <NativeSelectOption value="" disabled>
+              {{ chooseUploadProject }}
+            </NativeSelectOption>
+            <NativeSelectOption v-for="slug in slugs" :key="slug" :value="slug">
+              {{ slug }}
+            </NativeSelectOption>
+          </NativeSelect>
+        </div>
 
-      <div v-if="project && archived" class="bg-muted flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-4 py-3 text-sm">
-        <Archive class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
-        <p class="min-w-0 flex-1">
-          <ShownText :text="archivedUpload(project.name)" />
+        <div v-if="project && archived" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-muted px-4 py-3 text-sm">
+          <Archive class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <p class="min-w-0 flex-1">
+            <ShownText :text="archivedUpload(project.name)" />
+          </p>
+          <Button v-if="can('projects.manage')" type="button" variant="outline" size="sm" :busy="restoring" @click="restoreProject">
+            {{ restoreAction }}
+          </Button>
+          <p v-if="restoreRefusal" role="alert" class="basis-full">
+            <ShownText :text="restoreRefusal" />
+          </p>
+        </div>
+        <p v-else-if="!canUpload" class="rounded-lg border bg-muted px-4 py-3 text-sm">
+          {{ deniedWords }}
         </p>
-        <Button v-if="can('projects.manage')" type="button" variant="outline" size="sm" :busy="restoring" @click="restoreProject">
-          {{ restoreAction }}
-        </Button>
-        <p v-if="restoreRefusal" role="alert" class="basis-full">
-          <ShownText :text="restoreRefusal" />
-        </p>
-      </div>
-      <p v-else-if="!canUpload" class="bg-muted rounded-lg border px-4 py-3 text-sm">
-        {{ deniedWords }}
-      </p>
-      <div
-        v-else-if="project && !answered"
-        data-testid="drop-zone"
-        :aria-disabled="busy"
-        class="bg-muted/40 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-8 text-center" :class="[over ? 'border-link bg-selected' : 'border-border', { 'opacity-50': busy }]"
-        @dragover.prevent="over = !busy"
-        @dragleave="over = false"
-        @drop.prevent="dropped"
-      >
-        <Upload class="text-muted-foreground size-6" aria-hidden="true" />
-        <p>Drop result.json here</p>
-        <Button ref="chooseButton" :busy="busy" @click="picker?.click()">
-          Choose a file
-        </Button>
-        <input ref="picker" type="file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-hidden="true" :disabled="busy" @change="chosenFile">
-      </div>
+        <div
+          v-else-if="project && phase.state === 'idle'"
+          data-testid="drop-zone"
+          class="gap-4 pt-11 pb-9.5"
+          :class="[zone, over ? 'border-solid border-link' : 'border-dashed border-input']"
+          @dragover.prevent="over = true"
+          @dragleave="over = false"
+          @drop.prevent="dropped"
+        >
+          <HalfCircle aria-hidden="true" label="" :seating="seating" class="w-[min(330px,80%)]" />
+          <p class="text-lg font-semibold">
+            {{ uploadPage.drop }}
+          </p>
+          <Button ref="chooseButton" type="button" @click="picker?.click()">
+            {{ uploadPage.choose }}
+          </Button>
+          <input ref="picker" type="file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-hidden="true" @change="chosenFile">
+        </div>
 
-      <template v-if="takesResults">
-        <div role="status" :class="phase.state === 'idle' || phase.state === 'refused' || phase.state === 'unreached' ? 'sr-only' : 'text-sm'">
-          <p v-if="phase.state === 'reading'">
-            Reading <ShownText :text="phase.name" />…
-          </p>
-          <p v-else-if="phase.state === 'uploading'">
-            Uploading {{ phase.size }}…
-          </p>
-          <Card v-else-if="phase.state === 'answered'" ref="answerCard" class="gap-3 py-5 shadow-none">
-            <CardHeader v-if="phase.words.title">
-              <h2 class="qp-heading wrap-anywhere">
+        <template v-if="takesResults">
+          <!-- A file dropped where the zone was would leave the app for it: the words that stand there take the drop and do nothing with it. -->
+          <div
+            ref="statusRegion"
+            role="status"
+            :tabindex="busy ? -1 : undefined"
+            :class="busy ? [zone, 'min-h-72 justify-center border-dashed border-input text-lg font-semibold wrap-anywhere'] : phase.state !== 'answered' && 'sr-only'"
+            @dragover.prevent
+            @drop.prevent
+          >
+            <p v-if="phase.state === 'reading'">
+              <ShownText :text="readingWords(phase.name)" />
+            </p>
+            <p v-else-if="phase.state === 'uploading'">
+              {{ uploadingWords(phase.size) }}
+            </p>
+            <div v-else-if="phase.state === 'answered'" ref="answerSheet" data-answer class="qp-sheet px-4.5 py-5 text-card-foreground min-[940px]:px-7 min-[940px]:py-6.5">
+              <h2 v-if="phase.words.title" class="qp-heading wrap-anywhere">
                 <ShownText :text="phase.words.title" />
               </h2>
-            </CardHeader>
-            <CardContent v-if="phase.words.lines.length > 0" class="flex flex-col gap-1">
-              <p v-for="line in phase.words.lines" :key="line" class="wrap-anywhere">
-                <ShownText :text="line" />
+              <p v-if="phase.words.source" class="mt-1 text-muted-foreground wrap-anywhere">
+                <ShownText :text="phase.words.source" />
               </p>
-            </CardContent>
-            <CardFooter class="flex-wrap gap-2">
-              <Button v-if="phase.words.link" as-child size="sm">
-                <RouterLink :to="{ name: 'run', params: { project: phase.project, run: phase.run } }">
-                  {{ phase.words.link }}
-                </RouterLink>
-              </Button>
-              <Button type="button" variant="outline" size="sm" @click="uploadAnotherResult">
-                {{ uploadAnother }}
-              </Button>
-            </CardFooter>
-          </Card>
-        </div>
-        <Alert v-if="phase.state === 'refused' || phase.state === 'unreached'" ref="answerAlert" variant="destructive" tabindex="-1">
-          <CircleAlert aria-hidden="true" />
-          <AlertDescription class="wrap-anywhere">
-            <ShownText :text="phase.words" />
-          </AlertDescription>
-          <Button type="button" variant="outline" size="sm" class="mt-2 justify-self-start" @click="uploadAnotherResult">
-            {{ uploadAnother }}
-          </Button>
-        </Alert>
-      </template>
+              <ul v-if="phase.words.profiles.length > 0" class="@container mt-5 border-b">
+                <li v-for="line in phase.words.profiles" :key="line.profile" class="grid gap-x-4 gap-y-1 border-t py-2.75 @min-[30rem]:grid-cols-[150px_minmax(0,1fr)] @min-[30rem]:items-center">
+                  <b class="font-semibold wrap-anywhere"><ShownText :text="line.profile" /></b>
+                  <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+                    <KeptMarks :kept="line.kept" :all="phase.words.profiles.map(profile => profile.kept)" />
+                    <span class="text-muted-foreground wrap-anywhere">{{ line.words }}</span>
+                  </div>
+                </li>
+              </ul>
+              <div class="mt-5 flex flex-wrap gap-2">
+                <Button v-if="phase.words.link" as-child>
+                  <RouterLink :to="{ name: 'run', params: { project: phase.project, run: phase.run } }">
+                    {{ phase.words.link }}
+                  </RouterLink>
+                </Button>
+                <Button type="button" variant="outline" @click="uploadAnotherResult">
+                  {{ uploadAnother }}
+                </Button>
+              </div>
+            </div>
+          </div>
+          <Alert v-if="phase.state === 'refused' || phase.state === 'unreached'" ref="answerAlert" variant="destructive" tabindex="-1">
+            <CircleAlert aria-hidden="true" />
+            <AlertDescription class="wrap-anywhere">
+              <ShownText :text="phase.words" />
+            </AlertDescription>
+            <Button type="button" variant="outline" size="sm" class="mt-2 justify-self-start" @click="uploadAnotherResult">
+              {{ uploadAnother }}
+            </Button>
+          </Alert>
+        </template>
+      </div>
+
+      <section v-if="takesResults" aria-labelledby="upload-make" class="flex min-w-0 flex-col gap-3">
+        <h2 id="upload-make" class="qp-heading">
+          {{ uploadPage.makeOne }}
+        </h2>
+        <pre tabindex="0" role="region" :aria-label="uploadPage.commandName" class="overflow-x-auto rounded-[14px] border border-(--qp-sheet-edge) bg-card px-5 py-4 font-mono text-[13.5px]/[1.65] text-card-foreground select-all"><code>{{ command }}</code></pre>
+        <p v-if="range" class="text-sm text-muted-foreground">
+          {{ readNote(range.first, range.last) }}
+        </p>
+      </section>
     </div>
   </section>
 </template>

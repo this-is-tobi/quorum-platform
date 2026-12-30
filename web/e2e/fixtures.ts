@@ -418,3 +418,33 @@ export async function decisionsOf(request: APIRequestContext, project: string, n
 export async function decide(request: APIRequestContext, project: string, number: number, body: Record<string, unknown>): Promise<void> {
   await sent(await request.post(`/v1/projects/${project}/findings/${number}/decisions`, { data: body, headers: header }), `deciding finding ${number}`)
 }
+
+/**
+ * The control of a dialog that holds the focus, and how far it and its outline, which reaches 5 pixels past it (3 of it, 2 away),
+ * go past what shows of them: the window, and each part of the dialog that cuts or scrolls its content. Nothing above 0 is cut.
+ * `again` says that this control held the focus at an earlier call. None while the focus is on no control of a dialog.
+ */
+export function focusInDialog(page: Page): Promise<{ id: string, cut: number, again: boolean } | undefined> {
+  return page.evaluate(() => {
+    const element = document.activeElement as HTMLElement | null
+    const dialog = element?.closest('[role="dialog"], [role="alertdialog"]')
+    if (element === null || !dialog || element === dialog) {
+      return undefined
+    }
+    const box = element.getBoundingClientRect()
+    let [top, right, bottom, left] = [0, window.innerWidth, window.innerHeight, 0]
+    for (let part = element.parentElement; part !== null; part = part === dialog ? null : part.parentElement) {
+      if (getComputedStyle(part).overflow !== 'visible') {
+        const frame = part.getBoundingClientRect()
+        top = Math.max(top, frame.top + part.clientTop)
+        left = Math.max(left, frame.left + part.clientLeft)
+        bottom = Math.min(bottom, frame.top + part.clientTop + part.clientHeight)
+        right = Math.min(right, frame.left + part.clientLeft + part.clientWidth)
+      }
+    }
+    const again = element.dataset.reached === 'yes'
+    element.dataset.reached = 'yes'
+    const id = element.id || element.getAttribute('aria-label') || element.textContent!.trim() || element.tagName
+    return { id, cut: Math.max(top - (box.top - 5), box.bottom + 5 - bottom, left - (box.left - 5), box.right + 5 - right), again }
+  })
+}

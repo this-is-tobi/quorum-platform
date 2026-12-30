@@ -4,12 +4,13 @@ import {
   addBinding,
   bindingEvents,
   bindingForm,
-  bindingLine,
+  bindingList,
   ciLead,
   ciOff,
   ciTitle,
   defaultEvents,
   defaultWorkflow,
+  editBinding,
   editName,
   eventWords,
   firstFreeName,
@@ -19,19 +20,23 @@ import {
   inactiveIssuer,
   inactiveNoIssuer,
   issuerMoves,
+  lastSentParts,
   lastSubmission,
   lastSubmissionParts,
   manageAction,
   nameInvalid,
   noBinding,
+  onEvents,
+  ownerIdWords,
   provenanceLines,
   provenanceNote,
   provenanceShort,
+  removeBinding,
   removeBody,
   removedBinding,
   removeDialog,
-  removeName,
   removeTitle,
+  repositoryIdWords,
   savedBinding,
   stepLead,
   stepTitle,
@@ -40,20 +45,6 @@ import {
   waitingFirst,
 } from './ci'
 import { ciAnchor } from './shell'
-
-type Binding = components['schemas']['Binding']
-
-const binding: Binding = {
-  name: 'ci',
-  issuer: 'https://token.actions.githubusercontent.com',
-  repository: 'example/project',
-  repositoryId: 74,
-  ownerId: 65,
-  workflow: '.github/workflows/quorum.yml',
-  events: ['push', 'pull_request'],
-  createdAt: '2026-12-10T09:00:00Z',
-  updatedAt: '2026-12-10T09:00:00Z',
-}
 
 describe('the card\'s words', () => {
   it('titles the card, anchors it, and says what a CI job does and what the platform checks', () => {
@@ -75,9 +66,10 @@ describe('the card\'s words', () => {
     expect(manageAction).toBe('manage CI\'s trust')
   })
 
-  it('names the row\'s buttons by the binding they act on, each name beginning with the visible word', () => {
+  it('names a binding\'s buttons by the binding they act on, each name beginning with the visible word', () => {
+    expect(editBinding('ci')).toBe('Edit ci')
+    expect(removeBinding('ci')).toBe('Remove ci')
     expect(editName('ci')).toBe('Edit the trust binding ci')
-    expect(removeName('ci')).toBe('Remove the trust binding ci')
   })
 
   it('says why a binding cannot match a token', () => {
@@ -86,17 +78,24 @@ describe('the card\'s words', () => {
   })
 })
 
-describe('bindingLine', () => {
-  it('says the name, the repository, both ids, the workflow and the events, joined by a middle dot and a comma', () => {
-    expect(bindingLine(binding)).toBe('ci: example/project (repository id 74, owner id 65) · .github/workflows/quorum.yml · push, pull_request')
-  })
-
-  it('joins the events in the order of the binding, whatever it is', () => {
-    expect(bindingLine({ ...binding, events: ['schedule', 'push', 'workflow_dispatch'] })).toContain(' · schedule, push, workflow_dispatch')
+describe('the three boxes of a binding', () => {
+  it('names the list of them by the binding', () => {
+    expect(bindingList('ci')).toBe('Trust binding ci')
   })
 
   it('writes an id whole, with no group separator', () => {
-    expect(bindingLine({ ...binding, repositoryId: 1234567890, ownerId: 98765 })).toContain('(repository id 1234567890, owner id 98765)')
+    expect(repositoryIdWords(1234567890)).toBe('repository id 1234567890')
+    expect(ownerIdWords(98765)).toBe('owner id 98765')
+  })
+
+  it('says the events in the order of the binding, whatever it is', () => {
+    expect(onEvents(['push'])).toBe('on push')
+    expect(onEvents(['push', 'pull_request'])).toBe('on push and pull_request')
+    expect(onEvents(['schedule', 'push', 'workflow_dispatch'])).toBe('on schedule, push and workflow_dispatch')
+  })
+
+  it('says when a binding last sent a run, in the parts the box draws', () => {
+    expect(lastSentParts(25)).toEqual({ before: 'last sent ', run: 'run #25', between: ', ' })
   })
 })
 

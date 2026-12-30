@@ -123,10 +123,9 @@ test('edits a project\'s name and default branch, and keeps its slug', async ({ 
 
   const name = page.getByLabel('Name', { exact: true })
   await expect(name).toHaveValue(slug)
-  // The slug is read, not edited: text under its name, with its note, and no field.
+  // The slug is read, not edited: the lead of Details names it, and there is no field.
   await expect(page.getByLabel('Slug', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('term').filter({ hasText: 'Slug' })).toBeVisible()
-  await expect(page.getByRole('definition')).toHaveText(slug)
+  await expect(page.getByRole('region', { name: 'Details', exact: true }).getByText(`The slug names the project in addresses and in CI's trust, and never changes: ${slug}.`)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   await name.fill(`${slug} renamed`)
   await page.getByLabel('Default branch', { exact: true }).fill('trunk')

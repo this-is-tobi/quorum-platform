@@ -94,6 +94,24 @@ afterEach(() => {
 })
 
 describe('trustBindingForm', () => {
+  it('keeps its title, its close button and its buttons out of the part that scrolls, which holds every field', async () => {
+    await form()
+
+    // On a window tall enough for a head and a foot: under it the whole dialog scrolls, as every dialog does.
+    const fields = dialog()!.querySelector('[data-fields]')!
+    expect([...fields.classList]).toContain('tall:overflow-y-auto')
+    expect([...fields.classList]).not.toContain('overflow-y-auto')
+    expect([...dialog()!.classList]).toEqual(expect.arrayContaining(['overflow-y-auto', 'tall:overflow-hidden']))
+    for (const input of dialog()!.querySelectorAll('input, select, fieldset, code')) {
+      expect(fields.contains(input), input.id).toBe(true)
+    }
+    for (const outside of ['[data-slot="dialog-title"]', '[data-slot="dialog-close"]', '[data-slot="dialog-footer"]']) {
+      expect(fields.querySelector(outside), outside).toBeNull()
+      expect(dialog()!.querySelector(outside), outside).not.toBeNull()
+    }
+    expect(dialog()!.querySelector('form')!.contains(dialog()!.querySelector('[data-slot="dialog-footer"]'))).toBe(true)
+  })
+
   it('is a dialog named Add a trust binding, with the fields of a binding, each with its words', async () => {
     await form()
 
@@ -462,6 +480,26 @@ describe('trustBindingForm', () => {
       expect([...alerts].map(alert => alert.textContent)).toEqual(['A project holds at most 8 trust bindings.'])
       expect(document.body.querySelectorAll('[role="dialog"] [aria-invalid]')).toHaveLength(0)
       expect(dialog()).not.toBeNull()
+    })
+
+    it('draws a refusal that belongs to no field between the part that scrolls and the buttons, where a press of Save leaves it in view', async () => {
+      fake.answer(putPath(), problem(409, 'trust-binding.too-many', 'A project holds at most 8 trust bindings.'))
+      const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+      await form()
+      await fill()
+
+      await submit()
+
+      const alert = dialog()!.querySelector('[role="alert"]')!
+      // In a window too short for the buttons to stay, the whole dialog scrolls: the line is brought into view, with the buttons under it.
+      expect(scrolled.mock.contexts.at(-1)).toBe(alert)
+      expect(scrolled).toHaveBeenLastCalledWith({ block: 'start' })
+      scrolled.mockRestore()
+      const fields = dialog()!.querySelector('[data-fields]')!
+      const footer = dialog()!.querySelector('[data-slot="dialog-footer"]')!
+      expect(fields.contains(alert)).toBe(false)
+      expect(fields.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(alert.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 
     it('says which role can, in the sentence of the app, when the platform refuses the role', async () => {

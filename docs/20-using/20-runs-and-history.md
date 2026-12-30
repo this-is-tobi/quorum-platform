@@ -36,7 +36,7 @@ An upload that reads the result answers, for each profile, what it holds, and of
 {"profile":"code-review","kept":3,"new":1,"seen":2,"unreviewed":0,"discarded":1}
 ```
 
-reads `code-review: 3 kept (1 new, 2 seen before) · 0 unreviewed · 1 discarded`. A kept finding is **new** when this run made its finding, and **seen before** when the project held it already, which another run found, whatever list that run found it in. A result stored unread has no counts until it is read, and the same bytes sent again answer the counts the run was read as.
+is drawn as a line for the profile: its name, `code-review`, a seat for each of the three findings it kept (a bar for each line once a profile kept more than 14), and `3 kept, 1 new · 2 seen before · 0 unreviewed · 1 discarded`. A kept finding is **new** when this run made its finding, and **seen before** when the project held it already, which another run found, whatever list that run found it in. A result stored unread has no counts until it is read, and the same bytes sent again answer the counts the run was read as.
 
 The list of the runs and the graphs count `new` by the run's number instead: a finding is new in the run whose number is the finding's first, so a run stored for a release the platform did not hold, and read after a later run that made the same finding, is the one that found it first, and the later run counts it as seen before. The upload's answer keeps the counts as the run was read.
 

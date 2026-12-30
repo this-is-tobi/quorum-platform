@@ -20,15 +20,16 @@ import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
 import { deniedWords } from '~/lib/words/problems'
 import { clearPeopleSearch, identity, membersWhat, noPersonMatches, searchPeople } from '~/lib/words/settings'
-import { givenOnProject, giveRoleHereAction, heldOtherwise, projectMembers, projectMembersAction, projectRoleOptions, roleHereWord, roleOnProjectOf, roleSources, teamColumns, teamOnProject, teamRoleHereOf } from '~/lib/words/teams'
+import { givenOnProject, giveRoleHereAction, heldFrom, projectMembers, projectMembersAction, projectRoleOptions, roleHereWord, roleOnProjectOf, teamColumns, teamOnProject, teamRoleHereOf } from '~/lib/words/teams'
 import { count } from '~/lib/words/values'
 
 /**
- * Who can do what on a project, and where each role comes from: the organization, the project itself or a team. An admin of the
- * project gives a person or a team a role on it, which the list is read again after, so that it shows what each person holds
- * now; the select of a person who holds more otherwise says so. The platform lets nobody but an admin of the organization
- * change their own role here, so an admin of the project alone has no select on their own row. An archived project's roles are
- * words, and a role that may not read them is told which can.
+ * Who can do what on a project: for each person, the role given to them on the project, the one they hold and where it
+ * comes from (the organization, the project itself or a team). An admin of the project gives a person or a team a role on
+ * it, which the list is read again after, so that it shows what each holds now; the select of a person who holds more than
+ * what is given here is described by the cells that say so. The platform lets nobody but an admin of the organization
+ * change their own role here, so an admin of the project alone has no select on their own row. An archived project's roles
+ * are words, and a role that may not read them is told which can.
  */
 type Member = components['schemas']['ProjectMember']
 type TeamOn = components['schemas']['ProjectMembers']['teams'][number]
@@ -79,6 +80,11 @@ watch([slug, mayRead], ([now], [before]) => {
 
 const isSignedIn = (member: Member) => member.issuerHost === session.me.value?.issuerHost && member.subject === session.me.value?.subject
 const ownRow = (member: Member) => isSignedIn(member) && !session.can('members.write')
+const heldId = (member: Member) => `holds-${member.id}`
+const fromId = (member: Member) => `from-${member.id}`
+// The two column headings, which the description of a select names before the cells: the cells' words alone run together.
+const holdsHeading = 'members-holds'
+const fromHeading = 'members-from'
 
 // The list is read again after a change, and a change that ends after the person switched project says nothing of the next one.
 async function setPerson(member: Member, role: Member['own']) {
@@ -111,7 +117,8 @@ async function clearTheSearch() {
   document.getElementById(searchId)?.focus()
 }
 
-const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] uppercase'
+// The sheet keeps its table off its edges from where the table stands in columns: stacked, each row has its own room.
+const sheet = 'qp-sheet px-0 py-1.5 text-card-foreground sm:px-4.5'
 </script>
 
 <template>
@@ -125,65 +132,70 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
     </p>
 
     <template v-else>
-      <p class="text-muted-foreground text-sm">
-        {{ projectMembers.lead }}
-      </p>
-
       <section :aria-label="projectMembers.people" class="flex flex-col gap-4">
-        <h2 class="qp-heading">
-          {{ projectMembers.people }}
-        </h2>
+        <div>
+          <h2 class="qp-heading">
+            {{ projectMembers.people }}
+          </h2>
+          <p class="mt-1 text-muted-foreground wrap-anywhere">
+            <ShownText :text="projectMembers.lead(project?.name ?? slug)" />
+          </p>
+        </div>
         <div class="relative w-full sm:w-80">
-          <Search class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" aria-hidden="true" />
+          <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input :id="searchId" v-model="query" type="search" :placeholder="searchPeople" :aria-label="searchPeople" autocomplete="off" class="pl-9" />
         </div>
-        <div class="qp-sheet text-card-foreground">
+        <div :class="sheet">
           <Table v-if="shown.length > 0" class="qp-stack">
             <TableCaption class="sr-only">
               {{ projectMembers.people }}
             </TableCaption>
             <TableHeader>
               <Row>
-                <TableHead scope="col" :class="heading">
+                <TableHead scope="col">
                   {{ projectMembers.columns.name }}
                 </TableHead>
-                <TableHead scope="col" :class="heading">
-                  {{ projectMembers.columns.identity }}
-                </TableHead>
-                <TableHead scope="col" :class="heading">
+                <TableHead scope="col">
                   {{ projectMembers.columns.role }}
                 </TableHead>
-                <TableHead scope="col" :class="heading">
+                <TableHead :id="holdsHeading" scope="col">
+                  {{ projectMembers.columns.holds }}
+                </TableHead>
+                <TableHead :id="fromHeading" scope="col">
                   {{ projectMembers.columns.from }}
                 </TableHead>
               </Row>
             </TableHeader>
             <TableBody>
               <Row v-for="member in shown" :key="member.id" class="h-(--qp-row)">
-                <TableHead scope="row" class="wrap-anywhere whitespace-normal">
-                  <ShownText :text="member.name" />
+                <TableHead scope="row" class="py-2 whitespace-normal text-foreground wrap-anywhere">
+                  <ShownText :text="member.name" class="block font-semibold" />
+                  <ShownText :text="identity(member.issuerHost, member.subject)" class="block font-mono text-[13px]/5 font-normal text-muted-foreground wrap-anywhere select-all" />
                 </TableHead>
-                <TableCell :data-label="projectMembers.columns.identity">
-                  <ShownText :text="identity(member.issuerHost, member.subject)" class="font-mono text-[13px]/5 wrap-anywhere whitespace-normal select-all" />
-                </TableCell>
-                <TableCell :data-label="projectMembers.columns.role">
+                <TableCell :data-label="projectMembers.columns.role" class="whitespace-normal">
+                  <!-- Wide enough for the longest word, which a column that is short of room would cut. -->
                   <RoleSelect
                     v-if="mayWrite && !ownRow(member)"
                     :id="`role-here-${member.id}`"
                     v-model:refused="refused"
+                    class="sm:min-w-36"
                     :label="shownText(roleOnProjectOf(member.name, member.own))"
                     :role="member.own"
                     :options="projectRoleOptions"
                     :give="role => setPerson(member, role)"
                     :denied="changing"
-                    :note="heldOtherwise(member)"
+                    :describedby="member.role === member.own ? undefined : `${holdsHeading} ${heldId(member)} ${fromHeading} ${fromId(member)}`"
                   />
+                  <span v-else-if="mayWrite" class="text-muted-foreground">{{ projectMembers.you }}</span>
                   <template v-else>
-                    {{ roleHereWord(member.role) }}<span v-if="mayWrite" class="text-muted-foreground block text-xs/4 whitespace-normal">{{ projectMembers.you }}</span>
+                    {{ roleHereWord(member.own) }}
                   </template>
                 </TableCell>
-                <TableCell :data-label="projectMembers.columns.from" class="wrap-anywhere whitespace-normal">
-                  <ShownText :text="roleSources(member.sources)" />
+                <TableCell :id="heldId(member)" :data-label="projectMembers.columns.holds">
+                  {{ roleHereWord(member.role) }}
+                </TableCell>
+                <TableCell :id="fromId(member)" :data-label="projectMembers.columns.from" class="whitespace-normal text-muted-foreground wrap-anywhere">
+                  <ShownText :text="heldFrom(member)" />
                 </TableCell>
               </Row>
             </TableBody>
@@ -205,43 +217,48 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       </section>
 
       <section :aria-label="projectMembers.teams" class="flex flex-col gap-4">
-        <h2 class="qp-heading">
-          {{ projectMembers.teams }}
-        </h2>
-        <p v-if="members.teams.length === 0" class="text-muted-foreground text-sm">
+        <div>
+          <h2 class="qp-heading">
+            {{ projectMembers.teams }}
+          </h2>
+          <p class="mt-1 text-muted-foreground">
+            {{ projectMembers.teamsLead }}
+          </p>
+        </div>
+        <p v-if="members.teams.length === 0" class="text-sm text-muted-foreground">
           {{ projectMembers.noTeam }}
         </p>
-        <div v-else class="qp-sheet text-card-foreground">
+        <div v-else :class="sheet">
           <Table class="qp-stack">
             <TableCaption class="sr-only">
               {{ projectMembers.teams }}
             </TableCaption>
             <TableHeader>
               <Row>
-                <TableHead scope="col" :class="heading">
+                <TableHead scope="col">
                   {{ teamColumns.team }}
                 </TableHead>
-                <TableHead scope="col" :class="heading">
+                <TableHead scope="col" class="text-right">
                   {{ teamColumns.people }}
                 </TableHead>
-                <TableHead scope="col" :class="heading">
-                  {{ projectMembers.columns.role }}
+                <TableHead scope="col">
+                  {{ projectMembers.columns.teamRole }}
                 </TableHead>
               </Row>
             </TableHeader>
             <TableBody>
               <Row v-for="team in members.teams" :key="team.slug" class="h-(--qp-row)">
-                <TableHead scope="row" class="wrap-anywhere whitespace-normal">
-                  <RouterLink v-if="session.can('members.read')" :to="{ name: 'team', params: { team: team.slug } }" class="text-foreground inline-flex min-h-6 items-center wrap-anywhere">
+                <TableHead scope="row" class="py-2 whitespace-normal text-foreground wrap-anywhere">
+                  <RouterLink v-if="session.can('members.read')" :to="{ name: 'team', params: { team: team.slug } }" class="inline-flex min-h-6 items-center font-semibold underline underline-offset-3 wrap-anywhere">
                     <ShownText :text="team.name" />
                   </RouterLink>
-                  <ShownText v-else :text="team.name" />
-                  <ShownText :text="team.slug" class="text-muted-foreground block font-mono text-xs/4 font-normal wrap-anywhere" />
+                  <ShownText v-else :text="team.name" class="font-semibold" />
+                  <ShownText :text="team.slug" class="block font-mono text-xs/4 font-normal text-muted-foreground wrap-anywhere" />
                 </TableHead>
-                <TableCell :data-label="teamColumns.people" class="tabular-nums">
+                <TableCell :data-label="teamColumns.people" class="text-right tabular-nums">
                   {{ count(team.people) }}
                 </TableCell>
-                <TableCell :data-label="projectMembers.columns.role">
+                <TableCell :data-label="projectMembers.columns.teamRole">
                   <RoleSelect
                     v-if="mayWrite"
                     :id="`team-here-${team.slug}`"

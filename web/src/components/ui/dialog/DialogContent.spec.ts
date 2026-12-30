@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '.'
 
@@ -30,5 +30,20 @@ describe('dialogContent', () => {
 
     expect(classesOf('dialog-close')).toContain('size-8')
     expect(document.querySelector('[data-slot="dialog-close"]')!.textContent).toBe('Close')
+  })
+
+  it('is no taller than the window less its margins and scrolls inside, and brings into view what the keyboard focuses', async () => {
+    mounted = mount(open, { attachTo: document.body })
+    await flushPromises()
+
+    expect(classesOf('dialog-content')).toEqual(expect.arrayContaining(['max-h-[calc(100dvh-2rem)]', 'overflow-y-auto', 'scroll-py-3']))
+    const control = document.createElement('button')
+    document.querySelector('[data-slot="dialog-content"]')!.append(control)
+    control.scrollIntoView = vi.fn()
+    const matches = vi.spyOn(control, 'matches').mockReturnValue(true)
+    control.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+
+    expect(matches).toHaveBeenCalledWith(':focus-visible')
+    expect(control.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
   })
 })

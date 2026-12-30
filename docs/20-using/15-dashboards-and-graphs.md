@@ -18,7 +18,7 @@ A key counts each judgement, then, when there are any, the suppressed findings, 
 
 Under the title, the sentence: `The panel kept 31 that are still open. People have judged 12 of them. The oldest one waiting was first seen 5 days ago (security, high).` `5 days ago` is a link to the undecided findings, the oldest first, and the brackets give the oldest one's profile and level. `Judge the next one` opens the most confident undecided finding (`Read the next one` for whoever may not judge), and `Upload a result` is there for whoever may upload.
 
-A project no result has reached has every seat free, under the title `Waiting for a first run`. It offers the upload to anyone who may upload, and, to an admin of an active project, a link to the card `Results from CI` of its settings, `Add one step to its CI`, for a team that would rather have its CI send the result; anyone else reads the sentence without that step.
+A project no result has reached has every seat free, under the title `Waiting for a first run`. It offers the upload to anyone who may upload, and, to an admin of an active project, a link to `Results from CI` in its settings, `Add one step to its CI`, for a team that would rather have its CI send the result; anyone else reads the sentence without that step.
 
 ## What else needs a person
 

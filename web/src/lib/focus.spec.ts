@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { focusLost } from './focus'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { focusLost, revealFocused } from './focus'
 
 afterEach(() => {
   document.body.replaceChildren()
@@ -55,5 +55,20 @@ describe('focusLost', () => {
     add('button', toast).focus()
 
     expect(focusLost()).toBe(true)
+  })
+})
+
+describe('revealFocused', () => {
+  it('brings into view a control the keyboard reaches, and leaves where it is one that a pointer focused', () => {
+    const control = add('button')
+    control.scrollIntoView = vi.fn()
+    const matches = vi.spyOn(control, 'matches').mockReturnValue(true)
+    revealFocused({ target: control } as unknown as FocusEvent)
+    expect(matches).toHaveBeenCalledExactlyOnceWith(':focus-visible')
+    expect(control.scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
+
+    matches.mockReturnValue(false)
+    revealFocused({ target: control } as unknown as FocusEvent)
+    expect(control.scrollIntoView).toHaveBeenCalledTimes(1)
   })
 })

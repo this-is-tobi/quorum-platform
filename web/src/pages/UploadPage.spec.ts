@@ -29,6 +29,8 @@ const stored = {
 
 let fake: ReturnType<typeof fakePlatform>
 
+// The settings of a project, for the way to what CI sends.
+const settingsRoute: RouteRecordRaw = { path: '/projects/:project/settings', name: 'project-settings', component: { render: () => null } }
 // The run's page, as the app's router names it, for the link to a stored run.
 const runRoute: RouteRecordRaw = { path: '/projects/:project/runs/:run', name: 'run', component: { render: () => null } }
 
@@ -39,6 +41,7 @@ async function page(path = '/projects/example-project/upload', routes: RouteReco
       { path: '/upload', name: 'upload-chooser', component: UploadPage },
       { path: '/projects/:project/upload', name: 'upload', component: UploadPage },
       { path: '/', component: { render: () => null } },
+      settingsRoute,
       runRoute,
       ...routes,
     ],
@@ -62,6 +65,12 @@ const archived = { ...project, slug: 'archived-project', name: 'Archived', archi
 
 const file = (text = '{"meta":{}}', name = 'result.json') => new File([text], name, { type: 'application/json' })
 
+type Page = Awaited<ReturnType<typeof page>>['wrapper']
+const lead = (wrapper: Page) => wrapper.find('header p')
+const ciLink = (wrapper: Page) => wrapper.findAll('a').find(link => link.text() === 'set it up')
+const answer = (wrapper: Page) => wrapper.find('[role="status"] [data-answer]')
+const profileLines = (wrapper: Page) => answer(wrapper).findAll('li')
+
 beforeEach(() => {
   fake = fakePlatform()
   platform.current = fake.fetch
@@ -73,43 +82,95 @@ beforeEach(() => {
 })
 
 describe('uploadPage', () => {
-  it('asks for a result, with the project of the address, a zone and a button, and no select', async () => {
+  it('asks for a result under a title and a lead whose last three words lead to the project\'s results from CI', async () => {
+    useSession().me.value = admin
     const { wrapper } = await page()
 
     expect(wrapper.find('h1').text()).toBe('Upload a result')
-    expect(wrapper.text()).toContain('Run quorum anywhere with -f json, then drop its result here, or choose the file.')
-    expect([wrapper.find('dt').text(), wrapper.find('dd').text()]).toEqual(['Project', 'Example'])
+    expect(lead(wrapper).text()).toBe('Run quorum anywhere, then drop the file it wrote. CI can send results with no upload: set it up.')
+    expect(ciLink(wrapper)!.attributes('href')).toBe('/projects/example-project/settings#results-from-ci')
+    // The bar says which project this is: the page does not say it again, and offers no other.
+    expect(wrapper.find('dl').exists()).toBe(false)
     expect(wrapper.find('select').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="drop-zone"]').text()).toContain('Drop result.json here')
-    expect(wrapper.findAll('button').map(button => button.text())).toContain('Choose a file')
   })
 
-  it('leaves the line out where there is no zone: for a viewer, and for an archived project', async () => {
+  it('leads nobody to a page that would refuse them: who may not manage CI\'s trust reads the first sentence alone, and so does who has no project yet', async () => {
+    const { wrapper } = await page()
+    expect(lead(wrapper).text()).toBe('Run quorum anywhere, then drop the file it wrote.')
+    expect(ciLink(wrapper)).toBeUndefined()
+    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
+
+    useSession().me.value = admin
+    useProjects().reset()
+    fake.answer('GET /v1/projects', { body: [project, other] })
+    const chooser = await page('/upload')
+    expect(lead(chooser.wrapper).text()).toBe('Run quorum anywhere, then drop the file it wrote.')
+    expect(ciLink(chooser.wrapper)).toBeUndefined()
+  })
+
+  it('writes the command against the project\'s own default branch, and against main where the branch is no name a shell takes as one', async () => {
+    for (const [branch, named] of [['trunk', 'trunk'], ['$(id)', 'main']]) {
+      useProjects().reset()
+      fake.answer('GET /v1/projects', { body: [{ ...project, defaultBranch: branch }] })
+      const { wrapper } = await page()
+
+      expect(wrapper.find('section[aria-labelledby="upload-make"] pre').element.textContent).toBe(`git diff origin/${named}...HEAD \\\n  | quorum -f json > result.json`)
+      wrapper.unmount()
+    }
+  })
+
+  it('draws a zone with a half circle of free seats, which a screen reader passes over, the words and the button', async () => {
+    const { wrapper } = await page()
+    const zone = wrapper.find('[data-testid="drop-zone"]')
+
+    expect(zone.find('figure').attributes('aria-hidden')).toBe('true')
+    expect(zone.findAll('svg > g').length).toBeGreaterThan(0)
+    expect(zone.text()).toContain('Drop result.json here')
+    expect(zone.findAll('button').map(button => button.text())).toEqual(['Choose a file'])
+    expect(zone.classes()).toContain('border-dashed')
+  })
+
+  it('says beside the zone how to make a result, with the command to copy and which releases are read', async () => {
+    const { wrapper } = await page()
+    const beside = wrapper.find('section[aria-labelledby="upload-make"]')
+
+    expect(beside.find('h2#upload-make').text()).toBe('To make one')
+    const command = beside.find('pre')
+    expect(command.element.textContent).toBe('git diff origin/main...HEAD \\\n  | quorum -f json > result.json')
+    expect([command.attributes('role'), command.attributes('aria-label'), command.attributes('tabindex')]).toEqual(['region', 'The command', '0'])
+    expect(beside.find('p').text()).toBe('A result quorum 0.18.0 to 0.22.x wrote is read. A newer one is stored, and read once the platform is updated.')
+  })
+
+  it('names no release while the config that holds the range has not arrived', async () => {
+    useSession().config.value = null
+    const { wrapper } = await page()
+
+    expect(wrapper.find('section[aria-labelledby="upload-make"] p').exists()).toBe(false)
+    expect(wrapper.find('section[aria-labelledby="upload-make"] pre').exists()).toBe(true)
+  })
+
+  it('leaves the lead and the way to make a result out where there is no zone: for a viewer, and for an archived project', async () => {
     useSession().me.value = viewer
-    expect((await page()).wrapper.text()).not.toContain('Run quorum anywhere')
-    expect((await page('/upload')).wrapper.text()).not.toContain('Run quorum anywhere')
+    for (const path of ['/projects/example-project/upload', '/upload']) {
+      const { wrapper } = await page(path)
+      expect(wrapper.text()).not.toContain('Run quorum anywhere')
+      expect(wrapper.text()).not.toContain('To make one')
+    }
 
     useSession().me.value = admin
     useProjects().reset()
     fake.answer('GET /v1/projects', { body: [archived, project] })
-    expect((await page('/projects/archived-project/upload')).wrapper.text()).not.toContain('Run quorum anywhere')
+    const { wrapper } = await page('/projects/archived-project/upload')
+    expect(wrapper.text()).not.toContain('Run quorum anywhere')
+    expect(wrapper.text()).not.toContain('To make one')
   })
 
-  it('leaves the line out where there is no zone: for a project the list does not hold, at the chooser, and while the list did not load', async () => {
+  it('leaves them out for a project the list does not hold, and while the list did not load', async () => {
     expect((await page('/projects/not-there/upload')).wrapper.text()).not.toContain('Run quorum anywhere')
-    expect((await page('/upload')).wrapper.text()).not.toContain('Run quorum anywhere')
 
     useProjects().reset()
     fake.answer('GET /v1/projects', problem(500, 'internal', 'Nothing.'))
     expect((await page()).wrapper.text()).not.toContain('Run quorum anywhere')
-  })
-
-  it('draws the name of the project as the text it is', async () => {
-    fake.answer('GET /v1/projects', { body: [{ ...project, name: `Exam${String.fromCharCode(0x202E)}ple` }] })
-
-    const { wrapper } = await page()
-
-    expect(wrapper.find('dd').text()).toBe('Exam<U+202E>ple')
   })
 
   describe('at /upload, which no project owns', () => {
@@ -122,6 +183,10 @@ describe('uploadPage', () => {
       expect(select.findAll('option').map(option => option.text())).toEqual(['Choose a project', 'example-project', 'other-project'])
       expect(select.element.value).toBe('')
       expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
+      // No project is in the address yet, so the lead has its first sentence alone.
+      expect(lead(wrapper).text()).toBe('Run quorum anywhere, then drop the file it wrote.')
+      expect(ciLink(wrapper)).toBeUndefined()
+      expect(wrapper.find('section[aria-labelledby="upload-make"]').exists()).toBe(false)
 
       await select.setValue('other-project')
       await flushPromises()
@@ -180,13 +245,14 @@ describe('uploadPage', () => {
   })
 
   it('draws the form when the read of the list brings a project created elsewhere, and never says it unknown', async () => {
+    useSession().me.value = admin
     let reads = 0
     fake.answer('GET /v1/projects', () => ({ body: ++reads === 1 ? [project] : [project, other] }))
     const { wrapper } = await page('/projects/other-project/upload')
 
     expect(wrapper.text()).not.toContain('No such project')
     expect(wrapper.find('input[type="file"]').exists()).toBe(true)
-    expect(wrapper.find('dl').text()).toContain('Other')
+    expect(ciLink(wrapper)!.attributes('href')).toBe('/projects/other-project/settings#results-from-ci')
     expect(reads).toBe(2)
   })
 
@@ -309,6 +375,7 @@ describe('uploadPage', () => {
   })
 
   it('forgets what an upload said when the address moves to another project', async () => {
+    useSession().me.value = admin
     fake.answer('GET /v1/projects', { body: [project, other] })
     fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
     const { wrapper, router } = await page()
@@ -320,26 +387,53 @@ describe('uploadPage', () => {
     await flushPromises()
 
     expect(wrapper.find('[role="status"]').text()).toBe('')
-    expect(wrapper.find('dd').text()).toBe('Other')
+    expect(ciLink(wrapper)!.attributes('href')).toBe('/projects/other-project/settings#results-from-ci')
   })
 
-  it('sends a chosen file to the chosen project, and shows its run\'s lines', async () => {
+  it('sends a chosen file to the chosen project, and shows the run it became: its head, its source and a line for each profile', async () => {
     fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
     const { wrapper } = await page()
 
     await choose(wrapper, file())
     await flushPromises()
 
-    const card = wrapper.find('[role="status"] [data-slot="card"]')
-    expect(card.find('h2').text()).toBe('Stored run #7 of Example')
-    expect(card.findAll('p').map(p => p.text())).toEqual([
-      'range aaaaaaa...ccccccc, quorum 0.18.0, a full result.',
-      'security: 3 kept (2 new, 1 seen before) · 4 unreviewed · 5 discarded',
-    ])
-    expect(card.findAll('a, button').map(control => control.text())).toEqual(['Open run #7', 'Upload another'])
-    expect(card.find('a').attributes('href')).toBe('/projects/example-project/runs/7')
+    const sheet = answer(wrapper)
+    expect(sheet.classes()).toContain('qp-sheet')
+    expect(sheet.find('h2').text()).toBe('Stored run #7 of Example')
+    expect(sheet.find('h2 + p').text()).toBe('range aaaaaaa...ccccccc, quorum 0.18.0, a full result.')
+    expect(profileLines(wrapper)).toHaveLength(1)
+    const [line] = profileLines(wrapper)
+    expect(line!.text()).toContain('security')
+    expect(line!.text()).toContain('3 kept, 2 new · 1 seen before · 4 unreviewed · 5 discarded')
+    // A seat for each finding kept, as the run's page draws them, hidden from a screen reader since the words say it.
+    expect(line!.findAll('[aria-hidden="true"] [data-seat]')).toHaveLength(3)
+    expect(sheet.findAll('a, button').map(control => control.text())).toEqual(['Open run #7', 'Upload another'])
+    expect(sheet.find('a').attributes('href')).toBe('/projects/example-project/runs/7')
     expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
     expect(fake.made('POST /v1/projects/example-project/runs')).toHaveLength(1)
+  })
+
+  it('draws every profile\'s line as a bar on one scale once one kept past 14', async () => {
+    const profiles = [{ profile: 'security', kept: 20, new: 2, seen: 18, unreviewed: 0, discarded: 0 }, { profile: 'code-review', kept: 5, new: 0, seen: 5, unreviewed: 0, discarded: 0 }, { profile: 'access', kept: 0, new: 0, seen: 0, unreviewed: 0, discarded: 0 }]
+    fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: { ...stored, profiles } })
+    const { wrapper } = await page()
+
+    await choose(wrapper, file())
+    await flushPromises()
+
+    expect(profileLines(wrapper).map(line => line.find('[data-bar]').exists())).toEqual([true, true, false])
+    expect(profileLines(wrapper)[1]!.find('[data-bar]').attributes('style')).toBe('width: 25%;')
+    expect(answer(wrapper).find('[data-seat]').exists()).toBe(false)
+  })
+
+  it('draws a profile\'s name, a result\'s own word, as the text it is', async () => {
+    fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: { ...stored, profiles: [{ ...stored.profiles[0]!, profile: `sec${String.fromCharCode(0x202E)}urity` }] } })
+    const { wrapper } = await page()
+
+    await choose(wrapper, file())
+    await flushPromises()
+
+    expect(profileLines(wrapper)[0]!.text()).toContain('sec<U+202E>urity')
   })
 
   it('names the project by its name, drawn as the text it is, and by its slug once the list holds no entry for it', async () => {
@@ -363,7 +457,7 @@ describe('uploadPage', () => {
     await wrapper.findAll('button').find(button => button.text() === 'Upload another')!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('[data-slot="card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-answer]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
     expect(document.activeElement).toBe(wrapper.findAll('button').find(button => button.text() === 'Choose a file')!.element)
   })
@@ -479,7 +573,7 @@ describe('uploadPage', () => {
     expect(wrapper.find('[role="status"]').text()).toContain('Stored run #7')
   })
 
-  it('takes no other file while an upload runs: the zone and the button wait for its answer', async () => {
+  it('takes no other file while an upload runs: the zone and its button give their place to the words, which swallow a drop', async () => {
     let release: () => void = () => undefined
     const held = new Promise<void>((resolve) => { release = resolve })
     let posted = 0
@@ -492,29 +586,53 @@ describe('uploadPage', () => {
     }
     fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
     const { wrapper } = await page()
-    const zone = wrapper.find('[data-testid="drop-zone"]')
-    const button = () => wrapper.findAll('button').find(found => found.text() === 'Choose a file')!
 
     await choose(wrapper, file('x'.repeat(1536)))
     await vi.waitFor(() => expect(wrapper.find('[role="status"]').text()).toBe('Uploading 1.5 KiB…'))
 
-    expect(zone.attributes('aria-disabled')).toBe('true')
-    expect(button().attributes('aria-disabled')).toBe('true')
-    const drop = new Event('drop', { bubbles: true, cancelable: true })
-    Object.defineProperty(drop, 'dataTransfer', { value: { files: [file()] } })
-    zone.element.dispatchEvent(drop)
-    await choose(wrapper, file())
+    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    const status = wrapper.find('[role="status"]')
+    for (const type of ['dragover', 'drop']) {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'dataTransfer', { value: { files: [file()] } })
+      status.element.dispatchEvent(event)
+      expect(event.defaultPrevented, type).toBe(true)
+    }
     await flushPromises()
     expect(posted).toBe(1)
 
     release()
     await flushPromises()
     expect(wrapper.find('[role="status"]').text()).toContain('Stored run #7')
-    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
 
     await wrapper.findAll('button').find(found => found.text() === 'Upload another')!.trigger('click')
-    expect(button().attributes('aria-disabled')).toBeUndefined()
-    expect(wrapper.find('[data-testid="drop-zone"]').attributes('aria-disabled')).toBe('false')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
+  })
+
+  it('keeps the focus on the words while the zone that held it is gone, then moves it to what the answer offers', async () => {
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => { release = resolve })
+    platform.current = async (request) => {
+      if (request.method === 'POST') {
+        await held
+      }
+      return fake.fetch(request)
+    }
+    fake.answer('POST /v1/projects/example-project/runs', { status: 201, body: stored })
+    const { wrapper } = await page()
+    wrapper.find<HTMLElement>('[data-testid="drop-zone"] button').element.focus()
+
+    await choose(wrapper, file('x'.repeat(1536)))
+    await vi.waitFor(() => expect(wrapper.find('[role="status"]').text()).toBe('Uploading 1.5 KiB…'))
+
+    expect(wrapper.find('[role="status"]').attributes('tabindex')).toBe('-1')
+    expect(document.activeElement).toBe(wrapper.find('[role="status"]').element)
+
+    release()
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.findAll('a').find(link => link.text() === 'Open run #7')!.element)
   })
 
   it('shows a duplicate as the nothing it changed', async () => {
@@ -524,10 +642,10 @@ describe('uploadPage', () => {
     await choose(wrapper, file())
     await flushPromises()
 
-    const card = wrapper.find('[role="status"] [data-slot="card"]')
-    expect(card.find('h2').text()).toBe('This result is run #7 already: it was stored once, and nothing changed.')
-    expect(card.findAll('p')).toHaveLength(0)
-    expect(card.findAll('a, button').map(control => control.text())).toEqual(['Open run #7', 'Upload another'])
+    const sheet = answer(wrapper)
+    expect(sheet.find('h2').text()).toBe('This result is run #7 already: it was stored once, and nothing changed.')
+    expect(sheet.findAll('p, ul')).toHaveLength(0)
+    expect(sheet.findAll('a, button').map(control => control.text())).toEqual(['Open run #7', 'Upload another'])
   })
 
   it('shows the note of a result stored unread as the platform sent it', async () => {
@@ -538,9 +656,9 @@ describe('uploadPage', () => {
     await choose(wrapper, file())
     await flushPromises()
 
-    const card = wrapper.find('[role="status"] [data-slot="card"]')
-    expect(card.find('h2').text()).toBe(note)
-    expect(card.findAll('a, button').map(control => control.text())).toEqual(['Upload another'])
+    const sheet = answer(wrapper)
+    expect(sheet.find('h2').text()).toBe(note)
+    expect(sheet.findAll('a, button').map(control => control.text())).toEqual(['Upload another'])
   })
 
   it.each([
@@ -601,14 +719,18 @@ describe('uploadPage', () => {
     const zone = wrapper.find('[data-testid="drop-zone"]')
 
     await zone.trigger('dragover')
-    expect(zone.classes()).toContain('border-link')
+    expect(zone.classes()).toEqual(expect.arrayContaining(['border-link', 'border-solid']))
+    await zone.trigger('dragleave')
+    expect(zone.classes()).not.toContain('border-link')
+    await zone.trigger('dragover')
     const drop = new Event('drop', { bubbles: true, cancelable: true })
     Object.defineProperty(drop, 'dataTransfer', { value: { files: [file()] } })
     zone.element.dispatchEvent(drop)
     await flushPromises()
 
     expect(fake.made('POST /v1/projects/example-project/runs')).toHaveLength(1)
-    expect(zone.classes()).not.toContain('border-link')
+    // The words that take the zone's place have not the drag's edge.
+    expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)
   })
 
   it('says what did not load, and how to go on', async () => {

@@ -11,6 +11,9 @@
  * `dark:` follows the theme the page wears: the one a person chose, or the system's while
  * none is chosen. The kit's classes use it for the few places a role colour is not enough.
  */
+/* A window tall enough for a dialog's head and foot to stay while its middle scrolls. */
+@custom-variant tall (@media (min-height: 26rem));
+
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;

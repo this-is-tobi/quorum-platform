@@ -12,3 +12,15 @@ export function focusLost(): boolean {
   const focused = document.activeElement
   return focused === null || focused === document.body || focused.id === 'main' || !focused.isConnected || focused.closest('[data-sonner-toast]') !== null || focused.closest('[inert]') !== null || (focused instanceof HTMLButtonElement && focused.disabled)
 }
+
+/**
+ * Brings into view a control that the keyboard reaches inside a part that scrolls. The trap that keeps the focus in a dialog
+ * goes round from its last control to its first without scrolling (reka-ui's `preventScroll`), which would leave the first one
+ * out of sight. A pointer's focus on a button or a box moves nothing, so that its press is not lost from under the pointer.
+ */
+export function revealFocused(event: FocusEvent): void {
+  const control = event.target as Element
+  if (control.matches(':focus-visible')) {
+    control.scrollIntoView({ block: 'nearest' })
+  }
+}

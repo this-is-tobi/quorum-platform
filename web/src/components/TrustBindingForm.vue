@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 import CopyButton from '~/components/CopyButton.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
@@ -29,9 +29,14 @@ import { failureWords, problemTitle } from '~/lib/words/problems'
  * under its field, which is marked invalid and names it, and the focus goes to the first field in error (the repository's id
  * for the ids, the first event for the events). The two ids are typed as text, with the numeric keypad, and sent as numbers; a
  * text that is no whole number is sent as 0, which the platform refuses with its own words. A refusal that is no field's
- * is drawn above the buttons. The one problem the form tells itself is a name that would break the route it is the last part of
+ * is drawn between the fields and the buttons, so that a press of `Save` shows it. The one problem the form tells itself is a name that would break the route it is the last part of
  * (empty, a slash, a space): it is drawn the same way, in the platform's own words, and no request is made. The command that reads
  * the ids is built only from a repository that has a repository's shape.
+ *
+ * On a window at least 26rem tall, its title, its close button and its buttons stay while the fields scroll between them,
+ * so that a short window hides neither what the dialog is nor the way out of it, and a field that takes the focus is never
+ * under either. On a shorter one the whole dialog scrolls, as every dialog does: a head and a foot that stayed would leave
+ * the fields no room.
  *
  * The fields are drawn from the binding of each opening. Where the focus goes when the dialog closes is told by
  * `returnFocusTo`, the id of the button that opened it, or of the saved binding's `Edit` once a save has moved it. A save says
@@ -90,6 +95,7 @@ const chooses = computed(() => props.issuers.length > 1)
 const draft = reactive({ name: '', issuer: '', repository: '', repositoryId: '', ownerId: '', workflow: '', events: [] as string[] })
 const busy = ref(false)
 const refusal = ref<{ where: Where, title: string }>()
+const refusalLine = useTemplateRef<HTMLElement>('refusalLine')
 
 function reset() {
   const held = props.binding
@@ -155,11 +161,15 @@ function refused(error: unknown): { where: Where, title: string } {
   return { where, title: problemTitle(error, { role: role(props.project.slug), action: manageAction, can: rolesWith('projects.write') }) }
 }
 
-// A problem is drawn under its field, which takes the focus; one that is no field's is drawn above the buttons.
+// A problem is drawn under its field, which takes the focus; one that is no field's stands with the buttons.
 async function show(problem: { where: Where, title: string }) {
   refusal.value = problem
-  if (problem.where !== 'form') {
-    await nextTick()
+  await nextTick()
+  if (problem.where === 'form') {
+    // Where the window is too short for the buttons to stay, the whole dialog scrolls and the line may be out of view. Put
+    // at the top of what shows, it leaves the buttons under it in view.
+    refusalLine.value?.scrollIntoView({ block: 'start' })
+  } else {
     document.getElementById(focusOf[problem.where])?.focus()
   }
 }
@@ -210,198 +220,202 @@ function placeFocus(event: Event) {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto" :aria-describedby="undefined" @close-auto-focus="placeFocus">
-      <DialogHeader>
-        <DialogTitle><ShownText :text="title" /></DialogTitle>
+    <DialogContent class="flex flex-col gap-0 p-0 tall:overflow-hidden sm:p-0" :aria-describedby="undefined" @close-auto-focus="placeFocus">
+      <DialogHeader class="border-b py-4 pr-14 pl-6 sm:py-5 sm:pl-7.5">
+        <DialogTitle class="wrap-anywhere">
+          <ShownText :text="title" />
+        </DialogTitle>
       </DialogHeader>
-      <form class="grid gap-4" novalidate @submit.prevent="save">
-        <Field v-if="binding === undefined">
-          <FieldLabel :for="ids.name">
-            {{ bindingForm.name }}
-          </FieldLabel>
-          <Input
-            :id="ids.name"
-            v-model="draft.name"
-            required
-            autocomplete="off"
-            spellcheck="false"
-            class="font-mono"
-            :aria-invalid="invalid(nameRefusal)"
-            :aria-describedby="describedBy(ids.name, nameRefusal, 'ci-name-help')"
-          />
-          <FieldDescription id="ci-name-help" class="text-xs/4">
-            {{ bindingForm.nameHelp }}
-          </FieldDescription>
-          <FieldError v-if="nameRefusal" id="ci-name-error">
-            <ShownText :text="nameRefusal" />
-          </FieldError>
-        </Field>
-        <Field v-else>
-          <dl>
-            <dt class="text-sm/none font-medium">
+      <form class="flex flex-col tall:min-h-0 tall:flex-1" novalidate @submit.prevent="save">
+        <!-- The part that scrolls between the head and the foot. Its scroll padding keeps a focused field's ring clear of the edges it is brought to. -->
+        <div data-fields class="grid content-start gap-4 px-6 py-4 sm:px-7.5 tall:min-h-0 tall:flex-1 tall:scroll-py-3 tall:overflow-y-auto">
+          <Field v-if="binding === undefined">
+            <FieldLabel :for="ids.name">
               {{ bindingForm.name }}
-            </dt>
-            <dd class="mt-3 font-mono text-sm wrap-anywhere">
-              <ShownText :text="binding.name" />
-            </dd>
-          </dl>
-        </Field>
+            </FieldLabel>
+            <Input
+              :id="ids.name"
+              v-model="draft.name"
+              required
+              autocomplete="off"
+              spellcheck="false"
+              class="font-mono"
+              :aria-invalid="invalid(nameRefusal)"
+              :aria-describedby="describedBy(ids.name, nameRefusal, 'ci-name-help')"
+            />
+            <FieldDescription id="ci-name-help" class="text-xs/4">
+              {{ bindingForm.nameHelp }}
+            </FieldDescription>
+            <FieldError v-if="nameRefusal" id="ci-name-error">
+              <ShownText :text="nameRefusal" />
+            </FieldError>
+          </Field>
+          <Field v-else>
+            <dl>
+              <dt class="text-sm/none font-medium">
+                {{ bindingForm.name }}
+              </dt>
+              <dd class="mt-3 font-mono text-sm wrap-anywhere">
+                <ShownText :text="binding.name" />
+              </dd>
+            </dl>
+          </Field>
 
-        <Field v-if="chooses">
-          <FieldLabel :for="ids.forge">
-            {{ bindingForm.forge }}
-          </FieldLabel>
-          <NativeSelect :id="ids.forge" v-model="draft.issuer" :aria-invalid="invalid(forgeRefusal)" :aria-describedby="describedBy(ids.forge, forgeRefusal, ...(moves === '' ? [] : ['ci-forge-help'])) || undefined">
-            <NativeSelectOption v-for="issuer in issuers" :key="issuer" :value="issuer">
-              {{ shownText(forgeOption(issuer)) }}
-            </NativeSelectOption>
-          </NativeSelect>
-          <FieldDescription v-if="moves" id="ci-forge-help" class="text-xs/4">
-            <ShownText :text="moves" />
-          </FieldDescription>
-          <FieldError v-if="forgeRefusal" id="ci-forge-error">
-            <ShownText :text="forgeRefusal" />
-          </FieldError>
-        </Field>
-        <Field v-else>
-          <dl>
-            <dt class="text-sm/none font-medium">
+          <Field v-if="chooses">
+            <FieldLabel :for="ids.forge">
               {{ bindingForm.forge }}
-            </dt>
-            <dd class="mt-3 text-sm wrap-anywhere" :aria-describedby="moves === '' ? undefined : 'ci-forge-help'">
-              <ShownText :text="forgeOption(draft.issuer)" />
-            </dd>
-          </dl>
-          <FieldDescription v-if="moves" id="ci-forge-help" class="text-xs/4">
-            <ShownText :text="moves" />
-          </FieldDescription>
-        </Field>
+            </FieldLabel>
+            <NativeSelect :id="ids.forge" v-model="draft.issuer" :aria-invalid="invalid(forgeRefusal)" :aria-describedby="describedBy(ids.forge, forgeRefusal, ...(moves === '' ? [] : ['ci-forge-help'])) || undefined">
+              <NativeSelectOption v-for="issuer in issuers" :key="issuer" :value="issuer">
+                {{ shownText(forgeOption(issuer)) }}
+              </NativeSelectOption>
+            </NativeSelect>
+            <FieldDescription v-if="moves" id="ci-forge-help" class="text-xs/4">
+              <ShownText :text="moves" />
+            </FieldDescription>
+            <FieldError v-if="forgeRefusal" id="ci-forge-error">
+              <ShownText :text="forgeRefusal" />
+            </FieldError>
+          </Field>
+          <Field v-else>
+            <dl>
+              <dt class="text-sm/none font-medium">
+                {{ bindingForm.forge }}
+              </dt>
+              <dd class="mt-3 text-sm wrap-anywhere" :aria-describedby="moves === '' ? undefined : 'ci-forge-help'">
+                <ShownText :text="forgeOption(draft.issuer)" />
+              </dd>
+            </dl>
+            <FieldDescription v-if="moves" id="ci-forge-help" class="text-xs/4">
+              <ShownText :text="moves" />
+            </FieldDescription>
+          </Field>
 
-        <Field>
-          <FieldLabel :for="ids.repository">
-            {{ bindingForm.repository }}
-          </FieldLabel>
-          <Input
-            :id="ids.repository"
-            v-model="draft.repository"
-            required
-            autocomplete="off"
-            spellcheck="false"
-            class="font-mono"
-            :aria-invalid="invalid(repositoryRefusal)"
-            :aria-describedby="describedBy('ci-repository', repositoryRefusal, 'ci-repository-help')"
-          />
-          <FieldDescription id="ci-repository-help" class="text-xs/4">
-            {{ bindingForm.repositoryHelp }}
-          </FieldDescription>
-          <FieldError v-if="repositoryRefusal" id="ci-repository-error">
-            <ShownText :text="repositoryRefusal" />
-          </FieldError>
-        </Field>
+          <Field>
+            <FieldLabel :for="ids.repository">
+              {{ bindingForm.repository }}
+            </FieldLabel>
+            <Input
+              :id="ids.repository"
+              v-model="draft.repository"
+              required
+              autocomplete="off"
+              spellcheck="false"
+              class="font-mono"
+              :aria-invalid="invalid(repositoryRefusal)"
+              :aria-describedby="describedBy('ci-repository', repositoryRefusal, 'ci-repository-help')"
+            />
+            <FieldDescription id="ci-repository-help" class="text-xs/4">
+              {{ bindingForm.repositoryHelp }}
+            </FieldDescription>
+            <FieldError v-if="repositoryRefusal" id="ci-repository-error">
+              <ShownText :text="repositoryRefusal" />
+            </FieldError>
+          </Field>
 
-        <div class="grid gap-3">
-          <div class="grid gap-4 sm:grid-cols-2">
-            <Field>
-              <FieldLabel :for="ids.repositoryId">
-                {{ bindingForm.repositoryId }}
-              </FieldLabel>
-              <Input
-                :id="ids.repositoryId"
-                v-model="draft.repositoryId"
-                inputmode="numeric"
-                pattern="[0-9]*"
-                required
-                autocomplete="off"
-                spellcheck="false"
-                class="font-mono"
-                :aria-invalid="invalid(idsRefusal)"
-                :aria-describedby="idsDescribedBy"
-              />
-            </Field>
-            <Field>
-              <FieldLabel :for="ids.ownerId">
-                {{ bindingForm.ownerId }}
-              </FieldLabel>
-              <Input
-                :id="ids.ownerId"
-                v-model="draft.ownerId"
-                inputmode="numeric"
-                pattern="[0-9]*"
-                required
-                autocomplete="off"
-                spellcheck="false"
-                class="font-mono"
-                :aria-invalid="invalid(idsRefusal)"
-                :aria-describedby="idsDescribedBy"
-              />
-            </Field>
-          </div>
-          <p id="ci-ids-help" class="text-muted-foreground text-xs/4">
-            {{ bindingForm.idsHelp }}
-          </p>
-          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <code id="ci-ids-command" class="bg-muted text-foreground rounded px-1.5 py-0.5 font-mono text-[13px] wrap-anywhere select-all">{{ command }}</code>
-            <CopyButton :text="command" :name="copyCommand" :what="theCommand" />
-          </div>
-          <FieldError v-if="idsRefusal" id="ci-ids-error">
-            <ShownText :text="idsRefusal" />
-          </FieldError>
-        </div>
-
-        <Field>
-          <FieldLabel :for="ids.workflow">
-            {{ bindingForm.workflow }}
-          </FieldLabel>
-          <Input
-            :id="ids.workflow"
-            v-model="draft.workflow"
-            required
-            autocomplete="off"
-            spellcheck="false"
-            class="font-mono"
-            :aria-invalid="invalid(workflowRefusal)"
-            :aria-describedby="describedBy('ci-workflow', workflowRefusal, 'ci-workflow-help')"
-          />
-          <FieldDescription id="ci-workflow-help" class="text-xs/4">
-            {{ bindingForm.workflowHelp }}
-          </FieldDescription>
-          <FieldError v-if="workflowRefusal" id="ci-workflow-error">
-            <ShownText :text="workflowRefusal" />
-          </FieldError>
-        </Field>
-
-        <!-- The browser's own fieldset and checkboxes: the kit's would be chunks that the queue's page shares with this form, and its budget (39.8 of 40 KB gzipped) has no room for them. -->
-        <fieldset class="flex flex-col gap-2" :aria-describedby="describedBy('ci-events', eventsRefusal, 'ci-events-help')">
-          <legend class="text-sm font-medium">
-            {{ bindingForm.events }}
-          </legend>
-          <div class="flex flex-wrap gap-x-5 gap-y-2">
-            <div v-for="event in bindingEvents" :key="event" class="flex items-center gap-2">
-              <input
-                :id="ids.event(event)"
-                type="checkbox"
-                class="accent-primary focus-visible:outline-ring size-6 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2"
-                :checked="draft.events.includes(event)"
-                :aria-invalid="invalid(eventsRefusal)"
-                @change="chosen(event, ($event.target as HTMLInputElement).checked)"
-              >
-              <Label :for="ids.event(event)" class="font-mono font-normal">
-                {{ event }}
-              </Label>
+          <div class="grid gap-3">
+            <div class="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel :for="ids.repositoryId">
+                  {{ bindingForm.repositoryId }}
+                </FieldLabel>
+                <Input
+                  :id="ids.repositoryId"
+                  v-model="draft.repositoryId"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  required
+                  autocomplete="off"
+                  spellcheck="false"
+                  class="font-mono"
+                  :aria-invalid="invalid(idsRefusal)"
+                  :aria-describedby="idsDescribedBy"
+                />
+              </Field>
+              <Field>
+                <FieldLabel :for="ids.ownerId">
+                  {{ bindingForm.ownerId }}
+                </FieldLabel>
+                <Input
+                  :id="ids.ownerId"
+                  v-model="draft.ownerId"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  required
+                  autocomplete="off"
+                  spellcheck="false"
+                  class="font-mono"
+                  :aria-invalid="invalid(idsRefusal)"
+                  :aria-describedby="idsDescribedBy"
+                />
+              </Field>
             </div>
+            <p id="ci-ids-help" class="text-muted-foreground text-xs/4">
+              {{ bindingForm.idsHelp }}
+            </p>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] bg-muted px-3 py-2">
+              <code id="ci-ids-command" class="min-w-0 flex-1 font-mono text-[13px] text-foreground wrap-anywhere select-all">{{ command }}</code>
+              <CopyButton :text="command" :name="copyCommand" :what="theCommand" />
+            </div>
+            <FieldError v-if="idsRefusal" id="ci-ids-error">
+              <ShownText :text="idsRefusal" />
+            </FieldError>
           </div>
-          <FieldDescription id="ci-events-help" class="text-xs/4">
-            {{ bindingForm.eventsHelp }}
-          </FieldDescription>
-          <FieldError v-if="eventsRefusal" id="ci-events-error">
-            <ShownText :text="eventsRefusal" />
-          </FieldError>
-        </fieldset>
 
-        <p v-if="formRefusal" role="alert" class="text-destructive text-sm">
+          <Field>
+            <FieldLabel :for="ids.workflow">
+              {{ bindingForm.workflow }}
+            </FieldLabel>
+            <Input
+              :id="ids.workflow"
+              v-model="draft.workflow"
+              required
+              autocomplete="off"
+              spellcheck="false"
+              class="font-mono"
+              :aria-invalid="invalid(workflowRefusal)"
+              :aria-describedby="describedBy('ci-workflow', workflowRefusal, 'ci-workflow-help')"
+            />
+            <FieldDescription id="ci-workflow-help" class="text-xs/4">
+              {{ bindingForm.workflowHelp }}
+            </FieldDescription>
+            <FieldError v-if="workflowRefusal" id="ci-workflow-error">
+              <ShownText :text="workflowRefusal" />
+            </FieldError>
+          </Field>
+
+          <!-- The browser's own fieldset and checkboxes: the kit's would be chunks that the queue's page shares with this form, and its budget (39.8 of 40 KB gzipped) has no room for them. -->
+          <fieldset class="flex flex-col gap-2" :aria-describedby="describedBy('ci-events', eventsRefusal, 'ci-events-help')">
+            <legend class="text-sm font-medium">
+              {{ bindingForm.events }}
+            </legend>
+            <div class="flex flex-wrap gap-x-5 gap-y-2">
+              <div v-for="event in bindingEvents" :key="event" class="flex items-center gap-2">
+                <input
+                  :id="ids.event(event)"
+                  type="checkbox"
+                  class="accent-primary focus-visible:outline-ring size-6 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2"
+                  :checked="draft.events.includes(event)"
+                  :aria-invalid="invalid(eventsRefusal)"
+                  @change="chosen(event, ($event.target as HTMLInputElement).checked)"
+                >
+                <Label :for="ids.event(event)" class="font-mono font-normal">
+                  {{ event }}
+                </Label>
+              </div>
+            </div>
+            <FieldDescription id="ci-events-help" class="text-xs/4">
+              {{ bindingForm.eventsHelp }}
+            </FieldDescription>
+            <FieldError v-if="eventsRefusal" id="ci-events-error">
+              <ShownText :text="eventsRefusal" />
+            </FieldError>
+          </fieldset>
+        </div>
+        <p v-if="formRefusal" ref="refusalLine" role="alert" class="border-t px-6 py-3 text-sm text-destructive wrap-anywhere sm:px-7.5">
           <ShownText :text="formRefusal" />
         </p>
-        <DialogFooter>
+        <DialogFooter class="flex-row flex-wrap justify-end border-t px-4 py-3.5 sm:px-7.5 sm:py-4">
           <Button type="button" variant="outline" @click="open = false">
             {{ bindingForm.cancel }}
           </Button>
