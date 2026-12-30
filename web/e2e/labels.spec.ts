@@ -286,6 +286,8 @@ test('goes past a finding the person answered or decided on in another window, a
   await choose(page, /^False: /)
   await press(page, 'Answer')
   await expect(toast(page, 'You decided on this finding already, so your answer would not be blind. Here is the next one.')).toBeVisible()
+  // The toast comes before the next claim does.
+  await expect(claim(page)).not.toHaveText(second)
   const third = await claimOn(page)
   expect([skipped, second]).not.toContain(third)
   await expect(page.getByText('You answered 0. 2 are left.', { exact: true })).toBeVisible()
