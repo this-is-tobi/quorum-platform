@@ -2,7 +2,7 @@ import type { RouteLocationNamedRaw } from 'vue-router'
 import type { components } from '~/types/api'
 import { reasonWords } from './judgement'
 import { pageNames } from './shell'
-import { count, listed, numbered, plural } from './values'
+import { clockTime, count, isTime, listed, localDate, numbered, plural, relativeTimeInHours } from './values'
 
 export type AuditEntry = components['schemas']['AuditEntry']
 type Action = AuditEntry['action']
@@ -18,24 +18,29 @@ export const auditWhat = 'the audit log'
 export const moreAudit = 'more entries'
 export const auditAction = 'open the audit log'
 
-/** The trail's columns, and the button that reads the next page. */
-export const auditColumns = { when: 'When', who: 'Who', what: 'What', on: 'On', entry: 'Entry' } as const
+/** What a screen reader hears before an entry's number and before its project. */
+export const entryWords = { entry: 'Entry', on: 'on' } as const
+
+/** The button that reads the next page. */
 export const showMoreEntries = 'Show more entries'
 
-/** The two filters, which the address holds. */
-export const auditFilterLabels = { what: 'What', project: 'Project', everyProject: 'Every project', clear: 'Clear the filters' } as const
+/**
+ * The two filters, which the address holds, drawn as one sentence: `Show everything on every project`. `what` and `project`
+ * name the two selects to a screen reader.
+ */
+export const auditFilterLabels = { what: 'What', project: 'Project', show: 'Show', on: 'on', everyProject: 'every project', clear: 'Clear the filters' } as const
 
 /** A filter by what was done: its value in the address, its words, and the actions or the kinds of them it asks the platform for. */
 export interface AuditFilter { value: string, label: string, actions: readonly string[] }
 export const auditFilters: readonly AuditFilter[] = [
-  { value: '', label: 'Everything', actions: [] },
-  { value: 'roles', label: 'Roles and teams', actions: ['member', 'team', 'project.member-role-changed', 'project.team-role-changed'] },
-  { value: 'projects', label: 'Projects and settings', actions: ['project.created', 'project.changed', 'project.archived', 'project.restored', 'trust-binding', 'rules.changed', 'triage-settings'] },
-  { value: 'decisions', label: 'Decisions', actions: ['decision', 'rules.applied', 'match'] },
-  { value: 'labels', label: 'Labels', actions: ['label'] },
-  { value: 'runs', label: 'Runs', actions: ['run'] },
-  { value: 'exports', label: 'Exports', actions: ['export'] },
-  { value: 'sign-ins', label: 'Sign-ins', actions: ['session', 'device-sign-in'] },
+  { value: '', label: 'everything', actions: [] },
+  { value: 'roles', label: 'roles and teams', actions: ['member', 'team', 'project.member-role-changed', 'project.team-role-changed'] },
+  { value: 'projects', label: 'projects and settings', actions: ['project.created', 'project.changed', 'project.archived', 'project.restored', 'trust-binding', 'rules.changed', 'triage-settings'] },
+  { value: 'decisions', label: 'decisions', actions: ['decision', 'rules.applied', 'match'] },
+  { value: 'labels', label: 'labels', actions: ['label'] },
+  { value: 'runs', label: 'runs', actions: ['run'] },
+  { value: 'exports', label: 'exports', actions: ['export'] },
+  { value: 'sign-ins', label: 'sign-ins', actions: ['session', 'device-sign-in'] },
 ]
 
 /** What the page says with no entry, with none the filters keep, and under the last of them. */
@@ -64,6 +69,34 @@ export function brokenWords(why: Check['why']): string {
     case 'unlinked': return 'It does not follow the entry before it.'
     case 'missing': return 'One or more entries are missing here.'
     default: return 'It does not hold.'
+  }
+}
+
+/** What the entry where the chain breaks says of itself. */
+export const chainBreaksHere = 'the chain breaks here'
+
+/** A day's heading: `Today`, `Yesterday`, then the date, as the reader's own calendar counts them. */
+export function dayHeading(day: string, now: Date): string {
+  if (day === localDate(now)) {
+    return 'Today'
+  }
+  return day === localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)) ? 'Yesterday' : day
+}
+
+/**
+ * When an entry listed under `day` was written: how long ago for one of today, else its hour, after its date when the
+ * heading over it is another day's.
+ */
+export function entryWhen(day: string): (at: string | Date, now: Date) => string {
+  return (at, now) => {
+    if (!isTime(at)) {
+      return ''
+    }
+    const own = localDate(new Date(at))
+    if (own === localDate(now)) {
+      return relativeTimeInHours(at, now)
+    }
+    return own === day ? clockTime(at) : `${own} ${clockTime(at)}`
   }
 }
 

@@ -231,7 +231,7 @@ async function lowerTheOneAdmin(page: Page) {
 }
 
 // A team's page is done once its projects are listed, and a project's members once its teams are.
-const teamProjects = (page: Page) => page.getByRole('table', { name: 'Projects' })
+const teamProjects = (page: Page) => page.getByRole('region', { name: 'Projects', exact: true }).getByRole('listitem').first()
 const teamsHere = (page: Page) => page.getByRole('table', { name: 'Teams' })
 
 /** Answers the read of the teams with none, so that the page says what a team is for. */
@@ -253,13 +253,18 @@ function signedInLongAgo(how: 'provider' | 'code') {
 const confirmation = (page: Page) => page.getByRole('dialog', { name: 'Confirm it is you', exact: true })
 
 /** The number of the newest entry of the audit log, which is drawn once its page is read. */
-const firstEntry = (page: Page) => page.locator('tbody th[scope="row"]').first()
+const firstEntry = (page: Page) => page.locator('li[data-entry] [data-number]').first()
 
-/** Says of the trail's chain what the platform says once an entry was altered in the database, over the entries it holds. */
+/**
+ * Says of the trail's chain what the platform says once an entry was altered in the database, of the second entry listed, so
+ * that the entry, its disc and its words are on the page.
+ */
 async function breakTheChain(page: Page) {
   await page.route('**/v1/audit', async (route) => {
     const answer = await route.fetch()
-    await route.fulfill({ response: answer, json: { ...await answer.json(), check: { at: new Date().toISOString(), entries: 11, holds: false, brokenAt: 12, why: 'changed' } } })
+    const body = await answer.json()
+    const brokenAt = body.entries[1].seq
+    await route.fulfill({ response: answer, json: { ...body, check: { at: new Date().toISOString(), entries: brokenAt - 1, holds: false, brokenAt, why: 'changed' } } })
   })
 }
 
@@ -358,7 +363,7 @@ async function refuseChoices(page: Page) {
   }))
 }
 
-/** Answers the read of the expiries with the platform's problem, so that the Triage card says they did not load. */
+/** Answers the read of the expiries with the platform's problem, so that the card of the days a decision holds says they did not load. */
 async function refuseExpiries(page: Page) {
   await page.route('**/v1/settings/triage', route => route.fulfill({
     status: 500,
@@ -367,15 +372,15 @@ async function refuseExpiries(page: Page) {
   }))
 }
 
-// The Triage card is done once it draws its fields, which it does after the platform's choices and its own read.
+// The card of the days a decision holds is done once it draws its fields, which it does after the platform's choices and its own read.
 const triageField = (page: Page) => page.locator('#triage-not-exploitable')
 
-/** Waits until the Triage card has its fields: under the failure of the platform's choices it reads a call of its own. */
+/** Waits until the card of the days has its fields: under the failure of the platform's choices it reads a call of its own. */
 async function triageDrawn(page: Page) {
   await expect(triageField(page)).toBeVisible()
 }
 
-/** Sends the Triage card's suppression with no days, which the platform refuses under that field. Nothing is saved. */
+/** Sends the card's suppression with no days, which the platform refuses under that field. Nothing is saved. */
 async function sendNoDays(page: Page) {
   await expect(page.locator('#triage-suppression')).toBeVisible()
   await page.locator('#triage-suppression').fill('0')
@@ -580,7 +585,7 @@ export const mainViews: View[] = [
   { name: 'platform-triage-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The expiries did not load/), before: refuseExpiries },
   { name: 'platform-failed', path: () => '/settings/platform', as: people.admin.subject, ready: page => page.getByText(/^The platform's choices did not load/), before: refuseChoices, steps: triageDrawn },
   { name: 'audit-log', path: () => '/settings/audit', as: people.admin.subject, ready: firstEntry },
-  { name: 'audit-log-broken', path: () => '/settings/audit', as: people.admin.subject, ready: page => page.getByText('The chain is broken at entry 12', { exact: true }), before: breakTheChain },
+  { name: 'audit-log-broken', path: () => '/settings/audit', as: people.admin.subject, ready: page => page.getByText('the chain breaks here', { exact: true }), before: breakTheChain },
   { name: 'audit-log-empty', path: () => '/settings/audit', as: people.admin.subject, ready: page => page.getByText('Nothing is recorded yet.', { exact: true }), before: answerNoEntry },
   { name: 'audit-log-no-match', path: ({ empty }) => `/settings/audit?what=runs&project=${empty}`, as: people.admin.subject, ready: page => page.getByText('Nothing recorded matches.', { exact: true }) },
   { name: 'person-menu', path: () => '/', as: people.admin.subject, ready: page => page.getByRole('menu'), steps: openPersonMenu },

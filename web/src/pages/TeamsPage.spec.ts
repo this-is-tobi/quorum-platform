@@ -51,8 +51,7 @@ describe('teamsPage', () => {
     const { wrapper } = await page()
 
     expect(wrapper.get('h1').text()).toBe('Teams')
-    expect(wrapper.text()).toContain('A team gives its people a role on each project you name.')
-    expect(wrapper.text()).toContain('2 teams')
+    expect(wrapper.get('h1 + div').text()).toBe('2 teams. A team gives its people a role on each project you name.')
     expect(wrapper.findAll('th[scope="col"]').map(th => th.text())).toEqual(['Team', 'People', 'Projects'])
     expect(wrapper.findAll('tbody tr').map(tr => [tr.get('a').text(), tr.get('a').attributes('href'), ...tr.findAll('td').map(td => td.text())])).toEqual([
       ['Core', '/settings/teams/core', '0', '0'],
@@ -67,6 +66,7 @@ describe('teamsPage', () => {
     fake.answer('GET /v1/teams', { body: [] })
     const { wrapper } = await page()
 
+    expect(wrapper.get('h1 + div').text()).toBe('A team gives its people a role on each project you name.')
     expect(wrapper.text()).toContain('No team yet. Make one to give several people a role on a project at once.')
     expect(wrapper.find('table').exists()).toBe(false)
     expect(newTeam(wrapper)).toBeDefined()

@@ -5,6 +5,9 @@ const day = 24 * hour
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+/** What a screen reader hears as the term of a line of facts that has no name. */
+export const namelessLine = 'a line with no name'
+
 /**
  * A duration as the graphs and the lines write it: `0.4s` under ten seconds, `12s` under a minute,
  * `7m48s` under an hour, `1h05m` under a day, then `2d4h`. A fraction is cut, never rounded up, so
@@ -141,6 +144,38 @@ export function relativeTime(at: string | Date, now: Date): string {
   return localDate(when)
 }
 
+/**
+ * How long ago in whole words, in hours at most: `just now`, `1 minute ago`, `3 hours ago`. It is for a moment of the reader's
+ * own day, which stays one of that day past 24 hours on a day of 25. A time that is none draws nothing.
+ */
+export function relativeTimeInHours(at: string | Date, now: Date): string {
+  if (!isTime(at)) {
+    return ''
+  }
+  const elapsed = now.getTime() - new Date(at).getTime()
+  if (elapsed < minute) {
+    return 'just now'
+  }
+  return elapsed < hour ? `${plural(Math.floor(elapsed / minute), 'minute')} ago` : `${plural(Math.floor(elapsed / hour), 'hour')} ago`
+}
+
+/**
+ * How long ago in whole words, as a line read as a sentence says a moment of any age: as `relativeTimeInHours` under a day,
+ * then as `relativeTime` does, `yesterday`, `3 days ago`, then the date.
+ */
+export function relativeTimeInFull(at: string | Date, now: Date): string {
+  return isTime(at) && now.getTime() - new Date(at).getTime() >= day ? relativeTime(at, now) : relativeTimeInHours(at, now)
+}
+
+/** The time of day in the browser's zone on a 24-hour clock, to the minute: `09:02`; nothing for a time that is none. */
+export function clockTime(at: string | Date): string {
+  if (!isTime(at)) {
+    return ''
+  }
+  const when = new Date(at)
+  return `${pad(when.getHours())}:${pad(when.getMinutes())}`
+}
+
 /** Whether `relativeTime` says a moment as its date, past 30 days, which a sentence puts `on` before. */
 export function saidAsDate(at: string | Date, now: Date): boolean {
   return isTime(at) && now.getTime() - new Date(at).getTime() >= 31 * day
@@ -148,11 +183,7 @@ export function saidAsDate(at: string | Date, now: Date): boolean {
 
 /** The moment a card's figures were read, as `as of 14:02` on the browser's 24-hour clock; nothing for a time that is none. */
 export function asOf(at: string | Date): string {
-  if (!isTime(at)) {
-    return ''
-  }
-  const when = new Date(at)
-  return `as of ${pad(when.getHours())}:${pad(when.getMinutes())}`
+  return isTime(at) ? `as of ${clockTime(at)}` : ''
 }
 
 /** A moment in full, in the browser's zone, with the zone's short name: `2026-11-02 14:02 CET`; nothing for a time that is none. */
@@ -162,7 +193,7 @@ export function localDateTime(at: string | Date): string {
   }
   const when = new Date(at)
   const zone = new Intl.DateTimeFormat('en', { timeZoneName: 'short' }).formatToParts(when).find(part => part.type === 'timeZoneName')?.value ?? ''
-  return `${localDate(when)} ${pad(when.getHours())}:${pad(when.getMinutes())} ${zone}`.trim()
+  return `${localDate(when)} ${clockTime(when)} ${zone}`.trim()
 }
 
 /** A cost in dollars with the cents at least, and a tiny cost as far as it goes: `1.50`, `0.0042`. */

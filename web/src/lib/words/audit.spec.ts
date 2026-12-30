@@ -1,8 +1,8 @@
 import type { AuditEntry } from './audit'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { auditActions, auditActor, auditFilters, auditLine, auditTarget, brokenWords, chainWords, entriesHold } from './audit'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { auditActions, auditActor, auditFilterLabels, auditFilters, auditLine, auditTarget, brokenWords, chainBreaksHere, chainWords, dayHeading, entriesHold, entryWhen } from './audit'
 
 const ada = { type: 'person', id: 'a', name: 'Ada' }
 const tess = { type: 'person', id: 't', name: 'Tess' }
@@ -123,8 +123,8 @@ describe('the filter by what was done', () => {
 
   it('lists each action under one filter and no other', () => {
     const [everything, ...others] = auditFilters
-    expect(everything).toEqual({ value: '', label: 'Everything', actions: [] })
-    expect(others.map(filter => filter.label)).toEqual(['Roles and teams', 'Projects and settings', 'Decisions', 'Labels', 'Runs', 'Exports', 'Sign-ins'])
+    expect(everything).toEqual({ value: '', label: 'everything', actions: [] })
+    expect(others.map(filter => filter.label)).toEqual(['roles and teams', 'projects and settings', 'decisions', 'labels', 'runs', 'exports', 'sign-ins'])
     for (const action of recorded) {
       expect(others.filter(filter => lists(filter.actions, action)).map(filter => filter.value), action).toHaveLength(1)
     }
@@ -155,5 +155,59 @@ describe('the state of the chain', () => {
     expect(brokenWords('unlinked')).toBe('It does not follow the entry before it.')
     expect(brokenWords('missing')).toBe('One or more entries are missing here.')
     expect(brokenWords(undefined)).toBe('It does not hold.')
+  })
+})
+
+describe('the sentence of the two filters', () => {
+  it('reads Show everything on every project, each select named for a screen reader', () => {
+    expect([auditFilterLabels.show, auditFilters[0]!.label, auditFilterLabels.on, auditFilterLabels.everyProject]).toEqual(['Show', 'everything', 'on', 'every project'])
+    expect([auditFilterLabels.what, auditFilterLabels.project]).toEqual(['What', 'Project'])
+  })
+})
+
+describe('the days of the trail', () => {
+  let zone: string | undefined
+  beforeEach(() => {
+    zone = process.env.TZ
+    process.env.TZ = 'America/New_York'
+  })
+  afterEach(() => {
+    if (zone === undefined) {
+      delete process.env.TZ
+    } else {
+      process.env.TZ = zone
+    }
+  })
+  // 12:00 in New York on 3 March, which is 17:00 UTC.
+  const now = () => new Date('2026-03-03T17:00:00Z')
+
+  it('heads a day with Today, Yesterday, then its date', () => {
+    expect([dayHeading('2026-03-03', now()), dayHeading('2026-03-02', now()), dayHeading('2026-03-01', now())]).toEqual(['Today', 'Yesterday', '2026-03-01'])
+  })
+
+  it('says yesterday across the day a clock moves forward, which is 23 hours long', () => {
+    // 00:30 on 9 March in New York, the day after the clocks moved.
+    expect(dayHeading('2026-03-08', new Date('2026-03-09T04:30:00Z'))).toBe('Yesterday')
+  })
+
+  it('says how long ago an entry of today was written, and the hour of one before today', () => {
+    const today = entryWhen('2026-03-03')
+    expect(today('2026-03-03T16:52:00Z', now())).toBe('8 minutes ago')
+    expect(entryWhen('2026-03-02')('2026-03-03T04:59:59Z', now())).toBe('23:59')
+    expect(entryWhen('2026-03-01')('2026-03-01T14:02:30Z', now())).toBe('09:02')
+  })
+
+  it('counts hours for an entry of today more than 24 hours old, on the day the clocks move back', () => {
+    // 00:10 and 23:50 on 1 November in New York, a day of 25 hours.
+    expect(entryWhen('2026-11-01')('2026-11-01T04:10:00Z', new Date('2026-11-02T04:50:00Z'))).toBe('24 hours ago')
+  })
+
+  it('says the day too of an entry that stands under another day\'s heading', () => {
+    expect(entryWhen('2026-03-01')('2026-03-02T05:00:00Z', now())).toBe('2026-03-02 00:00')
+    expect(entryWhen('2026-03-02')('2026-03-03T05:00:00Z', now())).toBe('12 hours ago')
+  })
+
+  it('says where the chain breaks', () => {
+    expect(chainBreaksHere).toBe('the chain breaks here')
   })
 })

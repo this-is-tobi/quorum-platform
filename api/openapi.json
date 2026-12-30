@@ -799,7 +799,7 @@
             "description": "What the platform found of its database."
           },
           "lines": {
-            "description": "What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws as they come.",
+            "description": "What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws word for word.",
             "items": {
               "type": "string"
             },

@@ -1,19 +1,18 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
-import { CircleCheck, Clock, OctagonX, ScrollText } from '@lucide/vue'
+import { ScrollText } from '@lucide/vue'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import RunMark from '~/components/marks/RunMark.vue'
 import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
 import ShownText from '~/components/ShownText.vue'
-import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '~/components/ui/empty'
-import { Field, FieldLabel } from '~/components/ui/field'
+import { FieldLabel } from '~/components/ui/field'
 import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
-import { TableRow as Row, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader } from '~/components/ui/table'
 import { useLoad } from '~/composables/useLoad'
 import { useLoadMore } from '~/composables/useLoadMore'
 import { useNow } from '~/composables/useNow'
@@ -23,13 +22,16 @@ import { api } from '~/lib/api'
 import { focusLost } from '~/lib/focus'
 import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
-import { auditAction, auditActor, auditColumns, auditFilterLabels, auditFilters, auditLead, auditLine, auditTarget, auditTitle, auditWhat, brokenAdvice, brokenWords, chainWords, entriesHold, moreAudit, nothingMatches, nothingRecorded, showMoreEntries, trailStarts, uncheckedWords } from '~/lib/words/audit'
-import { count } from '~/lib/words/values'
+import { trailDays } from '~/lib/trail'
+import { auditAction, auditActor, auditFilterLabels, auditFilters, auditLead, auditLine, auditTarget, auditTitle, auditWhat, brokenAdvice, brokenWords, chainBreaksHere, chainWords, dayHeading, entriesHold, entryWhen, entryWords, moreAudit, nothingMatches, nothingRecorded, showMoreEntries, trailStarts, uncheckedWords } from '~/lib/words/audit'
+import { count, relativeTimeInFull } from '~/lib/words/values'
 
 /**
- * The audit log: what the last check of the trail's chain found, then who did what, the newest first, a page at a time, each
- * entry a sentence that leads to the run or the finding it names. The two filters, what was done and on which project, are in the
- * address, so that a filtered log is a link and Back undoes a filter. A name is a person's own words, and is drawn as the text it is.
+ * The audit log: what the platform's last check of the trail's chain found, then who did what, the newest first, a page at a
+ * time, by day on the line of `trailDays`, each entry a sentence that leads to the run or the finding it names. The entry where
+ * the chain breaks, when it is listed, says so and the line breaks around it. The two filters, what was done and on which
+ * project, are one sentence of two selects held in the address, so that a filtered log is a link and Back undoes a filter. A
+ * name is a person's own words, and is drawn as the text it is.
  */
 type Page = components['schemas']['AuditPage']
 
@@ -106,7 +108,7 @@ watch([() => filter.value.value, project], () => {
 async function focusEntry(index: number) {
   await nextTick()
   if (focusLost()) {
-    listing.value?.querySelectorAll<HTMLElement>('tbody th[scope="row"]')[index]?.focus()
+    listing.value?.querySelectorAll<HTMLElement>('li[data-entry]')[index]?.focus()
   }
 }
 
@@ -134,9 +136,23 @@ const read = computed(() => !load.pending.value && !load.error.value)
 // What the card says is of the whole trail, so it stays while another filter's entries are read.
 const checked = computed(() => load.data.value !== undefined && !load.error.value)
 const chain = computed(() => chainWords(check.value))
-const lines = computed(() => entries.value.map(entry => ({ entry, who: auditActor(entry.actor), ...auditLine(entry), target: auditTarget(entry) })))
+const marks = { holds: 'whole', broken: 'refused', unchecked: 'unread' } as const
 
-const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] uppercase'
+const days = computed(() => {
+  const brokenAt = check.value?.holds === false ? check.value.brokenAt : undefined
+  return trailDays(entries.value, { filtered: filtered.value, brokenAt, allRead: next.value === undefined }, now.value).map(day => ({
+    day: day.day,
+    over: day.over,
+    when: entryWhen(day.day),
+    lines: day.lines.map(line => ({ ...line, who: auditActor(line.entry.actor), ...auditLine(line.entry), target: auditTarget(line.entry) })),
+  }))
+})
+// The newest entry's number is the longest: the column of the numbers is as wide as it.
+const widest = computed(() => `${count(entries.value[0]?.seq ?? 0).length}ch`)
+
+// The line between two rings: whole between neighbours, dashed where entries are left out, in the colour of danger where the chain breaks.
+const joins = { solid: 'border-input', dashed: 'border-dashed border-input', broken: 'border-dashed border-(--qp-true)' } as const
+const choice = 'h-9 max-w-60 py-0 text-[15px] text-foreground'
 </script>
 
 <template>
@@ -150,49 +166,51 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
     <!-- With no list, the filter has no project to offer. -->
     <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
 
-    <template v-if="checked">
-      <Alert v-if="chain.state === 'broken'" class="[&>svg]:text-(--qp-true)">
-        <OctagonX aria-hidden="true" />
-        <AlertTitle>{{ chain.title }}</AlertTitle>
-        <AlertDescription>
-          <p>{{ brokenWords(check?.why) }} {{ brokenAdvice }}</p>
-        </AlertDescription>
-      </Alert>
-      <section v-else aria-labelledby="audit-chain" class="qp-sheet text-card-foreground flex gap-3 p-5 text-sm">
-        <CircleCheck v-if="chain.state === 'holds'" class="mt-0.5 size-4 shrink-0 text-(--qp-good)" aria-hidden="true" />
-        <Clock v-else class="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <div class="min-w-0">
-          <h2 id="audit-chain" class="qp-heading">
-            {{ chain.title }}
-          </h2>
-          <p class="text-muted-foreground mt-1">
-            <template v-if="check">
-              {{ entriesHold(check.entries) }} checked <RelativeTime :at="check.at" :now="now" />.
-            </template>
-            <template v-else>
-              {{ uncheckedWords }}
-            </template>
-          </p>
-        </div>
-      </section>
-    </template>
+    <!-- Keyed by its state: a role added to a section already there announces nothing, a new alert is read out. -->
+    <section
+      v-if="checked"
+      :key="chain.state"
+      aria-labelledby="audit-chain"
+      :role="chain.state === 'broken' ? 'alert' : undefined"
+      class="qp-sheet flex gap-3.5 px-4.5 py-5 text-card-foreground min-[940px]:px-6.5"
+    >
+      <RunMark :state="marks[chain.state]" :size="22" class="mt-0.5" />
+      <div class="min-w-0">
+        <h2 id="audit-chain" class="qp-heading">
+          {{ chain.title }}
+        </h2>
+        <p class="mt-1 text-muted-foreground">
+          <template v-if="chain.state === 'broken'">
+            {{ brokenWords(check?.why) }} {{ brokenAdvice }}
+          </template>
+          <template v-else-if="check">
+            {{ entriesHold(check.entries) }} checked <RelativeTime :at="check.at" :now="now" :words="relativeTimeInFull" />.
+          </template>
+          <template v-else>
+            {{ uncheckedWords }}
+          </template>
+        </p>
+      </div>
+    </section>
 
-    <form class="flex flex-wrap items-end gap-3" @submit.prevent>
-      <Field class="w-auto">
-        <FieldLabel :for="whatId">
+    <form class="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-muted-foreground" @submit.prevent>
+      <span class="inline-flex max-w-full items-center gap-2.5">
+        <span data-word>{{ auditFilterLabels.show }}</span>
+        <FieldLabel :for="whatId" class="sr-only">
           {{ auditFilterLabels.what }}
         </FieldLabel>
-        <NativeSelect :id="whatId" v-model="what">
+        <NativeSelect :id="whatId" v-model="what" :class="choice">
           <NativeSelectOption v-for="known in auditFilters" :key="known.value" :value="known.value">
             {{ known.label }}
           </NativeSelectOption>
         </NativeSelect>
-      </Field>
-      <Field class="w-auto min-w-0">
-        <FieldLabel for="audit-project">
+      </span>
+      <span class="inline-flex max-w-full items-center gap-2.5">
+        <span data-word>{{ auditFilterLabels.on }}</span>
+        <FieldLabel for="audit-project" class="sr-only">
           {{ auditFilterLabels.project }}
         </FieldLabel>
-        <NativeSelect id="audit-project" v-model="on" class="max-w-64">
+        <NativeSelect id="audit-project" v-model="on" :class="choice">
           <NativeSelectOption value="">
             {{ auditFilterLabels.everyProject }}
           </NativeSelectOption>
@@ -203,18 +221,18 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
             {{ shownText(project) }}
           </NativeSelectOption>
         </NativeSelect>
-      </Field>
-      <Button v-if="filtered && lines.length > 0" type="button" variant="ghost" @click="clearFilters">
+      </span>
+      <Button v-if="filtered && entries.length > 0" type="button" variant="ghost" @click="clearFilters">
         {{ auditFilterLabels.clear }}
       </Button>
     </form>
 
     <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
-    <p v-else-if="load.words.value" role="status" class="text-muted-foreground text-sm">
+    <p v-else-if="load.words.value" role="status" class="text-sm text-muted-foreground">
       {{ load.words.value }}
     </p>
 
-    <Empty v-else-if="read && lines.length === 0">
+    <Empty v-else-if="read && entries.length === 0">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <ScrollText />
@@ -228,46 +246,58 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       </EmptyContent>
     </Empty>
 
-    <div v-else-if="read" ref="listing" class="qp-sheet text-card-foreground">
-      <Table class="qp-stack">
-        <TableCaption class="sr-only">
-          {{ auditTitle }}
-        </TableCaption>
-        <TableHeader>
-          <Row>
-            <TableHead v-for="column in [auditColumns.entry, auditColumns.when, auditColumns.who, auditColumns.what, auditColumns.on]" :key="column" scope="col" :class="heading">
-              {{ column }}
-            </TableHead>
-          </Row>
-        </TableHeader>
-        <TableBody>
-          <Row v-for="{ entry, who, what: did, on: where, target } in lines" :key="entry.seq" class="h-(--qp-row)">
-            <!-- The number takes no focus of its own: it is where the focus lands on the first entry of a page that was added. -->
-            <TableHead scope="row" tabindex="-1" class="text-foreground rounded-sm tabular-nums">
-              <span class="sm:hidden">{{ `${auditColumns.entry} ` }}</span>{{ count(entry.seq) }}
-            </TableHead>
-            <TableCell :data-label="auditColumns.when" class="whitespace-nowrap">
-              <RelativeTime :at="entry.at" :now="now" />
-            </TableCell>
-            <TableCell :data-label="auditColumns.who" class="wrap-anywhere whitespace-normal">
-              <ShownText :text="who" />
-            </TableCell>
-            <TableCell :data-label="auditColumns.what" class="wrap-anywhere whitespace-normal">
-              <RouterLink v-if="target" :to="target" class="text-foreground hover:text-link inline-flex min-h-6 items-center underline underline-offset-4">
-                <ShownText :text="did" />
+    <!-- One grid for the whole list, so that every day's entries stand in the same columns. -->
+    <section
+      v-else-if="read"
+      ref="listing"
+      :aria-label="auditTitle"
+      class="qp-sheet grid grid-cols-[max(2.75rem,var(--qp-entry))_14px_minmax(0,1fr)] gap-x-3 px-4 py-1.5 text-card-foreground min-[940px]:grid-cols-[max(3.5rem,var(--qp-entry))_14px_minmax(0,1fr)_130px_120px] min-[940px]:px-6.5 min-[940px]:pt-2 min-[940px]:pb-3.5"
+      :style="{ '--qp-entry': widest }"
+    >
+      <template v-for="day in days" :key="day.day">
+        <div class="col-span-full grid grid-cols-subgrid">
+          <span v-if="day.over" aria-hidden="true" class="relative col-start-2">
+            <span data-line="over" :data-kind="day.over" class="absolute inset-y-0 left-1.5 border-l-2" :class="joins[day.over]" />
+          </span>
+          <h2 :id="`audit-day-${day.day}`" data-day class="col-start-3 pt-3.5 pb-1.5 text-sm font-medium text-muted-foreground">
+            {{ dayHeading(day.day, now) }}
+          </h2>
+        </div>
+        <!-- The role is said: Safari drops the list of a list that shows no markers. -->
+        <ol role="list" :aria-labelledby="`audit-day-${day.day}`" class="col-span-full grid grid-cols-subgrid">
+          <!-- An entry takes no focus of its own: it is where the focus lands on the first of a page that was added. -->
+          <li v-for="line in day.lines" :key="line.entry.seq" data-entry :data-broken="line.broken ? '' : undefined" tabindex="-1" class="col-span-full grid grid-cols-subgrid items-start rounded-sm py-2.25">
+            <span data-number class="col-start-1 row-start-1 text-right font-mono text-[13.5px]/[22.5px] text-muted-foreground tabular-nums">
+              <span class="sr-only">{{ `${entryWords.entry} ` }}</span>{{ count(line.entry.seq) }}
+            </span>
+            <span aria-hidden="true" class="relative col-start-2 row-span-3 row-start-1 -my-2.25 self-stretch">
+              <!-- A broken line stops short of the ring: the gap is seen in every palette, where the dashes of a short row may close up.
+                   The ring and the lines are all in rem, so that the gap holds at whatever size a reader sets their font. -->
+              <span v-if="line.above" data-line="above" :data-kind="line.above" class="absolute top-0 left-1.5 border-l-2" :class="[joins[line.above], line.above === 'broken' ? 'h-2' : 'h-5']" />
+              <span v-if="line.below" data-line="below" :data-kind="line.below" class="absolute bottom-0 left-1.5 border-l-2" :class="[joins[line.below], line.below === 'broken' ? 'top-8' : 'top-5']" />
+              <span data-ring class="absolute top-[0.8125rem] left-0 size-3.5 rounded-full border-2" :class="line.broken ? 'border-(--qp-true) bg-(--qp-true) forced-colors:bg-[CanvasText]' : 'border-input bg-card'" />
+            </span>
+            <p class="col-start-3 row-start-1 min-w-0 wrap-anywhere">
+              <!-- The padding of an inline link makes it 24px to press and moves no line, so that the sentence still wraps. -->
+              <b class="font-[650]"><ShownText :text="line.who" /></b>{{ ' ' }}<RouterLink v-if="line.target" :to="line.target" class="py-[5px] text-foreground underline underline-offset-4 hover:text-link">
+                <ShownText :text="line.what" />
+              </RouterLink><ShownText v-else :text="line.what" /><template v-if="line.broken">
+                <!-- A screen reader hears the sentence end; the eye gets 10px, held by the space itself so that a wrapped line starts flush. -->
+                <span class="sr-only">.</span><span class="[word-spacing:6px]">{{ ' ' }}</span><span class="font-semibold text-destructive">{{ chainBreaksHere }}</span>
+              </template>
+            </p>
+            <span data-on class="col-start-3 min-w-0 text-muted-foreground wrap-anywhere min-[940px]:col-start-4 min-[940px]:row-start-1">
+              <span class="sr-only">{{ `${entryWords.on} ` }}</span>
+              <RouterLink v-if="line.entry.project?.slug" :to="{ name: 'dashboard', params: { project: line.entry.project.slug } }" class="inline-flex min-h-6 min-w-6 items-center text-inherit underline underline-offset-4 hover:text-link min-[940px]:-my-px">
+                <ShownText :text="line.on" />
               </RouterLink>
-              <ShownText v-else :text="did" />
-            </TableCell>
-            <TableCell :data-label="auditColumns.on" class="wrap-anywhere whitespace-normal">
-              <RouterLink v-if="entry.project?.slug" :to="{ name: 'dashboard', params: { project: entry.project.slug } }" class="text-foreground hover:text-link inline-flex min-h-6 items-center underline underline-offset-4">
-                <ShownText :text="where" />
-              </RouterLink>
-              <ShownText v-else :text="where" class="text-muted-foreground" />
-            </TableCell>
-          </Row>
-        </TableBody>
-      </Table>
-    </div>
+              <ShownText v-else :text="line.on" />
+            </span>
+            <RelativeTime :at="line.entry.at" :now="now" :words="day.when" class="col-start-3 text-muted-foreground min-[940px]:col-start-5 min-[940px]:row-start-1 min-[940px]:text-right" />
+          </li>
+        </ol>
+      </template>
+    </section>
 
     <div v-if="read && next" class="flex flex-col items-center gap-2">
       <Button variant="outline" :busy="more.pending.value" @click="readMore">
@@ -277,7 +307,7 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
         <ShownText :text="more.words.value" />
       </p>
     </div>
-    <p v-else-if="read && lines.length > 0 && !filtered" class="text-muted-foreground text-center text-sm">
+    <p v-else-if="read && !filtered && entries.at(-1)?.seq === 1" class="text-muted-foreground text-center text-sm">
       {{ trailStarts }}
     </p>
   </section>

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { asOf, commitWords, compactCount, count, counted, countInWords, dollars, duration, durationTick, listed, localDateTime, localTime, numbered, plural, relativeTime, sizeWords, startingCapital, usd } from './values'
+import { asOf, clockTime, commitWords, compactCount, count, counted, countInWords, dollars, duration, durationTick, listed, localDateTime, localTime, namelessLine, numbered, plural, relativeTime, relativeTimeInFull, relativeTimeInHours, sizeWords, startingCapital, usd } from './values'
+
+describe('namelessLine', () => {
+  it('is the term of a line of facts that has no name', () => {
+    expect(namelessLine).toBe('a line with no name')
+  })
+})
 
 describe('duration', () => {
   it.each([
@@ -121,6 +127,52 @@ describe('relativeTime', () => {
   it('draws nothing for a time that is none, never NaN', () => {
     expect(relativeTime('', now)).toBe('')
     expect(relativeTime('not a time', now)).toBe('')
+  })
+})
+
+describe('relativeTimeInFull', () => {
+  const now = new Date(2026, 11, 5, 12, 0)
+  const before = (ms: number) => new Date(now.getTime() - ms)
+  const minute = 60_000
+  const hour = 60 * minute
+
+  it.each([
+    [0, 'just now'],
+    [59_000, 'just now'],
+    [-5 * minute, 'just now'],
+    [minute, '1 minute ago'],
+    [8 * minute, '8 minutes ago'],
+    [59 * minute, '59 minutes ago'],
+    [hour, '1 hour ago'],
+    [3 * hour, '3 hours ago'],
+    [24 * hour - 1, '23 hours ago'],
+    [24 * hour, 'yesterday'],
+    [47 * hour, 'yesterday'],
+    [72 * hour, '3 days ago'],
+    [30 * 24 * hour, '30 days ago'],
+    [40 * 24 * hour, '2026-10-26'],
+  ])('writes %d ms before now as %s', (ms, words) => {
+    expect(relativeTimeInFull(before(ms), now)).toBe(words)
+  })
+
+  it('counts in hours past 24 for a moment of the reader\'s own day, which may last 25', () => {
+    expect([relativeTimeInHours(before(8 * minute), now), relativeTimeInHours(before(24 * hour + 40 * minute), now)]).toEqual(['8 minutes ago', '24 hours ago'])
+    expect(relativeTimeInHours('', now)).toBe('')
+  })
+
+  it('draws nothing for a time that is none', () => {
+    expect(relativeTimeInFull('', now)).toBe('')
+  })
+})
+
+describe('clockTime', () => {
+  it('writes the browser\'s time on a 24-hour clock, to the minute', () => {
+    expect(clockTime(new Date(2026, 11, 5, 9, 2, 30))).toBe('09:02')
+    expect(clockTime(new Date(2026, 11, 5, 23, 59).toISOString())).toBe('23:59')
+  })
+
+  it('draws nothing for a time that is none', () => {
+    expect(clockTime('not a time')).toBe('')
   })
 })
 

@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { changedResult, decisionsOf, expect, freshSlug, giveProjectRole, newProject, newTeam, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { main, people } from './server'
 import { switcherOf } from './views'
@@ -120,6 +120,114 @@ test('keeps a team\'s long slug inside the window at 375 px, in the line that le
   await expect(page).toHaveURL('/settings/teams')
 })
 
+// The wires are measured from what the engine laid out.
+test('joins a team\'s people to its projects by wires from 940 px, and draws none where one sheet is under the other', async ({ page, playwright }) => {
+  const projects = [freshSlug('wired'), freshSlug('wired')]
+  for (const project of projects) {
+    await newProject(admin, project)
+  }
+  await (await signedIn(playwright, people.outsider.subject)).dispose()
+  const slug = freshSlug('team-wired')
+  await newTeam(admin, { slug, name: 'Wired' }, [people.admin.subject, people.outsider.subject], { [projects[0]!]: 'viewer', [projects[1]!]: 'viewer' })
+
+  await signIn(page, people.admin.subject)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(`/settings/teams/${slug}`)
+  const wires = page.getByRole('main').locator('svg[data-wires]')
+  // The line beside the people, and a wire to each project.
+  await expect(wires.locator('path')).toHaveCount(3)
+  await expect(wires).toHaveAttribute('aria-hidden', 'true')
+
+  // Each ring is on the edge of its sheet, at the middle of its row.
+  const sheets = await page.getByRole('main').locator('[data-sheet]').all()
+  const rows = [...await page.getByRole('main').locator('li[data-person]').all(), ...await page.getByRole('main').locator('li[data-project]').all()]
+  const [ofPeople, ofProjects] = [(await sheets[0]!.boundingBox())!, (await sheets[1]!.boundingBox())!]
+  const rings = await wires.locator('circle').all()
+  expect(rings).toHaveLength(4)
+  for (const [at, ring] of rings.entries()) {
+    const [drawn, row] = [(await ring.boundingBox())!, (await rows[at]!.boundingBox())!]
+    const edge = at < 2 ? ofPeople.x + ofPeople.width : ofProjects.x
+    expect(Math.abs(drawn.x + drawn.width / 2 - edge), `the ring of row ${at} across`).toBeLessThanOrEqual(1)
+    expect(Math.abs(drawn.y + drawn.height / 2 - (row.y + row.height / 2)), `the ring of row ${at} down`).toBeLessThanOrEqual(1)
+  }
+
+  await page.setViewportSize({ width: 939, height: 800 })
+  await expect(wires).toHaveCount(0)
+  await page.setViewportSize({ width: 940, height: 800 })
+  await expect(wires.locator('path')).toHaveCount(3)
+
+  // At the foot of each sheet the selects and the button stand on one line, from 640px and where the two sheets are narrowest.
+  const forms = page.getByRole('main').locator('[data-sheet] form')
+  await expect(forms).toHaveCount(2)
+  for (const width of [640, 940]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const [at, form] of (await forms.all()).entries()) {
+      const middles = await form.locator('select, button').evaluateAll(controls => controls.map(control => control.getBoundingClientRect()).map(box => box.top + box.height / 2))
+      expect(Math.max(...middles) - Math.min(...middles), `the foot of sheet ${at} at ${width} px`).toBeLessThanOrEqual(2)
+    }
+  }
+})
+
+/** How far the words a select shows pass the room the engine gives them: they are all that says its name to the eye. */
+function cutBy(select: Locator) {
+  return select.evaluate((element) => {
+    const { fontWeight, fontSize, fontFamily, paddingLeft, paddingRight } = getComputedStyle(element)
+    const pen = document.createElement('canvas').getContext('2d')!
+    pen.font = `${fontWeight} ${fontSize} ${fontFamily}`
+    const room = element.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight)
+    return pen.measureText((element as HTMLSelectElement).selectedOptions[0]!.text.trim()).width - room
+  })
+}
+
+test('keeps the words of the selects at its foot whole, and a refused role where it was', { tag: '@browsers' }, async ({ page, playwright }) => {
+  const project = freshSlug('team-room')
+  await newProject(admin, project)
+  // A project the team has no role on, and a person it does not hold, so that both forms are there.
+  await newProject(admin, freshSlug('team-free'))
+  await (await signedIn(playwright, people.outsider.subject)).dispose()
+  const slug = freshSlug('team-room')
+  await newTeam(admin, { slug, name: 'Room' }, [people.admin.subject], { [project]: 'viewer' })
+  await signIn(page, people.admin.subject)
+  await page.goto(`/settings/teams/${slug}`)
+
+  const selects = { 'Choose a person': 'Add a person', 'Choose a project': 'Give it a role on' }
+  for (const width of [320, 640, 940, 1360]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const [words, name] of Object.entries(selects)) {
+      const select = page.getByRole('combobox', { name, exact: true })
+      await expect(select).toBeVisible()
+      // At 940, where the sheets are narrowest, 10px to spare: a scrollbar that takes room takes about 8 from the column.
+      const spare = width === 940 ? 10 : 0
+      expect.soft(await cutBy(select), `${words} at ${width} px`).toBeLessThanOrEqual(-spare)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  }
+
+  await page.route(`**/v1/projects/${project}/teams/${slug}`, route => route.fulfill({
+    status: 403,
+    contentType: 'application/problem+json',
+    body: JSON.stringify({ status: 403, code: 'authz.denied', title: 'Your role cannot do this.' }),
+  }))
+  const held = page.getByRole('combobox', { name: `Role on ${project}: viewer`, exact: true })
+  const refusal = page.getByRole('main').getByRole('alert')
+  for (const width of [940, 1360]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.reload()
+    const before = (await held.boundingBox())!
+    await held.selectOption('admin')
+    await expect(refusal).toBeVisible()
+    await expect(held).toBeFocused()
+    const after = (await held.boundingBox())!
+    expect(Math.abs(after.x + after.width - (before.x + before.width)), `the select's right edge at ${width} px`).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.y - before.y), `the select's height in the page at ${width} px`).toBeLessThanOrEqual(1)
+    // The refusal is under the select, and ends where it ends.
+    const said = (await refusal.boundingBox())!
+    expect(said.y).toBeGreaterThanOrEqual(after.y + after.height)
+    expect(Math.abs(said.x + said.width - (after.x + after.width))).toBeLessThanOrEqual(1)
+    await expect(refusal).toHaveCSS('text-align', 'right')
+  }
+})
+
 test('gives a person a project through a team, and takes it away with the team', { tag: '@browsers' }, async ({ page, browser, playwright }) => {
   const project = freshSlug('team-project')
   await newProject(admin, project)
@@ -146,11 +254,11 @@ test('gives a person a project through a team, and takes it away with the team',
   await person.selectOption({ label: (await person.locator('option', { hasText: people.outsider.name }).textContent())!.trim() })
   await card('People').getByRole('button', { name: 'Add', exact: true }).click()
   await expect(toast(`${people.outsider.name} is in ${name} now.`)).toBeVisible()
-  await expect(card('People').getByRole('rowheader', { name: people.outsider.name, exact: true })).toBeVisible()
+  await expect(card('People').getByRole('listitem').filter({ hasText: people.outsider.name })).toBeVisible()
   await page.getByLabel('Give it a role on', { exact: true }).selectOption(project)
   await card('Projects').getByRole('button', { name: 'Give', exact: true }).click()
   await expect(toast(`${name} is now viewer on ${project}.`)).toBeVisible()
-  await expect(page.getByText('1 person · 1 project', { exact: true })).toBeVisible()
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['1 person', 'holds a role on 1 project'])
 
   // The project says where the role comes from.
   await page.goto(`/projects/${project}/settings`)

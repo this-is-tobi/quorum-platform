@@ -2,6 +2,7 @@
 import type { components } from '~/types/api'
 import { Search } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import CopyButton from '~/components/CopyButton.vue'
 import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
@@ -18,13 +19,15 @@ import { usePageToasts } from '~/composables/useToast'
 import { api } from '~/lib/api'
 import { focusLost } from '~/lib/focus'
 import { rolesWith } from '~/lib/roles'
+import { tableSheet } from '~/lib/sheets'
 import { shownText } from '~/lib/shown-text'
 import { clearPeopleSearch, copyIdentity, identity, inviteColleagues, isNow, memberColumns, membersAction, membersLead, membersTable, membersTitle, membersWhat, noPersonMatches, peopleLine, roleAction, roleOf, roleWord, searchPeople } from '~/lib/words/settings'
+import { pageNames } from '~/lib/words/shell'
 import { isTime } from '~/lib/words/values'
 
 /**
  * The members (the design's 5.9): the people who signed in, with the role each holds, which an admin changes, and when each
- * was last seen. A search filters the loaded list by name and identity. An identity is whole in the page, selectable with
+ * was last seen. The lead starts with how many there are, and a way to the teams stands beside the title. A search filters the loaded list by name and identity. An identity is whole in the page, selectable with
  * one click, with a `Copy` of its own for an admin who needs it to give a role elsewhere. The organization keeps at least
  * one admin: the platform's refusal to lower the last is shown as it sends it under that person's select, which then shows
  * the role the platform holds. The page reads its own call and fails and loads alone; a role that cannot write sees the
@@ -53,7 +56,7 @@ const load = useLoad(membersWhat, async () => {
 const listed = computed(() => load.data.value !== undefined && !load.error.value)
 
 const mayWrite = computed(() => session.can('members.write'))
-const line = computed(() => peopleLine(members.value.length, members.value.filter(member => member.role === 'admin').length))
+const lead = computed(() => listed.value ? `${peopleLine(members.value.length, members.value.filter(member => member.role === 'admin').length)}. ${membersLead}` : membersLead)
 const words = computed(() => query.value.trim())
 const shown = computed(() => {
   const wanted = words.value.toLowerCase()
@@ -92,20 +95,20 @@ async function clearTheSearch() {
   await nextTick()
   document.getElementById(searchId)?.focus()
 }
-
-const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] uppercase'
 </script>
 
 <template>
   <section class="flex flex-col gap-6">
     <PageHead :title="membersTitle">
       <template #lead>
-        <p>{{ membersLead }}</p>
+        <p>{{ lead }}</p>
       </template>
       <template #actions>
-        <p v-if="listed" class="text-muted-foreground text-sm">
-          {{ line }}
-        </p>
+        <Button v-if="session.can('members.read')" as-child variant="outline">
+          <RouterLink :to="{ name: 'teams' }">
+            {{ pageNames.teams }}
+          </RouterLink>
+        </Button>
       </template>
     </PageHead>
 
@@ -120,35 +123,35 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
         <Input :id="searchId" v-model="query" type="search" :placeholder="searchPeople" :aria-label="searchPeople" autocomplete="off" class="pl-9" />
       </div>
 
-      <section :aria-label="membersTable" class="qp-sheet text-card-foreground">
+      <section :aria-label="membersTable" :class="tableSheet">
         <Table v-if="shown.length > 0" class="qp-stack">
           <TableCaption class="sr-only">
             {{ membersTable }}
           </TableCaption>
           <TableHeader>
             <Row>
-              <TableHead scope="col" :class="heading">
+              <TableHead scope="col">
                 {{ memberColumns.name }}
               </TableHead>
-              <TableHead scope="col" :class="heading">
+              <TableHead scope="col">
                 {{ memberColumns.identity }}
               </TableHead>
-              <TableHead scope="col" :class="heading">
+              <TableHead scope="col">
                 {{ memberColumns.role }}
               </TableHead>
-              <TableHead scope="col" :class="heading">
+              <TableHead scope="col">
                 {{ memberColumns.lastSeen }}
               </TableHead>
             </Row>
           </TableHeader>
           <TableBody>
             <Row v-for="member in shown" :key="member.id" class="h-(--qp-row)">
-              <TableHead scope="row" class="wrap-anywhere whitespace-normal">
+              <TableHead scope="row" class="py-2 font-semibold whitespace-normal text-foreground wrap-anywhere">
                 <ShownText :text="member.name" />
               </TableHead>
               <TableCell :data-label="memberColumns.identity" class="max-w-80">
                 <span class="flex min-w-0 flex-wrap items-center gap-y-1">
-                  <ShownText :text="identity(member.issuerHost, member.subject)" class="me-2 min-w-0 flex-1 basis-0 font-mono text-[13px]/5 select-all max-sm:wrap-anywhere sm:truncate" />
+                  <ShownText :text="identity(member.issuerHost, member.subject)" class="me-2 min-w-0 flex-1 basis-0 font-mono text-[13px]/5 text-muted-foreground select-all max-sm:wrap-anywhere sm:truncate" />
                   <CopyButton :text="identity(member.issuerHost, member.subject)" :name="shownText(copyIdentity(member.name))" />
                 </span>
               </TableCell>

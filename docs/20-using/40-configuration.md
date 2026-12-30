@@ -103,27 +103,27 @@ At start, the `transport` line says how the hop to the pod is served, and there 
 
 ## Where each setting is shown
 
-An admin reads what the platform chose on the platform page, `/settings/platform`, titled `What the platform chose`, a card for each choice, each holding the line the API sends for it and the start log prints below. The lines are written once: a card is only their name's title. A line that names a setting says which one overrides it.
+An admin reads what the platform chose on the platform page, `/settings/platform`, titled `What the platform chose`: each line the API sends for a choice and the start log prints below, word for word, beside its name, under three headings, `Who gets in`, `What comes in` and `What is kept`. A name that has several lines is listed once, with each of them under it. A line that names a setting says which one overrides it. A line whose name the page does not know is under `Other` with that name, and a heading with no line is not drawn.
 
-| Card | What it says | The setting that changes it |
-| --- | --- | --- |
-| `Sign-in` | The identity provider's host and PKCE, and how long a session lives; or the one-time code of the local mode | `QUORUM_PLATFORM_OIDC_ISSUER`, `QUORUM_PLATFORM_SESSION_IDLE`, `QUORUM_PLATFORM_SESSION_MAX` |
-| `Step-up` | That a change of who can do what needs a sign-in from the last 10 minutes, and the strength it must be of, if one is named | `QUORUM_PLATFORM_OIDC_STEP_UP_ACR` |
-| `Transport` | How the hop to the pod is served: TLS with its certificate and expiry, TLS ended in front, or the loopback | `QUORUM_PLATFORM_TLS_CERT_FILE`, `QUORUM_PLATFORM_TLS_KEY_FILE`, `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` |
-| `Database` | The server's version, the tables under forced row-level security, the role the platform connects as and its TLS | `QUORUM_PLATFORM_DATABASE_URL` |
-| `Storage` | What the deployer stated of the volume's encryption, or that nothing was stated | `QUORUM_PLATFORM_STORAGE_ENCRYPTED` |
-| `Runner` | None in this version: it validates nothing itself, and results arrive by upload or from CI | None |
-| `Keys` | None in this version: the platform holds no provider key | None |
-| `Audit` | That every act is recorded in [the audit trail](../30-security/40-the-audit-trail.md), and what the last check of its chain found | None |
-| `quorum releases` | The releases of quorum it reads, and how many it holds | None: the releases are vendored in the binary |
-| `Content security policy` | Whether it is enforced, and the reports received since the start | `QUORUM_PLATFORM_CSP_REPORT_ONLY` |
-| `Uploads` | The largest result and how many are read at once | `QUORUM_PLATFORM_MAX_RESULT_BYTES` |
-| `CI's trust` | The hosts of the CI issuers whose tokens the platform checks, against the keys each publishes, and how long a submit token lives; or that no issuer is trusted, so that results arrive by upload, or from a terminal with a person's sign-in | `QUORUM_PLATFORM_CI_ISSUERS` |
-| `First admin` | How the first admin is named, and whether it still does anything; shown only while the variable is set | `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` |
+| Under | Name | What it says | The setting that changes it |
+| --- | --- | --- | --- |
+| `Who gets in` | `Sign-in` | The identity provider's host and PKCE, and how long a session lives; or the one-time code of the local mode | `QUORUM_PLATFORM_OIDC_ISSUER`, `QUORUM_PLATFORM_SESSION_IDLE`, `QUORUM_PLATFORM_SESSION_MAX` |
+| `Who gets in` | `First admin` | How the first admin is named, and whether it still does anything; shown only while the variable is set | `QUORUM_PLATFORM_BOOTSTRAP_ADMIN` |
+| `Who gets in` | `Step-up` | That a change of who can do what needs a sign-in from the last 10 minutes, and the strength it must be of, if one is named | `QUORUM_PLATFORM_OIDC_STEP_UP_ACR` |
+| `Who gets in` | `Transport` | How the hop to the pod is served: TLS with its certificate and expiry, TLS ended in front, or the loopback | `QUORUM_PLATFORM_TLS_CERT_FILE`, `QUORUM_PLATFORM_TLS_KEY_FILE`, `QUORUM_PLATFORM_LOCAL_PUBLISHED_ON_LOOPBACK` |
+| `Who gets in` | `Content security policy` | Whether it is enforced, and the reports received since the start | `QUORUM_PLATFORM_CSP_REPORT_ONLY` |
+| `What comes in` | `quorum releases` | The releases of quorum it reads, and how many it holds | None: the releases are vendored in the binary |
+| `What comes in` | `Uploads` | The largest result and how many are read at once | `QUORUM_PLATFORM_MAX_RESULT_BYTES` |
+| `What comes in` | `CI's trust` | The hosts of the CI issuers whose tokens the platform checks, against the keys each publishes, and how long a submit token lives; or that no issuer is trusted, so that results arrive by upload, or from a terminal with a person's sign-in | `QUORUM_PLATFORM_CI_ISSUERS` |
+| `What comes in` | `Runner` | None in this version: it validates nothing itself, and results arrive by upload or from CI | None |
+| `What is kept` | `Database` | The server's version, the tables under forced row-level security, the role the platform connects as and its TLS | `QUORUM_PLATFORM_DATABASE_URL` |
+| `What is kept` | `Storage` | What the deployer stated of the volume's encryption, or that nothing was stated | `QUORUM_PLATFORM_STORAGE_ENCRYPTED` |
+| `What is kept` | `Keys` | None in this version: the platform holds no provider key | None |
+| `What is kept` | `Audit` | That every act is recorded in [the audit trail](../30-security/40-the-audit-trail.md), and what the last check of its chain found | None |
 
-After `Uploads` the page draws a card of its own, `Triage`, which is no line of the log: the organization's expiries, `Not exploitable holds for` and `A suppression holds for`, in days, 180 each until an admin sets others, with `Save`. An admin (`settings.write`) edits them; a role that reads the page and may not write reads `A not exploitable judgement holds 180 days; a suppression 180 days.`, with the days the organization holds. The days are an organization's choice that the database keeps, [not a setting of the deployment](./10-the-queue-and-triage.md#when-a-judgement-expires).
+Last on the page, `How long a decision holds` is no line of the log: the organization's expiries, `Not exploitable holds for <n> days.` and `A suppression holds for <n> days.`, 180 each until an admin sets others, with `Save`. An admin (`settings.write`) edits them; a role that reads the page and may not write reads `A not exploitable judgement holds 180 days; a suppression 180 days.`, with the days the organization holds. The days are an organization's choice that the database keeps, [not a setting of the deployment](./10-the-queue-and-triage.md#when-a-judgement-expires).
 
-The page reads nothing else and holds no secret: no database address or password, no client secret and no session key. A card of a choice the platform makes no line for, such as the database's and the audit trail's with no database, is not drawn. The page is an admin's (`settings.read`); another role that opens it is told which role can. The bar shows it, as `Platform`, outside a project and to an admin alone.
+The page reads nothing else and holds no secret: no database address or password, no client secret and no session key. A choice the platform makes no line for, such as the database's and the audit trail's with no database, is not listed. The page is an admin's (`settings.read`); another role that opens it is told which role can. The bar shows it, as `Platform`, outside a project and to an admin alone.
 
 ## What the platform prints at start
 

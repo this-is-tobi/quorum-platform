@@ -237,7 +237,7 @@ async function axeProblems(page: Page, name: string) {
 // the first time and 23 in 40 the next. It is the scan and not the page: the two views opened and
 // settled with no axe 40 times never crashed. And it is no rule that was found: with all 70 rules of the tags
 // disabled neither crashed in 40, but with each half of them disabled (35) or each quarter (17 or 18) 15 to 19 of 40 still did.
-// The cause is not known. `platform` waits on the same Triage card as `platform-triage` and crashed 0 times in 10 here where
+// The cause is not known. `platform` waits on the same card of the days as `platform-triage` and crashed 0 times in 10 here where
 // `platform-triage` crashed 10 in 10, and the two differ by a refused, focused field alone, but `platform` crashed on the
 // first CI run of pull request #21, as `run-ci` did on CI's first run, so the rule holds the platform page's every view;
 // `platform-failed` never crashed in 10 until the page drew the same card under the failure of its choices, and then
@@ -652,7 +652,7 @@ test.describe('the views of the shared server', () => {
     await expect(trigger).toBeFocused()
   })
 
-  test('puts the focus on the field of the Triage card that a refusal is about, which names the refusal as its description', async ({ page }) => {
+  test('puts the focus on the field of the days a decision holds that a refusal is about, which names the refusal as its description', async ({ page }) => {
     await open(page, viewNamed('platform-triage'), shared)
     const field = page.locator('#triage-suppression')
 

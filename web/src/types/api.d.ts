@@ -1448,7 +1448,7 @@ export interface components {
             ci: components["schemas"]["CITrust"];
             /** @description What the platform found of its database. */
             database?: components["schemas"]["Database"];
-            /** @description What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws as they come. */
+            /** @description What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws word for word. */
             lines: string[];
             /** @description What the content security policy does. */
             policy: components["schemas"]["Policy"];

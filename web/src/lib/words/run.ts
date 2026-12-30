@@ -1,3 +1,4 @@
+import type { Fact, FactItem } from '~/lib/facts'
 import type { RunMarkState } from '~/lib/run-mark'
 import type { components } from '~/types/api'
 import { runMark } from '~/lib/run-mark'
@@ -31,19 +32,6 @@ interface ProfileWords {
 
 /** The headers of the profiles' table. */
 export const profileColumns = { profile: 'Profile', research: 'Research', panel: 'Panel', kept: 'Kept', discarded: 'Discarded', unreviewed: 'Unreviewed' } as const
-
-/** One thing a line of facts holds: a path that leads its words, the words, and a place under them. */
-interface FactItem {
-  path?: string
-  text?: string
-  under?: string
-}
-
-/** A line of facts: what it is about, and what it holds, `none` for a list the result holds empty. */
-export interface Fact {
-  label: string
-  items: FactItem[]
-}
 
 /** What the run's page says, each of them text that a result or a person wrote parts of. */
 export interface RunWords {

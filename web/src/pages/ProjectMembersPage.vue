@@ -17,6 +17,7 @@ import { useSession } from '~/composables/useSession'
 import { usePageToasts } from '~/composables/useToast'
 import { api } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
+import { tableSheet } from '~/lib/sheets'
 import { shownText } from '~/lib/shown-text'
 import { deniedWords } from '~/lib/words/problems'
 import { clearPeopleSearch, identity, membersWhat, noPersonMatches, searchPeople } from '~/lib/words/settings'
@@ -116,9 +117,6 @@ async function clearTheSearch() {
   await nextTick()
   document.getElementById(searchId)?.focus()
 }
-
-// The sheet keeps its table off its edges from where the table stands in columns: stacked, each row has its own room.
-const sheet = 'qp-sheet px-0 py-1.5 text-card-foreground sm:px-4.5'
 </script>
 
 <template>
@@ -145,7 +143,7 @@ const sheet = 'qp-sheet px-0 py-1.5 text-card-foreground sm:px-4.5'
           <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input :id="searchId" v-model="query" type="search" :placeholder="searchPeople" :aria-label="searchPeople" autocomplete="off" class="pl-9" />
         </div>
-        <div :class="sheet">
+        <div :class="tableSheet">
           <Table v-if="shown.length > 0" class="qp-stack">
             <TableCaption class="sr-only">
               {{ projectMembers.people }}
@@ -228,7 +226,7 @@ const sheet = 'qp-sheet px-0 py-1.5 text-card-foreground sm:px-4.5'
         <p v-if="members.teams.length === 0" class="text-sm text-muted-foreground">
           {{ projectMembers.noTeam }}
         </p>
-        <div v-else :class="sheet">
+        <div v-else :class="tableSheet">
           <Table class="qp-stack">
             <TableCaption class="sr-only">
               {{ projectMembers.teams }}

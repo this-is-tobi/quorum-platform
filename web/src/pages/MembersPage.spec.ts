@@ -1,6 +1,7 @@
 import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useSession } from '~/composables/useSession'
@@ -35,7 +36,10 @@ let mounted: ReturnType<typeof mount> | undefined
 let zone: string | undefined
 
 async function page() {
-  mounted = mount(MembersPage, { attachTo: document.body })
+  const component = { render: () => null }
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settings/members', name: 'members', component }, { path: '/settings/teams', name: 'teams', component }] })
+  await router.push('/settings/members')
+  mounted = mount(MembersPage, { attachTo: document.body, global: { plugins: [router] } })
   await flushPromises()
   return mounted
 }
@@ -44,6 +48,9 @@ function answerMembers(people: Member[]) {
   fake.answer('GET /v1/admin/members', { body: people })
 }
 
+const lead = (wrapper: ReturnType<typeof mount>) => wrapper.get('h1 + div').text()
+const how = 'People appear here after their first sign-in. A role here holds on every project. To give a role on one project, open its settings.'
+const teamsLink = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('a').find(link => link.text() === 'Teams')
 const selectOf = (wrapper: ReturnType<typeof mount>, name: string) => wrapper.get<HTMLSelectElement>(`select[aria-label^="Role of ${name}: "]`)
 
 async function choose(wrapper: ReturnType<typeof mount>, name: string, word: string) {
@@ -81,9 +88,22 @@ describe('membersPage', () => {
     const wrapper = await page()
 
     expect(wrapper.findAll('h1').map(h1 => h1.text())).toEqual(['Members'])
-    expect(wrapper.text()).toContain('3 people · 1 admin')
-    expect(wrapper.text()).toContain('People appear here after their first sign-in. A role here holds on every project. To give a role on one project, open its settings.')
+    expect(lead(wrapper)).toBe(`3 people, 1 admin. ${how}`)
     expect(fake.made('GET /v1/admin/choices')).toHaveLength(0)
+  })
+
+  it('leads to the teams beside the title', async () => {
+    const link = teamsLink(await page())!
+
+    expect(link.attributes('href')).toBe('/settings/teams')
+    expect(link.element.closest('header')).not.toBeNull()
+  })
+
+  it('draws no way to the teams for a role that cannot open them', async () => {
+    useSession().me.value = person('triager', ['findings.read'])
+    fake.answer('GET /v1/admin/members', problem(403, 'authz.denied', 'Your role cannot do this.'))
+
+    expect(teamsLink(await page())).toBeUndefined()
   })
 
   it('lists the members with their name, identity, role and when they were last seen', async () => {
@@ -169,7 +189,7 @@ describe('membersPage', () => {
     expect(await sent!.json()).toEqual({ role: 'admin' })
     expect(toast).toHaveBeenLastCalledWith('Bob is now admin.', expect.objectContaining({ icon: expect.anything() }))
     expect(selectOf(wrapper, 'Bob').attributes('aria-label')).toBe('Role of Bob: admin')
-    expect(wrapper.text()).toContain('3 people · 2 admins')
+    expect(lead(wrapper)).toBe(`3 people, 2 admins. ${how}`)
   })
 
   it('takes a role away with the words no role, and says the person has none now', async () => {
@@ -316,7 +336,7 @@ describe('membersPage', () => {
 
       await wrapper.get('input[type="search"]').setValue('bo')
 
-      expect(wrapper.text()).toContain('3 people · 1 admin')
+      expect(lead(wrapper)).toBe(`3 people, 1 admin. ${how}`)
     })
   })
 
@@ -328,7 +348,7 @@ describe('membersPage', () => {
     it('says 1 person, keeps the table and tells how to invite colleagues', async () => {
       const wrapper = await page()
 
-      expect(wrapper.text()).toContain('1 person · 1 admin')
+      expect(lead(wrapper)).toBe(`1 person, 1 admin. ${how}`)
       expect(wrapper.findAll('tbody tr')).toHaveLength(1)
       expect(wrapper.text()).toContain('Invite colleagues: they appear here after their first sign-in.')
     })
@@ -358,6 +378,8 @@ describe('membersPage', () => {
 
       expect(wrapper.text()).toContain('The members did not load: Something went wrong on the platform\'s side; its log holds request abc. Reload to try again.')
       expect(wrapper.find('table').exists()).toBe(false)
+      // With no list there is nothing to count: the lead says how people come to be listed, and no more.
+      expect(lead(wrapper)).toBe(how)
       answerMembers([member('1', 'Ada', 'admin')])
       await wrapper.findAll('button').find(button => button.text() === 'Reload')!.trigger('click')
       await flushPromises()

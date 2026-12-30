@@ -11,15 +11,16 @@ import { useToast } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
 import { expiryDays, readExpiries } from '~/lib/expiries'
 import { rolesWith } from '~/lib/roles'
+import { triageCard } from '~/lib/words/platform'
 import { failureWords, problemTitle } from '~/lib/words/problems'
-import { expiriesWhat, triageCard } from '~/lib/words/settings'
+import { expiriesWhat } from '~/lib/words/settings'
 
 /**
- * The platform page's `Triage` card (the design's 5.9): how many days a not exploitable judgement holds and how many a
- * suppression holds, which every role that reads findings reads and an admin sets. The days are two text inputs with the
- * numeric keypad, each read as the sentence it ends (`Not exploitable holds for [180] days`), with the bounds said under
- * them; a role that cannot set them is told the days in a sentence instead, with no field and no button. A decision takes
- * the days of the time it is recorded, which the dialogs that ask for one say.
+ * The platform page's last part, `How long a decision holds` (the design's 5.9): how many days a not exploitable judgement
+ * holds and how many a suppression holds, which every role that reads findings reads and an admin sets. The days are two text
+ * inputs with the numeric keypad, each in the sentence it ends (`Not exploitable holds for [180] days.`), with the bounds
+ * said under them; a role that cannot set them is told the days in a sentence instead, with no field and no button. A
+ * decision takes the days of the time it is recorded, which the dialogs that ask for one say.
  *
  * The form asks nothing of the browser's own validation, so that every problem is the platform's, in its words: a text that
  * is no whole number is sent as 0, which the platform refuses. A refusal of the days is drawn under each field that is out
@@ -91,52 +92,45 @@ async function save() {
 </script>
 
 <template>
-  <section aria-labelledby="triage-title" class="qp-sheet text-card-foreground p-5">
-    <h2 id="triage-title" class="qp-heading mb-4">
+  <section aria-labelledby="triage-title" class="grid gap-3">
+    <h2 id="triage-title" class="qp-heading">
       {{ triageCard.title }}
     </h2>
 
-    <div class="grid gap-4 text-sm">
-      <p class="text-muted-foreground">
-        {{ triageCard.help }}
-      </p>
-
-      <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
-      <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
-      <p v-else-if="load.data.value === undefined" role="status" class="text-muted-foreground min-h-5">
-        <ShownText v-if="load.words.value" :text="load.words.value" />
-      </p>
-      <p v-else-if="!mayWrite">
-        {{ triageCard.holds(load.data.value.notExploitableDays, load.data.value.suppressionDays) }}
-      </p>
-
-      <form v-else class="grid gap-4" novalidate @submit.prevent="save">
-        <Field v-for="row in rows" :key="row.key">
-          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <FieldLabel :for="row.id" class="w-auto">
-              {{ row.label }}
-            </FieldLabel>
-            <Input
-              :id="row.id"
-              v-model="draft[row.key]"
-              inputmode="numeric"
-              pattern="[0-9]*"
-              autocomplete="off"
-              spellcheck="false"
-              class="w-24 font-mono"
-              :aria-invalid="refusedAt(row.key) ? true : undefined"
-              :aria-describedby="describedBy(row.id, row.key)"
-            />
-            <span :id="`${row.id}-unit`">{{ triageCard.days }}</span>
-          </div>
-          <FieldError v-if="refusedAt(row.key)" :id="`${row.id}-error`">
-            <ShownText :text="refusal?.title ?? ''" />
-          </FieldError>
-        </Field>
-        <p id="triage-range" class="text-muted-foreground text-xs/4">
-          {{ triageCard.range }}
+    <div class="qp-sheet grid gap-4 px-4.5 py-5 text-card-foreground min-[940px]:px-7 min-[940px]:py-6">
+      <form v-if="mayWrite && !load.error.value && load.data.value !== undefined" class="grid gap-4" novalidate @submit.prevent="save">
+        <div class="grid gap-2">
+          <Field v-for="row in rows" :key="row.key">
+            <div data-sentence class="text-lg/[2.4] wrap-anywhere">
+              <FieldLabel :for="row.id" class="inline w-auto align-middle text-lg leading-[inherit] font-normal">
+                {{ row.label }}
+              </FieldLabel>
+              {{ ' ' }}
+              <!-- The unit never stands alone on a line: it wraps with its field. -->
+              <span class="whitespace-nowrap">
+                <Input
+                  :id="row.id"
+                  v-model="draft[row.key]"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  autocomplete="off"
+                  spellcheck="false"
+                  class="inline-block w-16 px-2 text-center align-middle text-lg font-semibold md:text-lg"
+                  :aria-invalid="refusedAt(row.key) ? true : undefined"
+                  :aria-describedby="describedBy(row.id, row.key)"
+                />
+                <span :id="`${row.id}-unit`" class="ms-2 align-middle">{{ triageCard.days(asDays(draft[row.key])) }}</span>
+              </span>
+            </div>
+            <FieldError v-if="refusedAt(row.key)" :id="`${row.id}-error`">
+              <ShownText :text="refusal?.title ?? ''" />
+            </FieldError>
+          </Field>
+        </div>
+        <p class="text-sm text-muted-foreground">
+          <span id="triage-range">{{ triageCard.range }}</span> {{ triageCard.help }}
         </p>
-        <p v-if="formRefusal" role="alert" class="text-destructive">
+        <p v-if="formRefusal" role="alert" class="text-sm text-destructive">
           <ShownText :text="formRefusal" />
         </p>
         <div>
@@ -145,6 +139,20 @@ async function save() {
           </Button>
         </div>
       </form>
+
+      <template v-else>
+        <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
+        <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
+        <p v-else-if="load.data.value === undefined" role="status" class="min-h-5 text-sm text-muted-foreground">
+          <ShownText v-if="load.words.value" :text="load.words.value" />
+        </p>
+        <p v-else class="text-lg">
+          {{ triageCard.holds(load.data.value.notExploitableDays, load.data.value.suppressionDays) }}
+        </p>
+        <p class="text-sm text-muted-foreground">
+          {{ triageCard.help }}
+        </p>
+      </template>
     </div>
   </section>
 </template>

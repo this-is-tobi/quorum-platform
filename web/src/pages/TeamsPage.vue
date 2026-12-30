@@ -16,6 +16,7 @@ import { useStepUp } from '~/composables/useStepUp'
 import { useToast } from '~/composables/useToast'
 import { api } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
+import { tableSheet } from '~/lib/sheets'
 import { shownText } from '~/lib/shown-text'
 import { newTeam, noTeam, teamColumns, teamCreated, teamsAction, teamsLead, teamsLine, teamsTitle, teamsWhat } from '~/lib/words/teams'
 import { count } from '~/lib/words/values'
@@ -37,6 +38,7 @@ const load = useLoad(teamsWhat, async () => {
   return data
 }, { role: session.role(), action: teamsAction, can: rolesWith('members.read') })
 const teams = computed(() => load.error.value === undefined ? load.data.value : undefined)
+const lead = computed(() => teams.value !== undefined && teams.value.length > 0 ? `${teamsLine(teams.value.length)}. ${teamsLead}` : teamsLead)
 
 const newTeamId = 'team-new'
 const making = ref(false)
@@ -45,15 +47,13 @@ async function made(team: components['schemas']['TeamSummary']) {
   toasts.say(shownText(teamCreated(team.name)))
   await router.push({ name: 'team', params: { team: team.slug } })
 }
-
-const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] uppercase'
 </script>
 
 <template>
   <section class="flex flex-col gap-6">
     <PageHead :title="teamsTitle">
       <template #lead>
-        <p>{{ teamsLead }}</p>
+        <p>{{ lead }}</p>
       </template>
       <template #actions>
         <Button v-if="teams !== undefined && session.can('members.write')" :id="newTeamId" type="button" @click="before(newTeamId, () => making = true)">
@@ -77,47 +77,42 @@ const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] u
       </EmptyHeader>
     </Empty>
 
-    <template v-else-if="teams !== undefined">
-      <p class="text-muted-foreground text-sm">
-        {{ teamsLine(teams.length) }}
-      </p>
-      <div class="qp-sheet text-card-foreground">
-        <Table class="qp-stack">
-          <TableCaption class="sr-only">
-            {{ teamsTitle }}
-          </TableCaption>
-          <TableHeader>
-            <Row>
-              <TableHead scope="col" :class="heading">
-                {{ teamColumns.team }}
-              </TableHead>
-              <TableHead scope="col" class="text-right" :class="heading">
-                {{ teamColumns.people }}
-              </TableHead>
-              <TableHead scope="col" class="text-right" :class="heading">
-                {{ teamColumns.projects }}
-              </TableHead>
-            </Row>
-          </TableHeader>
-          <TableBody>
-            <Row v-for="team in teams" :key="team.slug" class="h-(--qp-row)">
-              <TableHead scope="row" class="wrap-anywhere whitespace-normal">
-                <RouterLink :to="{ name: 'team', params: { team: team.slug } }" class="text-foreground inline-flex min-h-6 items-center wrap-anywhere">
-                  <ShownText :text="team.name" />
-                </RouterLink>
-                <ShownText :text="team.slug" class="text-muted-foreground block font-mono text-xs/4 font-normal wrap-anywhere" />
-              </TableHead>
-              <TableCell :data-label="teamColumns.people" class="text-right tabular-nums">
-                {{ count(team.people) }}
-              </TableCell>
-              <TableCell :data-label="teamColumns.projects" class="text-right tabular-nums">
-                {{ count(team.projects) }}
-              </TableCell>
-            </Row>
-          </TableBody>
-        </Table>
-      </div>
-    </template>
+    <div v-else-if="teams !== undefined" :class="tableSheet">
+      <Table class="qp-stack">
+        <TableCaption class="sr-only">
+          {{ teamsTitle }}
+        </TableCaption>
+        <TableHeader>
+          <Row>
+            <TableHead scope="col">
+              {{ teamColumns.team }}
+            </TableHead>
+            <TableHead scope="col" class="text-right">
+              {{ teamColumns.people }}
+            </TableHead>
+            <TableHead scope="col" class="text-right">
+              {{ teamColumns.projects }}
+            </TableHead>
+          </Row>
+        </TableHeader>
+        <TableBody>
+          <Row v-for="team in teams" :key="team.slug" class="h-(--qp-row)">
+            <TableHead scope="row" class="py-2 whitespace-normal text-foreground wrap-anywhere">
+              <RouterLink :to="{ name: 'team', params: { team: team.slug } }" class="inline-flex min-h-6 items-center font-semibold text-link underline underline-offset-3 wrap-anywhere">
+                <ShownText :text="team.name" />
+              </RouterLink>
+              <ShownText :text="team.slug" class="block font-mono text-[13px]/5 font-normal text-muted-foreground wrap-anywhere" />
+            </TableHead>
+            <TableCell :data-label="teamColumns.people" class="text-right tabular-nums">
+              {{ count(team.people) }}
+            </TableCell>
+            <TableCell :data-label="teamColumns.projects" class="text-right tabular-nums">
+              {{ count(team.projects) }}
+            </TableCell>
+          </Row>
+        </TableBody>
+      </Table>
+    </div>
 
     <TeamDialog v-model:open="making" @saved="made" />
   </section>

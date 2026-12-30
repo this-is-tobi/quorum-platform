@@ -1,15 +1,15 @@
 import type { components } from '~/types/api'
-import { count, plural } from './values'
+import { count, counted } from './values'
 
 type Role = components['schemas']['Member']['role']
 
 /** The members page's title and its item's words in the bar. */
 export const membersTitle = 'Members'
 
-/** The members page's count: `4 people · 1 admin`, and `1 person` in the singular. */
+/** The members page's count, which starts its lead: `4 people, 1 admin`, and `1 person` in the singular. */
 export function peopleLine(people: number, admins: number): string {
   const noun = people === 1 ? 'person' : 'people'
-  return `${count(people)} ${noun} · ${plural(admins, 'admin')}`
+  return `${count(people)} ${noun}, ${counted(admins, 'admin')}`
 }
 
 /** What the members page says under its title: how people come to be listed, and what a role given here reaches. */
@@ -96,56 +96,8 @@ export const membersWhat = 'the members'
 export const membersAction = 'open the members page'
 export const roleAction = 'set a role'
 
-/** The platform page's title and what its load is of. */
-export const platformTitle = 'What the platform chose'
-export const platformWhat = 'the platform\'s choices'
-export const platformAction = 'open the platform page'
-
 /**
- * The cards of the platform page, each the title of the lines whose name it takes: a line of the platform is its name,
- * a colon and what it says, and the name decides the card. A name that is not here, which a later platform adds, is a
- * card of its own, titled by the name.
+ * What the read of the organization's expiries is of, which the card of the days a decision holds and the reason dialog
+ * say when it is slow or failed.
  */
-export const choiceCards: Readonly<Record<string, string>> = {
-  'sign-in': 'Sign-in',
-  'step-up': 'Step-up',
-  transport: 'Transport',
-  database: 'Database',
-  storage: 'Storage',
-  runner: 'Runner',
-  'key custody': 'Keys',
-  audit: 'Audit',
-  quorum: 'quorum releases',
-  policy: 'Content security policy',
-  uploads: 'Uploads',
-  ci: 'CI\'s trust',
-  'first admin': 'First admin',
-}
-
-/** The title of the card of a line that holds no name. */
-export const otherChoice = 'Other'
-
-/** What the read of the organization's expiries is of, which the Triage card and the reason dialog say when it is slow or failed. */
 export const expiriesWhat = 'the expiries'
-
-/** How many days, as a sentence says them: 1 day, 180 days. */
-function dayCount(days: number): string {
-  return `${days} ${days === 1 ? 'day' : 'days'}`
-}
-
-/**
- * The platform page's Triage card (the design's 5.9): the days a decision holds, which an admin sets. The two labels read as a
- * sentence with the field and `days` after them; a role that cannot set them is told what they are (`holds`).
- */
-export const triageCard = {
-  title: 'Triage',
-  help: 'A decision takes the days set when it is recorded. An admin may decide that one never expires.',
-  notExploitable: 'Not exploitable holds for',
-  suppression: 'A suppression holds for',
-  days: 'days',
-  range: 'Each is 1 to 3,650 days.',
-  save: 'Save',
-  saved: 'Saved.',
-  action: 'set how long a decision holds',
-  holds: (notExploitable: number, suppression: number) => `A not exploitable judgement holds ${dayCount(notExploitable)}; a suppression ${dayCount(suppression)}.`,
-} as const

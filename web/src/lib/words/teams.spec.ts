@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { deleteTeamDialog, givenOnProject, heldFrom, noSuchTeam, noTeam, personAdded, personRemoved, projectMembers, projectRoleOptions, roleOnProjectOf, settingsPages, teamForm, teamLine, teamOnProject, teamRoleHereOf, teamsLead, teamsLine } from './teams'
+import { deleteTeamDialog, givenOnProject, heldFrom, noSuchTeam, noTeam, personAdded, personRemoved, projectMembers, projectRoleOptions, roleOnProjectOf, settingsPages, teamForm, teamOnProject, teamPeopleHeading, teamProjectsHeading, teamRoleHereOf, teamsLead, teamsLine } from './teams'
 
 const organization = { from: 'organization' as const, role: 'admin' as const }
 const payments = { from: 'team' as const, team: { slug: 'payments', name: 'Payments' }, role: 'triager' as const }
 const here = { from: 'project' as const, role: 'viewer' as const }
 
 describe('the teams\' words', () => {
-  it('counts the teams, and the people and the projects of one', () => {
-    expect([teamsLine(0), teamsLine(1), teamsLine(3)]).toEqual(['0 teams', '1 team', '3 teams'])
-    expect(teamLine(4, 2)).toBe('4 people · 2 projects')
-    expect(teamLine(1, 1)).toBe('1 person · 1 project')
+  it('counts the teams, grouped when there are thousands', () => {
+    expect([teamsLine(0), teamsLine(1), teamsLine(3), teamsLine(1204)]).toEqual(['0 teams', '1 team', '3 teams', '1,204 teams'])
+  })
+
+  it('reads the two headings of a team as one sentence', () => {
+    expect([teamPeopleHeading(3), teamProjectsHeading(3, 3)]).toEqual(['3 people', 'hold a role on 3 projects'])
+    expect([teamPeopleHeading(1), teamProjectsHeading(1, 1)]).toEqual(['1 person', 'holds a role on 1 project'])
+    expect([teamPeopleHeading(0), teamProjectsHeading(0, 0)]).toEqual(['Nobody', 'no project yet'])
+    expect([teamPeopleHeading(0), teamProjectsHeading(0, 2)]).toEqual(['Nobody', 'holds a role on 2 projects'])
+    expect([teamPeopleHeading(3), teamProjectsHeading(3, 0)]).toEqual(['3 people', 'no project yet'])
+    expect([teamPeopleHeading(1204), teamProjectsHeading(1204, 1001)]).toEqual(['1,204 people', 'hold a role on 1,001 projects'])
   })
 
   it('says what a team is for, and what there is before the first', () => {

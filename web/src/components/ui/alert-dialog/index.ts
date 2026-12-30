@@ -1,4 +1,4 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the sheet, the heading, the overlay, and the content's height, scroll and focus are those of `ui/dialog`.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the sheet, the heading and how its title breaks, the overlay, and the content's height, scroll and focus are those of `ui/dialog`.
 export { default as AlertDialog } from './AlertDialog.vue'
 export { default as AlertDialogAction } from './AlertDialogAction.vue'
 export { default as AlertDialogCancel } from './AlertDialogCancel.vue'

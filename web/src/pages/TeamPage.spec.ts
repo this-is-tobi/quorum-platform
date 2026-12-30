@@ -52,6 +52,11 @@ async function page(path = '/settings/teams/payments') {
 const button = (wrapper: VueWrapper, name: string) => wrapper.findAll('button').find(found => (found.attributes('aria-label') ?? found.text()) === name)
 const section = (wrapper: VueWrapper, name: string) => wrapper.get(`section[aria-label="${name}"]`)
 const labelled = (wrapper: VueWrapper, name: string) => wrapper.get(`#${wrapper.findAll('label').find(label => label.text() === name)!.attributes('for')}`)
+const headings = (wrapper: VueWrapper) => wrapper.findAll('h2').map(heading => heading.text())
+const people = (wrapper: VueWrapper) => section(wrapper, 'People').findAll('li[data-person]')
+const given = (wrapper: VueWrapper) => section(wrapper, 'Projects').findAll('li[data-project]')
+const names = (wrapper: VueWrapper) => people(wrapper).map(row => row.get('[data-name]').text())
+const wires = (wrapper: VueWrapper) => wrapper.find('svg[data-wires]')
 const said = (words: string) => expect(toast).toHaveBeenLastCalledWith(words, expect.objectContaining({ icon: expect.anything() }))
 
 beforeEach(() => {
@@ -75,17 +80,54 @@ afterEach(() => {
 })
 
 describe('teamPage', () => {
-  it('names the team, counts it, and lists who is in it and what it gives on each project', async () => {
+  it('names the team, says in its two headings how many people hold a role on how many projects, and lists both', async () => {
     const { wrapper } = await page()
 
     expect(wrapper.get('h1').text()).toBe('Payments')
-    expect(wrapper.text()).toContain('2 people · 2 projects')
-    expect(section(wrapper, 'People').findAll('tbody tr').map(tr => [tr.get('th').text(), tr.get('.font-mono').text()])).toEqual([['Ada', 'sso.example.com · ada'], ['Bob', 'sso.example.com · bob']])
+    expect(headings(wrapper)).toEqual(['2 people', 'hold a role on 2 projects'])
+    expect(people(wrapper).map(row => [row.get('[data-name]').text(), row.get('.font-mono').text()])).toEqual([['Ada', 'sso.example.com · ada'], ['Bob', 'sso.example.com · bob']])
     const projects = section(wrapper, 'Projects')
-    expect(projects.findAll('tbody tr').map(tr => tr.get('a').attributes('href'))).toEqual(['/projects/api', '/projects/legacy'])
+    expect(given(wrapper).map(row => row.get('a').attributes('href'))).toEqual(['/projects/api', '/projects/legacy'])
     expect(projects.findAll('select[aria-label]').map(select => select.attributes('aria-label'))).toEqual(['Role on API: triager'])
-    expect(projects.findAll('tbody tr')[1]!.text()).toContain('archived')
-    expect(projects.findAll('tbody tr')[1]!.get('td').text()).toBe('viewer')
+    expect(given(wrapper)[1]!.text()).toContain('archived')
+    // A role that is a word says it is one, to a screen reader.
+    expect(given(wrapper)[1]!.get('[data-role]').text()).toBe('Role viewer')
+    expect(given(wrapper)[1]!.get('[data-role] .sr-only').text()).toBe('Role')
+    // The role is said: Safari drops the list of a list that shows no markers.
+    expect(wrapper.findAll('ul').map(list => list.attributes('role'))).toEqual(['list', 'list'])
+  })
+
+  it('draws the wires from its people to its projects, hidden from a screen reader', async () => {
+    const { wrapper } = await page()
+
+    // The line beside the people, and a wire for each project.
+    expect(wires(wrapper).findAll('path')).toHaveLength(3)
+    expect(wires(wrapper).attributes('aria-hidden')).toBe('true')
+  })
+
+  it.each([
+    ['nobody', { members: [] }],
+    ['no project', { projects: [] }],
+  ])('draws no wire for a team with %s', async (_, missing) => {
+    team = { ...payments, ...missing }
+    const { wrapper } = await page()
+
+    expect(wires(wrapper).exists()).toBe(false)
+  })
+
+  it('keeps the label of each select at the foot for a screen reader alone', async () => {
+    const { wrapper } = await page()
+
+    for (const name of ['Add a person', 'Give it a role on', 'Role']) {
+      expect(wrapper.findAll('label').find(label => label.text() === name)!.classes()).toContain('sr-only')
+    }
+  })
+
+  it('outlines Delete the team in the colour of danger', async () => {
+    const { wrapper } = await page()
+
+    expect(button(wrapper, 'Delete the team')!.classes()).toEqual(expect.arrayContaining(['border-destructive', 'text-destructive']))
+    expect(button(wrapper, 'Rename')!.classes()).not.toContain('text-destructive')
   })
 
   it('leads back to the teams, on a line that says which team this is by its slug', async () => {
@@ -112,8 +154,11 @@ describe('teamPage', () => {
     team = { ...payments, members: [], projects: [] }
     const { wrapper } = await page()
 
+    expect(headings(wrapper)).toEqual(['Nobody', 'no project yet'])
     expect(section(wrapper, 'People').text()).toContain('Nobody is in this team yet.')
     expect(section(wrapper, 'Projects').text()).toContain('This team has no role on a project yet.')
+    // No empty list stands under either sentence.
+    expect(wrapper.find('ul').exists()).toBe(false)
   })
 
   it('adds a person chosen from those who are not in it', async () => {
@@ -131,7 +176,7 @@ describe('teamPage', () => {
 
     expect(fake.made('PUT /v1/teams/payments/members/3')).toHaveLength(1)
     said('Cy is in Payments now.')
-    expect(section(wrapper, 'People').findAll('tbody th').map(th => th.text())).toEqual(['Ada', 'Bob', 'Cy'])
+    expect(names(wrapper)).toEqual(['Ada', 'Bob', 'Cy'])
     expect(section(wrapper, 'People').text()).toContain('Everyone who signed in is in this team.')
     expect(document.activeElement).toBe(wrapper.get('h1').element)
   })
@@ -162,7 +207,7 @@ describe('teamPage', () => {
     await flushPromises()
     said('Ada is no longer in Payments.')
     expect(document.activeElement).toBe(button(wrapper, 'Remove Bob from Payments')!.element)
-    expect(wrapper.text()).toContain('1 person · 2 projects')
+    expect(headings(wrapper)).toEqual(['1 person', 'holds a role on 2 projects'])
 
     await button(wrapper, 'Remove Bob from Payments')!.trigger('click')
     await flushPromises()
@@ -177,7 +222,9 @@ describe('teamPage', () => {
     await flushPromises()
 
     expect(section(wrapper, 'People').get('[role="alert"]').text()).toBe('You cannot change your own role on this project: ask another admin.')
-    expect(section(wrapper, 'People').findAll('tbody tr')).toHaveLength(2)
+    expect(people(wrapper)).toHaveLength(2)
+    // The refusal is on the row it is about.
+    expect(people(wrapper).map(row => row.find('[role="alert"]').exists())).toEqual([true, false])
   })
 
   it('gives it a role on an active project it has none on', async () => {
@@ -211,7 +258,7 @@ describe('teamPage', () => {
 
     expect(await fake.made('PUT /v1/projects/api/teams/payments')[0]!.json()).toEqual({ role: 'none' })
     said('Payments has no role on API now.')
-    expect(section(wrapper, 'Projects').findAll('tbody tr')).toHaveLength(1)
+    expect(given(wrapper)).toHaveLength(1)
     expect(document.activeElement).toBe(wrapper.get('h1').element)
   })
 
@@ -281,7 +328,8 @@ describe('teamPage', () => {
 
     expect(wrapper.findAll('button')).toHaveLength(0)
     expect(wrapper.findAll('select')).toHaveLength(0)
-    expect(section(wrapper, 'Projects').findAll('tbody tr')[0]!.get('td').text()).toBe('triager')
+    expect(wrapper.findAll('form')).toHaveLength(0)
+    expect(given(wrapper)[0]!.get('[data-role]').text()).toBe('Role triager')
   })
 
   it('says a team that does not exist, and leads back to the teams', async () => {
