@@ -107,6 +107,24 @@ function shellReachingCharts(shell: OutputChunk[], chunks: Map<string, OutputChu
     .map(name => `${chunk.fileName} is of the shell and imports ${name}: the charts load with the page that draws them, not with the shell.`))
 }
 
+// The pages a person loads with no session or no role: what they open on draws seats, and no chart.
+const signInPages = ['SignInPage', 'LocalSignInPage', 'NoRolePage']
+
+// A page of the list that the build does not have, renamed or folded into another chunk, is a problem of its own: the
+// rule would otherwise hold over nothing, and say nothing.
+function signInReachingCharts(chunks: Map<string, OutputChunk>, isCharts: (chunk: OutputChunk) => boolean): string[] {
+  const pages = new Map([...chunks.values()].map(chunk => [pageName(chunk), chunk]))
+  return signInPages.flatMap((name) => {
+    const page = pages.get(name)
+    if (!page) {
+      return [`build/checks.ts lists the sign-in page ${name}, and the build has no page of that name: give the list the page's name as it is now, or take the name out.`]
+    }
+    return closure(page, chunks, isCharts).flatMap(chunk => chunk.imports
+      .filter(imported => chunks.has(imported) && isCharts(chunks.get(imported)!))
+      .map(imported => `${chunk.fileName} is of the page ${name} and imports ${imported}: a sign-in page draws no chart.`))
+  })
+}
+
 /** Weighs a bundle and lists what breaks the budget or the policy, each a sentence. */
 export function measure(bundle: OutputBundle, indexHtml: string, given: Limits = limits): { weights: Weights, problems: string[] } {
   const outputs = Object.values(bundle)
@@ -149,6 +167,7 @@ export function measure(bundle: OutputBundle, indexHtml: string, given: Limits =
   const problems = [
     ...importsOfAPage(chunks),
     ...shellReachingCharts(shellChunks, chunks, isCharts),
+    ...signInReachingCharts(chunks, isCharts),
     ...over('shell', weights.shell, given.shellKb, ' gzipped'),
     ...Object.entries(pages).flatMap(([name, weight]) => over(`page ${name}`, weight, given.pageKb, ' gzipped')),
     ...over('charts', weights.charts, given.chartsKb, ' gzipped'),

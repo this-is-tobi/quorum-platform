@@ -15,8 +15,9 @@ import { goToProjects } from '~/lib/words/shell'
  * A page of one project, and what is said in its place while the list of projects does not hold the address's. A project the list
  * does not hold yet is waited for before it is said unknown, as the dashboard does, and never is another drawn in its place. The
  * page asks for the project (`useAddressProject`) and gives what it knows of it; the slot is drawn once the list holds it.
+ * A page whose words are centred on the ground says these in the middle too (`centred`).
  */
-const props = defineProps<{ slug: string, address: ReturnType<typeof useAddressProject> }>()
+const props = defineProps<{ slug: string, address: ReturnType<typeof useAddressProject>, centred?: boolean }>()
 
 const projects = useProjects()
 const state = computed(() => props.address.state.value)
@@ -27,7 +28,7 @@ const slow = computed(() => props.address.slow.value)
   <section class="flex flex-col gap-6">
     <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
 
-    <section v-else-if="state === 'unknown'" class="flex flex-col items-start gap-3">
+    <section v-else-if="state === 'unknown'" class="flex flex-col gap-3" :class="centred ? 'items-center' : 'items-start'">
       <h1 class="qp-title wrap-anywhere">
         <ShownText :text="unknownProject(slug)" />
       </h1>

@@ -1,5 +1,4 @@
 import type { components } from '~/types/api'
-import { shownText } from '~/lib/shown-text'
 import { plural, relativeTime } from '~/lib/words/values'
 
 type LastRun = Pick<components['schemas']['ProjectLastRun'], 'receivedAt' | 'status'>
@@ -178,10 +177,8 @@ export const stepUpDialogName = 'the dialog'
 /** What joins the parts of the document's title. */
 export const titleJoiner = ' · '
 
-/** The not-found page's heading: the path that was asked for, as the text it is, since a person typed it. */
-export function notFound(path: string): string {
-  return `Nothing here: ${shownText(path)} is no page of the platform.`
-}
+/** What the page says of an address no route owns, with the address under it. */
+export const nothingAtThisAddress = 'Nothing is at this address'
 
 /** The anchor of the settings' card `Results from CI`, which a link of the dashboard ends in. */
 export const ciAnchor = 'results-from-ci'

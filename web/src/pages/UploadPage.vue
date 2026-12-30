@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import type { UploadOutcome, UploadWords } from '~/lib/words/upload'
-import { Archive, CircleAlert } from '@lucide/vue'
+import { CircleAlert } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import ArchiveBanner from '~/components/ArchiveBanner.vue'
 import HalfCircle from '~/components/HalfCircle.vue'
 import KeptMarks from '~/components/KeptMarks.vue'
 import PageHead from '~/components/PageHead.vue'
@@ -16,7 +17,6 @@ import { FieldLabel } from '~/components/ui/field'
 import { NativeSelect, NativeSelectOption } from '~/components/ui/native-select'
 import { Skeleton } from '~/components/ui/skeleton'
 import { useAddressProject } from '~/composables/useAddressProject'
-import { useArchiving } from '~/composables/useArchiving'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { ApiProblem } from '~/lib/api'
@@ -26,7 +26,6 @@ import { freeSeats, pageRoom } from '~/lib/seats'
 import { uploadResult } from '~/lib/upload'
 import { lookingForProject, projectUnchecked } from '~/lib/words/dashboard'
 import { deniedWords as deniedSentence, failureWords, problemTitle } from '~/lib/words/problems'
-import { restoreAction } from '~/lib/words/projects'
 import { ciAnchor } from '~/lib/words/shell'
 import { archivedUpload, chooseUploadProject, makeCommand, readingWords, readNote, unknownUploadProject, uploadAnother, uploadingWords, uploadPage, uploadWords } from '~/lib/words/upload'
 import { sizeWords } from '~/lib/words/values'
@@ -56,7 +55,6 @@ const router = useRouter()
 const route = useRoute()
 const { can, canSomewhere, role, config } = useSession()
 const projects = useProjects()
-const { restore } = useArchiving()
 
 const routed = computed(() => typeof route.params.project === 'string' ? route.params.project : undefined)
 // The list loaded and does not hold the address's project: nothing here may be uploaded to another in its place, and the
@@ -198,25 +196,9 @@ async function uploadAnotherResult() {
   chooseButton.value?.$el.focus()
 }
 
-const restoring = ref(false)
-const restoreRefusal = ref('')
-
-// The project takes results again: the zone is drawn where the sentence was, and the button that was pressed is gone, so the focus goes to the zone's.
-async function restoreProject() {
-  if (project.value === undefined) {
-    return
-  }
-  restoring.value = true
-  restoreRefusal.value = ''
-  try {
-    await restore(project.value)
-    await nextTick()
-    chooseButton.value?.$el.focus()
-  } catch (error) {
-    restoreRefusal.value = error instanceof ApiProblem ? problemTitle(error) : failureWords('The platform did not answer', error)
-  } finally {
-    restoring.value = false
-  }
+// The project takes results again: the zone is drawn where the banner was, and the focus goes to its button.
+function focusZone() {
+  chooseButton.value?.$el.focus()
 }
 
 // The zone's shape, which the words of a running upload take over in its place.
@@ -266,18 +248,7 @@ const zone = 'flex flex-col items-center rounded-[22px] border-2 bg-card px-7 te
           </NativeSelect>
         </div>
 
-        <div v-if="project && archived" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-muted px-4 py-3 text-sm">
-          <Archive class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <p class="min-w-0 flex-1">
-            <ShownText :text="archivedUpload(project.name)" />
-          </p>
-          <Button v-if="can('projects.manage')" type="button" variant="outline" size="sm" :busy="restoring" @click="restoreProject">
-            {{ restoreAction }}
-          </Button>
-          <p v-if="restoreRefusal" role="alert" class="basis-full">
-            <ShownText :text="restoreRefusal" />
-          </p>
-        </div>
+        <ArchiveBanner v-if="project && archived" :key="project.slug" :project="project" :words="archivedUpload(project.name)" :restored="focusZone" />
         <p v-else-if="!canUpload" class="rounded-lg border bg-muted px-4 py-3 text-sm">
           {{ deniedWords }}
         </p>

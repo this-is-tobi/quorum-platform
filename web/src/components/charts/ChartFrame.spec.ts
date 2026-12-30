@@ -1,6 +1,7 @@
 import type { VueWrapper } from '@vue/test-utils'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ProblemNotice from '~/components/ProblemNotice.vue'
 import { anyPathRouter } from '~/test/router'
 import ChartFrame from './ChartFrame.vue'
 
@@ -242,6 +243,20 @@ describe('chartFrame', () => {
     expect(plot.find('.qp-sheet [role="figure"]').exists()).toBe(true)
     expect(plot.find('.qp-sheet header').exists()).toBe(false)
     expect(plot.find('.qp-sheet .qp-caption').exists()).toBe(false)
+  })
+
+  it.each([
+    ['card', true],
+    ['plot', true],
+    ['within', true],
+    ['none', false],
+  ] as const)('draws one edge around what failed or has nothing, never a sheet in a sheet: %s', (surface, inSheet) => {
+    const failed = mountFrame({ surface, state: 'error', error: 'It did not load.' })
+    expect(failed.findComponent(ProblemNotice).props('bare')).toBe(inSheet)
+    expect(failed.findAll('.qp-sheet .qp-sheet')).toHaveLength(0)
+
+    const empty = mountFrame({ surface, state: 'empty', empty: { title: 'Nothing' } })
+    expect(empty.get('[data-slot="empty"]').classes().includes('border-0')).toBe(inSheet)
   })
 
   it('keeps the lead under the heading in every state, so that what it holds can still be used', () => {

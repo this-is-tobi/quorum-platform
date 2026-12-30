@@ -24,10 +24,11 @@ import ChartLegend from './ChartLegend.vue'
  * title's own words, and not by `aria-labelledby`: Firefox (159) crashes the page when a script (an
  * accessibility checker) reads `ariaLabelledByElements` of an element the app drew while the page was loading.
  *
- * A frame is a sheet of its own by default. Inside a part of a page it is told where its sheet is: around what it
- * draws under its heading (`plot`), or nowhere, where the part already draws one (`none`). The `lead` slot lies under
- * the heading in every state, so that a control in it stays usable while there is nothing to draw, and the `empty`
- * slot takes the place of the card that says so.
+ * A frame is told where its sheet is, so that what failed, and the card that says it has nothing, draw one edge, never
+ * none and never a second: the sheet is the frame's own (`card`, the default), around what it draws under its heading
+ * (`plot`), drawn by the part around it (`within`), or nowhere, where the frame stands on the page's ground (`none`).
+ * The `lead` slot lies under the heading in every state, so that a control in it stays usable while there is nothing to
+ * draw, and the `empty` slot takes the place of the card that says so.
  */
 const props = withDefaults(defineProps<{
   title: string
@@ -40,7 +41,7 @@ const props = withDefaults(defineProps<{
   empty?: { title: string, description?: string, action?: { label: string, to: RouteLocationRaw } }
   plotHeight: number
   level?: 'h2' | 'h3'
-  surface?: 'card' | 'plot' | 'none'
+  surface?: 'card' | 'plot' | 'within' | 'none'
   /** What is loading, where the title would not read as it: `the findings by profile`. */
   waiting?: string
 }>(), { level: 'h2', surface: 'card' })
@@ -118,10 +119,10 @@ const loading = computed(() => props.waiting === undefined ? loadingChart(shownT
         </svg>
       </template>
 
-      <ProblemNotice v-else-if="state === 'error'" :message="error ?? ''" @reload="emit('reload')" />
+      <ProblemNotice v-else-if="state === 'error'" :bare="surface !== 'none'" :message="error ?? ''" @reload="emit('reload')" />
 
       <slot v-else-if="state === 'empty'" name="empty">
-        <Empty v-if="empty" class="border-0">
+        <Empty v-if="empty" :class="surface !== 'none' && 'border-0'">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <ChartColumn />

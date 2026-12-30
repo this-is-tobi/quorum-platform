@@ -1,4 +1,4 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: an empty state is a sheet (`qp-sheet`), where the kit draws a dashed box; one inside a card passes `border-0`.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: an empty state is a sheet (`qp-sheet`), where the kit draws a dashed box; one inside a card passes `border-0`; its spacing is 16px between parts and 52px by 28px by 48px around them, and its title is a card's heading (`qp-heading`).
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
 

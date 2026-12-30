@@ -1,4 +1,4 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: a button that is no link and names no type is type="button", so that inside a form it submits only when it says type="submit"; a `busy` prop and an `aria-disabled` button look disabled and ignore a press while keeping the focus, which `disabled` drops to `body` in every engine; every variant is a pill with no shadow and no focus halo, the app's one focus outline being its cue; `default` is filled in the text colour, `outline` has a 1.5px edge in it, `destructive` draws its edge and words in `--destructive` with no red fill, under white text of which the dark themes read under 4.5:1; `link` is in the link's colour; no `secondary` variant; an outline button has no fill of `--input` in the dark themes, where muted and coloured words on it read under 4.5:1; the sizes are larger, the default 44px.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: a button that is no link and names no type is type="button", so that inside a form it submits only when it says type="submit"; a `busy` prop and an `aria-disabled` button look disabled and ignore a press while keeping the focus, which `disabled` drops to `body` in every engine; every variant is a pill with no shadow and no focus halo, the app's one focus outline being its cue; `default` is filled in the text colour, `outline` has a 1.5px edge in it, `destructive` draws its edge and words in `--destructive` with no red fill, under white text of which the dark themes read under 4.5:1; `link` is in the link's colour; no `secondary` variant; an outline button has no fill of `--input` in the dark themes, where muted and coloured words on it read under 4.5:1; the sizes are larger, the default 44px, and `xl` is 52px, its words wrapping rather than being cut.
 import type { VariantProps } from 'class-variance-authority'
 import { cva } from 'class-variance-authority'
 
@@ -24,6 +24,7 @@ export const buttonVariants = cva(
         xs: 'h-6 gap-1 px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*=\'size-\'])]:size-3',
         sm: 'h-8 gap-1.5 px-3.5 has-[>svg]:px-3',
         lg: 'h-12 px-6 text-[15px] has-[>svg]:px-5',
+        xl: 'min-h-13 px-[1.6875rem] py-2 text-base whitespace-normal text-center has-[>svg]:px-5',
         icon: 'size-11',
         'icon-xs': 'size-6 [&_svg:not([class*=\'size-\'])]:size-3',
         'icon-sm': 'size-8',

@@ -2,6 +2,7 @@ import type { RouteRecordRaw } from 'vue-router'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import ArchiveBanner from '~/components/ArchiveBanner.vue'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { fakePlatform, platformConfig, problem } from '~/test/platform'
@@ -322,6 +323,8 @@ describe('uploadPage', () => {
       useSession().me.value = admin
 
       const { wrapper } = await page('/projects/archived-project/upload')
+
+      expect(wrapper.findComponent(ArchiveBanner).props('words')).toBe('Archived is archived: it takes no new result.')
 
       expect(wrapper.text()).toContain('Archived is archived: it takes no new result.')
       expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(false)

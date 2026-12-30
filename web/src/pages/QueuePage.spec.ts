@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
+import { Empty } from '~/components/ui/empty'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { useToast } from '~/composables/useToast'
@@ -476,6 +477,7 @@ describe('queuePage', () => {
       fake.answer(payment, { body: queue([], { shown: 0, total: 9 }) })
       const { wrapper } = await page('/projects/acme-payments/findings?q=status%3Aopen%20file%3Anone')
 
+      expect(wrapper.findComponent(Empty).exists()).toBe(true)
       const figure = wrapper.get('[data-slot="empty"] figure')
       expect(figure.attributes('aria-hidden')).toBe('true')
       expect(figure.findAll('circle')).toHaveLength(11)

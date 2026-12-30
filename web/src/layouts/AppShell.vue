@@ -88,7 +88,7 @@ function skip() {
   </a>
   <TopBar />
   <main id="main" ref="main" tabindex="-1" class="mx-auto w-full max-w-316 px-8 pt-6 pb-20 max-[940px]:px-4.5">
-    <ArchiveBanner v-if="banner" :project="banner" />
+    <ArchiveBanner v-if="banner" class="mb-6" :project="banner" />
     <slot />
   </main>
 </template>

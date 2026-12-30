@@ -1,6 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import CodeField from '~/components/CodeField.vue'
+import DoorSeats from '~/components/DoorSeats.vue'
+import ProblemNotice from '~/components/ProblemNotice.vue'
 import { useSession } from '~/composables/useSession'
 import { fakePlatform, problem } from '~/test/platform'
 import LocalSignInPage from './LocalSignInPage.vue'
@@ -114,10 +117,42 @@ describe('localSignInPage', () => {
     expect(wrapper.find('[role="status"]').text()).toBe('A new code was printed less than a minute ago.')
   })
 
-  it('says the session ended when the address says it did', async () => {
+  it('says the session ended when the address says it did, in a sheet over the form', async () => {
     const { wrapper } = await page('/sign-in/local?ended=1')
 
-    expect(wrapper.find('[role="status"]').text()).toBe('Your session ended: sign in again.')
+    const notice = wrapper.findComponent(ProblemNotice)
+    expect(notice.find('[role="alert"]').text()).toBe('Your session ended: sign in again.')
+    expect(notice.find('button').exists()).toBe(false)
+    expect(wrapper.html().indexOf('data-slot="alert"')).toBeLessThan(wrapper.html().indexOf('<form'))
+    expect(wrapper.find('[role="status"]').text()).toBe('')
+  })
+
+  it('keeps saying that the session ended while it says what became of the code, so that the form stays where it is', async () => {
+    fake.answer('POST /auth/local', problem(401, 'auth.code-invalid', 'That code is not valid.'))
+    const { wrapper } = await page('/sign-in/local?ended=1')
+    const sheet = wrapper.find('[role="alert"]').element
+
+    await wrapper.find('input').setValue('nope')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    // The same element with the same words: a screen reader says them once.
+    expect(wrapper.find('[role="alert"]').element).toBe(sheet)
+    expect(sheet.textContent?.trim()).toBe('Your session ended: sign in again.')
+    expect(wrapper.find('[role="status"]').text()).toBe('That code is not valid.')
+  })
+
+  it('opens on the door\'s seats, with a code field of its own that cuts nothing a person pastes', async () => {
+    const { wrapper } = await page()
+
+    expect(wrapper.findAllComponents(DoorSeats)).toHaveLength(1)
+    expect(wrapper.findAllComponents(CodeField)).toHaveLength(1)
+    const input = wrapper.find('input')
+    expect(input.attributes('maxlength')).toBeUndefined()
+    expect(input.attributes('autocapitalize')).toBe('characters')
+    expect(input.attributes('spellcheck')).toBe('false')
+    expect(input.attributes('required')).toBeDefined()
+    expect(wrapper.find('button[type="submit"]').classes()).toContain('min-h-13')
   })
 
   it('asks for the code in mono, as a one-time code the browser may fill, and offers a new one as the outline button beside it', async () => {

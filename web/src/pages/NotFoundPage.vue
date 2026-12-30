@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { goToProjects, notFound } from '~/lib/words/shell'
+import { goToProjects, nothingAtThisAddress } from '~/lib/words/shell'
 
 /**
  * What the shell shows for an address no route owns (Decision 17): the address that was asked for, as the text
@@ -15,16 +16,17 @@ const path = computed(() => `/${[route.params.path ?? []].flat().join('/')}`)
 </script>
 
 <template>
-  <section class="mx-auto max-w-2xl py-8">
+  <section class="flex flex-col items-center pt-[min(5.25rem,9vh)] pb-10 text-center">
     <h1 class="qp-title wrap-anywhere">
-      {{ notFound(path) }}
+      {{ nothingAtThisAddress }}
     </h1>
-    <div class="mt-4">
-      <Button as-child>
-        <RouterLink :to="{ name: 'projects' }">
-          {{ goToProjects }}
-        </RouterLink>
-      </Button>
-    </div>
+    <p class="mt-3 max-w-full font-mono text-base text-muted-foreground wrap-anywhere">
+      <ShownText :text="path" />
+    </p>
+    <Button as-child size="xl" class="mt-6.5 max-w-full">
+      <RouterLink :to="{ name: 'projects' }">
+        {{ goToProjects }}
+      </RouterLink>
+    </Button>
   </section>
 </template>

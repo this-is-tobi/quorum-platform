@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useProjects } from '~/composables/useProjects'
 import { fakePlatform } from '~/test/platform'
+import ProblemNotice from './ProblemNotice.vue'
 import ProjectsFailed from './ProjectsFailed.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -30,6 +31,14 @@ describe('projectsFailed', () => {
     const wrapper = mount(ProjectsFailed, { props: { title: `Went${String.fromCharCode(0x202E)} wrong.` } })
 
     expect(wrapper.find('p').text()).toBe('Projects did not load: Went<U+202E> wrong. Reload to try again.')
+  })
+
+  it('is the shared failed part, in a sheet or inside one as its place says', () => {
+    const own = mount(ProjectsFailed, { props: { title: 'No.' } })
+    const inside = mount(ProjectsFailed, { props: { title: 'No.', bare: true } })
+
+    expect(own.findComponent(ProblemNotice).get('[role="alert"]').classes()).toContain('qp-sheet')
+    expect(inside.findComponent(ProblemNotice).get('[role="alert"]').classes()).not.toContain('qp-sheet')
   })
 
   it('asks for the list again on Reload', async () => {

@@ -19,7 +19,11 @@ export const pageRoom: Room = { inner: 128, outer: 228, radius: 16, rows: 6 }
 /** The small one in a row of a list. */
 export const rowRoom: Room = { inner: 34, outer: 62, radius: 5.5, rows: 3 }
 
-export interface Seating { per: number, radius: number, width: number, height: number, seats: { judgement: Judged | 'free', x: number, y: number }[] }
+/** The one the sign-in pages open on: the page's, held to the three rows its thirty-one seats take. */
+export const doorRoom: Room = { inner: 128, outer: 228, radius: 16, rows: 3 }
+
+/** A seat's `judgement` is what it wears: a judgement, nothing, or the reader's own seat at the door. */
+export interface Seating { per: number, radius: number, width: number, height: number, seats: { judgement: Judged | 'free' | 'yours', x: number, y: number }[] }
 
 // What a seat's radius is multiplied by in one row, two and so on: past three the rows close in on one another.
 const shrink = [1, 1, 1, 0.76, 0.6, 0.5]
@@ -109,6 +113,15 @@ export function freeSeats(n: number, room: Room): Seating {
   const layouts = layoutsOf(room)
   const empty = Array.from<'free'>({ length: Math.min(n, capacityOf(layouts)) }).fill('free')
   return seating(empty, 1, room, layouts)
+}
+
+/**
+ * The door of the platform: thirty-one empty seats and, in the middle of the inner row, the reader's own. That row holds an
+ * odd number, so one seat of it stands in the middle of the half circle.
+ */
+export function doorSeats(): Seating {
+  const room = freeSeats(31, doorRoom)
+  return { ...room, seats: room.seats.map(seat => seat.x === room.width / 2 ? { ...seat, judgement: 'yours' } : seat) }
 }
 
 /** A group's figure for each judgement, the count with the queue that lists it: where the API's names meet `judged`. */

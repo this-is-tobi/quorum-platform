@@ -1,6 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import CodeField from '~/components/CodeField.vue'
+import DoorSeats from '~/components/DoorSeats.vue'
+import ProjectFrame from '~/components/ProjectFrame.vue'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { localTime } from '~/lib/words/values'
@@ -106,6 +109,17 @@ describe('deviceSignInPage, the first step', () => {
     expect(input.attributes('aria-describedby')).toBe('device-code-help')
   })
 
+  it('is centred on the ground, with the bar and no seats, and its code field the sign-in\'s', async () => {
+    const { wrapper } = await page()
+
+    expect(wrapper.find('.qp-sheet').exists()).toBe(false)
+    expect(wrapper.findAllComponents(DoorSeats)).toHaveLength(0)
+    expect(wrapper.findAllComponents(CodeField)).toHaveLength(1)
+    expect(wrapper.findComponent(ProjectFrame).props('centred')).toBe(true)
+    expect(wrapper.find('h1').element.closest('.text-center')).not.toBeNull()
+    expect(wrapper.find('#device-continue').classes()).toContain('min-h-13')
+  })
+
   it('puts the focus on the field when the page opens', async () => {
     const { wrapper } = await page()
 
@@ -204,6 +218,14 @@ describe('deviceSignInPage, the second step', () => {
     expect(wrapper.find('form').exists()).toBe(false)
     expect(wrapper.find('input').exists()).toBe(false)
     expect(document.activeElement?.tagName).not.toBe('BUTTON')
+  })
+
+  it('has Allow and Deny of one height', async () => {
+    const { wrapper } = await page()
+
+    await review(wrapper)
+
+    expect(['#device-allow', '#device-deny'].map(id => wrapper.find(id).classes().includes('min-h-13'))).toEqual([true, true])
   })
 
   it('puts the focus on the first sentence when it appears, and not on a button', async () => {

@@ -10,7 +10,7 @@ const props = defineProps<{
 <template>
   <div
     data-slot="empty-title"
-    :class="cn('text-lg font-medium tracking-tight', props.class)"
+    :class="cn('qp-heading', props.class)"
   >
     <slot />
   </div>

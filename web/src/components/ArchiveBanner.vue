@@ -15,9 +15,10 @@ import { archivedBanner, restoreAction } from '~/lib/words/projects'
  * The banner on every page of an archived project (the design's 5.2): it reads as it was and takes no new result,
  * and an admin may `Restore` it, which acts at once. The page that holds the banner drops it once the shared list says
  * the project is active again, and the focus goes to the page's heading when the button that held it has left with the banner.
- * A refusal is shown under the sentence, as the text it is.
+ * A refusal is shown under the sentence, as the text it is. A page that says it in words of its own gives them (`words`), and
+ * one that draws something in the banner's place puts the focus there (`restored`).
  */
-const props = defineProps<{ project: components['schemas']['Project'] }>()
+const props = defineProps<{ project: components['schemas']['Project'], words?: string, restored?: () => void }>()
 
 const { can } = useSession()
 const { restore } = useArchiving()
@@ -29,6 +30,8 @@ const busy = ref(false)
 // the page's own heading does not offer until it is made a place the focus may go to.
 async function placeFocus() {
   await nextTick()
+  // Called rather than emitted: the banner has left by now, and a component that has left emits nothing.
+  props.restored?.()
   if (focusLost()) {
     const heading = document.querySelector<HTMLElement>('#main h1')
     heading?.setAttribute('tabindex', '-1')
@@ -51,10 +54,10 @@ async function restoreProject() {
 </script>
 
 <template>
-  <div data-slot="archive-banner" class="bg-muted text-foreground mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-4 py-3 text-sm">
-    <Archive class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
-    <p class="min-w-0 flex-1">
-      {{ archivedBanner }}
+  <div data-slot="archive-banner" class="qp-sheet text-card-foreground flex flex-wrap items-center gap-x-4 gap-y-3 px-7 py-4 text-[0.9375rem]">
+    <Archive class="text-muted-foreground size-[1.125rem] shrink-0" aria-hidden="true" />
+    <p class="min-w-0 flex-[1_1_13.75rem] wrap-anywhere">
+      <ShownText :text="words ?? archivedBanner" />
     </p>
     <Button v-if="mayRestore" type="button" variant="outline" size="sm" :busy="busy" @click="restoreProject">
       {{ restoreAction }}

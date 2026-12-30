@@ -54,12 +54,18 @@ function asset(fileName: string, source: string | Uint8Array): [string, Rolldown
 
 const fontNames = ['a', 'b'].map(name => `assets/${name}.woff2`)
 
-// A bundle holds the budget's two font files, unless the test gives fonts of its own.
+const signInPageNames = ['SignInPage', 'LocalSignInPage', 'NoRolePage']
+
+// A bundle holds the budget's two font files and the pages a person signs in on, unless the test gives its own of either.
 function bundleOf(...entries: [string, Rolldown.OutputChunk | Rolldown.OutputAsset][]): Bundle {
-  const withFonts = entries.some(([fileName]) => fileName.endsWith('.woff2'))
-    ? entries
-    : [...entries, ...fontNames.map(name => asset(name, new Uint8Array(10)))]
-  return Object.fromEntries(withFonts) as Bundle
+  const fonts = entries.some(([fileName]) => fileName.endsWith('.woff2'))
+    ? []
+    : fontNames.map(name => asset(name, new Uint8Array(10)))
+  const facades = entries.flatMap(([, output]) => output.type === 'chunk' && output.facadeModuleId ? [output.facadeModuleId] : [])
+  const doors = signInPageNames
+    .filter(page => !facades.some(facade => facade.endsWith(`/pages/${page}.vue`)))
+    .map(page => chunk(`assets/${page}.js`, page, { isDynamicEntry: true, facadeModuleId: `/app/web/src/pages/${page}.vue` }))
+  return Object.fromEntries([...entries, ...fonts, ...doors]) as Bundle
 }
 
 describe('the build\'s budget', () => {
@@ -99,7 +105,7 @@ describe('the build\'s budget', () => {
 
     const { weights } = measure(bundle, cleanIndex)
 
-    expect(Object.keys(weights.pages)).toEqual(['QueuePage'])
+    expect(Object.keys(weights.pages).toSorted()).toEqual(['LocalSignInPage', 'NoRolePage', 'QueuePage', 'SignInPage'])
     expect(weights.pages.QueuePage).toBe((gzipped(page) + gzipped(own)) / 1024)
     expect(weights.shell).toBe((gzipped(entry) + gzipped(shared)) / 1024)
   })
@@ -200,6 +206,34 @@ describe('the build\'s budget', () => {
     const { problems } = measure(bundle, cleanIndex)
 
     expect(problems).toEqual(['assets/a.js is of the shell and imports assets/charts.js: the charts load with the page that draws them, not with the shell.'])
+  })
+
+  it.each(signInPageNames)('names the sign-in page %s when the build has none of its own, which nothing would check', (missing) => {
+    const bundle = bundleOf(chunk('assets/index.js', 'entry', { isEntry: true }))
+    delete bundle[`assets/${missing}.js`]
+
+    expect(measure(bundle, cleanIndex).problems).toEqual([`build/checks.ts lists the sign-in page ${missing}, and the build has no page of that name: give the list the page's name as it is now, or take the name out.`])
+  })
+
+  it.each(signInPageNames)('names the page %s reaching the charts, whichever chunk leads there', (page) => {
+    const bundle = bundleOf(
+      chunk('assets/index.js', 'entry', { isEntry: true }),
+      chunk('assets/door.js', 'page', { name: page, isDynamicEntry: true, facadeModuleId: `/app/web/src/pages/${page}.vue`, imports: ['assets/seats.js'] }),
+      chunk('assets/seats.js', 'seats', { imports: ['assets/charts.js'] }),
+      chunk('assets/charts.js', 'charts', { name: 'charts' }),
+    )
+
+    expect(measure(bundle, cleanIndex).problems).toEqual([`assets/seats.js is of the page ${page} and imports assets/charts.js: a sign-in page draws no chart.`])
+  })
+
+  it('lets every other page reach the charts it draws', () => {
+    const bundle = bundleOf(
+      chunk('assets/index.js', 'entry', { isEntry: true }),
+      chunk('assets/dashboard.js', 'page', { name: 'DashboardPage', isDynamicEntry: true, facadeModuleId: '/app/web/src/pages/DashboardPage.vue', imports: ['assets/charts.js'] }),
+      chunk('assets/charts.js', 'charts', { name: 'charts' }),
+    )
+
+    expect(measure(bundle, cleanIndex).problems).toEqual([])
   })
 
   it('weighs the css and the fonts', () => {

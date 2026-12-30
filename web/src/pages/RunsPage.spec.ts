@@ -180,6 +180,16 @@ describe('runsPage', () => {
     expect(graphsHeading(wrapper).isVisible()).toBe(true)
   })
 
+  it('draws no sheet inside the graphs\' own when they did not load', async () => {
+    fake.answer(platformPath, { body: { rows: [row(3)], counts: counts(1) } })
+    fake.answer('GET /v1/stats/runs', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    const { wrapper } = await page()
+    const graphs = graphsHeading(wrapper).element.parentElement!
+
+    expect(graphs.querySelectorAll('[role="alert"]')).toHaveLength(2)
+    expect(graphs.querySelectorAll('.qp-sheet .qp-sheet')).toHaveLength(0)
+  })
+
   it('draws the runs as a table of the design\'s columns, newest first, each leading to its run by the link of its first cell', async () => {
     fake.answer(platformPath, { body: { rows: [row(3, { gaps: 2 }), row(2, { view: 'public', new: 0, tokensIn: undefined, tokensOut: undefined }), row(1)], counts: counts(3) } })
     const { wrapper } = await page()

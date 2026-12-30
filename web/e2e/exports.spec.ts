@@ -60,6 +60,8 @@ test('whoever triages saves the findings and the cases of a project, and the aud
   await expect(dialog.getByText('1 case to tune with: 1 true, 0 false.', { exact: true })).toBeVisible()
   await expect(dialog.getByText('No case held out yet.', { exact: true })).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Download the held-out cases', exact: true })).toHaveCount(0)
+  const bench = dialog.getByRole('region', { name: 'Cases for quorum bench', exact: true })
+  await expect(bench.getByRole('listitem').first()).toHaveText('Never tune a prompt or a guideline with the held-out cases.')
 
   const findings = await saves(page, 'Download the findings')
   expect(findings.name).toBe(`${project}.sarif`)

@@ -113,3 +113,17 @@ test('a wrong code says so under the field', async ({ page }) => {
   await expect(code(page)).toHaveValue('BCDF-GHJK')
   await expect(page.locator('[data-step="review"]')).toHaveCount(0)
 })
+
+test('the code field and its button are whole with letters twice the size on a phone, and nothing scrolls sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await openDevicePage(page)
+  await page.evaluate(() => { document.documentElement.style.fontSize = '32px' })
+
+  for (const part of [code(page), page.locator('#device-continue')]) {
+    await part.scrollIntoViewIfNeeded()
+    const box = (await part.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(375)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+})

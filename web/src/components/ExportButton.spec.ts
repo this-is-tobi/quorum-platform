@@ -102,6 +102,21 @@ describe('exportButton', () => {
     expect(bench).toContain('9 of 12 pairs agree')
   })
 
+  it('draws the two files as parts a rule sets apart, each count beside its button, the notes as a list', async () => {
+    await opened()
+
+    for (const name of ['Findings', 'Cases for quorum bench']) {
+      expect([...region(name).classList]).toContain('border-t')
+      expect([...region(name).classList]).not.toContain('rounded-lg')
+    }
+    const row = button('Download the findings')!.parentElement!
+    expect(row.textContent).toContain('41 findings.')
+    expect([...row.classList]).toContain('justify-between')
+    const notes = [...region('Cases for quorum bench').querySelectorAll('li')].map(line => line.textContent?.trim())
+    expect(notes[0]).toBe('Never tune a prompt or a guideline with the held-out cases.')
+    expect([...region('Cases for quorum bench').querySelector('ul')!.classList]).toContain('list-disc')
+  })
+
   it('saves the findings, without those set aside unless they are asked for, and says that the audit log has it', async () => {
     await opened()
 

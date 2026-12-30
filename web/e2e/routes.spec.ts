@@ -9,7 +9,7 @@ import { switcherOf } from './views'
 // address no route owns opens the not-found page inside the shell. Each case is a 0.1.0 address, the path and the
 // search it ends at, and the heading of the page it ends on, which is never the not-found page's.
 
-const notFound = /^Nothing here: /
+const notFound = 'Nothing is at this address'
 
 /** The path and the search the page ends at, once its redirects have run. */
 async function endsAt(page: Page, expected: string) {
@@ -114,7 +114,8 @@ test.describe('on the shared server, as the admin', () => {
     await page.goto('/nothing/here')
 
     await endsAt(page, '/nothing/here')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nothing here: /nothing/here is no page of the platform.')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(notFound)
+    await expect(page.getByRole('main').getByText('/nothing/here', { exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
     await expect(page).toHaveTitle('Nothing here · quorum-platform')
 
@@ -183,7 +184,8 @@ test.describe('on the shared server, as the admin', () => {
   test('draws what a person typed in an address as text, hidden characters made visible', async ({ page }) => {
     await page.goto(`/nothing/${encodeURIComponent(`<b>x</b>${String.fromCharCode(0x202E)}`)}`)
 
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nothing here: /nothing/<b>x</b><U+202E> is no page of the platform.')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(notFound)
+    await expect(page.getByRole('main').getByText('/nothing/<b>x</b><U+202E>', { exact: true })).toBeVisible()
     await expect(page.getByRole('main').locator('b')).toHaveCount(0)
   })
 })
