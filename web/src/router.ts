@@ -3,6 +3,7 @@ import type { ApiProblem } from '~/lib/api'
 import type { components } from '~/types/api'
 import { nextTick } from 'vue'
 import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
+import { slowAfter } from '~/composables/useLoad'
 import { watchPageLoads } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
 import { holdsRole, useSession } from '~/composables/useSession'
@@ -154,8 +155,33 @@ export function placeFocusAfterNavigation(router: Router): void {
   })
 }
 
+// What a page wears while its first draw is still to come: the projects page, whose rows wait for their figures.
+const drawPending = '[data-draw-pending]'
+// A little over `slowAfter`, past which such a page draws what it has: one that never draws does not hold the position.
+const drawWait = slowAfter + 100
+
+// Answers once no page says its first draw is still to come, or at the end of the wait.
+function firstDraw(): Promise<void> {
+  return new Promise((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (document.querySelector(drawPending) === null) {
+        end()
+      }
+    })
+    const late = setTimeout(end, drawWait)
+    function end() {
+      observer.disconnect()
+      clearTimeout(late)
+      resolve()
+    }
+    observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['data-draw-pending'] })
+  })
+}
+
 /**
- * Where the window goes after a navigation. Back and Forward return to where the person was. A change of the query or the
+ * Where the window goes after a navigation. Back and Forward return to where the person was: on a page whose first draw is
+ * still to come, once it is drawn, since there is no place to go back to in a list that is not there. A navigation made
+ * meanwhile is not moved: the router drops the position of a route it has left. A change of the query or the
  * hash alone (the queue's filters) keeps the scroll. A new page opens at the part its link names, when the page holds an
  * element of that id, with the room of `scroll-padding-top` above it, as the focus and the CSS give it; else at its top.
  *
@@ -164,7 +190,7 @@ export function placeFocusAfterNavigation(router: Router): void {
  */
 const scrollAfterNavigation: RouterScrollBehavior = (to, from, saved) => {
   if (saved) {
-    return saved
+    return document.querySelector(drawPending) === null ? saved : firstDraw().then(() => saved)
   }
   if (to.path === from.path) {
     return false

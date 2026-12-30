@@ -110,6 +110,8 @@ async function showArchived(page: Page) {
 /** Opens a project's row menu on the projects page and picks `Archive…`, which asks before it archives. */
 async function askToArchive(page: Page, { project }: Where) {
   await expect(projectRows(page)).toBeVisible()
+  // A slow runner can take longer than the page waits for its figures, and a menu follows its row as they move it.
+  await expect(page.locator('[data-loading]')).toHaveCount(0)
   await page.getByRole('button', { name: `Actions for ${project}`, exact: true }).click()
   await page.getByRole('menuitem', { name: 'Archive…', exact: true }).click()
 }

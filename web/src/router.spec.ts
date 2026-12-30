@@ -1,7 +1,8 @@
 import type { Router } from 'vue-router'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router'
+import { slowAfter } from '~/composables/useLoad'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { api, ApiProblem, onSessionEnded } from '~/lib/api'
@@ -312,6 +313,109 @@ describe('router', () => {
       expect(await scrollBehavior!(at('/projects'), at('/'), null)).toEqual({ top: 0 })
       expect(await scrollBehavior!(at('/projects?q=a'), at('/projects'), null)).toBe(false)
       expect(await scrollBehavior!(at('/projects#add-project'), at('/projects'), null)).toBe(false)
+    })
+
+    // A page whose first draw is still to come, as the projects page says it while its rows wait for their figures.
+    function pendingPage() {
+      const page = document.createElement('section')
+      page.setAttribute('data-draw-pending', '')
+      document.body.append(page)
+      return page
+    }
+
+    // What the router's scroll behaviour answers for a saved position, and when.
+    function askedFor(saved: { left: number, top: number }) {
+      const { scrollBehavior } = createAppRouter(createMemoryHistory()).options
+      const scratch = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:rest(.*)*', component: { render: () => null } }] })
+      const at = (path: string) => ({ ...scratch.resolve(path), name: undefined })
+      const answered: unknown[] = []
+      const position = scrollBehavior!(at('/'), at('/projects/acme'), saved)
+      void Promise.resolve(position).then(given => answered.push(given))
+      return { position, answered }
+    }
+
+    const saved = { left: 0, top: 480 }
+
+    it('answers a saved position at once where no page is still to be drawn, whatever parts of it still read', () => {
+      document.body.append(Object.assign(document.createElement('div'), { innerHTML: '<p data-loading></p>' }))
+
+      expect(askedFor(saved).position).toBe(saved)
+    })
+
+    it('answers a saved position only once the page it came to is drawn', async () => {
+      vi.useFakeTimers()
+      try {
+        const page = pendingPage()
+        const { answered } = askedFor(saved)
+        await flushPromises()
+        expect(answered).toEqual([])
+
+        page.removeAttribute('data-draw-pending')
+        await flushPromises()
+
+        expect(answered).toEqual([saved])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('answers it a little after the page has drawn what it has, for a page that never draws', async () => {
+      vi.useFakeTimers()
+      try {
+        pendingPage()
+        const { answered } = askedFor(saved)
+        await vi.advanceTimersByTimeAsync(slowAfter)
+        expect(answered).toEqual([])
+
+        await vi.advanceTimersByTimeAsync(100)
+
+        expect(answered).toEqual([saved])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([
+      ['moves the window there once the page is drawn', false, [480]],
+      ['does not move a page that was gone to meanwhile', true, []],
+    ])('after Back, %s', async (_, leaves, moved) => {
+      platformOf('oidc', 'admin')
+      const scrolled = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+      const scrollY = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(saved.top)
+      const history = createWebHistory()
+      const router = createAppRouter(history)
+      try {
+        await router.push('/')
+        await router.push('/projects/acme/runs')
+        scrollY.mockReturnValue(0)
+        const page = pendingPage()
+        const back = new Promise<void>((resolve) => {
+          const stop = router.afterEach(() => {
+            stop()
+            resolve()
+          })
+        })
+        router.back()
+        await back
+        await flushPromises()
+        // Every place the window was put at the saved height.
+        const restored = () => scrolled.mock.calls
+          .map((call: unknown[]) => typeof call[0] === 'object' ? (call[0] as ScrollToOptions).top : call[1])
+          .filter(top => top === saved.top)
+        expect(restored()).toEqual([])
+        if (leaves) {
+          await router.push('/projects/acme')
+        }
+
+        page.removeAttribute('data-draw-pending')
+        await flushPromises()
+
+        expect(restored()).toEqual(moved)
+      } finally {
+        history.destroy()
+        scrolled.mockRestore()
+        scrollY.mockRestore()
+      }
     })
 
     it('opens a new page at the part its link names when the page holds it, below the sticky header, and at its top when it holds none', async () => {
