@@ -3,7 +3,7 @@ import type { components } from '~/types/api'
 import { noValue } from './dashboard'
 import { settingsWords } from './projects'
 import { pageNames } from './shell'
-import { count, plural } from './values'
+import { count, listed, plural } from './values'
 
 type Member = components['schemas']['ProjectMember']
 type Source = components['schemas']['RoleSource']
@@ -122,18 +122,22 @@ export const deleteTeamDialog = {
   cancel: 'Keep it',
 } as const
 
-/** A project's members: the page's words, its columns and what the person themselves is told in place of a select. */
+/**
+ * A project's members: the page's words, its columns and what the person themselves is told in place of a select. The
+ * teams' table takes its first two columns from a team's own (`teamColumns`).
+ */
 export const projectMembers = {
-  lead: 'Who can do what on this project. A person holds the highest of the roles below.',
+  lead: (project: string) => `Who can do what on ${project}. A person holds the highest of the roles they are given.`,
   people: 'People',
-  columns: { name: 'Name', identity: 'Identity', role: 'Role here', from: 'From' },
+  columns: { name: 'Name', role: 'Role given here', holds: 'Holds', from: 'From', teamRole: 'Role here' },
   teams: pageNames.teams,
-  you: 'This is you: another admin changes your role.',
+  teamsLead: 'A team\'s role goes to each of its people.',
+  you: 'you: another admin changes it',
   noTeam: 'No team yet: an admin of the organization makes one on the Teams page.',
 } as const
 
 /** The pages of a project's settings: their details, and who holds what on the project. */
-export const settingsPages = { label: settingsWords.title, details: settingsWords.details, members: pageNames.members } as const
+export const settingsPages = { label: settingsWords.title, project: 'Project', members: pageNames.members } as const
 
 /** What a person who cannot read or change who holds what on a project is told they cannot do. */
 export const projectMembersAction = 'see who can do what on this project'
@@ -168,18 +172,17 @@ function sourceOf(source: Source): string {
   }
 }
 
-/** Where a person's roles on a project come from, in the order the platform lists them; a dash for a person with none. */
-export function roleSources(sources: readonly Source[]): string {
-  return sources.length === 0 ? noValue : sources.map(sourceOf).join(', ')
-}
-
-/** What stands under the select of a person who holds more than their own role on the project, and where it comes from; empty for one who does not. */
-export function heldOtherwise({ role, own, sources }: Pick<Member, 'role' | 'own' | 'sources'>): string {
-  const source = sources.find(held => held.from !== 'project' && held.role === role)
-  if (role === own || source === undefined) {
-    return ''
+/**
+ * Where a person's role on a project comes from: each source of the role they hold, then, `over` them, what else they
+ * are given, with where each comes from. A dash for a person with no role.
+ */
+export function heldFrom({ role, sources }: Pick<Member, 'role' | 'sources'>): string {
+  if (sources.length === 0) {
+    return noValue
   }
-  return `They are ${role} from ${sourceOf(source)}${own === 'none' ? '' : ', so this changes nothing'}.`
+  const held = listed(sources.filter(source => source.role === role).map(sourceOf))
+  const under = sources.filter(source => source.role !== role).map(source => `${source.role} from ${sourceOf(source)}`)
+  return under.length === 0 ? held : `${held}, over ${listed(under)}`
 }
 
 /** The toast of a person's own role on a project: a role under the one they hold otherwise is said to leave them there. */

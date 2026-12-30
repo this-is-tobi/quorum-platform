@@ -52,7 +52,11 @@ async function page(options: { me?: ReturnType<typeof person>, slug?: string, li
 
 const input = (wrapper: VueWrapper, label: string) => wrapper.findAll('label').find(candidate => candidate.text() === label)!.element.control as HTMLInputElement
 const saveButton = (wrapper: VueWrapper) => wrapper.findAll('button').find(button => button.text() === 'Save changes')!
-const card = (wrapper: VueWrapper, name: string) => wrapper.findAll('[role="region"]').find(section => section.attributes('aria-label') === name)
+// A part of the page: a section under its heading, which names it.
+const parts = (wrapper: VueWrapper) => wrapper.findAll('section[aria-labelledby]')
+const nameOf = (wrapper: VueWrapper, part: ReturnType<typeof parts>[number]) => wrapper.find(`#${part.attributes('aria-labelledby')}`).text()
+const card = (wrapper: VueWrapper, name: string) => parts(wrapper).find(part => nameOf(wrapper, part) === name)
+const slugLead = 'The slug names the project in addresses and in CI\'s trust, and never changes: '
 const read = (wrapper: VueWrapper) => wrapper.findAll('dt').map(term => [term.text(), term.element.nextElementSibling?.textContent])
 
 async function type(wrapper: VueWrapper, label: string, value: string) {
@@ -96,8 +100,9 @@ describe('projectSettingsPage', () => {
   it('links the project\'s members to a role that can read them, and draws no link to one that cannot', async () => {
     const theirs = { ...payments, role: 'admin' as const, permissions: ['projects.read', 'members.read'] }
     const wrapper = await page({ me: { ...person([]), role: '', projects: 1 }, list: [theirs] })
+    expect(wrapper.get('nav').attributes('aria-label')).toBe('Settings')
     expect(wrapper.get('nav').findAll('a').map(link => [link.text(), link.attributes('href'), link.attributes('aria-current')])).toEqual([
-      ['Details', '/projects/acme-payments/settings', 'page'],
+      ['Project', '/projects/acme-payments/settings', 'page'],
       ['Members', '/projects/acme-payments/settings/members', undefined],
     ])
     wrapper.unmount()
@@ -105,16 +110,16 @@ describe('projectSettingsPage', () => {
     expect((await page({ me: viewer })).find('nav').exists()).toBe(false)
   })
 
-  it('titles the page Settings, with the card Details holding the four fields', async () => {
+  it('titles the page Settings, with Details holding the three fields, its heading and lead over the sheet', async () => {
     const wrapper = await page()
 
     expect(wrapper.find('h1').text()).toBe('Settings')
     const details = card(wrapper, 'Details')!
     expect(details.find('h2').text()).toBe('Details')
     expect(details.findAll('label').map(label => label.text())).toEqual(['Name', 'Repository', 'Default branch'])
-    expect(details.find('dt').text()).toBe('Slug')
-    expect([input(wrapper, 'Name').value, input(wrapper, 'Repository').value, input(wrapper, 'Default branch').value, details.find('dd').text()]).toEqual(['Acme payments', 'https://code.example.com/acme/payments', 'main', 'acme-payments'])
-    expect(card(wrapper, 'Details')!.attributes('aria-labelledby')).toBeUndefined()
+    expect([input(wrapper, 'Name').value, input(wrapper, 'Repository').value, input(wrapper, 'Default branch').value]).toEqual(['Acme payments', 'https://code.example.com/acme/payments', 'main'])
+    expect(details.find('.qp-sheet h2').exists()).toBe(false)
+    expect(details.find('.qp-sheet form').exists()).toBe(true)
   })
 
   it('keeps Save busy, and unavailable, for as long as the save runs, though the form is dirty the whole time', async () => {
@@ -149,19 +154,17 @@ describe('projectSettingsPage', () => {
     expect(saveButton(wrapper).attributes('aria-busy')).toBeUndefined()
   })
 
-  it('lets an admin edit the name, the repository and the default branch, and never the slug, which says why', async () => {
+  it('lets an admin edit the name, the repository and the default branch, and never the slug, which the lead says', async () => {
     const wrapper = await page()
 
     expect(['Name', 'Repository', 'Default branch'].map(label => input(wrapper, label).readOnly)).toEqual([false, false, false])
     expect(card(wrapper, 'Details')!.findAll('input').map(field => field.element.id)).toEqual(['settings-name', 'settings-repository', 'settings-branch'])
-    const slug = wrapper.find('dd')
+    const lead = card(wrapper, 'Details')!.find('h2 + p')
+    expect(lead.text()).toBe(`${slugLead}acme-payments.`)
+    const slug = lead.find('[data-shown-text]')
     expect(slug.text()).toBe('acme-payments')
     expect(slug.classes()).toContain('font-mono')
-    expect(slug.find('[data-shown-text]').exists()).toBe(true)
-    const note = wrapper.find('[data-slot="field-description"]')
-    expect(note.text()).toBe('The slug names the project in addresses and in CI\'s trust: it does not change.')
-    expect(slug.attributes('aria-describedby')).toBe(note.attributes('id'))
-    expect(slug.element.closest('dl')!.nextElementSibling).toBe(note.element)
+    expect(card(wrapper, 'Details')!.find('dl').exists()).toBe(false)
   })
 
   it('saves what changed, alone, says Saved. and reads the projects again', async () => {
@@ -241,12 +244,13 @@ describe('projectSettingsPage', () => {
     it('reads the same values, read-only, with no Save changes and no archive card', async () => {
       const wrapper = await page({ me: viewer })
 
-      expect(read(wrapper)).toEqual([['Name', 'Acme payments'], ['Repository', 'https://code.example.com/acme/payments'], ['Default branch', 'main'], ['Slug', 'acme-payments']])
-      expect(wrapper.text()).toContain('The slug names the project in addresses and in CI\'s trust: it does not change.')
+      expect(read(wrapper)).toEqual([['Name', 'Acme payments'], ['Repository', 'https://code.example.com/acme/payments'], ['Default branch', 'main']])
+      expect(card(wrapper, 'Details')!.find('h2 + p').text()).toBe(`${slugLead}acme-payments.`)
+      expect(card(wrapper, 'Details')!.find('.qp-sheet dl').exists()).toBe(true)
       expect(wrapper.find('input').exists()).toBe(false)
       expect(wrapper.text()).not.toContain('Save changes')
       expect(card(wrapper, 'Archive')).toBeUndefined()
-      expect(wrapper.text()).not.toContain('Archive this project…')
+      expect(wrapper.text()).not.toContain('Archive Acme payments')
     })
   })
 
@@ -256,7 +260,7 @@ describe('projectSettingsPage', () => {
     const headings = wrapper.findAll('h1, h2, h3, h4, h5, h6')
     expect(headings.filter(heading => heading.element.querySelector('h1, h2, h3, h4, h5, h6') !== null)).toEqual([])
     expect(headings.filter(heading => heading.element.parentElement?.closest('h1, h2, h3, h4, h5, h6') != null)).toEqual([])
-    for (const name of ['Details', 'Results from CI', 'Archive']) {
+    for (const name of ['Details', 'Results from CI', 'Rules', 'Archive']) {
       const own = card(wrapper, name)!.findAll('h1, h2, h3, h4, h5, h6')
       expect(own.map(heading => [heading.element.tagName, heading.text()])).toEqual([['H2', name]])
     }
@@ -264,10 +268,10 @@ describe('projectSettingsPage', () => {
   })
 
   describe('the card Results from CI', () => {
-    it('stands between Details and Archive, headed by the anchor the dashboard links to', async () => {
+    it('stands between Details and Rules, headed by the anchor the dashboard links to', async () => {
       const wrapper = await page()
 
-      expect(wrapper.findAll('[role="region"]').map(region => region.attributes('aria-label'))).toEqual(['Details', 'Results from CI', 'Archive'])
+      expect(parts(wrapper).map(part => nameOf(wrapper, part))).toEqual(['Details', 'Results from CI', 'Rules', 'Archive'])
       expect(wrapper.find('h2#results-from-ci').text()).toBe('Results from CI')
       expect(fake.made('GET /v1/projects/acme-payments/trust-bindings')).toHaveLength(1)
     })
@@ -285,7 +289,7 @@ describe('projectSettingsPage', () => {
       fake.answer('GET /v1/projects/acme-legacy/trust-bindings', { body: { items: [{ name: 'ci', issuer: github, repository: 'example/project', repositoryId: 74, ownerId: 65, workflow: '.github/workflows/quorum.yml', events: ['push'], createdAt: '2026-12-10T09:00:00Z', updatedAt: '2026-12-10T09:00:00Z' }], issuers: [github], project: 'acme-legacy', submitURL: 'https://platform.example.com' } })
       const wrapper = await page({ slug: 'acme-legacy' })
 
-      expect(card(wrapper, 'Results from CI')!.text()).toContain('ci: example/project')
+      expect(card(wrapper, 'Results from CI')!.find('ol[aria-label="Trust binding ci"]').text()).toContain('example/project')
       expect(card(wrapper, 'Results from CI')!.find('button').exists()).toBe(false)
     })
 
@@ -297,7 +301,7 @@ describe('projectSettingsPage', () => {
       await router.push('/projects/acme-web/settings')
       await flushPromises()
 
-      expect(card(wrapper, 'Results from CI')!.text()).toContain('ci: example/web')
+      expect(card(wrapper, 'Results from CI')!.find('ol[aria-label="Trust binding ci"]').text()).toContain('example/web')
       expect(card(wrapper, 'Results from CI')!.text()).not.toContain('No trust binding yet.')
     })
   })
@@ -358,14 +362,24 @@ describe('projectSettingsPage', () => {
   })
 
   describe('the card Archive', () => {
-    it('says what archiving keeps and refuses, for an admin, with Archive this project…', async () => {
+    it('says what archiving keeps and refuses, for an admin, with a button that names the project, on no sheet', async () => {
       const wrapper = await page()
 
       const archive = card(wrapper, 'Archive')!
       expect(archive.find('h2').text()).toBe('Archive')
       expect(archive.text()).toContain('Archiving keeps every finding, run and decision readable, and refuses new results until the project is restored.')
-      expect(archive.find('button').text()).toBe('Archive this project…')
+      expect(archive.find('button').text()).toBe('Archive Acme payments')
       expect(archive.find('button').attributes('type')).toBe('button')
+      expect(archive.find('button').classes()).toContain('text-destructive')
+      // A long name takes two lines, which keep clear of the pill's edge, and one line keeps the button's 44 pixels.
+      expect(archive.find('button').classes()).toEqual(expect.arrayContaining(['h-auto', 'min-h-11', 'py-2']))
+      expect(archive.find('.qp-sheet').exists()).toBe(false)
+    })
+
+    it('draws a name that holds a hidden character as the text it is', async () => {
+      const wrapper = await page({ list: [{ ...payments, name: `Ac${String.fromCharCode(0x202E)}me` }] })
+
+      expect(card(wrapper, 'Archive')!.find('button').text()).toBe('Archive Ac<U+202E>me')
     })
 
     it('asks in the alert dialog, and archives the project on Archive', async () => {
@@ -389,7 +403,8 @@ describe('projectSettingsPage', () => {
     it('reads its values read-only, since the platform refuses a change, and draws no archive card', async () => {
       const wrapper = await page({ slug: 'acme-legacy' })
 
-      expect(read(wrapper)).toEqual([['Name', 'Acme legacy'], ['Repository', 'https://code.example.com/acme/payments'], ['Default branch', 'main'], ['Slug', 'acme-legacy']])
+      expect(read(wrapper)).toEqual([['Name', 'Acme legacy'], ['Repository', 'https://code.example.com/acme/payments'], ['Default branch', 'main']])
+      expect(card(wrapper, 'Details')!.find('h2 + p').text()).toBe(`${slugLead}acme-legacy.`)
       expect(wrapper.find('input').exists()).toBe(false)
       expect(wrapper.text()).not.toContain('Save changes')
       expect(card(wrapper, 'Archive')).toBeUndefined()
@@ -507,7 +522,7 @@ describe('projectSettingsPage', () => {
       expect(card(wrapper, 'Archive')).toBeDefined()
     })
 
-    it('gives the focus back to Archive this project… when it is cancelled', async () => {
+    it('gives the focus back to the button that asked when it is cancelled', async () => {
       answerAsThePlatformDoes()
       content()
       const wrapper = await page()

@@ -69,6 +69,11 @@ export function compactCount(n: number): string {
   return `${scaled < 10 ? Math.round(scaled * 10) / 10 : Math.round(scaled)}${suffixes[unit]}`
 }
 
+/** Several things as a sentence lists them: `a`, `a and b`, `a, b and c`. */
+export function listed(items: readonly string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+}
+
 /** A count with its noun, which is plural but at 1: `1 finding`, `2 findings`. */
 export function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`

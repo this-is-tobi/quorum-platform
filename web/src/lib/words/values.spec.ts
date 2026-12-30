@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asOf, commitWords, compactCount, count, counted, countInWords, dollars, duration, durationTick, localDateTime, localTime, numbered, plural, relativeTime, sizeWords, startingCapital, usd } from './values'
+import { asOf, commitWords, compactCount, count, counted, countInWords, dollars, duration, durationTick, listed, localDateTime, localTime, numbered, plural, relativeTime, sizeWords, startingCapital, usd } from './values'
 
 describe('duration', () => {
   it.each([
@@ -190,6 +190,12 @@ describe('counted', () => {
     [1204, '1,204 findings'],
   ])('groups %i in threes beside its noun', (n, words) => {
     expect(counted(n, 'finding')).toBe(words)
+  })
+})
+
+describe('listed', () => {
+  it('joins several things as a sentence lists them, and says nothing of none', () => {
+    expect([listed([]), listed(['a']), listed(['a', 'b']), listed(['a', 'b', 'c'])]).toEqual(['', 'a', 'a and b', 'a, b and c'])
   })
 })
 

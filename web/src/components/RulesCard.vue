@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
 import { computed, nextTick, ref, watch } from 'vue'
+import RunMark from '~/components/marks/RunMark.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
@@ -16,11 +17,12 @@ import { deniedWords, failureWords, problemTitle } from '~/lib/words/problems'
 import { rulesCard, rulesRuns } from '~/lib/words/rules'
 
 /**
- * A project's `Rules` card on its settings page (the design's 5.2): the rule that resolves a finding once complete runs on the
- * default branch no longer see it, which every role that reads the project reads and an admin sets. The rule is a checkbox and a
- * count, a text input with the numeric keypad read as the sentence it ends (`Resolve a finding after [3] complete runs on main that
- * do not see it`), with the bounds said under it; a role that cannot set it is told the rule in a sentence instead, with no field
- * and no button, and which role can. An archived project takes no change to its rule, so it is told the same sentence, and a
+ * A project's `Rules` on its settings page (the design's 5.2): the rule that resolves a finding once complete runs on the
+ * default branch no longer see it, which every role that reads the project reads and an admin sets. The rule is one sentence
+ * with a checkbox before it and, in it, a text input with the numeric keypad (`Resolve a finding after [3] complete runs on
+ * main that do not see it`); under it, hidden from a screen reader since the sentence says it, a ring for each of those runs
+ * and then what becomes of the finding, drawn while the rule is on and its count is one the platform takes; then the bounds.
+ * A role that cannot set it is told the rule in a sentence instead, with no field and no button, and which role can. An archived project takes no change to its rule, so it is told the same sentence, and a
  * project with no default branch has no run to count and is told to set the branch first. The card says what a review must do for
  * a push to count, with the link to quorum's section on it.
  *
@@ -86,6 +88,15 @@ function asRuns(text: string): number {
   return /^\d{1,5}$/.test(trimmed) ? Number(trimmed) : 0
 }
 
+// Past this many the rings are a count to read, not to see.
+const mostRings = 6
+const picture = computed(() => {
+  const runs = asRuns(draft.value)
+  return on.value && runs >= rulesRuns.min && runs <= rulesRuns.max ? { rings: Math.min(runs, mostRings), more: Math.max(0, runs - mostRings) } : undefined
+})
+// The short line from one step to the next, level with the marks and not with their words.
+const link = 'mt-2 w-6.5 border-t-2 border-input'
+
 async function save() {
   if (busy.value) {
     return
@@ -117,38 +128,40 @@ async function save() {
 </script>
 
 <template>
-  <section aria-labelledby="rules-title" class="qp-sheet text-card-foreground p-5">
-    <h2 id="rules-title" class="qp-heading mb-4">
-      {{ rulesCard.title }}
-    </h2>
-
-    <div class="grid gap-4 text-sm">
-      <p class="text-muted-foreground">
+  <section aria-labelledby="rules-title" class="flex flex-col gap-4">
+    <div>
+      <h2 id="rules-title" class="qp-heading">
+        {{ rulesCard.title }}
+      </h2>
+      <p class="mt-1 max-w-[70ch] text-muted-foreground">
         {{ rulesCard.lead }}<template v-if="branch !== ''">
           {{ ' ' }}<ShownText :text="rulesCard.complete(branch)" />
         </template>
       </p>
+    </div>
 
+    <div class="qp-sheet grid gap-4 px-4.5 py-5 text-card-foreground min-[940px]:px-7 min-[940px]:py-6">
       <p v-if="branch === ''">
         {{ rulesCard.noBranch }}
       </p>
 
       <ProblemNotice v-else-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
       <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
-      <p v-else-if="load.data.value === undefined" role="status" class="text-muted-foreground min-h-5">
+      <p v-else-if="load.data.value === undefined" role="status" class="min-h-5 text-sm text-muted-foreground">
         <ShownText v-if="load.words.value" :text="load.words.value" />
       </p>
-      <p v-else-if="!mayWrite">
+      <p v-else-if="!mayWrite" class="text-lg wrap-anywhere">
         <ShownText :text="rulesCard.holds(load.data.value.resolveAfterRuns, branch)" />
       </p>
 
       <form v-else class="grid gap-4" novalidate @submit.prevent="save">
         <Field>
-          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Checkbox id="rules-on" v-model="on" class="size-6" />
-            <FieldLabel id="rules-after" for="rules-on" class="w-auto">
+          <div data-sentence class="text-lg/[2.4] wrap-anywhere">
+            <Checkbox id="rules-on" v-model="on" class="mr-3 size-6 align-middle" />
+            <FieldLabel id="rules-after" for="rules-on" class="inline w-auto align-middle text-lg font-normal leading-[inherit]">
               {{ rulesCard.resolveAfter }}
             </FieldLabel>
+            {{ ' ' }}
             <Input
               id="rules-runs"
               v-model="draft"
@@ -156,22 +169,35 @@ async function save() {
               pattern="[0-9]*"
               autocomplete="off"
               spellcheck="false"
-              class="w-20 font-mono"
+              class="inline-block w-16.5 px-2 text-center align-middle text-lg font-semibold md:text-lg"
               aria-labelledby="rules-after rules-unit"
               :disabled="!on"
               :aria-invalid="runsRefused ? true : undefined"
               :aria-describedby="describedBy"
             />
-            <span id="rules-unit"><ShownText :text="rulesCard.runsOn(branch)" /></span>
+            {{ ' ' }}
+            <span id="rules-unit" class="align-middle"><ShownText :text="rulesCard.runsOn(branch)" /></span>
           </div>
           <FieldError v-if="runsRefused" id="rules-runs-error">
             <ShownText :text="refusal?.title ?? ''" />
           </FieldError>
         </Field>
-        <p id="rules-range" class="text-muted-foreground text-xs/4">
+        <!-- A picture of the sentence above, which alone says the rule. -->
+        <div v-if="picture" data-picture aria-hidden="true" class="flex flex-wrap items-start gap-y-2 text-[13px]">
+          <span v-for="ring in picture.rings" :key="ring" class="flex items-start">
+            <span data-ring class="flex flex-col items-center gap-1 px-0.5 text-muted-foreground"><RunMark state="unread" />{{ rulesCard.notSeen }}</span>
+            <span :class="link" />
+          </span>
+          <span v-if="picture.more > 0" class="flex items-start">
+            <span class="px-1 text-muted-foreground">{{ rulesCard.andMore(picture.more) }}</span>
+            <span :class="link" />
+          </span>
+          <span data-resolved class="flex flex-col items-center gap-1 px-0.5"><RunMark state="whole" />{{ rulesCard.resolved }}</span>
+        </div>
+        <p id="rules-range" class="text-xs/4 text-muted-foreground">
           {{ rulesCard.range }}
         </p>
-        <p v-if="formRefusal" role="alert" class="text-destructive">
+        <p v-if="formRefusal" role="alert" class="text-sm text-destructive">
           <ShownText :text="formRefusal" />
         </p>
         <div>
@@ -181,13 +207,13 @@ async function save() {
         </div>
       </form>
 
-      <p v-if="showsRole" class="text-muted-foreground">
+      <p v-if="showsRole" class="text-sm text-muted-foreground">
         {{ deniedWords(denied) }}
       </p>
 
-      <p class="text-muted-foreground text-xs/4">
+      <p class="text-xs/5 text-muted-foreground">
         {{ rulesCard.needs }}
-        <a :href="rulesCard.guide.href" rel="noopener noreferrer" referrerpolicy="no-referrer" class="inline-flex min-h-6 items-center text-foreground underline underline-offset-3">{{ rulesCard.guide.text }}</a>
+        <a :href="rulesCard.guide.href" rel="noopener noreferrer" referrerpolicy="no-referrer" class="inline-flex min-h-6 items-center underline underline-offset-3">{{ rulesCard.guide.text }}</a>
       </p>
     </div>
   </section>

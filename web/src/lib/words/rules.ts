@@ -1,3 +1,5 @@
+import { count } from './values'
+
 /** The runs a rule resolves after, which the platform allows: from the second to the twentieth, and the count the card starts with. */
 export const rulesRuns = { min: 2, max: 20, default: 3 } as const
 
@@ -13,6 +15,10 @@ export const rulesCard = {
   resolveAfter: 'Resolve a finding after',
   runsOn: (branch: string) => `complete runs on ${branch} that do not see it`,
   range: `${rulesRuns.min} to ${rulesRuns.max} complete runs.`,
+  // The picture of the sentence: a ring for each complete run that does not see the finding, then what becomes of it.
+  notSeen: 'not seen',
+  resolved: 'resolved',
+  andMore: (runs: number) => `and ${count(runs)} more`,
   needs: 'A rule needs a review that runs on every push to the default branch: the workflow\'s push trigger names the project\'s default branch. A push counts for a finding only when it reviewed the finding\'s file whole.',
   guide: {
     text: 'Reviewing pushes to the default branch',

@@ -182,6 +182,9 @@ test.describe('against a platform of its own that trusts a CI forge', () => {
     await rule(page).getByRole('button', { name: 'Save', exact: true }).click()
     await expect(said(page, 'Saved.')).toBeVisible()
     await expect(rule(page).locator('#rules-on')).toHaveAttribute('aria-checked', 'true')
+    // The picture of the sentence: a ring for each of the three runs, then the mark of what becomes of the finding.
+    await expect(rule(page).locator('[data-ring]')).toHaveCount(3)
+    await expect(rule(page).locator('[data-resolved]')).toHaveText('resolved')
     expect(await (await local.get(`/v1/projects/${project}/rules`)).json()).toEqual({ resolveAfterRuns: 3, defaultBranch: 'main' })
 
     // Two complete runs that do not see it leave it open: it is not resolved before the third.

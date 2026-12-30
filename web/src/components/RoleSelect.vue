@@ -14,7 +14,8 @@ import { roleNotSent, roleOptions } from '~/lib/words/settings'
  * project. `give` asks the platform and throws what refuses it: the refusal is then said under the select, tied to it, and
  * the select shows the role the platform holds again and keeps the focus. A role is an act on access, so a person whose sign-in
  * is not recent is asked to confirm it is them first, and the select shows the role held meanwhile. A page of several names in `refused` the one
- * select that shows a refusal, so that choosing in another takes it away. `note` stands under the select, and describes it.
+ * select that shows a refusal, so that choosing in another takes it away. `describedby` names what the page says beside the
+ * select of what it changes, which describes it too.
  */
 const props = withDefaults(defineProps<{
   id: string
@@ -25,8 +26,8 @@ const props = withDefaults(defineProps<{
   give: (role: RoleOption['role']) => Promise<void>
   /** What a person whose role cannot give one is told. */
   denied: Denied
-  note?: string
-}>(), { options: () => roleOptions, note: '' })
+  describedby?: string
+}>(), { options: () => roleOptions, describedby: '' })
 const refused = defineModel<string>('refused', { default: '' })
 const { before } = useStepUp()
 
@@ -35,7 +36,7 @@ const shown = computed(() => refused.value === props.id ? refusal.value : '')
 // A select put back to the role held is a new element, since a native select keeps what a person chose.
 const resets = ref(0)
 const held = computed(() => props.options.find(option => option.role === props.role)?.word ?? props.role)
-const describedBy = computed(() => [shown.value === '' ? '' : `${props.id}-refusal`, props.note === '' ? '' : `${props.id}-note`].filter(Boolean).join(' ') || undefined)
+const describedBy = computed(() => [shown.value === '' ? '' : `${props.id}-refusal`, props.describedby].filter(Boolean).join(' ') || undefined)
 
 function choose(word: string) {
   const role = props.options.find(option => option.word === word)?.role
@@ -79,9 +80,6 @@ async function ask(role: RoleOption['role']) {
     </NativeSelect>
     <p v-if="shown !== ''" :id="`${id}-refusal`" role="alert" class="text-destructive text-xs/4 whitespace-normal">
       <ShownText :text="shown" />
-    </p>
-    <p v-if="note !== ''" :id="`${id}-note`" class="text-muted-foreground text-xs/4 whitespace-normal max-sm:text-right">
-      <ShownText :text="note" />
     </p>
   </div>
 </template>

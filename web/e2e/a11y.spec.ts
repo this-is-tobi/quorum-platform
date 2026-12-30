@@ -564,7 +564,7 @@ test.describe('the views of the shared server', () => {
       await toldApart(page.getByRole('tab', { selected: true }), page.getByRole('tab', { selected: false }), 'the projects\' tabs')
       await open(page, viewNamed('project-settings'), shared)
       const settings = page.getByRole('navigation', { name: 'Settings', exact: true })
-      await toldApart(settings.getByRole('link', { name: 'Details', exact: true }), settings.getByRole('link', { name: 'Members', exact: true }), 'the settings\' links')
+      await toldApart(settings.getByRole('link', { name: 'Project', exact: true }), settings.getByRole('link', { name: 'Members', exact: true }), 'the settings\' links')
       const bar = page.getByRole('navigation', { name: 'Main', exact: true })
       await toldApart(bar.getByRole('link', { name: 'Settings', exact: true }), bar.getByRole('link', { name: 'Runs', exact: true }), 'the bar\'s pages')
 

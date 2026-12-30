@@ -1,7 +1,7 @@
 import type { components } from '~/types/api'
 import { commitURL, pullRequestURL, repositoryURL, runURL } from '~/lib/forge'
+import { listed } from './values'
 
-type Binding = components['schemas']['Binding']
 type CIClaims = components['schemas']['CIClaims']
 
 /** The settings card's title. Its anchor is the shell's words, since the dashboard links to it. */
@@ -31,28 +31,41 @@ export function hasNameShape(name: string): boolean {
 /** What a role that cannot read the trust of a project is told it cannot do (the sentence is `deniedWords`'). */
 export const manageAction = 'manage CI\'s trust'
 
-/** The row's buttons: the visible word, and the name that says whose it is (it begins with the word, WCAG 2.5.3). */
-export const editBinding = 'Edit'
-export const removeBinding = 'Remove'
-
-export function editName(name: string): string {
-  return `Edit the trust binding ${name}`
+/** A binding's buttons, which name it, so that the same word on two bindings is two names (each begins with the word, WCAG 2.5.3). */
+export function editBinding(name: string): string {
+  return `Edit ${name}`
 }
 
-export function removeName(name: string): string {
-  return `Remove the trust binding ${name}`
+export function removeBinding(name: string): string {
+  return `Remove ${name}`
+}
+
+/** The title of the dialog that edits a binding. */
+export function editName(name: string): string {
+  return `Edit the trust binding ${name}`
 }
 
 /** What a binding says while it cannot match a token: no issuer is trusted, or its own is not any more. */
 export const inactiveNoIssuer = 'Inactive: this platform trusts no CI issuer.'
 export const inactiveIssuer = 'Inactive: its issuer is not trusted here any more.'
 
-/**
- * A binding as the card lists it: its name, the repository as an admin wrote it, the ids a token is matched on, the
- * workflow and the events, in the order the platform keeps them.
- */
-export function bindingLine(binding: Binding): string {
-  return `${binding.name}: ${binding.repository} (repository id ${binding.repositoryId}, owner id ${binding.ownerId}) · ${binding.workflow} · ${binding.events.join(', ')}`
+/** The name of the list a screen reader reads a binding as: what a token must claim, then the project it sends to. */
+export function bindingList(name: string): string {
+  return `Trust binding ${name}`
+}
+
+/** The two ids a token is matched on, whole: an id is a name, and a name is not grouped. */
+export function repositoryIdWords(id: number): string {
+  return `repository id ${id}`
+}
+
+export function ownerIdWords(id: number): string {
+  return `owner id ${id}`
+}
+
+/** The events a token's job may have run on, in the order the platform keeps them. */
+export function onEvents(events: readonly string[]): string {
+  return `on ${listed(events)}`
 }
 
 /** What the card says of the project's CI submissions while none arrived. */
@@ -69,6 +82,11 @@ export function submissionRun(run: number): string {
  */
 export function lastSubmissionParts(run: number): { before: string, run: string, between: string } {
   return { before: 'Last submission: ', run: submissionRun(run), between: ', ' }
+}
+
+/** What the third box of a project's one binding says of its last submission, in the parts it draws. */
+export function lastSentParts(run: number): { before: string, run: string, between: string } {
+  return { before: 'last sent ', run: submissionRun(run), between: ', ' }
 }
 
 /** The last submission's line as plain text; `time` is the words of its time. */

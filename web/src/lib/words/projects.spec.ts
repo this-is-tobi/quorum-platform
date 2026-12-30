@@ -78,19 +78,19 @@ describe('the projects page\'s words', () => {
   })
 
   it('words a project\'s settings', () => {
+    expect(settingsWords.archiveButton('payments')).toBe('Archive payments')
     expect(settingsWords).toEqual({
       title: 'Settings',
       details: 'Details',
       name: 'Name',
       repository: 'Repository',
       defaultBranch: 'Default branch',
-      slug: 'Slug',
-      slugNote: 'The slug names the project in addresses and in CI\'s trust: it does not change.',
+      slugLead: 'The slug names the project in addresses and in CI\'s trust, and never changes: ',
       save: 'Save changes',
       saved: 'Saved.',
       archive: 'Archive',
       archiveNote: 'Archiving keeps every finding, run and decision readable, and refuses new results until the project is restored.',
-      archiveButton: 'Archive this project…',
+      archiveButton: expect.any(Function),
     })
   })
 

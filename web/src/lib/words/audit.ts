@@ -2,7 +2,7 @@ import type { RouteLocationNamedRaw } from 'vue-router'
 import type { components } from '~/types/api'
 import { reasonWords } from './judgement'
 import { pageNames } from './shell'
-import { count, numbered, plural } from './values'
+import { count, listed, numbered, plural } from './values'
 
 export type AuditEntry = components['schemas']['AuditEntry']
 type Action = AuditEntry['action']
@@ -88,9 +88,6 @@ const whole = (entry: AuditEntry, key: string) => typeof entry.detail[key] === '
 const teamOf = (entry: AuditEntry) => `the team ${entry.object.name ?? text(entry, 'team')}`.trimEnd()
 const numberOf = (noun: string, n: number | string | undefined) => n === undefined || n === '' ? `a ${noun}` : `${noun} ${numbered(Number(n))}`
 const people = (n: number) => `${count(n)} ${n === 1 ? 'person' : 'people'}`
-
-/** Several things as a sentence lists them: `a`, `a and b`, `a, b and c`. */
-const listed = (items: string[]) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
 
 function roleChange(entry: AuditEntry, whom: string): string {
   const [from, to] = [text(entry, 'from'), text(entry, 'to')]

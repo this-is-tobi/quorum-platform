@@ -158,6 +158,13 @@ test('gives a person a project through a team, and takes it away with the team',
   const row = card('People').getByRole('row', { name: people.outsider.name })
   await expect(row).toContainText(`the team ${name}`)
   await expect(row.getByRole('combobox')).toHaveValue('no role here')
+  // The select is described by what the person holds and from where, each after its column's word, which a stacked table hides from the eye alone.
+  const described = `Holds viewer From the team ${name}`
+  await expect(row.getByRole('combobox')).toHaveAccessibleDescription(described)
+  const wide = page.viewportSize()!
+  await page.setViewportSize({ width: 375, height: wide.height })
+  await expect(row.getByRole('combobox')).toHaveAccessibleDescription(described)
+  await page.setViewportSize(wide)
 
   const theirs = await browser.newContext({ baseURL: main.appURL })
   try {

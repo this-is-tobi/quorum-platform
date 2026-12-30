@@ -60,19 +60,24 @@ Every project after the first is added from the projects page: `Projects` in the
 
 ## The upload page
 
-On a project's pages, `Upload` in the bar leads to `/projects/<project>/upload`, a page that reads `Upload a result`. The page is a card: the project is the address's, said as `Project <its name>`, and under it stand the drop zone and the `Choose a file` button. The address `/upload` goes to the upload of the project you visited last, and stays on `/upload` when you visited none, or the one you visited takes no result: there a `Project` select lists the projects that take results and that you may upload to, and choosing one leads to that project's upload. With no project at all, `/upload` goes to the first run (`/`), and with every project archived, to the projects page. Your name, at the right of the bar, opens a menu that says how you signed in, with your role in the organization, or `a role on 2 projects` when you hold none there, and holds `Sign out`:
+On a project's pages, `Upload` in the bar leads to `/projects/<project>/upload`, a page that reads `Upload a result`. Under the title it says what to do, then, to an admin, who manages CI's trust, that CI can send results with no upload, in a sentence whose last three words, `set it up`, lead to [`Results from CI`](../20-using/25-results-from-ci.md) in the project's settings; anyone else reads the first sentence alone. The project is the address's, and the bar says it. The drop zone holds the `Choose a file` button, and beside it from 940 pixels, under it on a narrower screen, `To make one` gives the command that writes a result and says which releases of quorum the platform reads. The command compares against the project's default branch, and against `main` when the branch is more than letters, digits, `.`, `_`, `-` and `/` with a letter or a digit first, since the line is pasted into a shell. The address `/upload` goes to the upload of the project you visited last, and stays on `/upload` when you visited none, or the one you visited takes no result: there a `Project` select lists the projects that take results and that you may upload to, and choosing one leads to that project's upload. With no project at all, `/upload` goes to the first run (`/`), and with every project archived, to the projects page. Your name, at the right of the bar, opens a menu that says how you signed in, with your role in the organization, or `a role on 2 projects` when you hold none there, and holds `Sign out`:
 
 ```text
-Run quorum anywhere with -f json, then drop its result here, or choose the file.
-Project  <the project>
-Drop result.json here        [Choose a file]
+Upload a result
+Run quorum anywhere, then drop the file it wrote. CI can send results with no upload: set it up.
+
+Drop result.json here        To make one
+[Choose a file]              git diff origin/main...HEAD \
+                               | quorum -f json > result.json
+                             A result quorum 0.18.0 to 0.22.x wrote is read. A newer one is stored,
+                             and read once the platform is updated.
 ```
 
 An archived project takes no new result: the page says `<project> is archived: it takes no new result.` in place of the zone, with `Restore` for an admin, which restores the project and puts the focus on `Choose a file`. A role that cannot upload reads `Your role, viewer, cannot upload: a triager or an admin can.` in its place too.
 
 Drop the file on the zone or choose it with the button. The page says what it is doing, `Reading <file name>…` and `Uploading <size>…`, and then what became of the file, in the platform's own words:
 
-- **Stored.** `Stored run #7 of example-project: range aaaaaaa...ccccccc, quorum 0.18.0, a full result.`, a line for each profile, such as `code-review: 1 kept (1 new, 0 seen before) · 0 unreviewed · 0 discarded`, and a link, `Open run #7`, to the run's page in the project the result went to.
+- **Stored.** `Stored run #7 of example-project: range aaaaaaa...ccccccc, quorum 0.18.0, a full result.`, a line for each profile, such as `code-review`, a seat for each finding it kept (or a bar for each line once a profile kept more than 14) and `1 kept, 1 new · 0 seen before · 0 unreviewed · 0 discarded`, and a link, `Open run #7`, to the run's page in the project the result went to.
 - **A duplicate.** `This result is run #7 already: it was stored once, and nothing changed.`
 - **Stored, not read.** The platform's `note`, as it sent it: `Stored, not read: quorum <version> is newer than this platform, which reads 0.18.0 to 0.22.x. It is read once the platform is updated.`
 - **Refused.** `Refused:` and the title of the platform's problem, as it sent it: [what each answer means](#what-each-answer-means) lists them. The one sentence the app writes itself is for a role that cannot upload, which it says before you try: `Your role, viewer, cannot upload: a triager or an admin can.`

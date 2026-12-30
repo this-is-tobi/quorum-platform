@@ -13,6 +13,12 @@ describe('the settings page\'s Rules card', () => {
     expect(rulesCard.noBranch).toBe('Set the project\'s default branch in its details to use a rule.')
   })
 
+  it('words the picture under the sentence: a ring for each run that does not see the finding, then what becomes of it', () => {
+    expect([rulesCard.notSeen, rulesCard.resolved]).toEqual(['not seen', 'resolved'])
+    expect(rulesCard.andMore(4)).toBe('and 4 more')
+    expect(rulesCard.andMore(14)).toBe('and 14 more')
+  })
+
   it('says the bounds as help under the field, which are the platform\'s', () => {
     expect(rulesCard.range).toBe('2 to 20 complete runs.')
     expect(rulesRuns).toEqual({ min: 2, max: 20, default: 3 })

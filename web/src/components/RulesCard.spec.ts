@@ -74,13 +74,15 @@ afterEach(() => {
 })
 
 describe('rulesCard', () => {
-  it('is a card named Rules by its heading, that says what a rule does and what a complete run is, on the project\'s branch', async () => {
+  it('is a part named Rules by its heading, whose lead over its sheet says what a rule does and what a complete run is, on the project\'s branch', async () => {
     const wrapper = await card()
 
     const section = wrapper.get('section[aria-labelledby]')
     expect(section.get(`#${section.attributes('aria-labelledby')}`).text()).toBe('Rules')
     expect(section.get('h2').text()).toBe('Rules')
-    expect(section.text()).toContain('A rule resolves a finding once complete runs on the default branch no longer see it. A complete run is a CI run on main that reviewed the finding\'s file whole.')
+    expect(section.get('h2 + p').text()).toBe('A rule resolves a finding once complete runs on the default branch no longer see it. A complete run is a CI run on main that reviewed the finding\'s file whole.')
+    expect(section.find('.qp-sheet h2').exists()).toBe(false)
+    expect(section.find('.qp-sheet form').exists()).toBe(true)
   })
 
   it('reads the rule of the project through the platform, for any role, and asks nothing else', async () => {
@@ -98,6 +100,8 @@ describe('rulesCard', () => {
     expect(link.attributes('href')).toBe('https://github.com/this-is-tobi/quorum/blob/main/docs/20-using/80-reports.md#reviewing-pushes-to-the-default-branch')
     expect(link.attributes('rel')).toBe('noopener noreferrer')
     expect(link.attributes('referrerpolicy')).toBe('no-referrer')
+    // In the links' colour, which the page's text colour would cover.
+    expect(link.classes()).not.toContain('text-foreground')
   })
 
   it('draws the branch as the text it is', async () => {
@@ -264,6 +268,62 @@ describe('rulesCard', () => {
 
       expect(wrapper.get('p[role="alert"]').text()).toContain('The platform did not answer')
       expect(toast).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('the picture of the sentence', () => {
+    // What the eye is shown under the sentence, which a screen reader passes over: the sentence alone says the rule.
+    const picture = () => document.body.querySelector<HTMLElement>('form [data-picture]')
+    const rings = () => [...picture()!.querySelectorAll('[data-ring]')].map(ring => ring.textContent?.trim())
+
+    it('is a ring for each complete run that does not see the finding, then resolved, hidden from a screen reader', async () => {
+      fake.answer(path, rule(3))
+      await card()
+
+      expect(picture()!.getAttribute('aria-hidden')).toBe('true')
+      expect(rings()).toEqual(['not seen', 'not seen', 'not seen'])
+      expect(picture()!.querySelector('[data-resolved]')!.textContent?.trim()).toBe('resolved')
+      expect(picture()!.textContent).not.toContain('more')
+    })
+
+    it('draws at most six rings, then says how many more', async () => {
+      fake.answer(path, rule(12))
+      await card()
+
+      expect(rings()).toHaveLength(6)
+      expect(picture()!.textContent).toContain('and 6 more')
+    })
+
+    it('follows the count as it is typed, and is not drawn for a count the platform refuses', async () => {
+      fake.answer(path, rule(3))
+      await card()
+
+      await type(runs(), '2')
+      expect(rings()).toHaveLength(2)
+      await type(runs(), '20')
+      expect(rings()).toHaveLength(6)
+      expect(picture()!.textContent).toContain('and 14 more')
+      for (const typed of ['1', '21', '', '2.5', 'three']) {
+        await type(runs(), typed)
+        expect(picture(), typed).toBeNull()
+      }
+    })
+
+    it('is not drawn while the rule is off', async () => {
+      await card()
+
+      expect(picture()).toBeNull()
+      await toggle()
+      expect(rings()).toHaveLength(3)
+    })
+
+    it('keeps the sentence whole beside it, the field in its place', async () => {
+      fake.answer(path, rule(3))
+      const wrapper = await card()
+
+      const sentence = wrapper.get('[data-sentence]')
+      expect(sentence.text().replace(/\s+/g, ' ')).toBe('Resolve a finding after complete runs on main that do not see it')
+      expect(sentence.find('input').exists()).toBe(true)
     })
   })
 

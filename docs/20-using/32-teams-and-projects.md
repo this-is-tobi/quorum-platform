@@ -46,11 +46,11 @@ The same through the API:
 
 An admin of a project, whether the organization, the project or a team makes them one, reads who holds what on it and gives roles there. In the app that is the project's `Settings`, then `Members`, at `/projects/<project>/settings/members`:
 
-- **`People`** lists everyone who signed in. The select under `Role here` is the role of their own on this project: `viewer`, `triager`, `admin` or `no role here`. `From` says every source that reaches them: `the organization`, `this project`, `the team Payments`. Under the select of a person who holds more from elsewhere the page says so: `They are admin from the organization, so this changes nothing.`
-- **`Teams`** lists every team with its role here, as a select too.
+- **`People`** lists everyone who signed in, under `Who can do what on <project>. A person holds the highest of the roles they are given.` Each row holds the person's name, with their identity under it, which a click selects whole; `Role given here`, the select of the role of their own on this project: `viewer`, `triager`, `admin` or `no role here`; `Holds`, the role they hold, the highest of all they are given; and `From`, where that role comes from, then what else they are given, such as `this project, over viewer from the organization`, or `—` for a person with no role. So a person given `viewer` here who is `admin` from the organization reads `admin` under `Holds`, and a screen reader reads the last two with their select.
+- **`Teams`** lists every team, under `A team's role goes to each of its people.`, with how many people it holds and its role here, as a select too.
 - **`Search people`** filters the list by name and identity.
 
-A role takes effect at once, and a toast says what the person holds now: `Bob is given viewer on payments, and stays triager.` A refusal is shown under its select, which goes back to the role the platform holds. An admin of the project alone has no select on their own row: `This is you: another admin changes your role.` A person who is no admin of the project sees neither the link `Members` nor the list.
+A role takes effect at once, and a toast says what the person holds now: `Bob is given viewer on payments, and stays triager.` A refusal is shown under its select, which goes back to the role the platform holds. An admin of the project alone has no select on their own row: `you: another admin changes it`. A person who is no admin of the project sees neither the link `Members` nor the list.
 
 The same through the API:
 

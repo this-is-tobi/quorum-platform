@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deleteTeamDialog, givenOnProject, heldOtherwise, noSuchTeam, noTeam, personAdded, personRemoved, projectMembers, projectRoleOptions, roleOnProjectOf, roleSources, teamForm, teamLine, teamOnProject, teamRoleHereOf, teamsLead, teamsLine } from './teams'
+import { deleteTeamDialog, givenOnProject, heldFrom, noSuchTeam, noTeam, personAdded, personRemoved, projectMembers, projectRoleOptions, roleOnProjectOf, settingsPages, teamForm, teamLine, teamOnProject, teamRoleHereOf, teamsLead, teamsLine } from './teams'
 
 const organization = { from: 'organization' as const, role: 'admin' as const }
 const payments = { from: 'team' as const, team: { slug: 'payments', name: 'Payments' }, role: 'triager' as const }
@@ -45,22 +45,35 @@ describe('the teams\' words', () => {
 })
 
 describe('the words of a project\'s members', () => {
-  it('says where each role comes from, in the order the platform lists them, and a dash for none', () => {
-    expect(roleSources([organization, here, payments])).toBe('the organization, this project, the team Payments')
-    expect(roleSources([])).toBe('—')
+  it('says where a role comes from, and nothing more for a person who holds one role from one place', () => {
+    expect(heldFrom({ role: 'viewer', sources: [here] })).toBe('this project')
+    expect(heldFrom({ role: 'triager', sources: [payments] })).toBe('the team Payments')
+    expect(heldFrom({ role: 'admin', sources: [organization] })).toBe('the organization')
+  })
+
+  it('says a dash for a person with no role', () => {
+    expect(heldFrom({ role: 'none', sources: [] })).toBe('—')
+  })
+
+  it('says where the role they hold comes from first, then what else they are given', () => {
+    const team = { ...organization, from: 'team' as const, team: { slug: 'ops', name: 'Ops' } }
+    const viewerFromOrganization = { from: 'organization' as const, role: 'viewer' as const }
+    const triagerHere = { from: 'project' as const, role: 'triager' as const }
+    expect(heldFrom({ role: 'triager', sources: [viewerFromOrganization, triagerHere] })).toBe('this project, over viewer from the organization')
+    expect(heldFrom({ role: 'admin', sources: [here, team] })).toBe('the team Ops, over viewer from this project')
+    expect(heldFrom({ role: 'admin', sources: [viewerFromOrganization, here, team, payments] })).toBe('the team Ops, over viewer from the organization, viewer from this project and triager from the team Payments')
+  })
+
+  it('names each source of the role they hold, in the order the platform lists them', () => {
+    const ops = { from: 'team' as const, team: { slug: 'ops', name: 'Ops' }, role: 'triager' as const }
+    expect(heldFrom({ role: 'triager', sources: [payments, ops] })).toBe('the team Payments and the team Ops')
+    expect(heldFrom({ role: 'triager', sources: [{ from: 'organization', role: 'triager' }, payments, ops] })).toBe('the organization, the team Payments and the team Ops')
   })
 
   it('offers no role here in place of no role, which would say nothing is left', () => {
     expect(projectRoleOptions.map(option => option.word)).toEqual(['viewer', 'triager', 'admin', 'no role here'])
     expect(roleOnProjectOf('Ada', 'none')).toBe('Role of Ada here: no role here')
     expect(teamRoleHereOf('Payments', 'triager')).toBe('Role of the team Payments here: triager')
-  })
-
-  it('says what a person holds otherwise when it is above their own role on the project', () => {
-    expect(heldOtherwise({ role: 'admin', own: 'viewer', sources: [organization, here] })).toBe('They are admin from the organization, so this changes nothing.')
-    expect(heldOtherwise({ role: 'triager', own: 'none', sources: [payments] })).toBe('They are triager from the team Payments.')
-    expect(heldOtherwise({ role: 'viewer', own: 'viewer', sources: [here] })).toBe('')
-    expect(heldOtherwise({ role: 'none', own: 'none', sources: [] })).toBe('')
   })
 
   it('says what a person holds on the project now, and never that a lower role lowered them', () => {
@@ -70,7 +83,19 @@ describe('the words of a project\'s members', () => {
   })
 
   it('says whose role a person cannot change', () => {
-    expect(projectMembers.you).toBe('This is you: another admin changes your role.')
-    expect(projectMembers.lead).toBe('Who can do what on this project. A person holds the highest of the roles below.')
+    expect(projectMembers.you).toBe('you: another admin changes it')
+  })
+
+  it('leads the people with the project, and the teams with what a team\'s role goes to', () => {
+    expect(projectMembers.lead('payments')).toBe('Who can do what on payments. A person holds the highest of the roles they are given.')
+    expect(projectMembers.teamsLead).toBe('A team\'s role goes to each of its people.')
+  })
+
+  it('names the two pages of a project\'s settings', () => {
+    expect(settingsPages).toEqual({ label: 'Settings', project: 'Project', members: 'Members' })
+  })
+
+  it('names the columns of the people, and those of the teams', () => {
+    expect(projectMembers.columns).toEqual({ name: 'Name', role: 'Role given here', holds: 'Holds', from: 'From', teamRole: 'Role here' })
   })
 })

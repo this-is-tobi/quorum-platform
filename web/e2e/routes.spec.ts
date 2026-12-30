@@ -82,7 +82,9 @@ test.describe('on the shared server, as the admin', () => {
 
     await endsAt(page, `/projects/${slug}/upload?x=1`)
     await opensHeading(page, 'Upload a result')
-    await expect(page.getByRole('main').getByRole('definition').filter({ hasText: slug })).toBeVisible()
+    const way = page.getByRole('link', { name: 'set it up', exact: true })
+    await expect(way).toBeVisible()
+    await expect(way).toHaveAttribute('href', `/projects/${slug}/settings#results-from-ci`)
     await expect(page.getByTestId('drop-zone')).toBeVisible()
   })
 

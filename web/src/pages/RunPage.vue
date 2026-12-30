@@ -3,8 +3,10 @@ import type { LegendEntry } from '~/components/charts/types'
 import { SearchX } from '@lucide/vue'
 import { computed, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import BoxChain from '~/components/BoxChain.vue'
+import ChainBox from '~/components/ChainBox.vue'
 import ChartLegend from '~/components/charts/ChartLegend.vue'
-import { drawsSeats } from '~/components/charts/scale'
+import KeptMarks from '~/components/KeptMarks.vue'
 import RunMark from '~/components/marks/RunMark.vue'
 import PageHead from '~/components/PageHead.vue'
 import PagerLine from '~/components/PagerLine.vue'
@@ -60,21 +62,11 @@ const words = computed(() => run.value === undefined ? undefined : runWords(run.
 const coverage = computed(() => run.value === undefined ? undefined : coverageWords(run.value))
 const download = computed(() => `/v1/projects/${encodeURIComponent(project.value)}/runs/${number.value}/result`)
 
-// Once a profile kept too many to count by eye, each profile that kept any has a bar, as long as its share of the most
-// that one kept, on a track as long as a full row of seats.
-const seated = computed(() => drawsSeats(words.value?.profiles.map(profile => profile.keptCount) ?? []))
-const most = computed(() => Math.max(0, ...words.value?.profiles.map(profile => profile.keptCount) ?? []))
-const barWidth = (kept: number) => `${kept / most.value * 100}%`
+const keptCounts = computed(() => words.value?.profiles.map(profile => profile.keptCount) ?? [])
 
 const kinds = ['whole', 'part', 'left'] as const
 const pieces = computed(() => kinds.map(kind => ({ kind, files: coverage.value?.bar[kind] ?? 0 })).filter(piece => piece.files > 0))
 const legend: LegendEntry[] = kinds.map(kind => ({ mark: kind, label: coverageLegend[kind] }))
-
-const box = 'relative min-w-0 rounded-[18px] border-[1.5px] border-border bg-card px-4.5 py-3.25 text-card-foreground'
-const boxTitle = 'flex items-center gap-2 font-semibold'
-const boxLines = 'mt-1.5 text-[13.5px]/[1.55] text-muted-foreground wrap-anywhere'
-// The short line to a box from the one before it, with a ring where it arrives: down to it on a narrow page, across on a wide one.
-const joint = 'absolute -top-5 left-6.5 h-4.5 border-l-2 border-input after:absolute after:top-3.5 after:-left-1.75 after:size-3 after:rounded-full after:border-2 after:border-input after:bg-card min-[940px]:top-1/2 min-[940px]:right-full min-[940px]:left-auto min-[940px]:mr-1.5 min-[940px]:h-0 min-[940px]:w-10.5 min-[940px]:border-t-2 min-[940px]:border-l-0 min-[940px]:after:-top-1.75 min-[940px]:after:left-auto min-[940px]:after:-right-1.5'
 </script>
 
 <template>
@@ -126,44 +118,38 @@ const joint = 'absolute -top-5 left-6.5 h-4.5 border-l-2 border-input after:abso
           </template>
         </PageHead>
 
-        <ol role="list" class="grid gap-5 min-[940px]:grid-cols-3 min-[940px]:gap-x-13.5">
-          <li :class="box">
-            <p :class="boxTitle">
+        <BoxChain>
+          <ChainBox>
+            <template #title>
               <ShownText :text="words.sent" class="min-w-0 wrap-anywhere" />
-            </p>
-            <RunProvenance v-if="run.provenance === 'ci' && run.claims" :claims="run.claims" :class="boxLines" />
-          </li>
-          <li :class="box">
-            <span data-joint aria-hidden="true" :class="joint" />
-            <p :class="boxTitle">
+            </template>
+            <RunProvenance v-if="run.provenance === 'ci' && run.claims" :claims="run.claims" />
+          </ChainBox>
+          <ChainBox joined>
+            <template #title>
               <RunMark state="whole" />
               <span>{{ runPage.stored }} <RelativeTime :at="run.receivedAt" /></span>
+            </template>
+            <p>
+              <ShownText :text="words.stored.release" />
             </p>
-            <div :class="boxLines">
-              <p>
-                <ShownText :text="words.stored.release" />
-              </p>
-              <p v-if="words.stored.source" class="font-mono">
-                <ShownText :text="words.stored.source" />
-              </p>
-              <p v-if="words.stored.kept">
-                {{ words.stored.kept }}
-              </p>
-            </div>
-          </li>
-          <li :class="box">
-            <span data-joint aria-hidden="true" :class="joint" />
-            <p :class="boxTitle">
+            <p v-if="words.stored.source" class="font-mono">
+              <ShownText :text="words.stored.source" />
+            </p>
+            <p v-if="words.stored.kept">
+              {{ words.stored.kept }}
+            </p>
+          </ChainBox>
+          <ChainBox joined>
+            <template #title>
               <RunMark :state="words.state.mark" />
               <span>{{ words.state.title }}</span>
+            </template>
+            <p v-for="line in words.state.lines" :key="line">
+              <ShownText :text="line" />
             </p>
-            <div v-if="words.state.lines.length > 0" :class="boxLines">
-              <p v-for="line in words.state.lines" :key="line">
-                <ShownText :text="line" />
-              </p>
-            </div>
-          </li>
-        </ol>
+          </ChainBox>
+        </BoxChain>
         <p v-if="run.provenance === 'ci' && run.claims" class="-mt-3 text-sm text-muted-foreground">
           {{ provenanceNote }}
         </p>
@@ -213,14 +199,7 @@ const joint = 'absolute -top-5 left-6.5 h-4.5 border-l-2 border-input after:abso
                     <div class="flex flex-wrap items-center justify-end gap-2 min-[940px]:justify-start">
                       <b class="font-semibold tabular-nums">{{ profile.kept }}</b>
                       <!-- The figure says it; the seats, or the bar past what the eye counts, show it. -->
-                      <template v-if="profile.keptCount > 0">
-                        <span v-if="seated" aria-hidden="true" class="flex flex-wrap justify-end gap-0.75 min-[940px]:justify-start">
-                          <span v-for="seat in profile.keptCount" :key="seat" data-seat class="qp-run-seen size-3 rounded-full" />
-                        </span>
-                        <span v-else aria-hidden="true" class="w-51.75 max-w-full">
-                          <span data-bar class="qp-run-seen block h-3 min-w-1.5 rounded-[3px]" :style="{ width: barWidth(profile.keptCount) }" />
-                        </span>
-                      </template>
+                      <KeptMarks :kept="profile.keptCount" :all="keptCounts" class="justify-end min-[940px]:justify-start" />
                     </div>
                   </TableCell>
                   <TableCell :data-label="profileColumns.discarded" class="text-right tabular-nums">

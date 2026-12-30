@@ -19,7 +19,7 @@ const id = useId()
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent :aria-describedby="`${id}-what`" class="max-h-[calc(100dvh-2rem)] overflow-y-auto" @close-auto-focus="emit('closeAutoFocus', $event)">
+    <DialogContent :aria-describedby="`${id}-what`" @close-auto-focus="emit('closeAutoFocus', $event)">
       <DialogHeader>
         <DialogTitle><ShownText :text="words.title(name)" /></DialogTitle>
         <DialogDescription :id="`${id}-what`">
