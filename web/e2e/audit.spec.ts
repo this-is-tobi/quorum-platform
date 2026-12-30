@@ -1,5 +1,5 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
-import { expect, freshSlug, giveRole, newProject, resultFile, setReaderFontSize, signedIn, signIn, test, upload } from './fixtures'
+import { expect, freshSlug, giveRole, newProject, resultFile, setReaderFontSize, settle, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // The audit log, on the shared server, whose trail every spec writes to: each test reads the entries of a project of its own, which
@@ -96,24 +96,39 @@ async function breaksAt(page: Page, pick: (entries: { seq: number, project?: { s
   return broken
 }
 
+/**
+ * The boxes of an entry's ring, of the pieces of line that join it to its neighbours and of its sentence, read in one turn
+ * once nothing moves: read one by one, a move of the list between two reads is measured as a gap that is nowhere drawn.
+ */
+async function drawnOf(entry: Locator) {
+  await settle(entry.page())
+  return entry.evaluate((item) => {
+    const box = (element: Element) => element.getBoundingClientRect().toJSON() as DOMRect
+    const line = (which: string) => {
+      const piece = item.querySelector(`[data-line="${which}"]`)
+      return piece === null ? undefined : box(piece)
+    }
+    const sentence = item.querySelector('p')!
+    return { ring: box(item.querySelector('[data-ring]')!), above: line('above'), below: line('below'), words: box(sentence), lineHeight: Number.parseFloat(getComputedStyle(sentence).lineHeight) }
+  })
+}
+
 /** The ring of an entry and the first line of its sentence, and the two pieces of line that join a ring to its neighbours. */
 async function ringOnItsLine(entry: Locator, where: string) {
-  const ring = (await entry.locator('[data-ring]').boundingBox())!
-  const words = (await entry.locator('p').boundingBox())!
-  const lineHeight = await entry.locator('p').evaluate(sentence => Number.parseFloat(getComputedStyle(sentence).lineHeight))
+  const { ring, above, below, words, lineHeight } = await drawnOf(entry)
   // The ring stands beside the first line of the sentence, and each line that joins it runs through its middle.
   expect.soft(Math.abs(ring.y + ring.height / 2 - (words.y + lineHeight / 2)), `the ring off its line, ${where}`).toBeLessThanOrEqual(3)
-  for (const line of await entry.locator('[data-line]').all()) {
-    const box = (await line.boundingBox())!
+  for (const box of [above, below].filter(piece => piece !== undefined)) {
     expect.soft(Math.abs(box.x + box.width / 2 - (ring.x + ring.width / 2)), `a line off its ring, ${where}`).toBeLessThanOrEqual(1)
   }
 }
 
 // The break is a gap on each side of the disc, which is seen whatever draws the dashes, on a short row as on a tall one.
 async function breakRoom(marked: Locator, where: string) {
-  const ring = (await marked.locator('[data-ring]').boundingBox())!
-  const above = (await marked.locator('[data-line="above"]').boundingBox())!
-  const below = (await marked.locator('[data-line="below"]').boundingBox())!
+  const drawn = await drawnOf(marked)
+  const ring = drawn.ring
+  const above = drawn.above!
+  const below = drawn.below!
   expect.soft(ring.y - (above.y + above.height), `over the disc ${where}`).toBeGreaterThanOrEqual(5)
   expect.soft(below.y - (ring.y + ring.height), `under the disc ${where}`).toBeGreaterThanOrEqual(5)
   expect.soft(Math.min(above.height, below.height), `the pieces of line ${where}`).toBeGreaterThanOrEqual(6)

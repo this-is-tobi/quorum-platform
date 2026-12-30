@@ -297,8 +297,10 @@ test('opens a finding from the queue, and judges it under its claim: each judgem
   expect((await decisionsOf(admin, slug, number))[0]).toMatchObject({ value: 'not-exploitable', reason: 'not-in-execute-path' })
 
   // The acts under the facts: the judgement set back, and the lifecycle's two, each replaced by the other.
+  // The toast of `Undo` may still show, saying what this act's will: only one raised after the press is read.
+  await toast(page).locator('[data-sonner-toast]').evaluateAll(shown => shown.forEach(one => one.setAttribute('data-earlier', '')))
   await act(page, 'Set undecided').click()
-  await expect(said(page, 'Recorded: undecided.')).toBeVisible()
+  await expect(toast(page).locator('[data-sonner-toast]:not([data-earlier])').getByText('Recorded: undecided.', { exact: true })).toBeVisible()
   await expect(choice(page, 'True')).toBeFocused()
   await act(page, 'Resolve').click()
   await expect(fact(page, 'Status')).toHaveText('resolved')
