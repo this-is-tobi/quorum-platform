@@ -227,7 +227,7 @@ async function axeProblems(page: Page, name: string) {
 }
 
 // Playwright's Firefox crashes its content process inside axe's `analyze()` ("Page crashed") on the views that draw a
-// finding, on the three that draw a run's cards (`run`, `run-public` and `run-ci`), and on the project's settings page,
+// finding, on the three that draw a run that was read (`run`, `run-public` and `run-ci`), and on the project's settings page,
 // the platform page and the audit log, at every theme and contrast. Scanned alone 30 times, `run` crashed 14 times and
 // `run-public` 7, `run-ci` crashed on the first run of CI's matrix, while `run-stored`, `run-refused` and `runs` never
 // did. Scanned alone 10 times each, `platform-triage` and `project-settings-viewer` crashed 10 times, `settings-ci-off`
@@ -472,7 +472,7 @@ test.describe('the views of the shared server', () => {
   test.describe('under forced colours', () => {
     test.use({ forcedColors: 'active' })
 
-    test('a bar\'s judgements and the middle step of a graph\'s ramp wear their patterns under forced colours', async ({ page }) => {
+    test('a bar\'s judgements and a graph\'s files are told apart by their patterns under forced colours', async ({ page }) => {
       // The large project's largest folder holds a finding judged each way, and its bar all four judgements.
       await open(page, viewNamed('dashboard-large'), shared)
       const bar = page.locator('[data-folder]').first().locator('.qp-state-bar')
@@ -483,21 +483,36 @@ test.describe('the views of the shared server', () => {
       expect(await drawn('false')).toMatch(/^repeating-linear-gradient\(-45deg/)
       expect(await drawn('not-exploitable')).toMatch(/^repeating-linear-gradient\(45deg.+repeating-linear-gradient\(-45deg/)
 
-      // The files read in part, of a run of the coverage graph: an SVG mark, which takes the shell's one pattern. No result
-      // the suite holds has such a file, so the runs' figures are the platform's with one added to each run.
-      const withPartReadFiles = async (opened: Page) => {
+      // The files of the coverage graph, reviewed whole, in part and left: SVG marks, told apart by the system's two
+      // colours and the shell's one pattern, as their legend's swatches are. No result the suite holds has a file of the
+      // last two, so the runs' figures are the platform's with one of each added to each run.
+      const withEveryKind = async (opened: Page) => {
         await opened.route('**/v1/stats/runs?*', async (route) => {
           const response = await route.fetch()
-          const figures = await response.json() as { runs: Array<{ files: { part: number } }> }
-          await route.fulfill({ response, json: { ...figures, runs: figures.runs.map(run => ({ ...run, files: { ...run.files, part: run.files.part + 1 } })) } })
+          const figures = await response.json() as { runs: Array<{ files: { part: number, unreviewed: number } }> }
+          await route.fulfill({ response, json: { ...figures, runs: figures.runs.map(run => ({ ...run, files: { ...run.files, part: run.files.part + 1, unreviewed: run.files.unreviewed + 1 } })) } })
         })
       }
-      await open(page, { ...viewNamed('runs'), before: withPartReadFiles }, shared)
-      const fills = await page.locator('.qp-m-ramp-2').evaluateAll(marks => marks.map(mark => getComputedStyle(mark).fill))
-      expect(fills.length, 'the runs graph draws files read in part').toBeGreaterThan(0)
-      for (const fill of fills) {
-        expect(fill, 'the fill of a ramp-2 mark').toMatch(/^url\("[^"]*#qp-tx-ramp-2"\)$/)
-      }
+      await open(page, { ...viewNamed('runs'), before: withEveryKind }, shared)
+      const system = await page.evaluate(() => {
+        const probe = document.createElement('div')
+        document.body.append(probe)
+        const [canvas, text] = ['Canvas', 'CanvasText'].map((name) => {
+          probe.style.backgroundColor = name
+          return getComputedStyle(probe).backgroundColor
+        }) as [string, string]
+        probe.remove()
+        return { canvas, text }
+      })
+      // Every fill of the elements found, and at least one of them.
+      const fillsOf = (selector: string) => page.locator(selector).evaluateAll(marks => [...new Set(marks.map(mark => getComputedStyle(mark).fill))])
+      expect(await fillsOf('rect.qp-m-whole'), 'a file reviewed whole').toEqual([system.text])
+      expect(await fillsOf('rect.qp-m-left'), 'a file not reviewed').toEqual([system.canvas])
+      expect(await fillsOf('rect.qp-m-part'), 'a file reviewed in part').toEqual([expect.stringMatching(/^url\("[^"]*#qp-tx-part"\)$/)])
+      expect(await fillsOf('#qp-tx-part .qp-tx-line'), 'the stripes of the pattern').toEqual([system.text])
+      expect(await fillsOf('#qp-tx-part .qp-tx-ground'), 'the ground of the pattern').toEqual([system.canvas])
+      const swatch = page.getByRole('region', { name: 'Coverage of each run' }).locator('.qp-sw-part')
+      expect(await swatch.evaluate(piece => getComputedStyle(piece).backgroundImage)).toMatch(/^repeating-linear-gradient\(135deg/)
     })
 
     // Forced colours paint every background the canvas and every edge the text's colour, the transparent ones too: a state

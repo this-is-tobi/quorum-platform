@@ -74,6 +74,11 @@ export function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`
 }
 
+/** `plural` for a count that can run to thousands, which is grouped as `count` writes it: `1,204 findings`. */
+export function counted(n: number, noun: string): string {
+  return `${count(n)} ${noun}${n === 1 ? '' : 's'}`
+}
+
 const tenth = (n: number) => (Math.floor(n * 10) / 10).toFixed(1)
 
 /** A size in bytes, then in KiB or MiB with one decimal, cut and never rounded up. */

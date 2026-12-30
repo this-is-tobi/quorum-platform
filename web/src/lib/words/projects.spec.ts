@@ -158,6 +158,7 @@ describe('the projects page\'s words', () => {
     expect(lastRunState({ status: 'read', gaps: 0 })).toBeUndefined()
     expect(lastRunState({ status: 'read', gaps: 11 })).toBe('11 gaps')
     expect(lastRunState({ status: 'read', gaps: 1 })).toBe('1 gap')
+    expect(lastRunState({ status: 'read', gaps: 1204 })).toBe('1,204 gaps')
     expect(lastRunState({ status: 'stored-unread' })).toBe('stored, not read')
     expect(lastRunState({ status: 'refused' })).toBe('refused when read')
     expect(noRunYet).toBe('No run yet')

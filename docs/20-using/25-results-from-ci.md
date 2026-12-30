@@ -117,16 +117,18 @@ A submit token lasts 10 minutes and uploads a result to that project, and to no 
 
 ## What a run from CI shows
 
-A run a job submitted says so in its head, under the line that says where its diff came from, in a line of its own and a note under it:
+A run a job submitted says so in the first of the run page's boxes, `Sent by CI`, with what the job claimed in three lines, and a note under the boxes:
 
 ```text
-from CI on github.com: acme/payments · review.yml · pull request 42 · commit 1f3a9c2 · run 1234 attempt 1
+acme/payments, review.yml
+pull request 42, commit 1f3a9c2
+run 1234 attempt 1 on github.com
 What CI says it ran: the platform checked which job submitted, not what it ran.
 ```
 
-Every part of the first line is what the job's token claimed, and the platform checked the token and no more: the forge's host, the repository, the workflow's file name, what started the job, the first seven characters of the commit it ran on, and the run's id with its attempt. The note under it says it again in the words of what a submission is: the platform knows which job submitted, and not what that job ran. What started the job reads:
+Every part of the three lines is what the job's token claimed, and the platform checked the token and no more: the repository, the workflow's file name, what started the job, the first seven characters of the commit it ran on, the run's id with its attempt, and the forge's host. The note says it again in the words of what a submission is: the platform knows which job submitted, and not what that job ran. What started the job reads:
 
-| The job was started by | The line says |
+| The job was started by | The lines say |
 | --- | --- |
 | A push to a branch | `push to <branch>` |
 | A push of a tag | `push of tag <tag>` |
@@ -134,9 +136,9 @@ Every part of the first line is what the job's token claimed, and the platform c
 | A schedule | `schedule on <branch>` |
 | A person, from the forge | `run by hand on <branch>` |
 
-A claim is a CI's own word, so the app draws each one as text and nothing else: a character that hides or reorders text is shown as `<U+XXXX>` here as it is everywhere. The repository, the commit and the run are links to the forge's own pages, and so is the pull request of a pull request's job, but only for a forge whose host is a host name or an address, as an operator's issuer names it (`github.com`): a host with a port, a scheme, a path or anything else a link could read as more leaves the words and makes no link. A link goes nowhere the platform does not name in the line, shows the host in the words around it, and sends no referrer and no opener.
+A claim is a CI's own word, so the app draws each one as text and nothing else: a character that hides or reorders text is shown as `<U+XXXX>` here as it is everywhere. The repository, the commit and the run are links to the forge's own pages, and so is the pull request of a pull request's job, but only for a forge whose host is a host name or an address, as an operator's issuer names it (`github.com`): a host with a port, a scheme, a path or anything else a link could read as more leaves the words and makes no link. A link goes nowhere the platform does not name in the lines, shows the host in the box it is in, and sends no referrer and no opener.
 
-**The runs' list** has a `Provenance` column that says it in a few words: `uploaded by <name>` for a result a person uploaded, `CI · <what started the job>` for one a job submitted, `CI · push to main` for example.
+**The runs' list** says who sent a run in a few words, under what it read: `uploaded by <name>` for a result a person uploaded, `CI · <what started the job>` for one a job submitted, `CI · push to main` for example.
 
 **A finding of such a run** carries `View on <host>` beside its place, a link to the finding's file, and its line when it has one, at the commit the run reviewed up to: the run's head for a range, and the commit of a list of paths. A run that is not a CI job's has none, and neither has one whose host, repository or commit is not what an address is made of, or whose changes are those of a working tree, which no forge holds. The platform sends the three the address is built from, the host, the repository and the commit, and the app builds the address and checks each again.
 

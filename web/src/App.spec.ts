@@ -76,7 +76,7 @@ describe('app', () => {
 
     expect(wrapper.find('header').exists()).toBe(true)
     expect(wrapper.find('main#main h1').text()).toBe('Upload a result')
-    expect(wrapper.findAll('pattern#qp-tx-ramp-2')).toHaveLength(1)
+    expect(wrapper.findAll('pattern#qp-tx-part')).toHaveLength(1)
     expect(wrapper.findAll('svg[aria-hidden="true"] pattern')).toHaveLength(1)
   })
 

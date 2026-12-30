@@ -10,9 +10,9 @@ import ColumnStack from './ColumnStack.vue'
 const segment = (mark: Segment['mark'], value: number): Segment => ({ mark, value, tip: [`${value} ${mark}`, 'run'], to: `/runs/${mark}` })
 
 const columns = [
-  { key: '1', label: '#1', to: '/runs/1', segments: [segment('ramp-3', 2), segment('ramp-1', 1)] },
-  { key: '2', label: '#2', flag: 'gap' as const, to: '/runs/2', segments: [segment('ramp-3', 4)] },
-  { key: '3', label: '#3', note: 'public', to: '/runs/3', segments: [segment('ramp-3', 0)] },
+  { key: '1', label: '#1', to: '/runs/1', segments: [segment('whole', 2), segment('left', 1)] },
+  { key: '2', label: '#2', flag: 'gap' as const, to: '/runs/2', segments: [segment('whole', 4)] },
+  { key: '3', label: '#3', note: 'public', to: '/runs/3', segments: [segment('whole', 0)] },
 ]
 
 function mountColumns(props: Partial<InstanceType<typeof ColumnStack>['$props']> = {}) {
@@ -59,11 +59,20 @@ describe('columnStack', () => {
     const first = wrapper.findAll('.qp-column')[0]?.findAll('rect.qp-m') ?? []
 
     expect(first.map(rect => [rect.classes().find(name => name.startsWith('qp-m-')), rect.attributes('y'), rect.attributes('height'), rect.attributes('rx')])).toEqual([
-      ['qp-m-ramp-3', '88', '80', undefined],
-      ['qp-m-ramp-1', '48', '40', '4'],
-      ['qp-m-ramp-1', '48', '40', undefined],
+      ['qp-m-whole', '88', '80', undefined],
+      ['qp-m-left', '48', '40', '4'],
+      ['qp-m-left', '48', '40', undefined],
     ])
     expect(first[2]?.classes()).toContain('qp-square-foot')
+  })
+
+  // A file in 164 is under a pixel of this plot, and the outline of the piece over it would hide it.
+  it('draws a piece too small to be seen at the least height it is given, those above it standing on it', () => {
+    const files = [{ key: '1', label: '#1', to: '/runs/1', segments: [segment('whole', 160), segment('part', 1), segment('left', 3)] }]
+    const drawn = (least?: number) => mountColumns({ columns: files, least }).findAll('rect.qp-m:not(.qp-square-foot)').map(rect => [rect.attributes('y'), rect.attributes('height')])
+
+    expect(drawn(4)).toEqual([['47.6', '158.4'], ['43.6', '4'], ['39.6', '4']])
+    expect(drawn()).toEqual([['47.6', '158.4'], ['46.61', '0.99'], ['43.64', '2.97']])
   })
 
   it('draws nothing for a column of nothing', () => {
@@ -77,10 +86,10 @@ describe('columnStack', () => {
     const mark = wrapper.findAll('.qp-column')[0]?.find('a.qp-mark')
 
     expect(mark?.attributes('tabindex')).toBe('-1')
-    expect(mark?.attributes('href')).toBe('/runs/ramp-3')
+    expect(mark?.attributes('href')).toBe('/runs/whole')
 
     await mark?.trigger('pointerenter')
-    expect(wrapper.findComponent(ChartTooltip).props('tip')).toEqual(['2 ramp-3', 'run'])
+    expect(wrapper.findComponent(ChartTooltip).props('tip')).toEqual(['2 whole', 'run'])
   })
 
   it('draws the alert icon under a column with a gap, and the note under its label', () => {

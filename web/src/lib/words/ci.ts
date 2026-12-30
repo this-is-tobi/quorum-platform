@@ -217,10 +217,10 @@ export function removeBody(project: string): string {
 
 export const removeDialog = { confirm: 'Remove', cancel: 'Cancel' } as const
 
-/** A piece of a CI run's line: plain words, or words that are a link to the forge when the claims make one. */
+/** A piece of one of a CI run's lines: plain words, or words that are a link to the forge when the claims make one. */
 export interface Part { text: string, href?: string }
 
-/** What a run page says under a CI run's line: the platform checks who submitted, and the result is the job's word. */
+/** What a run page says of a CI run's claims: the platform checks who submitted, and the result is the job's word. */
 export const provenanceNote = 'What CI says it ran: the platform checked which job submitted, not what it ran.'
 
 // A ref's own name: the branch or the tag a person knows it by, and any other ref as the claims wrote it.
@@ -264,25 +264,27 @@ function merged(parts: Part[]): Part[] {
   }, [])
 }
 
+// The pieces of a line that say something, with what separates them: a claim that is empty leaves no separator behind.
+function joined(between: string, parts: Part[]): Part[] {
+  return merged(parts.filter(part => part.text !== '').flatMap((part, index) => index === 0 ? [part] : [{ text: between }, part]))
+}
+
 /**
- * The line a CI run says of itself, `from CI on <host>: <repository> · <workflow file> · <event> · commit <first 7> · run <id>
- * attempt <n>`, as the pieces the page draws: the repository, the pull request of a pull request's event, the commit and the run
- * are links to the forge, each only where the claims make an address (`forge.ts`), and every piece is the text a CI wrote, which
- * the page draws through `ShownText`. A claim that is no host makes no link of the rest, and a host that is missing is not said.
+ * The lines a CI run says of itself, as the pieces the page draws: `<repository>, <workflow file>`, `<event>, commit <first 7>` and
+ * `run <id> attempt <n> on <host>`. The repository, the pull request of a pull request's event, the commit and the run are links to
+ * the forge, each only where the claims make an address (`forge.ts`), and every piece is the text a CI wrote, which the page draws
+ * through `ShownText`. A claim that is no host makes no link of the rest, and what a claim does not say is not drawn.
  */
-export function provenanceLine(c: CIClaims): Part[] {
+export function provenanceLines(c: CIClaims): Part[][] {
   const link = (text: string, href: string | undefined): Part => href === undefined ? { text } : { text, href }
-  const items: Part[] = [
-    link(c.repository, repositoryURL(c)),
-    { text: fileNameOf(c.workflow) },
-    link(eventWords(c), c.event === 'pull_request' ? pullRequestURL(c) : undefined),
-    ...c.commit === '' ? [] : [link(`commit ${c.commit.slice(0, 7)}`, commitURL(c, c.commit))],
-    link(`run ${c.runId} attempt ${c.runAttempt}`, runURL(c)),
-  ].filter(part => part.text !== '')
-  return merged([
-    { text: c.host === '' ? 'from CI: ' : `from CI on ${c.host}: ` },
-    ...items.flatMap((part, index) => index === 0 ? [part] : [{ text: ' · ' }, part]),
-  ])
+  return [
+    joined(', ', [link(c.repository, repositoryURL(c)), { text: fileNameOf(c.workflow) }]),
+    joined(', ', [
+      link(eventWords(c), c.event === 'pull_request' ? pullRequestURL(c) : undefined),
+      link(c.commit === '' ? '' : `commit ${c.commit.slice(0, 7)}`, commitURL(c, c.commit)),
+    ]),
+    joined(' ', [link(`run ${c.runId} attempt ${c.runAttempt}`, runURL(c)), { text: c.host === '' ? '' : `on ${c.host}` }]),
+  ].filter(line => line.length > 0)
 }
 
 /** What the runs' list says of a CI run: `CI · <event>`. */

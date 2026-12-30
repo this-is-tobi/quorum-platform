@@ -22,15 +22,17 @@ const github: CIClaims = {
 }
 
 const draw = (claims: Partial<CIClaims>) => mount(RunProvenance, { props: { claims: { ...github, ...claims } } })
+const lines = (wrapper: ReturnType<typeof draw>) => wrapper.findAll('p').map(line => line.text())
 const links = (wrapper: ReturnType<typeof draw>) => wrapper.findAll('a').map(link => [link.text(), link.attributes('href')])
 
 describe('runProvenance', () => {
-  it('reads a push to a branch, and says under it what the platform checked', () => {
+  it('reads a push to a branch in three lines', () => {
     const wrapper = draw({})
 
-    expect(wrapper.findAll('p').map(line => line.text())).toEqual([
-      'from CI on github.com: example/project · quorum.yml · push to main · commit 1f3a9c2 · run 1234 attempt 1',
-      'What CI says it ran: the platform checked which job submitted, not what it ran.',
+    expect(lines(wrapper)).toEqual([
+      'example/project, quorum.yml',
+      'push to main, commit 1f3a9c2',
+      'run 1234 attempt 1 on github.com',
     ])
     expect(links(wrapper)).toEqual([
       ['example/project', repo],
@@ -40,20 +42,20 @@ describe('runProvenance', () => {
   })
 
   it('reads a push of a tag, a schedule and a run by hand', () => {
-    expect(draw({ ref: 'refs/tags/v1.2.0' }).find('p').text()).toContain(' · push of tag v1.2.0 · ')
-    expect(draw({ event: 'schedule' }).find('p').text()).toContain(' · schedule on main · ')
-    expect(draw({ event: 'workflow_dispatch' }).find('p').text()).toContain(' · run by hand on main · ')
+    expect(lines(draw({ ref: 'refs/tags/v1.2.0' }))[1]).toBe('push of tag v1.2.0, commit 1f3a9c2')
+    expect(lines(draw({ event: 'schedule' }))[1]).toBe('schedule on main, commit 1f3a9c2')
+    expect(lines(draw({ event: 'workflow_dispatch' }))[1]).toBe('run by hand on main, commit 1f3a9c2')
   })
 
   it('reads a pull request, and links it as well', () => {
     const wrapper = draw({ event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231 })
 
-    expect(wrapper.find('p').text()).toBe('from CI on github.com: example/project · quorum.yml · pull request 231 · commit 1f3a9c2 · run 1234 attempt 1')
+    expect(lines(wrapper)[1]).toBe('pull request 231, commit 1f3a9c2')
     expect(links(wrapper).map(([text]) => text)).toEqual(['example/project', 'pull request 231', 'commit 1f3a9c2', 'run 1234 attempt 1'])
     expect(links(wrapper)[1]).toEqual(['pull request 231', `${repo}/pull/231`])
   })
 
-  it('makes every link a navigation that leaks nothing, with its host in the line it is in', () => {
+  it('makes every link a navigation that leaks nothing, with its host in the box it is in', () => {
     const wrapper = draw({})
 
     for (const link of wrapper.findAll('a')) {
@@ -62,13 +64,23 @@ describe('runProvenance', () => {
       expect(link.attributes('target')).toBeUndefined()
       expect(link.attributes('href')).toMatch(/^https:\/\/github\.com\/example\/project/)
     }
-    expect(wrapper.find('p').text()).toMatch(/^from CI on github\.com: /)
+    // One block holds every link, and it names the host they go to.
+    const block = wrapper.get('[data-slot="run-provenance"]')
+    expect(block.findAll('a')).toHaveLength(3)
+    expect(block.text()).toContain(' on github.com')
   })
 
-  it('never builds an address from the repository when the host is missing', () => {
+  // jsdom measures nothing: the browser suite measures the 24 px this room makes.
+  it('gives each link room above and under its words, and no box of its own', () => {
+    for (const link of draw({}).findAll('a')) {
+      expect(link.classes()).toContain('py-1.25')
+    }
+  })
+
+  it('never builds an address from the repository when the host is missing, and says no host', () => {
     const wrapper = draw({ host: '' })
 
-    expect(wrapper.find('p').text()).toBe('from CI: example/project · quorum.yml · push to main · commit 1f3a9c2 · run 1234 attempt 1')
+    expect(lines(wrapper)).toEqual(['example/project, quorum.yml', 'push to main, commit 1f3a9c2', 'run 1234 attempt 1'])
     expect(wrapper.findAll('a')).toHaveLength(0)
   })
 
@@ -82,7 +94,8 @@ describe('runProvenance', () => {
 
     expect(wrapper.findAll('a')).toHaveLength(0)
     expect(wrapper.html()).not.toContain('href')
-    expect(wrapper.find('p').text()).toContain(`from CI on ${claims.host ?? 'github.com'}: ${claims.repository ?? 'example/project'}`)
+    expect(lines(wrapper)[0]).toBe(`${claims.repository ?? 'example/project'}, quorum.yml`)
+    expect(lines(wrapper)[2]).toBe(`run 1234 attempt 1 on ${claims.host ?? 'github.com'}`)
   })
 
   it('draws what a CI wrote as text, with the characters a person could not see made visible', () => {
@@ -90,7 +103,8 @@ describe('runProvenance', () => {
     const wrapper = draw({ workflow: `.github/workflows/${hostile}.yml`, ref: `refs/heads/${hostile}`, actor: hostile })
 
     expect(wrapper.find('img').exists()).toBe(false)
-    expect(wrapper.find('p').text()).toContain(' · <img src=x onerror=alert(1)><U+202E>.yml · push to <img src=x onerror=alert(1)><U+202E> · ')
+    expect(lines(wrapper)[0]).toBe('example/project, <img src=x onerror=alert(1)><U+202E>.yml')
+    expect(lines(wrapper)[1]).toBe('push to <img src=x onerror=alert(1)><U+202E>, commit 1f3a9c2')
     expect(wrapper.html()).not.toContain(String.fromCharCode(0x202E))
     expect(wrapper.findAll('[data-shown-text]').length).toBeGreaterThan(0)
   })

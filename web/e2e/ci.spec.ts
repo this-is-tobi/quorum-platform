@@ -206,18 +206,18 @@ test.describe('against a platform of its own that trusts a CI forge', () => {
     await page.context().addCookies((await local.storageState()).cookies)
     await page.goto(`${stack.appURL}/projects/${project}/runs/1`)
 
-    // The run's line says where the job ran and what started it, and the note says what the platform checked.
+    // The run's first box says where the job ran and what started it, and the note under the boxes says what the platform checked.
     const provenance = page.locator('[data-slot="run-provenance"]')
     const host = `127.0.0.1:${stack.ports.forge}`
-    await expect(provenance).toContainText('What CI says it ran: the platform checked which job submitted, not what it ran.')
-    await expect(provenance.locator('p').first()).toHaveText(`from CI on ${host}: example/${project} · quorum.yml · push to main · commit 1f3a9c2 · run 1234 attempt 1`)
+    await expect(page.getByText('What CI says it ran: the platform checked which job submitted, not what it ran.', { exact: true })).toBeVisible()
+    await expect(provenance.locator('p')).toHaveText([`example/${project}, quorum.yml`, 'push to main, commit 1f3a9c2', `run 1234 attempt 1 on ${host}`])
     // A host with a port names no forge's pages: what the job claimed is drawn, and none of it is a link.
     await expect(provenance.locator('a')).toHaveCount(0)
     await expect(page.getByText('uploaded by')).toHaveCount(0)
 
     // The runs' list says it in a few words, and the finding's page has no link to a file on a forge it cannot name.
     await page.goto(`${stack.appURL}/projects/${project}/runs`)
-    await expect(page.locator('td[data-label="Provenance"]')).toHaveText('CI · push to main')
+    await expect(page.locator('td[data-label="What it read"] [data-shown-text]').nth(1)).toHaveText('CI · push to main')
     const [first] = await queueOf(local, project)
     await page.goto(`${stack.appURL}/projects/${project}/findings/${first!.number}`)
     await expect(page.getByText('the quoted code is in these lines')).toBeVisible()

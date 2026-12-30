@@ -18,20 +18,23 @@ describe('chartPatterns', () => {
     const css = readFileSync(join(import.meta.dirname, '../styles/charts.css'), 'utf8')
     const named = [...css.matchAll(/url\(#([\w-]+)\)/g)].map(found => found[1]!)
 
-    expect(named).toEqual(['qp-tx-ramp-2'])
+    expect([...new Set(named)]).toEqual(['qp-tx-part'])
     for (const id of named) {
       expect(wrapper.find(`pattern#${id}`).exists(), id).toBe(true)
     }
   })
 
-  it('draws the ramp\'s middle step as lines at 45 degrees, on the system\'s colours, so forced colours keep them visible', () => {
-    const pattern = wrapper.find('#qp-tx-ramp-2')
+  // The hatch of the legend's swatch: its colours are charts.css's, the theme's and under forced colours the system's.
+  it('draws the files reviewed in part as stripes of 1.5px every 4px at 45 degrees, in colours the stylesheet sets', () => {
+    const pattern = wrapper.find('#qp-tx-part')
+    const attribute = (name: string) => pattern.attributes(name) ?? pattern.attributes(name.toLowerCase())
 
-    expect([pattern.attributes('width'), pattern.attributes('height')]).toEqual(['6', '6'])
-    expect(pattern.attributes('patternUnits') ?? pattern.attributes('patternunits')).toBe('userSpaceOnUse')
-    expect(pattern.find('rect').attributes('fill')).toBe('Canvas')
-    expect(pattern.find('line').attributes('stroke')).toBe('CanvasText')
-    expect(pattern.find('line').attributes('stroke-width')).toBe('1.5')
-    expect(pattern.find('line').attributes('transform')).toBe('rotate(45 3 3)')
+    expect([attribute('width'), attribute('height')]).toEqual(['4', '4'])
+    expect(attribute('patternUnits')).toBe('userSpaceOnUse')
+    expect(attribute('patternTransform')).toBe('rotate(45)')
+    expect(pattern.findAll('rect').map(rect => [rect.classes().join(' '), rect.attributes('width'), rect.attributes('height'), rect.attributes('fill')])).toEqual([
+      ['qp-tx-ground', '4', '4', undefined],
+      ['qp-tx-line', '1.5', '4', undefined],
+    ])
   })
 })

@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { shownText } from '~/lib/shown-text'
-import { count, countInWords, numbered, plural, startingCapital } from './values'
+import { count, counted, countInWords, numbered, startingCapital } from './values'
 
 export { searchProjects } from './shell'
 
@@ -181,15 +181,15 @@ export function runName(run: number): string {
   return `Run ${numbered(run)}`
 }
 
-/** What became of a row's last run after its time, nothing for one that was read whole. */
+/** What became of a run, nothing for one that was read whole: after a project's last run, and in the runs' list. */
 export function lastRunState(run: Pick<components['schemas']['ProjectLastRun'], 'gaps' | 'status'>): string | undefined {
   if (run.status === 'read') {
-    return run.gaps ? plural(run.gaps, 'gap') : undefined
+    return run.gaps ? counted(run.gaps, 'gap') : undefined
   }
   return run.status === 'stored-unread' ? 'stored, not read' : 'refused when read'
 }
 
-/** What a screen reader is told of a last run that was read whole, where the eye has the run's mark. */
+/** A run read whole: the runs' list writes it, and a project's last run tells it to a screen reader, where the eye has the mark. */
 export const readWhole = 'read whole'
 
 /** A row's last run of a project no result has reached. */

@@ -1,7 +1,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 
-/** What a mark is drawn in: the count's single colour or a step of the ordinal ramp. */
-export type Mark = 'count' | 'ramp-1' | 'ramp-2' | 'ramp-3'
+/** What a mark is drawn in: the count's single colour, or what became of a run's files. */
+export type Mark = 'count' | 'whole' | 'part' | 'left'
 
 /** A tooltip's lines: the first is its title, the rest its values; text only. */
 export type Tip = readonly [string, ...string[]]
@@ -14,7 +14,7 @@ export interface Segment {
   to?: RouteLocationRaw
 }
 
-/** One entry of a legend: a mark's swatch. */
+/** One entry of a legend: the swatch of a mark, and its words. */
 export interface LegendEntry {
   mark: Mark
   label: string

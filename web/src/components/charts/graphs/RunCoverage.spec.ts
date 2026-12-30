@@ -55,19 +55,23 @@ describe('runCoverage', () => {
     expect(wrapper.find('h2').text()).toBe('Coverage of each run')
     expect(wrapper.find('p.sr-only').text()).toBe('Run #16 reviewed 38 of 41 files whole.')
     expect(wrapper.find('.qp-caption').text()).toBe('A file not reviewed whole gives no evidence that a finding left it.')
-    expect(wrapper.findAll('.qp-legend li').map(item => item.text())).toEqual(['reviewed whole', 'in part', 'not reviewed'])
+    expect(wrapper.findAll('.qp-legend li').map(item => [item.text(), item.get('.qp-sw').classes()[1]])).toEqual([['reviewed whole', 'qp-sw-whole'], ['in part', 'qp-sw-part'], ['not reviewed', 'qp-sw-left']])
   })
 
-  it('stacks each run\'s files in the count ramp, whole at the base, then in part, then not reviewed', async () => {
+  it('stacks each run\'s files in the marks of a run\'s page, whole at the base, then in part, then not reviewed', async () => {
     const columns = (await graph()).findComponent(ColumnStack).props('columns')
 
     expect(columns.map(column => column.label)).toEqual(['#13', '#15', '#16'])
-    expect(columns[1]!.segments.map(segment => [segment.mark, segment.value])).toEqual([['ramp-3', 5], ['ramp-2', 1], ['ramp-1', 3]])
+    expect(columns[1]!.segments.map(segment => [segment.mark, segment.value])).toEqual([['whole', 5], ['part', 1], ['left', 3]])
     expect(columns.map(column => column.to)).toEqual([
       { name: 'run', params: { project: 'acme-payments', run: 13 } },
       { name: 'run', params: { project: 'acme-payments', run: 15 } },
       { name: 'run', params: { project: 'acme-payments', run: 16 } },
     ])
+  })
+
+  it('draws a file or two among many as a piece that is seen', async () => {
+    expect((await graph()).findComponent(ColumnStack).props('least')).toBe(4)
   })
 
   it('flags a run that had a gap with the alert icon under its column, and no other', async () => {
