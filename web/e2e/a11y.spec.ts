@@ -3,7 +3,7 @@ import type { Stack } from './stack'
 import type { View, Where } from './views'
 import type { components } from '~/types/api'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newLargeProject, newProject, newSuppressedProject, newTeam, queueOf, resultFile, runCFile, signedIn, signIn, trustBinding, upload } from './fixtures'
+import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newLargeProject, newProject, newSuppressedProject, newTeam, queueOf, resultFile, runCFile, setReaderFontSize, settle, signedIn, signIn, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { markResolvedByRule, markRunAsCI, startStack } from './stack'
@@ -77,36 +77,6 @@ async function visit(page: Page, view: View, seed: Seed) {
   await settle(page, view.name)
 }
 
-/**
- * Waits until the page has stopped moving, which a read of its colours or its sizes needs (an animation's first
- * frame is a dialog at 95% of its size and at an opacity near 0). Polling `getAnimations()` for none running is not
- * enough, as a browser can start the animation a new state asks for a frame after the state is in the page, or
- * only when something reads the layout: the poll reads zero before it starts, and the check's own layout read then
- * starts it and measures its first frame. So the layout is read first, so that the browser starts what it is going
- * to; then the finite animations are waited for, and then two frames are let to pass, one to start an animation a
- * finishing one chains, one to see it running. An infinite animation (a skeleton's pulse) never finishes and is
- * left out. A page still moving after many rounds fails, with the animations' names.
- */
-async function settle(page: Page, name = 'the page') {
-  const moving = await page.evaluate(async () => {
-    const finite = () => document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity)
-    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-    for (let round = 0; round < 20; round++) {
-      // A layout read: the browser starts the animations a new state asks for when it computes the styles.
-      document.documentElement.getBoundingClientRect()
-      await Promise.all(finite().map(animation => animation.finished.catch(() => undefined)))
-      await frame()
-      await frame()
-      if (finite().every(animation => animation.playState !== 'running' && !animation.pending)) {
-        return []
-      }
-    }
-    // Every browser of the suite has both classes: a CSS animation is named by its keyframes, a transition by its property.
-    return finite().map(animation => animation instanceof CSSAnimation ? animation.animationName : animation instanceof CSSTransition ? animation.transitionProperty : animation.id)
-  })
-  expect(moving, `${name} is still moving`).toEqual([])
-}
-
 /** Opens a view in the theme and contrast, kept as chosen, signed in as its person, and waits until it draws what it has. */
 async function open(page: Page, view: View, seed: Seed, theme: Theme = 'light', contrast: Contrast = 'standard') {
   // What the controls keep (Decision 32), set before the app starts: the test is not about the controls.
@@ -122,12 +92,14 @@ async function open(page: Page, view: View, seed: Seed, theme: Theme = 'light', 
 /**
  * Opens each view in a page of its own, and hands it to `check`: a page that has opened a view keeps the routes, the
  * scripts and the choices that view asked for (a refused clipboard, the compact density), which the next must not meet.
+ * `before` sets what a page takes before it opens its view.
  */
-async function eachView(context: BrowserContext, views: View[], seed: Seed, check: (page: Page, view: View) => Promise<void>, width = 1280) {
+async function eachView(context: BrowserContext, views: View[], seed: Seed, check: (page: Page, view: View) => Promise<void>, width = 1280, before?: (page: Page) => Promise<void>) {
   for (const view of thereAt(views, width)) {
     const page = await context.newPage()
     try {
       await page.setViewportSize(viewportOf(width))
+      await before?.(page)
       // A view signs in as its person or as none: the cookies of an earlier view would turn the sign-in page away.
       await context.clearCookies()
       await open(page, view, seed)
@@ -394,6 +366,20 @@ function matrix(views: View[], seed: () => Seed) {
   }
 }
 
+test('the check of large letters sees a cut button, a popup past the window and a number broken in two', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  // A page of its own, with each fault on it once, beside the one cut that is by design.
+  await page.setContent(`
+    <style>.truncate { display: block; width: 4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }</style>
+    <button class="truncate">Approve every finding</button>
+    <button data-project-switcher class="truncate">a-project-with-a-long-name</button>
+    <div data-reka-popper-content-wrapper><div style="position: fixed; top: 700px; height: 200px">All projects</div></div>
+    <p style="width: 2ch; overflow-wrap: anywhere">1,152</p>
+  `)
+
+  expect(await pushedOut(page)).toEqual(['cuts its words: button "Approve every finding"', 'past the window: div "All projects"', 'a number broken over two lines: 1,152, in p "1,152"'])
+})
+
 test.describe('the views of the shared server', () => {
   let shared: Seed
   let longQueue: string
@@ -418,6 +404,50 @@ test.describe('the views of the shared server', () => {
       expect(small).toEqual({})
     })
   }
+
+  holdsAtTwiceTheSize(mainViews, () => shared)
+
+  // What a phone with text twice the size lays out otherwise, where the usual grid left a name or a graph a letter's width.
+  test.describe('on a phone with the reader\'s text twice the size', () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize(viewportOf(375))
+      await setReaderFontSize(page, 32)
+    })
+
+    test('gives the seats of an age the whole width, under its words and its figure on one line', async ({ page }) => {
+      await open(page, viewNamed('dashboard-large'), shared)
+      const row = page.getByRole('region', { name: 'How long they have waited' }).getByRole('listitem').first()
+      const drawn = await row.evaluate((item) => {
+        const [words, seats, figure] = Array.from(item.children, child => child.getBoundingClientRect())
+        return { width: item.getBoundingClientRect().width, words: words!.toJSON() as DOMRect, seats: seats!.toJSON() as DOMRect, figure: figure!.toJSON() as DOMRect }
+      })
+      expect(Math.abs(drawn.words.y + drawn.words.height / 2 - (drawn.figure.y + drawn.figure.height / 2)), 'the words and the figure on one line').toBeLessThanOrEqual(2)
+      expect(drawn.seats.y, 'the seats under them').toBeGreaterThanOrEqual(drawn.words.bottom - 1)
+      expect(drawn.seats.width, 'the seats across the row').toBeGreaterThanOrEqual(drawn.width - 1)
+    })
+
+    test('gives a folder\'s name the whole width, its figure and its bar under it', async ({ page }) => {
+      await open(page, viewNamed('dashboard-large'), shared)
+      const drawn = await page.locator('li[data-folder]').first().evaluate((item) => {
+        const style = getComputedStyle(item)
+        const box = (part: string) => item.querySelector(part)!.getBoundingClientRect().toJSON() as DOMRect
+        return { width: item.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight), name: box('[data-name]'), figure: box('[data-waiting]'), bar: box('[data-bar]') }
+      })
+      expect(drawn.name.width, 'the name across the row').toBeGreaterThanOrEqual(drawn.width - 1)
+      expect(drawn.figure.y, 'the figure under the name').toBeGreaterThanOrEqual(drawn.name.bottom - 1)
+      expect(drawn.bar.y, 'the bar under the figure').toBeGreaterThanOrEqual(drawn.figure.bottom - 1)
+    })
+
+    test('stands an entry\'s number last, after its time, with its word', async ({ page }) => {
+      await open(page, viewNamed('audit-log'), shared)
+      const entry = page.locator('li[data-entry]').first()
+      const number = entry.locator('[data-number]')
+      const at = (await entry.locator('time').boundingBox())!
+      expect((await number.boundingBox())!.y, 'the number under the time').toBeGreaterThanOrEqual(at.y + at.height - 1)
+      expect((await number.locator('span').boundingBox())!.width, 'its word, seen').toBeGreaterThan(20)
+      await expect(number).toHaveText(/^Entry [\d,]+$/)
+    })
+  })
 
   test('no focused element is out of sight: outside the window, under the header or under the bulk bar', async ({ page }) => {
     // Each page is walked with Tab forwards and with Shift+Tab back, which takes a press and a look for each stop.
@@ -699,6 +729,111 @@ test.describe('the views of the shared server', () => {
 })
 
 /**
+ * Each view with the reader's own size at twice the usual, which the breakpoints follow: a window of 1,280 pixels then has
+ * the room of one of 640 (WCAG 1.4.4), and a phone of 375 that of one of 188.
+ */
+function holdsAtTwiceTheSize(views: View[], seed: () => Seed) {
+  for (const width of [1280, 375]) {
+    test(`holds every view at ${width}px with the reader's text twice the size: nothing but code scrolls sideways, and nothing is cut or covered`, async ({ page }) => {
+      test.slow()
+      const out: Record<string, string[]> = {}
+      await eachView(page.context(), views, seed(), async (own, view) => {
+        const found = await pushedOut(own)
+        if (found.length > 0) {
+          out[view.name] = found
+        }
+      }, width, own => setReaderFontSize(own, 32))
+
+      expect(out).toEqual({})
+    })
+  }
+}
+
+/**
+ * What scrolls sideways and is no block of code, the buttons whose words do not fit in them, the menus, popovers and dialogs
+ * that reach past the window on any side, the numbers broken over two lines, and the captions of a half circle that lie
+ * over its seats. A name cut short with an ellipsis is words cut, but the bar's project's: it is cut so by design at any
+ * size of text, and says itself whole in its tooltip.
+ */
+function pushedOut(page: Page) {
+  return page.evaluate(() => {
+    const named = (element: Element) => `${element.localName} ${JSON.stringify((element.getAttribute('aria-label') ?? element.textContent ?? '').trim().replaceAll(/\s+/g, ' ').slice(0, 40))}`
+    const found: string[] = []
+    const past = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    if (past > 0) {
+      found.push(`the page scrolls sideways by ${past}px`)
+    }
+    for (const element of Array.from(document.querySelectorAll('*'))) {
+      const overflow = getComputedStyle(element).overflowX
+      if ((overflow === 'auto' || overflow === 'scroll') && element.scrollWidth > element.clientWidth + 1 && element.closest('pre, article[data-sheet] > ol') === null) {
+        found.push(`scrolls sideways: ${named(element)}`)
+      }
+    }
+    for (const button of Array.from(document.querySelectorAll('button, [role="button"], a[data-slot="button"]'))) {
+      const box = button.getBoundingClientRect()
+      const words = document.createTreeWalker(button, NodeFilter.SHOW_TEXT)
+      for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+        const holder = node.parentElement!
+        // Words for a screen reader alone, and a box that is not drawn, hold nothing a person sees.
+        const cutByDesign = button.matches('[data-project-switcher]') && getComputedStyle(holder.closest('.truncate') ?? holder).textOverflow === 'ellipsis'
+        if (node.textContent!.trim() === '' || holder.closest('.sr-only') !== null || !holder.checkVisibility() || cutByDesign) {
+          continue
+        }
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        const spills = Array.from(range.getClientRects()).some(line => line.left < box.left - 1 || line.right > box.right + 1 || line.top < box.top - 1 || line.bottom > box.bottom + 1)
+        if (spills || (holder.scrollWidth > holder.clientWidth + 1 && getComputedStyle(holder).overflowX !== 'visible')) {
+          found.push(`cuts its words: ${named(button)}`)
+          break
+        }
+      }
+    }
+    // Drawn over the page, a menu or a dialog widens no scroll: its own box is asked.
+    for (const popup of Array.from(document.querySelectorAll('[data-reka-popper-content-wrapper] > *, [role="dialog"], [role="alertdialog"]'))) {
+      const box = popup.getBoundingClientRect()
+      if (box.left < -1 || box.top < -1 || box.right > document.documentElement.clientWidth + 1 || box.bottom > document.documentElement.clientHeight + 1) {
+        found.push(`past the window: ${named(popup)}`)
+      }
+    }
+    // A figure reads as one: a count, a size or a version that the line's end parts in two does not. A port or a part of a
+    // path is no figure: it is of an identity or an address, which wrap where they must.
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    for (let node = texts.nextNode(); node !== null; node = texts.nextNode()) {
+      const holder = node.parentElement!
+      if (holder.closest('.sr-only, svg') !== null || !holder.checkVisibility()) {
+        continue
+      }
+      for (const figure of node.textContent!.matchAll(/(?<![\w.,:/-])\d+(?:[.,]\d+)*(?![\w-])/g)) {
+        const range = document.createRange()
+        range.setStart(node, figure.index)
+        range.setEnd(node, figure.index + figure[0].length)
+        if (new Set(Array.from(range.getClientRects(), part => Math.round(part.top))).size > 1) {
+          found.push(`a number broken over two lines: ${figure[0]}, in ${named(holder)}`)
+        }
+      }
+    }
+    for (const caption of Array.from(document.querySelectorAll('figure > figcaption'))) {
+      const seats = Array.from(caption.parentElement!.querySelectorAll('svg circle, svg path, svg rect'), seat => seat.getBoundingClientRect())
+      // The words' own boxes, not the lines they stand on, which are as wide as the circle.
+      const words = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT)
+      for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        const covers = Array.from(range.getClientRects()).some(line => seats.some((seat) => {
+          const [x, y] = [seat.x + seat.width / 2, seat.y + seat.height / 2]
+          return x > line.left && x < line.right && y > line.top && y < line.bottom
+        }))
+        if (node.textContent!.trim() !== '' && covers) {
+          found.push(`over a seat: ${named(caption)}`)
+          break
+        }
+      }
+    }
+    return found
+  })
+}
+
+/**
  * Tabs through the page, a stop at a time, from the top (or from the bottom, backwards), and fails with the stops that are
  * not wholly seen (2.4.11): above the window or under the header, below the window or under the bulk bar. The header's own
  * controls and the bulk bar's are not hidden by what they are part of, and a stop is read once the browser has scrolled it
@@ -791,6 +926,7 @@ function onAPlatformOfItsOwn(title: string, views: View[], options: { mode: 'oid
     })
 
     matrix(views, () => own)
+    holdsAtTwiceTheSize(views, () => own)
 
     test(`every control of ${title} is at least 24 by 24 pixels`, async ({ page }) => {
       await eachView(page.context(), views, own, async (page, view) => {

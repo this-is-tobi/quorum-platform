@@ -22,7 +22,7 @@ import { productName } from '~/lib/words/shell'
 const route = useRoute()
 const session = useSession()
 const projects = useProjects()
-const narrow = useMediaQuery('(width < 940px)')
+const narrow = useMediaQuery('(width < 58.75rem)')
 
 const inside = computed(() => typeof route.params.project === 'string' ? route.params.project : undefined)
 const failed = computed(() => projects.failure.value !== null)
@@ -34,17 +34,17 @@ const undecided = computed(() => projects.current.value?.counts?.undecided.count
 
 <template>
   <header class="bg-card border-b">
-    <div class="mx-auto flex min-h-15 w-full max-w-316 items-center gap-x-6.5 px-8 py-2 max-[1160px]:gap-x-3.5 max-[940px]:flex-wrap max-[940px]:px-4.5" :class="failed && 'flex-wrap'">
-      <RouterLink :to="{ name: 'projects' }" class="text-foreground inline-flex min-h-6 shrink-0 items-center gap-2.5 text-[17px] font-bold hover:no-underline">
+    <div class="mx-auto flex min-h-15 w-full max-w-316 items-center gap-x-6.5 px-8 py-2 max-[72.5rem]:gap-x-3.5 max-[58.75rem]:flex-wrap max-[58.75rem]:px-4.5" :class="failed && 'flex-wrap'">
+      <RouterLink :to="{ name: 'projects' }" class="text-foreground inline-flex min-h-6 shrink-0 items-center gap-2.5 text-[1.0625rem] font-bold hover:no-underline">
         <BrandMark />
-        <span class="max-[560px]:sr-only min-[940px]:max-[1160px]:sr-only">{{ productName }}</span>
+        <span class="max-[35rem]:sr-only min-[58.75rem]:max-[72.5rem]:sr-only">{{ productName }}</span>
       </RouterLink>
       <!-- It takes what the pages leave, and is cut short in it: never under its basis, so that a short name stays whole when the pages wrap. -->
-      <div v-if="inside !== undefined" :class="failed ? 'order-last basis-full' : 'flex max-w-max min-w-0 shrink-0 grow basis-32 items-center gap-1.5 max-[560px]:basis-28'">
+      <div v-if="inside !== undefined" :class="failed ? 'order-last basis-full' : 'flex max-w-max min-w-0 shrink-0 grow basis-32 items-center gap-1.5 max-[35rem]:basis-28'">
         <span v-if="!failed" aria-hidden="true" class="text-input">/</span>
         <ProjectSwitcher />
       </div>
-      <div class="ml-auto flex min-w-0 items-center gap-x-6.5 max-[1160px]:gap-x-3.5">
+      <div class="ml-auto flex min-w-0 items-center gap-x-6.5 max-[72.5rem]:gap-x-3.5">
         <PersonMenu v-if="narrow" />
         <BarNav v-if="pages.length > 0" :items="pages" :undecided="undecided" :narrow="narrow" />
         <PersonMenu v-if="!narrow" />

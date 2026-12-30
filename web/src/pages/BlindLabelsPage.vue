@@ -171,7 +171,7 @@ async function send(value: LabelValue) {
 <template>
   <ProjectFrame :slug="slug" :address="address">
     <div class="flex flex-col">
-      <div class="mb-4 flex flex-wrap items-baseline gap-x-[18px] gap-y-1">
+      <div class="mb-4 flex flex-wrap items-baseline gap-x-4.5 gap-y-1">
         <h1 class="font-bold">
           {{ pageNames.labels }}
         </h1>
@@ -211,7 +211,7 @@ async function send(value: LabelValue) {
         <div class="min-w-0">
           <CodeSheet :file="file" :rows="rows" :empty="labelWords.noCode">
             <FindingHead level="h2" claim-id="label-claim" :claim="item.claim" :judgement="held?.judgement.value ?? 'undecided'">
-              <p class="mt-[9px] text-muted-foreground wrap-anywhere">
+              <p class="mt-2.25 text-muted-foreground wrap-anywhere">
                 <ShownText :text="found" />
               </p>
               <p v-if="where || onForge" class="flex flex-wrap items-center gap-x-3 text-muted-foreground">
@@ -253,7 +253,7 @@ async function send(value: LabelValue) {
             </FindingHead>
           </CodeSheet>
 
-          <section v-if="related.length > 0" class="mt-[22px]" aria-labelledby="label-related">
+          <section v-if="related.length > 0" class="mt-5.5" aria-labelledby="label-related">
             <h2 id="label-related" class="qp-heading mb-2">
               {{ labelWords.related }}
             </h2>

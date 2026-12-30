@@ -43,12 +43,12 @@ const steps = computed(() => [
       {{ stepsLabel }}
     </h2>
     <div class="qp-sheet text-card-foreground">
-      <ol class="px-4.5 py-1 sm:px-7 sm:py-2">
+      <ol class="px-4.5 py-1 cramped:px-2 sm:px-7 sm:py-2">
         <li
           v-for="(step, index) in steps"
           :key="step.title"
           :aria-current="index === current ? 'step' : undefined"
-          class="grid grid-cols-[34px_minmax(0,1fr)] gap-x-4.5 border-border py-5 not-first:border-t"
+          class="grid grid-cols-[2.125rem_minmax(0,1fr)] gap-x-4.5 border-border py-5 not-first:border-t cramped:grid-cols-1 cramped:gap-y-3"
         >
           <span aria-hidden="true" class="grid size-8.5 place-items-center rounded-full border-2 font-[650] tabular-nums" :class="marker(index)">{{ index + 1 }}</span>
           <div class="min-w-0">
@@ -56,7 +56,7 @@ const steps = computed(() => [
               <component :is="project ? 'h3' : 'h2'" class="qp-heading">
                 {{ step.title }}
               </component>
-              <span v-if="step.done" class="text-muted-foreground inline-flex items-center gap-2 text-[15px] font-medium">
+              <span v-if="step.done" class="text-muted-foreground inline-flex items-center gap-2 text-[0.9375rem] font-medium">
                 <RunMark state="whole" />{{ firstRunWords.done }}
               </span>
             </div>
@@ -75,7 +75,7 @@ const steps = computed(() => [
                 {{ firstRunWords.nextSeats }}
               </template>
               <template v-else>
-                {{ firstRunWords.sendLine.before }}<code class="font-mono text-[13px] whitespace-nowrap">{{ firstRunWords.sendLine.code }}</code>{{ firstRunWords.sendLine.after }}
+                {{ firstRunWords.sendLine.before }}<code class="font-mono text-[0.8125rem] whitespace-nowrap">{{ firstRunWords.sendLine.code }}</code>{{ firstRunWords.sendLine.after }}
               </template>
             </p>
             <p v-else class="text-muted-foreground mt-0.5">

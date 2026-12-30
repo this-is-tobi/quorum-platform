@@ -26,6 +26,12 @@ Every pair of text and background the app draws is held to the contrast of WCAG 
 
 A judgement and a lens's vote are each drawn as a shape of their own, beside their words, so that colour is not all that tells them apart.
 
+## The size of the text
+
+The app follows the browser's own font size: every size of text, the room beside it and the widths at which the layout changes grow with it, so a browser set to larger letters draws the narrow layouts sooner, as a zoom does. A width in pixels on these pages is the one at the usual 16 pixels of text. What a chart draws keeps its pixels.
+
+Where the window holds fewer than 18 times the size of the text, as a phone's does with letters twice the size, buttons wrap their words, rows and forms stack, long names and addresses break, the figure of a half circle stands under its seats, a graph's seats and a folder's name take the whole width, an entry of the audit log ends with its number, and the bar of bulk triage stands at the end of the list instead of sticking at the foot of the window.
+
 ## The bar
 
 A bar at the top of every page holds the platform's name, which leads to the projects page, then, on a project's pages, `/` and the project switcher, then the pages in words, and your name. Outside a project the pages are the organization's: `Projects`, `Findings`, and for an admin `Members`, `Teams`, `Platform` and `Audit log`. Inside one they are the project's: `Dashboard`, `Findings` with the count of what is still undecided, `Runs`, `Blind labels` for whoever may judge, `Upload` and `Settings`. The page you are on, or the one it was opened from, sits in a filled pill and is marked as the current page to a screen reader. A finding, a run and a team have a line above their title that leads back to their list. The bar scrolls away with the page, and never covers what has the focus.
@@ -53,7 +59,7 @@ The queue's list is a data grid with one tab stop: `Tab` enters it at the last c
 | `Shift+Space` | Selects the row from any of its controls |
 | `Enter` | Follows the claim's link, or opens the row's menu from its button |
 
-A click with `Shift` on a row's checkbox selects the rows from the last one ticked. While a menu or a dialog is open, the grid takes none of these keys. Whatever closes (the bulk bar after a decision, a toast's `Undo`, a dialog) leaves the focus on a control that is still there: the grid when what held it is gone, the button that opened a dialog when it is not. On a finding's page, a decision that replaces what was pressed (the form by `Judge it again`, `Resolve` by `Reopen`, `Suppress` by `Lift the suppression`) leaves the focus on what takes its place. While the bulk bar shows, the page keeps room for it, so that a focused control is never under it.
+A click with `Shift` on a row's checkbox selects the rows from the last one ticked. While a menu or a dialog is open, the grid takes none of these keys. Whatever closes (the bulk bar after a decision, a toast's `Undo`, a dialog) leaves the focus on a control that is still there: the grid when what held it is gone, the button that opened a dialog when it is not. On a finding's page, a decision that replaces what was pressed (the form by `Judge it again`, `Resolve` by `Reopen`, `Suppress` by `Lift the suppression`) leaves the focus on what takes its place. While the bulk bar sticks at the foot of the window, the page keeps room for it, so that a focused control is never under it.
 
 ### Menus, dialogs, selects and toasts
 
@@ -75,6 +81,7 @@ The browser suite holds the accessibility of the app to what this page says, in 
 - **Focus is never hidden.** Tabbing through the queue with ten rows selected, and through the dashboard, no control that has the focus lies outside the window, under the header or under the bulk bar (WCAG 2.4.11).
 - **Targets.** Every button and link of every view is at least 24 by 24 pixels, or no other target or undersized target's circle of 24 pixels meets it (WCAG 2.5.8). A mark of a chart is the one kind left out, since the same link is in the `Table` view of its card.
 - **Forced colours.** With `forced-colors: active`, each mark of a chart wears its pattern: a true judgement's, a false one's and a not exploitable one's, and an undecided one is the page's own background colour, since a colour no longer tells them apart. The words of a chart and the labels' meter take the system's colours. A box that is ticked says it with its mark, drawn in the text's colour, and of a row of choices, such as a graph's `Chart` and `Table` or the tabs of a page, the chosen one alone has an edge.
+- **Larger text.** With the browser's own font size at 32 pixels, twice the usual, no view at 1,280 or 375 pixels wide scrolls sideways but in a block of code, no button's words are cut (a name shortened with an ellipsis aside), no menu reaches past the window, and no half circle's figure lies over a seat. Chromium alone lets a test set that size.
 - **Reduced motion.** With `prefers-reduced-motion: reduce`, no animation is running once a view is drawn, and no element eases a transform for longer than a blink.
 
 ## Next

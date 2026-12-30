@@ -136,10 +136,10 @@ function closeAutoFocus(event: Event) {
 
 <template>
   <div ref="card">
-    <h3 id="label-verdict" ref="sentence" tabindex="-1" class="mt-[18px] text-[19px]/[1.35] font-[640] font-stretch-[108%] text-pretty">
+    <h3 id="label-verdict" ref="sentence" tabindex="-1" class="mt-4.5 text-[1.1875rem]/[1.35] font-[640] font-stretch-[108%] text-pretty">
       {{ verdictWords(said, answer.verdict) }}
     </h3>
-    <div class="mt-2.5 flex flex-wrap items-center gap-x-[18px] gap-y-1">
+    <div class="mt-2.5 flex flex-wrap items-center gap-x-4.5 gap-y-1">
       <p class="flex items-center gap-2">
         <StateMark :judgement="held.judgement.value" />
         {{ holdsWords(held.judgement) }}
@@ -164,7 +164,7 @@ function closeAutoFocus(event: Event) {
         {{ labelWords.changeNote }}
       </p>
     </LabelQuestion>
-    <div v-else class="mt-[18px] flex flex-wrap gap-2.5">
+    <div v-else class="mt-4.5 flex flex-wrap gap-2.5">
       <Button type="button" data-action="next" :busy="busy" @click="emit('next')">
         {{ labelWords.next }}
       </Button>

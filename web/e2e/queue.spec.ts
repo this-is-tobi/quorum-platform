@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import type { QueueRow } from './fixtures'
-import { changedResult, decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
+import { changedResult, decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, setReaderFontSize, settle, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // The queue, in Chromium (Decision 23), as a triager works it: the filter bar writing the address, the orders, a row's menu and
@@ -693,6 +693,48 @@ test('stands a toast above the bulk bar, which it does not cover', async ({ page
     const toastBottom = document.querySelector('[data-sonner-toast]')!.getBoundingClientRect().bottom
     return toastBottom <= document.querySelector('[data-slot="bulk-bar"]')!.getBoundingClientRect().top
   })).toBe(true)
+})
+
+test('keeps a toast inside a window of 640 with the reader\'s text twice the size', async ({ page }) => {
+  const slug = await projectWith('toast-large')
+  const [first] = await queueOf(admin, slug)
+  await setReaderFontSize(page, 32)
+  await page.setViewportSize({ width: 640, height: 900 })
+  await openProject(page, slug)
+  await tick(page, first!.number)
+  await bar(page).getByRole('button', { name: 'True', exact: true }).click()
+  const raised = page.locator('[data-sonner-toast]')
+  await expect(raised).toContainText('Recorded true on 1 finding')
+  await settle(page)
+  const box = (await raised.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(640)
+})
+
+test('stands the bulk bar at the end of the list on a phone with the reader\'s text twice the size, and keeps no room for it', async ({ page }) => {
+  const slug = await projectWith('bar-large')
+  const [first, second] = await queueOf(admin, slug)
+  await setReaderFontSize(page, 32)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await openProject(page, slug)
+  await tick(page, first!.number)
+  await bar(page).getByRole('button', { name: 'True', exact: true }).click()
+  await expect(toast(page).getByText(/^Recorded true on 1 finding/)).toBeVisible()
+  await tick(page, second!.number)
+  await expect(bar(page)).toContainText('1 selected')
+  await settle(page)
+
+  const drawn = await page.evaluate(() => {
+    const toaster = getComputedStyle(document.querySelector('[data-sonner-toaster]')!)
+    return {
+      bar: getComputedStyle(document.querySelector('[data-slot="bulk-bar"]')!).position,
+      room: getComputedStyle(document.documentElement).scrollPaddingBottom,
+      toaster: toaster.bottom,
+      usual: toaster.getPropertyValue('--mobile-offset-bottom').trim(),
+    }
+  })
+  expect(drawn).toEqual({ bar: 'static', room: 'auto', toaster: drawn.usual, usual: drawn.usual })
+  expect(drawn.usual).toMatch(/px$/)
 })
 
 test('lays a row out at 375 px as its drawing does: the menu on the claim\'s first line, the votes and their words under it', async ({ page }) => {

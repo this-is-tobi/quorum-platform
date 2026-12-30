@@ -27,8 +27,8 @@ const lines = computed(() => [
   <p v-if="lines.length === 0">
     {{ cards.noDecisions }}
   </p>
-  <ol v-else class="flex flex-col gap-[9px]">
-    <li v-for="line in lines" :key="line.id" :class="line.judgement !== undefined && 'grid grid-cols-[18px_minmax(0,1fr)] gap-2.5'">
+  <ol v-else class="flex flex-col gap-2.25">
+    <li v-for="line in lines" :key="line.id" :class="line.judgement !== undefined && 'grid grid-cols-[1.125rem_minmax(0,1fr)] gap-2.5'">
       <StateMark v-if="line.judgement !== undefined" :judgement="line.judgement" :size="18" class="mt-0.5" />
       <div class="min-w-0">
         <p><ShownText :text="line.head" /><RelativeTime v-if="line.at !== undefined" :at="line.at" /><ShownText :text="line.tail" /></p>

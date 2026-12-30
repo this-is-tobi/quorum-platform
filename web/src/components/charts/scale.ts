@@ -82,13 +82,14 @@ const labelGap = 12
  * label takes the widest label's estimated width and a gap, so the step is the least number of bands that holds one;
  * every step-th label from the first is drawn, and the last one too when it fits beyond the one before it (that one
  * gives way to it), so that the axis ends where the data does. An unmeasured plot (a width of 0) draws them all.
+ * `scale` is how many times the usual size the labels are written at.
  */
-export function shownLabels(labels: readonly string[], plotWidth: number): boolean[] {
+export function shownLabels(labels: readonly string[], plotWidth: number, scale = 1): boolean[] {
   const shown = labels.map(() => true)
   if (plotWidth <= 0 || labels.length < 2) {
     return shown
   }
-  const room = Math.max(...labels.map(label => label.length)) * characterWidth + labelGap
+  const room = (Math.max(...labels.map(label => label.length)) * characterWidth + labelGap) * scale
   const step = Math.ceil(room / (plotWidth / labels.length))
   if (step <= 1) {
     return shown
@@ -111,7 +112,7 @@ const edgeRoom = 16
  * when it keeps a gap from the last one drawn and stays within the plot and the room the card leaves at each end. A
  * column with no note has none, and an unmeasured plot (a width of 0) draws every note there is.
  */
-export function shownNotes(notes: readonly (string | undefined)[], plotWidth: number): boolean[] {
+export function shownNotes(notes: readonly (string | undefined)[], plotWidth: number, scale = 1): boolean[] {
   const shown = notes.map(note => note !== undefined)
   if (plotWidth <= 0) {
     return shown
@@ -122,9 +123,9 @@ export function shownNotes(notes: readonly (string | undefined)[], plotWidth: nu
     if (note === undefined) {
       return
     }
-    const half = (note.length * characterWidth) / 2
+    const half = (note.length * characterWidth * scale) / 2
     const centre = (index + 0.5) * band
-    if (centre - half < edge + labelGap || centre - half < -edgeRoom || centre + half > plotWidth + edgeRoom) {
+    if (centre - half < edge + labelGap * scale || centre - half < -edgeRoom * scale || centre + half > plotWidth + edgeRoom * scale) {
       shown[index] = false
       return
     }

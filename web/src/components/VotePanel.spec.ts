@@ -38,7 +38,7 @@ describe('votePanel', () => {
 
     expect(rows.map(row => row.get('h2').text())).toEqual(['reachability keeps it', 'impact keeps it', 'defenses rejects it', 'security failed: a timeout', 'absent keeps it'])
     expect(rows.map(row => row.get('[data-seat]').attributes('data-seat'))).toEqual(['keep', 'keep', 'reject', 'failed', 'keep'])
-    expect(rows.map(row => row.get('[data-seat] svg').attributes('width'))).toEqual(['28', '28', '28', '28', '28'])
+    expect(rows.map(row => row.get('[data-seat] svg').attributes('width'))).toEqual(['1.75rem', '1.75rem', '1.75rem', '1.75rem', '1.75rem'])
     expect(rows.map(row => row.get('[data-seat] svg').attributes('aria-hidden'))).toEqual(['true', 'true', 'true', 'true', 'true'])
     expect(rows[0]!.text()).toContain('It comes from the request.')
     expect(rows[1]!.find('p').exists()).toBe(false)

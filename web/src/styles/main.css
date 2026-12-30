@@ -13,6 +13,9 @@
  */
 /* A window tall enough for a dialog's head and foot to stay while its middle scrolls. */
 @custom-variant tall (@media (min-height: 26rem));
+/* Narrower than 18rem, as a phone with text twice the size is. At 16px that is under 288px, narrower than the 320px the
+   pages are held to. */
+@custom-variant cramped (@media (width < 18rem));
 
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
@@ -69,16 +72,21 @@
 
 /* A page's title and a card's heading: the widened cut of Archivo. */
 @utility qp-title {
-  font-size: 36px;
+  font-size: 2.25rem;
   font-stretch: 116%;
   font-weight: 640;
   text-wrap: balance;
   line-height: 1.12;
   letter-spacing: -0.012em;
+
+  /* The drawing's narrow window: 36px of title left the narrowest screen no room for the product's name. */
+  @media (width <= 58.75rem) {
+    font-size: 1.75rem;
+  }
 }
 
 @utility qp-heading {
-  font-size: 18px;
+  font-size: 1.125rem;
   font-stretch: 116%;
   font-weight: 650;
   line-height: 1.5;
@@ -89,12 +97,12 @@
   /* The toaster (ui/sonner) reads it: a floating surface, rounded as the menus are. */
   --radius: 18px;
 
-  /* A row of the queue, the runs and the members: 44 px, and 32 under the compact density. */
-  --qp-row: 44px;
+  /* A row of the queue, the runs and the members: 44 px, and 32 under the compact density, at the usual 16px of text. */
+  --qp-row: 2.75rem;
 }
 
 :root[data-density="compact"] {
-  --qp-row: 32px;
+  --qp-row: 2rem;
 }
 
 /* Unlayered, so that no utility (the kit's `outline-none`) cancels the one cue every focusable element shares. */
@@ -110,7 +118,7 @@
 
 /* A button of 24px that draws its control 3px inside itself (`ChoiceRow`, `CheckRow`): the ring stands 2px off what is drawn. */
 [data-drawn-inside]:focus-visible {
-  outline-offset: -1px;
+  outline-offset: calc(2px - 0.1875rem);
 }
 
 /* The bulk bar is drawn in the inverse of the page, where the ring's blue can read under 3:1: its outline is the bar's text colour. */
@@ -121,22 +129,32 @@
 @layer base {
   /* What the focus or a link scrolls into view keeps some room above it: the bar scrolls away with the page. */
   html {
-    scroll-padding-top: 16px;
+    scroll-padding-top: 1rem;
   }
 
-  /* The queue's bulk bar (measured into --qp-bulk, with its room of 16 px) never covers a focused control either (WCAG 2.4.11). */
+  /* The queue's bulk bar (measured into --qp-bulk, with its room) never covers a focused control either (WCAG 2.4.11).
+     In a cramped window it does not stick, and covers nothing. */
   html.has-bulk {
-    scroll-padding-bottom: var(--qp-bulk, 72px);
+    @variant not-cramped {
+      scroll-padding-bottom: var(--qp-bulk, 4.5rem);
+    }
   }
 
   * {
     @apply border-border;
   }
 
+  /* A long name, address or variable's name breaks rather than push its page sideways. */
+  body {
+    @variant cramped {
+      overflow-wrap: anywhere;
+    }
+  }
+
   body {
     @apply bg-background font-sans text-foreground antialiased;
 
-    font-size: 15px;
+    font-size: 0.9375rem;
     font-variant-numeric: tabular-nums;
     line-height: 1.5;
     font-feature-settings: "rlig" 1, "calt" 1;
@@ -148,7 +166,7 @@
 
   a:hover {
     text-decoration: underline;
-    text-underline-offset: 3px;
+    text-underline-offset: 0.1875rem;
   }
 
   /* A link drawn as a button reads in its button's text colour, as the button beside it does. */
@@ -179,7 +197,30 @@
   }
 }
 
-/* A toast stands above the queue's bulk bar while it shows, so that it covers none of its buttons. */
+/* A toast stands above the queue's bulk bar while the bar sticks at the foot, so that it covers none of its buttons. */
 html.has-bulk [data-sonner-toaster][data-y-position="bottom"] {
-  bottom: calc(var(--qp-bulk, 72px) + 16px);
+  @variant not-cramped {
+    bottom: calc(var(--qp-bulk, 4.5rem) + 1rem);
+  }
+}
+
+/* vue-sonner's sheet writes a toast's words, and the box of its icon beside them, in pixels: here they are the reader's. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  font-size: 0.8125rem;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-icon] {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* With no room beside its sentence, a toast's button keeps its word whole and stands under it. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  @variant cramped {
+    flex-wrap: wrap;
+
+    [data-button] {
+      flex-shrink: 0;
+    }
+  }
 }

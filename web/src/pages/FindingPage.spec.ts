@@ -249,7 +249,7 @@ describe('findingPage', () => {
   })
 
   it('wires each vote that did not fail to the cited line, and to the claim when no line is cited', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 940px)', media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 58.75rem)', media: query, addEventListener: () => {}, removeEventListener: () => {} }))
     const cast = [...found.occurrence.votes, { lens: 'callers', keep: false, failure: 'timeout' }]
     for (const evidenceRow of [1, undefined]) {
       fake.answer(get, { body: { ...found, occurrence: { ...found.occurrence, evidenceRow, votes: cast } } })

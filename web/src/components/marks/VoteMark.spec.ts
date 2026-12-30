@@ -36,14 +36,14 @@ describe('voteMark', () => {
     expect(failed.get('circle').attributes('stroke-width')).toBe(draw('reject').get('circle').attributes('stroke-width'))
   })
 
-  it('is hidden from a reader, sized by its attributes, 18 by default, and styled by no attribute', () => {
+  it('is hidden from a reader, sized in rem by its attributes, 18 px at the usual text size by default, and styled by no attribute', () => {
     const wrapper = draw('keep')
 
     expect(wrapper.attributes('aria-hidden')).toBe('true')
-    expect(wrapper.attributes('width')).toBe('18')
-    expect(wrapper.attributes('height')).toBe('18')
+    expect(wrapper.attributes('width')).toBe('1.125rem')
+    expect(wrapper.attributes('height')).toBe('1.125rem')
     expect(wrapper.html()).not.toContain('style=')
     expect(wrapper.classes()).toContain('qp-glyph')
-    expect(draw('failed', 14).attributes()).toMatchObject({ width: '14', height: '14' })
+    expect(draw('failed', 14).attributes()).toMatchObject({ width: '0.875rem', height: '0.875rem' })
   })
 })

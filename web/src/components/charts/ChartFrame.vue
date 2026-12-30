@@ -66,11 +66,11 @@ const loading = computed(() => props.waiting === undefined ? loadingChart(shownT
 <template>
   <section :aria-label="shownText(title)" class="text-card-foreground" :class="surface === 'card' && 'qp-sheet p-5'">
     <!-- A part's graphs are narrow columns: there a long title takes two lines and the switch stays beside it. -->
-    <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2" :class="[$slots.lead ? 'mb-1.5' : 'mb-4', level === 'h3' && 'min-[940px]:flex-nowrap min-[940px]:items-start']">
+    <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2" :class="[$slots.lead ? 'mb-1.5' : 'mb-4', level === 'h3' && 'min-[58.75rem]:flex-nowrap min-[58.75rem]:items-start']">
       <component :is="level" :title="readAt" :class="level === 'h2' ? 'qp-heading' : 'text-base font-[650] [font-stretch:108%]'">
         {{ shownText(title) }}
       </component>
-      <div class="ml-auto flex flex-wrap items-center gap-2" :class="level === 'h3' && 'min-[940px]:flex-none'">
+      <div class="ml-auto flex flex-wrap items-center gap-2" :class="level === 'h3' && 'min-[58.75rem]:flex-none'">
         <slot name="actions" />
         <ToggleGroup
           v-if="state === 'ready'"

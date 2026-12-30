@@ -54,7 +54,7 @@ function useMeasured<Drawing>(desk: Ref<HTMLElement | null>, wide: Ref<boolean>,
  * under the code.
  */
 export function useWires(desk: Ref<HTMLElement | null>, from: () => Element | null, to: () => Element[]): Ref<Wire[]> {
-  const wide = useMediaQuery('(min-width: 940px)')
+  const wide = useMediaQuery('(min-width: 58.75rem)')
   return useMeasured(desk, wide, (): Wire[] => {
     const line = wide.value ? from() : null
     if (desk.value === null || line === null) {
@@ -80,7 +80,7 @@ export interface Bus { paths: string[], rings: Point[] }
  * nothing under 940px, where one sheet is under the other, nor for more than `busLimit` of either.
  */
 export function useBus(desk: Ref<HTMLElement | null>, from: () => Element[], to: () => Element[]): Ref<Bus> {
-  const wide = useMediaQuery('(min-width: 940px)')
+  const wide = useMediaQuery('(min-width: 58.75rem)')
   return useMeasured(desk, wide, (): Bus => {
     const root = wide.value ? desk.value : null
     const [people, projects] = root === null ? [[], []] : [from(), to()]

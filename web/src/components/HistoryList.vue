@@ -35,7 +35,7 @@ async function showAll() {
         v-for="(item, index) in shown"
         :key="item.run"
         :tabindex="index === historyShown ? -1 : undefined"
-        class="relative py-[7px] pl-7 outline-none first:pt-0 before:absolute before:top-[11px] before:left-0 before:z-[1] before:size-3.5 before:rounded-full before:border-2 first:before:top-1 after:absolute after:top-3 after:-bottom-3.5 after:left-1.5 after:w-0.5 after:bg-input last:after:hidden"
+        class="relative py-1.75 pl-7 outline-none first:pt-0 before:absolute before:top-2.75 before:left-0 before:z-[1] before:size-3.5 before:rounded-full before:border-2 first:before:top-1 after:absolute after:top-3 after:-bottom-3.5 after:left-1.5 after:w-0.5 after:bg-input last:after:hidden"
         :class="item.state === 'found' ? 'before:border-foreground before:bg-foreground forced-colors:before:bg-[CanvasText]' : 'before:border-input before:bg-background forced-colors:before:bg-[Canvas]'"
       >
         <template v-for="(part, at) in historyParts(item)" :key="at">

@@ -130,7 +130,7 @@ const written = (wrapper: Wrapper) => wrapper.html().replaceAll(/(reka-[a-z-]+|\
 
 beforeEach(() => {
   // A window wide enough for the panel to stand beside the code, where the wires are.
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 940px)', media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 58.75rem)', media: query, addEventListener: () => {}, removeEventListener: () => {} }))
   stubResizeObserver()
   fake = fakePlatform()
   platform.current = fake.fetch

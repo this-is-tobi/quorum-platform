@@ -25,8 +25,8 @@ const entry = 'text-muted-foreground hover:text-foreground aria-[current=page]:b
   <ProjectFrame :slug="slug" :address="address">
     <PageHead :title="settingsWords.title" />
 
-    <div :class="indexed && 'grid gap-x-16 gap-y-7 min-[940px]:grid-cols-[176px_minmax(0,1fr)]'">
-      <nav v-if="indexed" :aria-label="settingsPages.label" class="flex flex-wrap gap-0.5 min-[940px]:sticky min-[940px]:top-6 min-[940px]:-ml-3.5 min-[940px]:flex-col min-[940px]:items-start min-[940px]:self-start">
+    <div :class="indexed && 'grid gap-x-16 gap-y-7 min-[58.75rem]:grid-cols-[11rem_minmax(0,1fr)]'">
+      <nav v-if="indexed" :aria-label="settingsPages.label" class="flex flex-wrap gap-0.5 min-[58.75rem]:sticky min-[58.75rem]:top-6 min-[58.75rem]:-ml-3.5 min-[58.75rem]:flex-col min-[58.75rem]:items-start min-[58.75rem]:self-start">
         <RouterLink :to="{ name: 'project-settings', params: { project: slug } }" :class="entry">
           {{ settingsPages.project }}
         </RouterLink>

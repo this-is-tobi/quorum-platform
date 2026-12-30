@@ -201,9 +201,9 @@ async function deleted(name: string) {
 }
 
 const sheet = 'qp-sheet py-1.5 text-card-foreground'
-const row = 'flex min-h-[58px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 sm:px-6'
+const row = 'flex min-h-14.5 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 sm:px-6'
 const said = 'px-4 py-3 text-sm text-muted-foreground sm:px-6'
-const foot = 'mt-1.5 border-t border-border px-4 pt-3.5 pb-3 sm:px-6'
+const foot = 'mt-1.5 border-t border-border px-4 pt-3.5 pb-3 cramped:px-2 sm:px-6'
 const quiet = 'h-10 border-input px-3.5'
 // The selects and buttons at the foot are narrower than elsewhere: from 940px the two sheets leave a select little room for
 // the words that are all that names it to the eye.
@@ -244,7 +244,7 @@ const snug = 'pr-8 pl-3'
 
     <template v-else>
       <!-- The wires are drawn over the gap between the two sheets, in this box's coordinates. -->
-      <div ref="desk" class="relative grid items-start gap-6 min-[940px]:grid-cols-2 min-[940px]:gap-x-24">
+      <div ref="desk" class="relative grid items-start gap-6 min-[58.75rem]:grid-cols-2 min-[58.75rem]:gap-x-24">
         <section :aria-label="teamWords.people" class="grid min-w-0 gap-3">
           <h2 class="qp-heading">
             {{ teamPeopleHeading(team.members.length) }}
@@ -257,7 +257,7 @@ const snug = 'pr-8 pl-3'
               <li v-for="member in team.members" :key="member.id" data-person :class="row" class="py-2.25">
                 <div class="min-w-0">
                   <ShownText :text="member.name" data-name class="block font-semibold wrap-anywhere" />
-                  <ShownText :text="identity(member.issuerHost, member.subject)" class="block font-mono text-[13px]/5 text-muted-foreground wrap-anywhere select-all" />
+                  <ShownText :text="identity(member.issuerHost, member.subject)" class="block font-mono text-[0.8125rem]/5 text-muted-foreground wrap-anywhere select-all" />
                 </div>
                 <Button v-if="mayWrite" :id="removeId(member.id)" type="button" variant="outline" size="sm" class="border-input" :aria-label="shownText(removeFrom(member.name, team.name))" @click="before(removeId(member.id), () => void removePerson(member))">
                   {{ teamWords.remove }}
@@ -316,7 +316,7 @@ const snug = 'pr-8 pl-3'
             <ul v-else role="list" class="divide-y">
               <!-- The padding alone centres the select, so that a refusal's line under it grows the row downwards and moves nothing. -->
               <li v-for="on in team.projects" :key="on.slug" data-project :class="row" class="py-3.75">
-                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 cramped:basis-full">
                   <RouterLink :to="{ name: 'dashboard', params: { project: on.slug } }" class="inline-flex min-h-6 min-w-6 items-center font-semibold text-link underline underline-offset-3 wrap-anywhere">
                     <ShownText :text="on.name" />
                   </RouterLink>

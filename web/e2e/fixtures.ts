@@ -1,4 +1,4 @@
-import type { APIRequestContext, APIResponse, Page, PlaywrightWorkerArgs, Request } from '@playwright/test'
+import type { APIRequestContext, APIResponse, CDPSession, Page, PlaywrightWorkerArgs, Request } from '@playwright/test'
 import type { ForgeClaims } from './server'
 import { readFileSync } from 'node:fs'
 import { test as base, expect } from '@playwright/test'
@@ -91,6 +91,53 @@ export const test = base.extend<{ page: Page, violations: Violation[], offOrigin
 export { expect }
 
 const header = { 'X-Quorum-Platform': '1' }
+
+/**
+ * Waits until the page has stopped moving, which a read of its colours or its sizes needs (an animation's first
+ * frame is a dialog at 95% of its size and at an opacity near 0). Polling `getAnimations()` for none running is not
+ * enough, as a browser can start the animation a new state asks for a frame after the state is in the page, or
+ * only when something reads the layout: the poll reads zero before it starts, and the check's own layout read then
+ * starts it and measures its first frame. So the layout is read first, so that the browser starts what it is going
+ * to; then the finite animations are waited for, and then two frames are let to pass, one to start an animation a
+ * finishing one chains, one to see it running. An infinite animation (a skeleton's pulse) never finishes and is
+ * left out. A page still moving after many rounds fails, with the animations' names.
+ */
+export async function settle(page: Page, name = 'the page') {
+  const moving = await page.evaluate(async () => {
+    const finite = () => document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity)
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    for (let round = 0; round < 20; round++) {
+      // A layout read: the browser starts the animations a new state asks for when it computes the styles.
+      document.documentElement.getBoundingClientRect()
+      await Promise.all(finite().map(animation => animation.finished.catch(() => undefined)))
+      await frame()
+      await frame()
+      if (finite().every(animation => animation.playState !== 'running' && !animation.pending)) {
+        return []
+      }
+    }
+    // Every browser of the suite has both classes: a CSS animation is named by its keyframes, a transition by its property.
+    return finite().map(animation => animation instanceof CSSAnimation ? animation.animationName : animation instanceof CSSTransition ? animation.transitionProperty : animation.id)
+  })
+  expect(moving, `${name} is still moving`).toEqual([])
+}
+
+// Kept while its page is: a session that is detached takes the size it set away with it.
+const readers = new WeakMap<Page, CDPSession>()
+
+/**
+ * Sets the reader's own font size in pixels, as a browser's settings do: `rem` follows it, and so do the breakpoints written
+ * in rem, which a size set on the root element would leave where they were. It is Chromium's alone, over the DevTools
+ * protocol, and holds through the page's navigations.
+ */
+export async function setReaderFontSize(page: Page, pixels: number): Promise<void> {
+  const reader = readers.get(page) ?? await page.context().newCDPSession(page)
+  readers.set(page, reader)
+  await reader.send('Page.setFontSizes', { fontSizes: { standard: pixels, fixed: Math.round(pixels * 13 / 16) } })
+  // The renderer takes the setting after the protocol answers, and a button eases to its new size: nothing is measured before.
+  await page.waitForFunction(size => getComputedStyle(document.documentElement).fontSize === `${size}px`, pixels)
+  await settle(page)
+}
 
 /** The three requests of a sign-in, none followed by hand but the platform's own redirects. */
 export interface Begun {

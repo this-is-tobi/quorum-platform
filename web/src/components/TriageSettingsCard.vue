@@ -97,7 +97,7 @@ async function save() {
       {{ triageCard.title }}
     </h2>
 
-    <div class="qp-sheet grid gap-4 px-4.5 py-5 text-card-foreground min-[940px]:px-7 min-[940px]:py-6">
+    <div class="qp-sheet grid gap-4 px-4.5 py-5 text-card-foreground min-[58.75rem]:px-7 min-[58.75rem]:py-6">
       <form v-if="mayWrite && !load.error.value && load.data.value !== undefined" class="grid gap-4" novalidate @submit.prevent="save">
         <div class="grid gap-2">
           <Field v-for="row in rows" :key="row.key">

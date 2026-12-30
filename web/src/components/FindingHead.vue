@@ -24,8 +24,8 @@ const rules: Record<string, string> = {
 </script>
 
 <template>
-  <div data-slot="finding-head" class="border-y-[1.5px] px-[18px] pt-[18px] pb-[22px] last:border-b-0 min-[940px]:pt-[22px] min-[940px]:pr-[30px] min-[940px]:pb-[26px] min-[940px]:pl-[82px]" :class="rules[judgement] ?? rules.undecided">
-    <component :is="level" :id="claimId" tabindex="-1" data-claim class="text-[21px]/[1.28] font-[640] tracking-[-0.012em] text-pretty wrap-anywhere font-stretch-[116%] min-[940px]:text-[25px]">
+  <div data-slot="finding-head" class="border-y-[1.5px] px-4.5 pt-4.5 pb-5.5 last:border-b-0 min-[58.75rem]:pt-5.5 min-[58.75rem]:pr-7.5 min-[58.75rem]:pb-6.5 min-[58.75rem]:pl-20.5" :class="rules[judgement] ?? rules.undecided">
+    <component :is="level" :id="claimId" tabindex="-1" data-claim class="text-[1.3125rem]/[1.28] font-[640] tracking-[-0.012em] text-pretty wrap-anywhere font-stretch-[116%] min-[58.75rem]:text-[1.5625rem]">
       <ShownText :text="claim" />
     </component>
     <slot />

@@ -45,14 +45,14 @@ describe('runMark', () => {
     expect(whole).not.toBe(refused)
   })
 
-  it('is hidden from a reader, sized by its attributes, 18 by default, and styled by no attribute', () => {
+  it('is hidden from a reader, sized in rem by its attributes, 18 px at the usual text size by default, and styled by no attribute', () => {
     const wrapper = draw('gaps')
 
     expect(wrapper.attributes('aria-hidden')).toBe('true')
-    expect(wrapper.attributes('width')).toBe('18')
-    expect(wrapper.attributes('height')).toBe('18')
+    expect(wrapper.attributes('width')).toBe('1.125rem')
+    expect(wrapper.attributes('height')).toBe('1.125rem')
     expect(wrapper.html()).not.toContain('style=')
     expect(wrapper.classes()).toContain('qp-glyph')
-    expect(draw('whole', 24).attributes()).toMatchObject({ width: '24', height: '24' })
+    expect(draw('whole', 24).attributes()).toMatchObject({ width: '1.5rem', height: '1.5rem' })
   })
 })

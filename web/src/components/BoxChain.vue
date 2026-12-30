@@ -6,7 +6,7 @@
 </script>
 
 <template>
-  <ol role="list" class="grid gap-5 min-[940px]:grid-cols-3 min-[940px]:gap-x-13.5">
+  <ol role="list" class="grid gap-5 min-[58.75rem]:grid-cols-3 min-[58.75rem]:gap-x-13.5">
     <slot />
   </ol>
 </template>

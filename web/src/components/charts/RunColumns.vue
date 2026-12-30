@@ -20,7 +20,7 @@ const props = defineProps<{ columns: RunColumn[] }>()
 
 const chart = useChartTip()
 const plot = useTemplateRef<HTMLElement>('plot')
-const shown = useShownLabels(plot, () => props.columns.map(column => shownText(column.label)), () => props.columns.map(column => column.note === undefined ? undefined : shownText(column.note)))
+const shown = useShownLabels(plot, () => props.columns.map(column => shownText(column.label)), () => props.columns.map(column => column.note === undefined ? undefined : shownText(column.note)), true)
 
 const most = computed(() => Math.max(0, ...props.columns.map(column => column.found + column.seen)))
 const bars = computed(() => !drawsRunSeats(props.columns))
@@ -40,8 +40,8 @@ const share = (findings: number) => ({ height: `${findings / most.value * 100}%`
         @pointerenter="chart.show($event, column.tip)"
         @pointerleave="chart.leave"
       >
-        <span v-if="bars && at === columns.length - 1" class="qp-run-total text-[13px] font-semibold text-foreground">{{ count(column.found + column.seen) }}</span>
-        <span v-if="bars" class="flex h-47.5 w-[min(22px,100%-2px)] flex-col justify-end gap-0.5">
+        <span v-if="bars && at === columns.length - 1" class="qp-run-total text-[0.8125rem] font-semibold text-foreground">{{ count(column.found + column.seen) }}</span>
+        <span v-if="bars" class="flex h-47.5 w-[min(1.375rem,100%-0.125rem)] flex-col justify-end gap-0.5">
           <span v-if="column.found > 0" class="qp-run-new min-h-1.5 rounded-[3px]" :style="share(column.found)" />
           <span v-if="column.seen > 0" class="qp-run-seen min-h-1.5 rounded-[3px]" :style="share(column.seen)" />
         </span>
@@ -49,7 +49,7 @@ const share = (findings: number) => ({ height: `${findings / most.value * 100}%`
           <span v-for="seat in column.found" :key="`new-${seat}`" class="qp-run-new size-3 rounded-full" />
           <span v-for="seat in column.seen" :key="`seen-${seat}`" class="qp-run-seen size-3 rounded-full" />
         </span>
-        <span class="qp-run-label text-[13px] leading-5" :class="!shown.labels.value[at] && 'invisible'">{{ shownText(column.label) }}</span>
+        <span class="qp-run-label text-[0.8125rem] leading-5" :class="!shown.labels.value[at] && 'invisible'">{{ shownText(column.label) }}</span>
         <span v-if="columns.some(other => other.note || other.gap)" class="flex h-8 flex-col items-center gap-0.5 text-xs leading-4">
           <span v-if="column.note" :class="!shown.notes.value[at] && 'invisible'">{{ shownText(column.note) }}</span>
           <TriangleAlert v-if="column.gap" class="qp-icon size-3.5" />

@@ -93,7 +93,7 @@ function choose(value: unknown) {
       <Tooltip :open="telling && !open" @update:open="tell">
         <TooltipTrigger as-child>
           <PopoverTrigger as-child :disabled="projects.list.value === null">
-            <button ref="triggerElement" type="button" :aria-label="projects.list.value === null ? switcherLabel : undefined" class="hover:bg-accent aria-expanded:bg-accent relative block min-h-8 min-w-0 max-w-full truncate rounded-full pr-7 pl-2 text-left font-bold">
+            <button ref="triggerElement" type="button" data-project-switcher :aria-label="projects.list.value === null ? switcherLabel : undefined" class="hover:bg-accent aria-expanded:bg-accent relative block min-h-8 min-w-0 max-w-full truncate rounded-full pr-7 pl-2 text-left font-bold">
               <Skeleton v-if="projects.list.value === null" class="inline-block h-3.5 w-24 align-middle" />
               <template v-else>
                 <ShownText :text="name" />
@@ -106,13 +106,14 @@ function choose(value: unknown) {
           <ShownText :text="name" />
         </TooltipContent>
       </Tooltip>
-      <PopoverContent class="w-64 overflow-hidden p-0" align="start" :aria-label="switcherLabel">
+      <PopoverContent class="flex w-64 flex-col overflow-x-hidden p-0" align="start" :aria-label="switcherLabel">
         <!-- A popup of three parts: the search, the list that holds the projects and nothing else (a listbox owns options and groups), and the links. -->
+        <!-- Where the window has no room for all of it, the list is what shrinks and scrolls, down to a row, and then the popup: the three parts are its own children. -->
         <!-- `replace`, not Reka's default `toggle`: choosing the project that is checked already keeps it chosen, and closes the popup. -->
         <!-- The popup's own focus scope puts the focus in the search as it opens. The filter's `auto-focus` is left off: it focuses again in a timer one millisecond later, which a busy page delays, and a Tab pressed before it fires lands on a link and is pulled back to the search. -->
-        <ListboxRoot :model-value="current?.slug" selection-behavior="replace" highlight-on-hover @update:model-value="choose">
+        <ListboxRoot class="contents" :model-value="current?.slug" selection-behavior="replace" highlight-on-hover @update:model-value="choose">
           <!-- The popup clips to its box, and the field's focus ring stands 5 px out of the field: the row leaves it the room. -->
-          <div class="flex h-12 items-center gap-2 border-b px-3">
+          <div class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
             <Search class="size-4 shrink-0 opacity-50" aria-hidden="true" />
             <ListboxFilter
               v-model="query"
@@ -126,7 +127,7 @@ function choose(value: unknown) {
               class="placeholder:text-muted-foreground flex h-9 w-full rounded-md bg-transparent text-sm outline-hidden"
             />
           </div>
-          <ListboxContent v-if="matching" :id="listId" :aria-label="switcherLabel" class="max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto p-1">
+          <ListboxContent v-if="matching" :id="listId" :aria-label="switcherLabel" class="max-h-75 min-h-14 scroll-py-1 overflow-x-hidden overflow-y-auto p-1">
             <ListboxGroup v-for="group in groups" :key="group.key" class="p-0">
               <ListboxGroupLabel v-if="group.heading" class="text-muted-foreground px-2 py-1.5 text-xs font-medium">
                 {{ group.heading }}
@@ -142,13 +143,13 @@ function choose(value: unknown) {
               </ListboxItem>
             </ListboxGroup>
           </ListboxContent>
-          <p v-else class="px-2 py-6 text-center text-sm">
+          <p v-else class="shrink-0 px-2 py-6 text-center text-sm">
             {{ noProjectMatches }}
           </p>
         </ListboxRoot>
         <template v-if="hasProjectsPage">
-          <div class="bg-border h-px" role="separator" />
-          <div class="p-1">
+          <div class="bg-border h-px shrink-0" role="separator" />
+          <div class="shrink-0 p-1">
             <RouterLink :to="{ name: 'projects' }" class="text-foreground hover:bg-accent flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:no-underline" @click="open = false">
               <FolderGit class="text-muted-foreground size-4" aria-hidden="true" />
               {{ allProjects }}

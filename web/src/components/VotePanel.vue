@@ -15,14 +15,14 @@ defineProps<{ votes: VoteLine[] }>()
 
 <template>
   <div>
-    <p data-tally class="mb-5 flex flex-wrap items-baseline gap-x-[26px] gap-y-1">
+    <p data-tally class="mb-5 flex flex-wrap items-baseline gap-x-6.5 gap-y-1">
       <span v-for="part in tally(votes)" :key="part.words">
-        <b class="mr-[7px] text-[46px]/none font-[680] tracking-[-0.03em] font-stretch-[112%]">{{ part.count }}</b>{{ ' ' }}{{ part.words }}
+        <b class="mr-1.75 text-[2.875rem]/none font-[680] tracking-[-0.03em] font-stretch-[112%]">{{ part.count }}</b>{{ ' ' }}{{ part.words }}
       </span>
     </p>
     <slot />
     <ol :aria-label="votesName">
-      <li v-for="vote in votes" :key="vote.lens" class="grid grid-cols-[28px_minmax(0,1fr)] gap-3.5 pb-[22px] last:pb-0">
+      <li v-for="vote in votes" :key="vote.lens" class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-3.5 pb-5.5 last:pb-0">
         <span class="-mt-0.5 flex h-7" :data-seat="voteKind(vote.answer)">
           <VoteMark :kind="voteKind(vote.answer)" :size="28" />
         </span>

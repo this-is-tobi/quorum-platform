@@ -83,11 +83,11 @@ const sides = computed(() => {
 
 // A side's ends of what joins the two sheets: a ring on each, and the line, which the first draws.
 const joined = [
-  'relative min-w-0 before:absolute before:left-[21px] before:z-[1] before:size-3 before:rounded-full before:border-2 before:border-input before:bg-card',
-  'first:before:-bottom-1.5 last:before:-top-1.5 first:after:absolute first:after:top-full first:after:left-[26px] first:after:h-7 first:after:border-l-2 first:after:border-input',
-  'min-[940px]:first:before:top-[calc(50%-6px)] min-[940px]:first:before:-right-1.5 min-[940px]:first:before:bottom-auto min-[940px]:first:before:left-auto',
-  'min-[940px]:last:before:top-[calc(50%-6px)] min-[940px]:last:before:-left-1.5',
-  'min-[940px]:first:after:top-1/2 min-[940px]:first:after:left-full min-[940px]:first:after:h-0 min-[940px]:first:after:w-14 min-[940px]:first:after:border-t-2 min-[940px]:first:after:border-l-0',
+  'relative min-w-0 before:absolute before:left-5.25 before:z-[1] before:size-3 before:rounded-full before:border-2 before:border-input before:bg-card',
+  'first:before:-bottom-1.5 last:before:-top-1.5 first:after:absolute first:after:top-full first:after:left-6.5 first:after:h-7 first:after:border-l-2 first:after:border-input',
+  'min-[58.75rem]:first:before:top-[calc(50%-0.375rem)] min-[58.75rem]:first:before:-right-1.5 min-[58.75rem]:first:before:bottom-auto min-[58.75rem]:first:before:left-auto',
+  'min-[58.75rem]:last:before:top-[calc(50%-0.375rem)] min-[58.75rem]:last:before:-left-1.5',
+  'min-[58.75rem]:first:after:top-1/2 min-[58.75rem]:first:after:left-full min-[58.75rem]:first:after:h-0 min-[58.75rem]:first:after:w-14 min-[58.75rem]:first:after:border-t-2 min-[58.75rem]:first:after:border-l-0',
 ]
 
 const asking = ref(false)
@@ -181,19 +181,19 @@ function closeAutoFocus(event: Event) {
       </p>
       <!-- The line and its two rings between the sheets say nothing: the headings and the lead say what the two are. Under the
            width where the sheets stack, it runs down between them. -->
-      <div class="my-5 grid gap-y-7 min-[940px]:grid-cols-2 min-[940px]:gap-x-14">
+      <div class="my-5 grid gap-y-7 min-[58.75rem]:grid-cols-2 min-[58.75rem]:gap-x-14">
         <div v-for="side in sides" :key="side.key" :class="joined">
           <CodeSheet :file="side.found.file" :rows="side.rows" class="h-full [&>ol]:pb-3.5">
             <template #head>
-              <div class="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 bg-muted px-[22px] py-[11px]">
-                <h3 class="text-[15px]/[1.45] font-[650]">
+              <div class="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 bg-muted px-5.5 py-2.75">
+                <h3 class="text-[0.9375rem]/[1.45] font-[650]">
                   {{ side.title }}
                 </h3>
-                <p class="font-mono text-[13.5px]/[1.45] wrap-anywhere text-muted-foreground min-[940px]:ml-auto">
+                <p class="font-mono text-[0.84375rem]/[1.45] wrap-anywhere text-muted-foreground min-[58.75rem]:ml-auto">
                   <ShownText :text="placeWords(side.found.file, side.found.line)" />
                 </p>
               </div>
-              <p class="px-[22px] pt-3.5 pb-3 text-pretty wrap-anywhere">
+              <p class="px-5.5 pt-3.5 pb-3 text-pretty wrap-anywhere">
                 <ShownText :text="side.found.summary" />
               </p>
             </template>

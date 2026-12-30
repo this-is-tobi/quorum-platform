@@ -121,16 +121,16 @@ const menuLink = 'text-foreground hover:no-underline'
     <li
       v-for="row in rows"
       :key="row.project.slug"
-      class="group relative grid grid-cols-[74px_minmax(0,1fr)_34px] items-center gap-x-4 gap-y-1.5 px-4.5 py-4 first:rounded-t-xl last:rounded-b-xl hover:bg-muted min-[940px]:grid-cols-[112px_minmax(0,1fr)_180px_216px_34px] min-[940px]:gap-x-7 min-[940px]:px-6.5 min-[940px]:py-4.5"
+      class="group relative grid grid-cols-[4.625rem_minmax(0,1fr)_2.125rem] items-center gap-x-4 gap-y-1.5 px-4.5 py-4 first:rounded-t-xl last:rounded-b-xl hover:bg-muted cramped:grid-cols-[minmax(0,1fr)_2.125rem] cramped:gap-x-2 cramped:px-2 min-[58.75rem]:grid-cols-[7rem_minmax(0,1fr)_11.25rem_13.5rem_2.125rem] min-[58.75rem]:gap-x-7 min-[58.75rem]:px-6.5 min-[58.75rem]:py-4.5"
     >
-      <div class="col-start-1 row-start-1 self-start pt-1 min-[940px]:self-center min-[940px]:pt-0">
+      <div class="col-start-1 row-start-1 self-start pt-1 cramped:row-auto min-[58.75rem]:self-center min-[58.75rem]:pt-0">
         <HalfCircle v-if="row.picture" :seating="row.picture.seating" :label="row.picture.label" />
       </div>
 
       <!-- At the narrowest widths the name takes the menu's column too, so that an address breaks at its slashes and not inside a word. -->
-      <div class="col-start-2 row-start-1 min-w-0 max-[360px]:col-end-4">
-        <div class="flex flex-wrap items-center gap-x-2 max-[360px]:min-h-8 max-[360px]:pr-10">
-          <h2 class="qp-heading text-[19px] wrap-anywhere">
+      <div class="col-start-2 row-start-1 min-w-0 max-[22.5rem]:col-end-4 cramped:col-start-1 cramped:col-end-2">
+        <div class="flex flex-wrap items-center gap-x-2 max-[22.5rem]:min-h-8 max-[22.5rem]:pr-10 cramped:pr-0">
+          <h2 class="qp-heading text-[1.1875rem] wrap-anywhere">
             <RouterLink :to="{ name: 'dashboard', params: { project: row.project.slug } }" class="text-foreground after:absolute after:inset-0 after:rounded-[inherit] group-hover:underline">
               <ShownText :text="row.project.name" />
             </RouterLink>
@@ -146,17 +146,17 @@ const menuLink = 'text-foreground hover:no-underline'
         </p>
       </div>
 
-      <div data-waits class="col-span-2 col-start-2 min-w-0 min-[940px]:col-span-1 min-[940px]:col-start-3 min-[940px]:row-start-1">
+      <div data-waits class="col-span-2 col-start-2 min-w-0 cramped:col-start-1 min-[58.75rem]:col-span-1 min-[58.75rem]:col-start-3 min-[58.75rem]:row-start-1">
         <template v-if="row.counts">
-          <p class="mr-1.5 inline font-semibold tabular-nums min-[940px]:mr-0 min-[940px]:block">
+          <p class="mr-1.5 inline font-semibold tabular-nums min-[58.75rem]:mr-0 min-[58.75rem]:block">
             <component
               :is="row.counts.undecidedTo ? RouterLink : 'span'"
               v-bind="row.counts.undecidedTo ? { 'to': row.counts.undecidedTo, 'aria-label': countInProject(`${count(row.counts.undecided.count)} ${waitWord(row.counts.undecided.count)}`, row.project.name), 'class': countLink } : {}"
             >
-              <strong class="text-[22px] leading-tight font-[660] [font-stretch:112%] min-[940px]:text-[27px]">{{ count(row.counts.undecided.count) }}</strong> {{ waitWord(row.counts.undecided.count) }}
+              <strong class="text-[1.375rem] leading-tight font-[660] [font-stretch:112%] min-[58.75rem]:text-[1.6875rem]">{{ count(row.counts.undecided.count) }}</strong> {{ waitWord(row.counts.undecided.count) }}
             </component>
           </p>
-          <p class="text-muted-foreground inline tabular-nums min-[940px]:block">
+          <p class="text-muted-foreground inline tabular-nums min-[58.75rem]:block">
             <component
               :is="row.counts.openTo ? RouterLink : 'span'"
               v-bind="row.counts.openTo ? { 'to': row.counts.openTo, 'aria-label': countInProject(ofOpen(row.counts.open.count), row.project.name), 'class': countLink } : {}"
@@ -186,10 +186,10 @@ const menuLink = 'text-foreground hover:no-underline'
         </p>
       </div>
 
-      <div data-last-run class="col-span-2 col-start-2 flex min-w-0 items-start gap-2.5 min-[940px]:col-span-1 min-[940px]:col-start-4 min-[940px]:row-start-1">
+      <div data-last-run class="col-span-2 col-start-2 flex min-w-0 items-start gap-2.5 cramped:col-start-1 min-[58.75rem]:col-span-1 min-[58.75rem]:col-start-4 min-[58.75rem]:row-start-1">
         <template v-if="row.project.counts">
           <RunMark v-if="row.run" :state="row.run.mark" class="mt-0.5" />
-          <svg v-else class="qp-glyph text-muted-foreground mt-0.5 shrink-0 forced-colors:text-[CanvasText]" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+          <svg v-else class="qp-glyph text-muted-foreground mt-0.5 size-4.5 shrink-0 forced-colors:text-[CanvasText]" viewBox="0 0 18 18" aria-hidden="true">
             <path d="M3 9h12" fill="none" stroke="currentColor" stroke-width="2.8" />
           </svg>
           <div class="min-w-0">
@@ -211,7 +211,7 @@ const menuLink = 'text-foreground hover:no-underline'
         </template>
       </div>
 
-      <div class="col-start-3 row-start-1 self-start justify-self-end min-[940px]:col-start-5 min-[940px]:self-center" :class="above">
+      <div class="col-start-3 row-start-1 self-start justify-self-end cramped:col-start-2 min-[58.75rem]:col-start-5 min-[58.75rem]:self-center" :class="above">
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
             <Button type="button" variant="ghost" size="icon-sm" :aria-label="shownText(actionsFor(row.project.name))" :data-actions-of="row.project.slug">

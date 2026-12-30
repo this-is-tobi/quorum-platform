@@ -20,7 +20,7 @@ const pips = computed(() => {
 </script>
 
 <template>
-  <span data-pips role="img" class="inline-flex flex-wrap gap-[5px]" :aria-label="keptWords(votes)">
+  <span data-pips role="img" class="inline-flex flex-wrap gap-1.25" :aria-label="keptWords(votes)">
     <VoteMark v-for="(kind, index) in pips" :key="index" :kind="kind" />
   </span>
 </template>

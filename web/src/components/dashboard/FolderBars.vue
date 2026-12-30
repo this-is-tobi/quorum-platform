@@ -53,17 +53,17 @@ const rows = computed(() => {
   <ProblemNotice v-if="state === 'error'" :message="failure ?? ''" @reload="stats.reload()" />
   <template v-else-if="state === 'ready'">
     <ul class="qp-sheet py-2.5">
-      <li v-for="row in rows" :key="row.key" data-folder class="grid grid-cols-[minmax(0,1fr)_fit-content(45%)] items-center gap-x-4 sm:gap-x-6 gap-y-1.5 border-border px-4 py-2.5 not-first:border-t sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)_150px] sm:px-7">
+      <li v-for="row in rows" :key="row.key" data-folder class="grid grid-cols-[minmax(0,1fr)_fit-content(45%)] items-center gap-x-4 sm:gap-x-6 gap-y-1.5 border-border px-4 py-2.5 not-first:border-t sm:grid-cols-[minmax(0,13.75rem)_minmax(0,1fr)_9.375rem] sm:px-7 cramped:grid-cols-1">
         <span data-name class="min-w-0 font-mono font-semibold wrap-anywhere">
           <RouterLink v-if="row.open" :to="row.open" class="inline-flex min-h-6 items-center text-inherit"><ShownText :text="row.name" /></RouterLink>
           <ShownText v-else :text="row.name" />
         </span>
         <!-- Each row is a grid of its own: the columns beside the bar are of fixed widths, so that every bar has the same
              room and two bars compare. The cell stands when a folder has nothing to draw a bar of. -->
-        <div data-bar class="min-w-0 max-sm:col-span-2 max-sm:row-start-2">
+        <div data-bar class="min-w-0 max-sm:col-span-2 max-sm:row-start-2 cramped:col-span-1 cramped:row-start-3">
           <StateBar :counts="row.counts" :max="row.most" :label="row.label" />
         </div>
-        <component :is="row.waiting ? RouterLink : 'span'" data-waiting :to="row.waiting" :aria-label="row.waiting ? row.waitingName : undefined" class="flex min-h-6 items-center justify-end text-right text-muted-foreground">
+        <component :is="row.waiting ? RouterLink : 'span'" data-waiting :to="row.waiting" :aria-label="row.waiting ? row.waitingName : undefined" class="flex min-h-6 items-center justify-end text-right text-muted-foreground cramped:row-start-2 cramped:justify-start cramped:text-left">
           <span class="text-balance"><b class="font-[650] text-foreground">{{ row.figure }}</b>{{ row.rest }}</span>
         </component>
       </li>

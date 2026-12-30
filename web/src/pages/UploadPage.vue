@@ -232,7 +232,7 @@ const zone = 'flex flex-col items-center rounded-[22px] border-2 bg-card px-7 te
       </p>
       <Skeleton v-if="address.slow.value" class="h-24 w-full" />
     </div>
-    <div v-else-if="project || slugs.length > 0" class="grid items-start gap-x-13 gap-y-8" :class="takesResults ? 'min-[940px]:grid-cols-[minmax(0,1fr)_340px]' : 'max-w-2xl'">
+    <div v-else-if="project || slugs.length > 0" class="grid items-start gap-x-13 gap-y-8" :class="takesResults ? 'min-[58.75rem]:grid-cols-[minmax(0,1fr)_21.25rem]' : 'max-w-2xl'">
       <div class="flex min-w-0 flex-col gap-4">
         <div v-if="!project" class="flex max-w-sm flex-col gap-2">
           <FieldLabel for="upload-project">
@@ -287,7 +287,7 @@ const zone = 'flex flex-col items-center rounded-[22px] border-2 bg-card px-7 te
             <p v-else-if="phase.state === 'uploading'">
               {{ uploadingWords(phase.size) }}
             </p>
-            <div v-else-if="phase.state === 'answered'" ref="answerSheet" data-answer class="qp-sheet px-4.5 py-5 text-card-foreground min-[940px]:px-7 min-[940px]:py-6.5">
+            <div v-else-if="phase.state === 'answered'" ref="answerSheet" data-answer class="qp-sheet px-4.5 py-5 text-card-foreground min-[58.75rem]:px-7 min-[58.75rem]:py-6.5">
               <h2 v-if="phase.words.title" class="qp-heading wrap-anywhere">
                 <ShownText :text="phase.words.title" />
               </h2>
@@ -295,7 +295,7 @@ const zone = 'flex flex-col items-center rounded-[22px] border-2 bg-card px-7 te
                 <ShownText :text="phase.words.source" />
               </p>
               <ul v-if="phase.words.profiles.length > 0" class="@container mt-5 border-b">
-                <li v-for="line in phase.words.profiles" :key="line.profile" class="grid gap-x-4 gap-y-1 border-t py-2.75 @min-[30rem]:grid-cols-[150px_minmax(0,1fr)] @min-[30rem]:items-center">
+                <li v-for="line in phase.words.profiles" :key="line.profile" class="grid gap-x-4 gap-y-1 border-t py-2.75 @min-[30rem]:grid-cols-[9.375rem_minmax(0,1fr)] @min-[30rem]:items-center">
                   <b class="font-semibold wrap-anywhere"><ShownText :text="line.profile" /></b>
                   <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
                     <KeptMarks :kept="line.kept" :all="phase.words.profiles.map(profile => profile.kept)" />
@@ -331,7 +331,7 @@ const zone = 'flex flex-col items-center rounded-[22px] border-2 bg-card px-7 te
         <h2 id="upload-make" class="qp-heading">
           {{ uploadPage.makeOne }}
         </h2>
-        <pre tabindex="0" role="region" :aria-label="uploadPage.commandName" class="overflow-x-auto rounded-[14px] border border-(--qp-sheet-edge) bg-card px-5 py-4 font-mono text-[13.5px]/[1.65] text-card-foreground select-all"><code>{{ command }}</code></pre>
+        <pre tabindex="0" role="region" :aria-label="uploadPage.commandName" class="overflow-x-auto rounded-[14px] border border-(--qp-sheet-edge) bg-card px-5 py-4 font-mono text-[0.84375rem]/[1.65] text-card-foreground select-all"><code>{{ command }}</code></pre>
         <p v-if="range" class="text-sm text-muted-foreground">
           {{ readNote(range.first, range.last) }}
         </p>

@@ -7,10 +7,11 @@ import { maxBatch } from '~/lib/decision'
 import { bulk } from '~/lib/words/queue'
 
 /**
- * The bar of bulk triage (the design's 5.4), sticky at the viewport's foot once a row is selected: how many are
+ * The bar of bulk triage (the design's 5.4), sticky at the viewport's foot once a row is selected (but in a `cramped` window,
+ * where it would take most of it: there it stands at the end of the list and keeps no room): how many are
  * selected, the actions of the row menu as buttons, in shorter words, and `Clear`. When every row shown is selected and more match,
  * up to the 100 a batch may hold, one more button selects them all. While it shows, the document keeps the bar's own height
- * (it wraps, so it is measured into `--qp-bulk`) and its 16 pixels of room as scroll padding at its foot (`has-bulk`,
+ * (it wraps, so it is measured into `--qp-bulk`) and a room that grows with the reader's text as scroll padding at its foot (`has-bulk`,
  * WCAG 2.4.11), so that a focused control is never under it. When that button leaves under the focus, because every
  * finding is loaded now, the focus goes to the first action. Across projects, a person may decide some of what is selected and
  * not the rest: the bar says how many, its actions are about those alone, and it has none when there are none. It decides
@@ -37,7 +38,7 @@ const actions = computed<Array<keyof typeof bulk.actions>>(() => props.deciding 
 
 // The bar is drawn in the inverse of the page: its buttons are a lighter shade of it, and turn to the page's colours under
 // the pointer. The transparent edges are what forced colours draw.
-const pill = 'bg-card/16 text-card hover:bg-card hover:text-foreground h-9 border border-transparent px-[15px] text-[15px] max-sm:h-8 max-sm:px-3 max-sm:text-sm'
+const pill = 'bg-card/16 text-card hover:bg-card hover:text-foreground h-9 border border-transparent px-3.75 text-[0.9375rem] max-sm:h-8 max-sm:px-3 max-sm:text-sm'
 
 const bar = useTemplateRef<HTMLElement>('bar')
 const offer = useTemplateRef<HTMLElement>('offer')
@@ -54,7 +55,7 @@ watch(offersAll, async (now) => {
   }
 }, { flush: 'pre' })
 useResizeObserver(bar, ([entry]) => {
-  root.style.setProperty('--qp-bulk', `${Math.ceil(entry!.target.getBoundingClientRect().height) + 24}px`)
+  root.style.setProperty('--qp-bulk', `calc(${Math.ceil(entry!.target.getBoundingClientRect().height)}px + 1.5rem)`)
 })
 onBeforeUnmount(() => {
   root.classList.remove('has-bulk')
@@ -63,8 +64,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="shown" ref="bar" data-slot="bulk-bar" role="region" :aria-label="bulk.label" class="bg-foreground text-card sticky bottom-3.5 z-15 mt-4.5 flex flex-wrap items-center gap-2.5 rounded-[99px] border border-transparent py-3 pr-3.5 pl-6 shadow-[0_8px_28px_#0003] max-[940px]:rounded-3xl max-[940px]:px-3.5 max-sm:bottom-2 max-sm:gap-2 max-sm:py-2.5">
-    <span data-slot="bulk-count" class="mr-auto font-semibold tabular-nums max-[940px]:w-full max-[940px]:px-2">{{ bulk.selected(count, deciding) }}</span>
+  <div v-if="shown" ref="bar" data-slot="bulk-bar" role="region" :aria-label="bulk.label" class="bg-foreground text-card sticky bottom-3.5 z-15 mt-4.5 flex flex-wrap items-center gap-2.5 rounded-[99px] border border-transparent py-3 pr-3.5 pl-6 shadow-[0_8px_28px_#0003] max-[58.75rem]:rounded-3xl max-[58.75rem]:px-3.5 max-sm:bottom-2 max-sm:gap-2 max-sm:py-2.5 cramped:static">
+    <span data-slot="bulk-count" class="mr-auto font-semibold tabular-nums max-[58.75rem]:w-full max-[58.75rem]:px-2">{{ bulk.selected(count, deciding) }}</span>
     <Button v-for="action in actions" :key="action" type="button" variant="ghost" size="sm" :class="pill" :busy="busy" @click="emit('act', action)">
       {{ bulk.actions[action] }}
     </Button>

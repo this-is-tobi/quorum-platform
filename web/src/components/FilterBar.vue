@@ -148,12 +148,12 @@ defineExpose({
 })
 
 // A word of the sentence and its choice wrap as one, so that no word is left at the end of a line without it.
-const part = 'inline-flex max-w-full items-center gap-2'
-const choice = 'h-9 py-0 text-[15px]'
+const part = 'inline-flex max-w-full items-center gap-2 cramped:w-full cramped:flex-wrap'
+const choice = 'h-9 py-0 text-[0.9375rem]'
 // The profiles and the projects are read apart from the list: their choices keep one width, so that nothing under the
 // sentence moves when the names arrive.
-const named = `${choice} w-44`
-const field = 'grid gap-1.5 text-[15px] font-semibold'
+const named = `${choice} w-44 cramped:w-full`
+const field = 'grid gap-1.5 text-[0.9375rem] font-semibold'
 </script>
 
 <template>
@@ -241,7 +241,7 @@ const field = 'grid gap-1.5 text-[15px] font-semibold'
         <label :for="`${id}-path`">{{ filterLabels.path }}</label>
         <Input :id="`${id}-path`" :model-value="path" :placeholder="pathPlaceholder" autocomplete="off" spellcheck="false" class="h-10 min-w-0 font-mono font-normal" @update:model-value="typePath" />
       </div>
-      <div class="flex min-h-10 items-center gap-2.5 text-[15px]">
+      <div class="flex min-h-10 items-center gap-2.5 text-[0.9375rem]">
         <Checkbox :id="`${id}-discarded`" class="size-6" :model-value="state.discarded" @update:model-value="write({ discarded: $event === true })" />
         <label :for="`${id}-discarded`">{{ showDiscarded }}</label>
       </div>

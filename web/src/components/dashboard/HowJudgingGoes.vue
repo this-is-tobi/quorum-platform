@@ -22,7 +22,7 @@ defineProps<{ project?: string, week?: { judged: number, medianMs?: number } }>(
     <p v-if="week" data-week class="mb-3 text-sm">
       {{ judgedWeek(week.judged, week.medianMs) }}
     </p>
-    <div class="qp-sheet grid px-4 sm:px-7" :class="project === undefined ? 'min-[940px]:grid-cols-2' : 'min-[940px]:grid-cols-3'">
+    <div class="qp-sheet grid px-4 sm:px-7" :class="project === undefined ? 'min-[58.75rem]:grid-cols-2' : 'min-[58.75rem]:grid-cols-3'">
       <UndecidedAge :project="project" level="h3" surface="within" :class="sheetGraph" />
       <JudgementTime :project="project" level="h3" surface="within" :class="sheetGraph" />
       <ClaimsHeld v-if="project !== undefined" :project="project" level="h3" surface="within" :class="sheetGraph" />
