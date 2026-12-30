@@ -2,7 +2,7 @@
 
 **Quorum platform** is a self-hosted platform over [quorum](https://github.com/this-is-tobi/quorum), the code-review CLI: run quorum anywhere, upload its result, and the platform keeps every run's findings. It follows each finding from one run to the next, lets people triage them with typed reasons that stay on record, and draws what the panel's votes and people's decisions mean, on a dashboard for each project and one across them. It is one Go binary with its web app inside, over PostgreSQL, and quorum needs nothing of it: the platform reads quorum's result files, and never the other way round.
 
-![A project's dashboard in the light theme: the open findings by judgement for each profile, and what needs attention](./docs/images/dashboard-light.png)
+![A project's dashboard in the light theme: how many findings wait for a person, the open ones seated by judgement in a half circle, what else needs a person and where the findings are](./docs/images/dashboard-light.png)
 
 ![The same dashboard in the dark theme](./docs/images/dashboard-dark.png)
 
@@ -64,7 +64,7 @@ Each of these is held by a control that a test runs against: one organization's 
 - [Teams and projects](./docs/20-using/32-teams-and-projects.md) *- A role on one project, given to a person or to a team, where a person's role comes from, and what an admin of one project may do and see*
 - [Blind labels and exports](./docs/20-using/34-blind-labels-and-exports.md) *- What a person says of a claim before they see the panel's verdict, what is shown and left out until then, which findings come and in which order, what makes a finding's label and how far two people agree, a project's findings as one SARIF file for GitHub code scanning or DefectDojo, and its labels as cases for `quorum bench`*
 - [Configuration](./docs/20-using/40-configuration.md) *- Every setting, why secrets are files, what the platform refuses at start, and what it prints*
-- [Themes and accessibility](./docs/20-using/45-themes-and-accessibility.md) *- The theme, the contrast and the density a person chooses, where they are kept, what the system chooses, and the bar on wide and narrow screens*
+- [Themes and accessibility](./docs/20-using/45-themes-and-accessibility.md) *- The theme, the contrast and the density a person chooses, where they are kept, what the system chooses, what the marks mean, and the bar on wide and narrow screens*
 
 *Security*
 - [The boundary](./docs/30-security/10-the-boundary.md) *- What was measured, what the platform bounds and what it does not, and what the platform page states of the deployment, line by line*
@@ -82,7 +82,7 @@ Each of these is held by a control that a test runs against: one organization's 
 
 ## Status
 
-Version 0.3.0 brings results from CI and follows a finding through an edit: a CI job submits with the token its CI gives it, held to a trust binding of the project; a finding whose row was edited is proposed as the older one, for a person to confirm or split; and a project's rule can resolve a finding that complete runs on the default branch no longer see. Around them, projects are added, edited, archived and restored in the app, the projects page and a dashboard for each project open the list behind every count, and a queue takes filters, sorting and batches of decisions, in light, dark and more contrast, on a laptop or a phone. Every action is a button, and every page can be used with the keyboard alone. A person can upload a result too, in the browser, with the API or from a terminal. The platform runs no review and holds no provider key. The browser suite checks every view in every theme at two widths for accessibility, and that the page makes no request off its origin.
+A result reaches the platform by upload, [from the browser, the API or a terminal](./docs/10-getting-started/30-your-first-upload.md), or [from CI](./docs/20-using/25-results-from-ci.md), and a finding is [followed from one run to the next](./docs/20-using/20-runs-and-history.md): one whose line was edited [may be proposed as the older one](./docs/20-using/10-the-queue-and-triage.md#a-proposal), for a person to confirm or split. People [triage findings with typed reasons](./docs/20-using/10-the-queue-and-triage.md), [dashboards](./docs/20-using/15-dashboards-and-graphs.md) count what waits and how judging goes, and [roles are given on projects](./docs/20-using/32-teams-and-projects.md), to people and to teams. A person can [label claims blind and export](./docs/20-using/34-blind-labels-and-exports.md) findings and labels, and what people change or export is recorded in a [hash-chained audit trail](./docs/30-security/40-the-audit-trail.md). The platform runs no review and holds no provider key. Its [browser suite](./docs/20-using/45-themes-and-accessibility.md#how-it-is-checked) checks every view for accessibility in light and dark, at two contrasts and two widths, and fails on any request off the platform's origin.
 
 ## Licence
 

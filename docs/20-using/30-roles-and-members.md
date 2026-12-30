@@ -66,7 +66,7 @@ An admin opens `Members` at `/settings/members`, in the bar outside a project (`
 - **The line under the title** starts with the count, `<n> people, <a> admin(s).`, and `1 person` in the singular, of everyone listed, whatever the search shows, then says how people come to be listed and that a role given here holds on every project. With one person the table is followed by `Invite colleagues: they appear here after their first sign-in.`
 - **The search**, `Search people`, filters the loaded list by name and identity in the browser. A search that matches nobody says `No person matches this search.` with `Clear the search`.
 - **The role** is a select of `viewer`, `triager`, `admin` and `no role`, named for the person and their role (`Role of Ada: admin`). A change that succeeds says `<name> is now <role>.` in a toast, and `<name> has no role now.` when the role is taken away. An admin who changes their own role is asked who they are again at once, so that the selects and the bar follow the role they hold now. The organization keeps at least one admin: the platform's refusal, `The organization keeps at least one admin.`, is shown under that person's select, tied to it, and the select shows the role the platform holds. A role that holds only `members.read` sees each role as words, with no select.
-- **Under 640 pixels** each person is a card: the name heads it and each other value is a line with its label at the left.
+- **Under 640 pixels** each person is a block: the name heads it and each other value is a line with its label at the left.
 
 ## Giving a role
 

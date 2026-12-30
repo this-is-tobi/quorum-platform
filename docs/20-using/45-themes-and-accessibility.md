@@ -1,6 +1,6 @@
 # Themes and accessibility
 
-The app wears the look a person chooses for it, and the choices are theirs alone: they are kept in the browser, not on the platform, and no one else sees them. This page is the three choices, where they are, what they do when none is made, what the bar at the top holds on a wide screen and on a narrow one, and the keys of the pages' grid and widgets.
+The app wears the look a person chooses for it, and the choices are theirs alone: they are kept in the browser, not on the platform, and no one else sees them. This page is the three choices, where they are and what they do when none is made, then what the marks of the pages mean, how the layout follows the size of the text, what the bar at the top holds on a wide screen and on a narrow one, the keys of the pages' grid and widgets, and how all of it is checked.
 
 ## The three choices
 
@@ -24,7 +24,47 @@ While no theme is chosen, or `System` is, the page follows the system's: dark wh
 
 Every pair of text and background the app draws is held to the contrast of WCAG 2.2 level AA in all four looks, light and dark each with standard and with more contrast, and the browser suite checks every page with an automated checker in all four.
 
-A judgement and a lens's vote are each drawn as a shape of their own, beside their words, so that colour is not all that tells them apart.
+## What the marks mean
+
+A state is drawn as a shape, with words beside it that say the same, and no mark is told by its colour alone: each has a shape, an edge, a strike or a texture of its own. Under forced colours, where the system takes the colours, the shapes stay and what a fill told is told by an edge or a pattern: a finding's pill has a solid edge for `undecided`, a double one for `true`, a dashed one for `not exploitable` and only its strike for `false`, and the pieces of a chart wear patterns, the `undecided` one an edge alone.
+
+For the state of a run, of a check or of a part of a page, four signs mean the same: a check, as it should be or done; a triangle, something is missing; a disc with a cross, it failed; a ring, not yet. Judgements and votes have marks of their own, further down. Where the four stand:
+
+| Where | What it says there |
+| --- | --- |
+| A run: the runs' list, its page, a project's row | A disc with a check: read whole. A triangle: read with gaps, work the review could not finish. A disc with a cross: refused when read. A ring: stored and not read. A project with no run yet has a dash. On a run's page the box that says it is stored has a check of its own, on a refused or an unread run too: the next box says how reading it went |
+| The audit log's chain | A check: the chain holds. A disc with a cross: it is broken. A ring: not checked yet |
+| The audit log's entries | The ring of the entry where the chain breaks is filled, beside `the chain breaks here` |
+| The code of a finding | A check: the quoted code is in these lines. A triangle: it is not |
+| The rule that resolves findings, in a project's settings | A ring for each complete run that did not see the finding, on the way to the check: resolved |
+| A step of the first run | A check: done |
+| A part of a page that did not load | A disc with a cross |
+| A graph of runs | A triangle under a column: its run had a gap |
+| `What else needs a person` | A line about a run wears the run's sign. A ring marks any other: something that waits for a person, such as `1 possible match to confirm`, and not one finding's judgement |
+| A message | A check: what you asked for is done. An `i`: news that is no failure, such as a session that ended. An exclamation mark in a circle: an upload was refused, or did not arrive |
+
+A finding's judgement has four marks of its own:
+
+| Mark | Means |
+| --- | --- |
+| A ring | Nobody has judged it: `undecided` |
+| A disc | `true` |
+| A ring with a dot | `not exploitable` |
+| A ring struck through | `false` |
+
+A finding's pill, the number on a row of the queue and in a dashboard's map by file, wears the same four: a filled pill with an edge for `undecided`, a solid one for `true`, an edge alone for `not exploitable` and a struck number for `false`. So do the pieces of a dashboard's bars, by profile and by folder: pale with an edge, solid, dotted and hatched. A grey ring in a half circle is a seat that no finding holds; on the sign-in pages the one filled seat is yours.
+
+A lens's vote, on a row of the queue and beside the code on a finding's page:
+
+| Mark | Means |
+| --- | --- |
+| A disc | The lens keeps the finding |
+| A ring | It rejects it |
+| A ring struck through, leaning the other way from a `false` judgement's | Its vote gave no answer |
+
+On a finding's page a wire runs from the cited line to the mark of each vote that answered, dashed to a rejection. A ring where a line starts or ends says nothing but where it is tied.
+
+In a finding's history, a filled dot is a run that found it and an empty one a run that did not, whose words say whether that is evidence. In a graph of runs, a filled seat or piece of a column is a finding the run found first and an outlined one a finding seen before; in a run's coverage, solid is reviewed whole, hatched reviewed in part and outlined not reviewed; in the graph of how soon a first judgement comes, a hollow dot is a week with few findings judged. Beside a profile's figure, on an upload's answer and a run's page, outlined seats or a bar only count what the profile kept.
 
 ## The size of the text
 

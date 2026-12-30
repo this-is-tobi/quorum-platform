@@ -735,8 +735,9 @@ func TestNoPagePromisesALaterVersion(t *testing.T) {
 }
 
 // The README leads with two screenshots, and an image committed is in the history for good: each is
-// held to what the screenshots' spec writes (a dashboard at 1,280 by 800) and to the size a
-// rewrite may cost, so that a larger or differently shaped one fails before it is committed.
+// held to what the screenshots' spec writes (a dashboard at 1,280 by 1,210, tall enough for the map by
+// file to show whole) and to the size a rewrite may cost, so that a larger or differently shaped one
+// fails before it is committed.
 func TestTheDocsImagesAreTheShotsTheSpecWritesAndUnder250KB(t *testing.T) {
 	root := repoRoot(t)
 	for _, name := range []string{"dashboard-light.png", "dashboard-dark.png"} {
@@ -754,8 +755,8 @@ func TestTheDocsImagesAreTheShotsTheSpecWritesAndUnder250KB(t *testing.T) {
 			t.Errorf("%s is no PNG: %v", rel, err)
 			continue
 		}
-		if config.Width != 1280 || config.Height != 800 {
-			t.Errorf("%s is %d by %d, want 1280 by 800", rel, config.Width, config.Height)
+		if config.Width != 1280 || config.Height != 1210 {
+			t.Errorf("%s is %d by %d, want 1280 by 1210", rel, config.Width, config.Height)
 		}
 	}
 }
