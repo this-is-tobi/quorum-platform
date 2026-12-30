@@ -23,7 +23,7 @@ import { focusLost } from '~/lib/focus'
 import { rolesWith } from '~/lib/roles'
 import { shownText } from '~/lib/shown-text'
 import { trailDays } from '~/lib/trail'
-import { auditAction, auditActor, auditFilterLabels, auditFilters, auditLead, auditLine, auditTarget, auditTitle, auditWhat, brokenAdvice, brokenWords, chainBreaksHere, chainWords, dayHeading, entriesHold, entryWhen, entryWords, moreAudit, nothingMatches, nothingRecorded, showMoreEntries, trailStarts, uncheckedWords } from '~/lib/words/audit'
+import { auditAction, auditActor, auditFilterLabels, auditFilters, auditLead, auditLine, auditTarget, auditTitle, auditWhat, brokenAdvice, brokenWords, chainBreaksHere, chainWords, checkedWords, dayHeading, entryWhen, entryWords, moreAudit, nothingMatches, nothingRecorded, sealedWords, showMoreEntries, trailStarts, uncheckedWords } from '~/lib/words/audit'
 import { count, relativeTimeInFull } from '~/lib/words/values'
 
 /**
@@ -152,7 +152,7 @@ const widest = computed(() => `${count(entries.value[0]?.seq ?? 0).length}ch`)
 
 // The line between two rings: whole between neighbours, dashed where entries are left out, in the colour of danger where the chain breaks.
 const joins = { solid: 'border-input', dashed: 'border-dashed border-input', broken: 'border-dashed border-(--qp-true)' } as const
-const choice = 'h-9 max-w-60 py-0 text-[0.9375rem] text-foreground'
+const choice = 'h-9 max-w-60 py-0 text-base text-foreground'
 </script>
 
 <template>
@@ -172,7 +172,7 @@ const choice = 'h-9 max-w-60 py-0 text-[0.9375rem] text-foreground'
       :key="chain.state"
       aria-labelledby="audit-chain"
       :role="chain.state === 'broken' ? 'alert' : undefined"
-      class="qp-sheet flex gap-3.5 px-4.5 py-5 text-card-foreground min-[58.75rem]:px-6.5"
+      class="qp-sheet flex gap-3.5 px-6.5 py-5 text-card-foreground cramped:px-3"
     >
       <RunMark :state="marks[chain.state]" :size="22" class="mt-0.5" />
       <div class="min-w-0">
@@ -184,7 +184,7 @@ const choice = 'h-9 max-w-60 py-0 text-[0.9375rem] text-foreground'
             {{ brokenWords(check?.why) }} {{ brokenAdvice }}
           </template>
           <template v-else-if="check">
-            {{ entriesHold(check.entries) }} checked <RelativeTime :at="check.at" :now="now" :words="relativeTimeInFull" />.
+            {{ checkedWords(check.entries, check.at, now) }}<RelativeTime :at="check.at" :now="now" :words="relativeTimeInFull" />. {{ sealedWords(check) }}
           </template>
           <template v-else>
             {{ uncheckedWords }}

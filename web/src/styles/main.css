@@ -7,16 +7,16 @@
 /* In `layer(components)` so that the toaster's lifted rule (the toast above the bulk bar, in the app's own CSS) wins over vue-sonner's own. */
 @import "vue-sonner/style.css" layer(components);
 
-/*
- * `dark:` follows the theme the page wears: the one a person chose, or the system's while
- * none is chosen. The kit's classes use it for the few places a role colour is not enough.
- */
 /* A window tall enough for a dialog's head and foot to stay while its middle scrolls. */
 @custom-variant tall (@media (min-height: 26rem));
 /* Narrower than 18rem, as a phone with text twice the size is. At 16px that is under 288px, narrower than the 320px the
    pages are held to. */
 @custom-variant cramped (@media (width < 18rem));
 
+/*
+ * `dark:` follows the theme the page wears: the one a person chose, or the system's while
+ * none is chosen. The kit's classes use it for the few places a role colour is not enough.
+ */
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;
@@ -214,13 +214,25 @@ html.has-bulk [data-sonner-toaster][data-y-position="bottom"] {
   height: 1rem;
 }
 
-/* With no room beside its sentence, a toast's button keeps its word whole and stands under it. */
+/* With no room for its button beside its sentence, a toast is a grid: the mark stands beside the first line of the words, and the button under them. */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
   @variant cramped {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    justify-items: start;
+
+    &:has([data-icon]) {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    /* A line tall, so that the mark is at the middle of the first one. */
+    [data-icon] {
+      height: 1lh;
+    }
 
     [data-button] {
-      flex-shrink: 0;
+      grid-column: -2;
     }
   }
 }

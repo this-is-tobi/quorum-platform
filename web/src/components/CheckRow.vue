@@ -11,7 +11,7 @@ const box = 'relative isolate -m-0.75 size-6 border-0 bg-transparent data-[state
 </script>
 
 <template>
-  <Label :for="id" class="min-h-6 cursor-pointer items-center gap-2.5 leading-5 font-normal">
+  <Label :for="id" class="min-h-6 cursor-pointer items-center gap-2.5 text-[0.9375rem] leading-5">
     <Checkbox :id="id" v-model="checked" :class="box" data-drawn-inside />
     <span><slot /></span>
   </Label>

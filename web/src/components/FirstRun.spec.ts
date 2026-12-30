@@ -160,7 +160,9 @@ describe('firstRun', () => {
       const { wrapper } = await page({ isAdmin: false })
 
       expect(wrapper.find('h1').text()).toBe('No project yet')
-      expect(wrapper.text()).toContain('Three steps lead to the first one.')
+      expect(wrapper.text()).toContain('Your organization\'s findings, kept across runs and judged by people.')
+      // The steps are an admin's to take, so no sentence points at steps that are not there.
+      expect(wrapper.text()).not.toContain('Three steps')
       expect(wrapper.text()).toContain('An admin adds the first repository.')
       expect(wrapper.get('[role="img"]').attributes('aria-label')).toBe('No finding yet: every seat is empty')
       expect(wrapper.find('section').exists()).toBe(false)

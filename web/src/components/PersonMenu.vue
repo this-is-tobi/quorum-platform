@@ -61,6 +61,7 @@ const controls = computed(() => [
 ])
 
 const ids = [useId(), useId(), useId()]
+const versionId = useId()
 
 const { signOut } = useSignOut()
 </script>
@@ -74,7 +75,8 @@ const { signOut } = useSignOut()
         <ChevronDown class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
       </button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" class="min-w-60 cramped:min-w-0">
+    <!-- A screen reader's arrow keys pass by plain text in a menu: the menu says the two version lines itself. -->
+    <DropdownMenuContent align="end" class="min-w-60 cramped:min-w-0" :aria-describedby="config ? versionId : undefined">
       <DropdownMenuLabel class="grid">
         <ShownText :text="name" />
         <ShownText :text="signedInWith" class="text-muted-foreground text-xs/4 font-normal" />
@@ -91,13 +93,13 @@ const { signOut } = useSignOut()
         </DropdownMenuRadioGroup>
       </template>
       <DropdownMenuSeparator />
-      <DropdownMenuItem @select="signOut">
+      <DropdownMenuItem class="text-sm" @select="signOut">
         <LogOut aria-hidden="true" />
         {{ signOutLabel }}
       </DropdownMenuItem>
       <template v-if="config">
         <DropdownMenuSeparator />
-        <DropdownMenuLabel class="text-muted-foreground grid text-xs/4 font-normal">
+        <DropdownMenuLabel :id="versionId" class="text-muted-foreground grid text-xs/4 font-normal">
           <ShownText :text="readsQuorum(config.quorum.first, config.quorum.last)" />
           <ShownText :text="platformVersion(config.version)" />
         </DropdownMenuLabel>

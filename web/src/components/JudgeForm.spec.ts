@@ -121,7 +121,7 @@ describe('judgeForm', () => {
 
       await choose(wrapper, 'false')
 
-      expect(wrapper.get('[role="alert"]').text()).toContain('The reasons did not load: the chunk is gone Reload to try again.')
+      expect(wrapper.get('[role="alert"]').text()).toContain('The reasons did not load: the chunk is gone. Reload to try again.')
       reasonsLoad.failure = undefined
       await wrapper.findAll('button').find(button => button.text() === 'Reload')!.trigger('click')
       await flushPromises()

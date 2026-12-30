@@ -5,7 +5,8 @@ describe('firstRunWords', () => {
   it('holds the page\'s title and lead, the sign-in page\'s line, the three steps and the mark of a step done', () => {
     expect(firstRunWords).toEqual({
       title: 'No project yet',
-      lead: 'Your organization\'s findings, kept across runs and judged by people. Three steps lead to the first one.',
+      lead: 'Your organization\'s findings, kept across runs and judged by people.',
+      stepsLead: 'Three steps lead to the first one.',
       line: 'Your organization\'s findings, kept across runs and triaged.',
       add: 'Add a repository',
       send: 'Send a first result',

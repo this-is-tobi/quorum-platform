@@ -6,13 +6,14 @@ import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import HalfCircle from '~/components/HalfCircle.vue'
 import RunMark from '~/components/marks/RunMark.vue'
+import PathText from '~/components/PathText.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { useSession } from '~/composables/useSession'
 import { filterLink } from '~/lib/filters'
-import { afterSlashes, repositoryLink } from '~/lib/repository'
+import { repositoryLink } from '~/lib/repository'
 import { runMark } from '~/lib/run-mark'
 import { countsOf, freeSeats, judged, rowRoom, seatsOf } from '~/lib/seats'
 import { shownText } from '~/lib/shown-text'
@@ -93,7 +94,7 @@ const rows = computed(() => props.projects.map((project) => {
   return {
     project,
     picture,
-    repository: link === undefined ? undefined : { href: link.href, parts: afterSlashes(repositoryAt(link.host, link.path)) },
+    repository: link === undefined ? undefined : { href: link.href, address: repositoryAt(link.host, link.path) },
     counts: counts?.lastRun === undefined
       ? undefined
       : {
@@ -141,7 +142,7 @@ const menuLink = 'text-foreground hover:no-underline'
           <ShownText :text="row.project.slug" />
         </p>
         <p class="text-muted-foreground wrap-anywhere">
-          <a v-if="row.repository" :href="row.repository.href" rel="noopener noreferrer" referrerpolicy="no-referrer" class="text-muted-foreground hover:text-link inline-block min-h-6 leading-6 hover:underline" :class="above"><template v-for="(part, index) in row.repository.parts" :key="index"><ShownText :text="part" /><wbr v-if="index < row.repository.parts.length - 1"></template></a>
+          <a v-if="row.repository" :href="row.repository.href" rel="noopener noreferrer" referrerpolicy="no-referrer" class="text-muted-foreground hover:text-link inline-block min-h-6 leading-6 hover:underline" :class="above"><PathText :text="row.repository.address" /></a>
           <ShownText v-else :text="row.project.repository" />
         </p>
       </div>

@@ -77,7 +77,7 @@ describe('useLoad', () => {
     })
     await flushPromises()
 
-    expect(load.words.value).toBe('The summary did not load: Failed to fetch Reload to try again.')
+    expect(load.words.value).toBe('The summary did not load: Failed to fetch. Reload to try again.')
   })
 
   it('composes the one sentence the app writes for a denial, from what it is told was attempted', async () => {

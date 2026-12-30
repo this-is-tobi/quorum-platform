@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changeLabel, changeLine, newFindings, notSeenFindings } from './change'
+import { changeLine, newFindings, notSeenFindings } from './change'
 
 describe('the change line\'s words', () => {
   it('says how many findings a run made: none, 1 new, 2 new', () => {
@@ -18,7 +18,6 @@ describe('the change line\'s words', () => {
   })
 
   it('says the change line of a pull request, leaving out the not seen part at none', () => {
-    expect(changeLabel).toBe('Change')
     expect(changeLine(231, 2, 1, 0)).toBe('pull request 231: 2 new, 1 not seen (its file reviewed whole), no gap')
     expect(changeLine(231, 0, 0, 0)).toBe('pull request 231: no new finding, no gap')
     expect(changeLine(231, 1, 3, 2)).toBe('pull request 231: 1 new, 3 not seen (their files reviewed whole), 2 gaps')

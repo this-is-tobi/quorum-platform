@@ -23,7 +23,7 @@ defineExpose({ element: computed(() => input.value?.$el as HTMLElement | undefin
 
 <template>
   <Field class="@container items-center gap-2.5 text-center">
-    <FieldLabel :for="id" class="justify-center text-[0.9375rem] font-semibold">
+    <FieldLabel :for="id" class="justify-center">
       {{ label }}
     </FieldLabel>
     <Input

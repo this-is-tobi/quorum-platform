@@ -63,7 +63,7 @@ const tableRows = computed<TableRow[]>(() => rows.value.map(row => ({
     </template>
     <template #chart>
       <ul>
-        <li v-for="row in rows" :key="row.key" :title="row.tip" class="grid min-h-8.5 grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-3 text-sm cramped:grid-cols-[minmax(0,1fr)_auto] cramped:gap-y-1.5 cramped:py-1.5">
+        <li v-for="row in rows" :key="row.key" :title="row.tip" class="grid min-h-8.5 grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-3 text-[0.9375rem] cramped:grid-cols-[minmax(0,1fr)_auto] cramped:gap-y-1.5 cramped:py-1.5">
           <span>{{ row.words }}</span>
           <!-- With no room beside the words, the seats take the row's whole width under them and their figure. -->
           <div class="flex flex-wrap gap-1 cramped:col-span-2 cramped:row-start-2">
@@ -74,7 +74,7 @@ const tableRows = computed<TableRow[]>(() => rows.value.map(row => ({
           </component>
         </li>
       </ul>
-      <p class="mt-2 text-xs text-muted-foreground">
+      <p class="mt-2 text-sm text-muted-foreground">
         {{ noDueDates }}
       </p>
     </template>

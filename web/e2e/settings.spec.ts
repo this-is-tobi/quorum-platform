@@ -212,6 +212,21 @@ for (const width of [375, 1280]) {
       expect(await scrollsSideways(page)).toBe(false)
     })
 
+    // The members page gives the organization's roles: two people of one name are told apart by the whole of this.
+    test('draws a long identity whole, wrapped in its cell and never cut', async ({ page }) => {
+      const subject = `${'0123456789abcdef'.repeat(8)}@example.com`
+      await page.route('**/v1/admin/members', async (route) => {
+        const members = await (await route.fetch()).json() as Array<{ name: string }>
+        await route.fulfill({ json: members.map(member => member.name === people.newcomer.name ? { ...member, subject } : member) })
+      })
+      await openMembers(page)
+
+      const identity = page.getByRole('row', { name: new RegExp(people.newcomer.name) }).locator('.font-mono')
+      await expect(identity).toContainText(subject)
+      expect(await identity.evaluate(part => part.scrollWidth - part.clientWidth), 'the pixels of it that are cut').toBeLessThanOrEqual(0)
+      expect(await scrollsSideways(page)).toBe(false)
+    })
+
     test('wraps the words of a refused copy under the button, inside the page, and leaves the identity where it was', async ({ page }) => {
       await refuseTheClipboard(page)
       await openMembers(page)

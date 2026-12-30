@@ -2,7 +2,7 @@ import type { components } from '~/types/api'
 import { shallowRef } from 'vue'
 import { listedProject, someActive } from '~/composables/useProjects'
 import { api, ApiProblem } from '~/lib/api'
-import { problemTitle } from '~/lib/words/problems'
+import { notLoadedWords, problemTitle } from '~/lib/words/problems'
 
 type Config = components['schemas']['Config']
 type Me = components['schemas']['Me']
@@ -50,7 +50,7 @@ async function load(force = false): Promise<void> {
     loaded = true
   } catch (error) {
     const reason = error instanceof ApiProblem ? problemTitle(error) : error instanceof Error ? error.message : String(error)
-    failure.value = `The platform did not load: ${reason} Reload to try again.`
+    failure.value = notLoadedWords('the platform', reason)
   }
 }
 

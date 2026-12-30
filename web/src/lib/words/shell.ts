@@ -1,4 +1,5 @@
 import type { components } from '~/types/api'
+import { notLoadedWords } from '~/lib/words/problems'
 import { plural, relativeTime } from '~/lib/words/values'
 
 type LastRun = Pick<components['schemas']['ProjectLastRun'], 'receivedAt' | 'status'>
@@ -165,7 +166,7 @@ export const signOutUnreached = 'The sign-out did not reach the platform'
 
 /** What the switcher and the pages that need the list say when the projects did not load. */
 export function projectsFailed(title: string): string {
-  return `Projects did not load: ${title} Reload to try again.`
+  return notLoadedWords('projects', title)
 }
 
 /** The button that asks for the projects again. */

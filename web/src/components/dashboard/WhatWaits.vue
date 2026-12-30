@@ -113,7 +113,7 @@ const waiting = computed(() => (total.value?.undecided.count ?? 0) > 0)
       {{ loading }}
     </p>
     <ProblemNotice v-else-if="state === 'error'" class="mt-3.5" :message="failure ?? ''" @reload="open.reload()" />
-    <p v-if="sentence.length > 0" data-sentence class="mt-3.5 max-w-[46ch] text-muted-foreground wrap-anywhere">
+    <p v-if="sentence.length > 0" data-sentence class="mt-3.5 max-w-[46ch] text-base text-muted-foreground wrap-anywhere">
       <template v-for="(part, at) in sentence" :key="part.key">
         {{ at > 0 ? ' ' : '' }}{{ part.before }}<RouterLink v-if="part.to" :to="part.to" class="font-semibold text-foreground underline underline-offset-3">{{ part.figure }}</RouterLink><b v-else class="font-semibold text-foreground">{{ part.figure }}</b>{{ part.after }}
       </template>

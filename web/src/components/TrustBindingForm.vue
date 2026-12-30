@@ -221,7 +221,7 @@ function placeFocus(event: Event) {
 <template>
   <Dialog v-model:open="open">
     <DialogContent class="flex flex-col gap-0 p-0 tall:overflow-hidden sm:p-0" :aria-describedby="undefined" @close-auto-focus="placeFocus">
-      <DialogHeader class="border-b py-4 pr-14 pl-6 sm:py-5 sm:pl-7.5 cramped:pr-10 cramped:pl-3">
+      <DialogHeader class="border-b pt-6 pr-14 pb-3 pl-6 sm:pt-7 sm:pb-3.5 sm:pl-7.5 cramped:pt-3 cramped:pr-10 cramped:pl-3">
         <DialogTitle class="wrap-anywhere">
           <ShownText :text="title" />
         </DialogTitle>
@@ -243,7 +243,7 @@ function placeFocus(event: Event) {
               :aria-invalid="invalid(nameRefusal)"
               :aria-describedby="describedBy(ids.name, nameRefusal, 'ci-name-help')"
             />
-            <FieldDescription id="ci-name-help" class="text-xs/4">
+            <FieldDescription id="ci-name-help">
               {{ bindingForm.nameHelp }}
             </FieldDescription>
             <FieldError v-if="nameRefusal" id="ci-name-error">
@@ -252,7 +252,7 @@ function placeFocus(event: Event) {
           </Field>
           <Field v-else>
             <dl>
-              <dt class="text-sm/none font-medium">
+              <dt class="text-[0.9375rem] leading-snug font-semibold">
                 {{ bindingForm.name }}
               </dt>
               <dd class="mt-3 font-mono text-sm wrap-anywhere">
@@ -270,7 +270,7 @@ function placeFocus(event: Event) {
                 {{ shownText(forgeOption(issuer)) }}
               </NativeSelectOption>
             </NativeSelect>
-            <FieldDescription v-if="moves" id="ci-forge-help" class="text-xs/4">
+            <FieldDescription v-if="moves" id="ci-forge-help">
               <ShownText :text="moves" />
             </FieldDescription>
             <FieldError v-if="forgeRefusal" id="ci-forge-error">
@@ -279,14 +279,14 @@ function placeFocus(event: Event) {
           </Field>
           <Field v-else>
             <dl>
-              <dt class="text-sm/none font-medium">
+              <dt class="text-[0.9375rem] leading-snug font-semibold">
                 {{ bindingForm.forge }}
               </dt>
               <dd class="mt-3 text-sm wrap-anywhere" :aria-describedby="moves === '' ? undefined : 'ci-forge-help'">
                 <ShownText :text="forgeOption(draft.issuer)" />
               </dd>
             </dl>
-            <FieldDescription v-if="moves" id="ci-forge-help" class="text-xs/4">
+            <FieldDescription v-if="moves" id="ci-forge-help">
               <ShownText :text="moves" />
             </FieldDescription>
           </Field>
@@ -305,7 +305,7 @@ function placeFocus(event: Event) {
               :aria-invalid="invalid(repositoryRefusal)"
               :aria-describedby="describedBy('ci-repository', repositoryRefusal, 'ci-repository-help')"
             />
-            <FieldDescription id="ci-repository-help" class="text-xs/4">
+            <FieldDescription id="ci-repository-help">
               {{ bindingForm.repositoryHelp }}
             </FieldDescription>
             <FieldError v-if="repositoryRefusal" id="ci-repository-error">
@@ -314,7 +314,7 @@ function placeFocus(event: Event) {
           </Field>
 
           <div class="grid gap-3">
-            <div class="grid gap-4 sm:grid-cols-2">
+            <div class="grid grid-cols-2 gap-4 cramped:grid-cols-1">
               <Field>
                 <FieldLabel :for="ids.repositoryId">
                   {{ bindingForm.repositoryId }}
@@ -350,7 +350,7 @@ function placeFocus(event: Event) {
                 />
               </Field>
             </div>
-            <p id="ci-ids-help" class="text-muted-foreground text-xs/4">
+            <p id="ci-ids-help" class="text-muted-foreground text-sm">
               {{ bindingForm.idsHelp }}
             </p>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] bg-muted px-3 py-2">
@@ -376,7 +376,7 @@ function placeFocus(event: Event) {
               :aria-invalid="invalid(workflowRefusal)"
               :aria-describedby="describedBy('ci-workflow', workflowRefusal, 'ci-workflow-help')"
             />
-            <FieldDescription id="ci-workflow-help" class="text-xs/4">
+            <FieldDescription id="ci-workflow-help">
               {{ bindingForm.workflowHelp }}
             </FieldDescription>
             <FieldError v-if="workflowRefusal" id="ci-workflow-error">
@@ -386,7 +386,7 @@ function placeFocus(event: Event) {
 
           <!-- The browser's own fieldset and checkboxes: the kit's would be chunks that the queue's page shares with this form, and its budget (39.8 of 40 KB gzipped) has no room for them. -->
           <fieldset class="flex flex-col gap-2" :aria-describedby="describedBy('ci-events', eventsRefusal, 'ci-events-help')">
-            <legend class="text-sm font-medium">
+            <legend class="text-[0.9375rem] font-semibold">
               {{ bindingForm.events }}
             </legend>
             <div class="flex flex-wrap gap-x-5 gap-y-2">
@@ -404,7 +404,7 @@ function placeFocus(event: Event) {
                 </Label>
               </div>
             </div>
-            <FieldDescription id="ci-events-help" class="text-xs/4">
+            <FieldDescription id="ci-events-help">
               {{ bindingForm.eventsHelp }}
             </FieldDescription>
             <FieldError v-if="eventsRefusal" id="ci-events-error">
@@ -415,7 +415,7 @@ function placeFocus(event: Event) {
         <p v-if="formRefusal" ref="refusalLine" role="alert" class="border-t px-6 py-3 text-sm text-destructive wrap-anywhere sm:px-7.5">
           <ShownText :text="formRefusal" />
         </p>
-        <DialogFooter class="flex-row flex-wrap justify-end border-t px-4 py-3.5 sm:px-7.5 sm:py-4">
+        <DialogFooter class="border-t px-4 py-3.5 sm:px-7.5 sm:py-4">
           <Button type="button" variant="outline" @click="open = false">
             {{ bindingForm.cancel }}
           </Button>

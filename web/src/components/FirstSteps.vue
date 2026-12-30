@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import RunMark from '~/components/marks/RunMark.vue'
-import ShownText from '~/components/ShownText.vue'
-import { afterSlashes, repositoryLink } from '~/lib/repository'
+import PathText from '~/components/PathText.vue'
+import { repositoryLink } from '~/lib/repository'
 import { firstRunWords, repositoryOn, stepsLabel } from '~/lib/words/first-run'
 
 /**
@@ -16,10 +16,10 @@ const props = defineProps<{ added: boolean, project?: { repository: string, defa
 
 const held = computed(() => {
   if (props.project === undefined) {
-    return []
+    return ''
   }
   const link = repositoryLink(props.project.repository)
-  return afterSlashes(repositoryOn(link ? `${link.host}/${link.path}` : props.project.repository, props.project.defaultBranch))
+  return repositoryOn(link ? `${link.host}/${link.path}` : props.project.repository, props.project.defaultBranch)
 })
 
 const current = computed(() => props.added ? 1 : 0)
@@ -62,9 +62,7 @@ const steps = computed(() => [
             </div>
             <template v-if="index === 0">
               <p v-if="project" class="text-muted-foreground mt-0.5 wrap-anywhere">
-                <template v-for="(part, at) in held" :key="at">
-                  <ShownText :text="part" /><wbr v-if="at < held.length - 1">
-                </template>
+                <PathText :text="held" />
               </p>
               <div v-else :hidden="added">
                 <slot />
@@ -75,7 +73,7 @@ const steps = computed(() => [
                 {{ firstRunWords.nextSeats }}
               </template>
               <template v-else>
-                {{ firstRunWords.sendLine.before }}<code class="font-mono text-[0.8125rem] whitespace-nowrap">{{ firstRunWords.sendLine.code }}</code>{{ firstRunWords.sendLine.after }}
+                {{ firstRunWords.sendLine.before }}<code class="font-mono text-[0.875rem] whitespace-nowrap">{{ firstRunWords.sendLine.code }}</code>{{ firstRunWords.sendLine.after }}
               </template>
             </p>
             <p v-else class="text-muted-foreground mt-0.5">

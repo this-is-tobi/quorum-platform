@@ -84,7 +84,7 @@ const describedBy = (id: string, error: string) => error === '' ? `${id}-help` :
         :aria-invalid="repositoryRefusal !== '' ? true : undefined"
         :aria-describedby="describedBy(ids.repository, repositoryRefusal)"
       />
-      <FieldDescription :id="`${ids.repository}-help`" class="text-xs/4">
+      <FieldDescription :id="`${ids.repository}-help`">
         {{ addForm.repositoryHelp }}
       </FieldDescription>
       <FieldError v-if="repositoryRefusal" :id="`${ids.repository}-error`">
@@ -113,7 +113,7 @@ const describedBy = (id: string, error: string) => error === '' ? `${id}-help` :
         :aria-describedby="describedBy(ids.slug, slugRefusal)"
         @input="draft.editedSlug()"
       />
-      <FieldDescription :id="`${ids.slug}-help`" class="text-xs/4">
+      <FieldDescription :id="`${ids.slug}-help`">
         {{ addForm.slugHelp }}
       </FieldDescription>
       <FieldError v-if="slugRefusal" :id="`${ids.slug}-error`">
@@ -129,7 +129,7 @@ const describedBy = (id: string, error: string) => error === '' ? `${id}-help` :
     <p v-if="formRefusal" role="alert" class="text-destructive text-sm">
       <ShownText :text="formRefusal" />
     </p>
-    <div class="flex flex-col-reverse gap-2 sm:flex-row" :class="$slots.actions ? 'sm:justify-end' : 'items-start'">
+    <div class="flex flex-wrap items-start gap-2" :class="$slots.actions && 'justify-end max-sm:*:flex-auto'">
       <slot name="actions" />
       <Button type="submit" :busy="busy">
         {{ addForm.submit }}

@@ -16,8 +16,8 @@ import { mainViews, membersAlone, projectsNoRun, signInLocal, switcherOf, viewNa
 // they all run. Firefox and WebKit run one a view, in the light theme at standard contrast at 1,280 pixels, the menu
 // at 375 (tagged `@browsers`, Decision 23), as the engines draw a view alike but for what the three do differently.
 // Beside the matrix, in Chromium: no focused element outside the window or hidden under the header or the bulk bar
-// (2.4.11), no control under 24 by 24 pixels unless the criterion's spacing exception holds (2.5.8), the charts'
-// patterns under forced colours, and nothing moving under reduced motion.
+// (2.4.11), no control under 24 by 24 pixels unless the criterion's spacing exception holds (2.5.8), every view at
+// 320px (1.4.10), the sheets' edges and the judgements under forced colours, and nothing moving under reduced motion.
 //
 // The views of the shared server are seeded once in each worker; the tests of a person share one sign-in, taken as a cookie,
 // and each takes the display choices as the two the app keeps (Decision 32), so that none clicks a control it is not about,
@@ -55,10 +55,10 @@ async function holdSession(page: Page, subject: string, seed: Seed) {
 }
 
 /** What a viewport of the width is: the phone's is taller than it is wide. */
-const viewportOf = (width: number) => ({ width, height: width === 375 ? 800 : 720 })
+const viewportOf = (width: number) => ({ width, height: width <= 375 ? 800 : 720 })
 
-/** The views there are at a width: all of them, less those of another width alone. */
-const thereAt = (views: View[], width: number) => views.filter(view => view.onlyAt === undefined || view.onlyAt === width)
+/** The views there are at a width: all of them, but that a view drawn on a phone alone is left out of a wider window. */
+const thereAt = (views: View[], width: number) => views.filter(view => view.onlyAt === undefined || width <= view.onlyAt)
 
 /** Opens a view signed in as its person, and waits until it draws what it has. */
 async function visit(page: Page, view: View, seed: Seed) {
@@ -222,12 +222,14 @@ async function axeProblems(page: Page, name: string) {
 // too; `blind-label` crashed 2 times in 10 and `blind-label-revealed` once, which draw the cited code as a finding does, and `blind-label-empty`
 // and `blind-label-viewer`, which draw none, never did (`blind-label-changing` draws the code of the second and is held with it); `export-dialog-nothing` crashed 10 times in 10, and never in 20 with no axe, while
 // `export-dialog` never did in 10; and the databases of the bisection were not emptied between its invocations, so that its counts do not say that the amount of work the scan does is what crashes Firefox. Chromium scans every view in every combination
-// and WebKit once. Lift this once a Playwright release passes 50 repeats in a row of each, on a database emptied before
+// and WebKit once. `project-upload`, scanned alone on emptied databases, crashed 3 times in 40 with the pages' new look
+// finished and 2 times in 90 just before; its viewer's and its archived project's views are not held, which have not crashed.
+// Lift this once a Playwright release passes 50 repeats in a row of each, on a database emptied before
 // each. The rule is the view's name, so a view that a later task adds to the same pages is covered; the list of
 // findings is no such view, and the page that finds no finding draws none.
 function crashesFirefox(view: View) {
   return (/^finding(?:-|$)/.test(view.name) && view.name !== 'finding-not-found')
-    || ['run', 'run-public', 'run-ci', 'blind-label', 'blind-label-revealed', 'blind-label-changing', 'export-dialog-nothing'].includes(view.name)
+    || ['project-upload', 'run', 'run-public', 'run-ci', 'blind-label', 'blind-label-revealed', 'blind-label-changing', 'export-dialog-nothing'].includes(view.name)
     || /^(?:project-settings|settings-)/.test(view.name)
     || /^(?:platform|audit-log)(?:-|$)/.test(view.name)
 }
@@ -352,7 +354,7 @@ function matrix(views: View[], seed: () => Seed) {
             const everywhere = width === (view.onlyAt ?? 1280) && theme === 'light' && contrast === 'standard'
             const which = `${view.name}, ${theme} theme, ${contrast} contrast, ${width} px`
             test(`finds no WCAG 2.2 AA violation on ${which}`, everywhere ? { tag: '@browsers' } : {}, async ({ page, browserName }) => {
-              test.fixme(everywhere && browserName === 'firefox' && crashesFirefox(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding, a claim to label, an empty export, a run, a project\'s settings, the platform page or the audit log')
+              test.fixme(everywhere && browserName === 'firefox' && crashesFirefox(view), 'Playwright\'s Firefox crashes inside axe on a view that draws a finding, a claim to label, an empty export, a run, a project\'s upload form or settings, the platform page or the audit log')
               await open(page, view, seed(), theme, contrast)
               await expectPalette(page, paletteNamed(theme === 'dark', contrast === 'more'), which)
               await settle(page, which)
@@ -406,6 +408,7 @@ test.describe('the views of the shared server', () => {
   }
 
   holdsAtTwiceTheSize(mainViews, () => shared)
+  holdsNarrow(mainViews, () => shared, { sheets: true })
 
   // What a phone with text twice the size lays out otherwise, where the usual grid left a name or a graph a letter's width.
   test.describe('on a phone with the reader\'s text twice the size', () => {
@@ -549,6 +552,39 @@ test.describe('the views of the shared server', () => {
       expect(await swatch.evaluate(piece => getComputedStyle(piece).backgroundImage)).toMatch(/^repeating-linear-gradient\(135deg/)
     })
 
+    // Forced colours take the judgements' colours away: their marks keep their shapes, and their pills an edge or a strike of their own.
+    test('the four judgements differ from one another under forced colours: their marks and their pills', async ({ page }) => {
+      await open(page, viewNamed('dashboard-large'), shared)
+      const judgements = ['undecided', 'true', 'not-exploitable', 'false']
+      await expect(page.locator('[data-key] svg.qp-glyph')).toHaveCount(judgements.length)
+      // Each mark is drawn alone, at one place of one ground, so that two pictures differ only where the marks do.
+      const pictures: string[] = []
+      for (let at = 0; at < judgements.length; at += 1) {
+        await page.evaluate((index) => {
+          document.querySelector('#stage')?.remove()
+          const stage = document.createElement('div')
+          stage.id = 'stage'
+          Object.assign(stage.style, { position: 'fixed', top: '0', left: '0', zIndex: '100', padding: '4px', backgroundColor: 'Canvas' })
+          stage.append(document.querySelectorAll('[data-key] svg.qp-glyph')[index]!.cloneNode(true))
+          document.body.append(stage)
+        }, at)
+        pictures.push((await page.locator('#stage').screenshot()).toString('base64'))
+      }
+      expect(new Set(pictures).size, 'the marks drawn differently').toBe(judgements.length)
+
+      const pills = await page.evaluate(kinds => kinds.map((kind) => {
+        const pill = document.createElement('span')
+        pill.className = `qp-pill qp-pill-${kind}`
+        pill.textContent = '12'
+        document.body.append(pill)
+        const style = getComputedStyle(pill)
+        const drawn = [style.borderTopStyle, style.borderTopWidth, style.borderTopColor, style.textDecorationLine].join(' ')
+        pill.remove()
+        return drawn
+      }), judgements)
+      expect(new Set(pills).size, `the pills drawn differently: ${pills.join('; ')}`).toBe(judgements.length)
+    })
+
     // Forced colours paint every background the canvas and every edge the text's colour, the transparent ones too: a state
     // told by a fill or by which pill has an edge is lost unless it names a system colour.
     test('a checkbox shows whether it is checked, and a pill whether it is chosen, under forced colours', async ({ page }) => {
@@ -632,19 +668,7 @@ test.describe('the views of the shared server', () => {
     test('nothing moves under reduced motion', async ({ page }) => {
       test.slow()
       await eachView(page.context(), mainViews, shared, async (page, view) => {
-        // After load: no animation is running or waiting, and no element eases a transform for longer than a blink.
-        const moving = await page.evaluate(() => {
-          const blink = 0.00002
-          const seconds = (time: string) => time.endsWith('ms') ? Number.parseFloat(time) / 1000 : Number.parseFloat(time)
-          const easing = Array.from(document.querySelectorAll('*')).flatMap((element) => {
-            const style = getComputedStyle(element)
-            const properties = style.transitionProperty.split(', ')
-            const durations = style.transitionDuration.split(', ')
-            return properties.filter((property, index) => ['all', 'transform', 'translate', 'scale', 'rotate'].includes(property) && seconds(durations[index % durations.length]!) > blink).map(property => `${element.localName} eases ${property}`)
-          })
-          return { animations: document.getAnimations().map(animation => animation instanceof CSSAnimation ? animation.animationName : animation instanceof CSSTransition ? animation.transitionProperty : animation.id), easing }
-        })
-        expect(moving, view.name).toEqual({ animations: [], easing: [] })
+        expect(await moving(page), view.name).toEqual({ animations: [], easing: [] })
       })
     })
   })
@@ -750,13 +774,85 @@ function holdsAtTwiceTheSize(views: View[], seed: () => Seed) {
 }
 
 /**
+ * The sheets the page draws, and those that have no edge, which forced colours alone can tell: their fill is the page's.
+ * A sheet inside a sheet, as an empty state in its card, has the edge of the one around it.
+ */
+function sheetEdges(page: Page) {
+  return page.evaluate(() => {
+    const probe = document.createElement('div')
+    document.body.append(probe)
+    probe.style.color = 'CanvasText'
+    const text = getComputedStyle(probe).color
+    probe.remove()
+    const sheets = Array.from(document.querySelectorAll<HTMLElement>('.qp-sheet'))
+      .filter(sheet => sheet.checkVisibility() && sheet.parentElement!.closest('.qp-sheet') === null)
+    const without = sheets.flatMap((sheet) => {
+      const style = getComputedStyle(sheet)
+      const sides = ['top', 'right', 'bottom', 'left'].filter(side => style.getPropertyValue(`border-${side}-style`) === 'none'
+        || Number.parseFloat(style.getPropertyValue(`border-${side}-width`)) === 0 || style.getPropertyValue(`border-${side}-color`) !== text)
+      return sides.length === 0 ? [] : [`a sheet with no edge at its ${sides.join(', ')}: ${JSON.stringify(sheet.textContent!.trim().replaceAll(/\s+/g, ' ').slice(0, 40))}`]
+    })
+    return { sheets: sheets.length, without }
+  })
+}
+
+/**
+ * Each view at 320 px, the narrowest width the reflow criterion names (WCAG 1.4.10), in its chart view and then in its
+ * table view; and, under forced colours, each sheet's edge. `sheets` holds that the views drew some.
+ */
+function holdsNarrow(views: View[], seed: () => Seed, { sheets }: { sheets: boolean }) {
+  test('holds every view at 320px: nothing but code scrolls sideways, and under forced colours every sheet has an edge', async ({ page }) => {
+    test.slow()
+    const out: Record<string, string[]> = {}
+    let read = 0
+    await eachView(page.context(), views, seed(), async (own, view) => {
+      // A menu or a dialog open over the graphs is read in the chart view alone: a switch pressed beside it closes it, or
+      // scrolls its trigger and it with it, and the page it covers is read in both its views as a view of its own.
+      const open = await own.locator('[data-reka-popper-content-wrapper], [role="dialog"], [role="alertdialog"]').count()
+      // The criterion excepts a data table: a chart's may scroll in its own box, which takes the focus so that the keyboard can.
+      const read320 = () => pushedOut(own, { butDataTables: true })
+      const found = open > 0 ? await read320() : [...new Set((await inBothViews(own, read320)).flat())]
+      await own.emulateMedia({ forcedColors: 'active' })
+      const edges = await sheetEdges(own)
+      read += edges.sheets
+      if (found.length + edges.without.length > 0) {
+        out[view.name] = [...found, ...edges.without]
+      }
+    }, 320)
+
+    expect(out).toEqual({})
+    if (sheets) {
+      expect(read, 'the sheets read').toBeGreaterThan(0)
+    }
+  })
+}
+
+/** What moves after a view has loaded: an animation running or waiting, or an element that eases a transform for longer than a blink. */
+function moving(page: Page) {
+  return page.evaluate(async () => {
+    // Under reduced motion a change of style is a transition of 0.01 ms, listed until the next frame: two frames end it.
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const blink = 0.00002
+    const seconds = (time: string) => time.endsWith('ms') ? Number.parseFloat(time) / 1000 : Number.parseFloat(time)
+    const easing = Array.from(document.querySelectorAll('*')).flatMap((element) => {
+      const style = getComputedStyle(element)
+      const properties = style.transitionProperty.split(', ')
+      const durations = style.transitionDuration.split(', ')
+      return properties.filter((property, index) => ['all', 'transform', 'translate', 'scale', 'rotate'].includes(property) && seconds(durations[index % durations.length]!) > blink).map(property => `${element.localName} eases ${property}`)
+    })
+    return { animations: document.getAnimations().map(animation => animation instanceof CSSAnimation ? animation.animationName : animation instanceof CSSTransition ? animation.transitionProperty : animation.id), easing }
+  })
+}
+
+/**
  * What scrolls sideways and is no block of code, the buttons whose words do not fit in them, the menus, popovers and dialogs
  * that reach past the window on any side, the numbers broken over two lines, and the captions of a half circle that lie
  * over its seats. A name cut short with an ellipsis is words cut, but the bar's project's: it is cut so by design at any
- * size of text, and says itself whole in its tooltip.
+ * size of text, and says itself whole in its tooltip. `butDataTables` lets a chart's table that takes the focus scroll too.
  */
-function pushedOut(page: Page) {
-  return page.evaluate(() => {
+function pushedOut(page: Page, { butDataTables = false } = {}) {
+  const scrolls = `pre, article[data-sheet] > ol${butDataTables ? ', [data-slot="table-container"][role="region"]' : ''}`
+  return page.evaluate((mayScroll) => {
     const named = (element: Element) => `${element.localName} ${JSON.stringify((element.getAttribute('aria-label') ?? element.textContent ?? '').trim().replaceAll(/\s+/g, ' ').slice(0, 40))}`
     const found: string[] = []
     const past = document.documentElement.scrollWidth - document.documentElement.clientWidth
@@ -765,7 +861,7 @@ function pushedOut(page: Page) {
     }
     for (const element of Array.from(document.querySelectorAll('*'))) {
       const overflow = getComputedStyle(element).overflowX
-      if ((overflow === 'auto' || overflow === 'scroll') && element.scrollWidth > element.clientWidth + 1 && element.closest('pre, article[data-sheet] > ol') === null) {
+      if ((overflow === 'auto' || overflow === 'scroll') && element.scrollWidth > element.clientWidth + 1 && element.closest(mayScroll) === null) {
         found.push(`scrolls sideways: ${named(element)}`)
       }
     }
@@ -830,7 +926,7 @@ function pushedOut(page: Page) {
       }
     }
     return found
-  })
+  }, scrolls)
 }
 
 /**
@@ -927,6 +1023,13 @@ function onAPlatformOfItsOwn(title: string, views: View[], options: { mode: 'oid
 
     matrix(views, () => own)
     holdsAtTwiceTheSize(views, () => own)
+    holdsNarrow(views, () => own, { sheets: false })
+
+    test(`nothing of ${title} moves under reduced motion`, async ({ page }) => {
+      await eachView(page.context(), views, own, async (page, view) => {
+        expect(await moving(page), view.name).toEqual({ animations: [], easing: [] })
+      }, 1280, own => own.emulateMedia({ reducedMotion: 'reduce' }))
+    })
 
     test(`every control of ${title} is at least 24 by 24 pixels`, async ({ page }) => {
       await eachView(page.context(), views, own, async (page, view) => {

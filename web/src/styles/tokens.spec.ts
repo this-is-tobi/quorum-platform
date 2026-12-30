@@ -171,6 +171,8 @@ describe('the contrast of the roles (the design\'s 3.1)', () => {
     ['the focus ring on the page', '--ring', '--background', [4.62, 6.11, 10.18, 11.92], 'control'],
     ['the focus ring on a sheet', '--ring', '--card', [5.19, 5.59, 10.18, 11.92], 'control'],
     ['the focus ring on a quiet fill', '--ring', '--muted', [4.88, 5.11, 9.06, 10.05], 'control'],
+    ['the focus ring on a popup', '--ring', '--popover', [5.19, 5.59, 10.18, 11.92], 'control'],
+    ['the focus ring on a selected row', '--ring', '--qp-selected', [4.70, 4.69, 8.28, 7.96], 'control'],
     ['a primary button\'s text', '--primary-foreground', '--primary', [15.80, 15.91, 20.54, 20.54], 'text'],
     ['a control\'s edge on a sheet', '--input', '--card', [3.45, 3.56, 8.70, 10.88], 'control'],
     ['a control\'s edge on a quiet fill', '--input', '--muted', [3.24, 3.26, 7.74, 9.17], 'control'],

@@ -12,6 +12,7 @@ import ExportButton from '~/components/ExportButton.vue'
 import FilterBar from '~/components/FilterBar.vue'
 import HalfCircle from '~/components/HalfCircle.vue'
 import PageHead from '~/components/PageHead.vue'
+import PathText from '~/components/PathText.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
@@ -724,7 +725,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
                   <template v-if="row.project">
                     <b class="text-foreground mr-1.5 font-sans font-semibold"><ShownText :text="row.project.name" /></b>{{ ' ' }}
                   </template>
-                  <ShownText :text="placeWords(row.file, undefined)" />
+                  <PathText :text="placeWords(row.file, undefined)" />
                 </p>
                 <p data-under class="text-muted-foreground text-sm leading-[1.4] wrap-anywhere">
                   <ShownText :text="underClaim(row, stateOf(row))" />

@@ -153,7 +153,7 @@ const readOnlyRows = computed(() => project.value === undefined
         <div class="qp-sheet px-4.5 py-5 text-card-foreground min-[58.75rem]:px-7 min-[58.75rem]:py-6">
           <dl v-if="!editable" class="grid gap-4 text-sm">
             <div v-for="row in readOnlyRows" :key="row.label" class="grid gap-1">
-              <dt class="font-medium">
+              <dt class="text-[0.9375rem] leading-snug font-semibold">
                 {{ row.label }}
               </dt>
               <dd class="wrap-anywhere" :class="row.mono && 'font-mono'">

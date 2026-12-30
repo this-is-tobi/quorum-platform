@@ -36,10 +36,13 @@ const seating = freeSeats(31, pageRoom)
       <h1 class="qp-title">
         {{ firstRunWords.title }}
       </h1>
-      <p class="text-muted-foreground mt-3.5 max-w-[46ch]">
+      <p class="text-muted-foreground mt-3.5 max-w-[46ch] text-base">
         {{ firstRunWords.lead }}
+        <template v-if="isAdmin">
+          {{ firstRunWords.stepsLead }}
+        </template>
       </p>
-      <p v-if="!isAdmin" class="mt-3.5 max-w-[46ch]">
+      <p v-if="!isAdmin" class="mt-3.5 max-w-[46ch] text-base">
         {{ firstRunWords.anyone }}
       </p>
     </HeroLayout>

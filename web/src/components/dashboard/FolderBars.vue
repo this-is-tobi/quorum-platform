@@ -54,7 +54,7 @@ const rows = computed(() => {
   <template v-else-if="state === 'ready'">
     <ul class="qp-sheet py-2.5">
       <li v-for="row in rows" :key="row.key" data-folder class="grid grid-cols-[minmax(0,1fr)_fit-content(45%)] items-center gap-x-4 sm:gap-x-6 gap-y-1.5 border-border px-4 py-2.5 not-first:border-t sm:grid-cols-[minmax(0,13.75rem)_minmax(0,1fr)_9.375rem] sm:px-7 cramped:grid-cols-1">
-        <span data-name class="min-w-0 font-mono font-semibold wrap-anywhere">
+        <span data-name class="min-w-0 font-mono text-sm font-semibold wrap-anywhere">
           <RouterLink v-if="row.open" :to="row.open" class="inline-flex min-h-6 items-center text-inherit"><ShownText :text="row.name" /></RouterLink>
           <ShownText v-else :text="row.name" />
         </span>

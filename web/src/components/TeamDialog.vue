@@ -109,7 +109,7 @@ async function save() {
             :aria-describedby="slugRefusal === '' ? 'team-slug-help' : 'team-slug-help team-slug-error'"
             @input="slugEdited = true"
           />
-          <FieldDescription id="team-slug-help" class="text-xs/4">
+          <FieldDescription id="team-slug-help">
             {{ teamForm.slugHelp }}
           </FieldDescription>
           <FieldError v-if="slugRefusal" id="team-slug-error">

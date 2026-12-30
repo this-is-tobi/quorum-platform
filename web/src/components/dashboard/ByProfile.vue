@@ -70,7 +70,7 @@ const table = computed(() => openTable(groups.value, router))
     <template #chart>
       <ul class="flex flex-col gap-3">
         <li v-for="row in rows" :key="row.key" data-profile>
-          <div class="mb-1 flex flex-wrap items-center justify-between gap-x-3 text-sm">
+          <div class="mb-1 flex flex-wrap items-center justify-between gap-x-3 text-[0.9375rem]">
             <component :is="row.open ? RouterLink : 'span'" data-name :to="row.open" class="inline-flex min-h-6 min-w-0 items-center font-semibold text-inherit wrap-anywhere">
               <ShownText :text="row.name" />
             </component>

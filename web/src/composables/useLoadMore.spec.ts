@@ -58,7 +58,7 @@ describe('useLoadMore', () => {
       throw new TypeError('Failed to fetch')
     }, () => undefined)
 
-    expect(more.words.value).toBe('More runs did not load: Failed to fetch Reload to try again.')
+    expect(more.words.value).toBe('More runs did not load: Failed to fetch. Reload to try again.')
   })
 
   it('composes the one sentence the app writes for a denial', async () => {
@@ -110,7 +110,7 @@ describe('useLoadMore', () => {
     await more.run(async () => {
       throw new TypeError('Failed to fetch')
     }, () => undefined)
-    expect(more.words.value).toBe('More runs did not load: Failed to fetch Reload to try again.')
+    expect(more.words.value).toBe('More runs did not load: Failed to fetch. Reload to try again.')
 
     more.rereading()
 

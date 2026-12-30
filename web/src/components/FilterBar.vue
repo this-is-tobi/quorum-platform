@@ -149,7 +149,8 @@ defineExpose({
 
 // A word of the sentence and its choice wrap as one, so that no word is left at the end of a line without it.
 const part = 'inline-flex max-w-full items-center gap-2 cramped:w-full cramped:flex-wrap'
-const choice = 'h-9 py-0 text-[0.9375rem]'
+const control = 'h-9 py-0'
+const choice = `${control} text-base text-foreground`
 // The profiles and the projects are read apart from the list: their choices keep one width, so that nothing under the
 // sentence moves when the names arrive.
 const named = `${choice} w-44 cramped:w-full`
@@ -223,7 +224,7 @@ const field = 'grid gap-1.5 text-[0.9375rem] font-semibold'
         <ChevronDownIcon class="size-4" aria-hidden="true" />
       </button>
       <span v-if="held" :id="`${id}-held`" hidden>{{ moreFiltersHeld }}</span>
-      <p v-if="shown !== undefined && total !== undefined" class="ml-auto text-sm tabular-nums" aria-live="polite">
+      <p v-if="shown !== undefined && total !== undefined" class="ml-auto text-[0.9375rem] tabular-nums" aria-live="polite">
         {{ shownOf(shown, total) }}
       </p>
     </div>

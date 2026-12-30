@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { levelWords } from './finding'
-import { decisionWords } from './judgement'
+import { decisionWords, judgementLabels } from './judgement'
 import { commitWords, count, numbered, plural } from './values'
 
 type LastRun = components['schemas']['LastRun']
@@ -133,9 +133,6 @@ export function selectFinding(number: number): string {
   return `Select finding ${numbered(number)}`
 }
 
-/** What stands before the claim of a finding the panel could not review. */
-export const unreviewedPrefix = 'unreviewed: '
-
 /**
  * The small line under a claim: the finding's number, its rule when it has one, the runs that held it and, once it is
  * judged or resolved, what it is (`state`).
@@ -167,7 +164,7 @@ export const rowMenu = {
 export const bulk = {
   label: 'Selected findings',
   /** The bar's buttons, shorter than a row menu's items: the bar's name says what they act on. */
-  actions: { true: 'True', 'not-exploitable': 'Not exploitable', false: 'False', undecided: 'Set undecided', resolve: 'Resolve', reopen: 'Reopen' },
+  actions: { ...judgementLabels, resolve: 'Resolve', reopen: 'Reopen' },
   /** How many are selected and, when the person may not decide them all, how many of them they cannot. */
   selected: (n: number, deciding: number) => {
     if (deciding === n) {

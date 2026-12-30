@@ -64,7 +64,7 @@ const rows = computed<TableRow[]>(() => weeks.value.toReversed().map((week) => {
     </template>
     <template #chart>
       <LineSeries :points="points" :plot-height="156" />
-      <p v-if="points.some(point => point.hollow && point.median !== undefined)" class="mt-2 text-xs text-muted-foreground">
+      <p v-if="points.some(point => point.hollow && point.median !== undefined)" class="mt-2 text-sm text-muted-foreground">
         {{ judgementDotNote(minimum) }}
       </p>
     </template>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiProblem } from '~/lib/api'
-import { deniedWords, failureWords, noFigures, problemTitle, rolesWords } from './problems'
+import { deniedWords, failureWords, noFigures, notLoadedWords, problemTitle, rolesWords } from './problems'
 
 describe('problemTitle', () => {
   it.each([
@@ -61,6 +61,17 @@ describe('rolesWords', () => {
     [['viewer', 'triager', 'admin'], 'a viewer, a triager or an admin'],
   ])('writes %j as %s', (roles, words) => {
     expect(rolesWords(roles)).toBe(words)
+  })
+})
+
+describe('notLoadedWords', () => {
+  it.each([
+    ['a title that ends in a full stop', 'The platform failed.', 'The queue did not load: The platform failed. Reload to try again.'],
+    ['a message with no full stop', 'Failed to fetch', 'The queue did not load: Failed to fetch. Reload to try again.'],
+    ['a message with a question mark', 'Is the platform up?', 'The queue did not load: Is the platform up? Reload to try again.'],
+    ['a message with spaces after it', 'Failed to fetch  ', 'The queue did not load: Failed to fetch. Reload to try again.'],
+  ])('closes %s before it says how to go on', (_name, why, sentence) => {
+    expect(notLoadedWords('the queue', why)).toBe(sentence)
   })
 })
 

@@ -11,7 +11,7 @@ import { useToast } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
 import { expiryDays, readExpiries } from '~/lib/expiries'
 import { rolesWith } from '~/lib/roles'
-import { triageCard } from '~/lib/words/platform'
+import { decisionDays } from '~/lib/words/platform'
 import { failureWords, problemTitle } from '~/lib/words/problems'
 import { expiriesWhat } from '~/lib/words/settings'
 
@@ -36,8 +36,8 @@ const mayWrite = computed(() => can('settings.write'))
 const load = useLoad(expiriesWhat, readExpiries)
 
 const rows: readonly { key: Day, id: string, label: string }[] = [
-  { key: 'notExploitable', id: 'triage-not-exploitable', label: triageCard.notExploitable },
-  { key: 'suppression', id: 'triage-suppression', label: triageCard.suppression },
+  { key: 'notExploitable', id: 'triage-not-exploitable', label: decisionDays.notExploitable },
+  { key: 'suppression', id: 'triage-suppression', label: decisionDays.suppression },
 ]
 const draft = reactive<Record<Day, string>>({ notExploitable: '', suppression: '' })
 watch(load.data, (held) => {
@@ -73,13 +73,13 @@ async function save() {
     if (data !== undefined) {
       load.data.value = data
     }
-    say(triageCard.saved)
+    say(decisionDays.saved)
   } catch (error) {
     const days = error instanceof ApiProblem && error.code === 'settings.days-invalid'
     const at = days ? rows.filter(row => !withinBounds(asked[row.key])).map(row => row.key) : []
     refusal.value = {
       at,
-      title: error instanceof ApiProblem ? problemTitle(error, { role: me.value?.role ?? '', action: triageCard.action, can: rolesWith('settings.write') }) : failureWords('The platform did not answer', error),
+      title: error instanceof ApiProblem ? problemTitle(error, { role: me.value?.role ?? '', action: decisionDays.action, can: rolesWith('settings.write') }) : failureWords('The platform did not answer', error),
     }
     if (at.length > 0) {
       await nextTick()
@@ -94,12 +94,12 @@ async function save() {
 <template>
   <section aria-labelledby="triage-title" class="grid gap-3">
     <h2 id="triage-title" class="qp-heading">
-      {{ triageCard.title }}
+      {{ decisionDays.title }}
     </h2>
 
     <div class="qp-sheet grid gap-4 px-4.5 py-5 text-card-foreground min-[58.75rem]:px-7 min-[58.75rem]:py-6">
       <form v-if="mayWrite && !load.error.value && load.data.value !== undefined" class="grid gap-4" novalidate @submit.prevent="save">
-        <div class="grid gap-2">
+        <div class="grid gap-3">
           <Field v-for="row in rows" :key="row.key">
             <div data-sentence class="text-lg/[2.4] wrap-anywhere">
               <FieldLabel :for="row.id" class="inline w-auto align-middle text-lg leading-[inherit] font-normal">
@@ -119,7 +119,7 @@ async function save() {
                   :aria-invalid="refusedAt(row.key) ? true : undefined"
                   :aria-describedby="describedBy(row.id, row.key)"
                 />
-                <span :id="`${row.id}-unit`" class="ms-2 align-middle">{{ triageCard.days(asDays(draft[row.key])) }}</span>
+                <span :id="`${row.id}-unit`" class="ms-1 align-middle">{{ decisionDays.days(asDays(draft[row.key])) }}</span>
               </span>
             </div>
             <FieldError v-if="refusedAt(row.key)" :id="`${row.id}-error`">
@@ -128,14 +128,14 @@ async function save() {
           </Field>
         </div>
         <p class="text-sm text-muted-foreground">
-          <span id="triage-range">{{ triageCard.range }}</span> {{ triageCard.help }}
+          <span id="triage-range">{{ decisionDays.range }}</span> {{ decisionDays.help }}
         </p>
         <p v-if="formRefusal" role="alert" class="text-sm text-destructive">
           <ShownText :text="formRefusal" />
         </p>
         <div>
           <Button type="submit" :busy="busy">
-            {{ triageCard.save }}
+            {{ decisionDays.save }}
           </Button>
         </div>
       </form>
@@ -147,10 +147,10 @@ async function save() {
           <ShownText v-if="load.words.value" :text="load.words.value" />
         </p>
         <p v-else class="text-lg">
-          {{ triageCard.holds(load.data.value.notExploitableDays, load.data.value.suppressionDays) }}
+          {{ decisionDays.holds(load.data.value.notExploitableDays, load.data.value.suppressionDays) }}
         </p>
         <p class="text-sm text-muted-foreground">
-          {{ triageCard.help }}
+          {{ decisionDays.help }}
         </p>
       </template>
     </div>

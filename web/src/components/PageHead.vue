@@ -12,7 +12,7 @@ defineExpose({ focus: () => heading.value?.focus() })
 </script>
 
 <template>
-  <header class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 first:pt-3">
+  <header class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 first:pt-3">
     <div class="min-w-0">
       <h1 ref="heading" tabindex="-1" class="qp-title wrap-anywhere">
         <ShownText :text="title" />

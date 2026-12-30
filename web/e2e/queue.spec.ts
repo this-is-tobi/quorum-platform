@@ -711,6 +711,32 @@ test('keeps a toast inside a window of 640 with the reader\'s text twice the siz
   expect(box.x + box.width).toBeLessThanOrEqual(640)
 })
 
+test('keeps a toast\'s mark beside the first line of its words on a phone with the reader\'s text twice the size, its button under them', async ({ page }) => {
+  const slug = await projectWith('toast-mark')
+  const [first] = await queueOf(admin, slug)
+  await setReaderFontSize(page, 32)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await openProject(page, slug)
+  await tick(page, first!.number)
+  await bar(page).getByRole('button', { name: 'True', exact: true }).click()
+  const raised = page.locator('[data-sonner-toast]')
+  await expect(raised).toContainText('Recorded true on 1 finding')
+  await settle(page)
+
+  const drawn = await raised.evaluate((toast) => {
+    const icon = toast.querySelector('[data-icon]')!.getBoundingClientRect()
+    const words = toast.querySelector('[data-title]')!
+    const range = document.createRange()
+    range.selectNodeContents(words)
+    const [line] = range.getClientRects()
+    return { icon: { left: icon.left, right: icon.right, middle: icon.top + icon.height / 2 }, line: { left: line!.left, top: line!.top, bottom: line!.bottom }, words: words.getBoundingClientRect().bottom, button: toast.querySelector('[data-button]')!.getBoundingClientRect().top }
+  })
+  expect(drawn.icon.right, 'the mark beside the words').toBeLessThanOrEqual(drawn.line.left)
+  expect(drawn.icon.middle, 'the mark level with their first line').toBeGreaterThan(drawn.line.top)
+  expect(drawn.icon.middle).toBeLessThan(drawn.line.bottom)
+  expect(drawn.button, 'the button under the words').toBeGreaterThanOrEqual(drawn.words - 1)
+})
+
 test('stands the bulk bar at the end of the list on a phone with the reader\'s text twice the size, and keeps no room for it', async ({ page }) => {
   const slug = await projectWith('bar-large')
   const [first, second] = await queueOf(admin, slug)

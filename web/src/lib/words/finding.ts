@@ -1,5 +1,5 @@
 import type { components } from '~/types/api'
-import { decisionWords, reasonWords } from './judgement'
+import { decisionWords, judgementLabels, reasonWords } from './judgement'
 import { failureWords, noneWords } from './quorum'
 import { count, isRecord, localDate, numbered, plural, saidAsDate } from './values'
 
@@ -473,7 +473,7 @@ export function lastSeenWords(runs: number): string {
 /** The acts under a finding's facts, beside the ones the queue's menus name. */
 export const acts = {
   label: 'Other acts',
-  undecided: 'Set undecided',
+  undecided: judgementLabels.undecided,
 } as const
 
 /** What the buttons of a finding's page say beside their own names, and the words of a suppression's banner and lift. */
@@ -492,9 +492,9 @@ export const triageCard = {
 export const judgeWords = {
   legend: 'Your judgement',
   choices: [
-    { value: 'true', label: 'True' },
-    { value: 'not-exploitable', label: 'Not exploitable' },
-    { value: 'false', label: 'False' },
+    { value: 'true', label: judgementLabels.true },
+    { value: 'not-exploitable', label: judgementLabels['not-exploitable'] },
+    { value: 'false', label: judgementLabels.false },
   ],
   choose: 'Choose a judgement.',
   /** The button that records, which says what it records once a choice is made. */

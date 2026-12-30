@@ -95,7 +95,7 @@ const mayAddCi = computed(() => router.hasRoute('project-settings') && session.c
     <NeedsAttention :project="slug" :archived="archived" :stale="summary?.noDecisionAfter14Days" />
     <WhereTheyAre :project="slug" :open="open" />
     <!-- The table of the profiles has seven columns: where there is room, the aside takes it while the table is up. -->
-    <div class="grid items-start gap-x-13 gap-y-11 min-[58.75rem]:grid-cols-[minmax(0,1fr)_21.25rem] xl:has-[[data-profile-table]]:grid-cols-[minmax(0,1fr)_30.625rem]">
+    <div class="grid grid-cols-1 items-start gap-x-13 gap-y-11 min-[58.75rem]:grid-cols-[minmax(0,1fr)_21.25rem] xl:has-[[data-profile-table]]:grid-cols-[minmax(0,1fr)_30.625rem]">
       <KeptPerRun :project="slug" :runs="runs" />
       <div class="flex min-w-0 flex-col gap-11">
         <ByProfile :open="open" />

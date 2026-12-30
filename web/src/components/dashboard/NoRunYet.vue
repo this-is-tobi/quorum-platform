@@ -29,8 +29,8 @@ const ciSettings = computed(() => ({ name: 'project-settings', params: { project
     <h1 class="qp-title text-balance">
       {{ firstRunTitle }}
     </h1>
-    <p class="mt-3.5 max-w-[46ch] text-muted-foreground wrap-anywhere">
-      <ShownText :text="empty.before" /><code class="font-mono text-[0.8125rem] whitespace-nowrap">{{ empty.code }}</code>{{ empty.after }}
+    <p class="mt-3.5 max-w-[46ch] text-base text-muted-foreground wrap-anywhere">
+      <ShownText :text="empty.before" /><code class="font-mono text-[0.9375rem] whitespace-nowrap">{{ empty.code }}</code>{{ empty.after }}
     </p>
     <div v-if="mayUpload || mayAddCi" class="mt-5.5 flex flex-wrap gap-2.5">
       <Button v-if="mayUpload" as-child>

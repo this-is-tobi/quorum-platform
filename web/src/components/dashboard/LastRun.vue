@@ -5,7 +5,7 @@ import { RouterLink } from 'vue-router'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
 import ShownText from '~/components/ShownText.vue'
-import { loadWords } from '~/composables/useLoad'
+import { failureOf, loadWords } from '~/composables/useLoad'
 import { repositoryLink } from '~/lib/repository'
 import { shownText } from '~/lib/shown-text'
 import { changeLine } from '~/lib/words/change'
@@ -29,7 +29,7 @@ const made = computed(() => props.runs.data.value?.runs.find(stat => stat.number
 
 // An answer with no summary is a failure of the read as much as a refusal is.
 const problem = computed(() => props.summary.error.value ?? (answer.value !== undefined && answer.value.summary === undefined ? noSummary : undefined))
-const failure = computed(() => loadWords(summaryWhat, { error: problem.value, pending: false, slow: false }))
+const failure = computed(() => failureOf(problem.value, summaryWhat))
 const loading = computed(() => loadWords(summaryWhat, { error: undefined, pending: props.summary.pending.value, slow: props.summary.slow.value }))
 
 const toRun = (number: number) => ({ name: 'run', params: { project: props.project, run: number } })
@@ -54,7 +54,7 @@ const changed = computed(() => {
     <p v-else-if="!answer" role="status" data-loading class="min-h-6 text-muted-foreground">
       {{ loading }}
     </p>
-    <div v-else class="text-sm wrap-anywhere">
+    <div v-else class="text-[0.9375rem] wrap-anywhere">
       <p v-if="run" data-last>
         <RouterLink :to="toRun(run.number)" class="font-semibold underline underline-offset-3">
           Run {{ numbered(run.number) }}
