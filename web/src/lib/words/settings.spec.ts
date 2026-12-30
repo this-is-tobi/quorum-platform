@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { choiceCards, copied, copyIdentity, copyLabel, copyYourIdentity, expiriesWhat, identity, inviteColleagues, isNow, memberColumns, membersLead, noPersonMatches, notCopied, otherChoice, peopleLine, roleOf, roleOptions, roleWord, theIdentity, triageCard } from './settings'
+import { copied, copyIdentity, copyLabel, copyYourIdentity, expiriesWhat, identity, inviteColleagues, isNow, memberColumns, membersLead, noPersonMatches, notCopied, peopleLine, roleOf, roleOptions, roleWord, theIdentity } from './settings'
 
 describe('peopleLine', () => {
   it.each([
-    [4, 1, '4 people · 1 admin'],
-    [4, 2, '4 people · 2 admins'],
-    [1, 1, '1 person · 1 admin'],
-    [2, 0, '2 people · 0 admins'],
-    [1204, 3, '1,204 people · 3 admins'],
+    [4, 1, '4 people, 1 admin'],
+    [4, 2, '4 people, 2 admins'],
+    [1, 1, '1 person, 1 admin'],
+    [2, 0, '2 people, 0 admins'],
+    [1204, 1001, '1,204 people, 1,001 admins'],
   ])('says %i people and %i admins as %s', (people, admins, words) => {
     expect(peopleLine(people, admins)).toBe(words)
   })
@@ -47,35 +47,8 @@ describe('the members page\'s words', () => {
   })
 })
 
-describe('the platform page\'s cards', () => {
-  it('titles each line the platform sends by the design\'s words', () => {
-    expect(Object.values(choiceCards)).toEqual(['Sign-in', 'Step-up', 'Transport', 'Database', 'Storage', 'Runner', 'Keys', 'Audit', 'quorum releases', 'Content security policy', 'Uploads', 'CI\'s trust', 'First admin'])
-    expect(otherChoice).toBe('Other')
-  })
-})
-
-describe('the platform page\'s Triage card', () => {
-  it('holds the design\'s words character for character', () => {
-    expect(triageCard.title).toBe('Triage')
-    expect(triageCard.notExploitable).toBe('Not exploitable holds for')
-    expect(triageCard.suppression).toBe('A suppression holds for')
-    expect(triageCard.days).toBe('days')
-    expect(triageCard.save).toBe('Save')
-    expect(triageCard.saved).toBe('Saved.')
-    expect(triageCard.help).toBe('A decision takes the days set when it is recorded. An admin may decide that one never expires.')
-  })
-
-  it('tells a role that cannot set them the days each holds, in the setting\'s own days', () => {
-    expect(triageCard.holds(180, 180)).toBe('A not exploitable judgement holds 180 days; a suppression 180 days.')
-    expect(triageCard.holds(30, 3650)).toBe('A not exploitable judgement holds 30 days; a suppression 3650 days.')
-    expect(triageCard.holds(1, 1)).toBe('A not exploitable judgement holds 1 day; a suppression 1 day.')
-  })
-
+describe('expiriesWhat', () => {
   it('names the read of the expiries as the sentence of a load does', () => {
     expect(expiriesWhat).toBe('the expiries')
-  })
-
-  it('says the bounds as help under the fields', () => {
-    expect(triageCard.range).toBe('Each is 1 to 3,650 days.')
   })
 })

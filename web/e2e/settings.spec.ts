@@ -5,8 +5,8 @@ import { people } from './server'
 import { startStack } from './stack'
 import { copyFailure, refuseTheClipboard } from './views'
 
-// The settings, in Chromium (Decision 23): what the platform chose, drawn as the API sends it in a card for each
-// choice, and the members, whose role the admin sets and the organization keeps one admin of.
+// The settings, in Chromium (Decision 23): what the platform chose, drawn as the API sends it under the heading of what each
+// line is about, and the members, whose role the admin sets and the organization keeps one admin of.
 
 let admin: APIRequestContext
 
@@ -29,27 +29,30 @@ async function openMembers(page: Page, subject = people.admin.subject) {
 
 const roleOf = (page: Page, name: string) => page.getByRole('combobox', { name: new RegExp(`^Role of ${name}: `) })
 
-test('lists what the platform chose, a card for each choice', async ({ page }) => {
+test('lists what the platform chose, each line under what it is about', async ({ page }) => {
   const { lines } = await (await admin.get('/v1/admin/choices')).json() as { lines: string[] }
   await signIn(page, people.admin.subject)
   await page.goto('/settings/platform')
   await expect(page.getByRole('heading', { name: 'What the platform chose', level: 1 })).toBeVisible()
 
-  // Each card holds the lines the API sends for it, as they come and without their name, and the start log prints the same.
-  const titles: Record<string, string> = { 'sign-in': 'Sign-in', transport: 'Transport', database: 'Database', storage: 'Storage', runner: 'Runner', 'key custody': 'Keys', audit: 'Audit', quorum: 'quorum releases', policy: 'Content security policy', uploads: 'Uploads', ci: 'CI\'s trust', 'first admin': 'First admin' }
+  // Each line the API sends is under its heading and its name, as it comes and without its name, and the start log prints the same.
+  const [gets, comes, kept] = ['Who gets in', 'What comes in', 'What is kept']
+  const places: Record<string, [string, string]> = { 'sign-in': [gets, 'Sign-in'], 'first admin': [gets, 'First admin'], 'step-up': [gets, 'Step-up'], transport: [gets, 'Transport'], policy: [gets, 'Content security policy'], quorum: [comes, 'quorum releases'], uploads: [comes, 'Uploads'], ci: [comes, 'CI\'s trust'], runner: [comes, 'Runner'], database: [kept, 'Database'], storage: [kept, 'Storage'], 'key custody': [kept, 'Keys'], audit: [kept, 'Audit'] }
+  const part = (heading: string) => page.getByRole('region', { name: heading, exact: true })
   for (const line of lines) {
     const name = line.split(': ')[0]!
-    const card = page.getByRole('region', { name: titles[name], exact: true })
-    await expect(card.getByRole('listitem').filter({ hasText: line.slice(name.length + 2) })).toHaveCount(1)
+    const [heading, label] = places[name]!
+    const fact = part(heading).locator('dl > div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) })
+    await expect(fact.getByRole('listitem').filter({ hasText: line.slice(name.length + 2) })).toHaveCount(1)
   }
   expect(lines.map(line => line.split(':')[0])).toEqual(expect.arrayContaining(['sign-in', 'transport', 'database', 'quorum', 'policy', 'uploads']))
-  await expect(page.getByRole('region', { name: 'Sign-in', exact: true })).toContainText('the identity provider at localhost:')
-  await expect(page.getByRole('region', { name: 'quorum releases', exact: true })).toContainText('reads results of quorum 0.18.0 to 0.22.x (6 releases held)')
+  await expect(part(gets)).toContainText('the identity provider at localhost:')
+  await expect(part(comes)).toContainText('reads results of quorum 0.18.0 to 0.22.x (6 releases held)')
   expect(JSON.stringify(lines)).not.toMatch(/postgres:\/\/|password/i)
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Platform', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
-test('keeps the Triage card where the platform\'s choices did not load, which it does not need: it reads a call of its own', async ({ page }) => {
+test('keeps the days a decision holds where the platform\'s choices did not load: they are a call of their own', async ({ page }) => {
   await page.route('**/v1/admin/choices', route => route.fulfill({
     status: 500,
     contentType: 'application/problem+json',
@@ -59,7 +62,7 @@ test('keeps the Triage card where the platform\'s choices did not load, which it
   await page.goto('/settings/platform')
 
   await expect(page.getByText(/^The platform's choices did not load/)).toBeVisible()
-  const card = page.getByRole('region', { name: 'Triage', exact: true })
+  const card = page.getByRole('region', { name: 'How long a decision holds', exact: true })
   await expect(card.getByLabel('Not exploitable holds for', { exact: true })).toHaveValue('180')
   await expect(card.getByLabel('A suppression holds for', { exact: true })).toHaveValue('180')
   await expect(card.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
@@ -69,7 +72,7 @@ test('keeps the Triage card where the platform\'s choices did not load, which it
 test('sets how long a not exploitable judgement and a suppression hold, and refuses days out of bounds under their field', async ({ page }) => {
   await signIn(page, people.admin.subject)
   await page.goto('/settings/platform')
-  const card = page.getByRole('region', { name: 'Triage', exact: true })
+  const card = page.getByRole('region', { name: 'How long a decision holds', exact: true })
   const notExploitable = card.getByLabel('Not exploitable holds for', { exact: true })
   const suppression = card.getByLabel('A suppression holds for', { exact: true })
   await expect(notExploitable).toHaveValue('180')
@@ -121,7 +124,7 @@ test('lists the members, counts them and finds a person by the search', async ({
   const row = page.getByRole('row', { name: new RegExp(people.newcomer.name) })
   await expect(row).toContainText(`localhost:`)
   await expect(row).toContainText(` · ${people.newcomer.subject}`)
-  await expect(page.getByText(/^\d+ people · \d+ admins?$/)).toBeVisible()
+  await expect(page.getByText(/^\d+ people, \d+ admins?\. People appear here after their first sign-in\./)).toBeVisible()
 
   await page.getByRole('searchbox', { name: 'Search people' }).fill(people.triager.subject)
   await expect(page.getByRole('row')).toHaveCount(2)
@@ -265,7 +268,7 @@ test.describe('one person, on a platform of its own', () => {
     await signIn(page, people.admin.subject, stack.appURL)
     await page.goto(`${stack.appURL}/settings/members`)
 
-    await expect(page.getByText('1 person · 1 admin', { exact: true })).toBeVisible()
+    await expect(page.getByText(/^1 person, 1 admin\. People appear here after their first sign-in\./)).toBeVisible()
     await expect(page.getByRole('row', { name: new RegExp(people.admin.name) })).toBeVisible()
     await expect(page.getByText('Invite colleagues: they appear here after their first sign-in.', { exact: true })).toBeVisible()
   })

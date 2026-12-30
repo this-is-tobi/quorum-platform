@@ -15,7 +15,8 @@ import { roleNotSent, roleOptions } from '~/lib/words/settings'
  * the select shows the role the platform holds again and keeps the focus. A role is an act on access, so a person whose sign-in
  * is not recent is asked to confirm it is them first, and the select shows the role held meanwhile. A page of several names in `refused` the one
  * select that shows a refusal, so that choosing in another takes it away. `describedby` names what the page says beside the
- * select of what it changes, which describes it too.
+ * select of what it changes, which describes it too. `inRow` draws it straight into a wrapping row of a list: the row takes
+ * the select, and a refusal a line of its own under it, so that the select stays where it was.
  */
 const props = withDefaults(defineProps<{
   id: string
@@ -27,6 +28,7 @@ const props = withDefaults(defineProps<{
   /** What a person whose role cannot give one is told. */
   denied: Denied
   describedby?: string
+  inRow?: boolean
 }>(), { options: () => roleOptions, describedby: '' })
 const refused = defineModel<string>('refused', { default: '' })
 const { before } = useStepUp()
@@ -63,7 +65,7 @@ async function ask(role: RoleOption['role']) {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col items-end gap-1 sm:items-start">
+  <div :class="inRow ? 'contents' : 'flex min-w-0 flex-col items-end gap-1 sm:items-start'">
     <NativeSelect
       :id="id"
       :key="resets"
@@ -78,7 +80,7 @@ async function ask(role: RoleOption['role']) {
         {{ option.word }}
       </NativeSelectOption>
     </NativeSelect>
-    <p v-if="shown !== ''" :id="`${id}-refusal`" role="alert" class="text-destructive text-xs/4 whitespace-normal">
+    <p v-if="shown !== ''" :id="`${id}-refusal`" role="alert" class="text-destructive text-xs/4 whitespace-normal" :class="inRow ? 'basis-full text-right' : undefined">
       <ShownText :text="shown" />
     </p>
   </div>

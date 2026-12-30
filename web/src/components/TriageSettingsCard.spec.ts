@@ -63,12 +63,12 @@ afterEach(() => {
 })
 
 describe('triageSettingsCard', () => {
-  it('is a card named Triage by its heading, that says what the days are for', async () => {
+  it('is a part named How long a decision holds by its heading, that says what the days are for', async () => {
     const wrapper = await card()
 
     const section = wrapper.get('section[aria-labelledby]')
-    expect(section.get(`#${section.attributes('aria-labelledby')}`).text()).toBe('Triage')
-    expect(section.get('h2').text()).toBe('Triage')
+    expect(section.get(`#${section.attributes('aria-labelledby')}`).text()).toBe('How long a decision holds')
+    expect(section.get('h2').text()).toBe('How long a decision holds')
     expect(section.text()).toContain('A decision takes the days set when it is recorded. An admin may decide that one never expires.')
   })
 
@@ -89,12 +89,38 @@ describe('triageSettingsCard', () => {
         expect(input.type).toBe('text')
         expect(input.getAttribute('inputmode')).toBe('numeric')
         expect(input.getAttribute('autocomplete')).toBe('off')
-        expect(document.getElementById(describedBy(input)[0]!)?.textContent).toBe('days')
+        expect(document.getElementById(describedBy(input)[0]!)?.textContent).toBe('days.')
       }
       expect(notExploitable().value).toBe('180')
       expect(suppression().value).toBe('180')
       expect(wrapper.text()).toContain('Each is 1 to 3,650 days.')
       expect(save()).toBeDefined()
+    })
+
+    it('says day. after a field that holds 1, and days. again after any other', async () => {
+      fake.answer(path, days(1, 365))
+      await card()
+      const unit = (input: HTMLInputElement) => document.getElementById(describedBy(input)[0]!)!.textContent
+      expect([unit(notExploitable()), unit(suppression())]).toEqual(['day.', 'days.'])
+
+      // The unit follows the field as it is typed.
+      await type(notExploitable(), '10')
+      await type(suppression(), ' 1 ')
+
+      expect([unit(notExploitable()), unit(suppression())]).toEqual(['days.', 'day.'])
+    })
+
+    it('reads each as one sentence: its words, then the field and days, which no line parts', async () => {
+      const wrapper = await card()
+
+      const word = (part: Element) => part.tagName === 'INPUT' ? part.id : part.textContent?.trim()
+      // What stands in an unbreakable group is read as one item of the sentence.
+      const items = (sentence: Element) => [...sentence.children].map(part => part.matches('.whitespace-nowrap') ? [...part.children].map(word) : word(part))
+
+      expect(wrapper.findAll('[data-sentence]').map(sentence => items(sentence.element))).toEqual([
+        ['Not exploitable holds for', ['triage-not-exploitable', 'days.']],
+        ['A suppression holds for', ['triage-suppression', 'days.']],
+      ])
     })
 
     it('shows the days the platform holds, not the default', async () => {
@@ -278,7 +304,7 @@ describe('triageSettingsCard', () => {
 
       expect(wrapper.text()).toContain('The expiries did not load: Something went wrong on the platform\'s side; its log holds request abc. Reload to try again.')
       expect(wrapper.findAll('input')).toHaveLength(0)
-      expect(wrapper.text()).toContain('Triage')
+      expect(wrapper.text()).toContain('How long a decision holds')
 
       fake.answer(path, days(14, 28))
       await wrapper.findAll('button').find(button => button.text() === 'Reload')!.trigger('click')

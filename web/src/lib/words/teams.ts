@@ -3,7 +3,7 @@ import type { components } from '~/types/api'
 import { noValue } from './dashboard'
 import { settingsWords } from './projects'
 import { pageNames } from './shell'
-import { count, listed, plural } from './values'
+import { count, counted, listed, plural } from './values'
 
 type Member = components['schemas']['ProjectMember']
 type Source = components['schemas']['RoleSource']
@@ -17,9 +17,9 @@ export const teamsTitle = pageNames.teams
 /** What the teams page says under its title. */
 export const teamsLead = 'A team gives its people a role on each project you name.'
 
-/** How many teams there are. */
+/** How many teams there are, which starts the teams page's lead. */
 export function teamsLine(n: number): string {
-  return plural(n, 'team')
+  return counted(n, 'team')
 }
 
 /** The teams' columns, and the word that an organization with no team is told what one is for with. */
@@ -52,9 +52,14 @@ export const teamCreated = (name: string) => `Created ${name}.`
 export const teamRenamed = (name: string) => `Renamed to ${name}.`
 export const teamDeleted = (name: string) => `Deleted ${name}.`
 
-/** A team's counts, under its name. */
-export function teamLine(people: number, projects: number): string {
-  return `${peopleOf(people)} · ${plural(projects, 'project')}`
+/** The first of a team's two headings, which read as one sentence: how many people it has. */
+export function teamPeopleHeading(people: number): string {
+  return people === 0 ? 'Nobody' : peopleOf(people)
+}
+
+/** The second heading: on how many projects they hold a role, said of that many people. */
+export function teamProjectsHeading(people: number, projects: number): string {
+  return projects === 0 ? 'no project yet' : `${people > 1 ? 'hold' : 'holds'} a role on ${counted(projects, 'project')}`
 }
 
 /** A team's page. */
@@ -76,7 +81,6 @@ export const teamWords = {
   give: 'Give',
   everyProject: 'It has a role on every active project.',
   all: 'All teams',
-  columns: { name: 'Name', identity: 'Identity', project: 'Project', role: 'Role', actions: 'Actions' },
 } as const
 
 /** What the page says of a team that does not exist. */

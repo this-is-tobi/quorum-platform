@@ -39,6 +39,17 @@ describe('relativeTime', () => {
     expect(wrapper.attributes('title')).toBe('2026-12-07 09:02 EST')
   })
 
+  it('says the moment in the words it is given, with the same date, time and zone in its title', () => {
+    const words = vi.fn(() => '8 minutes ago')
+
+    const wrapper = mount(RelativeTime, { props: { at: '2026-12-07T14:02:00Z', now, words } })
+
+    expect(wrapper.text()).toBe('8 minutes ago')
+    expect(words).toHaveBeenCalledWith('2026-12-07T14:02:00Z', now)
+    expect(wrapper.attributes('datetime')).toBe('2026-12-07T14:02:00.000Z')
+    expect(wrapper.attributes('title')).toBe('2026-12-07 09:02 EST')
+  })
+
   it('moves on with the shared clock, a minute at a time', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-07T14:07:00Z'))

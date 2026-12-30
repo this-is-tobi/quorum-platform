@@ -6,13 +6,13 @@ import { RouterLink, useRoute } from 'vue-router'
 import BoxChain from '~/components/BoxChain.vue'
 import ChainBox from '~/components/ChainBox.vue'
 import ChartLegend from '~/components/charts/ChartLegend.vue'
+import FactList from '~/components/FactList.vue'
 import KeptMarks from '~/components/KeptMarks.vue'
 import RunMark from '~/components/marks/RunMark.vue'
 import PageHead from '~/components/PageHead.vue'
 import PagerLine from '~/components/PagerLine.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
-import RunFacts from '~/components/RunFacts.vue'
 import RunProvenance from '~/components/RunProvenance.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
@@ -248,8 +248,8 @@ const legend: LegendEntry[] = kinds.map(kind => ({ mark: kind, label: coverageLe
       </section>
 
       <div v-if="words.met.length > 0 || words.took.length > 0" class="flex flex-col gap-6.5">
-        <RunFacts :title="runPage.met" :facts="words.met" />
-        <RunFacts :title="runPage.took" :facts="words.took" />
+        <FactList :title="runPage.met" :facts="words.met" />
+        <FactList :title="runPage.took" :facts="words.took" />
       </div>
     </div>
   </section>

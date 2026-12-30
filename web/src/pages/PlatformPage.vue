@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import FactList from '~/components/FactList.vue'
 import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
@@ -8,24 +9,16 @@ import { useLoad } from '~/composables/useLoad'
 import { useSession } from '~/composables/useSession'
 import { api } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
-import { choiceCards, otherChoice, platformAction, platformTitle, platformWhat } from '~/lib/words/settings'
+import { choiceParts, platformAction, platformLead, platformTitle, platformWhat } from '~/lib/words/platform'
 
 /**
  * What the platform chose (the design's 5.9): Decision 31's lines, which the API sends as the start log prints them, each a name,
- * a colon and what it says, drawn as labelled cards. A line goes to the card its name titles, and a later platform's lines
- * join the same cards; a name no card is titled for is a card of its own, titled by the name. The lines are drawn as they come,
- * in the order they come. The page reads its own call and fails and loads alone. The `Triage` card (`TriageSettingsCard`), where
- * an admin sets how many days a decision holds, is drawn right after the `Uploads` card, and last when the platform sends none. It
- * reads a call of its own, so that it is drawn under the failure when the choices did not load, for the role the page is for: a
- * role that cannot open the page is told so and is shown no card.
+ * a colon and what it says, drawn word for word as lists of facts under the headings of `choiceGroups`; a line of a name it
+ * does not know is under `Other`. The page reads its own call and fails and loads alone. The days a decision holds
+ * (`TriageSettingsCard`), which an admin sets, are drawn last. They read a call of their own, so they are drawn under the
+ * failure when the choices did not load, for the role the page is for: a role that cannot open the page is told so and is
+ * shown neither.
  */
-interface Card {
-  name: string
-  title: string
-  known: boolean
-  lines: string[]
-}
-
 const session = useSession()
 
 const denied = { role: session.me.value?.role ?? '', action: platformAction, can: rolesWith('settings.read') }
@@ -37,58 +30,26 @@ const load = useLoad(platformWhat, async () => {
   return data
 }, denied)
 
-const cards = computed<Card[]>(() => {
-  const grouped = new Map<string, Card>()
-  for (const line of load.data.value?.lines ?? []) {
-    const colon = line.indexOf(': ')
-    const name = colon < 0 ? '' : line.slice(0, colon)
-    const known = Object.hasOwn(choiceCards, name)
-    const card = grouped.get(name) ?? { name, title: known ? choiceCards[name]! : name === '' ? otherChoice : name, known: known || name === '', lines: [] }
-    card.lines.push(colon < 0 ? line : line.slice(colon + 2))
-    grouped.set(name, card)
-  }
-  return [...grouped.values()]
-})
-
-const idOf = (index: number) => `choice-${index}`
-const triageAfter = computed(() => {
-  const uploads = cards.value.findIndex(card => card.name === 'uploads')
-  return uploads < 0 ? cards.value.length - 1 : uploads
-})
+const parts = computed(() => choiceParts(load.data.value?.lines ?? []))
+const days = computed(() => load.error.value ? session.can('settings.read') : !load.words.value && load.data.value !== undefined)
 </script>
 
 <template>
   <section class="flex flex-col gap-6">
-    <PageHead :title="platformTitle" />
+    <PageHead :title="platformTitle">
+      <template #lead>
+        <p>{{ platformLead }}</p>
+      </template>
+    </PageHead>
 
     <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
-    <p v-else-if="load.words.value" role="status" class="text-muted-foreground text-sm">
+    <p v-else-if="load.words.value" role="status" class="text-sm text-muted-foreground">
       <ShownText :text="load.words.value" />
     </p>
-
-    <div v-else-if="load.data.value" class="grid items-start gap-4 lg:grid-cols-2">
-      <template v-for="(card, index) in cards" :key="card.name">
-        <section :aria-labelledby="idOf(index)" class="qp-sheet text-card-foreground p-5">
-          <h2 :id="idOf(index)" class="qp-heading mb-4">
-            <template v-if="card.known">
-              {{ card.title }}
-            </template>
-            <ShownText v-else :text="card.title" />
-          </h2>
-          <ul class="flex flex-col gap-2 text-sm">
-            <li v-for="(line, at) in card.lines" :key="at" class="wrap-anywhere">
-              <ShownText :text="line" />
-            </li>
-          </ul>
-        </section>
-        <TriageSettingsCard v-if="index === triageAfter" />
-      </template>
-      <TriageSettingsCard v-if="cards.length === 0" />
+    <div v-else-if="load.data.value" class="flex flex-col gap-6.5">
+      <FactList v-for="part in parts" :key="part.title" :title="part.title" :facts="part.facts" />
     </div>
 
-    <!-- The card reads its own call: the choices failing leave the expiries where an admin can set them. -->
-    <div v-if="load.error.value && session.can('settings.read')" class="grid items-start gap-4 lg:grid-cols-2">
-      <TriageSettingsCard />
-    </div>
+    <TriageSettingsCard v-if="days" class="mt-4" />
   </section>
 </template>

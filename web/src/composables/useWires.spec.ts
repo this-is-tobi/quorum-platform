@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { stubResizeObserver } from '~/test/resize'
-import { useWires } from './useWires'
+import { useBus, useWires } from './useWires'
 
 interface Box { left: number, top: number, width: number, height: number }
 
@@ -154,5 +154,100 @@ describe('useWires', () => {
 
     expect(observer.observed()).toEqual([])
     expect(listeners.size).toBe(0)
+  })
+})
+
+interface Team { people: number, projects: number }
+
+/** A team's two sheets side by side, each a list of rows 58px high under each other, the people's on the left. */
+async function teamDesk({ people, projects }: Team) {
+  const root = ref<HTMLElement | null>(null)
+  const listed = ref({ people, projects })
+  let bus: ReturnType<typeof useBus> | undefined
+  const rows = (kind: 'person' | 'project') => [...root.value?.querySelectorAll(`[data-${kind}]`) ?? []]
+  const wrapper = mount(defineComponent({
+    setup() {
+      bus = useBus(root, () => rows('person'), () => rows('project'))
+      const sheet = (kind: 'person' | 'project', length: number) => h('div', { 'data-sheet': kind }, h('ul', Array.from({ length }, (_, at) => h('li', { [`data-${kind}`]: '', key: at }))))
+      return () => h('div', { ref: root }, [sheet('person', listed.value.people), sheet('project', listed.value.projects)])
+    },
+  }), { attachTo: document.body })
+  const element = wrapper.element as HTMLElement
+  const measure = () => {
+    boxed(element, { left: 100, top: 50, width: 1000, height: 600 })
+    boxed(element.querySelector('[data-sheet="person"]')!, { left: 100, top: 80, width: 452, height: 300 })
+    boxed(element.querySelector('[data-sheet="project"]')!, { left: 648, top: 80, width: 452, height: 300 })
+    for (const kind of ['person', 'project']) {
+      element.querySelectorAll(`[data-${kind}]`).forEach((row, at) => boxed(row, { left: kind === 'person' ? 100 : 648, top: 90 + 58 * at, width: 452, height: 58 }))
+    }
+  }
+  measure()
+  observer.resize(element, 1000)
+  await flushPromises()
+  async function list(next: Team) {
+    listed.value = next
+    await flushPromises()
+    measure()
+    observer.resize(element, 1000)
+    await flushPromises()
+  }
+  return { wrapper, bus: bus!, list }
+}
+
+describe('useBus', () => {
+  it('runs one line beside the people and one wire from it to each project, with a ring at each end', async () => {
+    const { wrapper, bus } = await teamDesk({ people: 3, projects: 3 })
+
+    expect(bus.value.paths).toEqual([
+      'M452 69H472M452 127H472M452 185H472M472 69V185',
+      'M472 127C512 127 508 69 548 69',
+      'M472 127C512 127 508 127 548 127',
+      'M472 127C512 127 508 185 548 185',
+    ])
+    expect(bus.value.rings).toEqual([{ x: 452, y: 69 }, { x: 452, y: 127 }, { x: 452, y: 185 }, { x: 548, y: 69 }, { x: 548, y: 127 }, { x: 548, y: 185 }])
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['nobody', { people: 0, projects: 3 }],
+    ['no project', { people: 3, projects: 0 }],
+    ['15 people', { people: 15, projects: 3 }],
+    ['15 projects', { people: 3, projects: 15 }],
+  ])('draws nothing for a team with %s', async (_, team) => {
+    const { wrapper, bus } = await teamDesk(team)
+
+    expect(bus.value).toEqual({ paths: [], rings: [] })
+    wrapper.unmount()
+  })
+
+  it('draws 14 people and 14 projects', async () => {
+    const { wrapper, bus } = await teamDesk({ people: 14, projects: 14 })
+
+    expect(bus.value.paths).toHaveLength(15)
+    wrapper.unmount()
+  })
+
+  it('draws nothing at 939px, where the sheets are one under the other, and again at 940px', async () => {
+    wide = false
+    const { wrapper, bus } = await teamDesk({ people: 3, projects: 3 })
+    expect(bus.value.paths).toEqual([])
+
+    cross(true)
+    await flushPromises()
+
+    expect(bus.value.paths).toHaveLength(4)
+    wrapper.unmount()
+  })
+
+  it('follows a row that leaves, and draws nothing once the last one has', async () => {
+    const { wrapper, bus, list } = await teamDesk({ people: 2, projects: 1 })
+    expect(bus.value.paths).toEqual(['M452 69H472M452 127H472M472 69V127', 'M472 98C512 98 508 69 548 69'])
+
+    await list({ people: 1, projects: 1 })
+    expect(bus.value.paths).toEqual(['M452 69H472M472 69V69', 'M472 69C512 69 508 69 548 69'])
+
+    await list({ people: 0, projects: 1 })
+    expect(bus.value).toEqual({ paths: [], rings: [] })
+    wrapper.unmount()
   })
 })

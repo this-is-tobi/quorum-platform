@@ -1,19 +1,25 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, focusInDialog, freshSlug, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { expect, focusInDialog, freshSlug, newProject, newTeam, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // Every dialog of the app has one content, which is no taller than the window and scrolls inside. At 320 by 256 pixels, which is a
 // screen of 1280 by 1024 at 400% (WCAG 1.4.10), each control a Tab reaches is wholly in view, its outline too, though the trap
-// that keeps the focus in a dialog goes round without scrolling.
+// that keeps the focus in a dialog goes round without scrolling. Nor does a dialog scroll sideways for a name in its title with
+// nowhere to break, as the project's and the team's here are.
+
+const unbroken = 'Paymentsreconciliationservice'
 
 let admin: APIRequestContext
 let project: string
+let team: string
 let finding: number
 
 test.beforeAll(async ({ playwright }) => {
   admin = await signedIn(playwright, people.admin.subject)
   project = freshSlug('dialogs')
-  await newProject(admin, project)
+  team = freshSlug('dialogs')
+  await newTeam(admin, { slug: team, name: unbroken }, [], {})
+  await newProject(admin, project, unbroken)
   expect((await upload(admin, project, resultFile('all-profiles'))).status()).toBe(201)
   finding = (await queueOf(admin, project))[0]!.number
 })
@@ -45,6 +51,8 @@ const dialogs: Asked[] = [
   { name: 'Suppress', path: () => `/projects/${project}/findings/${finding}`, ask: page => page.locator('[data-action="suppress"]').click() },
   { name: 'Export', path: () => `/projects/${project}/findings`, ask: page => page.getByRole('main').getByRole('button', { name: 'Export', exact: true }).click() },
   { name: 'Archive', path: () => `/projects/${project}/settings`, ask: page => page.locator('#settings-archive').click() },
+  { name: 'Rename a team', path: () => `/settings/teams/${team}`, ask: press('Rename') },
+  { name: 'Delete a team', path: () => `/settings/teams/${team}`, ask: press('Delete the team') },
 ]
 
 for (const asked of dialogs) {

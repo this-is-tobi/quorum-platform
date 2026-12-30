@@ -71,9 +71,11 @@ Each act below leaves one entry, whose `detail` holds the keys listed and no oth
 
 An admin of the organization reads the trail on `Audit log`, at `/settings/audit`, in the bar outside a project; any other role that opens the address is told which role can. The page holds, from the top:
 
-- **What the last check found:** `The chain holds`, with how many entries it read and when, or `The chain is broken at entry 812`, with why. The entries are shown in both cases.
-- **Two filters,** by what was done (`Roles and teams`, `Projects and settings`, `Decisions`, `Labels`, `Runs`, `Exports` or `Sign-ins`) and by project. Both are in the address, `/settings/audit?what=roles&project=example`, so a filtered log is a link to send.
-- **The entries,** newest first, 50 at a time: the number, when, who, what was done in words, and the project or the organization it was done on. A run and a finding lead to their pages.
+- **What the last check found:** `The chain holds`, with how many entries it read and when, or `The chain is broken at entry 812`, with why, or `Not checked yet`. It is the platform's own check, and the entries are listed whatever it found.
+- **Two filters,** read as one sentence, `Show everything on every project`: by what was done (`roles and teams`, `projects and settings`, `decisions`, `labels`, `runs`, `exports` or `sign-ins`) and by project. Both are in the address, `/settings/audit?what=roles&project=example`, so a filtered log is a link to send.
+- **The entries,** newest first, 50 at a time, by day in the reader's own time zone, `Today`, `Yesterday` and then the date, on a line that joins them. Each says its number, who and what they did in one sentence, the project or the organization it was done on, and when: how long ago for an entry of today, else the hour, with the whole time in the element's title. A run and a finding lead to their pages. Where a filter leaves entries out, the line between two rings is dashed.
+- **The entry where the chain breaks,** when it is listed, has a filled ring in the colour of danger, the line stopped short of it on both sides, and the words `the chain breaks here`. Its own time may be what was altered, so it moves no day: it stands under the day the list had reached, or, when it is the newest listed, under its own day or the next entry's, whichever is later. Its row still says its time.
+- **Entries that are missing** have no row to mark. With no filter on, the line is broken where they were, in the colour of danger, and stops short of the rings: between the two entries around them, over the newest one when the newest were cut off, or under the oldest one, once every entry is read, when the oldest were. The page then does not say that the trail starts there. The sentence above says at which number.
 
 A name is the one the person, the team or the project has today, since an entry holds an id alone; a team that was deleted is said by the slug it had.
 

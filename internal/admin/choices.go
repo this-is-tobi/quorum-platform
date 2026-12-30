@@ -2,7 +2,7 @@
 // database is, whether the storage is encrypted, which releases of quorum are read, what the policy does, how
 // much an upload may hold, which CI issuers it trusts and how the first admin is named. Decision 31's lines are
 // written here, once, in ChoiceLines: the start log prints them, and GET /v1/admin/choices answers them, which the
-// platform page draws as they come.
+// platform page draws word for word.
 package admin
 
 import (
@@ -112,7 +112,7 @@ type Choices struct {
 	Uploads          Uploads           `json:"uploads" doc:"What an upload may hold."`
 	CI               CITrust           `json:"ci" doc:"What the platform trusts of CI."`
 	Bootstrap        *Bootstrap        `json:"bootstrap,omitempty" doc:"The first admin's variable, when it is set."`
-	Lines            []string          `json:"lines" nullable:"false" doc:"What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws as they come."`
+	Lines            []string          `json:"lines" nullable:"false" doc:"What the platform chose, one line for each, in the order a person reads them: what the start log prints and the platform page draws word for word."`
 }
 
 func plural(n int, noun string) string {
@@ -246,7 +246,7 @@ func (b Bootstrap) line() string {
 
 // ChoiceLines is what the platform chose, one line each, in the order a person reads them: Decision 31's lines,
 // the one place their words are written. The start log prints them and the response of GET /v1/admin/choices
-// carries them as lines, which the platform page draws as they come. Each is its name, a colon and what it says.
+// carries them as lines, which the platform page draws word for word. Each is its name, a colon and what it says.
 // A line the choices hold nothing for is left out: the database's and the audit trail's, with no database, and
 // the first admin's, when the variable is not set.
 func ChoiceLines(c Choices) []string {
