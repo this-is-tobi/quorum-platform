@@ -8,6 +8,10 @@ On a dashboard, each count of the half circle's key, each profile and, past 174 
 
 The browser draws and the platform computes. The graphs are drawn in the browser from numbers the platform sent, each from one reading, and the time of that reading is shown when you hover a graph's title: it is the browser's own tooltip, which only a pointer opens. Each part of a dashboard loads on its own: one that is loading keeps its heading (`What else needs a person` excepted, which is drawn only when something does), and one that fails to load says why in its place, with a `Reload` button, while the rest of the page is drawn all the same.
 
+## Reading the marks
+
+A judgement has a shape as well as a colour, so that no mark is told by its colour alone: a ring for `undecided`, a disc for `true`, a ring with a dot for `not exploitable` and a struck ring for `false`. The key under the half circle shows each shape beside its words. In the map by file, a finding's number wears its judgement: a filled pill with an edge, a solid one, an edge alone or a struck number. In the graphs of runs, a filled seat or piece is new in that run and an outlined one seen before, and a triangle under a column says its run had a gap. [Themes and accessibility](./45-themes-and-accessibility.md#what-the-marks-mean) says what the marks mean. The text of these pages follows [the browser's own font size](./45-themes-and-accessibility.md#the-size-of-the-text); what a graph draws keeps its pixels.
+
 ## What waits for a person
 
 The page's title says how many open findings nobody has judged, `Twelve findings wait for a person` (in letters up to twelve), or why none does: `Nothing waits for a person`, `Every open finding is suppressed` or `Nothing is open`.

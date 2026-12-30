@@ -21,7 +21,7 @@ Each occurrence keeps its verdict exactly as the result wrote it: the list and t
 | What changed between two runs | What the platform makes of it |
 | --- | --- |
 | The finding moved: a push added lines above it, and it is the same code at line 50 instead of 42 | The same fingerprint, so the same finding, with its number and its history. Each occurrence keeps the line its run wrote. |
-| The row the finding cites was edited | Another code, so another fingerprint, so a new finding. The old one stays, and its history goes on: later runs that review the file whole do not see it, and say so. |
+| The row the finding cites was edited | Another code, so another fingerprint, so a new finding, which the platform [may propose as the older one](./10-the-queue-and-triage.md#a-proposal). The old one stays, and its history goes on: later runs that review the file whole do not see it, and say so. |
 | The file was renamed | The file is in the fingerprint, so every finding of it is a new one. |
 | Two findings of one hash in one file swapped their ranks | Each takes the other's fingerprint. This version accepts it. |
 | Another project holds the same fingerprint | Another finding: a project's findings are its own. |

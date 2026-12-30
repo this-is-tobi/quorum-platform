@@ -65,26 +65,26 @@ A finding's **label** is what people made of its claim: true, or false. Each per
 | What people say | The label |
 | --- | --- |
 | One person, or several who agree | What they say |
-| As many say `true` as `false` | None, until one more person says. The card counts it as a disagreement |
+| As many say `true` as `false` | None, until one more person says. The dashboard counts it as a disagreement |
 | More say the one than the other | What most of them say |
 
 - **A label is blind** when the answers given before the verdict, as they were before anyone changed theirs, give the same label alone. A judgement, or a change of mind, never makes a label blind.
 - **What was said of a finding merged into another** counts for the one that is left. If somebody answered both, their first answer counts.
 - **A finding a rule resolved keeps its label:** whether its claim was true does not depend on the code still being there. What a rule decided is nobody's word.
 
-[The dashboard's card `Labels`](./15-dashboards-and-graphs.md#labels) counts them.
+[The part `Labels` of the dashboard](./15-dashboards-and-graphs.md#labels) counts them.
 
 ### How far two people agree
 
-A label is worth what people agree on, so the card compares two answers wherever it can: the first two people who answered a finding blind with `true` or `false`, before any change. **Cohen's kappa** corrects that agreement for chance. It is 1 when the two always agree, 0 when they agree as often as two people who answer at random in the same proportions, and below 0 when they agree less than that.
+A label is worth what people agree on, so the dashboard compares two answers wherever it can: the first two people who answered a finding blind with `true` or `false`, before any change. **Cohen's kappa** corrects that agreement for chance. It is 1 when the two always agree, 0 when they agree as often as two people who answer at random in the same proportions, and below 0 when they agree less than that.
 
 - **Under 30 pairs no kappa is given,** only the counts, since on a handful it swings on one answer: `9 of 12 pairs agree: 5 both true, 4 both false. Too few to correct for chance, which starts at 30 pairs.`
-- **When everybody gives one answer** kappa is undefined, and the card says so.
+- **When everybody gives one answer** kappa is undefined, and the dashboard says so.
 - **With more than two people** the pair of a finding is whoever answered it first and second. Kappa then measures the team, and not any two of its people.
 
 ### How many it takes
 
-Showing that a change to the panel loses no true finding, within a margin of 10 points, takes 150 to 170 findings labelled true. The card counts towards that.
+Showing that a change to the panel loses no true finding, within a margin of 10 points, takes 150 to 170 findings labelled true. The dashboard counts towards that.
 
 ## Through the API
 
@@ -102,7 +102,7 @@ A project's open findings leave the platform as one file of SARIF 2.1.0, `<proje
 
 It needs `findings.export` on the project, which [a triager and an admin hold](./30-roles-and-members.md#the-permissions): the file takes the claims about the code out of the platform.
 
-1. **Press `Export`**, at the head of the project's `Findings` or in the card `Labels` of its dashboard. The dialog has a part for each kind of file: how much it would hold now, what it leaves out and why.
+1. **Press `Export`**, at the head of the project's `Findings` or in the part `Labels` of its dashboard. The dialog has a part for each kind of file: how much it would hold now, what it leaves out and why.
 2. **Press `Download the findings`.** The file is of the whole project, whatever the list is filtered by. For DefectDojo, tick `Include the 12 that people set aside` first.
 
 `Downloaded acme-payments.sarif. The audit log says who took it.` says that the file came. A refusal is said in the same place, and the button asks again.
