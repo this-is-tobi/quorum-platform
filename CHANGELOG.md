@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.6.0](https://github.com/this-is-tobi/quorum-platform/compare/v0.5.0...v0.6.0) (2026-12-30)
+
+
+### Features
+
+* count a project's open findings by folder, and list one folder's ([d08a999](https://github.com/this-is-tobi/quorum-platform/commit/d08a9994928ba7960fd14ad06e81f2f06856ff99))
+* draw CI's trust as what is wired to a project, and the rule as a sentence ([5b04fd4](https://github.com/this-is-tobi/quorum-platform/commit/5b04fd4ceb0420810aab815848c0eb907aee531e))
+* draw judgements, votes and runs as marks that differ by shape ([9684871](https://github.com/this-is-tobi/quorum-platform/commit/96848713902f3e0cc4f2e5e4557971ce28c2e489))
+* give the app its own colours, type and shapes ([2e599de](https://github.com/this-is-tobi/quorum-platform/commit/2e599de5b9423ce956925aa1f651c6feb1ebe26e))
+* give the sign-in pages, the dialogs and the empty states the same look ([54f932b](https://github.com/this-is-tobi/quorum-platform/commit/54f932b5c1a396029f345088b1b70a364a350a12))
+* list the findings file by file, under a filter that reads as a sentence ([6c9aaae](https://github.com/this-is-tobi/quorum-platform/commit/6c9aaae874bedf0f36da2ccafd30a124746c46dd))
+* make the projects the first page, with what waits in each ([5b72d2b](https://github.com/this-is-tobi/quorum-platform/commit/5b72d2bd252faa15e20cce20b13968996a5261d6))
+* mark each run read whole, with gaps, stored or refused ([e224f26](https://github.com/this-is-tobi/quorum-platform/commit/e224f26af018b223c29528349c9b7d9773666753))
+* order the findings of every project by project, then by file ([6cef538](https://github.com/this-is-tobi/quorum-platform/commit/6cef53879a54e1225d8111e9a17cad27c4e9bbbc))
+* put the pages in a bar at the top, and a project's own beside its name ([b23929b](https://github.com/this-is-tobi/quorum-platform/commit/b23929b616c7a0096a0eee4f3dc13ceb5d08cc84))
+* seat a project's findings in a half circle, one seat each while they fit ([4eafb14](https://github.com/this-is-tobi/quorum-platform/commit/4eafb14c86e9f17e78e346e7ab6d3035d5183575))
+* show a finding's claim under its line, with the panel's votes wired to it ([1a93526](https://github.com/this-is-tobi/quorum-platform/commit/1a93526fcaa04bf174d0530dd8f6d1168fa4bee5))
+* show a project's findings as a half circle, by folder and by profile ([3cbb86d](https://github.com/this-is-tobi/quorum-platform/commit/3cbb86de2632a38bd4fcac370a54eeccf7dfffeb))
+* show who a team reaches, and the audit log as the chain it is ([4e40634](https://github.com/this-is-tobi/quorum-platform/commit/4e4063498cd0e2a92d1116f2981be0a4ecbcfc3f))
+* wire the panel's votes to the code once a person has answered blind ([2a36e38](https://github.com/this-is-tobi/quorum-platform/commit/2a36e38da8203270e12028eb245802362ea2eb1d))
+
+
+### Bug Fixes
+
+* ask for the next findings of the list that is read, never of the one before ([cb35ccf](https://github.com/this-is-tobi/quorum-platform/commit/cb35ccfd9bb18e184f3bb86fdcbe78b8dc55c6eb))
+* **deps:** export traces with OpenTelemetry 1.48.0, for CVE-2026-162188 ([4aa4a8e](https://github.com/this-is-tobi/quorum-platform/commit/4aa4a8ec2813778fbddbfbc60b20c80cd225373a))
+* draw the projects with their figures, so that no row moves under the pointer ([3d31e40](https://github.com/this-is-tobi/quorum-platform/commit/3d31e40dcb0bd938f0dd01c473203289968f8f56))
+* let the reader's font size grow every text ([d06ac20](https://github.com/this-is-tobi/quorum-platform/commit/d06ac203aee866272990ff3aa5f4916783562837))
+* match the drawings where the pages differ from them, and clean what nothing uses ([fd882c6](https://github.com/this-is-tobi/quorum-platform/commit/fd882c619005d7e094cf175e4db0fe78f0d4b017))
+
 ## [0.5.0](https://github.com/this-is-tobi/quorum-platform/compare/v0.4.0...v0.5.0) (2026-12-23)
 
 
