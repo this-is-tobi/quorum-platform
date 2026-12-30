@@ -98,18 +98,18 @@ function reloadReasons() {
 
 <template>
   <div>
-    <p v-if="expired" class="text-foreground mt-[18px]">
+    <p v-if="expired" class="text-foreground mt-4.5">
       {{ expiredVerdictWords(expired.on) }}
     </p>
     <form v-if="open" novalidate @submit.prevent="record">
-      <fieldset ref="choices" class="mt-[18px] flex flex-wrap gap-2" :aria-describedby="describedBy || undefined">
+      <fieldset ref="choices" class="mt-4.5 flex flex-wrap gap-2" :aria-describedby="describedBy || undefined">
         <legend class="sr-only">
           {{ judgeWords.legend }}
         </legend>
         <label
           v-for="(option, at) in judgeWords.choices"
           :key="option.value"
-          class="border-input hover:border-foreground has-[:checked]:border-foreground has-[:checked]:bg-foreground has-[:checked]:text-card has-[:focus-visible]:outline-ring relative flex cursor-pointer items-center gap-[9px] rounded-full border-[1.5px] py-[9px] pr-4 pl-3 font-semibold has-[:checked]:[&_svg]:text-card forced-colors:has-[:checked]:bg-[Canvas] forced-colors:has-[:checked]:text-[CanvasText] forced-colors:has-[:checked]:[&_svg]:text-[CanvasText] has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 forced-colors:has-[:checked]:border-[Highlight]"
+          class="border-input hover:border-foreground has-[:checked]:border-foreground has-[:checked]:bg-foreground has-[:checked]:text-card has-[:focus-visible]:outline-ring relative flex cursor-pointer items-center gap-2.25 rounded-full border-[1.5px] py-2.25 pr-4 pl-3 font-semibold has-[:checked]:[&_svg]:text-card forced-colors:has-[:checked]:bg-[Canvas] forced-colors:has-[:checked]:text-[CanvasText] forced-colors:has-[:checked]:[&_svg]:text-[CanvasText] has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 forced-colors:has-[:checked]:border-[Highlight]"
         >
           <input v-model="choice" type="radio" :name="`${id}-judgement`" :value="option.value" :data-action="at === 0 ? 'choose' : undefined" class="absolute inset-0 m-0 cursor-pointer appearance-none rounded-full opacity-0">
           <StateMark :judgement="option.value" :size="20" />
@@ -119,7 +119,7 @@ function reloadReasons() {
       <p v-if="unchosen" :id="`${id}-choose`" role="alert" class="text-destructive mt-2 text-sm">
         {{ judgeWords.choose }}
       </p>
-      <div v-if="choice === 'not-exploitable' || choice === 'false'" class="mt-4 grid max-w-[560px] gap-4">
+      <div v-if="choice === 'not-exploitable' || choice === 'false'" class="mt-4 grid max-w-140 gap-4">
         <component :is="reasons" v-if="reasons" :key="choice" ref="fields" v-model="draft" :words="choice === 'false' ? whyFalse : whyNotExploitable" :project="triage.project" />
         <ProblemNotice v-else-if="reasonsError" bare :message="reasonsWords" @reload="reloadReasons()" />
         <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
@@ -141,10 +141,10 @@ function reloadReasons() {
       </p>
     </form>
     <template v-else-if="verdict">
-      <div data-verdict class="mt-[22px] grid grid-cols-[28px_minmax(0,1fr)] gap-3.5 border-t pt-5">
+      <div data-verdict class="mt-5.5 grid grid-cols-[1.75rem_minmax(0,1fr)] gap-3.5 border-t pt-5">
         <StateMark :judgement="held.judgement.value" :size="28" />
         <div class="min-w-0">
-          <p class="text-[19px]/[1.35] font-[640] font-stretch-[108%] text-pretty">
+          <p class="text-[1.1875rem]/[1.35] font-[640] font-stretch-[108%] text-pretty">
             {{ verdictWords(held.judgement) }}
           </p>
           <p v-if="decision" class="text-muted-foreground mt-0.5">
@@ -168,7 +168,7 @@ function reloadReasons() {
         </Button>
       </p>
     </template>
-    <p v-if="denied" class="mt-[18px]">
+    <p v-if="denied" class="mt-4.5">
       <ShownText :text="denied" />
     </p>
   </div>

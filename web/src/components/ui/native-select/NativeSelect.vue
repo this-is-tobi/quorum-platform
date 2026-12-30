@@ -33,7 +33,7 @@ const delegatedProps = reactiveOmit(props, 'class')
       v-model="modelValue"
       data-slot="native-select"
       :class="cn(
-        'border-input placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground bg-card h-10 w-full min-w-0 appearance-none rounded-full border-[1.5px] py-1 pr-9 pl-3.5 text-sm font-semibold transition-colors outline-none disabled:pointer-events-none disabled:cursor-not-allowed',
+        'border-input placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground bg-card h-10 w-full min-w-0 appearance-none rounded-full border-[1.5px] py-1 pr-9 pl-3.5 text-sm font-semibold transition-colors outline-none disabled:pointer-events-none disabled:cursor-not-allowed cramped:pr-8 cramped:pl-2',
         'aria-invalid:border-destructive',
         props.class,
       )"
@@ -41,7 +41,7 @@ const delegatedProps = reactiveOmit(props, 'class')
       <slot />
     </select>
     <ChevronDownIcon
-      class="text-muted-foreground pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 select-none"
+      class="text-muted-foreground pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 select-none cramped:right-2"
       aria-hidden="true"
       data-slot="native-select-icon"
     />

@@ -17,8 +17,8 @@ const words = computed(() => suppressedWords(props.triage.held.suppressionDecisi
 </script>
 
 <template>
-  <div v-if="triage.held.suppression.value === 'suppressed'" data-slot="suppressed-banner" class="qp-sheet text-card-foreground mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4 pr-[18px] pl-[26px]">
-    <p class="min-w-0 flex-[1_1_380px]">
+  <div v-if="triage.held.suppression.value === 'suppressed'" data-slot="suppressed-banner" class="qp-sheet text-card-foreground mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4 pr-4.5 pl-6.5">
+    <p class="min-w-0 flex-[1_1_23.75rem]">
       <b><ShownText :text="words.lead" /></b>{{ ' ' }}<ShownText v-if="words.rest" :text="words.rest" />
     </p>
     <Button v-if="triage.may" type="button" variant="outline" data-action="lift" :busy="triage.busy" @click="triage.press('lift')">

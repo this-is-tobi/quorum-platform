@@ -720,7 +720,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
                 <RouterLink :to="findingTo(row)" class="text-foreground text-base leading-[1.4] font-semibold wrap-anywhere after:absolute after:inset-0 hover:underline">
                   <ShownText :text="claimWords(row)" />
                 </RouterLink>
-                <p v-if="!groupOf" data-place class="text-muted-foreground mt-0.5 font-mono text-[13.5px] wrap-anywhere">
+                <p v-if="!groupOf" data-place class="text-muted-foreground mt-0.5 font-mono text-[0.84375rem] wrap-anywhere">
                   <template v-if="row.project">
                     <b class="text-foreground mr-1.5 font-sans font-semibold"><ShownText :text="row.project.name" /></b>{{ ' ' }}
                   </template>

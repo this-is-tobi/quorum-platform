@@ -95,7 +95,7 @@ defineExpose({ take, tooMany })
 
 <template>
   <FieldSet class="gap-2">
-    <FieldLegend :id="`${id}-legend`" variant="label" class="mb-2 font-semibold data-[variant=label]:text-[15px]">
+    <FieldLegend :id="`${id}-legend`" variant="label" class="mb-2 font-semibold data-[variant=label]:text-[0.9375rem]">
       {{ reasonGroup.legend }}
     </FieldLegend>
     <RadioGroup v-model="reason" required :aria-labelledby="`${id}-legend`" class="gap-2" :aria-invalid="unchosen || refusedReasons ? 'true' : undefined" :aria-describedby="reasonsDescribedBy || undefined">
@@ -111,7 +111,7 @@ defineExpose({ take, tooMany })
     </p>
   </FieldSet>
   <Field v-if="'locations' in words && asksLocations" class="gap-1.5">
-    <FieldLabel :for="`${id}-locations`" class="text-[15px] font-semibold">
+    <FieldLabel :for="`${id}-locations`" class="text-[0.9375rem] font-semibold">
       {{ words.locations.label }}
     </FieldLabel>
     <Textarea
@@ -119,7 +119,7 @@ defineExpose({ take, tooMany })
       v-model="places"
       rows="2"
       spellcheck="false"
-      class="field-sizing-fixed min-h-[66px] font-mono"
+      class="field-sizing-fixed min-h-16.5 font-mono"
       :aria-invalid="refusedLocations ? 'true' : undefined"
       :aria-describedby="locationsDescribedBy"
     />
@@ -134,10 +134,10 @@ defineExpose({ take, tooMany })
     </p>
   </Field>
   <Field class="gap-1.5">
-    <FieldLabel :for="`${id}-note`" class="text-[15px] font-semibold">
+    <FieldLabel :for="`${id}-note`" class="text-[0.9375rem] font-semibold">
       {{ words.note }}
     </FieldLabel>
-    <Textarea :id="`${id}-note`" v-model="note" rows="2" :maxlength="maxNote" class="field-sizing-fixed min-h-[66px]" />
+    <Textarea :id="`${id}-note`" v-model="note" rows="2" :maxlength="maxNote" class="field-sizing-fixed min-h-16.5" />
     <CheckRow v-if="mayNever && 'never' in words" :id="`${id}-never-expire`" v-model="never" class="mt-2">
       {{ words.never }}
     </CheckRow>

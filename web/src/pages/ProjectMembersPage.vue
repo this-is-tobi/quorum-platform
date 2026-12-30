@@ -168,7 +168,7 @@ async function clearTheSearch() {
               <Row v-for="member in shown" :key="member.id" class="h-(--qp-row)">
                 <TableHead scope="row" class="py-2 whitespace-normal text-foreground wrap-anywhere">
                   <ShownText :text="member.name" class="block font-semibold" />
-                  <ShownText :text="identity(member.issuerHost, member.subject)" class="block font-mono text-[13px]/5 font-normal text-muted-foreground wrap-anywhere select-all" />
+                  <ShownText :text="identity(member.issuerHost, member.subject)" class="block font-mono text-[0.8125rem]/5 font-normal text-muted-foreground wrap-anywhere select-all" />
                 </TableHead>
                 <TableCell :data-label="projectMembers.columns.role" class="whitespace-normal">
                   <!-- Wide enough for the longest word, which a column that is short of room would cut. -->

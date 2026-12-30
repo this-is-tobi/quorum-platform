@@ -166,7 +166,7 @@ const soft = 'text-muted-foreground'
         </EmptyContent>
       </Empty>
 
-      <section v-else-if="listed" ref="listing" :aria-label="table.label" class="qp-sheet px-0 py-1.5 text-card-foreground min-[940px]:px-4.5">
+      <section v-else-if="listed" ref="listing" :aria-label="table.label" class="qp-sheet px-0 py-1.5 text-card-foreground min-[58.75rem]:px-4.5">
         <Table class="qp-stack-wide">
           <TableCaption class="sr-only">
             <ShownText :text="table.caption" />
@@ -260,7 +260,7 @@ const soft = 'text-muted-foreground'
       <h2 class="qp-heading mb-3">
         {{ coveredAndCost }}
       </h2>
-      <div class="qp-sheet grid px-4 sm:px-7 min-[940px]:grid-cols-2">
+      <div class="qp-sheet grid px-4 sm:px-7 min-[58.75rem]:grid-cols-2">
         <RunCost :project="project" level="h3" surface="within" :class="sheetGraph" />
         <RunCoverage :project="project" level="h3" surface="within" :class="sheetGraph" />
       </div>

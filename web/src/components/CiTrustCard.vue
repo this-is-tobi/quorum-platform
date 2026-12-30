@@ -240,7 +240,7 @@ watch(() => route.hash, focusHeadingWhenLinkedTo, { flush: 'post' })
       </p>
     </div>
 
-    <div class="qp-sheet flex flex-col gap-5 px-4.5 py-5 text-card-foreground min-[940px]:px-7 min-[940px]:py-6">
+    <div class="qp-sheet flex flex-col gap-5 px-4.5 py-5 text-card-foreground min-[58.75rem]:px-7 min-[58.75rem]:py-6">
       <p v-if="!mayManage" class="text-sm">
         {{ roleLine }}
       </p>
@@ -322,7 +322,7 @@ watch(() => route.hash, focusHeadingWhenLinkedTo, { flush: 'post' })
         <ShownText :text="stepLead(submitURL)" />
       </p>
       <div class="qp-sheet min-w-0 text-card-foreground">
-        <pre tabindex="0" role="region" :aria-label="stepLabel" class="overflow-x-auto rounded-[inherit] px-5 py-4 font-mono text-[13px]/[1.7] select-all"><code><template v-for="(line, at) in jobLines" :key="at"><ShownText :text="line" />{{ at < jobLines.length - 1 ? '\n' : '' }}</template></code></pre>
+        <pre tabindex="0" role="region" :aria-label="stepLabel" class="overflow-x-auto rounded-[inherit] px-5 py-4 font-mono text-[0.8125rem]/[1.7] select-all"><code><template v-for="(line, at) in jobLines" :key="at"><ShownText :text="line" />{{ at < jobLines.length - 1 ? '\n' : '' }}</template></code></pre>
       </div>
       <div>
         <CopyButton :text="job" :name="copyStep" :what="theJob" />

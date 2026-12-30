@@ -1,5 +1,5 @@
-import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import { expect, freshSlug, giveRole, newProject, resultFile, setReaderFontSize, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // The audit log, on the shared server, whose trail every spec writes to: each test reads the entries of a project of its own, which
@@ -83,6 +83,55 @@ test('leaves the page out of a triager\'s bar, and says at its address that an a
   await expect(trail(page)).toHaveCount(0)
 })
 
+/** Answers the log with its check saying that the chain breaks at the entry `pick` names among those read, and says which. */
+async function breaksAt(page: Page, pick: (entries: { seq: number, project?: { slug?: string } }[]) => number) {
+  const broken = { seq: 0 }
+  await page.unrouteAll()
+  await page.route(/\/v1\/audit(?:\?|$)/, async (route) => {
+    const answer = await route.fetch()
+    const body = await answer.json()
+    broken.seq = pick(body.entries)
+    await route.fulfill({ response: answer, json: { ...body, check: { at: new Date().toISOString(), entries: broken.seq - 1, holds: false, brokenAt: broken.seq, why: 'changed' } } })
+  })
+  return broken
+}
+
+/** The ring of an entry and the first line of its sentence, and the two pieces of line that join a ring to its neighbours. */
+async function ringOnItsLine(entry: Locator, where: string) {
+  const ring = (await entry.locator('[data-ring]').boundingBox())!
+  const words = (await entry.locator('p').boundingBox())!
+  const lineHeight = await entry.locator('p').evaluate(sentence => Number.parseFloat(getComputedStyle(sentence).lineHeight))
+  // The ring stands beside the first line of the sentence, and each line that joins it runs through its middle.
+  expect.soft(Math.abs(ring.y + ring.height / 2 - (words.y + lineHeight / 2)), `the ring off its line, ${where}`).toBeLessThanOrEqual(3)
+  for (const line of await entry.locator('[data-line]').all()) {
+    const box = (await line.boundingBox())!
+    expect.soft(Math.abs(box.x + box.width / 2 - (ring.x + ring.width / 2)), `a line off its ring, ${where}`).toBeLessThanOrEqual(1)
+  }
+}
+
+// The break is a gap on each side of the disc, which is seen whatever draws the dashes, on a short row as on a tall one.
+async function breakRoom(marked: Locator, where: string) {
+  const ring = (await marked.locator('[data-ring]').boundingBox())!
+  const above = (await marked.locator('[data-line="above"]').boundingBox())!
+  const below = (await marked.locator('[data-line="below"]').boundingBox())!
+  expect.soft(ring.y - (above.y + above.height), `over the disc ${where}`).toBeGreaterThanOrEqual(5)
+  expect.soft(below.y - (ring.y + ring.height), `under the disc ${where}`).toBeGreaterThanOrEqual(5)
+  expect.soft(Math.min(above.height, below.height), `the pieces of line ${where}`).toBeGreaterThanOrEqual(6)
+}
+
+/** Every entry's ring on its line, and the break's room, at a wide and a narrow window, at the usual text size and twice it. */
+async function drawnAtEverySize(page: Page, listed: Locator[], marked: Locator, which: string) {
+  for (const [width, font] of [[375, 32], [375, 16], [1360, 32], [1360, 16]] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await setReaderFontSize(page, font)
+    const where = `at ${width} px with text of ${font} px, ${which}`
+    for (const entry of listed) {
+      await ringOnItsLine(entry, where)
+    }
+    await breakRoom(marked, where)
+  }
+}
+
 // Where the trail's line stands is the engine's layout: a ring on each entry's first line, and the line that joins the rings.
 test('draws the line through the ring of each entry, and breaks it where the chain breaks', async ({ page }) => {
   const project = freshSlug('audit-line')
@@ -91,51 +140,21 @@ test('draws the line through the ring of each entry, and breaks it where the cha
     const changed = await admin.patch(`/v1/projects/${project}`, { data: { name: `${project} ${name}` }, headers: { 'X-Quorum-Platform': '1' } })
     expect(changed.status(), await changed.text()).toBe(200)
   }
-  let broken = 0
-  await page.route(/\/v1\/audit\?/, async (route) => {
-    const answer = await route.fetch()
-    const body = await answer.json()
-    broken = body.entries[1].seq
-    await route.fulfill({ response: answer, json: { ...body, check: { at: new Date().toISOString(), entries: broken - 1, holds: false, brokenAt: broken, why: 'changed' } } })
-  })
+  const ofProject = await breaksAt(page, listed => listed[1]!.seq)
 
   await signIn(page, people.admin.subject)
   await page.goto(`/settings/audit?project=${project}`)
   await expect(entries(page)).toHaveCount(3)
-  await expect(page.getByRole('alert')).toContainText(`The chain is broken at entry ${broken.toLocaleString('en')}`)
-  await expect(entries(page).nth(1)).toContainText('the chain breaks here')
-  for (const at of [0, 1, 2]) {
-    const entry = entries(page).nth(at)
-    const ring = (await entry.locator('[data-ring]').boundingBox())!
-    const words = (await entry.locator('p').boundingBox())!
-    // The ring stands beside the first line of the sentence, and each line that joins it runs through its middle.
-    expect(Math.abs(ring.y + ring.height / 2 - (words.y + 11))).toBeLessThanOrEqual(3)
-    for (const line of await entry.locator('[data-line]').all()) {
-      const box = (await line.boundingBox())!
-      expect(Math.abs(box.x + box.width / 2 - (ring.x + ring.width / 2))).toBeLessThanOrEqual(1)
-    }
-  }
+  await expect(page.getByRole('alert')).toContainText(`The chain is broken at entry ${ofProject.seq.toLocaleString('en')}`)
   const marked = entries(page).nth(1)
+  await expect(marked).toContainText('the chain breaks here')
   await expect(marked.locator('[data-line]')).toHaveCount(2)
   for (const line of await marked.locator('[data-line]').all()) {
     // The dashes alone say nothing of the chain: entries of other projects are left out of this list, which dashes the rest.
     await expect(line).toHaveAttribute('data-kind', 'broken')
     await expect(line).toHaveCSS('border-left-style', 'dashed')
   }
-  // The break is a gap on each side of the disc, which is seen whatever draws the dashes, on a short row as on a tall one, and
-  // at a reader's own font size, twice the usual here.
-  for (const [width, font] of [[375, 32], [375, 16], [1360, 16]] as const) {
-    await page.setViewportSize({ width, height: 900 })
-    await page.evaluate((size) => {
-      document.documentElement.style.fontSize = `${size}px`
-    }, font)
-    const ring = (await marked.locator('[data-ring]').boundingBox())!
-    const above = (await marked.locator('[data-line="above"]').boundingBox())!
-    const below = (await marked.locator('[data-line="below"]').boundingBox())!
-    expect.soft(ring.y - (above.y + above.height), `over the disc at ${width} px, font ${font} px`).toBeGreaterThanOrEqual(5)
-    expect.soft(below.y - (ring.y + ring.height), `under the disc at ${width} px, font ${font} px`).toBeGreaterThanOrEqual(5)
-    expect.soft(Math.min(above.height, below.height)).toBeGreaterThanOrEqual(6)
-  }
+  await drawnAtEverySize(page, await entries(page).all(), marked, 'an entry with a project')
   // On one line, the words stand 10px after the sentence's last letter.
   const room = await marked.locator('p').evaluate((sentence) => {
     const words = sentence.lastElementChild!.getBoundingClientRect()
@@ -145,4 +164,14 @@ test('draws the line through the ring of each entry, and breaks it where the cha
     return words.left - Math.max(...[...said.getClientRects()].map(part => part.right))
   })
   expect(Math.abs(room - 10)).toBeLessThanOrEqual(1.5)
+
+  // An entry that is of no project (a sign-in, which every test of the suite records): the whole trail holds them.
+  const ofNone = await breaksAt(page, listed => listed.slice(1).find(entry => entry.project?.slug === undefined)!.seq)
+  await page.setViewportSize({ width: 1360, height: 900 })
+  await page.goto('/settings/audit')
+  const unfiled = page.locator('li[data-entry][data-broken]')
+  await expect(unfiled).toContainText('the chain breaks here')
+  await expect(page.getByRole('alert')).toContainText(`The chain is broken at entry ${ofNone.seq.toLocaleString('en')}`)
+  await expect(unfiled.locator('[data-on] a')).toHaveCount(0)
+  await drawnAtEverySize(page, [unfiled], unfiled, 'an entry with none')
 })

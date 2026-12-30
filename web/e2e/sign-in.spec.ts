@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import type { Stack } from './stack'
-import { beginSignIn, expect, giveRole, signedIn, signIn, test } from './fixtures'
+import { beginSignIn, expect, giveRole, setReaderFontSize, signedIn, signIn, test } from './fixtures'
 import { breaking, main, mainPorts, people, providerURL } from './server'
 import { startStack } from './stack'
 import { copyFailure, refuseTheClipboard } from './views'
@@ -13,13 +13,11 @@ const issuer = providerURL(mainPorts.provider)
 // A page outside the app with letters twice the size, and in the window that a zoom of 400% leaves: at its top nothing
 // of it lies above the window or past its sides, and scrolling down alone brings its last button wholly into view.
 async function holdsItsPage(page: Page, last: Locator) {
-  for (const [width, height, root] of [[1360, 900, '16px'], [375, 800, '32px'], [320, 256, '16px']] as const) {
-    const size = `at ${width} by ${height} with letters of ${root}`
+  for (const [width, height, letters] of [[1360, 900, 16], [375, 800, 32], [320, 256, 16]] as const) {
+    const size = `at ${width} by ${height} with letters of ${letters}px`
     await page.setViewportSize({ width, height })
-    await page.evaluate((letters) => {
-      document.documentElement.style.fontSize = letters
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
-    }, root)
+    await setReaderFontSize(page, letters)
+    await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }))
     const outside = await page.getByRole('main').evaluate(main => [...main.querySelectorAll('*')]
       .filter((part) => {
         const box = part.getBoundingClientRect()
@@ -96,6 +94,17 @@ test('holds the sign-in with a provider with letters twice the size and in a sho
   await expect(page.getByRole('alert')).toBeVisible()
 
   await holdsItsPage(page, page.getByRole('link', { name: `Sign in with localhost:${mainPorts.provider}` }))
+})
+
+// A title of 36px leaves the narrowest screen no room for the product's name beside the words before it.
+test('draws a smaller title on a narrow window, which holds the sign-in\'s on two lines on the narrowest', async ({ page }) => {
+  await page.goto('/sign-in')
+  const title = page.getByRole('heading', { level: 1, name: 'Sign in to quorum-platform' })
+  for (const [width, size] of [[941, '36px'], [940, '28px'], [320, '28px']] as const) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(title, `the title at ${width} pixels`).toHaveCSS('font-size', size)
+  }
+  expect(await title.evaluate(heading => Math.round(heading.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(heading).lineHeight)))).toBe(2)
 })
 
 // The first run page and the person with no role need a platform no one has used, so
@@ -278,10 +287,10 @@ test.describe('against a platform of its own, in the local mode', { tag: '@brows
     const field = page.getByLabel('One-time code')
     await field.fill(code)
 
-    for (const [width, root] of [[375, '32px'], [320, '16px']] as const) {
+    for (const [width, letters] of [[375, 32], [320, 16]] as const) {
       await page.setViewportSize({ width, height: 800 })
-      await page.evaluate((letters) => { document.documentElement.style.fontSize = letters }, root)
-      expect(await field.evaluate(input => input.scrollWidth - input.clientWidth), `cut at ${width} pixels with letters of ${root}`).toBeLessThanOrEqual(0)
+      await setReaderFontSize(page, letters)
+      expect(await field.evaluate(input => input.scrollWidth - input.clientWidth), `cut at ${width} pixels with letters of ${letters}px`).toBeLessThanOrEqual(0)
     }
   })
 

@@ -8,7 +8,7 @@ import FindingDesk from './FindingDesk.vue'
 let observer: ReturnType<typeof stubResizeObserver>
 
 beforeEach(() => {
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 940px)', media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 58.75rem)', media: query, addEventListener: () => {}, removeEventListener: () => {} }))
   observer = stubResizeObserver()
 })
 

@@ -101,7 +101,7 @@ async function made(team: components['schemas']['TeamSummary']) {
               <RouterLink :to="{ name: 'team', params: { team: team.slug } }" class="inline-flex min-h-6 items-center font-semibold text-link underline underline-offset-3 wrap-anywhere">
                 <ShownText :text="team.name" />
               </RouterLink>
-              <ShownText :text="team.slug" class="block font-mono text-[13px]/5 font-normal text-muted-foreground wrap-anywhere" />
+              <ShownText :text="team.slug" class="block font-mono text-[0.8125rem]/5 font-normal text-muted-foreground wrap-anywhere" />
             </TableHead>
             <TableCell :data-label="teamColumns.people" class="text-right tabular-nums">
               {{ count(team.people) }}

@@ -66,7 +66,7 @@ line.qp-grid {
 }
 
 /* The legend's swatches and keys: each swatch is shaped as its mark. */
-.qp-sw { width: 12px; height: 12px; flex: none; border-radius: 3px; }
+.qp-sw { width: 0.75rem; height: 0.75rem; flex: none; border-radius: 3px; }
 .qp-sw-undecided { background: var(--qp-mark); box-shadow: inset 0 0 0 1.5px var(--qp-undecided); }
 .qp-sw-true { background: var(--qp-true); }
 .qp-sw-not-exploitable {
@@ -105,13 +105,13 @@ line.qp-grid {
  */
 .qp-pill {
   display: inline-block;
-  min-width: 36px;
-  padding: 0 7px;
+  min-width: 2.25rem;
+  padding: 0 0.4375rem;
   border: 1px solid transparent;
   border-radius: 999px;
   font-family: var(--font-mono);
-  font-size: 13.5px;
-  line-height: 22px;
+  font-size: 0.84375rem;
+  line-height: 1.375rem;
   text-align: center;
   color: var(--foreground);
 }
@@ -129,13 +129,13 @@ line.qp-grid {
 
 /* The title of one of two charts that share an x axis, over its plot and in line with it. */
 .qp-cplot-title {
-  margin: 0 0 6px 40px;
-  font-size: 12px;
-  line-height: 16px;
+  margin: 0 0 0.375rem 40px;
+  font-size: 0.75rem;
+  line-height: 1rem;
   font-weight: 500;
 }
 
-.qp-cplot-next { margin-top: 10px; }
+.qp-cplot-next { margin-top: 0.625rem; }
 
 /* More contrast: each piece and swatch gets the text colour's outline. */
 :root[data-contrast="more"] .qp-m { stroke: var(--foreground); stroke-width: 1px; }
@@ -184,7 +184,7 @@ line.qp-grid {
   .qp-run-seen { border-color: CanvasText; }
   /* The fills are the system's here: solid, double, dashed and struck tell the four apart. */
   .qp-pill-undecided { border-color: CanvasText; }
-  .qp-pill-true { border: 3px double CanvasText; line-height: 18px; }
+  .qp-pill-true { border: 3px double CanvasText; line-height: calc(1.375rem - 4px); }
   .qp-pill-not-exploitable { border: 1px dashed CanvasText; }
   .qp-pill-false { border-color: Canvas; }
 }

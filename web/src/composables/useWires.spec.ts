@@ -25,7 +25,7 @@ beforeEach(() => {
   wide = true
   listeners.clear()
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: wide && query === '(min-width: 940px)',
+    matches: wide && query === '(min-width: 58.75rem)',
     media: query,
     addEventListener: (_: string, listener: (event: { matches: boolean }) => void) => listeners.add(listener),
     removeEventListener: (_: string, listener: (event: { matches: boolean }) => void) => listeners.delete(listener),

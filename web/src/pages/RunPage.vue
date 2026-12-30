@@ -159,7 +159,7 @@ const legend: LegendEntry[] = kinds.map(kind => ({ mark: kind, label: coverageLe
         <h2 id="run-profiles" class="qp-heading mb-3">
           {{ runPage.profiles }}
         </h2>
-        <div class="qp-sheet py-1.5 text-card-foreground min-[940px]:px-4.5">
+        <div class="qp-sheet py-1.5 text-card-foreground min-[58.75rem]:px-4.5">
           <Table class="qp-stack-wide">
             <TableHeader>
               <Row>
@@ -196,10 +196,10 @@ const legend: LegendEntry[] = kinds.map(kind => ({ mark: kind, label: coverageLe
                     {{ profile.panel }}
                   </TableCell>
                   <TableCell :data-label="profileColumns.kept" class="whitespace-normal">
-                    <div class="flex flex-wrap items-center justify-end gap-2 min-[940px]:justify-start">
+                    <div class="flex flex-wrap items-center justify-end gap-2 min-[58.75rem]:justify-start">
                       <b class="font-semibold tabular-nums">{{ profile.kept }}</b>
                       <!-- The figure says it; the seats, or the bar past what the eye counts, show it. -->
-                      <KeptMarks :kept="profile.keptCount" :all="keptCounts" class="justify-end min-[940px]:justify-start" />
+                      <KeptMarks :kept="profile.keptCount" :all="keptCounts" class="justify-end min-[58.75rem]:justify-start" />
                     </div>
                   </TableCell>
                   <TableCell :data-label="profileColumns.discarded" class="text-right tabular-nums">
@@ -231,7 +231,7 @@ const legend: LegendEntry[] = kinds.map(kind => ({ mark: kind, label: coverageLe
         <h2 id="run-coverage" class="qp-heading mb-3">
           {{ runPage.coverage }}
         </h2>
-        <div class="qp-sheet px-4.5 py-5 text-card-foreground min-[940px]:px-7">
+        <div class="qp-sheet px-4.5 py-5 text-card-foreground min-[58.75rem]:px-7">
           <p>{{ coverage.line }}</p>
           <template v-if="pieces.length > 0">
             <div class="qp-state-bar mt-3.5" aria-hidden="true">
@@ -240,7 +240,7 @@ const legend: LegendEntry[] = kinds.map(kind => ({ mark: kind, label: coverageLe
             <ChartLegend :entries="legend" class="mt-3 mb-0!" />
           </template>
           <ul v-if="coverage.files.length > 0" class="mt-4 text-sm">
-            <li v-for="file in coverage.files" :key="file.key" class="grid gap-x-4 border-t border-border py-2.5 wrap-anywhere last:pb-0 min-[940px]:grid-cols-[230px_minmax(0,1fr)]">
+            <li v-for="file in coverage.files" :key="file.key" class="grid gap-x-4 border-t border-border py-2.5 wrap-anywhere last:pb-0 min-[58.75rem]:grid-cols-[14.375rem_minmax(0,1fr)]">
               <ShownText :text="file.file" class="font-mono" />{{ ' ' }}<span class="text-muted-foreground"><ShownText :text="file.words" /></span>
             </li>
           </ul>

@@ -316,7 +316,7 @@ async function clearTheSearch() {
         </p>
         <div v-if="hasArchived || searchable" class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <Tabs v-if="hasArchived" v-model="tab">
-            <TabsList :aria-label="projectsPageTitle">
+            <TabsList class="cramped:flex-wrap" :aria-label="projectsPageTitle">
               <TabsTrigger value="active">
                 {{ activeTab(projects.active.value.length) }}
               </TabsTrigger>
@@ -325,7 +325,7 @@ async function clearTheSearch() {
               </TabsTrigger>
             </TabsList>
           </Tabs>
-          <div v-if="searchable" class="relative ml-auto w-full min-[940px]:w-75">
+          <div v-if="searchable" class="relative ml-auto w-full min-[58.75rem]:w-75">
             <Search class="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" aria-hidden="true" />
             <Input :id="searchId" v-model="query" type="search" :placeholder="searchProjects" :aria-label="searchProjects" autocomplete="off" class="pl-9" />
           </div>

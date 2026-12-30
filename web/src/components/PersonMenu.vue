@@ -74,7 +74,7 @@ const { signOut } = useSignOut()
         <ChevronDown class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
       </button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" class="min-w-60">
+    <DropdownMenuContent align="end" class="min-w-60 cramped:min-w-0">
       <DropdownMenuLabel class="grid">
         <ShownText :text="name" />
         <ShownText :text="signedInWith" class="text-muted-foreground text-xs/4 font-normal" />

@@ -11,7 +11,7 @@ useDocumentTitle()
 </script>
 
 <template>
-  <main id="main" tabindex="-1" class="flex min-h-svh flex-col items-center bg-background px-6 pt-[9vh] pb-10 text-center">
+  <main id="main" tabindex="-1" class="flex min-h-svh flex-col items-center bg-background px-6 pt-[9vh] pb-10 text-center cramped:px-2">
     <div class="w-full max-w-lg">
       <slot />
     </div>

@@ -221,14 +221,14 @@ function placeFocus(event: Event) {
 <template>
   <Dialog v-model:open="open">
     <DialogContent class="flex flex-col gap-0 p-0 tall:overflow-hidden sm:p-0" :aria-describedby="undefined" @close-auto-focus="placeFocus">
-      <DialogHeader class="border-b py-4 pr-14 pl-6 sm:py-5 sm:pl-7.5">
+      <DialogHeader class="border-b py-4 pr-14 pl-6 sm:py-5 sm:pl-7.5 cramped:pr-10 cramped:pl-3">
         <DialogTitle class="wrap-anywhere">
           <ShownText :text="title" />
         </DialogTitle>
       </DialogHeader>
       <form class="flex flex-col tall:min-h-0 tall:flex-1" novalidate @submit.prevent="save">
         <!-- The part that scrolls between the head and the foot. Its scroll padding keeps a focused field's ring clear of the edges it is brought to. -->
-        <div data-fields class="grid content-start gap-4 px-6 py-4 sm:px-7.5 tall:min-h-0 tall:flex-1 tall:scroll-py-3 tall:overflow-y-auto">
+        <div data-fields class="grid content-start gap-4 px-6 py-4 sm:px-7.5 cramped:px-3 tall:min-h-0 tall:flex-1 tall:scroll-py-3 tall:overflow-y-auto">
           <Field v-if="binding === undefined">
             <FieldLabel :for="ids.name">
               {{ bindingForm.name }}
@@ -354,7 +354,7 @@ function placeFocus(event: Event) {
               {{ bindingForm.idsHelp }}
             </p>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] bg-muted px-3 py-2">
-              <code id="ci-ids-command" class="min-w-0 flex-1 font-mono text-[13px] text-foreground wrap-anywhere select-all">{{ command }}</code>
+              <code id="ci-ids-command" class="min-w-0 flex-1 font-mono text-[0.8125rem] text-foreground wrap-anywhere select-all">{{ command }}</code>
               <CopyButton :text="command" :name="copyCommand" :what="theCommand" />
             </div>
             <FieldError v-if="idsRefusal" id="ci-ids-error">

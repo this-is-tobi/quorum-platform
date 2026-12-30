@@ -151,6 +151,10 @@ describe('shownLabels', () => {
   it('draws nothing for no labels', () => {
     expect(shownLabels([], 100)).toEqual([])
   })
+
+  it('takes a label twice the room when the reader\'s text is twice the size', () => {
+    expect(shownLabels(weeks, 1200, 2).flatMap((shown, index) => shown ? [index] : [])).toEqual([0, 2, 4, 6, 8, 11])
+  })
 })
 
 describe('shownNotes', () => {
@@ -166,6 +170,12 @@ describe('shownNotes', () => {
 
     expect(drawn(notes, 300)).toEqual([0, 2, 4, 6, 8])
     expect(drawn(notes, 600)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+  })
+
+  it('takes a note, its gap and the card\'s room beside it twice as large when the reader\'s text is twice the size', () => {
+    const notes = Array.from<string>({ length: 10 }).fill('public')
+
+    expect(shownNotes(notes, 600, 2).flatMap((shown, index) => shown ? [index] : [])).toEqual([0, 2, 4, 6, 8])
   })
 
   it('keeps notes that stand apart whatever the width', () => {

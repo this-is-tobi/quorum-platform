@@ -47,13 +47,13 @@ function submit() {
 </script>
 
 <template>
-  <form class="mt-[18px]" @submit.prevent="submit">
+  <form class="mt-4.5" @submit.prevent="submit">
     <fieldset>
       <legend :id="`${id}-question`" :class="unseen ? 'sr-only' : 'font-semibold'">
         {{ question }}
       </legend>
       <slot />
-      <RadioGroup v-model="chosen" required :aria-labelledby="`${id}-question`" class="max-w-[560px] gap-2" :class="!unseen && 'mt-3'" :aria-invalid="unchosen ? 'true' : undefined" :aria-describedby="unchosen || refusal ? `${id}-problem` : undefined">
+      <RadioGroup v-model="chosen" required :aria-labelledby="`${id}-question`" class="max-w-140 gap-2" :class="!unseen && 'mt-3'" :aria-invalid="unchosen ? 'true' : undefined" :aria-describedby="unchosen || refusal ? `${id}-problem` : undefined">
         <ChoiceRow v-for="answer in answers" :id="`${id}-${answer.value}`" :key="answer.value" :value="answer.value">
           {{ answer.words }}
         </ChoiceRow>
@@ -62,7 +62,7 @@ function submit() {
         <ShownText :text="unchosen ? labelWords.choose : refusal" />
       </p>
     </fieldset>
-    <div class="mt-[18px] flex flex-wrap gap-2.5">
+    <div class="mt-4.5 flex flex-wrap gap-2.5">
       <Button type="submit" :busy="busy">
         {{ send }}
       </Button>

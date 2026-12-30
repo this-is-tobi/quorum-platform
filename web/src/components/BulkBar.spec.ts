@@ -1,6 +1,7 @@
 import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { stubResizeObserver } from '~/test/resize'
 import BulkBar from './BulkBar.vue'
 
 let mounted: VueWrapper | undefined
@@ -17,9 +18,23 @@ afterEach(() => {
   mounted = undefined
   document.body.replaceChildren()
   document.documentElement.classList.remove('has-bulk')
+  vi.unstubAllGlobals()
 })
 
 describe('bulkBar', () => {
+  it('keeps its height, and a room that grows with the reader\'s text, as the page\'s scroll padding', async () => {
+    const observer = stubResizeObserver()
+    const wrapper = bar()
+    await flushPromises()
+    // The test's page lays nothing out: the bar is told how high it would be drawn.
+    const drawn = wrapper.find('[data-slot="bulk-bar"]').element
+    vi.spyOn(drawn, 'getBoundingClientRect').mockReturnValue({ height: 57.2 } as DOMRect)
+
+    observer.resize(drawn, 800)
+
+    expect(document.documentElement.style.getPropertyValue('--qp-bulk')).toBe('calc(58px + 1.5rem)')
+  })
+
   it('draws nothing while no row is selected', () => {
     const wrapper = bar({ count: 0 })
 

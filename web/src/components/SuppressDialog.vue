@@ -104,7 +104,7 @@ function record() {
       <form class="grid gap-4" @submit.prevent="record">
         <ExpiryNote field="suppressionDays" :words="until" :never="never ? words.neverExpires : ''" />
         <FieldSet class="gap-2">
-          <FieldLegend :id="`${id}-legend`" variant="label" class="mb-2 font-semibold data-[variant=label]:text-[15px]">
+          <FieldLegend :id="`${id}-legend`" variant="label" class="mb-2 font-semibold data-[variant=label]:text-[0.9375rem]">
             {{ words.rechecks.legend }}
           </FieldLegend>
           <RadioGroup v-model="recheck" :aria-labelledby="`${id}-legend`" class="gap-2" :aria-invalid="refused ? 'true' : undefined" :aria-describedby="describedBy || undefined">
@@ -123,10 +123,10 @@ function record() {
           {{ words.never }}
         </CheckRow>
         <Field class="gap-1.5">
-          <FieldLabel :for="`${id}-note`" class="text-[15px] font-semibold">
+          <FieldLabel :for="`${id}-note`" class="text-[0.9375rem] font-semibold">
             {{ words.note }}
           </FieldLabel>
-          <Textarea :id="`${id}-note`" v-model="note" rows="2" :maxlength="maxNote" class="field-sizing-fixed min-h-[66px]" />
+          <Textarea :id="`${id}-note`" v-model="note" rows="2" :maxlength="maxNote" class="field-sizing-fixed min-h-16.5" />
         </Field>
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">

@@ -41,7 +41,7 @@ const items = computed(() => [
 
 <template>
   <ul class="flex flex-wrap gap-x-6 gap-y-1.5">
-    <li v-for="item in items" :key="item.key" class="flex flex-wrap gap-x-6 gap-y-1.5" :class="item.apart && 'border-l border-border pl-6 max-[940px]:border-l-0 max-[940px]:pl-0'">
+    <li v-for="item in items" :key="item.key" class="flex flex-wrap gap-x-6 gap-y-1.5" :class="item.apart && 'border-l border-border pl-6 max-[58.75rem]:border-l-0 max-[58.75rem]:pl-0'">
       <component :is="entry.to ? RouterLink : 'span'" v-for="entry in item.entries" :key="entry.words" :to="entry.to" class="group flex min-h-6 items-center gap-2 text-inherit hover:no-underline">
         <StateMark v-if="entry.judgement" :judgement="entry.judgement" />
         <b class="font-[650]">{{ count(entry.count) }}</b> <span :class="entry.to && 'group-hover:underline'">{{ entry.words }}</span>

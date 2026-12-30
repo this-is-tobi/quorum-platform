@@ -1,6 +1,6 @@
 import type { APIRequestContext } from '@playwright/test'
 import type { Stack } from './stack'
-import { expect, freshSlug, newProject, test } from './fixtures'
+import { expect, freshSlug, newProject, setReaderFontSize, test } from './fixtures'
 import { root } from './server'
 import { startStack } from './stack'
 
@@ -117,7 +117,7 @@ test('a wrong code says so under the field', async ({ page }) => {
 test('the code field and its button are whole with letters twice the size on a phone, and nothing scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 })
   await openDevicePage(page)
-  await page.evaluate(() => { document.documentElement.style.fontSize = '32px' })
+  await setReaderFontSize(page, 32)
 
   for (const part of [code(page), page.locator('#device-continue')]) {
     await part.scrollIntoViewIfNeeded()

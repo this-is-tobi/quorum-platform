@@ -42,13 +42,13 @@ const row = 'grid min-w-max pr-5 whitespace-pre'
 <template>
   <article data-sheet class="qp-sheet overflow-hidden text-card-foreground">
     <slot name="head">
-      <p class="bg-muted px-[22px] py-[11px] font-mono text-sm wrap-anywhere">
+      <p class="bg-muted px-5.5 py-2.75 font-mono text-sm wrap-anywhere">
         <ShownText class="font-semibold" :text="file" />
         <span v-if="inside !== undefined" class="text-muted-foreground">{{ ' ' }}<ShownText :text="insideWords(inside)" /></span>
       </p>
     </slot>
 
-    <p v-if="rows.length === 0 && empty !== undefined" class="px-[18px] pt-4 pb-4 text-muted-foreground min-[940px]:pr-[30px] min-[940px]:pl-[82px]">
+    <p v-if="rows.length === 0 && empty !== undefined" class="px-4.5 pt-4 pb-4 text-muted-foreground min-[58.75rem]:pr-7.5 min-[58.75rem]:pl-20.5">
       <ShownText :text="empty" />
     </p>
     <template v-for="(half, side) in halves" :key="side">
@@ -58,7 +58,7 @@ const row = 'grid min-w-max pr-5 whitespace-pre'
           v-for="(line, at) in half.rows"
           :key="at"
           :aria-current="line.cited ? 'location' : undefined"
-          :class="[row, numbered ? 'grid-cols-[62px_20px_auto]' : 'grid-cols-[0_20px_auto] pl-5', line.cited && 'bg-mark font-bold text-mark-ink forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[CanvasText]']"
+          :class="[row, numbered ? 'grid-cols-[3.875rem_1.25rem_auto]' : 'grid-cols-[0_1.25rem_auto] pl-5', line.cited && 'bg-mark font-bold text-mark-ink forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[CanvasText]']"
         >
           <span class="pr-3.5 text-right select-none" :class="!line.cited && 'text-muted-foreground'">{{ line.number ?? '' }}</span>
           <span class="select-none" :class="!line.cited && 'text-muted-foreground'">{{ line.marker }}</span>
@@ -67,7 +67,7 @@ const row = 'grid min-w-max pr-5 whitespace-pre'
       </ol>
     </template>
 
-    <p v-if="quoted !== undefined && rows.length > 0" class="flex items-center gap-2 border-t px-[22px] py-[11px] text-sm text-muted-foreground">
+    <p v-if="quoted !== undefined && rows.length > 0" class="flex items-center gap-2 border-t px-5.5 py-2.75 text-sm text-muted-foreground">
       <RunMark :state="quoted ? 'whole' : 'gaps'" />
       {{ quoteWords(quoted) }}
     </p>

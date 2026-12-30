@@ -151,7 +151,7 @@ async function clearTheSearch() {
               </TableHead>
               <TableCell :data-label="memberColumns.identity" class="max-w-80">
                 <span class="flex min-w-0 flex-wrap items-center gap-y-1">
-                  <ShownText :text="identity(member.issuerHost, member.subject)" class="me-2 min-w-0 flex-1 basis-0 font-mono text-[13px]/5 text-muted-foreground select-all max-sm:wrap-anywhere sm:truncate" />
+                  <ShownText :text="identity(member.issuerHost, member.subject)" class="me-2 min-w-0 flex-1 basis-0 font-mono text-[0.8125rem]/5 text-muted-foreground select-all max-sm:wrap-anywhere sm:truncate" />
                   <CopyButton :text="identity(member.issuerHost, member.subject)" :name="shownText(copyIdentity(member.name))" />
                 </span>
               </TableCell>

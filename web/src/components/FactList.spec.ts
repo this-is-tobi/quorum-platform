@@ -46,7 +46,7 @@ describe('factList', () => {
     expect(wrapper.get('dt').text()).toBe('a line with no name')
     expect(wrapper.get('dt').classes()).toContain('sr-only')
     expect(wrapper.get('dd').text()).toBe('a line this release does not know')
-    expect(wrapper.get('dd').classes()).toContain('min-[940px]:col-start-2')
+    expect(wrapper.get('dd').classes()).toContain('min-[58.75rem]:col-start-2')
   })
 
   it('makes visible in a term the characters a person could not see', () => {

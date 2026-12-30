@@ -163,8 +163,8 @@ const related = computed(() => page.value ? relatedLines(page.value) : [])
 const toRun = (run: number): RouteLocationRaw => ({ name: 'run', params: { project: shownProject.value, run } })
 
 // The pager's two ends are links, and words in their places where there is nowhere to go.
-const step = 'h-auto min-h-6 min-w-6 px-0 text-[15px] underline'
-const factRow = 'grid gap-x-5 gap-y-0.5 border-t py-[9px] first:border-t-0 first:pt-0 @md:grid-cols-[128px_minmax(0,1fr)]'
+const step = 'h-auto min-h-6 min-w-6 px-0 text-[0.9375rem] underline'
+const factRow = 'grid gap-x-5 gap-y-0.5 border-t py-2.25 first:border-t-0 first:pt-0 @md:grid-cols-[8rem_minmax(0,1fr)]'
 const factLink = 'inline-flex min-h-6 min-w-6 items-center font-semibold text-link underline underline-offset-3'
 </script>
 
@@ -172,7 +172,7 @@ const factLink = 'inline-flex min-h-6 min-w-6 items-center font-semibold text-li
   <section ref="rootElement" class="flex flex-col">
     <PagerLine class="mb-4" :back="{ label: pageNames.findings, to: { name: 'queue', params: { project }, query: route.query } }" :here="numbered(page?.number ?? number)">
       <template #end>
-        <nav v-if="neighbours" ref="pagerElement" :aria-label="pager.label" class="flex flex-wrap items-center justify-end gap-x-[18px]">
+        <nav v-if="neighbours" ref="pagerElement" :aria-label="pager.label" class="flex flex-wrap items-center justify-end gap-x-4.5">
           <span class="whitespace-nowrap tabular-nums">{{ position }}</span>
           <Button v-if="neighbours.previous !== undefined" as-child variant="link" :class="step">
             <RouterLink :to="toFinding(neighbours.previous)" rel="prev">
@@ -221,8 +221,8 @@ const factLink = 'inline-flex min-h-6 min-w-6 items-center font-semibold text-li
     <template v-if="page && found && panel">
       <!-- While the next finding loads, what stands over the code is the last one's, and answers nothing. -->
       <div v-if="page.mergedInto" :inert="!current" :class="!current && 'opacity-60'">
-        <div data-slot="merged-banner" class="qp-sheet mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4 pr-[18px] pl-[26px] text-card-foreground">
-          <p class="flex min-w-0 flex-[1_1_380px] items-center gap-3">
+        <div data-slot="merged-banner" class="qp-sheet mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4 pr-4.5 pl-6.5 text-card-foreground">
+          <p class="flex min-w-0 flex-[1_1_23.75rem] items-center gap-3">
             <GitMerge class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <ShownText :text="mergedBanner(page.mergedInto)" />
           </p>
@@ -252,7 +252,7 @@ const factLink = 'inline-flex min-h-6 min-w-6 items-center font-semibold text-li
       <FindingDesk :votes="votes">
         <CodeSheet class="min-w-0" :file="file" :inside="page.function" :rows="rows" :quoted="page.occurrence.quoteMatched" :empty="withheld">
           <FindingHead level="h1" claim-id="f-claim" :claim="page.occurrence.summary" :judgement="triage?.held.judgement.value ?? 'undecided'">
-            <p class="mt-[9px] text-muted-foreground wrap-anywhere">
+            <p class="mt-2.25 text-muted-foreground wrap-anywhere">
               <ShownText :text="found" />{{ ' ' }}<ShownText :text="panel.before" /><b v-if="panel.level" class="font-semibold text-foreground"><ShownText :text="panel.level" /></b>{{ panel.after }}
             </p>
             <div :inert="!current" :class="!current && 'opacity-60'">
@@ -269,7 +269,7 @@ const factLink = 'inline-flex min-h-6 min-w-6 items-center font-semibold text-li
         </template>
       </FindingDesk>
 
-      <div class="mt-[34px] grid items-start gap-[30px] min-[940px]:mt-[42px] min-[940px]:grid-cols-[minmax(0,1fr)_326px] min-[940px]:gap-[70px]">
+      <div class="mt-8.5 grid items-start gap-7.5 min-[58.75rem]:mt-10.5 min-[58.75rem]:grid-cols-[minmax(0,1fr)_20.375rem] min-[58.75rem]:gap-17.5">
         <section aria-labelledby="known-title" class="@container min-w-0">
           <h2 id="known-title" class="qp-heading mb-3.5">
             {{ facts.title }}

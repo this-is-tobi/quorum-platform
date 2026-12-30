@@ -152,7 +152,7 @@ const widest = computed(() => `${count(entries.value[0]?.seq ?? 0).length}ch`)
 
 // The line between two rings: whole between neighbours, dashed where entries are left out, in the colour of danger where the chain breaks.
 const joins = { solid: 'border-input', dashed: 'border-dashed border-input', broken: 'border-dashed border-(--qp-true)' } as const
-const choice = 'h-9 max-w-60 py-0 text-[15px] text-foreground'
+const choice = 'h-9 max-w-60 py-0 text-[0.9375rem] text-foreground'
 </script>
 
 <template>
@@ -172,7 +172,7 @@ const choice = 'h-9 max-w-60 py-0 text-[15px] text-foreground'
       :key="chain.state"
       aria-labelledby="audit-chain"
       :role="chain.state === 'broken' ? 'alert' : undefined"
-      class="qp-sheet flex gap-3.5 px-4.5 py-5 text-card-foreground min-[940px]:px-6.5"
+      class="qp-sheet flex gap-3.5 px-4.5 py-5 text-card-foreground min-[58.75rem]:px-6.5"
     >
       <RunMark :state="marks[chain.state]" :size="22" class="mt-0.5" />
       <div class="min-w-0">
@@ -194,7 +194,7 @@ const choice = 'h-9 max-w-60 py-0 text-[15px] text-foreground'
     </section>
 
     <form class="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-muted-foreground" @submit.prevent>
-      <span class="inline-flex max-w-full items-center gap-2.5">
+      <span class="inline-flex max-w-full items-center gap-2.5 cramped:flex-wrap">
         <span data-word>{{ auditFilterLabels.show }}</span>
         <FieldLabel :for="whatId" class="sr-only">
           {{ auditFilterLabels.what }}
@@ -205,7 +205,7 @@ const choice = 'h-9 max-w-60 py-0 text-[15px] text-foreground'
           </NativeSelectOption>
         </NativeSelect>
       </span>
-      <span class="inline-flex max-w-full items-center gap-2.5">
+      <span class="inline-flex max-w-full items-center gap-2.5 cramped:flex-wrap">
         <span data-word>{{ auditFilterLabels.on }}</span>
         <FieldLabel for="audit-project" class="sr-only">
           {{ auditFilterLabels.project }}
@@ -251,15 +251,15 @@ const choice = 'h-9 max-w-60 py-0 text-[15px] text-foreground'
       v-else-if="read"
       ref="listing"
       :aria-label="auditTitle"
-      class="qp-sheet grid grid-cols-[max(2.75rem,var(--qp-entry))_14px_minmax(0,1fr)] gap-x-3 px-4 py-1.5 text-card-foreground min-[940px]:grid-cols-[max(3.5rem,var(--qp-entry))_14px_minmax(0,1fr)_130px_120px] min-[940px]:px-6.5 min-[940px]:pt-2 min-[940px]:pb-3.5"
+      class="qp-sheet grid grid-cols-[max(2.75rem,var(--qp-entry))_0.875rem_minmax(0,1fr)] gap-x-3 px-4 py-1.5 text-card-foreground cramped:grid-cols-[0.875rem_minmax(0,1fr)] cramped:gap-x-2 cramped:px-2 min-[58.75rem]:grid-cols-[max(3.5rem,var(--qp-entry))_0.875rem_minmax(0,1fr)_8.125rem_7.5rem] min-[58.75rem]:px-6.5 min-[58.75rem]:pt-2 min-[58.75rem]:pb-3.5"
       :style="{ '--qp-entry': widest }"
     >
       <template v-for="day in days" :key="day.day">
         <div class="col-span-full grid grid-cols-subgrid">
-          <span v-if="day.over" aria-hidden="true" class="relative col-start-2">
+          <span v-if="day.over" aria-hidden="true" class="relative col-start-2 cramped:col-start-1">
             <span data-line="over" :data-kind="day.over" class="absolute inset-y-0 left-1.5 border-l-2" :class="joins[day.over]" />
           </span>
-          <h2 :id="`audit-day-${day.day}`" data-day class="col-start-3 pt-3.5 pb-1.5 text-sm font-medium text-muted-foreground">
+          <h2 :id="`audit-day-${day.day}`" data-day class="col-start-3 cramped:col-start-2 pt-3.5 pb-1.5 text-sm font-medium text-muted-foreground">
             {{ dayHeading(day.day, now) }}
           </h2>
         </div>
@@ -267,33 +267,34 @@ const choice = 'h-9 max-w-60 py-0 text-[15px] text-foreground'
         <ol role="list" :aria-labelledby="`audit-day-${day.day}`" class="col-span-full grid grid-cols-subgrid">
           <!-- An entry takes no focus of its own: it is where the focus lands on the first of a page that was added. -->
           <li v-for="line in day.lines" :key="line.entry.seq" data-entry :data-broken="line.broken ? '' : undefined" tabindex="-1" class="col-span-full grid grid-cols-subgrid items-start rounded-sm py-2.25">
-            <span data-number class="col-start-1 row-start-1 text-right font-mono text-[13.5px]/[22.5px] text-muted-foreground tabular-nums">
-              <span class="sr-only">{{ `${entryWords.entry} ` }}</span>{{ count(line.entry.seq) }}
+            <span data-number class="col-start-1 row-start-1 text-right font-mono text-[0.84375rem]/[1.40625rem] text-muted-foreground tabular-nums cramped:order-last cramped:col-start-2 cramped:row-auto cramped:text-left">
+              <!-- With no column of its own the number stands last, after the time, and says what it is; it is still read first. -->
+              <span class="sr-only cramped:not-sr-only">{{ `${entryWords.entry} ` }}</span>{{ count(line.entry.seq) }}
             </span>
-            <span aria-hidden="true" class="relative col-start-2 row-span-3 row-start-1 -my-2.25 self-stretch">
+            <span aria-hidden="true" class="relative col-start-2 row-span-3 row-start-1 -my-2.25 self-stretch cramped:col-start-1 cramped:row-span-4 cramped:row-start-1">
               <!-- A broken line stops short of the ring: the gap is seen in every palette, where the dashes of a short row may close up.
                    The ring and the lines are all in rem, so that the gap holds at whatever size a reader sets their font. -->
               <span v-if="line.above" data-line="above" :data-kind="line.above" class="absolute top-0 left-1.5 border-l-2" :class="[joins[line.above], line.above === 'broken' ? 'h-2' : 'h-5']" />
               <span v-if="line.below" data-line="below" :data-kind="line.below" class="absolute bottom-0 left-1.5 border-l-2" :class="[joins[line.below], line.below === 'broken' ? 'top-8' : 'top-5']" />
               <span data-ring class="absolute top-[0.8125rem] left-0 size-3.5 rounded-full border-2" :class="line.broken ? 'border-(--qp-true) bg-(--qp-true) forced-colors:bg-[CanvasText]' : 'border-input bg-card'" />
             </span>
-            <p class="col-start-3 row-start-1 min-w-0 wrap-anywhere">
+            <p class="col-start-3 row-start-1 min-w-0 wrap-anywhere cramped:col-start-2">
               <!-- The padding of an inline link makes it 24px to press and moves no line, so that the sentence still wraps. -->
-              <b class="font-[650]"><ShownText :text="line.who" /></b>{{ ' ' }}<RouterLink v-if="line.target" :to="line.target" class="py-[5px] text-foreground underline underline-offset-4 hover:text-link">
+              <b class="font-[650]"><ShownText :text="line.who" /></b>{{ ' ' }}<RouterLink v-if="line.target" :to="line.target" class="py-1.25 text-foreground underline underline-offset-4 hover:text-link">
                 <ShownText :text="line.what" />
               </RouterLink><ShownText v-else :text="line.what" /><template v-if="line.broken">
                 <!-- A screen reader hears the sentence end; the eye gets 10px, held by the space itself so that a wrapped line starts flush. -->
-                <span class="sr-only">.</span><span class="[word-spacing:6px]">{{ ' ' }}</span><span class="font-semibold text-destructive">{{ chainBreaksHere }}</span>
+                <span class="sr-only">.</span><span class="[word-spacing:0.375rem]">{{ ' ' }}</span><span class="font-semibold text-destructive">{{ chainBreaksHere }}</span>
               </template>
             </p>
-            <span data-on class="col-start-3 min-w-0 text-muted-foreground wrap-anywhere min-[940px]:col-start-4 min-[940px]:row-start-1">
+            <span data-on class="col-start-3 min-w-0 cramped:col-start-2 text-muted-foreground wrap-anywhere min-[58.75rem]:col-start-4 min-[58.75rem]:row-start-1">
               <span class="sr-only">{{ `${entryWords.on} ` }}</span>
-              <RouterLink v-if="line.entry.project?.slug" :to="{ name: 'dashboard', params: { project: line.entry.project.slug } }" class="inline-flex min-h-6 min-w-6 items-center text-inherit underline underline-offset-4 hover:text-link min-[940px]:-my-px">
+              <RouterLink v-if="line.entry.project?.slug" :to="{ name: 'dashboard', params: { project: line.entry.project.slug } }" class="inline-flex min-h-6 min-w-6 items-center text-inherit underline underline-offset-4 hover:text-link min-[58.75rem]:-my-px">
                 <ShownText :text="line.on" />
               </RouterLink>
               <ShownText v-else :text="line.on" />
             </span>
-            <RelativeTime :at="line.entry.at" :now="now" :words="day.when" class="col-start-3 text-muted-foreground min-[940px]:col-start-5 min-[940px]:row-start-1 min-[940px]:text-right" />
+            <RelativeTime :at="line.entry.at" :now="now" :words="day.when" class="col-start-3 text-muted-foreground cramped:col-start-2 min-[58.75rem]:col-start-5 min-[58.75rem]:row-start-1 min-[58.75rem]:text-right" />
           </li>
         </ol>
       </template>

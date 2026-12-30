@@ -3,9 +3,9 @@
  * never `display: none`; the row's header cell is the card's head; every other cell is one line, its words the `data-label`
  * the table wrote from its column's word. A row that goes on with the one above it (`data-continued`) starts where that
  * one's room ends. Every table of the app that lists projects, runs, profiles or members stacks: `qp-stack` under 640 px,
- * and `qp-stack-wide` under 940 px for a table with too many columns to sit side by side before that. Unlayered, so no
- * utility of the kit's table cancels it. The queue's grid (`qp-grid`) is the one table laid out otherwise at every width,
- * as the mockup draws it: see the end of this file.
+ * and `qp-stack-wide`, for a table with too many columns to sit side by side before that, under 940 px (40rem and 58.75rem,
+ * those widths at the usual 16px of text). Unlayered, so no utility of the kit's table cancels it. The queue's grid
+ * (`qp-grid`) is the one table laid out otherwise at every width, as the mockup draws it: see the end of this file.
  */
 @utility qp-stacked {
   & thead {
@@ -29,7 +29,7 @@
 
   & tr {
     height: auto;
-    padding: 12px 16px;
+    padding: 0.75rem 1rem;
   }
 
   & tr[data-continued] {
@@ -42,18 +42,18 @@
 
   & th[scope="row"] {
     height: auto;
-    padding: 0 0 6px;
+    padding: 0 0 0.375rem;
     font-weight: 600;
     white-space: normal;
   }
 
   & td {
     display: flex;
-    gap: 16px;
+    gap: 1rem;
     align-items: baseline;
     justify-content: space-between;
     height: auto;
-    padding: 3px 0;
+    padding: 0.1875rem 0;
     text-align: right;
     white-space: normal;
   }
@@ -70,12 +70,25 @@
   }
 }
 
-@media (max-width: 639.98px) {
+@media (width < 40rem) {
   .qp-stack { @apply qp-stacked; }
 }
 
-@media (max-width: 939.98px) {
+@media (width < 58.75rem) {
   .qp-stack-wide { @apply qp-stacked; }
+}
+
+/* Cramped (main.css's `cramped:`): a value that has no room beside its label goes under it, where it was one letter wide. */
+@variant cramped {
+  .qp-stack tr,
+  .qp-stack-wide tr {
+    padding-inline: 0.5rem;
+  }
+
+  .qp-stack td,
+  .qp-stack-wide td {
+    flex-wrap: wrap;
+  }
 }
 
 /*
@@ -95,23 +108,23 @@ table.qp-grid,
 }
 
 .qp-grid thead tr:not(.sr-only) {
-  padding: 8px 22px;
+  padding: 0.5rem 1.375rem;
   border-bottom: 1px solid var(--border);
 }
 
 .qp-grid thead th[data-column="select"] {
   color: var(--muted-foreground);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   text-align: left;
 }
 
 .qp-grid tr[data-group] th {
-  padding: 5px 22px;
+  padding: 0.3125rem 1.375rem;
   border-bottom: 1px solid var(--border);
   background: var(--muted);
   color: var(--muted-foreground);
-  font: 400 13.5px/1.5 var(--font-mono);
+  font: 400 0.84375rem/1.5 var(--font-mono);
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -121,9 +134,9 @@ table.qp-grid,
 }
 
 .qp-grid tr[data-group] b {
-  margin-right: 6px;
+  margin-right: 0.375rem;
   color: var(--foreground);
-  font: 650 14px var(--font-sans);
+  font: 650 0.875rem var(--font-sans);
 }
 
 .qp-grid tbody tr:not([data-group]) {
@@ -132,7 +145,7 @@ table.qp-grid,
   grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
   grid-template-areas: "select line finding votes details menu";
   align-items: start;
-  padding: calc((var(--qp-row) - 24px) / 2) 22px;
+  padding: calc((var(--qp-row) - 1.5rem) / 2) 1.375rem;
 }
 
 .qp-grid tbody tr:not([data-group]) + tr:not([data-group]) {
@@ -161,13 +174,13 @@ table.qp-grid,
 
 .qp-grid tbody [data-column="select"] {
   grid-area: select;
-  margin-right: 16px;
+  margin-right: 1rem;
 }
 
 .qp-grid [data-column="line"] {
   grid-area: line;
-  min-width: 52px;
-  margin-right: 16px;
+  min-width: 3.25rem;
+  margin-right: 1rem;
 }
 
 /* One width for every pill of the list, so that their numbers stand in a column. */
@@ -184,16 +197,16 @@ table.qp-grid,
 
 .qp-grid [data-column="votes"] {
   grid-area: votes;
-  width: 76px;
-  margin-left: 16px;
-  padding-top: 2px;
+  width: 4.75rem;
+  margin-left: 1rem;
+  padding-top: 0.125rem;
 }
 
 .qp-grid [data-column="details"] {
   grid-area: details;
-  width: 156px;
-  margin-left: 16px;
-  font-size: 14.5px;
+  width: 9.75rem;
+  margin-left: 1rem;
+  font-size: 0.90625rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -204,14 +217,14 @@ table.qp-grid,
 
 .qp-grid [data-column="menu"] {
   grid-area: menu;
-  width: 32px;
-  margin: -4px 0 0 16px;
+  width: 2rem;
+  margin: -0.25rem 0 0 1rem;
 }
 
-@media (max-width: 939.98px) {
+@media (width < 58.75rem) {
   .qp-grid thead tr:not(.sr-only),
   .qp-grid tr[data-group] th {
-    padding-inline: 16px;
+    padding-inline: 1rem;
   }
 
   .qp-grid tbody tr:not([data-group]) {
@@ -220,35 +233,57 @@ table.qp-grid,
       "select line finding menu"
       ". . votes votes"
       ". . details details";
-    padding-inline: 16px;
+    padding-inline: 1rem;
   }
 
   .qp-grid tbody [data-column="select"] {
-    margin-right: 12px;
+    margin-right: 0.75rem;
   }
 
   .qp-grid [data-column="line"] {
-    min-width: 46px;
-    margin-right: 12px;
+    min-width: 2.875rem;
+    margin-right: 0.75rem;
   }
 
   .qp-grid [data-column="votes"] {
     width: auto;
-    margin: 8px 0 0;
+    margin: 0.5rem 0 0;
   }
 
   .qp-grid [data-column="details"] {
     width: auto;
-    margin: 4px 0 0;
+    margin: 0.25rem 0 0;
   }
 
   /* Each wraps as a whole where the line holds one of them alone. */
   .qp-grid [data-column="details"] > * {
     display: inline-block;
-    margin-right: 6px;
+    margin-right: 0.375rem;
   }
 
   .qp-grid [data-column="menu"] {
-    margin-left: 8px;
+    margin-left: 0.5rem;
+  }
+}
+
+/* Cramped: the claim takes a line of its own, under its checkbox, its pill and its menu, rather than a column one letter wide. */
+@variant cramped {
+  .qp-grid thead tr:not(.sr-only),
+  .qp-grid tr[data-group] th {
+    padding-inline: 0.5rem;
+  }
+
+  .qp-grid tbody tr:not([data-group]) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "select line menu"
+      "finding finding finding"
+      "votes votes votes"
+      "details details details";
+    padding-inline: 0.5rem;
+  }
+
+  .qp-grid [data-column="line"] {
+    justify-self: start;
   }
 }

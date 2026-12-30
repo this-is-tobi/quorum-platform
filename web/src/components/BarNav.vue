@@ -30,7 +30,7 @@ function to(item: NavItem) {
 function linkClass(item: NavItem) {
   return cn(
     'block rounded-full border-[1.5px] border-transparent font-medium whitespace-nowrap hover:no-underline',
-    props.narrow ? 'px-[12.5px] py-[8.5px]' : 'px-[10.5px] py-[5.5px]',
+    props.narrow ? 'px-[0.78125rem] py-[0.53125rem]' : 'px-[0.65625rem] py-[0.34375rem]',
     item.name === current.value
       ? 'bg-foreground text-card font-semibold forced-colors:border-[Highlight]'
       : 'text-muted-foreground hover:text-foreground forced-colors:border-[Canvas]',

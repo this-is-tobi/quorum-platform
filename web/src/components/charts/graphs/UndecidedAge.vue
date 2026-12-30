@@ -63,12 +63,13 @@ const tableRows = computed<TableRow[]>(() => rows.value.map(row => ({
     </template>
     <template #chart>
       <ul>
-        <li v-for="row in rows" :key="row.key" :title="row.tip" class="grid min-h-8.5 grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-3 text-sm">
+        <li v-for="row in rows" :key="row.key" :title="row.tip" class="grid min-h-8.5 grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-3 text-sm cramped:grid-cols-[minmax(0,1fr)_auto] cramped:gap-y-1.5 cramped:py-1.5">
           <span>{{ row.words }}</span>
-          <div class="flex flex-wrap gap-1">
+          <!-- With no room beside the words, the seats take the row's whole width under them and their figure. -->
+          <div class="flex flex-wrap gap-1 cramped:col-span-2 cramped:row-start-2">
             <StateMark v-for="seat in row.seats" :key="seat" judgement="undecided" :size="14" />
           </div>
-          <component :is="row.to ? RouterLink : 'span'" :to="row.to" :aria-label="row.to ? row.tip : undefined" class="inline-flex min-h-6 min-w-6 items-center justify-end text-inherit">
+          <component :is="row.to ? RouterLink : 'span'" :to="row.to" :aria-label="row.to ? row.tip : undefined" class="inline-flex min-h-6 min-w-6 items-center justify-end whitespace-nowrap text-inherit cramped:col-start-2 cramped:row-start-1">
             <b class="font-[650]">{{ row.count }}</b>
           </component>
         </li>

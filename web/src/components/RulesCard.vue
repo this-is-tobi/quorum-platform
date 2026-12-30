@@ -140,7 +140,7 @@ async function save() {
       </p>
     </div>
 
-    <div class="qp-sheet grid gap-4 px-4.5 py-5 text-card-foreground min-[940px]:px-7 min-[940px]:py-6">
+    <div class="qp-sheet grid gap-4 px-4.5 py-5 text-card-foreground min-[58.75rem]:px-7 min-[58.75rem]:py-6">
       <p v-if="branch === ''">
         {{ rulesCard.noBranch }}
       </p>
@@ -183,7 +183,7 @@ async function save() {
           </FieldError>
         </Field>
         <!-- A picture of the sentence above, which alone says the rule. -->
-        <div v-if="picture" data-picture aria-hidden="true" class="flex flex-wrap items-start gap-y-2 text-[13px]">
+        <div v-if="picture" data-picture aria-hidden="true" class="flex flex-wrap items-start gap-y-2 text-[0.8125rem]">
           <span v-for="ring in picture.rings" :key="ring" class="flex items-start">
             <span data-ring class="flex flex-col items-center gap-1 px-0.5 text-muted-foreground"><RunMark state="unread" />{{ rulesCard.notSeen }}</span>
             <span :class="link" />

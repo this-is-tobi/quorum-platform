@@ -35,14 +35,14 @@ describe('stateMark', () => {
     expect(draw('constructor').html()).toBe(draw('undecided').html())
   })
 
-  it('is hidden from a reader, sized by its attributes, 18 by default, and styled by no attribute', () => {
+  it('is hidden from a reader, sized in rem by its attributes, 18 px at the usual text size by default, and styled by no attribute', () => {
     const wrapper = draw('true')
 
     expect(wrapper.attributes('aria-hidden')).toBe('true')
-    expect(wrapper.attributes('width')).toBe('18')
-    expect(wrapper.attributes('height')).toBe('18')
+    expect(wrapper.attributes('width')).toBe('1.125rem')
+    expect(wrapper.attributes('height')).toBe('1.125rem')
     expect(wrapper.html()).not.toContain('style=')
-    expect(draw('true', 12).attributes()).toMatchObject({ width: '12', height: '12' })
+    expect(draw('true', 12).attributes()).toMatchObject({ width: '0.75rem', height: '0.75rem' })
   })
 
   it('carries the class by which the app\'s own drawings are told from one a result\'s text could make', () => {

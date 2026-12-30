@@ -22,7 +22,7 @@ const wires = useWires(
 </script>
 
 <template>
-  <div ref="deskElement" class="relative grid items-start gap-[30px] min-[940px]:grid-cols-[minmax(0,1fr)_326px] min-[940px]:gap-[70px]">
+  <div ref="deskElement" class="relative grid items-start gap-7.5 min-[58.75rem]:grid-cols-[minmax(0,1fr)_20.375rem] min-[58.75rem]:gap-17.5">
     <slot />
     <div data-slot="panel" class="min-w-0 pt-1">
       <slot name="panel" />

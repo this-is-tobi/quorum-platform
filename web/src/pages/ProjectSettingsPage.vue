@@ -150,7 +150,7 @@ const readOnlyRows = computed(() => project.value === undefined
             {{ settingsWords.slugLead }}<ShownText :text="project.slug" class="font-mono text-foreground" />.
           </p>
         </div>
-        <div class="qp-sheet px-4.5 py-5 text-card-foreground min-[940px]:px-7 min-[940px]:py-6">
+        <div class="qp-sheet px-4.5 py-5 text-card-foreground min-[58.75rem]:px-7 min-[58.75rem]:py-6">
           <dl v-if="!editable" class="grid gap-4 text-sm">
             <div v-for="row in readOnlyRows" :key="row.label" class="grid gap-1">
               <dt class="font-medium">
