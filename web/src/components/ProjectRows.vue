@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { useSession } from '~/composables/useSession'
 import { filterLink } from '~/lib/filters'
 import { afterSlashes, repositoryLink } from '~/lib/repository'
+import { runMark } from '~/lib/run-mark'
 import { countsOf, freeSeats, judged, rowRoom, seatsOf } from '~/lib/seats'
 import { shownText } from '~/lib/shown-text'
 import { noValue } from '~/lib/words/dashboard'
@@ -65,13 +66,6 @@ function halfCircleOf(project: Project): { seating: Seating, label: string } | u
 // A count of nothing is no link: the list it would open is empty.
 function linkOf(counted: Counted) {
   return counted.count > 0 ? filterLink(counted.filter, router) : undefined
-}
-
-function runMark(run: LastRun) {
-  if (run.status === 'read') {
-    return run.gaps ? 'gaps' as const : 'whole' as const
-  }
-  return run.status === 'stored-unread' ? 'unread' as const : 'refused' as const
 }
 
 // What a row says under its counts: what is suppressed, then what is unreviewed, each where there is any.

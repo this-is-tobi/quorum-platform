@@ -197,23 +197,25 @@ test('draws the claims of a CI run as text, whatever the corpus puts in them, an
     // No repository of the corpus is the shape of one, so the run has no link to a forge at all.
     markRunAsCI(ciProject, 1, { ...githubJob, repository: input, workflow: input, ref: input, event: input, commit: input, actor: input, runnerEnvironment: input })
     await page.goto(`/projects/${ciProject}/runs/1`)
-    const provenance = page.locator('[data-slot="run-provenance"]')
-    await expect(provenance, name).toContainText('What CI says it ran')
-    await expect(provenance.locator('p').first(), name).toContainText(`from CI on github.com: ${input} · `)
-    await expect(provenance.locator('p').first(), name).toContainText(` · commit ${input.slice(0, 7)} · run 1234 attempt 1`)
+    const lines = page.locator('[data-slot="run-provenance"] p')
+    const note = page.getByText('What CI says it ran:')
+    await expect(note, name).toBeVisible()
+    await expect(lines.nth(0), name).toContainText(`${input}, `)
+    await expect(lines.nth(1), name).toContainText(`${input}, commit ${input.slice(0, 7)}`)
+    await expect(lines.nth(2), name).toHaveText('run 1234 attempt 1 on github.com')
     expect(await page.evaluate(reachable), name).toEqual(noneBut([]))
 
     // A repository of the shape, with the corpus in the rest: what the text says changes no address of the line.
     markRunAsCI(ciProject, 1, { ...githubJob, repository: `example/${ciProject}`, workflow: input, ref: input, event: input, actor: input, runnerEnvironment: input })
     await page.goto(`/projects/${ciProject}/runs/1`)
-    await expect(provenance, name).toContainText('What CI says it ran')
-    await expect(provenance.locator('p').first(), name).toContainText(` · ${input} · commit 1f3a9c2 · `)
+    await expect(note, name).toBeVisible()
+    await expect(lines.nth(1), name).toContainText(`${input}, commit 1f3a9c2`)
     expect(await page.evaluate(reachable), name).toEqual(noneBut([ciRepository(), `${ciRepository()}/commit/${githubJob.commit}`, `${ciRepository()}/actions/runs/1234/attempts/1`]))
   }
 
   // The runs' list says the event in a few words, and draws the corpus as text there as well.
   await page.goto(`/projects/${ciProject}/runs`)
-  await expect(page.locator('td[data-label="Provenance"]').first()).toBeVisible()
+  await expect(page.locator('td[data-label="What it read"]').first()).toBeVisible()
   expect(await page.evaluate(reachable)).toEqual(noneBut([]))
   expect(dialogs).toEqual([])
   expect(offOrigin).toEqual([])

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asOf, commitWords, compactCount, count, countInWords, dollars, duration, durationTick, localDateTime, localTime, numbered, plural, relativeTime, sizeWords, startingCapital, usd } from './values'
+import { asOf, commitWords, compactCount, count, counted, countInWords, dollars, duration, durationTick, localDateTime, localTime, numbered, plural, relativeTime, sizeWords, startingCapital, usd } from './values'
 
 describe('duration', () => {
   it.each([
@@ -179,6 +179,17 @@ describe('numbered', () => {
   it('writes a run\'s or a finding\'s number with its hash', () => {
     expect(numbered(16)).toBe('#16')
     expect(numbered(1204)).toBe('#1204')
+  })
+})
+
+describe('counted', () => {
+  it.each([
+    [0, '0 findings'],
+    [1, '1 finding'],
+    [2, '2 findings'],
+    [1204, '1,204 findings'],
+  ])('groups %i in threes beside its noun', (n, words) => {
+    expect(counted(n, 'finding')).toBe(words)
   })
 })
 

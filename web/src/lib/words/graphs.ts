@@ -268,7 +268,7 @@ export function usageDescription(run: number, durationMs: number): string {
   return `Run #${run} took ${duration(durationMs)}.`
 }
 
-/** The legend of the coverage: the three pieces of a column, in the count ramp. */
+/** The legend of the coverage: the three pieces of a column, as of a run's own bar. */
 export const coverageLegend = { whole: 'reviewed whole', part: 'in part', left: 'not reviewed' } as const
 
 /** A column's tooltip: how many of the run's files it reviewed whole, then which run, how many in part and not reviewed, and how many a gap names. */

@@ -41,9 +41,6 @@
   --qp-not-exploitable: #8250df;
   --qp-false: #6a737d;
   --qp-count: #1f2328;
-  --qp-ramp-1: #d1d9e0;
-  --qp-ramp-2: #818b98;
-  --qp-ramp-3: #1f2328;
   --qp-good: #1a7f37;
   --qp-on: #ffffff;
 }
@@ -79,9 +76,6 @@
   --qp-not-exploitable: #ab7df8;
   --qp-false: #8b949e;
   --qp-count: #f0f6fc;
-  --qp-ramp-1: #30363d;
-  --qp-ramp-2: #6b727c;
-  --qp-ramp-3: #f0f6fc;
   --qp-good: #3fb950;
   --qp-on: #0d1117;
 }
@@ -117,9 +111,6 @@
   --qp-not-exploitable: #512598;
   --qp-false: #454c54;
   --qp-count: #010409;
-  --qp-ramp-1: #59636e;
-  --qp-ramp-2: #454c54;
-  --qp-ramp-3: #010409;
   --qp-good: #024c1a;
   --qp-on: #ffffff;
 }
@@ -155,9 +146,6 @@
   --qp-not-exploitable: #cba6ff;
   --qp-false: #b7bdc8;
   --qp-count: #ffffff;
-  --qp-ramp-1: #9198a1;
-  --qp-ramp-2: #b7bdc8;
-  --qp-ramp-3: #ffffff;
   --qp-good: #4ae168;
   --qp-on: #010409;
 }
@@ -194,9 +182,6 @@
     --qp-not-exploitable: #ab7df8;
     --qp-false: #8b949e;
     --qp-count: #f0f6fc;
-    --qp-ramp-1: #30363d;
-    --qp-ramp-2: #6b727c;
-    --qp-ramp-3: #f0f6fc;
     --qp-good: #3fb950;
     --qp-on: #0d1117;
   }
@@ -234,9 +219,6 @@
     --qp-not-exploitable: #512598;
     --qp-false: #454c54;
     --qp-count: #010409;
-    --qp-ramp-1: #59636e;
-    --qp-ramp-2: #454c54;
-    --qp-ramp-3: #010409;
     --qp-good: #024c1a;
     --qp-on: #ffffff;
   }
@@ -274,9 +256,6 @@
     --qp-not-exploitable: #cba6ff;
     --qp-false: #b7bdc8;
     --qp-count: #ffffff;
-    --qp-ramp-1: #9198a1;
-    --qp-ramp-2: #b7bdc8;
-    --qp-ramp-3: #ffffff;
     --qp-good: #4ae168;
     --qp-on: #010409;
   }
@@ -314,9 +293,6 @@
     --qp-not-exploitable: #cba6ff;
     --qp-false: #b7bdc8;
     --qp-count: #ffffff;
-    --qp-ramp-1: #9198a1;
-    --qp-ramp-2: #b7bdc8;
-    --qp-ramp-3: #ffffff;
     --qp-good: #4ae168;
     --qp-on: #010409;
   }
@@ -354,9 +330,6 @@
     --qp-not-exploitable: #cba6ff;
     --qp-false: #b7bdc8;
     --qp-count: #ffffff;
-    --qp-ramp-1: #9198a1;
-    --qp-ramp-2: #b7bdc8;
-    --qp-ramp-3: #ffffff;
     --qp-good: #4ae168;
     --qp-on: #010409;
   }

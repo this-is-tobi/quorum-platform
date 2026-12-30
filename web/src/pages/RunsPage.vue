@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
-import { Clock, OctagonX, TriangleAlert, Upload } from '@lucide/vue'
+import { Upload } from '@lucide/vue'
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import RunCost from '~/components/charts/graphs/RunCost.vue'
 import RunCoverage from '~/components/charts/graphs/RunCoverage.vue'
+import RunMark from '~/components/marks/RunMark.vue'
 import PageHead from '~/components/PageHead.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
 import ShownText from '~/components/ShownText.vue'
-import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '~/components/ui/empty'
 import { TableRow as Row, Table, TableBody, TableCaption, TableCell, TableHead, TableHeader } from '~/components/ui/table'
@@ -20,17 +20,18 @@ import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { api } from '~/lib/api'
 import { focusLost } from '~/lib/focus'
+import { sheetGraph } from '~/lib/graph-sheet'
+import { runMark } from '~/lib/run-mark'
 import { uploadResult } from '~/lib/words/dashboard'
-import { noRunsYet, runCells, runsColumns, runsLine, runsNone, runsTable, runsTitle, showMoreRuns, statusBadge } from '~/lib/words/runs'
+import { coveredAndCost, noRunsYet, runCells, runsColumns, runsLine, runsTable, runsTitle, showMoreRuns } from '~/lib/words/runs'
 import { numbered } from '~/lib/words/values'
 
 /**
- * A project's runs (the design's 5.6): the time and tokens of each run beside its coverage, then the runs, the newest
- * first, a page at a time. A row is a run with where its diff came from, its release, who sent it (the person who uploaded it, or
- * what started the CI job that submitted it), when it arrived, what it kept, its
- * gaps, its time and its tokens, and opens the run by the link in its first cell; a run stored and not read, or refused
- * when it was read, says so in a badge. The platform bounds a page, and the button reads the next one. The page is
- * another project's the moment the address says so: what it drew, and every answer on its way, is dropped.
+ * A project's runs (the design's 5.6), the newest first, a page at a time, then what they covered and cost. A row is a
+ * run with what it read and who sent it (the person who uploaded it, or what started the CI job that submitted it), its
+ * release, when it arrived, its time and tokens, what it kept and how much of that is new, and its state by its mark and
+ * in words; it opens the run by the link in its first cell. The platform bounds a page, and the button reads the next one.
+ * The page is another project's the moment the address says so: what it drew, and every answer on its way, is dropped.
  */
 type Page = components['schemas']['RunPage']
 
@@ -116,156 +117,153 @@ function readMore() {
   })
 }
 
-const line = computed(() => counts.value === undefined ? '' : runsLine(name.value, counts.value.total, counts.value.storedUnread, counts.value.refused))
+const line = computed(() => counts.value === undefined ? '' : runsLine(counts.value.total, counts.value.storedUnread, counts.value.refused))
 const listed = computed(() => !load.pending.value && !load.error.value)
 const none = computed(() => listed.value && rows.value.length === 0)
 const table = computed(() => runsTable(name.value))
-const lines = computed(() => rows.value.map(row => ({ row, cells: runCells(row), badge: statusBadge(row.status) })))
+const lines = computed(() => rows.value.map(row => ({ row, cells: runCells(row), mark: runMark(row) })))
 
-const heading = 'text-muted-foreground text-xs/4 font-medium tracking-[0.04em] uppercase'
-const quiet = 'text-muted-foreground'
+const soft = 'text-muted-foreground'
 </script>
 
 <template>
-  <section class="flex flex-col gap-6">
-    <PageHead :title="runsTitle">
-      <template #lead>
-        <p v-if="line">
-          <ShownText :text="line" />
-        </p>
-      </template>
-      <template #actions>
-        <Button v-if="mayUpload" as-child variant="outline">
-          <RouterLink :to="{ name: 'upload', params: { project } }">
-            <Upload aria-hidden="true" />
-            {{ uploadResult }}
-          </RouterLink>
-        </Button>
-      </template>
-    </PageHead>
+  <section class="flex flex-col gap-11">
+    <div class="flex flex-col gap-5">
+      <PageHead :title="runsTitle">
+        <template #lead>
+          <p v-if="line">
+            {{ line }}
+          </p>
+        </template>
+        <template #actions>
+          <Button v-if="mayUpload" as-child>
+            <RouterLink :to="{ name: 'upload', params: { project } }">
+              {{ uploadResult }}
+            </RouterLink>
+          </Button>
+        </template>
+      </PageHead>
 
-    <div v-if="!none" class="grid items-start gap-4 lg:grid-cols-2">
-      <RunCost :project="project" />
-      <RunCoverage :project="project" />
-    </div>
-
-    <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
-    <p v-else-if="load.words.value" role="status" class="text-sm text-muted-foreground">
-      <ShownText :text="load.words.value" />
-    </p>
-
-    <Empty v-else-if="none">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Upload />
-        </EmptyMedia>
-        <EmptyTitle>{{ noRunsYet.title }}</EmptyTitle>
-        <EmptyDescription>{{ noRunsYet.description }}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent v-if="mayUpload">
-        <Button as-child variant="outline" size="sm">
-          <RouterLink :to="{ name: 'upload', params: { project } }">
-            {{ uploadResult }}
-          </RouterLink>
-        </Button>
-      </EmptyContent>
-    </Empty>
-
-    <section v-else-if="listed" ref="listing" :aria-label="table.label" class="qp-sheet text-card-foreground">
-      <Table class="qp-stack">
-        <TableCaption class="sr-only">
-          <ShownText :text="table.caption" />
-        </TableCaption>
-        <TableHeader>
-          <Row>
-            <TableHead scope="col" :class="heading">
-              {{ runsColumns.run }}
-            </TableHead>
-            <TableHead scope="col" :class="heading">
-              {{ runsColumns.source }}
-            </TableHead>
-            <TableHead scope="col" :class="heading">
-              {{ runsColumns.quorum }}
-            </TableHead>
-            <TableHead scope="col" :class="heading">
-              {{ runsColumns.provenance }}
-            </TableHead>
-            <TableHead scope="col" :class="heading">
-              {{ runsColumns.received }}
-            </TableHead>
-            <TableHead scope="col" :class="heading">
-              {{ runsColumns.kept }}
-            </TableHead>
-            <TableHead scope="col" :class="heading">
-              {{ runsColumns.gaps }}
-            </TableHead>
-            <TableHead scope="col" class="text-right" :class="heading">
-              {{ runsColumns.took }}
-            </TableHead>
-            <TableHead scope="col" :class="heading">
-              {{ runsColumns.tokens }}
-            </TableHead>
-            <TableHead scope="col" :class="heading">
-              <span class="sr-only">{{ runsColumns.status }}</span>
-            </TableHead>
-          </Row>
-        </TableHeader>
-        <TableBody>
-          <Row v-for="{ row, cells, badge } in lines" :key="row.number" class="h-(--qp-row)">
-            <TableHead scope="row">
-              <RouterLink :to="{ name: 'run', params: { project, run: row.number } }" class="inline-flex min-h-6 min-w-6 items-center text-foreground hover:text-link">
-                {{ numbered(row.number) }}
-              </RouterLink>
-            </TableHead>
-            <TableCell :data-label="runsColumns.source" class="font-mono whitespace-nowrap" :class="cells.source === '' && quiet">
-              <ShownText :text="cells.source === '' ? runsNone.dash : cells.source" />
-            </TableCell>
-            <TableCell :data-label="runsColumns.quorum" class="font-mono">
-              <ShownText :text="row.quorumVersion" />
-            </TableCell>
-            <TableCell :data-label="runsColumns.provenance" class="whitespace-normal wrap-anywhere">
-              <ShownText :text="cells.provenance" />
-            </TableCell>
-            <TableCell :data-label="runsColumns.received" class="whitespace-nowrap">
-              <RelativeTime :at="row.receivedAt" :now="now" />
-            </TableCell>
-            <TableCell :data-label="runsColumns.kept" :class="cells.quiet.kept && quiet">
-              {{ cells.kept }}
-            </TableCell>
-            <TableCell :data-label="runsColumns.gaps" :class="cells.quiet.gaps && quiet">
-              <span v-if="cells.gaps.count > 0" class="inline-flex items-center gap-1">
-                <TriangleAlert class="size-3.5 text-(--qp-undecided)" aria-hidden="true" />
-                {{ cells.gaps.text }}
-              </span>
-              <template v-else>
-                {{ cells.gaps.text }}
-              </template>
-            </TableCell>
-            <TableCell :data-label="runsColumns.took" class="text-right tabular-nums" :class="cells.quiet.took && quiet">
-              {{ cells.took }}
-            </TableCell>
-            <TableCell :data-label="runsColumns.tokens" class="whitespace-nowrap" :class="cells.quiet.tokens && quiet">
-              {{ cells.tokens }}
-            </TableCell>
-            <TableCell :data-label="badge ? runsColumns.status : undefined">
-              <Badge v-if="badge" variant="status" :tone="badge.tone">
-                <Clock v-if="badge.icon === 'clock'" aria-hidden="true" />
-                <OctagonX v-else aria-hidden="true" />
-                {{ badge.label }}
-              </Badge>
-            </TableCell>
-          </Row>
-        </TableBody>
-      </Table>
-    </section>
-
-    <div v-if="listed && next" class="flex flex-col items-center gap-2">
-      <Button variant="outline" :busy="more.pending.value" @click="readMore">
-        {{ showMoreRuns }}
-      </Button>
-      <p v-if="more.words.value" role="status" class="text-sm text-muted-foreground">
-        <ShownText :text="more.words.value" />
+      <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
+      <p v-else-if="load.words.value" role="status" class="text-sm text-muted-foreground">
+        <ShownText :text="load.words.value" />
       </p>
+
+      <Empty v-else-if="none">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Upload />
+          </EmptyMedia>
+          <EmptyTitle>{{ noRunsYet.title }}</EmptyTitle>
+          <EmptyDescription>{{ noRunsYet.description }}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent v-if="mayUpload">
+          <Button as-child variant="outline" size="sm">
+            <RouterLink :to="{ name: 'upload', params: { project } }">
+              {{ uploadResult }}
+            </RouterLink>
+          </Button>
+        </EmptyContent>
+      </Empty>
+
+      <section v-else-if="listed" ref="listing" :aria-label="table.label" class="qp-sheet px-0 py-1.5 text-card-foreground min-[940px]:px-4.5">
+        <Table class="qp-stack-wide">
+          <TableCaption class="sr-only">
+            <ShownText :text="table.caption" />
+          </TableCaption>
+          <TableHeader>
+            <Row>
+              <TableHead scope="col">
+                {{ runsColumns.run }}
+              </TableHead>
+              <TableHead scope="col">
+                {{ runsColumns.read }}
+              </TableHead>
+              <TableHead scope="col">
+                {{ runsColumns.quorum }}
+              </TableHead>
+              <TableHead scope="col">
+                {{ runsColumns.when }}
+              </TableHead>
+              <TableHead scope="col" class="text-right">
+                {{ runsColumns.took }}
+              </TableHead>
+              <TableHead scope="col">
+                {{ runsColumns.tokens }}
+              </TableHead>
+              <TableHead scope="col" class="text-right">
+                {{ runsColumns.kept }}
+              </TableHead>
+              <TableHead scope="col" class="text-right">
+                {{ runsColumns.new }}
+              </TableHead>
+              <TableHead scope="col">
+                {{ runsColumns.state }}
+              </TableHead>
+            </Row>
+          </TableHeader>
+          <TableBody>
+            <Row v-for="{ row, cells, mark } in lines" :key="row.number" class="h-(--qp-row)">
+              <TableHead scope="row">
+                <RouterLink :to="{ name: 'run', params: { project, run: row.number } }" class="inline-flex min-h-6 min-w-6 items-center font-semibold underline underline-offset-3">
+                  {{ numbered(row.number) }}
+                </RouterLink>
+              </TableHead>
+              <TableCell :data-label="runsColumns.read" class="whitespace-normal wrap-anywhere">
+                <div>
+                  <!-- A source that is missing is a sign or a word, and in the code's face its dash reads as a hyphen. -->
+                  <ShownText :text="cells.source" class="block" :class="cells.quiet.source ? soft : 'font-mono'" />
+                  <ShownText :text="cells.sender" class="block text-muted-foreground" />
+                </div>
+              </TableCell>
+              <TableCell :data-label="runsColumns.quorum">
+                <ShownText :text="row.quorumVersion" class="font-mono" />
+              </TableCell>
+              <TableCell :data-label="runsColumns.when">
+                <RelativeTime :at="row.receivedAt" :now="now" />
+              </TableCell>
+              <TableCell :data-label="runsColumns.took" class="text-right tabular-nums" :class="cells.quiet.took && soft">
+                {{ cells.took }}
+              </TableCell>
+              <TableCell :data-label="runsColumns.tokens" :class="cells.quiet.tokens && soft">
+                {{ cells.tokens }}
+              </TableCell>
+              <TableCell :data-label="runsColumns.kept" class="text-right tabular-nums" :class="cells.quiet.kept && soft">
+                {{ cells.kept }}
+              </TableCell>
+              <TableCell :data-label="runsColumns.new" class="text-right tabular-nums" :class="cells.quiet.new && soft">
+                {{ cells.new }}
+              </TableCell>
+              <TableCell :data-label="runsColumns.state">
+                <span class="inline-flex items-baseline gap-2">
+                  <RunMark :state="mark" class="self-center" />
+                  {{ cells.state }}
+                </span>
+              </TableCell>
+            </Row>
+          </TableBody>
+        </Table>
+      </section>
+
+      <div v-if="listed && next" class="flex flex-col items-center gap-2">
+        <Button variant="outline" :busy="more.pending.value" @click="readMore">
+          {{ showMoreRuns }}
+        </Button>
+        <p v-if="more.words.value" role="status" class="text-sm text-muted-foreground">
+          <ShownText :text="more.words.value" />
+        </p>
+      </div>
     </div>
+
+    <!-- Held back while the list is read, or they stand where the table will be and then jump down; their reads go on. -->
+    <section v-if="!none" v-show="!load.pending.value" class="min-w-0">
+      <h2 class="qp-heading mb-3">
+        {{ coveredAndCost }}
+      </h2>
+      <div class="qp-sheet grid px-4 sm:px-7 min-[940px]:grid-cols-2">
+        <RunCost :project="project" level="h3" surface="none" :class="sheetGraph" />
+        <RunCoverage :project="project" level="h3" surface="none" :class="sheetGraph" />
+      </div>
+    </section>
   </section>
 </template>

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import RunCost from '~/components/charts/graphs/RunCost.vue'
 import RunCoverage from '~/components/charts/graphs/RunCoverage.vue'
+import RunMark from '~/components/marks/RunMark.vue'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { fakePlatform, problem } from '~/test/platform'
@@ -72,6 +73,9 @@ async function page(me: Me = admin) {
 
 const answer = (rows: Row[], next?: string, total = rows.length) => new Response(JSON.stringify({ rows, next, counts: counts(total) }), { headers: { 'content-type': 'application/json' } })
 const numbers = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('tbody tr th a').map(link => link.text())
+// A cell's words; a cell of two lines gives them apart.
+const cellsOf = (tr: ReturnType<ReturnType<typeof mount>['find']>) => tr.findAll('td').map(cell => cell.findAll('[data-shown-text]').length > 1 ? cell.findAll('[data-shown-text]').map(line => line.text()) : cell.text())
+const marks = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('tbody tr').map(tr => tr.findComponent(RunMark).props('state'))
 
 beforeEach(() => {
   fake = fakePlatform()
@@ -88,33 +92,35 @@ afterEach(() => {
 })
 
 describe('runsPage', () => {
-  it('writes its title, and a line of the project, its runs, and those stored and not read or refused', async () => {
+  it('writes its title, and a line of its runs and those not read or refused, without the project the bar says', async () => {
     fake.answer(platformPath, { body: { rows: [row(3), unread(2), row(1, { status: 'refused' })], counts: counts(3, 1, 1) } })
     const { wrapper } = await page()
 
     expect(wrapper.find('h1').text()).toBe('Runs')
-    expect(wrapper.find('header p').text()).toBe('example-project · 3 runs · 1 stored, not read · 1 refused when read')
+    expect(wrapper.find('header p').text()).toBe('3 runs · 1 stored, not read · 1 refused when read')
   })
 
-  it('names the project as the rest of the app does, in its line and in the name of its table', async () => {
+  it('names the project as the rest of the app does in the name of its table', async () => {
     fake.answer('GET /v1/projects', { body: [{ slug: 'example-project', name: 'Example shop', repository: 'https://git.example.com/acme/shop', defaultBranch: 'main', createdAt: '2026-12-01T10:00:00Z' }] })
     fake.answer(platformPath, { body: { rows: [row(1)], counts: counts(1) } })
     await useProjects().reload()
     const { wrapper } = await page()
 
-    expect(wrapper.find('header p').text()).toBe('Example shop · 1 run')
+    expect(wrapper.find('header p').text()).toBe('1 run')
     expect(wrapper.find('section[aria-label="Runs of Example shop"]').exists()).toBe(true)
     expect(wrapper.find('caption').text()).toBe('Runs of Example shop, newest first')
     expect(wrapper.find('header a').attributes('href')).toBe('/projects/example-project/upload')
   })
 
-  it('offers an upload to whoever may upload, and to nobody else', async () => {
+  it('offers an upload as the page\'s one button to whoever may upload, and to nobody else', async () => {
     fake.answer(platformPath, { body: { rows: [row(1)], counts: counts(1) } })
     const { wrapper } = await page()
-    const upload = wrapper.find('header a')
+    const upload = wrapper.findAll('header [data-slot="button"]')
 
-    expect(upload.text()).toBe('Upload a result')
-    expect(upload.attributes('href')).toBe('/projects/example-project/upload')
+    expect(upload.map(button => button.text())).toEqual(['Upload a result'])
+    expect(upload[0]!.attributes('href')).toBe('/projects/example-project/upload')
+    // The filled button, which is the kit's default.
+    expect(upload[0]!.attributes('data-variant')).toBeUndefined()
 
     wrapper.unmount()
     mounted = undefined
@@ -129,34 +135,74 @@ describe('runsPage', () => {
     expect(wrapper.find('header a').exists()).toBe(false)
   })
 
-  it('draws the time and tokens beside the coverage, each reading the project\'s runs', async () => {
+  it('draws the runs first, then the two graphs under their heading, each reading the project\'s runs', async () => {
     fake.answer(platformPath, { body: { rows: [row(1)], counts: counts(1) } })
     const { wrapper } = await page()
 
     expect(wrapper.findAllComponents(RunCost)).toHaveLength(1)
     expect(wrapper.findAllComponents(RunCoverage)).toHaveLength(1)
-    expect(wrapper.findAll('h2').map(title => title.text())).toEqual(['Time and tokens per run', 'Coverage of each run'])
+    expect(wrapper.findAll('h2').map(title => title.text())).toEqual(['What they covered and cost'])
+    expect(wrapper.findAll('h3').map(title => title.text())).toEqual(['Time and tokens per run', 'Coverage of each run'])
+    expect(wrapper.find('table').element.compareDocumentPosition(wrapper.find('h2').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(fake.made('GET /v1/stats/runs').map(request => new URL(request.url).searchParams.get('project'))).toEqual(['example-project', 'example-project'])
   })
 
+  const graphsHeading = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('h2').find(title => title.text() === 'What they covered and cost')!
+
+  it('holds the graphs back while the list is read, so that they never stand where the table will be, their reads under way', async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    platform.current = async (request) => {
+      if (new URL(request.url).pathname === '/v1/projects/example-project/runs') {
+        await held
+        return answer([row(1)])
+      }
+      return fake.fetch(request)
+    }
+    const { wrapper } = await page()
+
+    expect(graphsHeading(wrapper).isVisible()).toBe(false)
+    expect(fake.made('GET /v1/stats/runs')).toHaveLength(2)
+
+    release()
+    await flushPromises()
+
+    expect(graphsHeading(wrapper).isVisible()).toBe(true)
+  })
+
+  it('draws the graphs of a list that did not load', async () => {
+    fake.answer(platformPath, problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    const { wrapper } = await page()
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect(graphsHeading(wrapper).isVisible()).toBe(true)
+  })
+
   it('draws the runs as a table of the design\'s columns, newest first, each leading to its run by the link of its first cell', async () => {
-    fake.answer(platformPath, { body: { rows: [row(3, { gaps: 2 }), row(2, { view: 'public', tokensIn: undefined, tokensOut: undefined }), unread(1)], counts: counts(3, 1) } })
+    fake.answer(platformPath, { body: { rows: [row(3, { gaps: 2 }), row(2, { view: 'public', new: 0, tokensIn: undefined, tokensOut: undefined }), row(1)], counts: counts(3) } })
     const { wrapper } = await page()
     const rows = wrapper.findAll('tbody tr')
 
     expect(wrapper.find('table caption').text()).toBe('Runs of example-project, newest first')
     expect(wrapper.find('section[aria-label="Runs of example-project"]').exists()).toBe(true)
-    expect(wrapper.findAll('thead th').map(cell => cell.text())).toEqual(['Run', 'Source', 'quorum', 'Provenance', 'Received', 'Kept', 'Gaps', 'Took', 'Tokens', 'Status'])
-    expect(wrapper.find('table').classes()).toContain('qp-stack')
+    expect(wrapper.findAll('thead th').map(cell => cell.text())).toEqual(['Run', 'What it read', 'quorum', 'When', 'Took', 'Tokens', 'Kept', 'New', 'State'])
+    // A row becomes a block with each cell's name under 940px, not only on a phone.
+    expect(wrapper.find('table').classes()).toContain('qp-stack-wide')
     expect(rows.map(tr => tr.find('th').attributes('scope'))).toEqual(['row', 'row', 'row'])
     expect(rows.map(tr => tr.find('th a').attributes('href'))).toEqual(['/projects/example-project/runs/3', '/projects/example-project/runs/2', '/projects/example-project/runs/1'])
-    expect(rows[0]!.findAll('td').map(cell => cell.text())).toEqual(['range aaaaaaa...ccccccc', '0.18.0', 'uploaded by Ada', '2h ago', '3 · 2 new', '2', '7m48s', '412k in · 61k out', ''])
-    expect(rows[0]!.findAll('td').map(cell => cell.attributes('data-label'))).toEqual(['Source', 'quorum', 'Provenance', 'Received', 'Kept', 'Gaps', 'Took', 'Tokens', undefined])
-    expect(rows[1]!.findAll('td').map(cell => cell.text()).slice(4, 8)).toEqual(['2 · 1 new', 'none', '7m48s', 'withheld'])
+    expect(cellsOf(rows[0]!)).toEqual([['range aaaaaaa...ccccccc', 'uploaded by Ada'], '0.18.0', '2h ago', '7m48s', '412k in · 61k out', '3', '2', '2 gaps'])
+    expect(rows[0]!.findAll('td').map(cell => cell.attributes('data-label'))).toEqual(['What it read', 'quorum', 'When', 'Took', 'Tokens', 'Kept', 'New', 'State'])
+    expect(cellsOf(rows[1]!).slice(4)).toEqual(['withheld', '2', '0', 'read whole'])
+    // A zero is soft.
+    expect(rows[1]!.find('td[data-label="New"]').classes()).toContain('text-muted-foreground')
+    expect(rows[1]!.find('td[data-label="Kept"]').classes()).not.toContain('text-muted-foreground')
     expect(rows.every(tr => tr.classes().includes('h-(--qp-row)'))).toBe(true)
+    expect(marks(wrapper)).toEqual(['gaps', 'whole', 'whole'])
   })
 
-  it('says in each row who sent the run: the person who uploaded it, or what started the CI job that submitted it', async () => {
+  it('says in each row who sent the run, under what it read: the person who uploaded it, or what started the CI job', async () => {
     const ci = { forge: 'github', host: 'github.com', repository: 'example/project', repositoryId: 74, workflow: '.github/workflows/quorum.yml', ref: 'refs/heads/main', event: 'push', commit: 'd'.repeat(40), runId: 1234, runAttempt: 1 }
     const hostile = `<img src=x>${String.fromCharCode(0x202E)}`
     fake.answer(platformPath, { body: { rows: [
@@ -167,23 +213,22 @@ describe('runsPage', () => {
     ], counts: counts(4) } })
     const { wrapper } = await page()
 
-    const cells = wrapper.findAll('tbody tr').map(tr => tr.find('td[data-label="Provenance"]'))
-    expect(cells.map(cell => cell.text())).toEqual(['CI · pull request 231', 'CI · push to main', 'uploaded by <img src=x><U+202E>', 'uploaded by Ada'])
-    expect(cells[2]!.find('[data-shown-text]').exists()).toBe(true)
+    const senders = wrapper.findAll('tbody tr').map(tr => tr.find('td[data-label="What it read"]').findAll('[data-shown-text]')[1]!.text())
+    expect(senders).toEqual(['CI · pull request 231', 'CI · push to main', 'uploaded by <img src=x><U+202E>', 'uploaded by Ada'])
     expect(wrapper.find('tbody img').exists()).toBe(false)
-    expect(wrapper.find('tbody td[data-label="Provenance"] a').exists()).toBe(false)
+    expect(wrapper.find('tbody td[data-label="What it read"] a').exists()).toBe(false)
   })
 
-  it('draws a run stored and not read with dashes and its badge, and a refused one with its own', async () => {
+  it('draws a run stored and not read, and a refused one, with dashes, their state and their mark', async () => {
     fake.answer(platformPath, { body: { rows: [unread(2), row(1, { status: 'refused', gaps: undefined })], counts: counts(2, 1, 1) } })
     const { wrapper } = await page()
     const rows = wrapper.findAll('tbody tr')
 
-    expect(rows[0]!.findAll('td').map(cell => cell.text())).toEqual(['—', '9.0.0', 'uploaded by Ada', '2h ago', '—', '—', '—', '—', 'stored, not read'])
-    expect(rows[0]!.find('td:last-child').attributes('data-label')).toBe('Status')
+    expect(cellsOf(rows[0]!)).toEqual([['—', 'uploaded by Ada'], '9.0.0', '2h ago', '—', '—', '—', '—', 'stored, not read'])
+    expect(rows[0]!.find('td:last-child').attributes('data-label')).toBe('State')
     expect(rows[1]!.find('td:last-child').text()).toBe('refused when read')
-    expect(rows[0]!.find('[data-slot="badge"] svg').classes()).toContain('lucide-clock')
-    expect(rows[1]!.find('[data-slot="badge"] svg').classes()).toContain('lucide-octagon-x')
+    expect(marks(wrapper)).toEqual(['unread', 'refused'])
+    expect(rows[0]!.findComponent(RunMark).attributes('aria-hidden')).toBe('true')
   })
 
   it('writes the time a run arrived in a native title, as every relative time is', async () => {
@@ -213,7 +258,7 @@ describe('runsPage', () => {
     expect(wrapper.text()).not.toContain('Show more runs')
     // The button leaves with the last page: the focus goes to the first row it added, never to the body.
     expect(document.activeElement).toBe(wrapper.findAll('tbody tr th a')[2]!.element)
-    expect(wrapper.find('header p').text()).toBe('example-project · 3 runs')
+    expect(wrapper.find('header p').text()).toBe('3 runs')
   })
 
   it('keeps the focus on the button while a page that is not the last one arrives', async () => {
@@ -239,6 +284,8 @@ describe('runsPage', () => {
     expect(wrapper.find('[data-slot="empty"] a').text()).toBe('Upload a result')
     expect(wrapper.find('table').exists()).toBe(false)
     expect(wrapper.findComponent(RunCost).exists()).toBe(false)
+    // No heading over nothing.
+    expect(wrapper.find('h2').exists()).toBe(false)
   })
 
   it('offers the viewer no upload where there is no run', async () => {
@@ -314,7 +361,7 @@ describe('runsPage', () => {
       await router.push('/projects/other/runs')
       await flushPromises()
       expect(numbers(wrapper)).toEqual(['#9'])
-      expect(wrapper.find('header p').text()).toBe('other · 1 run')
+      expect(wrapper.find('header p').text()).toBe('1 run')
 
       release()
       await flushPromises()
@@ -346,7 +393,7 @@ describe('runsPage', () => {
         return answer([row(3), row(2)], 'Mg', 40)
       }
       const { wrapper, router } = await page()
-      expect(wrapper.find('header p').text()).toBe('example-project · 40 runs')
+      expect(wrapper.find('header p').text()).toBe('40 runs')
 
       await router.push('/projects/other/runs')
       await flushPromises()

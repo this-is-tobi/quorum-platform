@@ -24,7 +24,7 @@ import {
   manageAction,
   nameInvalid,
   noBinding,
-  provenanceLine,
+  provenanceLines,
   provenanceNote,
   provenanceShort,
   removeBody,
@@ -284,57 +284,63 @@ describe('what a CI job\'s event reads as', () => {
 })
 
 describe('a CI run\'s provenance', () => {
-  it('says its note under the line', () => {
+  it('says its note under the lines', () => {
     expect(provenanceNote).toBe('What CI says it ran: the platform checked which job submitted, not what it ran.')
   })
 
-  it('reads a push to a branch, with its repository, commit and run linked', () => {
-    expect(provenanceLine(claims)).toEqual([
-      { text: 'from CI on github.com: ' },
-      { text: 'example/project', href: repo },
-      { text: ' · quorum.yml · push to main · ' },
-      { text: 'commit 1f3a9c2', href: `${repo}/commit/${sha}` },
-      { text: ' · ' },
-      { text: 'run 1234 attempt 1', href: `${repo}/actions/runs/1234/attempts/1` },
+  const said = (c: typeof claims) => provenanceLines(c).map(textOf)
+
+  it('says a push to a branch in three lines, with its repository, commit and run linked', () => {
+    expect(provenanceLines(claims)).toEqual([
+      [{ text: 'example/project', href: repo }, { text: ', quorum.yml' }],
+      [{ text: 'push to main, ' }, { text: 'commit 1f3a9c2', href: `${repo}/commit/${sha}` }],
+      [{ text: 'run 1234 attempt 1', href: `${repo}/actions/runs/1234/attempts/1` }, { text: ' on github.com' }],
     ])
-    expect(textOf(provenanceLine(claims))).toBe('from CI on github.com: example/project · quorum.yml · push to main · commit 1f3a9c2 · run 1234 attempt 1')
+    expect(said(claims)).toEqual(['example/project, quorum.yml', 'push to main, commit 1f3a9c2', 'run 1234 attempt 1 on github.com'])
   })
 
   it('reads a push of a tag', () => {
-    expect(textOf(provenanceLine(claimed({ ref: 'refs/tags/v1.2.0' })))).toBe('from CI on github.com: example/project · quorum.yml · push of tag v1.2.0 · commit 1f3a9c2 · run 1234 attempt 1')
+    expect(said(claimed({ ref: 'refs/tags/v1.2.0' }))[1]).toBe('push of tag v1.2.0, commit 1f3a9c2')
   })
 
   it('reads a pull request, and links the pull request', () => {
-    const parts = provenanceLine(claimed({ event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231, runAttempt: 2 }))
-    expect(parts).toEqual([
-      { text: 'from CI on github.com: ' },
-      { text: 'example/project', href: repo },
-      { text: ' · quorum.yml · ' },
+    const lines = provenanceLines(claimed({ event: 'pull_request', ref: 'refs/pull/231/merge', pullRequest: 231, runAttempt: 2 }))
+    expect(lines[1]).toEqual([
       { text: 'pull request 231', href: `${repo}/pull/231` },
-      { text: ' · ' },
+      { text: ', ' },
       { text: 'commit 1f3a9c2', href: `${repo}/commit/${sha}` },
-      { text: ' · ' },
-      { text: 'run 1234 attempt 2', href: `${repo}/actions/runs/1234/attempts/2` },
     ])
+    expect(lines[2]).toEqual([{ text: 'run 1234 attempt 2', href: `${repo}/actions/runs/1234/attempts/2` }, { text: ' on github.com' }])
   })
 
   it('reads a schedule and a run by hand, which link no event', () => {
     for (const [event, words] of [['schedule', 'schedule on main'], ['workflow_dispatch', 'run by hand on main']] as const) {
-      const parts = provenanceLine(claimed({ event }))
-      expect(textOf(parts)).toBe(`from CI on github.com: example/project · quorum.yml · ${words} · commit 1f3a9c2 · run 1234 attempt 1`)
-      expect(parts.filter(part => part.href !== undefined).map(part => part.text)).toEqual(['example/project', 'commit 1f3a9c2', 'run 1234 attempt 1'])
+      const lines = provenanceLines(claimed({ event }))
+      expect(lines.map(textOf)[1]).toBe(`${words}, commit 1f3a9c2`)
+      expect(lines.flat().filter(part => part.href !== undefined).map(part => part.text)).toEqual(['example/project', 'commit 1f3a9c2', 'run 1234 attempt 1'])
     }
   })
 
   it('names the workflow by its file, whatever its directory', () => {
-    expect(textOf(provenanceLine(claimed({ workflow: '.github/workflows/nightly review.yml' })))).toContain(' · nightly review.yml · ')
-    expect(textOf(provenanceLine(claimed({ workflow: 'quorum.yml' })))).toContain(' · quorum.yml · ')
+    expect(said(claimed({ workflow: '.github/workflows/nightly review.yml' }))[0]).toBe('example/project, nightly review.yml')
+    expect(said(claimed({ workflow: 'quorum.yml' }))[0]).toBe('example/project, quorum.yml')
   })
 
-  it('links nothing, and builds no address from the repository, when the host is missing', () => {
-    const parts = provenanceLine(claimed({ host: '' }))
-    expect(textOf(parts)).toBe('from CI: example/project · quorum.yml · push to main · commit 1f3a9c2 · run 1234 attempt 1')
-    expect(parts).toEqual([{ text: 'from CI: example/project · quorum.yml · push to main · commit 1f3a9c2 · run 1234 attempt 1' }])
+  it('links nothing, and says no host, when the host is missing', () => {
+    const lines = provenanceLines(claimed({ host: '' }))
+    expect(lines.map(textOf)).toEqual(['example/project, quorum.yml', 'push to main, commit 1f3a9c2', 'run 1234 attempt 1'])
+    expect(lines.flat().every(part => part.href === undefined)).toBe(true)
+  })
+
+  it.each([
+    ['the repository', { repository: '' }, ['quorum.yml', 'push to main, commit 1f3a9c2', 'run 1234 attempt 1 on github.com']],
+    ['the workflow', { workflow: '' }, ['example/project', 'push to main, commit 1f3a9c2', 'run 1234 attempt 1 on github.com']],
+    ['the commit', { commit: '' }, ['example/project, quorum.yml', 'push to main', 'run 1234 attempt 1 on github.com']],
+    ['the event', { event: '' }, ['example/project, quorum.yml', 'commit 1f3a9c2', 'run 1234 attempt 1 on github.com']],
+    ['the event and the commit', { event: '', commit: '' }, ['example/project, quorum.yml', 'run 1234 attempt 1 on github.com']],
+    ['the repository and the workflow', { repository: '', workflow: '' }, ['push to main, commit 1f3a9c2', 'run 1234 attempt 1 on github.com']],
+  ] as Array<[string, Partial<typeof claims>, string[]]>)('leaves no lone separator and no empty line without %s', (_, edit, lines) => {
+    expect(said(claimed(edit))).toEqual(lines)
   })
 
   it.each([
@@ -344,24 +350,24 @@ describe('a CI run\'s provenance', () => {
     ['a repository of dot segments', { repository: '../..' }],
     ['another forge', { forge: 'gitlab' }],
   ] as Array<[string, Partial<typeof claims>]>)('shows %s as text and links none of it', (_, edit) => {
-    const parts = provenanceLine(claimed(edit))
-    expect(parts.filter(part => part.href !== undefined)).toEqual([])
-    expect(textOf(parts)).toContain(`from CI on ${edit.host ?? 'github.com'}: ${edit.repository ?? 'example/project'} · quorum.yml · push to main · commit 1f3a9c2`)
+    const lines = provenanceLines(claimed(edit))
+    expect(lines.flat().filter(part => part.href !== undefined)).toEqual([])
+    expect(lines.map(textOf)).toEqual([`${edit.repository ?? 'example/project'}, quorum.yml`, 'push to main, commit 1f3a9c2', `run 1234 attempt 1 on ${edit.host ?? 'github.com'}`])
   })
 
   it('links the commit only when it is a full hash, and shows what it holds either way', () => {
-    const parts = provenanceLine(claimed({ commit: 'HEAD' }))
-    expect(parts.map(part => part.text).join('')).toContain(' · commit HEAD · ')
-    expect(parts.some(part => part.text.startsWith('commit') && part.href !== undefined)).toBe(false)
-    expect(parts.some(part => part.text === 'example/project' && part.href === repo)).toBe(true)
+    const lines = provenanceLines(claimed({ commit: 'HEAD' }))
+    expect(lines.map(textOf)[1]).toBe('push to main, commit HEAD')
+    expect(lines.flat().some(part => part.text.startsWith('commit') && part.href !== undefined)).toBe(false)
+    expect(lines.flat().some(part => part.text === 'example/project' && part.href === repo)).toBe(true)
   })
 
   it('keeps what a CI wrote as the text it is, for the page to draw inert', () => {
     const hostile = `${String.fromCharCode(0x202E)}<img src=x onerror=alert(1)>`
-    const parts = provenanceLine(claimed({ ref: `refs/heads/${hostile}`, workflow: `.github/workflows/${hostile}.yml`, actor: hostile }))
-    expect(textOf(parts)).toContain(`push to ${hostile}`)
-    expect(textOf(parts)).toContain(` · ${hostile}.yml · `)
-    expect(parts.filter(part => part.href !== undefined).every(part => part.href!.startsWith('https://github.com/example/project'))).toBe(true)
+    const lines = provenanceLines(claimed({ ref: `refs/heads/${hostile}`, workflow: `.github/workflows/${hostile}.yml`, actor: hostile }))
+    expect(lines.map(textOf)[0]).toBe(`example/project, ${hostile}.yml`)
+    expect(lines.map(textOf)[1]).toBe(`push to ${hostile}, commit 1f3a9c2`)
+    expect(lines.flat().filter(part => part.href !== undefined).every(part => part.href!.startsWith('https://github.com/example/project'))).toBe(true)
   })
 
   it('reads in a few words for the list of runs', () => {

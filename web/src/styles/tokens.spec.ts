@@ -80,9 +80,6 @@ const data: Record<string, [string, string, string, string]> = {
   '--qp-not-exploitable': ['#8250df', '#ab7df8', '#512598', '#cba6ff'],
   '--qp-false': ['#6a737d', '#8b949e', '#454c54', '#b7bdc8'],
   '--qp-count': ['#1f2328', '#f0f6fc', '#010409', '#ffffff'],
-  '--qp-ramp-1': ['#d1d9e0', '#30363d', '#59636e', '#9198a1'],
-  '--qp-ramp-2': ['#818b98', '#6b727c', '#454c54', '#b7bdc8'],
-  '--qp-ramp-3': ['#1f2328', '#f0f6fc', '#010409', '#ffffff'],
   '--qp-good': ['#1a7f37', '#3fb950', '#024c1a', '#4ae168'],
   '--qp-on': ['#ffffff', '#0d1117', '#ffffff', '#010409'],
 }

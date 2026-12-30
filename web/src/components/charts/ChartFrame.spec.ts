@@ -130,7 +130,7 @@ describe('chartFrame', () => {
   })
 
   it('draws the legend above the plot from two entries, and not for one', () => {
-    const two = mountFrame({ legend: [{ mark: 'ramp-3', label: 'whole' }, { mark: 'ramp-2', label: 'in part' }] })
+    const two = mountFrame({ legend: [{ mark: 'whole', label: 'whole' }, { mark: 'part', label: 'in part' }] })
     const one = mountFrame({ legend: [{ mark: 'count', label: 'count' }] })
 
     expect(two.findAll('.qp-legend li')).toHaveLength(2)

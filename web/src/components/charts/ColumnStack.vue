@@ -17,9 +17,10 @@ import { useShownLabels } from './useShownLabels'
  * neighbour's mark. A label, and a note under it, is drawn when the plot has room for it (`useShownLabels`), the first
  * and the last column's label where they fit. Two charts that share their x axis are told so: the first is `unlabelled`,
  * and takes the `scale` its parent drew (a duration's axis, not a count's). A column with nothing to draw may say
- * why in a word written up the plot (`absent`).
+ * why in a word written up the plot (`absent`). A piece too small to be seen is drawn `least` pixels high where that
+ * is given, and those above it stand on it.
  */
-const props = defineProps<{ columns: Column[], yFormat: (value: number) => string, plotHeight: number, scale?: { max: number, ticks: number[] }, unlabelled?: boolean }>()
+const props = defineProps<{ columns: Column[], yFormat: (value: number) => string, plotHeight: number, scale?: { max: number, ticks: number[] }, unlabelled?: boolean, least?: number }>()
 
 const top = 8
 const columnWidth = 12
@@ -44,6 +45,7 @@ const gridLines = computed(() => scale.value.ticks.map(tick => ({ tick, y: px(yO
 const stacks = computed(() => props.columns.map((column, index) => {
   const live = column.segments.filter(segment => segment.value > 0)
   let below = 0
+  let floor = yOf(0, scale.value.max, top, bottom.value)
   return {
     column,
     x: percent(index / props.columns.length),
@@ -51,10 +53,10 @@ const stacks = computed(() => props.columns.map((column, index) => {
     hidden: !shown.labels.value[index],
     noteHidden: !shown.notes.value[index],
     marks: live.map((segment, position) => {
-      const low = yOf(below, scale.value.max, top, bottom.value)
-      const high = yOf(below + segment.value, scale.value.max, top, bottom.value)
       below += segment.value
-      return { segment, y: px(high), height: px(low - high), last: position === live.length - 1 }
+      const low = floor
+      floor = Math.min(yOf(below, scale.value.max, top, bottom.value), low - (props.least ?? 0))
+      return { segment, y: px(floor), height: px(low - floor), last: position === live.length - 1 }
     }),
   }
 }))

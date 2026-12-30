@@ -11,17 +11,20 @@ import ColumnStack from '../ColumnStack.vue'
 /**
  * G6, the coverage of each run (the design's 6): the last 20 runs that were read, a column for each, oldest first,
  * of the files it covered: those reviewed whole at the base, then those in part, then those not reviewed (excluded,
- * left unreviewed or named by a gap), in the count ramp. A run with a gap is flagged; a column opens its run. The
- * counts are the platform's: a file is one profile's coverage of a path.
+ * left unreviewed or named by a gap), in the marks of a run's own page, which a column opens. A run with a gap is
+ * flagged. The counts are the platform's: a file is one profile's coverage of a path.
  */
 const props = defineProps<{ project: string }>()
 
 const { stats, rows: runs, state, failure } = useGraphCard('/v1/stats/runs', () => ({ project: props.project, last: 20 }), graphWhat.coverage, answer => answer.runs)
 
+// A file or two among a hundred is under a pixel high, and the outline of the piece over it would hide it.
+const leastPiece = 4
+
 const legend: LegendEntry[] = [
-  { mark: 'ramp-3', label: coverageLegend.whole },
-  { mark: 'ramp-2', label: coverageLegend.part },
-  { mark: 'ramp-1', label: coverageLegend.left },
+  { mark: 'whole', label: coverageLegend.whole },
+  { mark: 'part', label: coverageLegend.part },
+  { mark: 'left', label: coverageLegend.left },
 ]
 
 const filesOf = (files: (typeof runs.value)[number]['files']) => files.whole + files.part + files.excluded + files.unreviewed + files.gap
@@ -35,9 +38,9 @@ const columns = computed<Column[]>(() => runs.value.map((run) => {
     flag: run.gaps > 0 ? 'gap' : undefined,
     to: { name: 'run', params: { project: props.project, run: run.number } },
     segments: [
-      { mark: 'ramp-3', value: run.files.whole, tip },
-      { mark: 'ramp-2', value: run.files.part, tip },
-      { mark: 'ramp-1', value: leftOf(run.files), tip },
+      { mark: 'whole', value: run.files.whole, tip },
+      { mark: 'part', value: run.files.part, tip },
+      { mark: 'left', value: leftOf(run.files), tip },
     ],
   }
 }))
@@ -84,7 +87,7 @@ const rows = computed<TableRow[]>(() => runs.value.toReversed().map(run => ({
     @reload="stats.reload()"
   >
     <template #chart>
-      <ColumnStack :columns="columns" :y-format="compactCount" :plot-height="228" />
+      <ColumnStack :columns="columns" :y-format="compactCount" :plot-height="228" :least="leastPiece" />
     </template>
     <template #table>
       <ChartTable :caption="graphTitles.coverage" :columns="tableColumns" :rows="rows" />

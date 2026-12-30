@@ -216,7 +216,7 @@ test('a pull request\'s run shows its change line', async ({ page }) => {
   await link.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(new RegExp(`/projects/${project}/runs/2$`))
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Run #2')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Run #2 kept /)
 })
 
 test('says how far the labels are from what people judged and answered blind, and leads to the page where they do', async ({ page }) => {

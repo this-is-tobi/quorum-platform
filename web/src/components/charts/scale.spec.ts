@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { axis, bandCentre, drawsRunSeats, durationAxis, logDurationAxis, percent, shownLabels, shownNotes, yOf } from './scale'
+import { axis, bandCentre, drawsRunSeats, drawsSeats, durationAxis, logDurationAxis, percent, shownLabels, shownNotes, yOf } from './scale'
 
 describe('axis', () => {
   it('gives an empty chart the smallest axis', () => {
@@ -20,6 +20,14 @@ describe('axis', () => {
 
   it('takes the number of ticks it is asked for as a hint', () => {
     expect(axis(100, 2).ticks).toEqual([0, 50, 100])
+  })
+})
+
+describe('drawsSeats', () => {
+  it('draws a seat a finding while none of the counts drawn side by side passes 14, and every one as a bar once one did', () => {
+    expect(drawsSeats([14, 3, 0])).toBe(true)
+    expect(drawsSeats([14, 15])).toBe(false)
+    expect(drawsSeats([])).toBe(true)
   })
 })
 

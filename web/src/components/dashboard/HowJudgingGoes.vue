@@ -2,6 +2,7 @@
 import ClaimsHeld from '~/components/charts/graphs/ClaimsHeld.vue'
 import JudgementTime from '~/components/charts/graphs/JudgementTime.vue'
 import UndecidedAge from '~/components/charts/graphs/UndecidedAge.vue'
+import { sheetGraph } from '~/lib/graph-sheet'
 import { judgedWeek, partTitles } from '~/lib/words/dashboard'
 
 /**
@@ -11,9 +12,6 @@ import { judgedWeek, partTitles } from '~/lib/words/dashboard'
  * while it says none, the sentence waits.
  */
 defineProps<{ project?: string, week?: { judged: number, medianMs?: number } }>()
-
-// The graphs share the part's sheet, a rule between each two, and none of them draws one of its own.
-const graph = 'min-w-0 border-border py-6 not-first:border-t min-[940px]:px-7 min-[940px]:not-first:border-t-0 min-[940px]:not-first:border-l min-[940px]:first:pl-0 min-[940px]:last:pr-0'
 </script>
 
 <template>
@@ -25,9 +23,9 @@ const graph = 'min-w-0 border-border py-6 not-first:border-t min-[940px]:px-7 mi
       {{ judgedWeek(week.judged, week.medianMs) }}
     </p>
     <div class="qp-sheet grid px-4 sm:px-7" :class="project === undefined ? 'min-[940px]:grid-cols-2' : 'min-[940px]:grid-cols-3'">
-      <UndecidedAge :project="project" level="h3" surface="none" :class="graph" />
-      <JudgementTime :project="project" level="h3" surface="none" :class="graph" />
-      <ClaimsHeld v-if="project !== undefined" :project="project" level="h3" surface="none" :class="graph" />
+      <UndecidedAge :project="project" level="h3" surface="none" :class="sheetGraph" />
+      <JudgementTime :project="project" level="h3" surface="none" :class="sheetGraph" />
+      <ClaimsHeld v-if="project !== undefined" :project="project" level="h3" surface="none" :class="sheetGraph" />
     </div>
   </section>
 </template>

@@ -16,12 +16,20 @@ function niceAxis(max: number, count: number): { max: number, ticks: number[] } 
   return { max: top, ticks: ticks(0, top, count) }
 }
 
-// The most findings a run's column draws a seat each for.
+/** The most findings drawn a seat each in a run's column, and in a profile's row of one run. */
 const mostRunSeats = 14
 
-/** Whether the runs' columns are drawn a seat a finding, which a person counts by eye: one run past it makes all of them bars. */
+/**
+ * Whether counts drawn side by side are drawn a seat each, which a person counts by eye: one past the most makes
+ * every one of them a bar on one scale, since beside seats a bar reads as the smaller, whatever it stands for.
+ */
+export function drawsSeats(counts: readonly number[]): boolean {
+  return counts.every(count => count <= mostRunSeats)
+}
+
+/** Whether the runs' columns are drawn as seats, a column holding its new findings and those seen before. */
 export function drawsRunSeats(columns: readonly { found: number, seen: number }[]): boolean {
-  return columns.every(column => column.found + column.seen <= mostRunSeats)
+  return drawsSeats(columns.map(column => column.found + column.seen))
 }
 
 /** The axis of a count: a nice maximum and its ticks (d3-array's nice and ticks); 0 gives { max: 1, ticks: [0, 1] }. */
