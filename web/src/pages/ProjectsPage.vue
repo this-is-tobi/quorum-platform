@@ -34,12 +34,13 @@ import { activeTab, addProject, archivedTab, clearSearch, dialogWhat, findingsBy
  * The first page of the app: every project of the organization as a row, under how many findings wait across them,
  * then what else needs a person and how the judging goes. The rows and the headline count from the shell's list, so
  * that one adds up to the other; the half circles, the week's figures and the findings nobody decided for 14 days are
- * read apart, and each fails alone. The archived projects are on a tab of their own, drawn once there is one, and the
- * search, by name, slug or repository in the browser, once there are too many rows to look through. An admin adds a
- * project in a dialog, which the address `#add-project` opens too, archives one after an alert dialog's question, and
- * restores one at once; anyone else reads. While the organization has no project the page is the first run's, which
- * it stays until the move to the new project's dashboard is made. While the list did not load the page says so and
- * draws no action, since what an admin may do rests on a list that is there.
+ * read apart, and each fails alone, though the page's first draw waits for them as it does for the list. The archived
+ * projects are on a tab of their own, drawn once there is one, and the search, by name, slug or repository in the
+ * browser, once there are too many rows to look through. An admin adds a project in a dialog, which the address
+ * `#add-project` opens too, archives one after an alert dialog's question, and restores one at once; anyone else reads.
+ * While the organization has no project the page is the first run's, which it stays until the move to the new
+ * project's dashboard is made. While the list did not load the page says so and draws no action, since what an admin
+ * may do rests on a list that is there.
  *
  * Few visits draw the first run or a dialog, so the code of each is read when it is first needed. The first run that
  * did not load says so under the page's title, with a `Reload`; a dialog that did not says so in a toast, whose
@@ -64,8 +65,6 @@ const refusal = ref('')
 
 const failed = computed(() => projects.failure.value !== null)
 const loading = computed(() => !failed.value && projects.list.value === null)
-const slow = useSlowAfter(() => loading.value)
-const mayAdd = computed(() => !failed.value && projects.list.value !== null && can('projects.manage'))
 
 // True from the submit that adds the first project to the end of the move to its dashboard, so that the figures read
 // before the project was there are never drawn.
@@ -95,6 +94,23 @@ watch(reach, (_, before) => {
 const summaryFailure = computed(() => failureOf(summary.error.value, summaryOfAllWhat))
 const openFailure = computed(() => failureOf(open.error.value, findingsByProjectWhat))
 const reading = computed(() => [summary, open].some(read => read.data.value === null && read.error.value === undefined))
+
+// The first draw waits for the list and both figures, each there or failed. A figure that came after the rows added its
+// words above them and lines to them: a row moved under the pointer that was on it, and a menu open on a row followed its
+// button, out of the window at worst. Past 300 ms the page is drawn with what it has, so that a slow figure never keeps
+// the list away. Once drawn it stays drawn: a figure that failed is neither there nor failed while it is read again. Until
+// then the section says so with `data-draw-pending`, which the router waits on before it goes back to a place in the page.
+const drawn = ref(false)
+const slow = useSlowAfter(() => !drawn.value && !failed.value && (projects.list.value === null || reading.value))
+watch(() => projects.list.value !== null && (!reading.value || slow.value), (ready) => {
+  if (ready) {
+    drawn.value = true
+  }
+}, { immediate: true })
+
+// What an admin adds with comes with the first draw, and so does the dialog the address asks for: closed, it gives the
+// focus back to the button.
+const mayAdd = computed(() => drawn.value && !failed.value && can('projects.manage'))
 
 const undecidedOf = (project: Project) => project.counts?.undecided.count ?? 0
 const awaitsItsFirstRun = (project: Project) => project.counts !== undefined && project.counts.lastRun === undefined
@@ -288,10 +304,10 @@ async function clearTheSearch() {
       </p>
     </section>
   </template>
-  <section v-else class="flex flex-col gap-11">
+  <section v-else class="flex flex-col gap-11" :data-loading="failed || drawn ? undefined : ''" :data-draw-pending="failed || drawn ? undefined : ''">
     <div class="flex flex-col gap-7">
-      <PageHead ref="head" :title="failed || loading ? projectsPageTitle : headline">
-        <template v-if="!failed && !loading" #lead>
+      <PageHead ref="head" :title="failed || !drawn ? projectsPageTitle : headline">
+        <template v-if="!failed && drawn" #lead>
           <p v-if="sentences">
             {{ sentences }}
           </p>
@@ -310,7 +326,7 @@ async function clearTheSearch() {
       <!-- Nothing is drawn for a fast load; the skeleton stands where the rows will be. -->
       <Skeleton v-else-if="loading && slow" class="h-40 w-full" />
 
-      <div v-else-if="!loading" class="flex flex-col gap-3.5">
+      <div v-else-if="drawn" class="flex flex-col gap-3.5">
         <p v-if="refusal" role="alert" class="text-destructive text-sm">
           <ShownText :text="refusal" />
         </p>
@@ -362,7 +378,7 @@ async function clearTheSearch() {
       </div>
     </div>
 
-    <template v-if="!failed && !loading">
+    <template v-if="!failed && drawn">
       <NeedsAttention :key="reach" :stale="summary.data.value?.noDecisionAfter14Days" />
       <HowJudgingGoes :key="reach" :week="judgedWeek" />
     </template>

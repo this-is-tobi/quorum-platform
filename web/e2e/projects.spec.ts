@@ -15,9 +15,8 @@ import { ageFindings, refuseRun, startStack } from './stack'
 // The shared database keeps every project the other specs added, so each test works on a project of its own and finds it
 // with the search, and no figure across projects is a number of this file's alone: each is read from the platform and
 // compared. All of it is checked in Chromium (Decision 23): the others read the same page, and a run refused for the last
-// of the three would be listed twice.
-
-test.skip(({ browserName }) => browserName !== 'chromium', 'the projects page is checked in Chromium')
+// of the three would be listed twice. The one test tagged `@browsers`, the way back to a place in the list, is what Firefox
+// and WebKit run of this file, since each engine keeps a place and restores it its own way.
 
 let admin: APIRequestContext
 
@@ -49,13 +48,93 @@ async function findRow(page: Page, name: string) {
   await expect(row(page, name)).toBeVisible()
 }
 
-async function archiveFromRow(page: Page, name: string) {
+// A slow runner can take longer than the page waits for its figures, and a menu follows its row as they move it: a
+// row's menu is opened once the page reads nothing more.
+async function openRowMenu(page: Page, name: string) {
+  await expect(page.locator('[data-loading]')).toHaveCount(0)
   await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click()
+}
+
+async function archiveFromRow(page: Page, name: string) {
+  await openRowMenu(page, name)
   await page.getByRole('menuitem', { name: 'Archive…', exact: true }).click()
   const asking = page.getByRole('alertdialog', { name: `Archive ${name}?`, exact: true })
   await expect(asking).toBeVisible()
   return asking
 }
+
+// Holds the figures back, as a slower machine than the usual one does, and stops the page's clock before the page opens:
+// neither its 300 ms for a first draw nor the router's 400 pass while they are on their way, so that the rows are drawn
+// with them however long they take.
+async function lateFigures(page: Page) {
+  const start = Date.now()
+  await page.clock.install({ time: start })
+  // A clock is paused at a time still to come, never at one it has passed.
+  await page.clock.pauseAt(start + 60_000)
+  await page.route(/\/v1\/stats\/(summary|open)(\?|$)/, async (route) => {
+    await new Promise(resolve => setTimeout(resolve, 150))
+    await route.continue()
+  })
+}
+
+// A figure that comes after the rows adds its words above them and lines to them: a row moves under a pointer that is on
+// it, and a menu opened on it follows its button, which may leave the window.
+test('draws the rows with their figures, so that no row moves under the pointer', async ({ page }) => {
+  await lateFigures(page)
+  // Each box the first row has, noted as the page changes, from the moment it is there.
+  await page.addInitScript(() => {
+    const boxes: string[] = []
+    Object.assign(window, { firstRowBoxes: boxes })
+    new MutationObserver(() => {
+      const first = document.querySelector('ul[aria-label="Projects"] > li')
+      if (first !== null) {
+        boxes.push(JSON.stringify(first.getBoundingClientRect()))
+      }
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+  })
+
+  await openProjects(page)
+  await expect(page.locator('[data-loading]')).toHaveCount(0)
+
+  const last = await rows(page).first().evaluate(first => JSON.stringify(first.getBoundingClientRect()))
+  const boxes = await page.evaluate(() => (window as unknown as { firstRowBoxes: string[] }).firstRowBoxes)
+  expect([...new Set([...boxes, last])], 'the boxes the first row has had').toEqual([last])
+})
+
+// The rows are drawn a moment after Back comes to the page, with their figures: the router waits for them before it puts
+// the window where it was.
+test('comes back to where the person was in the list, by Back and by Forward', { tag: '@browsers' }, async ({ page }) => {
+  await lateFigures(page)
+  // Short enough for the list to scroll.
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await signIn(page, people.admin.subject)
+  await page.goto('/settings/members')
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Projects', exact: true }).click()
+  await expect(rows(page).first()).toBeVisible()
+  await expect(page.locator('[data-loading]')).toHaveCount(0)
+
+  const opened = rows(page).nth(5)
+  await opened.evaluate(element => element.scrollIntoView({ block: 'center' }))
+  const place = await page.evaluate(() => window.scrollY)
+  expect(place, 'the window has scrolled down the list').toBeGreaterThan(200)
+  const back = async () => {
+    await expect(rows(page).first()).toBeVisible()
+    await expect(page.locator('[data-loading]')).toHaveCount(0)
+    await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - place), { message: `the window is where it was, ${place} px down` }).toBeLessThanOrEqual(1)
+  }
+
+  await opened.getByRole('heading').getByRole('link').click()
+  await expect(page).toHaveURL(/\/projects\/[^/]+$/)
+  await page.goBack()
+  await back()
+
+  // Forward comes to the page as Back does: left by Back for the page before it, then asked for again.
+  await page.goBack()
+  await expect(page).toHaveURL(/\/settings\/members$/)
+  await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible()
+  await page.goForward()
+  await back()
+})
 
 test('adds a project from the dialog, prefilled from its repository, and opens its dashboard', async ({ page }) => {
   const tag = freshSlug('added').toLowerCase()
@@ -193,7 +272,7 @@ test('restores an archived project from its row menu', async ({ page }) => {
   await page.getByRole('tab', { name: /^Archived \(/ }).click()
   await findRow(page, slug)
 
-  await page.getByRole('button', { name: `Actions for ${slug}`, exact: true }).click()
+  await openRowMenu(page, slug)
   await page.getByRole('menuitem', { name: 'Restore', exact: true }).click()
 
   await expect(page.getByText(`Restored ${slug}.`)).toBeVisible()
@@ -227,7 +306,7 @@ test('shows a viewer the projects and their settings with no control of an admin
   await findRow(page, slug)
 
   await expect(page.getByRole('button', { name: 'Add a project' })).toBeHidden()
-  await page.getByRole('button', { name: `Actions for ${slug}`, exact: true }).click()
+  await openRowMenu(page, slug)
   await expect(page.getByRole('menuitem', { name: 'Settings', exact: true })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: /^(Archive|Restore)/ })).toHaveCount(0)
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click()

@@ -904,4 +904,176 @@ describe('projectsPage', () => {
       }
     })
   })
+
+  describe('its first draw', () => {
+    const summaryRead = '/v1/stats/summary'
+    const openRead = '/v1/stats/open'
+
+    // Holds back the answers to the paths, each until the spec releases it.
+    function hold(...paths: string[]) {
+      const gates = new Map(paths.map((path) => {
+        let release!: () => void
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return [path, { gate, release }]
+      }))
+      platform.current = async (request) => {
+        await gates.get(new URL(request.url).pathname)?.gate
+        return fake.fetch(request)
+      }
+      return async (path: string) => {
+        gates.get(path)!.release()
+        await settle()
+      }
+    }
+
+    const attentionPart = (wrapper: VueWrapper) => wrapper.find('section[aria-label="What else needs a person"]')
+
+    it.each([
+      [summaryRead, openRead],
+      [openRead, summaryRead],
+    ])('waits for both figures, %s first, and draws the head, the rows and what is under them together', async (first, second) => {
+      const release = hold(summaryRead, openRead)
+      const { wrapper } = await page()
+      const drawsNothingOfThem = () => {
+        expect(title(wrapper)).toBe('Projects')
+        expect(lead(wrapper).exists()).toBe(false)
+        expect(button(wrapper, 'Add a project')).toBeUndefined()
+        expect(tabs(wrapper)).toEqual([])
+        expect(rows(wrapper)).toEqual([])
+        expect(attentionPart(wrapper).exists()).toBe(false)
+        expect(wrapper.find('[data-loading]').exists()).toBe(true)
+        // What the router waits on before it goes back to a place in the page.
+        expect(wrapper.find('[data-draw-pending]').exists()).toBe(true)
+      }
+      drawsNothingOfThem()
+
+      await release(first)
+      drawsNothingOfThem()
+
+      await release(second)
+      expect(title(wrapper)).toBe('18 findings wait in 2 projects')
+      expect(lead(wrapper).text()).toContain('41 runs came in the last 7 days.')
+      expect(button(wrapper, 'Add a project')).toBeDefined()
+      expect(tabs(wrapper)).toHaveLength(2)
+      expect(rows(wrapper)).toHaveLength(3)
+      expect(pictures(wrapper)).toHaveLength(2)
+      expect(attentionPart(wrapper).exists()).toBe(true)
+      expect(wrapper.find('[data-loading]').exists()).toBe(false)
+      expect(wrapper.find('[data-draw-pending]').exists()).toBe(false)
+    })
+
+    it.each([
+      ['the summary', summaryRead, openRead],
+      ['the figures by project', openRead, summaryRead],
+    ])('draws the rows once %s has failed and the other figure is there', async (_, failing, other) => {
+      fake.answer(`GET ${failing}`, failed)
+      const release = hold(summaryRead, openRead)
+      const { wrapper } = await page()
+
+      await release(failing)
+      expect(rows(wrapper)).toEqual([])
+
+      await release(other)
+      expect(rows(wrapper)).toHaveLength(3)
+      expect(alerts(wrapper, 'did not load')).toHaveLength(1)
+    })
+
+    it('draws what it has after 300 ms, a figure still on its way, and adds that one once it comes', async () => {
+      vi.useFakeTimers()
+      try {
+        const release = hold(openRead)
+        const { wrapper } = await page()
+        await vi.advanceTimersByTimeAsync(299)
+        expect(rows(wrapper)).toEqual([])
+        expect(title(wrapper)).toBe('Projects')
+
+        await vi.advanceTimersByTimeAsync(1)
+
+        expect(title(wrapper)).toBe('18 findings wait in 2 projects')
+        expect(rows(wrapper)).toHaveLength(3)
+        expect(pictures(wrapper)).toEqual([])
+        // Drawn, though a figure is still read: the two marks part here.
+        expect(wrapper.find('[data-draw-pending]').exists()).toBe(false)
+        expect(wrapper.find('[data-loading]').exists()).toBe(true)
+
+        await release(openRead)
+        expect(pictures(wrapper)).toHaveLength(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('draws a list that comes after those 300 ms at once, a figure still on its way', async () => {
+      vi.useFakeTimers()
+      try {
+        hold(openRead)
+        const { wrapper } = await page({ list: null })
+        await vi.advanceTimersByTimeAsync(300)
+
+        useProjects().list.value = everyProject
+        await settle()
+
+        expect(wrapper.find('[data-slot="skeleton"]').exists()).toBe(false)
+        expect(rows(wrapper)).toHaveLength(3)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('opens the dialog #add-project asks for once the page is drawn, so that Add a project is there to take the focus back', async () => {
+      const release = hold(openRead)
+      const { wrapper } = await page({ path: '/#add-project' })
+      expect(dialog()).toBeNull()
+
+      await release(openRead)
+      expect(dialog()).not.toBeNull()
+
+      cancelDialog()
+      await settle()
+      expect(document.activeElement).toBe(button(wrapper, 'Add a project')!.element)
+    })
+
+    it('waits for no figure where no row is to be drawn: the first run, and a list that did not load', async () => {
+      hold(summaryRead, openRead)
+      const { wrapper } = await page({ list: [] })
+      expect(title(wrapper)).toBe('No project yet')
+      wrapper.unmount()
+
+      useProjects().failure.value = 'Something went wrong on the platform\'s side.'
+      const again = await page({ list: null })
+      expect(alerts(again.wrapper, 'Projects did not load')).toHaveLength(1)
+    })
+
+    it('keeps what is drawn while a figure that failed is read again on Reload', async () => {
+      fake.answer(`GET ${openRead}`, failed)
+      const { wrapper } = await page()
+      hold(openRead)
+
+      await alerts(wrapper, 'did not load')[0]!.find('button').trigger('click')
+      await settle()
+
+      expect(title(wrapper)).toBe('18 findings wait in 2 projects')
+      expect(rows(wrapper)).toHaveLength(3)
+    })
+
+    it('keeps what is drawn while the figures are read again after an archive', async () => {
+      fake.answer('POST /v1/projects/acme-web/archive', { body: { ...web, archivedAt: '2026-12-08T09:00:00Z' } })
+      // A figure that failed is read again with the others, and is neither there nor failed while it is.
+      fake.answer(`GET ${summaryRead}`, failed)
+      const { wrapper } = await page()
+      await openMenu(wrapper, 'Acme web')
+      menuItem('Archive…').click()
+      await settle()
+      fake.answer('GET /v1/projects', { body: [payments, { ...web, archivedAt: '2026-12-08T09:00:00Z' }, docs, legacy] })
+      hold(summaryRead, openRead)
+
+      ;[...document.body.querySelectorAll<HTMLElement>('[role="alertdialog"] button')].find(found => found.textContent?.trim() === 'Archive')!.click()
+      await settle()
+
+      expect(title(wrapper)).toBe('12 findings wait in 1 project')
+      expect(rows(wrapper)).toEqual(['Acme payments', 'Acme docs'])
+    })
+  })
 })
