@@ -223,19 +223,21 @@ const snug = 'pr-8 pl-3'
   </section>
 
   <section v-else class="flex flex-col gap-6">
-    <PagerLine class="[&_[data-here]]:font-mono" :back="{ label: pageNames.teams, to: { name: 'teams' } }" :here="slug" />
-    <PageHead ref="headElement" :title="team?.name ?? slug">
-      <template #actions>
-        <template v-if="team !== undefined && mayWrite">
-          <Button :id="renameId" type="button" variant="outline" @click="before(renameId, () => renaming = true)">
-            {{ teamWords.rename }}
-          </Button>
-          <Button :id="deleteId" type="button" variant="destructive" @click="before(deleteId, () => deleting = true)">
-            {{ teamWords.delete }}
-          </Button>
+    <div class="flex flex-col gap-4">
+      <PagerLine class="[&_[data-here]]:font-mono" :back="{ label: pageNames.teams, to: { name: 'teams' } }" :here="slug" />
+      <PageHead ref="headElement" :title="team?.name ?? slug">
+        <template #actions>
+          <template v-if="team !== undefined && mayWrite">
+            <Button :id="renameId" type="button" variant="outline" @click="before(renameId, () => renaming = true)">
+              {{ teamWords.rename }}
+            </Button>
+            <Button :id="deleteId" type="button" variant="destructive" @click="before(deleteId, () => deleting = true)">
+              {{ teamWords.delete }}
+            </Button>
+          </template>
         </template>
-      </template>
-    </PageHead>
+      </PageHead>
+    </div>
 
     <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
     <p v-else-if="team === undefined" role="status" class="min-h-5 text-sm text-muted-foreground">

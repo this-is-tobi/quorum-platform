@@ -397,6 +397,20 @@ describe('queuePage', () => {
     expect(wrapper.find('[data-place]').exists()).toBe(false)
   })
 
+  it('breaks a path after its slashes, in a row and in a file\'s heading, so that no name is cut in two', async () => {
+    fake.answer(payment, { body: queue([row(1, { file: 'src/payments/refund.ts' })]) })
+    const byLevel = await page('/projects/acme-payments/findings?sort=level')
+    const place = byLevel.wrapper.get('[data-place]')
+    expect(place.text()).toBe('src/payments/refund.ts')
+    expect(place.findAll('wbr')).toHaveLength(2)
+    byLevel.wrapper.unmount()
+
+    const byFile = await page('/projects/acme-payments/findings')
+    const heading = byFile.wrapper.get('tr[data-group] th')
+    expect(heading.text()).toBe('src/payments/refund.ts')
+    expect(heading.findAll('wbr')).toHaveLength(2)
+  })
+
   it('offers the project\'s profiles to the filter, and those of the rows when the platform does not say them', async () => {
     const { wrapper } = await page()
 
@@ -763,7 +777,7 @@ describe('queuePage', () => {
       })
 
       const failed = new Error('Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js')
-      const failedWords = 'The dialog did not load: Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js Reload to try again.'
+      const failedWords = 'The dialog did not load: Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js. Reload to try again.'
       const triggerOf = (wrapper: VueWrapper, number: number) => wrapper.find(`button[aria-label="Triage #${number}"]`).element
 
       // The menu has closed, and the person's focus is not where the ask began: the page puts it back.
@@ -877,7 +891,7 @@ describe('queuePage', () => {
         await askFalse(wrapper, 2)
         await flushPromises()
 
-        expect(said()[0]).toBe('The dialog did not load: Failed to fetch<U+202E> /assets/WhyFalseDialog.js Reload to try again.')
+        expect(said()[0]).toBe('The dialog did not load: Failed to fetch<U+202E> /assets/WhyFalseDialog.js. Reload to try again.')
       })
 
       it('leaves the focus where the person has put it when the failure comes late', async () => {
@@ -1213,7 +1227,7 @@ describe('queuePage', () => {
       open()
       await flushPromises()
 
-      expect(said()[0]).toBe('The dialog did not load: Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js Reload to try again.')
+      expect(said()[0]).toBe('The dialog did not load: Failed to fetch dynamically imported module: /assets/WhyFalseDialog.js. Reload to try again.')
       expect(dialog()).toBeNull()
       expect(document.activeElement).toBe(opener)
 

@@ -72,10 +72,12 @@ test('draws every vector input as quorum shows it, on the queue and the finding 
     await page.goto(`/projects/${project}/findings${order}`)
     await expect(page.locator('tbody tr[data-key]')).toHaveCount(rows.length)
     const drawn = await page.locator('tbody tr[data-key]').evaluateAll(trs => trs.map((tr) => {
-      const name = tr.parentElement!.querySelector('tr[data-group] th [data-shown-text]') ?? tr.querySelector('[data-place] [data-shown-text]')
+      // A path stands in one element for each part of it, broken after its slashes: the name is all of them, in order.
+      const place = tr.parentElement!.querySelector('tr[data-group] th') ?? tr.querySelector('[data-place]')
+      const parts = [...place?.querySelectorAll(':scope > [data-shown-text]') ?? []]
       return {
         finding: tr.querySelector('th a')?.getAttribute('href')?.split('?')[0] ?? '',
-        where: name?.textContent ?? '',
+        where: parts.map(part => part.textContent).join(''),
         line: tr.querySelector('.qp-pill [aria-hidden]')?.textContent ?? '',
         number: tr.querySelector('[data-under]')?.textContent?.split(',')[0] ?? '',
         claim: tr.querySelector('th a')?.textContent ?? '',

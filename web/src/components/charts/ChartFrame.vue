@@ -51,6 +51,8 @@ const id = useId()
 const descriptionId = `${id}-description`
 const readAt = computed(() => readAsOf(props.asOf) || undefined)
 
+// A graph under a part's heading is a narrow column with a smaller heading of its own: its switch is the smaller one, as drawn.
+const narrowChoice = 'px-2.25 text-[0.8125rem]'
 const view = ref<'chart' | 'table'>('chart')
 function choose(next: unknown) {
   // Pressing the pressed toggle again would leave no view: the view stays.
@@ -82,10 +84,10 @@ const loading = computed(() => props.waiting === undefined ? loadingChart(shownT
           :aria-label="viewLabel(shownText(title))"
           @update:model-value="choose"
         >
-          <ToggleGroupItem value="chart">
+          <ToggleGroupItem value="chart" :class="level === 'h3' && narrowChoice">
             {{ chartViews.chart }}
           </ToggleGroupItem>
-          <ToggleGroupItem value="table">
+          <ToggleGroupItem value="table" :class="level === 'h3' && narrowChoice">
             {{ chartViews.table }}
           </ToggleGroupItem>
         </ToggleGroup>
@@ -142,7 +144,7 @@ const loading = computed(() => props.waiting === undefined ? loadingChart(shownT
         </Empty>
       </slot>
     </div>
-    <p v-if="state === 'ready'" class="qp-caption mt-3.5 text-xs leading-4 text-muted-foreground">
+    <p v-if="state === 'ready'" class="qp-caption mt-3.5 text-sm text-muted-foreground">
       {{ shownText(caption) }}
     </p>
   </section>

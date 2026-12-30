@@ -223,7 +223,7 @@ describe('app', () => {
 
       ask()
 
-      await vi.waitFor(() => expect(toast).toHaveBeenLastCalledWith('The dialog did not load: Failed to fetch Reload to try again.', expect.anything()))
+      await vi.waitFor(() => expect(toast).toHaveBeenLastCalledWith('The dialog did not load: Failed to fetch. Reload to try again.', expect.anything()))
       expect(document.activeElement).toBe(control)
       expect(dialog()).toBeNull()
       stepUpDialog.held = undefined

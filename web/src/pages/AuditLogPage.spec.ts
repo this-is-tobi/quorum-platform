@@ -242,7 +242,7 @@ describe('auditLogPage', () => {
     const { wrapper } = await page()
 
     const chain = wrapper.get('section[aria-labelledby="audit-chain"]')
-    expect(chain.findAll('h2, p').map(part => part.text())).toEqual(['The chain holds', '1,204 entries checked 3 hours ago.'])
+    expect(chain.findAll('h2, p').map(part => part.text())).toEqual(['The chain holds', '1,204 entries checked 3 hours ago. Each one seals the entry before it.'])
     expect(chain.find('svg[aria-hidden="true"]').exists()).toBe(true)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
@@ -251,7 +251,7 @@ describe('auditLogPage', () => {
     answer({ check: { ...holds, at: ago(72) }, entries: [entry(1)] })
     const { wrapper } = await page()
 
-    expect(wrapper.get('section[aria-labelledby="audit-chain"] p').text()).toBe('1,204 entries checked 3 days ago.')
+    expect(wrapper.get('section[aria-labelledby="audit-chain"] p').text()).toBe('1,204 entries checked 3 days ago. Each one seals the entry before it.')
   })
 
   it('says that a chain is broken as an alert, with where, why and what to do, and not by its colour alone', async () => {

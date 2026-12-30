@@ -151,7 +151,9 @@ describe('dataTable', () => {
 
       expect(headings()[0]!.querySelector('b')!.textContent!.trim()).toBe('storefront')
       expect(headings()[0]!.textContent!.replace(/\s+/g, ' ').trim()).toBe('storefront src/cart/<U+202E>place.ts')
-      expect(headings()[0]!.querySelectorAll('[data-shown-text]')).toHaveLength(2)
+      // The lead, and the path in the pieces it breaks between.
+      expect(headings()[0]!.querySelectorAll('[data-shown-text]')).toHaveLength(4)
+      expect(headings()[0]!.querySelectorAll('wbr')).toHaveLength(2)
     })
 
     it('draws one heading for a group whose rows come over two pages', async () => {

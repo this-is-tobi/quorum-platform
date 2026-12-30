@@ -153,6 +153,25 @@ describe('personMenu', () => {
     expect(foot.compareDocumentPosition(item('Sign out')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
   })
 
+  // A screen reader's arrow keys pass by plain text in a menu, so the menu itself says the two lines.
+  it('is described by what it reads and its own version', async () => {
+    useSession().config.value = platformConfig({ version: '0.5.0' })
+
+    const opened = await open(menu())
+
+    const described = document.getElementById(opened.getAttribute('aria-describedby') ?? '')
+    expect(described?.textContent).toContain('Reads quorum 0.18.0')
+    expect(described?.textContent).toContain('quorum-platform 0.5.0')
+  })
+
+  it('has no description while the settings are not known', async () => {
+    useSession().config.value = null
+
+    const opened = await open(menu())
+
+    expect(opened.hasAttribute('aria-describedby')).toBe(false)
+  })
+
   it('says that later patches are read while the platform holds one release alone', async () => {
     useSession().config.value = platformConfig({ version: '0.5.0', quorum: { first: '0.18.0', last: '0.18.0' } })
 

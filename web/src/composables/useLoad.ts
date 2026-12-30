@@ -1,7 +1,7 @@
 import type { Denied } from '~/lib/words/problems'
 import { computed, getCurrentScope, onScopeDispose, ref, shallowRef } from 'vue'
 import { ApiProblem } from '~/lib/api'
-import { problemTitle } from '~/lib/words/problems'
+import { notLoadedWords, problemTitle } from '~/lib/words/problems'
 
 /** How long a load runs before the page says it is loading: a fast one never flashes. */
 export const slowAfter = 300
@@ -16,7 +16,7 @@ export function loadWords(what: string, state: { error: unknown, pending: boolea
     const reason = state.error instanceof ApiProblem
       ? problemTitle(state.error, denied)
       : state.error instanceof Error ? state.error.message : String(state.error)
-    return `${what.charAt(0).toUpperCase()}${what.slice(1)} did not load: ${reason} Reload to try again.`
+    return notLoadedWords(what, reason)
   }
   return state.pending && state.slow ? `Loading ${what}…` : ''
 }

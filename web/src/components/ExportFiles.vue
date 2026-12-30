@@ -93,7 +93,7 @@ const savedWords = (part: Part) => saved.value?.part === part ? words.saved(save
 </script>
 
 <template>
-  <div class="grid gap-5 text-sm">
+  <div class="grid gap-5 text-[0.9375rem]">
     <ProblemNotice v-if="failed" bare :message="load.words.value" @reload="load.reload()" />
     <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
     <p v-else-if="held === undefined" role="status" class="min-h-5 text-muted-foreground">
@@ -120,7 +120,7 @@ const savedWords = (part: Part) => saved.value?.part === part ? words.saved(save
           </Button>
         </div>
         <template v-if="setAside">
-          <Label :for="`${id}-suppressed`" class="mt-3 cursor-pointer items-start gap-2.5 leading-5 font-normal">
+          <Label :for="`${id}-suppressed`" class="mt-3 cursor-pointer items-start gap-2.5 text-[0.9375rem] leading-5">
             <Checkbox :id="`${id}-suppressed`" v-model="suppressed" :aria-describedby="`${id}-suppressed-note`" class="size-6" />
             <span class="pt-0.5">{{ words.findings.suppressed(held?.sarif.dismissed) }}</span>
           </Label>

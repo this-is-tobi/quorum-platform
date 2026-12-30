@@ -6,7 +6,9 @@ import { readsResultsOf } from './shell'
  */
 export const firstRunWords = {
   title: 'No project yet',
-  lead: 'Your organization\'s findings, kept across runs and judged by people. Three steps lead to the first one.',
+  lead: 'Your organization\'s findings, kept across runs and judged by people.',
+  /** Said after the lead to whoever sees the steps. */
+  stepsLead: 'Three steps lead to the first one.',
   line: 'Your organization\'s findings, kept across runs and triaged.',
   add: 'Add a repository',
   send: 'Send a first result',

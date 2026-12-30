@@ -43,7 +43,6 @@ import {
   titleAcross,
   tooMany,
   underClaim,
-  unreviewedPrefix,
 } from './queue'
 
 describe('the queue\'s words', () => {
@@ -117,7 +116,6 @@ describe('the queue\'s words', () => {
   it('names the columns for assistive technology', () => {
     expect(columns).toEqual({ select: 'Select all shown', line: 'Line', finding: 'Finding', votes: 'Votes', details: 'Details', triage: 'Triage' })
     expect(selectFinding(12)).toBe('Select finding #12')
-    expect(unreviewedPrefix).toBe('unreviewed: ')
   })
 
   it('says under a claim the finding\'s number, its rule, the runs that held it and, once judged, what it is', () => {

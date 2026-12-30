@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
 import { computed } from 'vue'
-import { loadWords } from '~/composables/useLoad'
+import { failureOf } from '~/composables/useLoad'
 
 /**
  * The state a chart's card is in (Decision 21), from the aggregate it reads: failed when the read was refused,
@@ -18,6 +18,6 @@ export function useCardState(stats: { data: Readonly<Ref<unknown>>, error: Reado
     }
     return empty() ? 'empty' : 'ready'
   })
-  const failure = computed(() => stats.error.value === undefined ? undefined : loadWords(what, { error: stats.error.value, pending: false, slow: false }))
+  const failure = computed(() => failureOf(stats.error.value, what) || undefined)
   return { state, failure }
 }

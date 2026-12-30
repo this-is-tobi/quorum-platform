@@ -1,19 +1,10 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
+import { shapes } from '~/test/marks'
 import StateMark from './StateMark.vue'
 import VoteMark from './VoteMark.vue'
 
 const draw = (kind: 'keep' | 'reject' | 'failed', size?: number) => mount(VoteMark, { props: { kind, ...(size === undefined ? {} : { size }) } })
-
-/** The shapes a mark is made of, in the order they are drawn: a ring has no fill. */
-function shapes(wrapper: ReturnType<typeof draw>) {
-  return wrapper.findAll('circle, path').map((shape) => {
-    if (shape.element.localName === 'path') {
-      return 'path'
-    }
-    return shape.attributes('fill') === 'none' ? 'ring' : 'disc'
-  })
-}
 
 describe('voteMark', () => {
   it.each([

@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="Row">
 import { computed, nextTick, onMounted, onUpdated, useTemplateRef, watch } from 'vue'
+import PathText from '~/components/PathText.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Checkbox } from '~/components/ui/checkbox'
 import { columns as words } from '~/lib/words/queue'
@@ -340,7 +341,8 @@ defineExpose({
           <template v-if="body.head.lead !== undefined">
             <b><ShownText :text="body.head.lead" /></b>{{ ' ' }}
           </template>
-          <ShownText :text="body.head.label" />
+          <!-- A group is often a file's: a path breaks after its slashes, so that no name in it is cut in two. -->
+          <PathText :text="body.head.label" />
         </th>
       </tr>
       <tr

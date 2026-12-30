@@ -190,6 +190,25 @@ async function askToConfirm(page: Page) {
   await confirm.click()
 }
 
+/** Asks to judge a judged finding again, which opens the form with nothing chosen. */
+async function judgeAgain(page: Page) {
+  await page.locator('[data-action="again"]').click()
+}
+
+/** Records the judgement with none chosen, which the form refuses. */
+async function recordNothing(page: Page) {
+  await page.locator('[data-action="record"]').click()
+}
+
+/** Answers the read of a finding with a judgement that has expired, which no decision can reach without days going by. */
+async function expireTheJudgement(page: Page) {
+  await page.route(/\/v1\/projects\/[^/]+\/findings\/\d+(\?.*)?$/, async (route) => {
+    const answer = await route.fetch()
+    const finding = await answer.json() as object
+    await route.fulfill({ response: answer, json: { ...finding, judgement: { value: 'undecided', expired: { on: '2026-03-26T10:00:00Z' } } } })
+  })
+}
+
 /** Opens the dialog of the finding page's `Suppress` button, whose code the page reads when it is first asked for. */
 async function askToSuppress(page: Page) {
   const trigger = page.locator('[data-action="suppress"]')
@@ -506,6 +525,9 @@ export const mainViews: View[] = [
   { name: 'finding-ci', path: ({ ciRun, ciRunFinding }) => `/projects/${ciRun}/findings/${ciRunFinding}`, as: people.admin.subject, ready: page => page.getByText('View on github.com', { exact: true }) },
   { name: 'finding-public', path: ({ publicProject, publicFinding }) => `/projects/${publicProject}/findings/${publicFinding}`, as: people.admin.subject, ready: page => page.getByText('the public view withheld reasoning and the finder\'s discarded findings') },
   { name: 'finding-decided', path: ({ project, decided }) => `/projects/${project}/findings/${decided}`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Reopen', exact: true }) },
+  { name: 'finding-judge-again', path: ({ project, decided }) => `/projects/${project}/findings/${decided}`, as: people.admin.subject, ready: page => page.getByRole('button', { name: 'Record the judgement', exact: true }), steps: judgeAgain },
+  { name: 'finding-judged-expired', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByText('Not exploitable expired on 2026-03-26, so it is undecided again.'), before: expireTheJudgement },
+  { name: 'finding-choose-refused', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: page => page.getByRole('alert').filter({ hasText: 'Choose a judgement.' }), steps: recordNothing },
   { name: 'finding-suppressed', path: ({ project, suppressed }) => `/projects/${project}/findings/${suppressed}`, as: people.admin.subject, ready: page => page.getByText(/Suppressed by .+ · until \d{4}-\d{2}-\d{2} · re-check when its row changes/) },
   { name: 'finding-resolved-by-rule', path: ({ project, resolvedByRule }) => `/projects/${project}/findings/${resolvedByRule}`, as: people.admin.subject, ready: page => page.getByText(/^Resolved by the rule after 3 complete runs on main: not seen in runs #\d+, #\d+ and #\d+ \(.+ reviewed whole\)/) },
   { name: 'finding-suppress-dialog', path: ({ project, finding }) => `/projects/${project}/findings/${finding}`, as: people.admin.subject, ready: suppressUntil, steps: askToSuppress },

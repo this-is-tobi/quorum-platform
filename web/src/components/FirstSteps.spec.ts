@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import FirstSteps from './FirstSteps.vue'
+import PathText from './PathText.vue'
 
 const form = '<p data-testid="form">the form</p>'
 const project = { repository: 'https://Code.example.com/acme/mobile', defaultBranch: 'main' }
@@ -77,10 +78,13 @@ describe('firstSteps', () => {
     })
 
     it('breaks the repository after a slash, where a narrow screen needs it, and not inside a word', () => {
-      const line = lines(steps({ added: true, project }))[0]!
+      const wrapper = steps({ added: true, project })
+      const line = lines(wrapper)[0]!
 
       expect(line.findAll('wbr')).toHaveLength(2)
       expect(line.text()).toBe('code.example.com/acme/mobile, on main.')
+      // As every path of the app is broken.
+      expect(wrapper.findComponent(PathText).props('text')).toBe('code.example.com/acme/mobile, on main.')
     })
 
     it('writes a repository it cannot read as it is, with the characters a person could not see', () => {

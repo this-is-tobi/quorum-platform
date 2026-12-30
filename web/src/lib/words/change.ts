@@ -1,9 +1,6 @@
 import { gapWords } from './dashboard'
 import { count } from './values'
 
-/** The label of the row that says what the newest pull request run changed. */
-export const changeLabel = 'Change'
-
 /** What a run made of findings: `no new finding`, `1 new`, `2 new`. */
 export function newFindings(made: number): string {
   return made === 0 ? 'no new finding' : `${count(made)} new`

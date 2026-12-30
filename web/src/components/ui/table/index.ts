@@ -1,4 +1,4 @@
-// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the headings are 14px in secondary text.
+// Vendored from shadcn-vue v2.9.0 (39cb0b277f009e47de2dc62c4217755fb9a27eec), new-york-v4; changes: the headings are 14px in secondary text and the rows 15px; the first column starts and the last ends with its words, so that the rows' rules are as wide as they are.
 export { default as Table } from './Table.vue'
 export { default as TableBody } from './TableBody.vue'
 export { default as TableCaption } from './TableCaption.vue'

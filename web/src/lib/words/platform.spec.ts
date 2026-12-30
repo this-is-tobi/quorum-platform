@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { choiceGroups, choiceParts, otherChoice, platformAction, platformLead, platformTitle, platformWhat, triageCard } from './platform'
+import { choiceGroups, choiceParts, decisionDays, otherChoice, platformAction, platformLead, platformTitle, platformWhat } from './platform'
 
 const groupsOf = (lines: string[]) => choiceParts(lines).map(part => [part.title, part.facts.map(fact => [fact.label, fact.items.map(item => item.text)])])
 
@@ -49,21 +49,21 @@ describe('the platform page\'s headings', () => {
 
 describe('the days a decision holds', () => {
   it('holds the design\'s words character for character', () => {
-    expect(triageCard.title).toBe('How long a decision holds')
-    expect(triageCard.notExploitable).toBe('Not exploitable holds for')
-    expect(triageCard.suppression).toBe('A suppression holds for')
-    expect([0, 1, 2, 180].map(triageCard.days)).toEqual(['days.', 'day.', 'days.', 'days.'])
-    expect(triageCard.save).toBe('Save')
-    expect(triageCard.saved).toBe('Saved.')
-    expect(triageCard.help).toBe('A decision takes the days set when it is recorded. An admin may decide that one never expires.')
+    expect(decisionDays.title).toBe('How long a decision holds')
+    expect(decisionDays.notExploitable).toBe('Not exploitable holds for')
+    expect(decisionDays.suppression).toBe('A suppression holds for')
+    expect([0, 1, 2, 180].map(decisionDays.days)).toEqual(['days.', 'day.', 'days.', 'days.'])
+    expect(decisionDays.save).toBe('Save')
+    expect(decisionDays.saved).toBe('Saved.')
+    expect(decisionDays.help).toBe('A decision takes the days set when it is recorded. An admin may decide that one never expires.')
   })
   it('tells a role that cannot set them the days each holds, in the setting\'s own days', () => {
-    expect(triageCard.holds(180, 180)).toBe('A not exploitable judgement holds 180 days; a suppression 180 days.')
-    expect(triageCard.holds(30, 3650)).toBe('A not exploitable judgement holds 30 days; a suppression 3,650 days.')
-    expect(triageCard.holds(1, 1)).toBe('A not exploitable judgement holds 1 day; a suppression 1 day.')
+    expect(decisionDays.holds(180, 180)).toBe('A not exploitable judgement holds 180 days; a suppression 180 days.')
+    expect(decisionDays.holds(30, 3650)).toBe('A not exploitable judgement holds 30 days; a suppression 3,650 days.')
+    expect(decisionDays.holds(1, 1)).toBe('A not exploitable judgement holds 1 day; a suppression 1 day.')
   })
 
   it('says the bounds as help under the fields', () => {
-    expect(triageCard.range).toBe('Each is 1 to 3,650 days.')
+    expect(decisionDays.range).toBe('Each is 1 to 3,650 days.')
   })
 })

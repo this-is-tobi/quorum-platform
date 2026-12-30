@@ -2,7 +2,7 @@ import type { AuditEntry } from './audit'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { auditActions, auditActor, auditFilterLabels, auditFilters, auditLine, auditTarget, brokenWords, chainBreaksHere, chainWords, dayHeading, entriesHold, entryWhen } from './audit'
+import { auditActions, auditActor, auditFilterLabels, auditFilters, auditLine, auditTarget, brokenWords, chainBreaksHere, chainWords, checkedWords, dayHeading, entriesHold, entryWhen, sealedWords } from './audit'
 
 const ada = { type: 'person', id: 'a', name: 'Ada' }
 const tess = { type: 'person', id: 't', name: 'Tess' }
@@ -144,6 +144,22 @@ describe('the state of the chain', () => {
     expect(chainWords(check)).toEqual({ state: 'holds', title: 'The chain holds' })
     expect(chainWords({ ...check, entries: 811, holds: false, brokenAt: 812, why: 'changed' })).toEqual({ state: 'broken', title: 'The chain is broken at entry 812' })
     expect(chainWords(undefined)).toEqual({ state: 'unchecked', title: 'Not checked yet' })
+  })
+
+  // Past a month the time reads as its date, which a sentence puts `on` before.
+  it('says when the entries were checked, with `on` before a date', () => {
+    const now = new Date('2026-03-01T12:00:00Z')
+
+    expect(checkedWords(1204, '2026-03-01T09:00:00Z', now)).toBe('1,204 entries checked ')
+    expect(checkedWords(1, '2026-02-01T09:00:00Z', now)).toBe('1 entry checked ')
+    expect(checkedWords(2, '2026-01-01T09:00:00Z', now)).toBe('2 entries checked on ')
+  })
+
+  // Two entries at least, since one has none before it to seal; a chain that is broken is not said to be whole.
+  it('says that each entry seals the one before it, of a chain that holds two or more', () => {
+    expect(sealedWords(check)).toBe('Each one seals the entry before it.')
+    expect(sealedWords({ ...check, entries: 2 })).toBe('Each one seals the entry before it.')
+    expect([sealedWords({ ...check, entries: 1 }), sealedWords({ ...check, entries: 0 }), sealedWords({ ...check, holds: false })]).toEqual(['', '', ''])
   })
 
   it('counts the entries that were checked', () => {

@@ -5,7 +5,7 @@ import ExportButton from '~/components/ExportButton.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { loadWords } from '~/composables/useLoad'
+import { failureOf, loadWords } from '~/composables/useLoad'
 import { useStats } from '~/composables/useStats'
 import { agreementOfTwo, disagreementWords, labelledWords, labelsCard, meterWords, targetWords } from '~/lib/words/labels'
 
@@ -44,7 +44,7 @@ const meter = computed(() => {
 })
 
 const loading = computed(() => loadWords(labelsCard.loading, { error: undefined, pending: stats.pending.value, slow: stats.slow.value }))
-const failure = computed(() => stats.error.value === undefined ? '' : loadWords(labelsCard.loading, { error: stats.error.value, pending: false, slow: false }))
+const failure = computed(() => failureOf(stats.error.value, labelsCard.loading))
 </script>
 
 <template>

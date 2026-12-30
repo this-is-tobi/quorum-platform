@@ -2,7 +2,7 @@ import type { RouteLocationNamedRaw } from 'vue-router'
 import type { components } from '~/types/api'
 import { reasonWords } from './judgement'
 import { pageNames } from './shell'
-import { clockTime, count, isTime, listed, localDate, numbered, plural, relativeTimeInHours } from './values'
+import { clockTime, count, isTime, listed, localDate, numbered, plural, relativeTimeInHours, saidAsDate } from './values'
 
 export type AuditEntry = components['schemas']['AuditEntry']
 type Action = AuditEntry['action']
@@ -61,6 +61,11 @@ export function chainWords(check: Check | undefined): { state: 'holds' | 'broken
 /** What the card says before the first check, how many entries one read, and what to do of a chain that is broken. */
 export const uncheckedWords = 'The platform checks it when it starts, then once a day.'
 export const entriesHold = (n: number) => `${count(n)} ${n === 1 ? 'entry' : 'entries'}`
+
+/** How many entries the last check read, before when it ran, which the page draws as a `<time>` of its own: a date takes `on` before it. */
+export const checkedWords = (n: number, at: string, now: Date) => `${entriesHold(n)} checked ${saidAsDate(at, now) ? 'on ' : ''}`
+/** What a chain that holds says after its check, as drawn: of two entries or more, since one has none before it to seal. */
+export const sealedWords = (check: Check) => check.holds && check.entries >= 2 ? 'Each one seals the entry before it.' : ''
 export const brokenAdvice = 'Compare the database with a backup: whoever changed it had the database\'s own access.'
 
 export function brokenWords(why: Check['why']): string {

@@ -655,7 +655,7 @@ describe('projectsPage', () => {
 
   describe('when a part read on demand does not load', () => {
     const failure = new Error('Failed to fetch dynamically imported module: /assets/part.js')
-    const failedWords = (what: string) => `${what} did not load: ${failure.message} Reload to try again.`
+    const failedWords = (what: string) => `${what} did not load: ${failure.message}. Reload to try again.`
 
     it('reads neither the first run nor a dialog until one is needed', async () => {
       await page()

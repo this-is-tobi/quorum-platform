@@ -16,6 +16,9 @@ const reasons = new Map([
   ['mitigated', 'mitigated'],
 ])
 
+/** What gives a finding each judgement: the bar of a selection and a finding's page say the same. */
+export const judgementLabels = { true: 'True', 'not-exploitable': 'Not exploitable', false: 'False', undecided: 'Set undecided' } as const
+
 /** The words of a reason, or the code itself of one a later version adds. */
 export const reasonWords = (reason: string) => reasons.get(reason) ?? reason
 

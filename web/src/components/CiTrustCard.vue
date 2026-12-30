@@ -7,6 +7,7 @@ import BoxChain from '~/components/BoxChain.vue'
 import ChainBox from '~/components/ChainBox.vue'
 import CopyButton from '~/components/CopyButton.vue'
 import LastSubmission from '~/components/LastSubmission.vue'
+import PathText from '~/components/PathText.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import ShownText from '~/components/ShownText.vue'
 import TrustBindingForm from '~/components/TrustBindingForm.vue'
@@ -17,7 +18,6 @@ import { useLoad } from '~/composables/useLoad'
 import { useSession } from '~/composables/useSession'
 import { useStepUp } from '~/composables/useStepUp'
 import { api, ApiProblem } from '~/lib/api'
-import { afterSlashes } from '~/lib/repository'
 import { rolesWith } from '~/lib/roles'
 import { addBinding, bindingList, ciLead, ciOff, ciTitle, copyStep, editBinding, inactiveIssuer, inactiveNoIssuer, lastSentParts, lastSubmissionParts, manageAction, noBinding, onEvents, ownerIdWords, removeBinding, removeBody, removedBinding, removeDialog, removeTitle, repositoryIdWords, savedBinding, stepLabel, stepLead, stepTitle, stepYaml, theJob } from '~/lib/words/ci'
 import { deniedWords, failureWords, problemTitle } from '~/lib/words/problems'
@@ -271,7 +271,7 @@ watch(() => route.hash, focusHeadingWhenLinkedTo, { flush: 'post' })
               <ChainBox joined>
                 <template #title>
                   <span class="min-w-0 font-mono wrap-anywhere">
-                    <template v-for="(piece, at) in afterSlashes(binding.workflow)" :key="at"><wbr v-if="at > 0"><ShownText :text="piece" /></template>
+                    <PathText :text="binding.workflow" />
                   </span>
                 </template>
                 <p>{{ onEvents(binding.events) }}</p>

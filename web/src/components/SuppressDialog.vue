@@ -123,7 +123,7 @@ function record() {
           {{ words.never }}
         </CheckRow>
         <Field class="gap-1.5">
-          <FieldLabel :for="`${id}-note`" class="text-[0.9375rem] font-semibold">
+          <FieldLabel :for="`${id}-note`">
             {{ words.note }}
           </FieldLabel>
           <Textarea :id="`${id}-note`" v-model="note" rows="2" :maxlength="maxNote" class="field-sizing-fixed min-h-16.5" />

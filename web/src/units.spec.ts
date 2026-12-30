@@ -23,6 +23,7 @@ const exceptions: Exception[] = [
   { file: 'styles/stack.css', line: 'width: 1px;', count: 1, why: 'a table\'s head, hidden from the eye as a box of one pixel' },
   { file: 'styles/stack.css', line: 'height: 1px;', count: 1, why: 'the same box' },
   { file: 'styles/stack.css', line: 'margin: -1px;', count: 1, why: 'the same box' },
+  { file: 'components/ui/table/Table.vue', line: '<div data-slot="table-container" class="relative -m-[5px] w-[calc(100%+10px)] overflow-auto p-[5px]">', count: 1, why: 'the room of the focus ring, which is drawn 3px wide and 2px away whatever the size of the text' },
   { file: 'pages/UploadPage.vue', line: '<HalfCircle aria-hidden="true" label="" :seating="seating" class="w-[min(330px,80%)]" />', count: 1, why: 'a half circle that draws no text' },
 ]
 

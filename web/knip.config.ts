@@ -2,12 +2,9 @@ import type { KnipConfig } from 'knip'
 
 const config: KnipConfig = {
   entry: [
-    // The client is what every page of the next tasks reads the API through: it is
-    // this task's to produce, and the pages' to import.
-    'src/lib/api.ts',
     'build/checks.ts',
-    // The kit (Decision 5) is vendored whole, each folder through its index: the frame and the
-    // pages of the next tasks take up what nothing imports yet, so it is not reported as unused.
+    // The kit (Decision 5) is vendored a folder at a time, each whole: what a folder's index exports and nothing
+    // imports is not reported. A folder that nothing imports is, by `src/kit.spec.ts`.
     'src/components/ui/*/index.ts',
   ],
 }

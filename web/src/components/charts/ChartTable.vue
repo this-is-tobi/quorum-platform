@@ -18,6 +18,9 @@ import { shownText } from '~/lib/shown-text'
 const props = defineProps<{ caption: string, columns: TableColumn[], rows: TableRow[] }>()
 
 const numeric = (column: TableColumn) => cn(column.numeric && 'text-right tabular-nums')
+// Heads wrap, so that a table of many counts fits its card; the first cell names the row.
+const head = (column: TableColumn) => cn('align-bottom leading-[1.35] whitespace-normal', numeric(column))
+const body = (column: TableColumn, at: number) => cn('text-sm', at === 0 && 'font-semibold', numeric(column))
 const linked = (column: TableColumn) => cn('inline-flex min-h-6 min-w-6 items-center', column.numeric && 'justify-end')
 const lines = computed(() => props.rows.map(row => ({
   key: row.key,
@@ -48,14 +51,14 @@ onUpdated(measure)
     </TableCaption>
     <TableHeader>
       <Row>
-        <TableHead v-for="column in columns" :key="column.key" scope="col" :class="numeric(column)">
+        <TableHead v-for="column in columns" :key="column.key" scope="col" :class="head(column)">
           <ShownText :text="column.label" />
         </TableHead>
       </Row>
     </TableHeader>
     <TableBody>
       <Row v-for="line in lines" :key="line.key">
-        <TableCell v-for="item in line.cells" :key="item.column.key" :class="numeric(item.column)">
+        <TableCell v-for="(item, at) in line.cells" :key="item.column.key" :class="body(item.column, at)">
           <template v-if="item.cell">
             <RouterLink v-if="item.cell.to" :to="item.cell.to" :class="linked(item.column)">
               <ShownText :text="item.cell.text" />

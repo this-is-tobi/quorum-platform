@@ -53,22 +53,21 @@ describe('addProjectForm', () => {
     const buttons = () => alone.get('button[type="submit"]').element.parentElement!.className.split(' ')
     expect(alone.get('form').classes()).not.toContain('sm:grid-cols-2')
     expect(buttons()).toContain('items-start')
-    expect(buttons()).not.toContain('sm:justify-end')
+    expect(buttons()).not.toContain('justify-end')
 
     mounted!.unmount()
     const dialog = (await form({}, { actions: '<button type="button">Cancel</button>' })).wrapper
-    expect(dialog.get('button[type="submit"]').element.parentElement!.className.split(' ')).toContain('sm:justify-end')
+    expect(dialog.get('button[type="submit"]').element.parentElement!.className.split(' ')).toContain('justify-end')
   })
 
-  it('shows an example in each of the three text fields, and sets the helps at 12 px', async () => {
+  it('shows an example in each of the three text fields, and sets the helps at 14 px', async () => {
     const { wrapper } = await form()
 
     expect(wrapper.findAll('input').map(input => input.attributes('placeholder'))).toEqual(['https://code.example.com/acme/payments', 'payments', 'acme-payments', undefined])
     const helps = wrapper.findAll('[data-slot="field-description"]')
     expect(helps).toHaveLength(2)
     for (const help of helps) {
-      expect(help.classes()).toContain('text-xs/4')
-      expect(help.classes()).not.toContain('text-sm')
+      expect(help.classes()).toContain('text-sm')
     }
   })
 

@@ -7,6 +7,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { useSession } from '~/composables/useSession'
 import { openGroup } from '~/test/open'
 import RunMark from './marks/RunMark.vue'
+import PathText from './PathText.vue'
 import ProjectRows from './ProjectRows.vue'
 
 type Project = components['schemas']['Project']
@@ -240,8 +241,11 @@ describe('projectRows', () => {
   })
 
   it('breaks a repository after a slash and never inside a word, and keeps its whole address as the link\'s name', async () => {
-    const link = (await rows([payments])).get('li a[rel="noopener noreferrer"]')
+    const wrapper = await rows([payments])
+    const link = wrapper.get('li a[rel="noopener noreferrer"]')
 
+    // As every path of the app is broken.
+    expect(wrapper.findComponent(PathText).props('text')).toBe('code.example.com/acme/payments')
     expect(link.text()).toBe('code.example.com/acme/payments')
     expect(link.findAll('wbr')).toHaveLength(2)
     expect(link.html()).toMatch(/code\.example\.com\/<\/span><wbr>.*acme\/<\/span><wbr>.*payments<\/span>/)

@@ -47,7 +47,7 @@ export function choiceParts(lines: readonly string[]): { title: string, facts: F
  * The platform page's last part (the design's 5.9): the days a decision holds, which an admin sets. Each label reads as a
  * sentence with the field and `days` after it, `day.` after 1; a role that cannot set them is told what they are (`holds`).
  */
-export const triageCard = {
+export const decisionDays = {
   title: 'How long a decision holds',
   help: 'A decision takes the days set when it is recorded. An admin may decide that one never expires.',
   notExploitable: 'Not exploitable holds for',

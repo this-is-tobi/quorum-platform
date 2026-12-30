@@ -194,7 +194,7 @@ async function save() {
           </span>
           <span data-resolved class="flex flex-col items-center gap-1 px-0.5"><RunMark state="whole" />{{ rulesCard.resolved }}</span>
         </div>
-        <p id="rules-range" class="text-xs/4 text-muted-foreground">
+        <p id="rules-range" class="text-sm text-muted-foreground">
           {{ rulesCard.range }}
         </p>
         <p v-if="formRefusal" role="alert" class="text-sm text-destructive">
@@ -211,7 +211,7 @@ async function save() {
         {{ deniedWords(denied) }}
       </p>
 
-      <p class="text-xs/5 text-muted-foreground">
+      <p class="text-sm text-muted-foreground">
         {{ rulesCard.needs }}
         <a :href="rulesCard.guide.href" rel="noopener noreferrer" referrerpolicy="no-referrer" class="inline-flex min-h-6 items-center underline underline-offset-3">{{ rulesCard.guide.text }}</a>
       </p>

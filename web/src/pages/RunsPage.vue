@@ -166,7 +166,7 @@ const soft = 'text-muted-foreground'
         </EmptyContent>
       </Empty>
 
-      <section v-else-if="listed" ref="listing" :aria-label="table.label" class="qp-sheet px-0 py-1.5 text-card-foreground min-[58.75rem]:px-4.5">
+      <section v-else-if="listed" ref="listing" :aria-label="table.label" class="qp-sheet px-0 py-1.5 text-card-foreground min-[58.75rem]:px-6.5">
         <Table class="qp-stack-wide">
           <TableCaption class="sr-only">
             <ShownText :text="table.caption" />
@@ -188,7 +188,7 @@ const soft = 'text-muted-foreground'
               <TableHead scope="col" class="text-right">
                 {{ runsColumns.took }}
               </TableHead>
-              <TableHead scope="col">
+              <TableHead scope="col" class="pl-7">
                 {{ runsColumns.tokens }}
               </TableHead>
               <TableHead scope="col" class="text-right">
@@ -197,7 +197,7 @@ const soft = 'text-muted-foreground'
               <TableHead scope="col" class="text-right">
                 {{ runsColumns.new }}
               </TableHead>
-              <TableHead scope="col">
+              <TableHead scope="col" class="pl-7">
                 {{ runsColumns.state }}
               </TableHead>
             </Row>
@@ -225,7 +225,7 @@ const soft = 'text-muted-foreground'
               <TableCell :data-label="runsColumns.took" class="text-right tabular-nums" :class="cells.quiet.took && soft">
                 {{ cells.took }}
               </TableCell>
-              <TableCell :data-label="runsColumns.tokens" :class="cells.quiet.tokens && soft">
+              <TableCell :data-label="runsColumns.tokens" class="pl-7" :class="cells.quiet.tokens && soft">
                 {{ cells.tokens }}
               </TableCell>
               <TableCell :data-label="runsColumns.kept" class="text-right tabular-nums" :class="cells.quiet.kept && soft">
@@ -234,7 +234,7 @@ const soft = 'text-muted-foreground'
               <TableCell :data-label="runsColumns.new" class="text-right tabular-nums" :class="cells.quiet.new && soft">
                 {{ cells.new }}
               </TableCell>
-              <TableCell :data-label="runsColumns.state">
+              <TableCell :data-label="runsColumns.state" class="pl-7">
                 <span class="inline-flex items-baseline gap-2">
                   <RunMark :state="mark" class="self-center" />
                   {{ cells.state }}

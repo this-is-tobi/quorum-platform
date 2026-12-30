@@ -36,6 +36,15 @@ export function problemTitle(problem: ApiProblem, denied?: Denied): string {
   return problem.code === 'authz.denied' && denied ? deniedWords(denied) : problem.title
 }
 
+/**
+ * `<What> did not load: <why> Reload to try again.`, for a part of a page whose read failed. Why is the platform's title,
+ * which ends in a full stop, or a browser's message, which may not: one is put there, so that the two sentences stay two.
+ */
+export function notLoadedWords(what: string, why: string): string {
+  const said = why.trim()
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)} did not load: ${/[.!?]$/.test(said) ? said : `${said}.`} Reload to try again.`
+}
+
 /** What an aggregate's read says when the platform answered it with no figures: the title of its failure, as a card's `Reload` words it. */
 export const noFigures = 'the platform answered the figures with nothing'
 

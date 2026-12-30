@@ -1,5 +1,5 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
-import { expect, freshSlug, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
+import { expect, freshSlug, newProject, queueOf, resultFile, runCFile, setReaderFontSize, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 import { switcherOf } from './views'
 
@@ -358,4 +358,25 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(claimed)
     await expect(page).toHaveURL(new RegExp(`/projects/${slug}/findings/\\d+`))
   })
+})
+
+// With the text twice the size the popup's three parts do not fit in the window: the list is what gives way.
+// Outside the paths every browser runs: the reader's own text size is set over a protocol of Chromium's alone.
+test('the switcher keeps its search and its links in the window with the reader\'s text twice the size', async ({ page }) => {
+  const slug = await projectWith('key-switch-large')
+  for (let at = 0; at < 6; at += 1) {
+    await newProject(admin, freshSlug('key-switch-more'))
+  }
+  await setReaderFontSize(page, 32)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await signIn(page, people.admin.subject)
+  await page.goto(`/projects/${slug}/runs`)
+  const trigger = switcherOf(page)
+  await expect(trigger).toBeEnabled()
+  await trigger.click()
+
+  await expect(page.getByRole('option').nth(5)).toBeAttached()
+  for (const part of [page.getByRole('combobox', { name: 'Search projects' }), page.getByRole('link', { name: 'All projects' }), page.getByRole('link', { name: 'Add a project' })]) {
+    await expect(part).toBeInViewport({ ratio: 1 })
+  }
 })

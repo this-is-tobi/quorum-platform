@@ -113,7 +113,7 @@ describe('chartFrame', () => {
     const caption = () => wrapper.find('.qp-caption')
 
     expect(caption().text()).toBe('Open findings whose last occurrence was kept or unreviewed.')
-    expect(caption().classes()).toEqual(expect.arrayContaining(['text-xs', 'text-muted-foreground']))
+    expect(caption().classes()).toEqual(expect.arrayContaining(['text-sm', 'text-muted-foreground']))
     expect(wrapper.find('[data-test="plot"]').element.compareDocumentPosition(caption().element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     await wrapper.findAll('[data-slot="toggle-group-item"]')[1]?.trigger('click')

@@ -70,7 +70,7 @@ const legend: LegendEntry[] = kinds.map(kind => ({ mark: kind, label: coverageLe
 </script>
 
 <template>
-  <section class="flex flex-col gap-4">
+  <section class="flex flex-col gap-3">
     <PagerLine v-if="!notFound" :back="{ label: pageNames.runs, to: { name: 'runs', params: { project } } }" :here="numbered(number)" />
     <Empty v-if="notFound">
       <EmptyHeader>
@@ -159,7 +159,7 @@ const legend: LegendEntry[] = kinds.map(kind => ({ mark: kind, label: coverageLe
         <h2 id="run-profiles" class="qp-heading mb-3">
           {{ runPage.profiles }}
         </h2>
-        <div class="qp-sheet py-1.5 text-card-foreground min-[58.75rem]:px-4.5">
+        <div class="qp-sheet py-1.5 text-card-foreground min-[58.75rem]:px-6.5">
           <Table class="qp-stack-wide">
             <TableHeader>
               <Row>

@@ -1,9 +1,15 @@
 import type { components } from '~/types/api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { decisionWords, holdsWords, judgementValueWords, judgementWords, reasonGroup, whyFalse, whyNotExploitable } from './judgement'
+import { decisionWords, holdsWords, judgementLabels, judgementValueWords, judgementWords, reasonGroup, whyFalse, whyNotExploitable } from './judgement'
 
 type State = components['schemas']['JudgementState']
 type Decision = components['schemas']['Decision']
+
+describe('judgementLabels', () => {
+  it('names what gives a finding each of the four judgements', () => {
+    expect(judgementLabels).toEqual({ true: 'True', 'not-exploitable': 'Not exploitable', false: 'False', undecided: 'Set undecided' })
+  })
+})
 
 describe('judgementWords', () => {
   it.each<[State, string, string]>([

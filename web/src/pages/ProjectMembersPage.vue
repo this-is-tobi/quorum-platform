@@ -239,7 +239,7 @@ async function clearTheSearch() {
                 <TableHead scope="col" class="text-right">
                   {{ teamColumns.people }}
                 </TableHead>
-                <TableHead scope="col">
+                <TableHead scope="col" class="pl-7">
                   {{ projectMembers.columns.teamRole }}
                 </TableHead>
               </Row>
@@ -256,7 +256,7 @@ async function clearTheSearch() {
                 <TableCell :data-label="teamColumns.people" class="text-right tabular-nums">
                   {{ count(team.people) }}
                 </TableCell>
-                <TableCell :data-label="projectMembers.columns.teamRole">
+                <TableCell :data-label="projectMembers.columns.teamRole" class="pl-7">
                   <RoleSelect
                     v-if="mayWrite"
                     :id="`team-here-${team.slug}`"

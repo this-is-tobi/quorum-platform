@@ -46,7 +46,7 @@ const drawn = computed(() => props.rows.map(row => ({
         </svg>
       </span>
     </div>
-    <div class="qp-dirow-axis flex justify-between px-2 text-xs text-muted-foreground" aria-hidden="true">
+    <div class="qp-dirow-axis flex justify-between px-2 text-sm text-muted-foreground" aria-hidden="true">
       <span v-for="end in heldAxis" :key="end">{{ end }}</span>
     </div>
     <ChartTooltip :tip="chart.tip.value" :x="chart.x.value" :y="chart.y.value" @hold="chart.hold" @release="chart.leave" @dismiss="chart.dismiss" />

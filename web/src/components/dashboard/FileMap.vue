@@ -51,8 +51,8 @@ const folders = computed(() => load.data.value && fileMap(load.data.value))
 <template>
   <ProblemNotice v-if="load.error.value !== undefined" :message="load.words.value" @reload="load.reload()" />
   <template v-else-if="folders">
-    <div data-map class="qp-sheet gap-x-14 px-4 pt-6 pb-1.5 [column-rule:1px_solid_var(--border)] [columns:3_17.5rem] sm:px-7">
-      <section v-for="folder in folders" :key="folder.path" class="mb-4.5" :class="folder.files.length <= shortFolder && 'break-inside-avoid'">
+    <div data-map class="qp-sheet gap-x-14 px-4 py-6 [column-rule:1px_solid_var(--border)] [columns:3_17.5rem] sm:px-7">
+      <section v-for="folder in folders" :key="folder.path" class="mb-4.5 last:mb-0" :class="folder.files.length <= shortFolder && 'break-inside-avoid'">
         <h3 class="mb-0.5 break-after-avoid font-mono text-[0.84375rem] text-muted-foreground wrap-anywhere">
           <ShownText :text="folderWords(folder.path)" />
         </h3>

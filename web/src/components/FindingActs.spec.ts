@@ -297,7 +297,7 @@ describe('findingActs', () => {
       await press(wrapper, 'suppress')
       await flushPromises()
 
-      expect(toast).toHaveBeenLastCalledWith('The dialog did not load: the chunk is gone Reload to try again.', expect.objectContaining({ action: expect.objectContaining({ label: 'Reload' }) }))
+      expect(toast).toHaveBeenLastCalledWith('The dialog did not load: the chunk is gone. Reload to try again.', expect.objectContaining({ action: expect.objectContaining({ label: 'Reload' }) }))
       expect(dialog()).toBeNull()
       expect(document.activeElement).toBe(element(wrapper, 'suppress'))
 
