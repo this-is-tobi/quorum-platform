@@ -1,6 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import DoorSeats from '~/components/DoorSeats.vue'
+import RunMark from '~/components/marks/RunMark.vue'
+import ProblemNotice from '~/components/ProblemNotice.vue'
 import { useSession } from '~/composables/useSession'
 import SignInPage from './SignInPage.vue'
 
@@ -56,16 +59,27 @@ describe('signInPage', () => {
     expect(wrapper.find('a').exists()).toBe(true)
   })
 
-  it('puts a failure in a destructive alert above the button, and a session that ended in a plain one', async () => {
+  it('puts a failure in a sheet with the mark of a refusal above the button, and a session that ended with its own', async () => {
     const failed = await page('/sign-in?failed=token')
-    const alert = failed.find('[data-slot="alert"]')
+    const notice = failed.findComponent(ProblemNotice)
 
-    expect(alert.classes()).toContain('text-destructive')
-    expect(alert.find('[data-shown-text]').text()).toBe('Sign-in failed: the identity provider\'s token did not verify.')
+    expect(notice.find('[data-slot="alert"]').classes()).toContain('qp-sheet')
+    expect(notice.findComponent(RunMark).props('state')).toBe('refused')
+    expect(notice.find('button').exists()).toBe(false)
+    expect(notice.find('[data-shown-text]').text()).toBe('Sign-in failed: the identity provider\'s token did not verify.')
     expect(failed.html().indexOf('data-slot="alert"')).toBeLessThan(failed.html().indexOf('<a '))
 
     const ended = await page('/sign-in?ended=1')
-    expect(ended.find('[data-slot="alert"]').classes()).not.toContain('text-destructive')
+    expect(ended.findComponent(ProblemNotice).findComponent(RunMark).exists()).toBe(false)
+    expect(ended.findComponent(ProblemNotice).find('svg.lucide-info').exists()).toBe(true)
+  })
+
+  it('opens on the door\'s seats, above what the page says', async () => {
+    const wrapper = await page('/sign-in')
+
+    expect(wrapper.findAllComponents(DoorSeats)).toHaveLength(1)
+    expect(wrapper.html().indexOf('<figure')).toBeLessThan(wrapper.html().indexOf('<h1'))
+    expect(wrapper.find('h1').classes()).toContain('qp-title')
   })
 
   it('says to a person still signed in why they were not confirmed, and leads to another try and back to where they were', async () => {
@@ -80,6 +94,7 @@ describe('signInPage', () => {
       ['Sign in again', '/auth/login?step-up=true&return=%2Fsettings%2Fmembers%3Fq%3Da'],
       ['Go back', '/settings/members?q=a'],
     ])
+    expect(wrapper.findAll('a').map(link => link.classes().includes('min-h-13'))).toEqual([true, true])
   })
 
   it('leads nowhere off the platform from there, whatever the address says', async () => {
@@ -98,11 +113,12 @@ describe('signInPage', () => {
     expect(wrapper.findAll('a').map(link => link.attributes('href'))).toEqual(['/auth/login?return=%2Fsettings%2Fmembers'])
   })
 
-  it('draws the sign-in as a button as wide as the card, and the host as the text it is', async () => {
+  it('draws the sign-in as a button 52 px high that wraps rather than cut a long host, the host as the text it is', async () => {
     useSession().config.value = { ...useSession().config.value!, issuerHost: `sso${String.fromCharCode(0x202E)}.example.com` }
     const wrapper = await page('/sign-in')
 
-    expect(wrapper.find('a').classes()).toContain('w-full')
+    expect(wrapper.find('a').classes()).toEqual(expect.arrayContaining(['min-h-13', 'whitespace-normal', 'max-w-full']))
+    expect(wrapper.find('a').classes()).not.toContain('whitespace-nowrap')
     expect(wrapper.find('a').text()).toBe('Sign in with sso<U+202E>.example.com')
   })
 })

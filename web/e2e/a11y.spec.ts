@@ -151,8 +151,12 @@ function undersized(page: Page) {
     const offersTable = (control: HTMLElement) => control.matches('a.qp-mark')
       && control.closest('[role="figure"]') !== null
       && Array.from(control.closest('section')?.querySelectorAll('[data-slot="toggle-group-item"]') ?? []).some(item => item.textContent?.trim() === 'Table')
+    // A modal dialog or menu takes the body's pointer events away while it is open.
+    const modal = getComputedStyle(document.body).pointerEvents === 'none'
     const targets = Array.from(document.querySelectorAll<HTMLElement>('button, a[href], [role="button"], [role="link"], [role="combobox"], summary'))
       .filter(control => !control.matches(':disabled, [aria-disabled="true"]') && !offersTable(control))
+      // What it covers takes no pointer either: it is no target until it closes, and it is measured on the view without it.
+      .filter(control => !(modal && getComputedStyle(control).pointerEvents === 'none'))
       .map((control) => {
         const { left, top, width, height } = control.getBoundingClientRect()
         const name = (control.getAttribute('aria-label') ?? control.textContent ?? '').trim().replaceAll(/\s+/g, ' ')

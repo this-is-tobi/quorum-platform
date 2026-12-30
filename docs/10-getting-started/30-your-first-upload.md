@@ -18,7 +18,8 @@ The first time someone signs in, the organization gives them no role. They see w
 ```text
 No role yet
 You are signed in as <name>, and this organization gives you no role yet.
-An admin can give you one; they need your identity: <the provider's host> · <subject>.
+An admin can give you one; they need your identity:
+<the provider's host> · <subject>
 ```
 
 While the organization has no admin at all, the page adds the way to name the first: `No admin exists yet: whoever deploys the platform names the first one with QUORUM_PLATFORM_BOOTSTRAP_ADMIN (the chart's bootstrapAdmin.subject).`

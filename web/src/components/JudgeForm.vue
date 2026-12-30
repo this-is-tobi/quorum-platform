@@ -121,7 +121,7 @@ function reloadReasons() {
       </p>
       <div v-if="choice === 'not-exploitable' || choice === 'false'" class="mt-4 grid max-w-[560px] gap-4">
         <component :is="reasons" v-if="reasons" :key="choice" ref="fields" v-model="draft" :words="choice === 'false' ? whyFalse : whyNotExploitable" :project="triage.project" />
-        <ProblemNotice v-else-if="reasonsError" :message="reasonsWords" @reload="reloadReasons()" />
+        <ProblemNotice v-else-if="reasonsError" bare :message="reasonsWords" @reload="reloadReasons()" />
         <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
         <p v-else role="status" class="text-muted-foreground min-h-5 text-sm">
           <ShownText v-if="reasonsSlow" :text="reasonsWords" />

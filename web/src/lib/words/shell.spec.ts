@@ -20,7 +20,7 @@ import {
   moreLabel,
   noProjectMatches,
   noProjectYet,
-  notFound,
+  nothingAtThisAddress,
   pageFailed,
   pageFailedOffSite,
   pageNames,
@@ -127,9 +127,8 @@ describe('the shell\'s words', () => {
     expect(reloadLabel).toBe('Reload')
   })
 
-  it('says the page that is not there, with its path as the text it is, and the way back', () => {
-    expect(notFound('/nothing/here')).toBe('Nothing here: /nothing/here is no page of the platform.')
-    expect(notFound(`/a${String.fromCharCode(0x202E)}b`)).toBe('Nothing here: /a<U+202E>b is no page of the platform.')
+  it('says an address has nothing at it, and the way back', () => {
+    expect(nothingAtThisAddress).toBe('Nothing is at this address')
     expect(goToProjects).toBe('Go to your projects')
   })
 

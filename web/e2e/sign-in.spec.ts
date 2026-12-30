@@ -1,3 +1,4 @@
+import type { Locator, Page } from '@playwright/test'
 import type { Stack } from './stack'
 import { beginSignIn, expect, giveRole, signedIn, signIn, test } from './fixtures'
 import { breaking, main, mainPorts, people, providerURL } from './server'
@@ -8,6 +9,33 @@ import { copyFailure, refuseTheClipboard } from './views'
 // __Host- prefixed, Secure cookies and the local mode's plain one depend on (PF7).
 
 const issuer = providerURL(mainPorts.provider)
+
+// A page outside the app with letters twice the size, and in the window that a zoom of 400% leaves: at its top nothing
+// of it lies above the window or past its sides, and scrolling down alone brings its last button wholly into view.
+async function holdsItsPage(page: Page, last: Locator) {
+  for (const [width, height, root] of [[1360, 900, '16px'], [375, 800, '32px'], [320, 256, '16px']] as const) {
+    const size = `at ${width} by ${height} with letters of ${root}`
+    await page.setViewportSize({ width, height })
+    await page.evaluate((letters) => {
+      document.documentElement.style.fontSize = letters
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+    }, root)
+    const outside = await page.getByRole('main').evaluate(main => [...main.querySelectorAll('*')]
+      .filter((part) => {
+        const box = part.getBoundingClientRect()
+        // What a screen reader alone gets is a dot of one pixel, which the eye loses nothing of.
+        return box.width > 1 && box.height > 1 && (box.top < -0.5 || box.left < -0.5 || box.right > document.documentElement.clientWidth + 0.5)
+      })
+      .map(part => `${part.tagName} ${part.textContent?.trim().slice(0, 40)}`))
+    expect(outside, `cut off ${size}`).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `sideways ${size}`).toBe(0)
+
+    await last.evaluate(part => window.scrollBy({ top: Math.max(0, part.getBoundingClientRect().bottom - window.innerHeight), behavior: 'instant' }))
+    const box = (await last.boundingBox())!
+    expect(box.y, `the top of the last button ${size}`).toBeGreaterThanOrEqual(-0.5)
+    expect(box.y + box.height, `the bottom of the last button ${size}`).toBeLessThanOrEqual(height + 0.5)
+  }
+}
 
 test.describe('the refused callbacks, on the server every spec shares', { tag: '@browsers' }, () => {
   const causes = [
@@ -60,6 +88,14 @@ test('waits for the person when a page of another origin begins their sign-in', 
   await expect(page).toHaveURL(`${main.appURL}/sign-in?return=%2Fprojects`)
   await page.getByRole('link', { name: `Sign in with localhost:${mainPorts.provider}` }).click()
   await expect(page).toHaveURL(`${main.appURL}/projects`)
+})
+
+test('holds the sign-in with a provider with letters twice the size and in a short window', async ({ page }) => {
+  // After a refusal, which is the longest the page gets.
+  await page.goto('/sign-in?failed=token')
+  await expect(page.getByRole('alert')).toBeVisible()
+
+  await holdsItsPage(page, page.getByRole('link', { name: `Sign in with localhost:${mainPorts.provider}` }))
 })
 
 // The first run page and the person with no role need a platform no one has used, so
@@ -142,6 +178,20 @@ test.describe('against a platform of its own, in the OIDC mode', { tag: '@browse
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
   })
 
+  test('holds the page of a person with no role and a long identity with letters twice the size and in a short window', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'the layout is measured in Chromium')
+    // The longest the page gets: an identity of one long word, and the sentence of a platform that has no admin.
+    await page.route('**/v1/me', async (route) => {
+      const answer = await route.fetch()
+      await route.fulfill({ response: answer, json: { ...await answer.json(), subject: `auth0|${'5f7c8ec7a1b2'.repeat(10)}`, noAdmin: true } })
+    })
+    await signIn(page, people.newcomer.subject, stack.appURL)
+    await page.goto(stack.appURL)
+    await expect(page.getByText('No admin exists yet')).toBeVisible()
+
+    await holdsItsPage(page, page.getByRole('button', { name: 'Sign out' }))
+  })
+
   test('leaves the no-role page on Check again once an admin has given the role, and when the tab regains its focus', async ({ browser, playwright }) => {
     const admin = await signedIn(playwright, people.admin.subject, stack.appURL)
     const wait = async (subject: string, role: 'viewer' | 'triager') => {
@@ -206,6 +256,33 @@ test.describe('against a platform of its own, in the local mode', { tag: '@brows
   test.afterAll(async () => {
     // A stack whose start failed is unset, and its start cleaned up after itself.
     await stack?.stop()
+  })
+
+  test('opens on seats that say nothing over the product\'s name, and holds its field and button with letters twice the size and in a short window', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'the layout is measured in Chromium')
+    await page.goto(`${stack.appURL}/sign-in/local`)
+    await expect(page.getByRole('heading', { name: 'Sign in on this machine' })).toBeVisible()
+    // The seats are hidden from a reader, and the name over them is text one hears.
+    await expect(page.getByRole('main').locator('svg.qp-glyph')).toHaveAttribute('aria-hidden', 'true')
+    await expect(page.getByRole('main').getByRole('img')).toHaveCount(0)
+    // Asked by role, which leaves out what is hidden from a reader: a name that is only visible would pass without it.
+    await expect(page.getByRole('main').getByRole('paragraph').filter({ hasText: /^quorum-platform$/ })).toBeVisible()
+
+    await holdsItsPage(page, page.getByRole('button', { name: 'Print a new code' }))
+  })
+
+  test('shows the whole of a printed code with letters twice the size on a phone, and on the narrowest screen', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'the layout is measured in Chromium')
+    const code = await stack.code()
+    await page.goto(`${stack.appURL}/sign-in/local`)
+    const field = page.getByLabel('One-time code')
+    await field.fill(code)
+
+    for (const [width, root] of [[375, '32px'], [320, '16px']] as const) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.evaluate((letters) => { document.documentElement.style.fontSize = letters }, root)
+      expect(await field.evaluate(input => input.scrollWidth - input.clientWidth), `cut at ${width} pixels with letters of ${root}`).toBeLessThanOrEqual(0)
+    }
   })
 
   test('signs the local admin in with the console\'s code', async ({ page, context }) => {

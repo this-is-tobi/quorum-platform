@@ -190,4 +190,36 @@ describe('copyButton', () => {
 
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('is the button the page asks for, its answers on a line of their own under the buttons where the page has them so', async () => {
+    const wrapper = mount(CopyButton, { props: { text: 'a', name: 'Copy a', variant: 'default', size: 'xl', below: true } })
+    const button = wrapper.get('button')
+
+    expect(button.attributes('data-variant')).toBe('default')
+    expect(button.attributes('data-size')).toBe('xl')
+
+    await button.trigger('click')
+    await settle()
+
+    expect(wrapper.get('[aria-hidden="true"]:not(svg)').classes()).toEqual(expect.arrayContaining(['order-last', 'basis-full']))
+  })
+
+  it('puts a failure on that line too', async () => {
+    clipboard(undefined)
+    const wrapper = mount(CopyButton, { props: { text: 'a', name: 'Copy a', below: true } })
+
+    await wrapper.get('button').trigger('click')
+    await settle()
+
+    expect(wrapper.get('span[id]').classes()).toEqual(expect.arrayContaining(['order-last', 'basis-full', 'text-center']))
+  })
+
+  it('keeps the small outline button and the sentence beside it unless the page says otherwise', async () => {
+    const wrapper = mounted()
+    await wrapper.get('button').trigger('click')
+    await settle()
+
+    expect([wrapper.get('button').attributes('data-variant'), wrapper.get('button').attributes('data-size')]).toEqual(['outline', 'xs'])
+    expect(wrapper.get('[aria-hidden="true"]:not(svg)').classes()).not.toContain('basis-full')
+  })
 })

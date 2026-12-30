@@ -93,89 +93,95 @@ const savedWords = (part: Part) => saved.value?.part === part ? words.saved(save
 </script>
 
 <template>
-  <div class="grid gap-4 text-sm">
-    <ProblemNotice v-if="failed" :message="load.words.value" @reload="load.reload()" />
+  <div class="grid gap-5 text-sm">
+    <ProblemNotice v-if="failed" bare :message="load.words.value" @reload="load.reload()" />
     <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
     <p v-else-if="held === undefined" role="status" class="min-h-5 text-muted-foreground">
       {{ load.words.value }}
     </p>
 
-    <section :aria-labelledby="`${id}-findings`" class="grid justify-items-start gap-2 rounded-lg border p-4">
-      <h3 :id="`${id}-findings`" class="font-semibold">
+    <section :aria-labelledby="`${id}-findings`" class="border-t border-border pt-5">
+      <h3 :id="`${id}-findings`" class="qp-heading">
         {{ words.findings.title }}
       </h3>
       <p class="text-muted-foreground">
         {{ words.findings.use }}
       </p>
-      <p v-if="noFinding">
+      <p v-if="noFinding" class="mt-3.5">
         {{ words.findings.none }}
       </p>
       <template v-else>
-        <p v-if="held">
-          {{ findingsWords(held.sarif, suppressed) }}
-        </p>
-        <Label v-if="setAside" :for="`${id}-suppressed`" class="cursor-pointer items-start gap-2.5 leading-5 font-normal">
-          <Checkbox :id="`${id}-suppressed`" v-model="suppressed" :aria-describedby="`${id}-suppressed-note`" class="size-6" />
-          <span class="pt-0.5">{{ words.findings.suppressed(held?.sarif.dismissed) }}</span>
-        </Label>
-        <p v-if="setAside" :id="`${id}-suppressed-note`" class="text-muted-foreground">
-          {{ words.findings.suppressedNote }}
-        </p>
-        <Button v-if="!onlySetAside" type="button" variant="outline" size="sm" :busy="fetching === 'findings'" :aria-disabled="waits('findings')" @click="take('findings')">
-          {{ words.findings.download }}
-        </Button>
+        <div class="mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p v-if="held" class="min-w-0">
+            {{ findingsWords(held.sarif, suppressed) }}
+          </p>
+          <Button v-if="!onlySetAside" type="button" variant="outline" class="ml-auto h-auto min-h-10 py-1 whitespace-normal max-sm:w-full" :busy="fetching === 'findings'" :aria-disabled="waits('findings')" @click="take('findings')">
+            {{ words.findings.download }}
+          </Button>
+        </div>
+        <template v-if="setAside">
+          <Label :for="`${id}-suppressed`" class="mt-3 cursor-pointer items-start gap-2.5 leading-5 font-normal">
+            <Checkbox :id="`${id}-suppressed`" v-model="suppressed" :aria-describedby="`${id}-suppressed-note`" class="size-6" />
+            <span class="pt-0.5">{{ words.findings.suppressed(held?.sarif.dismissed) }}</span>
+          </Label>
+          <p :id="`${id}-suppressed-note`" class="mt-0.5 pl-[2.125rem] text-muted-foreground">
+            {{ words.findings.suppressedNote }}
+          </p>
+        </template>
       </template>
-      <p v-if="refused?.part === 'findings'" role="alert" class="text-destructive">
+      <p v-if="refused?.part === 'findings'" role="alert" class="mt-2 text-destructive">
         <ShownText :text="refused.words" />
       </p>
-      <p role="status" :class="{ 'sr-only': !savedWords('findings') }">
+      <p role="status" :class="savedWords('findings') ? 'mt-2' : 'sr-only'">
         {{ savedWords('findings') }}
       </p>
-      <ul v-if="findingsNotes.length > 0" class="grid gap-1 text-muted-foreground">
+      <ul v-if="findingsNotes.length > 0" class="mt-4 grid list-disc gap-[0.1875rem] pl-[1.125rem] text-muted-foreground">
         <li v-for="line in findingsNotes" :key="line">
           <ShownText :text="line" />
         </li>
       </ul>
     </section>
 
-    <section :aria-labelledby="`${id}-cases`" class="grid justify-items-start gap-2 rounded-lg border p-4">
-      <h3 :id="`${id}-cases`" class="font-semibold">
+    <section :aria-labelledby="`${id}-cases`" class="border-t border-border pt-5">
+      <h3 :id="`${id}-cases`" class="qp-heading">
         {{ words.cases.title }}
       </h3>
       <p class="text-muted-foreground">
         {{ words.cases.use }}
       </p>
       <template v-if="noCase">
-        <p>{{ words.cases.none }}</p>
+        <p class="mt-3.5">
+          {{ words.cases.none }}
+        </p>
         <RouterLink v-if="can('decisions.write', project)" :to="{ name: 'blind-labels', params: { project } }" class="inline-flex min-h-6 items-center font-medium">
           {{ labelsCard.go }}
         </RouterLink>
       </template>
       <template v-else>
-        <template v-for="file in splits" :key="file.split">
-          <p v-if="file.held">
+        <div v-for="file in splits" :key="file.split" class="mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p v-if="file.held" class="min-w-0">
             {{ casesWords(file.split, file.held) }}
           </p>
-          <Button v-if="file.held?.cases !== 0" type="button" variant="outline" size="sm" :busy="fetching === file.split" :aria-disabled="waits(file.split)" @click="take(file.split)">
+          <Button v-if="file.held?.cases !== 0" type="button" variant="outline" class="ml-auto h-auto min-h-10 py-1 whitespace-normal max-sm:w-full" :busy="fetching === file.split" :aria-disabled="waits(file.split)" @click="take(file.split)">
             {{ words.cases.downloads[file.split] }}
           </Button>
-        </template>
-        <p class="text-muted-foreground">
-          {{ words.cases.heldOutNote }}
-        </p>
+        </div>
       </template>
       <template v-if="refused?.part === 'cases'">
-        <p role="alert" class="text-destructive">
+        <p role="alert" class="mt-2 text-destructive">
           <ShownText :text="refused.words" />
         </p>
         <RouterLink v-if="refused.code === 'export.no-repository' && can('projects.write', project)" :to="{ name: 'project-settings', params: { project } }" class="inline-flex min-h-6 items-center font-medium">
           {{ words.settings }}
         </RouterLink>
       </template>
-      <p role="status" :class="{ 'sr-only': !savedWords('cases') }">
+      <p role="status" :class="savedWords('cases') ? 'mt-2' : 'sr-only'">
         {{ savedWords('cases') }}
       </p>
-      <ul v-if="casesNotes.length > 0" class="grid gap-1 text-muted-foreground">
+      <ul v-if="!noCase || casesNotes.length > 0" class="mt-4 grid list-disc gap-[0.1875rem] pl-[1.125rem] text-muted-foreground">
+        <li v-if="!noCase">
+          {{ words.cases.heldOutNote }}
+        </li>
         <li v-for="line in casesNotes" :key="line">
           <ShownText :text="line" />
         </li>

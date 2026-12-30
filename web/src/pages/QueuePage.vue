@@ -17,6 +17,7 @@ import ProjectsFailed from '~/components/ProjectsFailed.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
+import { Empty } from '~/components/ui/empty'
 import { Skeleton } from '~/components/ui/skeleton'
 import VotePips from '~/components/VotePips.vue'
 import { useBatchDecide } from '~/composables/useBatchDecide'
@@ -662,8 +663,8 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
       />
 
       <div v-if="failed || loading || meta" class="qp-sheet text-card-foreground overflow-clip">
-        <div v-if="failed" class="p-5">
-          <ProblemNotice :message="load.words.value" @reload="load.reload()" />
+        <div v-if="failed" class="px-7 py-[1.375rem]">
+          <ProblemNotice bare :message="load.words.value" @reload="load.reload()" />
         </div>
         <div v-else-if="loading" class="p-5">
           <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
@@ -673,8 +674,8 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
           <Skeleton v-if="load.slow.value" class="mt-3 h-40 w-full" />
         </div>
         <template v-else-if="meta">
-          <div v-if="rows.length === 0" data-slot="empty" class="grid justify-items-center gap-4 px-7 py-12 text-center">
-            <HalfCircle :seating="noSeats" label="" aria-hidden="true" class="w-[150px]" />
+          <Empty v-if="rows.length === 0" class="border-0">
+            <HalfCircle :seating="noSeats" aria-hidden="true" class="w-[9.375rem]" />
             <h2 class="qp-heading">
               {{ noResult ? emptyStates.noResult : noKept ? emptyStates.noKept(meta.readRuns, meta.discardedHidden) : emptyStates.noMatch }}
             </h2>
@@ -693,7 +694,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
             <Button v-else-if="filtered" type="button" variant="outline" @click="clearFilters">
               {{ chips.clear }}
             </Button>
-          </div>
+          </Empty>
 
           <DataTable
             v-else

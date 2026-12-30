@@ -338,7 +338,7 @@ const snug = 'pr-8 pl-3'
 
             <div v-if="mayWrite" :class="foot">
               <!-- With no list, the page cannot say which projects the team has no role on. -->
-              <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
+              <ProjectsFailed v-if="projects.failure.value !== null" bare :title="projects.failure.value" />
               <p v-else-if="free.length === 0" class="text-sm text-muted-foreground">
                 {{ teamWords.everyProject }}
               </p>

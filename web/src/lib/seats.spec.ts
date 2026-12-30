@@ -1,7 +1,7 @@
 import type { JudgedCounts, Room, Seating } from './seats'
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { countedOf, countsOf, findingsPerSeat, freeSeats, judged, pageRoom, rowRoom, seatsOf } from './seats'
+import { countedOf, countsOf, doorRoom, doorSeats, findingsPerSeat, freeSeats, judged, pageRoom, rowRoom, seatsOf } from './seats'
 
 function counts(undecided: number, held = 0, notExploitable = 0, rejected = 0): JudgedCounts {
   return { undecided, true: held, 'not-exploitable': notExploitable, false: rejected }
@@ -112,6 +112,24 @@ describe('freeSeats', () => {
   it('has no more seats than the room holds', () => {
     expect(freeSeats(500, pageRoom).seats).toHaveLength(174)
     expect(freeSeats(500, rowRoom).seats).toHaveLength(35)
+  })
+})
+
+describe('doorSeats', () => {
+  it('seats thirty-one in three rows, every one free but the one in the middle of the inner row', () => {
+    const seating = doorSeats()
+
+    expect(seating.seats).toHaveLength(31)
+    expect(rowsOf(seating, doorRoom)).toBe(3)
+    expect(seating.seats.filter(seat => seat.judgement === 'free')).toHaveLength(30)
+    const [yours] = seating.seats.filter(seat => seat.judgement === 'yours')
+    const centre = centreOf(seating, doorRoom)
+    expect(yours).toEqual({ judgement: 'yours', x: centre.x, y: centre.y - doorRoom.inner })
+  })
+
+  it('takes the place of the free seats, so that the room is drawn as it is', () => {
+    expect(doorSeats().seats.map(({ x, y }) => [x, y])).toEqual(freeSeats(31, doorRoom).seats.map(({ x, y }) => [x, y]))
+    expect(doorSeats()).toMatchObject({ width: 488, height: 260, radius: 16 })
   })
 })
 

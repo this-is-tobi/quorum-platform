@@ -11,7 +11,7 @@ const props = defineProps<{
   <div
     data-slot="empty"
     :class="cn(
-      'qp-sheet flex min-w-0 flex-1 flex-col items-center justify-center gap-6 text-balance p-6 text-center md:p-12',
+      'qp-sheet flex min-w-0 flex-1 flex-col items-center justify-center gap-4 text-balance px-7 pt-[3.25rem] pb-12 text-center',
       props.class,
     )"
   >

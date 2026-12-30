@@ -22,21 +22,13 @@ afterEach(() => {
 })
 
 describe('bareLayout', () => {
-  it('draws the page alone, in a card in the main region, with no bar', async () => {
+  it('draws the page alone in the main region, on the ground with no sheet, no mark and no bar', async () => {
     const wrapper = await layout()
 
     expect(wrapper.find('main#main').text()).toBe('the page')
-    expect(wrapper.find('main > div').classes()).toContain('qp-sheet')
-    expect(wrapper.find('header, nav').exists()).toBe(false)
-  })
-
-  it('draws the platform\'s mark above the page, hidden from a screen reader', async () => {
-    const wrapper = await layout()
-    const mark = wrapper.find('main > div > [aria-hidden="true"]')
-
-    expect(mark.exists()).toBe(true)
-    expect(mark.text()).toBe('')
-    expect(wrapper.find('main > div').element.firstElementChild).toBe(mark.element)
+    expect(wrapper.find('.qp-sheet, header, nav, svg').exists()).toBe(false)
+    expect(wrapper.find('main > div').classes()).toContain('max-w-lg')
+    expect(wrapper.find('main').classes()).toContain('text-center')
   })
 
   it('names the document by the page\'s crumbs', async () => {

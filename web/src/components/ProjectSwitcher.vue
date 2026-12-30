@@ -87,7 +87,7 @@ function choose(value: unknown) {
 </script>
 
 <template>
-  <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" class="py-2 text-sm sm:flex-row sm:items-center sm:gap-3" />
+  <ProjectsFailed v-if="projects.failure.value !== null" bare :title="projects.failure.value" class="min-w-0 py-2" />
   <TooltipProvider v-else :delay-duration="300">
     <Popover v-model:open="open">
       <Tooltip :open="telling && !open" @update:open="tell">

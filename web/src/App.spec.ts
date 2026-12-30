@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import { toast } from 'vue-sonner'
+import ProblemNotice from '~/components/ProblemNotice.vue'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { usePageFailure } from '~/composables/usePageFailure'
 import { useProjects } from '~/composables/useProjects'
@@ -97,6 +98,9 @@ describe('app', () => {
 
     expect(wrapper.find('main [role="alert"]').text()).toBe('The platform did not load: The identity provider did not answer: try again in a few seconds. Reload to try again.')
     expect(wrapper.find('main h1').exists()).toBe(false)
+    const notice = wrapper.findComponent(ProblemNotice)
+    expect(notice.find('[role="alert"]').exists()).toBe(true)
+    expect(notice.find('button').exists()).toBe(false)
   })
 
   it('draws a failure that carries a typed word as the text it is', async () => {
@@ -118,6 +122,7 @@ describe('app', () => {
     await flushPromises()
 
     expect(wrapper.find('header').exists()).toBe(true)
+    expect(wrapper.findComponent(ProblemNotice).exists()).toBe(true)
     expect(wrapper.find('main [role="alert"]').text()).toContain('This page did not load. Reload to try again.')
     const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
     await wrapper.find('main [role="alert"] button').trigger('click')

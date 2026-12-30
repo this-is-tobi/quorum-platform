@@ -113,6 +113,35 @@ describe('archiveBanner', () => {
     expect(document.activeElement).toBe(elsewhere.element)
   })
 
+  it('is a sheet of the new look, no muted box', () => {
+    const classes = banner(['projects.read']).get('[data-slot="archive-banner"]').classes()
+
+    expect(classes).toContain('qp-sheet')
+    expect(classes.filter(name => /^(?:bg-muted|rounded-lg|border)$/.test(name))).toEqual([])
+  })
+
+  it('says the sentence its page gives it, as the text it is', () => {
+    useSession().me.value = person(['projects.read'])
+    mounted = mount(ArchiveBanner, { props: { project: archived, words: `Ac${String.fromCharCode(0x202E)}me is archived.` } })
+
+    expect(mounted.text()).toBe('Ac<U+202E>me is archived.')
+  })
+
+  it('leaves the focus to the page that says where it goes once the project is active', async () => {
+    useSession().me.value = person(['projects.read', 'projects.manage'])
+    const restored = vi.fn(() => document.querySelector<HTMLElement>('a')!.focus())
+    mounted = mount(defineComponent({
+      render: () => h('main', { id: 'main' }, [h('h1', 'Upload'), h('a', { href: '#zone' }, 'Choose'), h(ArchiveBanner, { project: archived, restored })]),
+    }), { attachTo: document.body })
+    fake.answer('GET /v1/projects', { body: [active] })
+
+    await mounted.get('button').trigger('click')
+    await flushPromises()
+
+    expect(restored).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(mounted.get('a').element)
+  })
+
   it('shows the title of a refusal as the text it is, and says no restore', async () => {
     const wrapper = banner(['projects.read', 'projects.manage'])
     fake.answer('POST /v1/projects/acme-legacy/restore', problem(403, 'authz.denied', `Your role${String.fromCharCode(0x202E)} cannot do this.`))

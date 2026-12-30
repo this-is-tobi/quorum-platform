@@ -141,7 +141,7 @@ async function save() {
       </form>
 
       <template v-else>
-        <ProblemNotice v-if="load.error.value" :message="load.words.value" @reload="load.reload()" />
+        <ProblemNotice v-if="load.error.value" bare :message="load.words.value" @reload="load.reload()" />
         <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
         <p v-else-if="load.data.value === undefined" role="status" class="min-h-5 text-sm text-muted-foreground">
           <ShownText v-if="load.words.value" :text="load.words.value" />

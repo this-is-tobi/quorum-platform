@@ -24,6 +24,14 @@ describe('button', () => {
     expect(classes.filter(name => name.includes('bg-destructive'))).toEqual([])
   })
 
+  it('has a size of 52 px for the pages before the app, whose words wrap rather than be cut', () => {
+    const classes = mount(Button, { props: { size: 'xl' } }).classes()
+
+    expect(classes).toEqual(expect.arrayContaining(['min-h-13', 'whitespace-normal', 'text-base']))
+    expect(classes).not.toContain('whitespace-nowrap')
+    expect(classes).not.toContain('h-11')
+  })
+
   it('is a button that submits nothing unless it says so', () => {
     expect(mount(Button, { slots: { default: 'Cancel' } }).attributes('type')).toBe('button')
   })

@@ -3,7 +3,7 @@ import { ConfigProvider } from 'reka-ui'
 import { computed, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import ChartPatterns from '~/components/ChartPatterns.vue'
-import ShownText from '~/components/ShownText.vue'
+import ProblemNotice from '~/components/ProblemNotice.vue'
 import { Button } from '~/components/ui/button'
 import { Toaster } from '~/components/ui/sonner'
 import { useAnnouncer } from '~/composables/useAnnouncer'
@@ -16,7 +16,7 @@ import AppShell from '~/layouts/AppShell.vue'
 import BareLayout from '~/layouts/BareLayout.vue'
 import { onStepUpRequired } from '~/lib/api'
 import { loadStepUpDialog } from '~/lib/step-up-dialog'
-import { goToProjects, pageFailed, pageFailedOffSite, reloadLabel, stepUpDialogName } from '~/lib/words/shell'
+import { goToProjects, pageFailed, pageFailedOffSite, stepUpDialogName } from '~/lib/words/shell'
 
 /**
  * The app: the layout the route names (`meta.layout`), the page in it, or in the page's place what the
@@ -71,25 +71,21 @@ const nonce = (document.querySelector('meta[property="csp-nonce"]') as HTMLMetaE
   <ConfigProvider :nonce="nonce">
     <ChartPatterns />
     <component :is="layout" v-if="layout">
-      <p v-if="session.failure.value" role="alert" class="mx-auto max-w-2xl py-8">
-        <ShownText :text="session.failure.value" />
-      </p>
-      <div v-else-if="pageFailure" role="alert" class="mx-auto flex max-w-2xl flex-col items-start gap-2 py-8">
-        <template v-if="isOwnAddress(pageFailure.address)">
-          <p>{{ pageFailed }}</p>
-          <Button type="button" variant="outline" size="sm" @click="reload(pageFailure.address)">
-            {{ reloadLabel }}
-          </Button>
-        </template>
-        <template v-else>
-          <p>{{ pageFailedOffSite }}</p>
+      <ProblemNotice v-if="session.failure.value" class="mx-auto my-8 max-w-2xl" :message="session.failure.value" :reloadable="false" />
+      <ProblemNotice
+        v-else-if="pageFailure"
+        class="mx-auto my-8 max-w-2xl"
+        :message="isOwnAddress(pageFailure.address) ? pageFailed : pageFailedOffSite"
+        @reload="reload(pageFailure.address)"
+      >
+        <template v-if="!isOwnAddress(pageFailure.address)" #action>
           <Button as-child variant="outline" size="sm">
             <RouterLink :to="{ name: 'projects' }">
               {{ goToProjects }}
             </RouterLink>
           </Button>
         </template>
-      </div>
+      </ProblemNotice>
       <RouterView v-else />
     </component>
     <div role="status" class="sr-only">

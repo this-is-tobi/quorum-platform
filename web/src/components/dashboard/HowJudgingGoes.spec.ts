@@ -2,7 +2,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { fakePlatform } from '~/test/platform'
+import { fakePlatform, problem } from '~/test/platform'
 import HowJudgingGoes from './HowJudgingGoes.vue'
 
 const platform = vi.hoisted(() => ({ current: undefined as undefined | ((request: Request) => Promise<Response>) }))
@@ -65,6 +65,14 @@ describe('howJudgingGoes', () => {
     expect(wrapper.get('[data-week]').text()).toBe('12 judged in the last 7 days, 3 minutes each at the median.')
     expect(graphsOf(wrapper)).toEqual(['How long they have waited', 'How soon a first judgement comes', 'How often the panel was right'])
     expect(asked()).toEqual(['/v1/stats/age?project=acme-payments', '/v1/stats/held?project=acme-payments&by=agreement', '/v1/stats/judgement-time?project=acme-payments'])
+  })
+
+  it('draws no sheet inside its own around a graph that did not load', async () => {
+    fake.answer('GET /v1/stats/age', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    const wrapper = await part({ project: 'acme-payments' })
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect(wrapper.findAll('.qp-sheet .qp-sheet')).toHaveLength(0)
   })
 
   it('draws a week with fewer than 5 judged as hollow', async () => {

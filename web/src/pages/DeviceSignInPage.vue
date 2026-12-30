@@ -1,23 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
-import ProblemNotice from '~/components/ProblemNotice.vue'
-import ProjectsFailed from '~/components/ProjectsFailed.vue'
+import { useRoute } from 'vue-router'
+import CodeField from '~/components/CodeField.vue'
+import ProjectFrame from '~/components/ProjectFrame.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
-import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui/field'
-import { Input } from '~/components/ui/input'
-import { Skeleton } from '~/components/ui/skeleton'
 import { useAddressProject } from '~/composables/useAddressProject'
 import { useNow } from '~/composables/useNow'
-import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
 import { api, ApiProblem } from '~/lib/api'
 import { rolesWith } from '~/lib/roles'
-import { lookingForProject, projectUnchecked, unknownProject } from '~/lib/words/dashboard'
 import { allowedWords, deviceLead, deviceWords, reviewCaution, reviewWords } from '~/lib/words/device'
 import { deniedWords, failureWords, problemTitle } from '~/lib/words/problems'
-import { goToProjects } from '~/lib/words/shell'
 import { localTime } from '~/lib/words/values'
 
 /**
@@ -39,7 +33,6 @@ type Phase
 
 const route = useRoute()
 const { me, can, role } = useSession()
-const projects = useProjects()
 const now = useNow()
 
 const slug = computed(() => String(route.params.project))
@@ -62,20 +55,17 @@ watch(slug, () => {
   refusal.value = ''
 })
 
-const field = useTemplateRef<InstanceType<typeof Input>>('field')
+const field = useTemplateRef<InstanceType<typeof CodeField>>('field')
 const sentence = useTemplateRef<HTMLElement>('sentence')
 const result = useTemplateRef<HTMLElement>('result')
 
 function focusField() {
-  const input = field.value?.$el
-  if (input instanceof HTMLElement) {
-    input.focus()
-  }
+  field.value?.element?.focus()
 }
 
 // The focus goes where the person works next, as each part is drawn: the field, the second step's first sentence and the result's
 // heading. The controls that held it, the field's and the buttons', are gone with their step.
-watch(() => field.value?.$el, focusField, { flush: 'post' })
+watch(() => field.value?.element, focusField, { flush: 'post' })
 watch(sentence, element => element?.focus(), { flush: 'post' })
 watch(result, element => element?.focus(), { flush: 'post' })
 
@@ -133,111 +123,63 @@ async function decide(decision: 'allow' | 'deny') {
 </script>
 
 <template>
-  <section class="mx-auto flex w-full max-w-md flex-col gap-6 py-4 sm:py-8">
-    <ProjectsFailed v-if="projects.failure.value !== null" :title="projects.failure.value" />
-
-    <section v-else-if="address.state.value === 'unknown'" class="flex flex-col items-start gap-3">
-      <h1 class="qp-title wrap-anywhere">
-        <ShownText :text="unknownProject(slug)" />
-      </h1>
-      <Button as-child variant="outline" size="sm">
-        <RouterLink :to="{ name: 'projects' }">
-          {{ goToProjects }}
-        </RouterLink>
-      </Button>
-    </section>
-
-    <section v-else-if="address.state.value === 'unread'" class="flex flex-col gap-3">
-      <h1 class="qp-title wrap-anywhere">
-        <ShownText :text="slug" />
-      </h1>
-      <ProblemNotice :message="projectUnchecked(slug)" @reload="address.check()" />
-    </section>
-
-    <section v-else-if="address.state.value === 'looking'" class="flex flex-col gap-3">
-      <h1 class="qp-title wrap-anywhere">
-        <ShownText :text="slug" />
-      </h1>
-      <!-- The region is there for the whole wait and its words come at 300 ms, so that a screen reader announces them. -->
-      <p role="status" class="min-h-5 text-sm text-muted-foreground">
-        <ShownText v-if="address.slow.value" :text="lookingForProject(slug)" />
-      </p>
-      <Skeleton v-if="address.slow.value" class="h-24 w-full" />
-    </section>
-
-    <Skeleton v-else-if="address.state.value === 'loading' && address.slow.value" class="h-40 w-full" />
-
-    <div v-else-if="project !== undefined" class="qp-sheet text-card-foreground flex flex-col gap-4 p-5 sm:p-6">
-      <header>
+  <section class="mx-auto w-full max-w-lg pt-[min(5.25rem,9vh)] pb-10 text-center">
+    <ProjectFrame :slug="slug" :address="address" centred>
+      <div v-if="project !== undefined" class="flex flex-col items-center">
         <h1 class="qp-title">
           {{ deviceWords.title }}
         </h1>
-        <p v-if="takesSignIns && phase.step === 'code'" class="mt-1 text-sm text-muted-foreground">
+        <p v-if="takesSignIns && phase.step === 'code'" class="mt-3 max-w-[34em] text-base text-muted-foreground wrap-anywhere">
           <ShownText :text="deviceLead(project.name)" />
         </p>
-      </header>
 
-      <p v-if="!canUpload" class="bg-muted rounded-lg border px-4 py-3 text-sm">
-        {{ deniedWords(refused) }}
-      </p>
+        <p v-if="!canUpload" class="mt-3 max-w-[34em] text-base text-muted-foreground">
+          {{ deniedWords(refused) }}
+        </p>
 
-      <form v-else-if="takesSignIns && phase.step === 'code'" class="flex flex-col gap-4" @submit.prevent="check">
-        <Field>
-          <FieldLabel for="device-code">
-            {{ deviceWords.code }}
-          </FieldLabel>
-          <Input
+        <form v-else-if="takesSignIns && phase.step === 'code'" class="mt-6.5 flex w-full flex-col items-center gap-6.5" @submit.prevent="check">
+          <CodeField
             id="device-code"
             ref="field"
             v-model="code"
-            class="font-mono"
+            :label="deviceWords.code"
+            :help="deviceWords.codeHelp"
+            :error="refusal"
             autocomplete="off"
             autocapitalize="characters"
             spellcheck="false"
             maxlength="9"
             required
-            :aria-invalid="refusal !== '' ? true : undefined"
-            :aria-describedby="refusal !== '' ? 'device-code-error device-code-help' : 'device-code-help'"
           />
-          <FieldError v-if="refusal" id="device-code-error">
-            <ShownText :text="refusal" />
-          </FieldError>
-          <FieldDescription id="device-code-help">
-            {{ deviceWords.codeHelp }}
-          </FieldDescription>
-        </Field>
-        <div>
-          <Button id="device-continue" type="submit" :busy="busy">
+          <Button id="device-continue" type="submit" size="xl" :busy="busy">
             {{ deviceWords.continue }}
           </Button>
-        </div>
-      </form>
+        </form>
 
-      <div v-else-if="takesSignIns && phase.step === 'review'" data-step="review" class="flex flex-col gap-4">
-        <div class="flex flex-col gap-2 text-sm">
-          <p id="device-review" ref="sentence" tabindex="-1" class="wrap-anywhere">
+        <div v-else-if="takesSignIns && phase.step === 'review'" data-step="review" class="mt-3 flex flex-col items-center">
+          <p id="device-review" ref="sentence" tabindex="-1" class="max-w-[34em] text-base wrap-anywhere">
             <ShownText :text="reviewWords(project.name, me?.name ?? '', phase.startedAt, now)" />
           </p>
-          <p class="text-muted-foreground">
+          <p class="mt-2 max-w-[34em] text-base text-muted-foreground">
             {{ reviewCaution }}
           </p>
+          <div class="mt-6.5 flex flex-wrap justify-center gap-3">
+            <Button id="device-allow" type="button" size="xl" :busy="busy" @click="decide('allow')">
+              {{ deviceWords.allow }}
+            </Button>
+            <Button id="device-deny" type="button" variant="outline" size="xl" :busy="busy" @click="decide('deny')">
+              {{ deviceWords.deny }}
+            </Button>
+          </div>
+          <p v-if="refusal" role="alert" class="mt-4 max-w-[34em] text-[0.9375rem] text-destructive">
+            <ShownText :text="refusal" />
+          </p>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <Button id="device-allow" type="button" :busy="busy" @click="decide('allow')">
-            {{ deviceWords.allow }}
-          </Button>
-          <Button id="device-deny" type="button" variant="outline" :busy="busy" @click="decide('deny')">
-            {{ deviceWords.deny }}
-          </Button>
-        </div>
-        <p v-if="refusal" role="alert" class="text-destructive text-sm">
-          <ShownText :text="refusal" />
-        </p>
-      </div>
 
-      <h2 v-else-if="takesSignIns && phase.step === 'decided'" id="device-result" ref="result" tabindex="-1" class="qp-heading wrap-anywhere">
-        <ShownText :text="phase.words" />
-      </h2>
-    </div>
+        <h2 v-else-if="takesSignIns && phase.step === 'decided'" id="device-result" ref="result" tabindex="-1" class="qp-heading mt-6.5 max-w-[34em] wrap-anywhere">
+          <ShownText :text="phase.words" />
+        </h2>
+      </div>
+    </ProjectFrame>
   </section>
 </template>

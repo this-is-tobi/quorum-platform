@@ -261,8 +261,8 @@ const soft = 'text-muted-foreground'
         {{ coveredAndCost }}
       </h2>
       <div class="qp-sheet grid px-4 sm:px-7 min-[940px]:grid-cols-2">
-        <RunCost :project="project" level="h3" surface="none" :class="sheetGraph" />
-        <RunCoverage :project="project" level="h3" surface="none" :class="sheetGraph" />
+        <RunCost :project="project" level="h3" surface="within" :class="sheetGraph" />
+        <RunCoverage :project="project" level="h3" surface="within" :class="sheetGraph" />
       </div>
     </section>
   </section>

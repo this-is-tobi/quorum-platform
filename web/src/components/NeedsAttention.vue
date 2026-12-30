@@ -120,8 +120,8 @@ const reading = computed(() => [stats, ...(measure ? [measure] : [])].some(read 
       {{ attentionTitle }}
     </h2>
     <div v-if="inSheet" class="qp-sheet text-card-foreground">
-      <ProblemNotice v-if="failure" class="m-3 w-auto" :message="failure" @reload="stats.reload()" />
-      <ProblemNotice v-if="measureFailure" class="m-3 w-auto" :message="measureFailure" @reload="measure?.reload()" />
+      <ProblemNotice v-if="failure" bare class="px-6.5 py-3 max-sm:px-4.5" :message="failure" @reload="stats.reload()" />
+      <ProblemNotice v-if="measureFailure" bare class="px-6.5 py-3 max-sm:px-4.5" :message="measureFailure" @reload="measure?.reload()" />
       <ul v-if="lines.length > 0" class="divide-y">
         <li v-for="line in lines" :key="line.key" class="grid grid-cols-[1.125rem_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1 px-6.5 py-3 max-sm:grid-cols-[1.125rem_minmax(0,1fr)] max-sm:px-4.5">
           <RunMark v-if="line.run" :state="line.run" />

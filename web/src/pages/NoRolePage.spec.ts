@@ -2,6 +2,8 @@ import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import CopyButton from '~/components/CopyButton.vue'
+import DoorSeats from '~/components/DoorSeats.vue'
 import { useAnnouncer } from '~/composables/useAnnouncer'
 import { useSession } from '~/composables/useSession'
 import { fakePlatform } from '~/test/platform'
@@ -76,6 +78,30 @@ describe('noRolePage', () => {
     const identity = wrapper.get('.font-mono')
     expect(identity.text()).toBe(`keycloak.example.com · ${'a'.repeat(90)}`)
     expect(identity.classes()).toContain('select-all')
+  })
+
+  it('opens on the door\'s seats, the identity on a line of its own with the sentence\'s full stop for a reader alone', async () => {
+    useSession().me.value = ada
+
+    const { wrapper } = await page()
+
+    expect(wrapper.findAllComponents(DoorSeats)).toHaveLength(1)
+    const identity = wrapper.get('.font-mono')
+    expect(identity.classes()).toEqual(expect.arrayContaining(['block', 'wrap-anywhere', 'select-all']))
+    expect(identity.element.nextElementSibling?.textContent).toBe('.')
+    expect(identity.element.nextElementSibling?.classList).toContain('sr-only')
+  })
+
+  it('has Copy first of its three buttons, the main one, and Check again and Sign out after it', async () => {
+    useSession().me.value = ada
+
+    const { wrapper } = await page()
+
+    const buttons = wrapper.findAll('button')
+    expect(buttons.map(found => found.text())).toEqual(['Copy', 'Check again', 'Sign out'])
+    expect(buttons.map(found => found.attributes('data-variant'))).toEqual(['default', 'outline', 'outline'])
+    expect(buttons[0]!.attributes('data-size')).toBe('xl')
+    expect(wrapper.findComponent(CopyButton).props('below')).toBe(true)
   })
 
   describe('the copy button', () => {

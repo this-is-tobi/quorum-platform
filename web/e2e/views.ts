@@ -591,7 +591,7 @@ export const mainViews: View[] = [
   { name: 'person-menu', path: () => '/', as: people.admin.subject, ready: page => page.getByRole('menu'), steps: openPersonMenu },
   { name: 'project-switcher', path: ({ project }) => `/projects/${project}/runs`, as: people.admin.subject, ready: page => page.getByRole('listbox'), steps: openSwitcher },
   { name: 'bar-menu', path: () => '/', as: people.admin.subject, ready: page => page.getByRole('dialog', { name: 'Menu', exact: true }), steps: openBarMenu, onlyAt: 375 },
-  { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading(/^Nothing here: /) },
+  { name: 'not-found', path: () => '/nothing/here', as: people.admin.subject, ready: heading('Nothing is at this address') },
 ]
 
 /** The projects page while no run has reached any project, which needs a platform whose projects have none. */

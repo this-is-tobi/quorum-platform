@@ -9,12 +9,11 @@ import { describe, expect, it } from 'vitest'
 // from a person whose one role is there, and one that lists several shows them on a project where they do nothing. These are
 // the only places that ask of the organization, each with why.
 const ofTheOrganization = new Map([
-  ['components/ArchiveBanner.vue', ['projects.manage']], // restoring a project is the organization's admin's alone, as the next five are
+  ['components/ArchiveBanner.vue', ['projects.manage']], // restoring a project is the organization's admin's alone, as the next four are
   ['components/ProjectRows.vue', ['projects.manage']],
   ['components/ProjectSwitcher.vue', ['projects.manage']],
   ['pages/ProjectsPage.vue', ['projects.manage']],
   ['pages/ProjectSettingsPage.vue', ['projects.manage']],
-  ['pages/UploadPage.vue', ['projects.manage']],
   ['components/TriageSettingsCard.vue', ['settings.write']], // the organization's expiries
   ['pages/PlatformPage.vue', ['settings.read']], // what the platform chose
   ['pages/MembersPage.vue', ['members.read', 'members.write']], // the roles in the organization and the way to its teams; the next three are the same

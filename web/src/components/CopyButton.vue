@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ButtonVariants } from '~/components/ui/button'
 import { Check, Copy } from '@lucide/vue'
 import { onBeforeUnmount, ref, useId } from 'vue'
 import { Button } from '~/components/ui/button'
@@ -13,9 +14,10 @@ import { copied, copyLabel, notCopied, theIdentity } from '~/lib/words/settings'
  * does not give (a page on plain HTTP is no secure context) or refuses is no silent failure: the words say to select the
  * text, `what` it is (the identity, unless the page says), and copy it, which the page makes possible by drawing the text
  * whole and selectable with one click (`select-all`). That is an instruction to act on, so it stays, readable and named by
- * the button (`aria-describedby`), until the next press or until the page leaves.
+ * the button (`aria-describedby`), until the next press or until the page leaves. Where the button is one of a row, `below`
+ * puts its answers on a line of their own under the row, so that the others do not move apart.
  */
-const props = withDefaults(defineProps<{ text: string, name: string, what?: string }>(), { what: theIdentity })
+const props = withDefaults(defineProps<{ text: string, name: string, what?: string, variant?: ButtonVariants['variant'], size?: ButtonVariants['size'], below?: boolean }>(), { what: theIdentity, variant: 'outline', size: 'xs' })
 
 /** How long the answer stays beside the button. */
 const shownFor = 2000
@@ -61,12 +63,12 @@ onBeforeUnmount(() => clearTimeout(timer))
 <template>
   <!-- No box of its own: the button and the sentence take part in the line of the place that draws them, which wraps the sentence under the button rather than let it push the place wider. -->
   <span class="contents">
-    <Button type="button" variant="outline" size="xs" class="shrink-0 align-middle" :aria-label="name" :aria-describedby="answer?.worked === false ? failureId : undefined" @click="copy">
+    <Button type="button" :variant="variant" :size="size" class="shrink-0 align-middle" :aria-label="name" :aria-describedby="answer?.worked === false ? failureId : undefined" @click="copy">
       <Check v-if="answer?.worked" class="size-3.5" aria-hidden="true" />
       <Copy v-else class="size-3.5" aria-hidden="true" />
       {{ copyLabel }}
     </Button>
-    <span v-if="answer?.worked" aria-hidden="true" class="text-muted-foreground text-sm">{{ ' ' }}{{ answer.words }}</span>
-    <span v-else-if="answer" :id="failureId" class="text-muted-foreground w-0 min-w-full text-sm text-start wrap-anywhere">{{ ' ' }}{{ answer.words }}</span>
+    <span v-if="answer?.worked" aria-hidden="true" class="text-muted-foreground text-sm" :class="below && 'order-last basis-full text-center'">{{ ' ' }}{{ answer.words }}</span>
+    <span v-else-if="answer" :id="failureId" class="text-muted-foreground w-0 min-w-full text-sm wrap-anywhere" :class="below ? 'order-last basis-full text-center' : 'text-start'">{{ ' ' }}{{ answer.words }}</span>
   </span>
 </template>

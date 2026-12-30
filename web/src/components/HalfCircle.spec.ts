@@ -1,7 +1,7 @@
 import type { JudgedCounts } from '~/lib/seats'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import { freeSeats, pageRoom, seatsOf } from '~/lib/seats'
+import { doorSeats, freeSeats, pageRoom, seatsOf } from '~/lib/seats'
 import { emptySeatsLabel, halfCircleLabel } from '~/lib/words/seats'
 import HalfCircle from './HalfCircle.vue'
 import StateShape from './marks/StateShape.vue'
@@ -48,6 +48,24 @@ describe('halfCircle', () => {
     expect(seats[0]!.find('circle').attributes()).toMatchObject({ r: '13.6', fill: 'none', stroke: 'currentColor', 'stroke-width': '3.52' })
     expect(wrapper.findAllComponents(StateShape)).toHaveLength(0)
     expect(wrapper.find('[role="img"]').attributes('aria-label')).toBe('No finding yet: every seat is empty')
+  })
+
+  it('draws the seat that is yours as a full disc in the text\'s colour, which forced colours keep', () => {
+    const wrapper = draw({ seating: doorSeats() })
+
+    const yours = wrapper.findAll('svg > g').filter(group => group.classes().includes('text-foreground'))
+    expect(yours).toHaveLength(1)
+    expect(yours[0]!.classes()).toContain('forced-colors:text-[CanvasText]')
+    expect(yours[0]!.find('circle').attributes()).toMatchObject({ r: '16', fill: 'currentColor' })
+    expect(wrapper.findAllComponents(StateShape)).toHaveLength(0)
+  })
+
+  it('is no image without a name, so that the seats of a door say nothing', () => {
+    const wrapper = draw({ seating: doorSeats() })
+
+    expect(wrapper.find('[role="img"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label]').exists()).toBe(false)
+    expect(wrapper.find('svg').attributes('aria-hidden')).toBe('true')
   })
 
   it('draws in the size of its room, filling its place and never wider than it', () => {
