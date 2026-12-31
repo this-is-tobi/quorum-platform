@@ -68,11 +68,12 @@ const browsers = [
 
 // One worker, against the binary `make build` wrote, which this starts on loopback: the tests share its one
 // organization, and the projects page's figures count every project of it, so a test that uploads beside them changes
-// them. The suite runs in parts instead (`--shard`), each with a server and a database of its own: a job each in CI,
-// and side by side on one machine with `make e2e-web-parts`.
-// `fullyParallel` is what lets a part hold some of a file's tests: with it off a file is never divided, and the
-// accessibility file alone is four fifths of Chromium's time. A test therefore needs nothing of the one before
-// it in its file, but in a `serial` describe, which stays whole.
+// them. The suite runs in parts instead, each with a server and a database of its own: two side by side in a CI job,
+// and six with `make e2e-web-parts`, as eight use up the connections of the one database server (compose.test.yaml).
+// web/e2e/part.sh deals them the tests: a whole file to one, but the accessibility file's tests of the shared server one
+// at a time, so that those need nothing of each other.
+// `fullyParallel` says that of every test to Playwright: none needs the one before it in its file, but in a
+// `serial` describe.
 // Chromium runs every spec. Firefox and WebKit run the tests tagged `@browsers` (Decision 23):
 // the ones the three engines can differ on, since all three enforce Trusted Types but differ on
 // cookies, on what a policy report holds, and on whether a report is delivered at all (headless
@@ -88,9 +89,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   // After a crash, each next browser launch can wait its 180 s, and the reusable workflow sets no job
-  // timeout, so a hung run would hold the runner for GitHub's 6 hours. By the times of pull request 29's run,
-  // before the suite was split, the longest of Chromium's five parts takes 4.3 minutes, Firefox 3.3 and the longer
-  // of WebKit's two 2.5. 15 minutes leaves a slow runner room and stops a hung one.
+  // timeout, so a hung run would hold the runner for GitHub's 6 hours. A part takes a few minutes: 15 leaves a slow
+  // runner room and stops a hung one.
   globalTimeout: process.env.CI ? 15 * 60_000 : undefined,
   reporter: [['list']],
   outputDir: `./test-results/${part}`,

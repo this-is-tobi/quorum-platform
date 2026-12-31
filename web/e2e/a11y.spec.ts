@@ -1,6 +1,7 @@
 import type { BrowserContext, Cookie, Locator, Page, PlaywrightWorkerArgs } from '@playwright/test'
 import type { Stack } from './stack'
 import type { View, Where } from './views'
+import type { Density } from '~/composables/usePreferences'
 import type { components } from '~/types/api'
 import AxeBuilder from '@axe-core/playwright'
 import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newLargeProject, newProject, newSuppressedProject, newTeam, queueOf, resultFile, runCFile, setReaderFontSize, settle, signedIn, signIn, trustBinding, upload } from './fixtures'
@@ -18,6 +19,8 @@ import { mainViews, membersAlone, projectsNoRun, signInLocal, switcherOf, viewNa
 // Beside the matrix, in Chromium: no focused element outside the window or hidden under the header or the bulk bar
 // (2.4.11), no control under 24 by 24 pixels unless the criterion's spacing exception holds (2.5.8), every view at
 // 320px (1.4.10), the sheets' edges and the judgements under forced colours, and nothing moving under reduced motion.
+// The walks of the targets, of large letters and of 320 px read a view in both densities of the tables' rows, where
+// the density lays it out otherwise.
 //
 // The views of the shared server are seeded once in each worker; the tests of a person share one sign-in, taken as a cookie,
 // and each takes the display choices as the two the app keeps (Decision 32), so that none clicks a control it is not about,
@@ -90,9 +93,10 @@ async function open(page: Page, view: View, seed: Seed, theme: Theme = 'light', 
 }
 
 /**
- * Opens each view in a page of its own, and hands it to `check`: a page that has opened a view keeps the routes, the
- * scripts and the choices that view asked for (a refused clipboard, the compact density), which the next must not meet.
- * `before` sets what a page takes before it opens its view.
+ * Opens each view in a page of its own, in a browser that keeps nothing of the views before it, and hands it to `check`.
+ * A page keeps the routes and the scripts its view asked for (a refused clipboard), and its context the cookies and the
+ * storage (the compact density, the project last visited): what a view shows would else depend on its place in the walk,
+ * and on its quarter. `before` sets what a page takes before it opens its view.
  */
 async function eachView(context: BrowserContext, views: View[], seed: Seed, check: (page: Page, view: View) => Promise<void>, width = 1280, before?: (page: Page) => Promise<void>) {
   for (const view of thereAt(views, width)) {
@@ -104,11 +108,31 @@ async function eachView(context: BrowserContext, views: View[], seed: Seed, chec
       await context.clearCookies()
       await open(page, view, seed)
       await check(page, view)
+      // The storage outlives the page: it is emptied, and what the app has still on its way writes nothing more.
+      await page.evaluate(() => {
+        Storage.prototype.setItem = () => {}
+        localStorage.clear()
+      })
     } finally {
       await page.close()
     }
   }
 }
+
+/** The views one test walks, and what its title says of them. */
+interface Walk {
+  named: string
+  views: View[]
+}
+
+/** Every view in one walk. */
+const inOne = (views: View[]): Walk[] => [{ named: '', views }]
+
+/**
+ * The views in four walks, dealt in turn: a walk of all the shared server's takes a minute, which one part of the suite
+ * would pay in one piece (web/e2e/part.sh).
+ */
+const inQuarters = (views: View[]): Walk[] => [0, 1, 2, 3].map(quarter => ({ named: `, views ${quarter + 1} of 4`, views: views.filter((_, at) => at % 4 === quarter) }))
 
 /**
  * Each button and link a person could use whose size or place fails 2.5.8: a control under 24 by 24 CSS pixels
@@ -190,9 +214,53 @@ async function readFromTheTop<T>(page: Page, read: () => Promise<T>): Promise<T>
   return read()
 }
 
-/** What a view's buttons and links measure under 24 by 24 and have no room around them, in its chart view and then in its table view. */
+/** The density the page's rows are drawn in, told by the root element's attribute (usePreferences). */
+const densityOf = (page: Page) => page.evaluate((): Density => document.documentElement.dataset.density === 'compact' ? 'compact' : 'comfortable')
+
+/**
+ * Draws the rows of an open page in a density, as a person's choice does (the comfortable one is no attribute), and says
+ * whether that moves or resizes anything: where it does not, the page is laid out the same in both and reads the same.
+ * The page itself is asked, not a list of the views with rows, which would go stale.
+ */
+async function drawRows(page: Page, density: Density) {
+  const moved = await page.evaluate((chosen) => {
+    const boxes = () => Array.from(document.querySelectorAll('*'), (element) => {
+      const { x, y, width, height } = element.getBoundingClientRect()
+      return `${x} ${y} ${width} ${height}`
+    }).join()
+    const before = boxes()
+    if (chosen === 'compact') {
+      document.documentElement.dataset.density = chosen
+    } else {
+      delete document.documentElement.dataset.density
+    }
+    // A box that eases to its new size has not moved yet: its transition says that it will.
+    return boxes() !== before || document.getAnimations().some(animation => animation instanceof CSSTransition)
+  }, density)
+  if (moved) {
+    await settle(page, `the ${density} rows`)
+  }
+  return moved
+}
+
+/**
+ * What a read finds in the density the page is drawn in, and then in the other where that lays it out otherwise, each
+ * finding named with its density: a row is 44 px high or 32, and a control can meet its neighbour, or a row cover its
+ * words, in one of the two alone. The view is not opened a second time, and the page is left in the second density.
+ */
+async function inBothDensities(page: Page, read: () => Promise<string[]>) {
+  const drawn = await densityOf(page)
+  const other: Density = drawn === 'compact' ? 'comfortable' : 'compact'
+  const found = (await read()).map(finding => `${drawn} rows: ${finding}`)
+  if (!await drawRows(page, other)) {
+    return found
+  }
+  return [...found, ...(await read()).map(finding => `${other} rows: ${finding}`)]
+}
+
+/** What a view's buttons and links measure under 24 by 24 and have no room around them, in its chart view and then in its table view, in both densities. */
 async function undersizedInBothViews(page: Page) {
-  return (await inBothViews(page, () => undersized(page))).flat()
+  return (await inBothViews(page, () => inBothDensities(page, () => undersized(page)))).flat()
 }
 
 /** What axe finds wrong on the view as it is drawn now, after it has read something: a page it could not read passes nothing. */
@@ -329,8 +397,8 @@ async function seedSharedServer(playwright: Playwright): Promise<SharedServer> {
   return { shared, longQueue }
 }
 
-// Seeded once in each worker, by the first of its tests that asks for it. It is no `beforeAll`: Playwright keeps the tests
-// that share one in blocks, and the parts CI splits the suite into (`--shard`) would then differ by twofold.
+// Seeded once in each worker, by the first of its tests that asks for it: a part of the suite (web/e2e/part.sh) holds
+// some of the shared server's tests, and only a part that holds one seeds.
 const test = base.extend<object, { sharedServer: SharedServer }>({
   sharedServer: [async ({ playwright }, use) => {
     await use(await seedSharedServer(playwright))
@@ -392,23 +460,25 @@ test.describe('the views of the shared server', () => {
   matrix(mainViews, () => shared)
 
   for (const width of widths) {
-    test(`every control is at least 24 by 24 pixels, at ${width} px`, async ({ page }) => {
-      // It reads every view, in both its views, at one width: on a slower runner that is more than the default time.
-      test.slow()
-      const small: Record<string, string[]> = {}
-      await eachView(page.context(), mainViews, shared, async (own, view) => {
-        const found = await undersizedInBothViews(own)
-        if (found.length > 0) {
-          small[`${view.name}, ${width} px`] = found
-        }
-      }, width)
+    for (const { named, views } of inQuarters(mainViews)) {
+      test(`every control is at least 24 by 24 pixels, at ${width} px${named}`, async ({ page }) => {
+        // It reads its views, in both their views, at one width: on a slower runner that can be more than the default time.
+        test.slow()
+        const small: Record<string, string[]> = {}
+        await eachView(page.context(), views, shared, async (own, view) => {
+          const found = await undersizedInBothViews(own)
+          if (found.length > 0) {
+            small[`${view.name}, ${width} px`] = found
+          }
+        }, width)
 
-      expect(small).toEqual({})
-    })
+        expect(small).toEqual({})
+      })
+    }
   }
 
-  holdsAtTwiceTheSize(mainViews, () => shared)
-  holdsNarrow(mainViews, () => shared, { sheets: true })
+  holdsAtTwiceTheSize(inQuarters(mainViews), () => shared)
+  holdsNarrow(inQuarters(mainViews), () => shared, { sheets: true })
 
   // What a phone with text twice the size lays out otherwise, where the usual grid left a name or a graph a letter's width.
   test.describe('on a phone with the reader\'s text twice the size', () => {
@@ -665,12 +735,14 @@ test.describe('the views of the shared server', () => {
   test.describe('under reduced motion', () => {
     test.use({ reducedMotion: 'reduce' })
 
-    test('nothing moves under reduced motion', async ({ page }) => {
-      test.slow()
-      await eachView(page.context(), mainViews, shared, async (page, view) => {
-        expect(await moving(page), view.name).toEqual({ animations: [], easing: [] })
+    for (const { named, views } of inQuarters(mainViews)) {
+      test(`nothing moves under reduced motion${named}`, async ({ page }) => {
+        test.slow()
+        await eachView(page.context(), views, shared, async (page, view) => {
+          expect(await moving(page), view.name).toEqual({ animations: [], easing: [] })
+        })
       })
-    })
+    }
   })
 
   test('moves the focus into a dialog and back, and closes it on escape', async ({ page }) => {
@@ -756,20 +828,22 @@ test.describe('the views of the shared server', () => {
  * Each view with the reader's own size at twice the usual, which the breakpoints follow: a window of 1,280 pixels then has
  * the room of one of 640 (WCAG 1.4.4), and a phone of 375 that of one of 188.
  */
-function holdsAtTwiceTheSize(views: View[], seed: () => Seed) {
+function holdsAtTwiceTheSize(walks: Walk[], seed: () => Seed) {
   for (const width of [1280, 375]) {
-    test(`holds every view at ${width}px with the reader's text twice the size: nothing but code scrolls sideways, and nothing is cut or covered`, async ({ page }) => {
-      test.slow()
-      const out: Record<string, string[]> = {}
-      await eachView(page.context(), views, seed(), async (own, view) => {
-        const found = await pushedOut(own)
-        if (found.length > 0) {
-          out[view.name] = found
-        }
-      }, width, own => setReaderFontSize(own, 32))
+    for (const { named, views } of walks) {
+      test(`holds every view at ${width}px with the reader's text twice the size: nothing but code scrolls sideways, and nothing is cut or covered${named}`, async ({ page }) => {
+        test.slow()
+        const out: Record<string, string[]> = {}
+        await eachView(page.context(), views, seed(), async (own, view) => {
+          const found = await inBothDensities(own, () => pushedOut(own))
+          if (found.length > 0) {
+            out[view.name] = found
+          }
+        }, width, own => setReaderFontSize(own, 32))
 
-      expect(out).toEqual({})
-    })
+        expect(out).toEqual({})
+      })
+    }
   }
 }
 
@@ -800,31 +874,33 @@ function sheetEdges(page: Page) {
  * Each view at 320 px, the narrowest width the reflow criterion names (WCAG 1.4.10), in its chart view and then in its
  * table view; and, under forced colours, each sheet's edge. `sheets` holds that the views drew some.
  */
-function holdsNarrow(views: View[], seed: () => Seed, { sheets }: { sheets: boolean }) {
-  test('holds every view at 320px: nothing but code scrolls sideways, and under forced colours every sheet has an edge', async ({ page }) => {
-    test.slow()
-    const out: Record<string, string[]> = {}
-    let read = 0
-    await eachView(page.context(), views, seed(), async (own, view) => {
-      // A menu or a dialog open over the graphs is read in the chart view alone: a switch pressed beside it closes it, or
-      // scrolls its trigger and it with it, and the page it covers is read in both its views as a view of its own.
-      const open = await own.locator('[data-reka-popper-content-wrapper], [role="dialog"], [role="alertdialog"]').count()
-      // The criterion excepts a data table: a chart's may scroll in its own box, which takes the focus so that the keyboard can.
-      const read320 = () => pushedOut(own, { butDataTables: true })
-      const found = open > 0 ? await read320() : [...new Set((await inBothViews(own, read320)).flat())]
-      await own.emulateMedia({ forcedColors: 'active' })
-      const edges = await sheetEdges(own)
-      read += edges.sheets
-      if (found.length + edges.without.length > 0) {
-        out[view.name] = [...found, ...edges.without]
-      }
-    }, 320)
+function holdsNarrow(walks: Walk[], seed: () => Seed, { sheets }: { sheets: boolean }) {
+  for (const { named, views } of walks) {
+    test(`holds every view at 320px: nothing but code scrolls sideways, and under forced colours every sheet has an edge${named}`, async ({ page }) => {
+      test.slow()
+      const out: Record<string, string[]> = {}
+      let read = 0
+      await eachView(page.context(), views, seed(), async (own, view) => {
+        // A menu or a dialog open over the graphs is read in the chart view alone: a switch pressed beside it closes it, or
+        // scrolls its trigger and it with it, and the page it covers is read in both its views as a view of its own.
+        const open = await own.locator('[data-reka-popper-content-wrapper], [role="dialog"], [role="alertdialog"]').count()
+        // The criterion excepts a data table: a chart's may scroll in its own box, which takes the focus so that the keyboard can.
+        const read320 = () => inBothDensities(own, () => pushedOut(own, { butDataTables: true }))
+        const found = open > 0 ? await read320() : [...new Set((await inBothViews(own, read320)).flat())]
+        await own.emulateMedia({ forcedColors: 'active' })
+        const edges = await sheetEdges(own)
+        read += edges.sheets
+        if (found.length + edges.without.length > 0) {
+          out[view.name] = [...found, ...edges.without]
+        }
+      }, 320)
 
-    expect(out).toEqual({})
-    if (sheets) {
-      expect(read, 'the sheets read').toBeGreaterThan(0)
-    }
-  })
+      expect(out).toEqual({})
+      if (sheets) {
+        expect(read, 'the sheets read').toBeGreaterThan(0)
+      }
+    })
+  }
 }
 
 /** What moves after a view has loaded: an animation running or waiting, or an element that eases a transform for longer than a blink. */
@@ -1022,8 +1098,8 @@ function onAPlatformOfItsOwn(title: string, views: View[], options: { mode: 'oid
     })
 
     matrix(views, () => own)
-    holdsAtTwiceTheSize(views, () => own)
-    holdsNarrow(views, () => own, { sheets: false })
+    holdsAtTwiceTheSize(inOne(views), () => own)
+    holdsNarrow(inOne(views), () => own, { sheets: false })
 
     test(`nothing of ${title} moves under reduced motion`, async ({ page }) => {
       await eachView(page.context(), views, own, async (page, view) => {
@@ -1033,7 +1109,7 @@ function onAPlatformOfItsOwn(title: string, views: View[], options: { mode: 'oid
 
     test(`every control of ${title} is at least 24 by 24 pixels`, async ({ page }) => {
       await eachView(page.context(), views, own, async (page, view) => {
-        expect(await undersized(page), view.name).toEqual([])
+        expect(await inBothDensities(page, () => undersized(page)), view.name).toEqual([])
       })
     })
   })

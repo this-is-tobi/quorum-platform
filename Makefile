@@ -301,19 +301,22 @@ web-browsers: web-install ## Install the browsers the browser suite runs in
 e2e-web: build web-install ## Run the browser suite in three browsers against bin/quorum-platform
 	cd $(WEBDIR) && bun run e2e
 
-# The same suite in parts, much as CI splits it, each with servers, ports and a database of its own on the one test
-# database server. A part writes to web/test-results/<part>.log, which is shown when it fails.
+# The same suite in parts, as CI runs it (two of them a job): each with servers, ports and a database of its own on the
+# one test database server, and holding the tests web/e2e/part.sh deals it. A part writes to
+# web/test-results/<part>.log, which is shown when it fails, and in CI whether it passes or not: the times in it are
+# what the next split is worked out from. CI empties E2E_DEPS, having built and started the database itself.
 E2E_PARTS ?= chromium-1-of-4 chromium-2-of-4 chromium-3-of-4 chromium-4-of-4 firefox-1-of-1 webkit-1-of-1
-e2e-web-parts: build web-install test-db-up ## Run the browser suite in three browsers, in parts side by side
+E2E_DEPS ?= build web-install test-db-up
+e2e-web-parts: $(E2E_DEPS) ## Run the browser suite in three browsers, in parts side by side
 	@cd $(WEBDIR) && mkdir -p test-results && port=18080 && running= && \
 	for part in $(E2E_PARTS); do \
-		shard=$${part#*-}; \
 		QP_E2E_PART=$$(echo "$$part" | tr - _) QP_E2E_PORT=$$port \
-			bunx playwright test --project="$${part%%-*}" --shard="$${shard%%-*}/$${shard##*-}" >"test-results/$$part.log" 2>&1 & \
+			bash e2e/part.sh "$$part" >"test-results/$$part.log" 2>&1 & \
 		running="$$running $$part:$$!"; port=$$((port + 100)); \
 	done; \
 	status=0; for one in $$running; do \
-		part=$${one%%:*}; wait "$${one##*:}" || { status=1; cat "test-results/$$part.log"; }; \
+		part=$${one%%:*}; failed=; wait "$${one##*:}" || { failed=1; status=1; }; \
+		if [ -n "$$failed$$CI" ]; then cat "test-results/$$part.log"; fi; \
 		printf '%s:%s\n' "$$part" "$$(grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)' "test-results/$$part.log" | tr -s '\n ' ' ')"; \
 	done; exit $$status
 

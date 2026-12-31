@@ -35,10 +35,10 @@ services:
       - full_page_writes=off
       - -c
       - shared_buffers=32MB
-      # The suite's client backends, sampled every 200 ms over six runs (the sampler's own
-      # connection left out), peaked at 52 at once. PostgreSQL keeps 3 of the 60 slots for
-      # superusers, which left 57: within a few of that peak. 100 leaves room for a larger
-      # suite, and the raise cost no measurable memory.
+      # The most clients come from the browser suite's parts side by side (`make e2e-web-parts`),
+      # each with a server whose pool opens up to 16: six parts held 77 to 80 at once (sampled
+      # every 3 s, the sampler's own connection among them), and eight 98, where sessions were
+      # refused, since PostgreSQL keeps 3 of the 100 for superusers. So the suite runs in six.
       - -c
       - max_connections=100
       # The write-ahead log lives in memory too: a smaller ceiling keeps the
@@ -50,11 +50,13 @@ services:
     # PostgreSQL 18's image keeps its data under /var/lib/postgresql.
     tmpfs:
       - /var/lib/postgresql
-    # The data and the WAL live in memory and count against this limit, which
-    # cannot be eased without swap. At 256m each of the four runs of the Go suite reached
-    # the limit, the kernel reclaiming under it. At 512m six runs showed no limit event,
-    # the peak between 50 and 53% of the limit (283.5 MB at most).
-    mem_limit: 512m
+    # The data and the WAL live in memory and count against this limit, as the server and its
+    # backends do, and it cannot be eased without swap. Six parts of the browser suite peaked at
+    # 1,072 MiB, and the kernel killed the database under a limit of 512m and of 1g. The Go suite
+    # peaks under 300 MB and the two parts of a CI job at 395 MiB. It is a cap and not a
+    # reservation: memory is taken as the database uses it, so a small run costs what it did, and
+    # one that runs away stops here.
+    mem_limit: 2g
     # Over TCP, so that the server the image starts for its init scripts, which
     # listens on a socket alone, is not mistaken for the one that is ready.
     healthcheck:
