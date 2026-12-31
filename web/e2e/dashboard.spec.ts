@@ -1,6 +1,6 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { changedResult, decide, expect, freshSlug, githubJob, newLargeProject, newProject, newProjectInFolders, newSuppressedProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { changedResult, decide, expect, freshSlug, githubJob, newLargeProject, newProject, newProjectInFolders, newSuppressedProject, placeholders, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 import { markRunAsCI } from './stack'
 
@@ -55,7 +55,7 @@ async function openDashboard(page: Page, project = slug) {
   await signIn(page, people.admin.subject)
   await page.goto(`/projects/${project}`)
   await expect(page.getByRole('heading', { name: 'Labels', exact: true })).toBeVisible()
-  await expect(page.locator('[data-loading], [data-slot="skeleton"], .qp-skeleton')).toHaveCount(0)
+  await expect(page.locator(placeholders)).toHaveCount(0)
 }
 
 interface Counted { href: string, number: number }

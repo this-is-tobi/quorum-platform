@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { Stack } from './stack'
 import { mkdirSync } from 'node:fs'
-import { changedResult, decide, expect, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { changedResult, decide, expect, placeholders, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { people, root } from './server'
 import { startStack } from './stack'
 
@@ -143,7 +143,7 @@ test.afterAll(async () => {
 /** Every part has what it draws: the last part's heading is up, and none is left in its loading state. */
 async function expectSettled(page: Page) {
   await expect(page.getByRole('heading', { name: 'Labels', exact: true })).toBeVisible()
-  await expect(page.locator('[data-loading], [data-slot="skeleton"], .qp-skeleton')).toHaveCount(0)
+  await expect(page.locator(placeholders)).toHaveCount(0)
 }
 
 for (const theme of ['light', 'dark'] as const) {
