@@ -86,6 +86,15 @@ describe('seatKey', () => {
     expect(words(draw({ undecided: counted(1240) }))[0]).toBe('1,240 undecided')
   })
 
+  // On a phone nothing hovers: what is a link shows it at rest, and what is none does not look like one.
+  it('underlines the words of each link at rest, and of nothing else', () => {
+    const wrapper = draw({ true: counted(0, 'status:open judgement:true') })
+    const underlined = wrapper.findAll('li > *').filter(entry => entry.find('.underline').exists())
+
+    expect(underlined.map(entry => entry.text())).toEqual(links(wrapper).map(([name]) => name))
+    expect(underlined).toHaveLength(5)
+  })
+
   it('gives each link a target of 24px', () => {
     for (const link of draw().findAll('a')) {
       expect(link.classes()).toContain('min-h-6')
