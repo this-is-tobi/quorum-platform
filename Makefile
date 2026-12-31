@@ -291,10 +291,11 @@ web-install:
 web: web-install ## Build the web app into internal/web/dist/app, which the binary embeds
 	cd $(WEBDIR) && bun run build
 
-# In a shell an editor opened, the lint preset turns rules into warnings or off, the one against a leftover `.only` among
-# them, unless CI is set: with it, ESLint says here what it says in CI.
-web-lint: web-install ## Lint the web app: ESLint, vue-tsc and knip
-	cd $(WEBDIR) && CI=true bun run lint && bun run compile && bun run knip
+# Bun's linter on the ESLint configuration, vue-tsc and knip run side by side, each to its end, so that one run says
+# what each of them finds. In a shell an editor opened, the lint preset turns rules into warnings or off, the one against
+# a leftover `.only` among them, unless CI is set: with it, the configuration says here what it says in CI.
+web-lint: web-install ## Lint the web app with Bun's linter, vue-tsc and knip, side by side
+	cd $(WEBDIR) && CI=true bun run --parallel --no-exit-on-error lint compile knip
 
 web-test: web-install ## Run the web app's unit tests
 	cd $(WEBDIR) && bun run test
@@ -402,7 +403,7 @@ test-db-migrate: ## Migrate the browser suite's database with bin/quorum-platfor
 check: ## Run CI's tests and linters, or CHECKS="web-lint web-test" of them (needs Docker, Helm, gh, browsers)
 	@TEST_DB_URL='$(TEST_DB_URL)' exec bash ci/check.sh $(CHECKS)
 
-# The Go code's four gates alone, side by side, so that an unformatted file is said in a second, not after the suite.
+# Four of the Go code's checks alone, side by side, so that an unformatted file is said in a second, not after the suite.
 ci: ## Run the Go code's format, vet, lint and tests, side by side
 	@TEST_DB_URL='$(TEST_DB_URL)' exec bash ci/check.sh fmt-check vet lint test
 	@printf "\nci: format, vet, lint and the race-mode tests pass. CI checks more, the timing tests among it: run make check.\n\n"
