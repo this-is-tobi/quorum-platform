@@ -18,7 +18,7 @@ The page's title says how many open findings nobody has judged, `Twelve findings
 
 Beside it, or above it on a narrow screen, a half circle seats one finding in each seat: every open finding that is not [suppressed](./10-the-queue-and-triage.md#suppression), from the left undecided, true, not exploitable and false, each with a shape of its own as well as a colour. In its middle is the number that waits and, under it, `wait, of 31 open`, a link to the open findings, the suppressed among them. Past 174 findings, one seat stands for several of them, and a line says how many: `One seat stands for 5 findings. A judgement with fewer still has a seat.` With every open finding suppressed the half circle's seats are all free, and with nothing open its middle says `0` over `open`.
 
-A key counts each judgement, then, when there are any, the suppressed findings, which have no seat, and the unreviewed ones, which are seated by their judgement. It lies under the half circle, and on a narrow screen after the sentence below.
+A key counts each judgement, then, when there are any, the suppressed findings, which have no seat, and the unreviewed ones, which are seated by their judgement. What is underlined there is a link. It lies under the half circle, and on a narrow screen after the sentence below.
 
 Under the title, the sentence: `The panel kept 31 that are still open. People have judged 12 of them. The oldest one waiting was first seen 5 days ago (security, high).` `5 days ago` is a link to the undecided findings, the oldest first, and the brackets give the oldest one's profile and level. `Judge the next one` opens the most confident undecided finding (`Read the next one` for whoever may not judge), and `Upload a result` is there for whoever may upload.
 
