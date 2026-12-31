@@ -1,0 +1,11 @@
+[test]
+environment = "happy-dom"
+globals = "vitest"
+preload = [
+  "./build/vue-loader.ts",
+  "./test-init.ts"
+]
+# Playwright's specs, which its own runner runs.
+pathIgnorePatterns = [ "e2e/**" ]
+# A test sees every call its file's mocks have had, as Vitest 4 shows it: Bun would clear them before each test.
+clearMocks = false

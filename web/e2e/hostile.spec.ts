@@ -50,7 +50,7 @@ const stored = (text: string) => text.replaceAll('\0', '<U+0000>')
 const queueRows = () => queueOf(admin, project)
 const findingPath = (number: number) => `/projects/${project}/findings/${number}`
 
-// The vectors whose texts pass through Go and PostgreSQL are the well-formed ones: Task 12's Vitest keeps the rest.
+// The vectors whose texts pass through Go and PostgreSQL are the well-formed ones: the unit tests keep the rest.
 const wellFormed = vectors.vectors.filter(vector => vector.wellFormed)
 
 test('draws every vector input as quorum shows it, on the queue and the finding page', { tag: '@browsers' }, async ({ page }) => {

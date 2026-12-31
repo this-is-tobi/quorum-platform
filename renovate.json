@@ -101,8 +101,8 @@
       "semanticCommitType": "chore"
     },
     {
-      "description": "Bun is pinned in mise.toml, in web/package.json's packageManager, in the Dockerfile's oven/bun image and in ci.yml's RUNTIME_VERSION, and two tests hold the four to the same release. One pull request moves all four, as 'build' since the image carries what Bun builds.",
-      "matchDepNames": ["bun", "oven/bun"],
+      "description": "Bun is pinned in mise.toml, in web/package.json's packageManager and its @types/bun, in the Dockerfile's oven/bun image and in ci.yml's RUNTIME_VERSION, and tests hold them to the same release. One pull request moves them all, as 'build' since the image carries what Bun builds.",
+      "matchDepNames": ["bun", "oven/bun", "@types/bun"],
       "groupName": "Bun toolchain",
       "semanticCommitType": "build"
     },
