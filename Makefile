@@ -170,11 +170,12 @@ $(TOOLS)/helm-docs-%:
 	  github.com/norwoodj/helm-docs/cmd/helm-docs@$*
 	mv $(TOOLS)/helm-docs $@
 
-# The CloudNativePG chart is Chart.lock's, fetched into $(CHART_DIR)/charts, which git ignores. It is
-# fetched when it is missing and never refreshed, so a bump of Chart.lock is followed by deleting the
-# archive, or by `helm dependency build $(CHART_DIR)`.
-chart-deps: ## Fetch the chart's dependency, as Chart.lock pins it, when it is missing (network)
-	@ls $(CHART_DIR)/charts/cluster-*.tgz >/dev/null 2>&1 || helm dependency build $(CHART_DIR)
+# The CloudNativePG chart is Chart.lock's, fetched into $(CHART_DIR)/charts, which git ignores. An archive's name says
+# its version: the dependency is fetched unless the one archive there is of the version Chart.lock names. helm then
+# deletes the others itself, once it has the new one, so that none is left to be read beside it.
+chart-deps: ## Fetch the chart's dependency, as Chart.lock pins it, unless that version is there (network)
+	@want=$(CHART_DIR)/charts/cluster-$$(awk '$$1 == "version:" { print $$2 }' $(CHART_DIR)/Chart.lock).tgz; \
+	[ "$$(ls $(CHART_DIR)/charts/cluster-*.tgz 2>/dev/null)" = "$$want" ] || helm dependency build $(CHART_DIR)
 
 chart-lint: chart-deps ## Lint the chart with its test values, and render it
 	helm lint --strict $(CHART_DIR) --values $(CHART_DIR)/ci/test-values.yaml
