@@ -1,14 +1,19 @@
 package repo
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/goccy/go-yaml"
 )
@@ -533,7 +538,7 @@ func TestComposeCheckSubmitsFromATerminalAsAPersonDoes(t *testing.T) {
 	root := repoRoot(t)
 	script := strings.Join(scriptLines(readFile(t, root, "ci/compose/check.sh")), "\n")
 	for _, want := range []string{
-		"bin/quorum-runner submit --url \"$base\" --project \"$slug\" internal/ingest/testdata/results/minimal.json",
+		"bin/compose-check/quorum-runner submit --url \"$base\" --project \"$slug\" internal/ingest/testdata/results/minimal.json",
 		// The code the person types is the user code, which the terminal shows; the device code is the terminal's secret, which the script never sees.
 		"user_code=$(terminals_code)",
 		// One pseudo-terminal for each syntax of `script`, BSD's and util-linux's, and a person's environment.
@@ -574,9 +579,100 @@ func TestComposeCheckSubmitsFromATerminalAsAPersonDoes(t *testing.T) {
 		t.Fatal("the Makefile has no compose-check")
 	}
 	recipe, _, _ := strings.Cut(target, "\n\n")
-	build := "GOTOOLCHAIN=auto $(GOBUILD) -o $(BUILDDIR)/quorum-runner ./cmd/quorum-runner"
+	// A build of its own: e2e-web-parts, which `make check` runs beside it, writes $(BUILDDIR)/quorum-runner through `build`.
+	build := "GOTOOLCHAIN=auto $(GOBUILD) -o $(BUILDDIR)/compose-check/quorum-runner ./cmd/quorum-runner"
 	before, after, found := strings.Cut(recipe, "sh ci/compose/check.sh")
 	if !found || !strings.Contains(before, build) || strings.Contains(after, build) {
-		t.Errorf("compose-check must build bin/quorum-runner (%s) before it runs check.sh:\n%s", build, recipe)
+		t.Errorf("compose-check must build its own quorum-runner (%s) before it runs check.sh:\n%s", build, recipe)
+	}
+}
+
+// The docker of the test below. As docker does, it answers a Ctrl-C even where its caller ignores it, which no shell
+// script can.
+const dockerThatAnswersCtrlC = `#!/usr/bin/perl
+exit 0 unless grep { $_ eq "down" } @ARGV;
+$SIG{INT} = sub { exit 130 };
+sub note { open my $calls, ">>", $ENV{CALLS} or die; print $calls "$_[0]\n"; close $calls }
+note("removing");
+sleep 1;
+note("removed");
+`
+
+// An interrupted compose-check is told to stop more than once: by the terminal's Ctrl-C, then by `make check`, which
+// stops what it started. Neither a later signal to the shell nor a Ctrl-C that reaches `docker compose down` may leave
+// the stack half removed: the next run would fail on what is left of it.
+func TestComposeCheckRemovesItsStackWhenToldToStopAgain(t *testing.T) {
+	// make check runs these tests in a background job, which ignores SIGINT: see TestCheckStopsWhatItStartedWhenInterrupted.
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, syscall.SIGINT)
+	t.Cleanup(func() { signal.Stop(interrupts) })
+
+	dir := t.TempDir()
+	calls, work, printed := filepath.Join(dir, "calls"), filepath.Join(dir, "work"), filepath.Join(dir, "printed")
+	// Nothing answers curl, so the script waits for the platform until it is told to stop.
+	for rel, content := range map[string]string{
+		"ci/compose/check.sh":     readFile(t, repoRoot(t), "ci/compose/check.sh"),
+		"compose/make-secrets.sh": "",
+		"bin/curl":                "#!/bin/sh\nexit 1\n",
+		"bin/docker":              dockerThatAnswersCtrlC,
+		"bin/mktemp":              "#!/bin/sh\nmkdir \"$WORK\" && echo \"$WORK\"\n",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := os.Create(printed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+
+	cmd := exec.CommandContext(t.Context(), "sh", "ci/compose/check.sh")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "CALLS="+calls, "WORK="+work)
+	cmd.Stdout, cmd.Stderr = out, out
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	waitFor := func(path, text string) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+			if data, err := os.ReadFile(path); err == nil && strings.Contains(string(data), text) {
+				return
+			}
+			if time.Now().After(deadline) {
+				said, _ := os.ReadFile(printed)
+				t.Fatalf("%q never came:\n%s", text, said)
+			}
+		}
+	}
+
+	waitFor(printed, "waiting for the platform")
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(calls, "removing")
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Error("an interrupted compose-check passes")
+	}
+
+	if done := readFile(t, dir, "calls"); !strings.Contains(done, "removed") {
+		t.Errorf("the stack's removal did not end: %q", done)
+	}
+	if _, err := os.Stat(work); !errors.Is(err, fs.ErrNotExist) {
+		said, _ := os.ReadFile(printed)
+		t.Errorf("the cleanup was cut short: its directory is still there (%v):\n%s", err, said)
 	}
 }

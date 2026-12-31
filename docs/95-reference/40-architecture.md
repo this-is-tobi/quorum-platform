@@ -31,7 +31,10 @@ make web-test     # Vitest
 make e2e-web      # Playwright, in Chromium, Firefox and WebKit, against bin/quorum-platform; needs Docker
 make e2e-web-parts   # the same suite in six parts side by side, for a machine of ten cores or more
 make docs-screenshots   # writes the README's two screenshots from the suite's fixture, on purpose and never in CI; needs Docker
+make check        # CI's tests and linters in one command; needs Docker, Helm, gh and the browsers (make web-browsers)
 ```
+
+**`make check` is what runs before a push.** It runs the Go code's checks, the web app's, the chart's tests and lint and the check of the exports side by side, then the browser suite in its parts and the Compose stack, then the timing tests alone. It prints a line for each check with its time, then what the failed ones said, and keeps every log of a run in a directory of its own under `.tools/check/`, which its last line names (the ten runs before it are kept too). `make check CHECKS="web-lint web-test"` runs some by name. A leftover `.only` is refused, as CI refuses it: `make check` lints and tests the web app with `CI` set, where `make web-test` and `make e2e-web` by hand accept one. It leaves to CI the image builds and the kind test (`make e2e-kind`), the scans, and the checks of commit messages, workflows and the chart's README and schema.
 
 The binary serves from a database, so the browser suite needs one: `make e2e-web` needs Docker and the test database, and the suite's configuration starts and migrates it before its servers (`make test-db-up test-db-migrate`: the throwaway PostgreSQL of `compose.test.yaml`, on `127.0.0.1` alone).
 

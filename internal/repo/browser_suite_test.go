@@ -211,6 +211,26 @@ func TestABrowserJobFailsWhenAnyOfItsHalvesDoes(t *testing.T) {
 	}
 }
 
+// Playwright accepts a leftover `.only` unless CI is set or it is told not to, and then runs that test alone of all a
+// part holds: a part run on a laptop refuses one.
+func TestAPartRefusesALeftoverOnly(t *testing.T) {
+	s := newBrowserSuite(t, madeUpSuite())
+	out, err := s.run(t, []string{"QP_E2E_PART=chromium_1_of_4"}, "bash", "e2e/part.sh", "chromium-1-of-4")
+	if err != nil {
+		t.Fatalf("the part fails: %v\n%s", err, out)
+	}
+	calls, err := os.ReadFile(s.calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := slices.DeleteFunc(strings.Split(strings.TrimSpace(string(calls)), "\n"), func(call string) bool {
+		return !strings.HasPrefix(call, "bunx playwright test ") || slices.Contains(strings.Fields(call), "--list")
+	})
+	if len(runs) != 1 || !slices.Contains(strings.Fields(runs[0]), "--forbid-only") {
+		t.Errorf("the part runs %q, want one run, with --forbid-only", runs)
+	}
+}
+
 // madeUpSuite is what the stand-in for Playwright lists, BROWSER standing for the project's name: a dozen files of one
 // to five tests, one of which holds › in a title, the accessibility file's thirty tests of its shared server and its
 // three others, and the teardown's one, which no list may hold. A title with quotes, brackets and a $ is among them.

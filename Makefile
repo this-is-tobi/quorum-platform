@@ -46,8 +46,10 @@ WEBDIR := web
 
 # The suite as every machine runs it: the race detector, a shuffled order, no
 # cached results, and at most two packages at once, so a laptop stays usable
-# while it runs.
-TEST_FLAGS := -race -shuffle=on -count=1 -p 2
+# while it runs. `make check` and `make ci`, which are given the whole machine, ask
+# for four.
+TEST_PACKAGES ?= 2
+TEST_FLAGS := -race -shuffle=on -count=1 -p $(TEST_PACKAGES)
 
 # What `make test-perf` runs: the timing and size tests, which are built only without the race detector (the
 # build tag !race) and are named here, as a pattern of the test names, so that they run with nothing else. They run
@@ -229,11 +231,12 @@ compose-down: ## Stop and remove the containers; the database's volume and compo
 	docker compose down --remove-orphans
 
 # Under a project name of its own, so that it never touches the stack compose-up starts; CI's test-compose runs it.
-# The check submits a result from a terminal, as a person on one machine does, so it needs bin/quorum-runner. The job runs
+# The check submits a result from a terminal, as a person on one machine does, so it needs a quorum-runner. The job runs
 # this target with nothing set up, so the runner alone is built here (`build` also builds the web app, which the image builds
-# for itself), and GOTOOLCHAIN=auto fetches the Go that go.mod names, as the other jobs' commands do.
+# for itself), and GOTOOLCHAIN=auto fetches the Go that go.mod names, as the other jobs' commands do. It is built into a
+# directory of its own: `make check` runs this beside e2e-web-parts, whose `build` writes $(BUILDDIR)/quorum-runner.
 compose-check: ## Build and start the Compose stack under its own name, sign the local admin in, submit a result from a terminal, and stop it
-	GOTOOLCHAIN=auto $(GOBUILD) -o $(BUILDDIR)/quorum-runner ./cmd/quorum-runner
+	GOTOOLCHAIN=auto $(GOBUILD) -o $(BUILDDIR)/compose-check/quorum-runner ./cmd/quorum-runner
 	sh ci/compose/check.sh
 
 exports-check: ## Fetch the newest quorum release the platform reads, verify its attestation and have it read a project's cases
@@ -287,8 +290,10 @@ web-install:
 web: web-install ## Build the web app into internal/web/dist/app, which the binary embeds
 	cd $(WEBDIR) && bun run build
 
+# In a shell an editor opened, the lint preset turns rules into warnings or off, the one against a leftover `.only` among
+# them, unless CI is set: with it, ESLint says here what it says in CI.
 web-lint: web-install ## Lint the web app: ESLint, vue-tsc and knip
-	cd $(WEBDIR) && bun run lint && bun run compile && bun run knip
+	cd $(WEBDIR) && CI=true bun run lint && bun run compile && bun run knip
 
 web-test: web-install ## Run the web app's unit tests
 	cd $(WEBDIR) && bun run test
@@ -390,15 +395,20 @@ test-db-migrate: ## Migrate the browser suite's database with bin/quorum-platfor
 	QUORUM_PLATFORM_DATABASE_URL='$(E2E_DB_URL)' QUORUM_PLATFORM_DATABASE_PASSWORD_FILE='$(TEST_DB_PASSWORD_FILE)' \
 		$(BUILDDIR)/quorum-platform migrate
 
-# Everything CI runs, so a green laptop means a green pipeline. fmt-check runs
-# first: learning that a file is unformatted after the whole suite has run is
-# learning it too late.
-ci: fmt-check vet lint test ## Everything CI runs for the Go code
-	@printf "\nci: green, every gate the pipeline runs for the Go code.\n\n"
+# What a person runs before a push, to learn of a red pipeline before pushing into one: ci/check.sh runs each check's
+# own target, side by side where they share nothing, and says which failed. CHECKS names some of them. `exec` leaves no
+# shell between make and the script: where sh is dash, a kill of make would end that shell and leave the script running.
+check: ## Run CI's tests and linters, or CHECKS="web-lint web-test" of them (needs Docker, Helm, gh, browsers)
+	@TEST_DB_URL='$(TEST_DB_URL)' exec bash ci/check.sh $(CHECKS)
+
+# The Go code's four gates alone, side by side, so that an unformatted file is said in a second, not after the suite.
+ci: ## Run the Go code's format, vet, lint and tests, side by side
+	@TEST_DB_URL='$(TEST_DB_URL)' exec bash ci/check.sh fmt-check vet lint test
+	@printf "\nci: format, vet, lint and the race-mode tests pass. CI checks more, the timing tests among it: run make check.\n\n"
 
 ##@ Housekeeping
 
 clean: ## Remove build output, the built web app and the coverage profile
 	rm -rf $(BUILDDIR) coverage.out internal/web/dist/app $(WEBDIR)/test-results $(WEBDIR)/playwright-report
 
-.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test compose-secrets compose-up compose-down compose-check exports-check generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web e2e-web-parts fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate ci clean
+.PHONY: help setup download tidy build run image chart-deps chart-lint chart-docs chart-test e2e-kind e2e-kind-test compose-secrets compose-up compose-down compose-check exports-check generate sqlc-check generate-check vendor-quorum web-install web web-lint web-test web-browsers e2e-web e2e-web-parts fmt fmt-check vet lint test test-perf go-cache test-db-up test-db-down test-db-migrate check ci clean
