@@ -187,24 +187,26 @@ jobs:
   # the version go.mod names, which the toolchain fetches when the runner's is
   # older. The browser under test is the one Playwright installs.
   #
-  # A browser's tests are split over jobs, `chromium-2-of-5` being the second of
-  # Chromium's five parts: in one job each, Chromium's 913 tests took 16 minutes,
-  # and every other job waited for them. Each job has a server and a database of
-  # its own, which the tests of a part share as those of the whole suite did.
-  # The catalogue makes a job of each name and hands it over in $BROWSER, from
-  # which the command reads the browser and the part. A name left out is a part
-  # that runs nowhere: TestEveryPartOfTheBrowserSuiteHasAJob holds the list.
+  # A browser's tests are split over jobs, and each job runs two parts side by
+  # side, through `make e2e-web-parts`, the target that does the same on a laptop:
+  # of five jobs of Chromium, `chromium-2-of-5` runs the 2nd and the 7th of ten
+  # parts, which web/e2e/part.sh deals. Each part has servers, ports and a database
+  # of its own on the job's one test database server, so the two share nothing but
+  # the machine, and what a job pays once, it pays for both. The catalogue makes a
+  # job of each name and hands it over in $BROWSER, from which the command reads
+  # the browser and the part. A name left out is a part that runs nowhere:
+  # TestEveryPartOfTheBrowserSuiteHasAJob holds the list.
   #
-  # The binary serves from a database, so the job starts the test one and migrates
-  # it as its owner before the browsers run, the two make targets the suite's own
-  # configuration runs again before each server, which is safe to repeat.
+  # The binary serves from a database, so the job starts the test one before the
+  # parts run; each server's configuration then creates and migrates its part's.
   #
   # Each job installs its own browser alone, with the system packages it needs, in
-  # the test command. Those packages come from the runner's Ubuntu mirror, which
-  # some runners reach at a few hundred kB/s: a job then waited 13 minutes, and
-  # once more than 20, for what takes seconds. `timeout` ends such an install at
-  # 15 minutes (killing it 30 seconds later if it is still there), failing the job
-  # for a re-run rather than holding it for the six hours a job may run; the
+  # the test command, at the same time as it builds, since neither needs the other;
+  # it fails if either does. Those packages come from the runner's Ubuntu mirror,
+  # which some runners reach at a few hundred kB/s: a job then waited 13 minutes,
+  # and once more than 20, for what takes seconds. `timeout` ends such an install
+  # at 15 minutes (killing it 30 seconds later if it is still there), failing the
+  # job for a re-run rather than holding it for the six hours a job may run; the
   # catalogue's gate then reports it as the tests failing, and the step's log shows
   # the install cut off.
   e2e-web:
@@ -218,11 +220,16 @@ jobs:
       WORKING_DIRECTORY: web
       BROWSERS: chromium-1-of-5,chromium-2-of-5,chromium-3-of-5,chromium-4-of-5,chromium-5-of-5,firefox-1-of-1,webkit-1-of-2,webkit-2-of-2
       RUNTIME_VERSION: 1.4.5
-      PRE_COMMAND: GOTOOLCHAIN=auto make -C .. build && make -C .. test-db-up test-db-migrate
       TEST_COMMAND: |
         browser=${BROWSER%%-*} part=${BROWSER#*-}
-        timeout -k 30s 15m bunx playwright install --with-deps "$browser" &&
-        bunx playwright test --project="$browser" --shard="${part%%-*}/${part##*-}"
+        n=${part%%-*} total=${part##*-}
+        timeout -k 30s 15m bunx playwright install --with-deps "$browser" &
+        install=$!
+        built=0
+        GOTOOLCHAIN=auto make -C .. build test-db-up || built=$?
+        wait "$install"
+        [ "$built" -eq 0 ] || exit "$built"
+        make -C .. e2e-web-parts E2E_DEPS= E2E_PARTS="$browser-$n-of-$((total * 2)) $browser-$((n + total))-of-$((total * 2))"
       ARTIFACT_PATH: web/test-results/
 
   # The image a release publishes, built from the Dockerfile that release builds
