@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/this-is-tobi/quorum-platform/compare/v0.6.0...v0.6.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* underline the links under the half circle ([2fda343](https://github.com/this-is-tobi/quorum-platform/commit/2fda343c41acdfc35ce4cb91f655c7f4a08263c0))
+
 ## [0.6.0](https://github.com/this-is-tobi/quorum-platform/compare/v0.5.0...v0.6.0) (2026-12-30)
 
 
