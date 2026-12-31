@@ -18,4 +18,4 @@
 # three disagrees, whoever moved them.
 [tools]
 go = "1.27.5"
-bun = "1.4.5"
+bun = "1.5.0"

@@ -169,7 +169,7 @@ jobs:
       contents: read
     with:
       WORKING_DIRECTORY: web
-      RUNTIME_VERSION: 1.4.5
+      RUNTIME_VERSION: 1.5.0
 
   test-web:
     name: Test web
@@ -180,7 +180,7 @@ jobs:
       contents: read
     with:
       WORKING_DIRECTORY: web
-      RUNTIME_VERSION: 1.4.5
+      RUNTIME_VERSION: 1.5.0
       TEST_PRECOMMAND: bun run generate && git diff --exit-code src/types/api.d.ts && bun run compile && bun run knip
 
   # The browser suite, in the three browsers the app runs in: Chromium, Firefox
@@ -221,7 +221,7 @@ jobs:
     with:
       WORKING_DIRECTORY: web
       BROWSERS: chromium-1-of-5,chromium-2-of-5,chromium-3-of-5,chromium-4-of-5,chromium-5-of-5,firefox-1-of-1,webkit-1-of-2,webkit-2-of-2
-      RUNTIME_VERSION: 1.4.5
+      RUNTIME_VERSION: 1.5.0
       TEST_COMMAND: |
         browser=${BROWSER%%-*} part=${BROWSER#*-}
         n=${part%%-*} total=${part##*-}
