@@ -49,11 +49,11 @@ WEBDIR := web
 # while it runs.
 TEST_FLAGS := -race -shuffle=on -count=1 -p 2
 
-# What `make test-perf` runs: the timing tests, which are built only without the race detector (the build
-# tag !race) and are named here, as a pattern of the test names, so that they run with nothing else. They run
+# What `make test-perf` runs: the timing and size tests, which are built only without the race detector (the
+# build tag !race) and are named here, as a pattern of the test names, so that they run with nothing else. They run
 # verbose (-v) so that CI's log shows each call's median and 95th percentile, not only whether it passed.
-PERF_TESTS := TestIngestOfRunCSize|TestSubmitOfRunCSize|TestStatsAnswerWithinTheirBounds|TestAuditedActsWithinTheirBoundUnderContention
-PERF_PKGS := ./internal/audit/ ./internal/ingest/ ./internal/rules/ ./internal/stats/ ./internal/tokens/
+PERF_TESTS := TestIngestOfRunCSize|TestSubmitOfRunCSize|TestStatsAnswerWithinTheirBounds|TestAuditedActsWithinTheirBoundUnderContention|TestTheSARIFStaysWithinGitHubsBounds|TestTheSARIFStaysWithinThePlatformsMemory
+PERF_PKGS := ./internal/audit/ ./internal/exports/ ./internal/ingest/ ./internal/rules/ ./internal/stats/ ./internal/tokens/
 
 # The linter, at the version CI's reusable lint workflow is told to install
 # (GOLANGCI_LINT_VERSION in ci.yml), so a finding here is a finding there and
@@ -359,10 +359,10 @@ test: ## Run the tests: race detector, shuffled, uncached, on the PostgreSQL nam
 	$(MAKE) --no-print-directory test-db-down; exit $$status
 
 # The timing tests are built without the race detector, which slows what they measure by a factor that
-# depends on the machine, so `make test` never builds them. This runs the suite's own recipe, database
-# included, over the packages that hold one, with the flags a measurement wants: no race detector, and one
-# package at a time so that nothing else loads the machine.
-test-perf: ## Run the timing tests, without the race detector, on the test database as make test does
+# depends on the machine, and so are the size tests, which it only slows: `make test` builds neither. This
+# runs the suite's own recipe, database included, over the packages that hold one, with the flags a
+# measurement wants: no race detector, and one package at a time so that nothing else loads the machine.
+test-perf: ## Run the timing and size tests, without the race detector, on the test database as make test does
 	$(MAKE) --no-print-directory test TEST_FLAGS='-v -count=1 -p 1 -run "$(PERF_TESTS)"' GOPKGS='$(PERF_PKGS)'
 
 # What CI's Go jobs compile, compiled and nothing run, for the Cache workflow to save on main: sqlc,

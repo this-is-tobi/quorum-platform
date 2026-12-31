@@ -134,9 +134,9 @@ jobs:
       TEST_PRECOMMAND: make sqlc-check
       TEST_COMMAND: make test
 
-  # The timing tests, which the suite above leaves out: the race detector slows what they
-  # measure by a factor that depends on the machine, so they are built without it (the build
-  # tag !race) and run here, by `make test-perf`, in a job of their own (Decision 45).
+  # The timing and size tests, which the suite above leaves out: the race detector slows what is
+  # timed by a factor that depends on the machine, and only slows the rest, so they are built without
+  # it (the build tag !race) and run here, by `make test-perf`, in a job of their own (Decision 45).
   test-perf:
     name: Test timing
     needs: changes
