@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/goccy/go-yaml"
 )
 
 // everyCheck is what `make check` runs, in the order of its three groups.
@@ -559,6 +561,67 @@ func TestWebLintLintsAsCIDoes(t *testing.T) {
 	out, passed := r.run(t, []string{"VSCODE_PID=1"}, "web-lint")
 	if calls := r.called(t); !passed || !slices.Contains(calls, "bun run lint CI=true") {
 		t.Errorf("make web-lint passes %t and runs %q, want ESLint run with CI=true:\n%s", passed, calls, out)
+	}
+}
+
+// The chart's dependency is fetched unless the one archive there is of the version Chart.lock names, so that after a bump
+// of Chart.lock the chart is tested here on what CI tests it on. The archives of other versions are helm's to delete:
+// `helm dependency build` does, once it has fetched what Chart.lock names.
+func TestChartDepsFetchesTheVersionChartLockNames(t *testing.T) {
+	t.Parallel()
+	const chart = "charts/quorum-platform"
+	locked := readFile(t, repoRoot(t), chart+"/Chart.lock")
+	var lock struct {
+		Dependencies []struct{ Name, Version string }
+	}
+	if err := yaml.Unmarshal([]byte(locked), &lock); err != nil {
+		t.Fatal(err)
+	}
+	if len(lock.Dependencies) != 1 || lock.Dependencies[0].Name != "cluster" {
+		t.Fatalf("Chart.lock names %v: chart-deps looks for the archive of the one dependency, cluster", lock.Dependencies)
+	}
+	wanted := "cluster-" + lock.Dependencies[0].Version + ".tgz"
+	const old = "cluster-0.0.1.tgz"
+	for _, tc := range []struct {
+		name    string
+		there   []string
+		fetches bool
+	}{
+		{name: "no archive", fetches: true},
+		{name: "the lock's", there: []string{wanted}},
+		{name: "another version's", there: []string{old}, fetches: true},
+		{name: "another beside the lock's", there: []string{wanted, old}, fetches: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newCheckRepo(t, systemBash)
+			archives := filepath.Join(r.root, filepath.FromSlash(chart), "charts")
+			if err := os.MkdirAll(archives, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			files := map[string]string{
+				filepath.Join(r.bin, "helm"):                        "#!/bin/sh\necho \"helm $*\" >>\"$CALLS\"\n",
+				filepath.Join(filepath.Dir(archives), "Chart.lock"): locked,
+			}
+			for _, name := range tc.there {
+				files[filepath.Join(archives, name)] = ""
+			}
+			for path, content := range files {
+				writeExecutable(t, path, content)
+			}
+
+			out, passed := r.run(t, nil, "chart-deps")
+			if !passed {
+				t.Fatalf("make chart-deps fails:\n%s", out)
+			}
+			var want []string
+			if tc.fetches {
+				want = []string{"helm dependency build " + chart}
+			}
+			if calls := r.called(t); !slices.Equal(calls, want) {
+				t.Errorf("with %v there, make chart-deps calls %q, want %q", tc.there, calls, want)
+			}
+		})
 	}
 }
 
