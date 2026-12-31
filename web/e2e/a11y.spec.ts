@@ -4,7 +4,7 @@ import type { View, Where } from './views'
 import type { Density } from '~/composables/usePreferences'
 import type { components } from '~/types/api'
 import AxeBuilder from '@axe-core/playwright'
-import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newLargeProject, newProject, newSuppressedProject, newTeam, queueOf, resultFile, runCFile, setReaderFontSize, settle, signedIn, signIn, trustBinding, upload } from './fixtures'
+import { archiveProject, test as base, confirmProposal, decide, editedFinding, expect, freshSlug, githubJob, giveProjectRole, giveRole, newLargeProject, newProject, newSuppressedProject, newTeam, placeholders, queueOf, resultFile, runCFile, setReaderFontSize, settle, signedIn, signIn, trustBinding, upload } from './fixtures'
 import { expectPalette, paletteNamed } from './palettes'
 import { main, people } from './server'
 import { markResolvedByRule, markRunAsCI, startStack } from './stack'
@@ -75,7 +75,7 @@ async function visit(page: Page, view: View, seed: Seed) {
   await view.steps?.(page, seed)
   await expect(view.ready(page).first()).toBeVisible()
   // Each part and graph loads on its own, and the one `ready` names can be done before another: none is read while one still loads.
-  await expect(page.locator('[data-loading]')).toHaveCount(0)
+  await expect(page.locator(placeholders)).toHaveCount(0)
   // A dialog fades in over the page: the colours are read once it has.
   await settle(page, view.name)
 }

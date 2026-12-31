@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect } from '@playwright/test'
+import { placeholders } from './fixtures'
 import { people } from './server'
 
 /** What a view's address names: the project and a finding of it. */
@@ -111,7 +112,7 @@ async function showArchived(page: Page) {
 async function askToArchive(page: Page, { project }: Where) {
   await expect(projectRows(page)).toBeVisible()
   // A slow runner can take longer than the page waits for its figures, and a menu follows its row as they move it.
-  await expect(page.locator('[data-loading]')).toHaveCount(0)
+  await expect(page.locator(placeholders)).toHaveCount(0)
   await page.getByRole('button', { name: `Actions for ${project}`, exact: true }).click()
   await page.getByRole('menuitem', { name: 'Archive…', exact: true }).click()
 }

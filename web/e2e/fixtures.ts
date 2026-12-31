@@ -92,6 +92,9 @@ export { expect }
 
 const header = { 'X-Quorum-Platform': '1' }
 
+/** What stands for a part of a page while it loads, its mark or its skeleton: a page is read once none is left. */
+export const placeholders = '[data-loading], [data-slot="skeleton"], .qp-skeleton'
+
 /**
  * Waits until the page has stopped moving, which a read of its colours or its sizes needs (an animation's first
  * frame is a dialog at 95% of its size and at an opacity near 0). Polling `getAnimations()` for none running is not

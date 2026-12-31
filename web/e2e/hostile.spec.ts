@@ -1,6 +1,6 @@
 import type { APIRequestContext, Locator } from '@playwright/test'
 import { corpus, vectors } from './corpus'
-import { changedResult, expect, freshSlug, githubJob, newProject, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import { changedResult, expect, freshSlug, githubJob, newProject, placeholders, queueOf, resultFile, signedIn, signIn, test, upload } from './fixtures'
 import { reachable } from './reachable'
 import { main, people } from './server'
 import { markRunAsCI } from './stack'
@@ -315,7 +315,7 @@ test('keeps a phone\'s dashboard no wider than its window, however long a profil
   await page.goto(`/projects/${ciProject}`)
   await expect(page.locator('[data-sentence]')).toContainText(`(${longProfile}, `)
   await expect(page.getByRole('heading', { name: 'Labels', exact: true })).toBeVisible()
-  await expect(page.locator('[data-loading], [data-slot="skeleton"], .qp-skeleton')).toHaveCount(0)
+  await expect(page.locator(placeholders)).toHaveCount(0)
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 })
