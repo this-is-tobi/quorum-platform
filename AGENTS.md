@@ -8,7 +8,7 @@ Guidance for AI coding agents (and anyone using one) working in this repository:
 2. Investigate the cost, benefit and implications of a new feature, and say so, before writing code for it. An exploratory question gets a recommendation and the main tradeoff, not an implementation, until agreed.
 3. Prefer refactoring or improving an existing feature over adding a new one, unless the new feature is critical for user needs or security.
 4. Keep it simple. A dependency is battle-tested and its licence checked (never AGPL) before it is added; what the standard library does, the standard library does.
-5. Everything battle-tested: run the tests, run `make ci`, don't report something as working without having run it.
+5. Everything battle-tested: run the tests, run `make check` before a push, don't report something as working without having run it.
 
 ## The contracts rule
 
@@ -41,7 +41,8 @@ Breaking changes are welcome when they buy security, performance or room for wha
 
 ## Verifying changes
 
-- `make ci` runs the gates CI runs for the Go code: format, vet, lint (as the host and as linux) and the race-mode suite. Run it through the toolchain `mise.toml` pins (`mise exec -- make ci`). Capture its exit code directly (`make ci > log 2>&1; echo $?`), never infer success from a pipe or a partial log tail.
+- `make check` is what runs before a push: CI's tests and linters over the code, in one command. It runs each check's own make target, side by side where they share nothing (then the browser suite and Compose, then the timing tests alone), prints one line a check and the output of those that fail alone, and keeps every log of a run in a directory of its own under `.tools/check/`, which its last line names (the ten runs before it are kept too). `make check CHECKS="web-lint web-test"` runs some by name. A leftover `.only` is refused, as CI refuses it: `make check` lints and tests the web app with `CI` set, where `make web-test` and `make e2e-web` by hand accept one. It needs Docker, Helm, `gh` with the network and the browsers (`make web-browsers`), and it refuses to start while the test database already runs, which it would remove. Left to CI: the image builds, the kind test (`make e2e-kind`), the scans, and the checks of commit messages, workflows and the chart's README and schema; a change of the chart's values also needs `make chart-docs`. Run it through the toolchain `mise.toml` pins (`mise exec -- make check`). Capture its exit code directly (`make check > log 2>&1; echo $?`), never infer success from a pipe or a partial log tail.
+- `make ci` is four of the Go code's checks alone: format, vet, lint (as the host and as linux) and the race-mode suite, side by side. The timing tests and the sqlc check are Go's too, and are left to `make check`.
 - `make web-lint web-test` check the web app, and `make e2e-web` runs its browser suite in Chromium, Firefox and WebKit against `bin/quorum-platform`: a change to `web/` or to what the shell is served under (`internal/web`) runs them. `make generate` also writes the app's types from `api/openapi.json`, and `make generate-check` fails when either file is stale.
 - The tests that touch the database need PostgreSQL, and `make test` starts a throwaway one from `compose.test.yaml` (it needs Docker) and removes it when the tests end; `make test-db-up` and `make test-db-down` do the same by hand. With `QUORUM_PLATFORM_TEST_DATABASE_URL` set to a superuser's URL, `make test` uses that server instead. A test that needs a database and finds none fails, never skips.
 - `make test-perf` runs the timing and size tests (build tag `!race`), which `make test` never builds: the race detector would slow what is timed, and only slows the rest. CI runs it in a job of its own.

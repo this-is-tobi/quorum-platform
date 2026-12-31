@@ -1,11 +1,13 @@
-# What a laptop cannot check for you, and what `make ci` checks again where
-# nobody can skip it.
+# What `make check` runs on a laptop, run again where nobody can skip it, and
+# what a laptop cannot check for you.
 #
 # Everything below is a call into the shared workflow catalogue rather than a
-# script kept here. The gates are the ones `make ci` runs, expressed as that
-# catalogue's inputs or, for the suite, as the make target it is made of. The
-# image and the chart that deploys it are built, linted and scanned here too, so
-# that what a release publishes has been through these gates before it is cut.
+# script kept here. The tests and linters are those of `make check`, expressed
+# as that catalogue's inputs or as the make target each is made of. Left to this
+# workflow: the image builds and the kind test, the scans, and the checks of
+# commit messages, workflows and the chart's README and schema. The image and the
+# chart that deploys it are built, linted and scanned here, so that what a release
+# publishes has been through these gates before it is cut.
 name: CI
 
 on:

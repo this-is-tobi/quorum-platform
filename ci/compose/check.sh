@@ -16,8 +16,8 @@
 # on no command line, and this script prints it nowhere (the logs it prints on a failure hold the console's
 # line, as `docker compose logs` does).
 #
-# The terminal's submission is the one a person makes on one machine: bin/quorum-runner, which `make compose-check`
-# builds first, runs at a pseudo-terminal with no CI token and with CI out of its environment (GitHub's runners set
+# The terminal's submission is the one a person makes on one machine: bin/compose-check/quorum-runner, which
+# `make compose-check` builds first, runs at a pseudo-terminal with no CI token and with CI out of its environment (GitHub's runners set
 # it, and the runner never waits for a person where it is set). It shows a code, which this script reads from the
 # terminal's output file and sends in the body of the request that allows it, as the project's page does. The
 # code is on no command line and is printed nowhere: what the terminal showed is printed on a failure with its code
@@ -46,10 +46,15 @@ work=$(mktemp -d)
 # The terminal's process, once it is started: the one this script started, which its end stops if it still runs.
 terminal_pid=
 cleanup() {
+  # An interrupted run is told to stop more than once, by the terminal's Ctrl-C and then by `make check`, which stops
+  # what it started: no later signal ends this half way.
+  trap '' HUP INT TERM
   if [ -n "$terminal_pid" ]; then
     kill "$terminal_pid" 2>/dev/null || true
   fi
-  compose down --volumes --remove-orphans || true
+  # Docker answers a Ctrl-C all the same, and a `down` it stops leaves a volume the next run fails on: it is run once
+  # more, the signal being spent by then.
+  compose down --volumes --remove-orphans || compose down --volumes --remove-orphans || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -142,8 +147,8 @@ reads_the_run() {
 # Submits the one result of the tests as a person at a terminal does: the runner starts, shows a code, and this script,
 # signed in as the local admin, allows it. The runner asks the platform every five seconds, so it ends a few after.
 submits_from_a_terminal() {
-  [ -x bin/quorum-runner ] || { echo "compose-check: bin/quorum-runner is not built: run make compose-check, which builds it." >&2; return 1; }
-  at_a_terminal bin/quorum-runner submit --url "$base" --project "$slug" internal/ingest/testdata/results/minimal.json \
+  [ -x bin/compose-check/quorum-runner ] || { echo "compose-check: bin/compose-check/quorum-runner is not built: run make compose-check, which builds it." >&2; return 1; }
+  at_a_terminal bin/compose-check/quorum-runner submit --url "$base" --project "$slug" internal/ingest/testdata/results/minimal.json \
     >"$work/terminal" 2>&1 &
   terminal_pid=$!
 

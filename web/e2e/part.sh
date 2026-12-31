@@ -67,4 +67,5 @@ if [ "$found" -ne "$wanted" ]; then
 	exit 1
 fi
 
-bunx playwright test --project="$browser" --test-list="$work/part" "$@"
+# A leftover `.only` would run its test alone of all the part holds, and pass: refused here as it is in CI.
+bunx playwright test --project="$browser" --test-list="$work/part" --forbid-only "$@"
