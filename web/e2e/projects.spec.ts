@@ -115,7 +115,14 @@ test('comes back to where the person was in the list, by Back and by Forward', {
 
   const opened = rows(page).nth(5)
   await opened.evaluate(element => element.scrollIntoView({ block: 'center' }))
-  const place = await page.evaluate(() => window.scrollY)
+  // Where the person was is where the window is as the link is followed: a click that is refused at first scrolls the
+  // list before each new try.
+  await page.evaluate(() => {
+    document.addEventListener('click', () => Object.assign(window, { leftAt: window.scrollY }), { capture: true, once: true })
+  })
+  await opened.getByRole('heading').getByRole('link').click()
+  await expect(page).toHaveURL(/\/projects\/[^/]+$/)
+  const place = await page.evaluate(() => (window as unknown as { leftAt: number }).leftAt)
   expect(place, 'the window has scrolled down the list').toBeGreaterThan(200)
   const back = async () => {
     await expect(rows(page).first()).toBeVisible()
@@ -123,8 +130,6 @@ test('comes back to where the person was in the list, by Back and by Forward', {
     await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - place), { message: `the window is where it was, ${place} px down` }).toBeLessThanOrEqual(1)
   }
 
-  await opened.getByRole('heading').getByRole('link').click()
-  await expect(page).toHaveURL(/\/projects\/[^/]+$/)
   await page.goBack()
   await back()
 
