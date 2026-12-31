@@ -190,7 +190,7 @@ check() {
 			case $1 in
 			# The whole machine is this run's, where `make test` alone leaves room for other work.
 			test) make --no-print-directory test TEST_PACKAGES="${TEST_PACKAGES:-4}" || status=$? ;;
-			# Vitest accepts a leftover `.only` unless CI is set, and CI refuses it. `make web-test` by hand accepts one.
+			# Bun accepts a leftover `.only` unless CI is set, and CI refuses it. `make web-test` by hand accepts one.
 			web-test) CI=true make --no-print-directory web-test || status=$? ;;
 			*) make --no-print-directory "$1" || status=$? ;;
 			esac

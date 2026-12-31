@@ -24,11 +24,11 @@ import (
 // on the release before it, so the image would be built on the patched standard
 // library and CI's dependency scan on the old one.
 //
-// Bun's is the same story in three other places: mise.toml, what a person builds
-// the web app with; web/package.json's packageManager, what the CI jobs detect and
-// install; the oven/bun image the Dockerfile builds the app in; and the
-// RUNTIME_VERSION each web job of ci.yml hands the catalogue, which would otherwise
-// run the latest Bun.
+// Bun's is the same story in other places: mise.toml, what a person builds the web
+// app with; web/package.json's packageManager, what the CI jobs detect and install,
+// and its @types/bun, what the Bun code of web/build is type checked against; the
+// oven/bun image the Dockerfile builds the app in; and the RUNTIME_VERSION each web
+// job of ci.yml hands the catalogue, which would otherwise run the latest Bun.
 type pin struct {
 	file string
 	read *regexp.Regexp
@@ -43,6 +43,7 @@ var goPins = []pin{
 var bunPins = []pin{
 	{"mise.toml", regexp.MustCompile(`(?m)^bun = "(\d+\.\d+\.\d+)"$`)},
 	{"web/package.json", regexp.MustCompile(`"packageManager": "bun@(\d+\.\d+\.\d+)"`)},
+	{"web/package.json", regexp.MustCompile(`"@types/bun": "(\d+\.\d+\.\d+)"`)},
 	{"Dockerfile", regexp.MustCompile(`(?m)^FROM oven/bun:(\d+\.\d+\.\d+)[-@ ]`)},
 	{".github/workflows/ci.yml", regexp.MustCompile(`(?m)^\s+RUNTIME_VERSION: (\d+\.\d+\.\d+)$`)},
 }

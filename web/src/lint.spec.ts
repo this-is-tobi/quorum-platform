@@ -103,6 +103,46 @@ describe('the lint rules that hold the policy', { timeout: 60_000 }, () => {
   })
 })
 
+describe('the lint rule that has a format name its locale', { timeout: 60_000 }, () => {
+  const written = (expression: string) => `export function say(count: number, at: Date, names: string[]) {\n  return [count, at, names, ${expression}]\n}\n`
+
+  it('refuses a toLocale method and an Intl formatter that are given no locale', async () => {
+    const formats = [
+      'count.toLocaleString()',
+      'count.toLocaleString(undefined, { useGrouping: true })',
+      'at.toLocaleDateString()',
+      'at?.toLocaleTimeString(undefined)',
+      'new Intl.DateTimeFormat()',
+      'Intl.DateTimeFormat(undefined, { month: \'short\' })',
+      'new Intl.NumberFormat()',
+      'new Intl.RelativeTimeFormat(undefined, { numeric: \'auto\' })',
+      'new Intl.ListFormat()',
+      'new Intl.PluralRules()',
+      'new Intl.DisplayNames(undefined, { type: \'region\' })',
+      'new Intl.DurationFormat()',
+      'at.toLocaleTimeString([], { hour: \'2-digit\' })',
+      'new Intl.DateTimeFormat([])',
+    ]
+    for (const format of formats) {
+      expect(await rulesOn(written(format), 'a.ts'), format).toContain('no-restricted-syntax')
+    }
+  })
+
+  // The app sorts names by the reader's own locale.
+  it('allows a format that names its locale, and a comparison that does not', async () => {
+    const code = written('count.toLocaleString(\'en\'), at.toLocaleDateString(\'en\', { month: \'short\' }), at.toLocaleTimeString(\'en\'), new Intl.NumberFormat(\'en\'), new Intl.DateTimeFormat(\'en\'), names.toSorted((a, b) => a.localeCompare(b)), new Intl.Collator()')
+    expect(await rulesOn(code, 'a.ts')).toEqual([])
+  })
+
+  // A template has a rule of its own, which antfu's configuration already gives entries: both hold.
+  it('refuses one in a template as in a script, beside what antfu refuses there', async () => {
+    for (const template of ['<p>{{ count.toLocaleString() }}</p>', '<p :title="at.toLocaleDateString()" />', '<button @click="spot: go()" />']) {
+      expect(await rulesOn(component(template), 'A.vue'), template).toContain('vue/no-restricted-syntax')
+    }
+    expect(await rulesOn(component('<p :title="at.toLocaleDateString(\'en\')">{{ count.toLocaleString(\'en\') }}</p>'), 'A.vue')).not.toContain('vue/no-restricted-syntax')
+  })
+})
+
 describe('the rules bun lint leaves out', { timeout: 60_000 }, () => {
   // `make web-lint` runs `bun lint` on this configuration, which leaves out ESLint's deprecated formatting rules and
   // says nothing of it: one turned on would be checked by CI's ESLint alone. ESLint's own mark of deprecation is what is

@@ -532,8 +532,9 @@ func TestCheckSaysThatAnotherLinterHoldsTheLock(t *testing.T) {
 	})
 }
 
-// Vitest accepts a leftover `.only` unless CI is set, and passes its file with the other tests not run: make check asks
-// for CI's verdict. The other checks are left as they are: with CI set, e2e-web-parts prints the log of every part.
+// Bun's test runner accepts a leftover `.only` unless CI is set, and passes its file with the other tests not run: make
+// check asks for CI's verdict. The other checks are left as they are: with CI set, e2e-web-parts prints the log of every
+// part.
 func TestCheckRunsTheWebTestsAsCIDoes(t *testing.T) {
 	t.Parallel()
 	eachBash(t, func(t *testing.T, bash string) {
@@ -549,6 +550,25 @@ func TestCheckRunsTheWebTestsAsCIDoes(t *testing.T) {
 			}
 		}
 	})
+}
+
+// CI's Test web job is the test-vitest.yml of this-is-tobi/github-workflows. It runs where web/package.json holds the
+// word "vitest", and is skipped otherwise, which passes: the type check, knip and the check of the generated types go
+// with it, as its pre-command. It runs the "test" script, or Vitest itself where there is none. The tests run on Bun's
+// own runner; vitest stays for the types the specs are checked against, and for this. Two workers at most: they run
+// beside Go's and Playwright's.
+func TestCIStillRunsTheWebTests(t *testing.T) {
+	t.Parallel()
+	var manifest struct{ Scripts, DevDependencies map[string]string }
+	if err := json.Unmarshal([]byte(readFile(t, repoRoot(t), "web/package.json")), &manifest); err != nil {
+		t.Fatalf("web/package.json: %v", err)
+	}
+	if _, named := manifest.DevDependencies["vitest"]; !named {
+		t.Error(`web/package.json names no "vitest": CI's Test web job would be skipped, and pass`)
+	}
+	if got, want := manifest.Scripts["test"], "bun test --parallel=2"; got != want {
+		t.Errorf("web/package.json's test script is %q, want %q: a fresh global for every file, two workers at most", got, want)
+	}
 }
 
 // The lint preset turns the rule against a leftover `.only`, and others, into warnings or off in a shell an editor

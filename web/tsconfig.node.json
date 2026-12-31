@@ -1,7 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node", "bun"]
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "vitest-init.ts", "knip.config.ts", "build"]
+  "include": ["vite.config.ts", "test-init.ts", "knip.config.ts", "build"]
 }

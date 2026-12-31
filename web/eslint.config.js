@@ -1,5 +1,16 @@
 import antfu from '@antfu/eslint-config'
 
+// The app formats in `en`. A format that names no locale takes the reader's, which no unit test sees: Bun's runner is
+// `en-US` on every machine.
+const formatsWithNoLocale = [
+  'CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]',
+  ':matches(CallExpression, NewExpression)[callee.object.name=\'Intl\'][callee.property.name=/^(DateTimeFormat|DisplayNames|DurationFormat|ListFormat|NumberFormat|PluralRules|RelativeTimeFormat)$/]',
+].map(format => ({
+  message: 'Name the locale, `en`, as in `toLocaleString(\'en\')` or `new Intl.NumberFormat(\'en\')`: with none, the reader\'s is taken.',
+  // The type too: esquery reads a name that is not there as the word `undefined`.
+  selector: `${format}:matches([arguments.length=0], [arguments.0.type='Identifier'][arguments.0.name='undefined'], [arguments.0.type='ArrayExpression'][arguments.0.elements.length=0])`,
+}))
+
 // The owner's template's options (packages/eslint-config of template-monorepo-ts),
 // with one difference: no HTML is ever rendered from a string here (Decision 29), so
 // vue/no-v-html is an error where the template turns it off.
@@ -88,7 +99,10 @@ export default antfu(
         message: 'The one Trusted Types policy is Vue\'s own, `vue`: do not create another.',
         selector: 'CallExpression[callee.property.name=\'createPolicy\']',
       },
+      ...formatsWithNoLocale,
     ],
+    // `no-restricted-syntax` does not read a template. The first three entries are antfu's.
+    'vue/no-restricted-syntax': ['error', 'DebuggerStatement', 'LabeledStatement', 'WithStatement', ...formatsWithNoLocale],
     'no-restricted-imports': ['error', {
       paths: [
         { name: 'cn', message: 'Import `cn` from `~/lib/cn`.' },
