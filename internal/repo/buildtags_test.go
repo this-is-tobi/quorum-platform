@@ -111,3 +111,56 @@ func TestEveryBuildTagIsVettedAndLinted(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryTestBuiltWithoutTheRaceDetectorIsRunByTestPerf: `make test` runs under the race detector, so it builds no file of the
+// tag !race, and `make test-perf` runs what PERF_TESTS names in the packages PERF_PKGS lists: a test of the tag outside either
+// runs nowhere, and nothing says so.
+func TestEveryTestBuiltWithoutTheRaceDetectorIsRunByTestPerf(t *testing.T) {
+	root := repoRoot(t)
+	makefile := readFile(t, root, "Makefile")
+	set := func(variable string) string {
+		found := regexp.MustCompile(`(?m)^` + variable + ` := (.+)$`).FindStringSubmatch(makefile)
+		if found == nil {
+			t.Fatalf("the Makefile sets no %s", variable)
+		}
+		return found[1]
+	}
+	named, packages := regexp.MustCompile(set("PERF_TESTS")), strings.Fields(set("PERF_PKGS"))
+
+	tagged := regexp.MustCompile(`(?m)^//go:build .*!race\b`)
+	declared := regexp.MustCompile(`(?m)^func ((?:Test|Fuzz)\w*)\(\w+ \*testing\.[TF]\)`)
+	found := 0
+	for _, tree := range []string{"cmd", "internal", "test"} {
+		err := filepath.WalkDir(filepath.Join(root, tree), func(file string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(file, "_test.go") {
+				return err
+			}
+			raw, err := os.ReadFile(file)
+			if err != nil || !tagged.Match(raw) {
+				return err
+			}
+			dir, err := filepath.Rel(root, filepath.Dir(file))
+			if err != nil {
+				return err
+			}
+			pkg := "./" + filepath.ToSlash(dir) + "/"
+			for _, declaration := range declared.FindAllSubmatch(raw, -1) {
+				found++
+				name := string(declaration[1])
+				if !named.MatchString(name) {
+					t.Errorf("%s is built without the race detector alone and PERF_TESTS does not name it: no target runs it", name)
+				}
+				if !slices.Contains(packages, pkg) {
+					t.Errorf("%s is built without the race detector alone and PERF_PKGS does not list %s: no target runs it", name, pkg)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found == 0 {
+		t.Fatal("found no test of the tag !race, though the timing tests are of it: this test read nothing")
+	}
+}

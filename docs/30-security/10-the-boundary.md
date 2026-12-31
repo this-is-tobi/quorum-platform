@@ -84,7 +84,7 @@ What a model, a scanner or a person wrote is written plain, as quorum's own SARI
 
 A file of cases is a suite that `quorum bench` reads, so its claims stay as the panel read them, a mention and an address with them, but for a hidden character, which is shown. Every text in it is a quoted string of YAML, on one line: what a model wrote adds no key, no case and no comment to it. The file is held to quorum's schema of a suite before it is recorded, and one the schema refuses is never sent.
 
-`TestNoFileLeavesWithoutItsEntry`, `TestTheSARIFStaysWithinGitHubsBounds`, `TestTheSARIFStaysWithinThePlatformsMemory`, `TestAThirdExportWaits`, `TestAPlaceIsFreeAgainWhenTheClientReadsNothing`, `TestTextIsInertInTheSARIF`, `TestEveryLocationIsValidWhateverTheFinding`, `TestTheYAMLSaysWhatIsChecked`, `TestTheSuiteStaysWithinQuorumsBounds`, `TestTheClaimIsTheOneThePanelRead`, `TestTheCasesAreRecorded` and `TestTheCasesAreOfTheProjectAlone` hold it.
+`TestNoFileLeavesWithoutItsEntry`, `TestTheSARIFStaysWithinGitHubsBounds`, `TestTheSARIFStaysWithinThePlatformsMemory`, `TestAThirdExportWaits`, `TestAPlaceIsFreeAgainWhenTheClientReadsNothing`, `TestTextIsInertInTheSARIF`, `TestEveryLocationIsValidWhateverTheFinding`, `TestTheYAMLSaysWhatIsChecked`, `TestTheSuiteStaysWithinQuorumsBounds`, `TestTheClaimIsTheOneThePanelRead`, `TestTheCasesAreRecorded` and `TestTheCasesAreOfTheProjectAlone` hold it: the two on a SARIF file's bounds run with `make test-perf`, without the race detector, and the others with `make test`.
 
 ### Trust in CI
 
