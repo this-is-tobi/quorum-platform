@@ -1,7 +1,9 @@
 // @vitest-environment node
-import { join } from 'node:path'
+import { readdirSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ESLint } from 'eslint'
+import { builtinRules } from 'eslint/use-at-your-own-risk'
 import { describe, expect, it } from 'vitest'
 
 // Each rule that holds the policy (Decision 8) is linted here on a snippet with the project's own
@@ -13,6 +15,20 @@ const eslint = new ESLint({ cwd: root, overrideConfigFile: join(root, 'eslint.co
 async function rulesOn(code: string, name: string): Promise<(string | null)[]> {
   const [result] = await eslint.lintText(code, { filePath: join(root, 'src', name) })
   return result!.messages.map(message => message.ruleId)
+}
+
+// The folders ESLint ignores that are not walked: what is installed, and what a browser run writes and removes, which
+// would fail a walk that went in while one runs. `isPathIgnored` cannot choose them: it calls every folder ignored.
+const notWalked = new Set(['node_modules', 'test-results', 'playwright-report'])
+
+function filesUnder(folder: string): string[] {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name)
+    if (notWalked.has(entry.name)) {
+      return []
+    }
+    return entry.isDirectory() ? filesUnder(path) : [path]
+  })
 }
 
 function component(template: string): string {
@@ -84,5 +100,35 @@ describe('the lint rules that hold the policy', { timeout: 60_000 }, () => {
   it('allows the imports it points to', async () => {
     const code = 'import { Check } from \'@lucide/vue\'\nimport { DialogRoot } from \'reka-ui\'\nimport { toast } from \'vue-sonner\'\nimport { cn } from \'~/lib/cn\'\n\nexport const used = [Check, DialogRoot, toast, cn]\n'
     expect(await rulesOn(code, 'a.ts')).toEqual([])
+  })
+})
+
+describe('the rules bun lint leaves out', { timeout: 60_000 }, () => {
+  // `make web-lint` runs `bun lint` on this configuration, which leaves out ESLint's deprecated formatting rules and
+  // says nothing of it: one turned on would be checked by CI's ESLint alone. ESLint's own mark of deprecation is what is
+  // refused here, a little wider than what `bun lint` leaves out, so that no list of names has to follow either of them.
+  it('turns on no core rule that ESLint has deprecated, for any file it reads', async () => {
+    const deprecated = new Set([...builtinRules].filter(([, rule]) => rule.meta?.deprecated).map(([name]) => name))
+    // A change of how ESLint marks them would leave nothing to look for.
+    expect(deprecated).toContain('max-len')
+    const read: string[] = []
+    const turnedOn = new Map<string, string>()
+    for (const path of filesUnder(root)) {
+      // A file that the lint does not read has no configuration.
+      const config = await eslint.calculateConfigForFile(path)
+      if (!config) {
+        continue
+      }
+      const file = relative(root, path)
+      read.push(file)
+      for (const [rule, entry] of Object.entries(config.rules ?? {})) {
+        const [severity] = [entry].flat()
+        if (deprecated.has(rule) && severity !== 0 && severity !== 'off') {
+          turnedOn.set(rule, file)
+        }
+      }
+    }
+    expect(read).toEqual(expect.arrayContaining(['src/main.ts', 'src/App.vue', 'src/lint.spec.ts', 'build/checks.ts', 'e2e/fixtures.ts', 'eslint.config.js', 'package.json']))
+    expect([...turnedOn].map(([rule, file]) => `${rule}, on for ${file}: deprecated by ESLint, so bun lint may not run it; turn on a plugin's rule instead`)).toEqual([])
   })
 })

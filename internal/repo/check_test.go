@@ -2,6 +2,8 @@ package repo
 
 import (
 	"bytes"
+	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -550,17 +552,58 @@ func TestCheckRunsTheWebTestsAsCIDoes(t *testing.T) {
 }
 
 // The lint preset turns the rule against a leftover `.only`, and others, into warnings or off in a shell an editor
-// opened, unless CI is set: web-lint gives CI's verdict wherever it is run.
+// opened, unless CI is set: web-lint gives CI's verdict wherever it is run. It runs the lint, vue-tsc and knip side by
+// side, each to its end, so that one run says what each of them finds, and it fails when any one of them does.
 func TestWebLintLintsAsCIDoes(t *testing.T) {
 	t.Parallel()
-	r := newCheckRepo(t, systemBash)
-	writeExecutable(t, filepath.Join(r.bin, "bun"), "#!/bin/sh\necho \"bun $* CI=$CI\" >>\"$CALLS\"\n")
-	if err := os.Mkdir(filepath.Join(r.root, "web"), 0o700); err != nil {
-		t.Fatal(err)
+	// The recipe names three scripts and the stand-in below runs none of them, so what each one runs is held too: a
+	// script that hides its failure, or runs another tool, would leave every case below green.
+	var manifest struct{ Scripts map[string]string }
+	if err := json.Unmarshal([]byte(readFile(t, repoRoot(t), "web/package.json")), &manifest); err != nil {
+		t.Fatalf("web/package.json: %v", err)
 	}
-	out, passed := r.run(t, []string{"VSCODE_PID=1"}, "web-lint")
-	if calls := r.called(t); !passed || !slices.Contains(calls, "bun run lint CI=true") {
-		t.Errorf("make web-lint passes %t and runs %q, want ESLint run with CI=true:\n%s", passed, calls, out)
+	for name, script := range map[string]string{"lint": "bun lint", "knip": "knip"} {
+		if got := manifest.Scripts[name]; got != script {
+			t.Errorf("web/package.json's %q script is %q, want %q", name, got, script)
+		}
+	}
+	// compile is one vue-tsc run a project, joined by && alone, so that the first that fails fails the script.
+	typeCheck := regexp.MustCompile(`^vue-tsc --noEmit(?: -p ([\w./-]+))?$`)
+	var projects []string
+	for _, step := range strings.Split(manifest.Scripts["compile"], "&&") {
+		step = strings.TrimSpace(step)
+		if m := typeCheck.FindStringSubmatch(step); m != nil {
+			projects = append(projects, m[1])
+		} else {
+			t.Errorf("web/package.json's compile script has the step %q, want vue-tsc --noEmit runs joined by && alone", step)
+		}
+	}
+	for _, project := range []string{"", "tsconfig.node.json", "e2e/tsconfig.json"} {
+		if !slices.Contains(projects, project) {
+			t.Errorf("web/package.json's compile script does not type check %s", cmp.Or(project, "the app"))
+		}
+	}
+	// The stand-in fails when the script it is told to is among those it is asked for, however it is asked: a recipe
+	// that runs them one by one and keeps only the last one's exit code is caught too.
+	const bunStandIn = "#!/bin/sh\necho \"bun $* CI=$CI\" >>\"$CALLS\"\n" +
+		"for arg; do [ \"$arg\" != \"$BUN_FAILS\" ] || exit 1; done\n"
+	const want = "bun run --parallel --no-exit-on-error lint compile knip CI=true"
+	for _, failing := range []string{"", "lint", "compile", "knip"} {
+		t.Run(cmp.Or(failing, "none")+" fails", func(t *testing.T) {
+			t.Parallel()
+			r := newCheckRepo(t, systemBash)
+			writeExecutable(t, filepath.Join(r.bin, "bun"), bunStandIn)
+			if err := os.Mkdir(filepath.Join(r.root, "web"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			out, passed := r.run(t, []string{"VSCODE_PID=1", "BUN_FAILS=" + failing}, "web-lint")
+			if passed != (failing == "") {
+				t.Errorf("make web-lint passes %t when %q fails:\n%s", passed, failing, out)
+			}
+			if calls := r.called(t); !slices.Contains(calls, want) {
+				t.Errorf("make web-lint runs %q, want %q: the lint, vue-tsc and knip, each to its end, with CI set", calls, want)
+			}
+		})
 	}
 }
 

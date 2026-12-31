@@ -26,7 +26,7 @@ The app is a Vue 3 app in TypeScript, in `web/`, built by Vite with Bun, styled 
 ```bash
 make web          # builds the app into internal/web/dist/app
 make build        # builds the app, then the binary that embeds it
-make web-lint     # ESLint, vue-tsc and knip
+make web-lint     # Bun's linter on the ESLint configuration, vue-tsc and knip
 make web-test     # Vitest
 make e2e-web      # Playwright, in Chromium, Firefox and WebKit, against bin/quorum-platform; needs Docker
 make e2e-web-parts   # the same suite in six parts side by side, for a machine of ten cores or more
@@ -34,7 +34,7 @@ make docs-screenshots   # writes the README's two screenshots from the suite's f
 make check        # CI's tests and linters in one command; needs Docker, Helm, gh and the browsers (make web-browsers)
 ```
 
-**`make check` is what runs before a push.** It runs the Go code's checks, the web app's, the chart's tests and lint and the check of the exports side by side, then the browser suite in its parts and the Compose stack, then the timing tests alone. It prints a line for each check with its time, then what the failed ones said, and keeps every log of a run in a directory of its own under `.tools/check/`, which its last line names (the ten runs before it are kept too). `make check CHECKS="web-lint web-test"` runs some by name. A leftover `.only` is refused, as CI refuses it: `make check` lints and tests the web app with `CI` set, where `make web-test` and `make e2e-web` by hand accept one. It leaves to CI the image builds and the kind test (`make e2e-kind`), the scans, and the checks of commit messages, workflows and the chart's README and schema.
+**`make check` is what runs before a push.** It runs the Go code's checks, the web app's, the chart's tests and lint and the check of the exports side by side, then the browser suite in its parts and the Compose stack, then the timing tests alone. It prints a line for each check with its time, then what the failed ones said, and keeps every log of a run in a directory of its own under `.tools/check/`, which its last line names (the ten runs before it are kept too). `make check CHECKS="web-lint web-test"` runs some by name. A leftover `.only` is refused, as CI refuses it. `make check` lints and tests the web app with `CI` set, and the browser suite's parts refuse one by themselves, so `make e2e-web-parts` does by hand too, while `make web-test` and `make e2e-web` by hand accept one. It leaves to CI the image builds and the kind test (`make e2e-kind`), the scans, and the checks of commit messages, workflows and the chart's README and schema.
 
 The binary serves from a database, so the browser suite needs one: `make e2e-web` needs Docker and the test database, and the suite's configuration starts and migrates it before its servers (`make test-db-up test-db-migrate`: the throwaway PostgreSQL of `compose.test.yaml`, on `127.0.0.1` alone).
 
@@ -163,6 +163,8 @@ The shell runs under an enforced content security policy with Trusted Types, so 
 - a static `style` attribute (an object `:style` binding is allowed, since it is set through the browser's style object), `v-html`, a `<style>` or `<script>` drawn by a template, and a Reka `Primitive` rendered `as` one of them;
 - `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `srcdoc` and `createContextualFragment` on any object, `DOMParser`, and a call to `createPolicy`, since the one Trusted Types policy is Vue's own, `vue`;
 - an import of the `cn` package (the app's is `~/lib/cn`), of `lucide-vue-next` (the app's icons are `@lucide/vue`), of `vue-sonner`'s UMD build, which injects a `<style>` with no nonce, and of Reka's `SelectRoot`.
+
+`make web-lint` checks them with `bun lint`, Bun's own linter, which reads that configuration; CI runs ESLint itself on it, and is the reference. `bun lint` leaves out ESLint's deprecated formatting rules (`max-len`, `indent`, `semi` and the like) and says nothing of it: none is on, and a case of `web/src/lint.spec.ts` fails when the configuration turns on any core rule that ESLint has deprecated.
 
 **The build** (`web/build/checks.ts`, run by every `vite build`, so by every local build and by each CI job that builds the app) fails on a `style="` in an emitted script or in `index.html`, which is what Vue's static markup leaves of a template the lint could not see; on a `url(data:` in emitted CSS, which `img-src` and `font-src` refuse; on a script of `index.html` without `nonce="QP_CSP_NONCE"`; and on a number of font files other than two. `assetsInlineLimit` is 0, so Vite inlines no asset as a `data:` URL.
 
