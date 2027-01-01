@@ -32,11 +32,14 @@ COPY --from=web /src/internal/web/dist/app ./internal/web/dist/app
 # COMMIT arrive from cd.yml, and from ci.yml's build for a pull request, so
 # `quorum-platform version` inside the image matches what it was built from.
 # CGO_ENABLED=0: no dynamic link to discover missing in the static base below.
+# The cache mount keeps Go's build cache out of the layer, where each build left
+# 360 MB behind, and hands it to the next build on the same machine.
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
     -trimpath \
     -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
     -o /out/quorum-platform \
@@ -57,7 +60,8 @@ COPY internal/oidctest/ ./internal/oidctest/
 
 ARG TARGETOS
 ARG TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
     -trimpath \
     -ldflags "-s -w" \
     -o /out/oidc-test-provider \
@@ -94,7 +98,8 @@ ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
     -trimpath \
     -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
     -o /out/quorum-runner \
