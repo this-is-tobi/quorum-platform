@@ -39,7 +39,7 @@ type OrgSummary struct {
 type RunsWeek struct {
 	Count        int `json:"count" doc:"Runs received in the 7 days before asOf."`
 	WithGap      int `json:"withGap" doc:"Of those read, the ones whose result lists a gap."`
-	StoredUnread int `json:"storedUnread" doc:"Of those, the ones stored unread, for a release the platform does not hold."`
+	StoredUnread int `json:"storedUnread" doc:"Of those, the ones stored unread, for a version the platform does not read."`
 }
 
 // OldestUndecided is the open finding no judgement holds that was first seen longest ago.

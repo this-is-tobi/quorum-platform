@@ -36,9 +36,9 @@ export function makeCommand(branch = ''): string {
   return `git diff origin/${/^[\da-z][\w./-]*$/i.test(branch) ? branch : 'main'}...HEAD \\\n  | quorum -f json > result.json`
 }
 
-/** Which releases of quorum the platform reads, from the config's range, and what becomes of a result of a newer one. */
+/** Which releases of quorum the platform reads, from the config's range, and what becomes of a result of a newer release. */
 export function readNote(first: string, last: string): string {
-  return `A result quorum ${releaseRange(first, last)} wrote is read. A newer one is stored, and read once the platform is updated.`
+  return `A result quorum ${releaseRange(first, last)} wrote is read. A newer release's is stored, and read once the platform is updated.`
 }
 
 /** What the zone's place says while the file is read: its name is a person's, so the page draws the sentence through `ShownText`. */

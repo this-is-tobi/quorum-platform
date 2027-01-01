@@ -139,7 +139,7 @@ describe('uploadPage', () => {
     const command = beside.find('pre')
     expect(command.element.textContent).toBe('git diff origin/main...HEAD \\\n  | quorum -f json > result.json')
     expect([command.attributes('role'), command.attributes('aria-label'), command.attributes('tabindex')]).toEqual(['region', 'The command', '0'])
-    expect(beside.find('p').text()).toBe('A result quorum 0.18.0 to 0.22.x wrote is read. A newer one is stored, and read once the platform is updated.')
+    expect(beside.find('p').text()).toBe('A result quorum 0.18.0 to 0.22.x wrote is read. A newer release\'s is stored, and read once the platform is updated.')
   })
 
   it('names no release while the config that holds the range has not arrived', async () => {

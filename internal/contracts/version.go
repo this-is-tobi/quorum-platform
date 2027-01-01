@@ -80,6 +80,14 @@ func Compare(a, b string) int {
 	return va.compare(vb)
 }
 
+// Released says whether s is a release's version: a semantic one with no pre-release and no build part.
+// A platform holds releases alone, so a result of any other version is stored and never read, whatever the
+// platform is updated to.
+func Released(s string) bool {
+	v, ok := parse(s)
+	return ok && !v.extra
+}
+
 // Kind says how a version stands to the releases the platform holds.
 type Kind int
 
@@ -138,8 +146,8 @@ func (c *Contracts) releaseFor(version string) (*release, bool) {
 }
 
 // Classify says how version stands to the releases held. A version with a pre-release or a build
-// part is Unknown whatever it sorts against, and so is one that is no semantic version: they are
-// stored, and read once the platform holds them, never taken for older or newer.
+// part is Unknown whatever it sorts against, never taken for older or newer: it is stored, and no
+// update reads it (Released). One that is no semantic version is Unknown too, and an upload refuses it.
 func (c *Contracts) Classify(version string) Class {
 	v, ok := parse(version)
 	if !ok || v.extra || c == nil || len(c.releases) == 0 {
@@ -160,7 +168,7 @@ func (c *Contracts) Classify(version string) Class {
 }
 
 // Newer says whether a stored release is newer than the newest the platform holds: the one place that
-// decides so, which a list of runs and the attention list both read. A version the platform cannot place,
-// one with a pre-release or a build part, or none at all, is not newer: it is unknown, and the platform
-// says no more of it than that.
+// decides so, which a run's page and the attention list both read. A version the platform cannot place,
+// one with a pre-release or a build part, or none at all, is not newer: it is unknown. Released says of a
+// pre-release or a build that it is never read.
 func (c *Contracts) Newer(version string) bool { return c.Classify(version).Kind == Newer }

@@ -34,7 +34,7 @@ A result's `meta.version` is a semantic version, or the file is no quorum result
 | Older than the first held | Refuses it, 422 `upload.older-release`: review again with a release the platform reads. |
 | Newer than the last held, of a later minor or major | Stores it with its bytes, unread, and answers 202. It is read when the platform is updated to hold the release. |
 | Between two held, and a later patch of none | Stores it unread, as a newer one: it is a release the platform does not hold. |
-| With a pre-release or a build part, such as `0.19.0-rc.1` or `0.18.0+build.1` | Stores it unread, whatever it sorts against: a manifest lists no pre-release, so one is never a release the platform holds. |
+| With a pre-release or a build part, such as `0.19.0-rc.1` or `0.18.0+build.1` | Stores it unread, whatever it sorts against: a manifest lists no pre-release, so one is never a release the platform holds, and no update reads it. The platform says so, and does not promise a later read. |
 | No semantic version, or longer than 64 characters | Refuses it, 422 `upload.not-a-result`. |
 
 **Why a later patch is read.** A patch release of quorum changes neither the schemas of a result nor the checks its code makes: [quorum's contracts page](https://github.com/this-is-tobi/quorum/blob/main/docs/95-reference/60-contracts.md) promises it, and a test of quorum's fails a patch release whose schemas changed. So a fix of quorum is used the day it is released, with no update of the platform. The result passes the same checks as any other: one that the files of the earlier patch refuse is refused, 422 `upload.not-valid`, and is not stored. The run keeps the version that wrote it.

@@ -240,12 +240,14 @@ submitted run #17 of acme/payments: range 1f3a9c2...7b2e4d0, quorum 0.19.0, a fu
 
 The first line names the run's source as the web app does, and its view, `a full result` or `a public view`. A profile reads `nothing kept`, `(new)` when each kept finding is new, `(seen before)` when each was found before, and counts both otherwise. The gaps of the run read `no gap`, `1 gap` or `3 gaps`.
 
-**A result stored unread**, from a release of quorum the platform does not read yet, says so, with the platform's note when it has one, and the address:
+**A result stored unread**, from a version of quorum the platform does not read, says so, with the platform's note when it has one, and the address:
 
 ```text
 stored run #17 of acme/payments, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.22.x. It is read once the platform is updated.
   https://platform.example.com/projects/acme-payments/runs/17
 ```
+
+A result of a pre-release or a build of quorum is stored too, and no update reads it: its note says `quorum 9.0.0-rc.1 is not a release, and this platform reads releases only.` Review with a release for the platform to read what it found.
 
 **The same bytes again** are the run they made, and nothing is written twice:
 

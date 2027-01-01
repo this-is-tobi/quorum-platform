@@ -26,3 +26,15 @@ func TestNewerComparesWithTheNewestReleaseHeld(t *testing.T) {
 		t.Error("a platform that holds nothing called 9.0.0 newer, want it unknown")
 	}
 }
+
+func TestReleasedSaysAVersionIsAReleasesOwn(t *testing.T) {
+	for version, want := range map[string]bool{
+		"0.18.0": true, "9.0.0": true,
+		"0.19.0-rc.1": false, "9.0.0-rc.1": false, "0.18.0+build.1": false, "9.0.0-rc.1+build.1": false,
+		"latest": false, "": false,
+	} {
+		if got := Released(version); got != want {
+			t.Errorf("Released(%q) = %v, want %v", version, got, want)
+		}
+	}
+}

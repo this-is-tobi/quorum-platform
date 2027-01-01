@@ -70,8 +70,8 @@ Run quorum anywhere, then drop the file it wrote. CI can send results with no up
 Drop result.json here        To make one
 [Choose a file]              git diff origin/main...HEAD \
                                | quorum -f json > result.json
-                             A result quorum 0.18.0 to 0.22.x wrote is read. A newer one is stored,
-                             and read once the platform is updated.
+                             A result quorum 0.18.0 to 0.22.x wrote is read. A newer release's is
+                             stored, and read once the platform is updated.
 ```
 
 An archived project takes no new result: the page says `<project> is archived: it takes no new result.` in place of the zone, with `Restore` for an admin, which restores the project and puts the focus on `Choose a file`. A role that cannot upload reads `Your role, viewer, cannot upload: a triager or an admin can.` in its place too.
@@ -80,7 +80,7 @@ Drop the file on the zone or choose it with the button. The page says what it is
 
 - **Stored.** A title, `Stored run #7 of example-project`, with `range aaaaaaa...ccccccc, quorum 0.18.0, a full result.` under it, then a line for each profile, such as `code-review`, a seat for each finding it kept (or a bar for each line once a profile kept more than 14) and `1 kept, 1 new · 0 seen before · 0 unreviewed · 0 discarded`, and a link, `Open run #7`, to the run's page in the project the result went to.
 - **A duplicate.** `This result is run #7 already: it was stored once, and nothing changed.`
-- **Stored, not read.** The platform's `note`, as it sent it: `Stored, not read: quorum <version> is newer than this platform, which reads 0.18.0 to 0.22.x. It is read once the platform is updated.`
+- **Stored, not read.** The platform's `note`, as it sent it: `Stored, not read: quorum <version> is newer than this platform, which reads 0.18.0 to 0.22.x. It is read once the platform is updated.` For a pre-release or a build of quorum, which no update reads: `Stored, not read: quorum <version> is not a release, and this platform reads releases only.`
 - **Refused.** `Refused:` and the title of the platform's problem, as it sent it: [what each answer means](#what-each-answer-means) lists them. The one sentence the app writes itself is for a role that cannot upload, which it says before you try: `Your role, viewer, cannot upload: a triager or an admin can.`
 - **Not reached.** `The upload did not reach the platform: <what failed>. Try again.`
 
@@ -140,7 +140,7 @@ Uploading needs the triager or the admin role. The platform checks the bytes bef
 | --- | --- |
 | 201, `status: read` | A new run of the project, numbered in the order the project received its results. Its exact bytes are kept, and what it holds is read: the profiles it ran, how many findings each has kept, left unreviewed and discarded, of the kept ones how many are new and how many were seen before, and what it reviewed of each file. |
 | 200, `duplicate: true` | These exact bytes are a run of the project already: that run is answered, and nothing changed. The same result uploaded to another project is a run of that project. |
-| 202, `status: stored-unread` | The result is of a release of quorum the platform does not read yet: a newer minor or major than the ones it holds, or one it does not list. It is kept with its bytes and nothing more is read of it, and it is read when the platform is updated to hold the release. `note` says so in words. A later patch of a release the platform holds is read at once, and answered 201. |
+| 202, `status: stored-unread` | The result is of a version of quorum the platform does not read. It is kept with its bytes and nothing more is read of it. One of a release the platform does not list, a newer minor or major than the ones it holds among them, is read when the platform is updated to hold the release; one of a pre-release or a build is never read. `note` says which in words. A later patch of a release the platform holds is read at once, and answered 201. |
 | 409 `project.archived` | `<slug> is archived: it takes no new result.` The project takes no result while it is archived, a duplicate of a run it holds included: an admin restores it on [the projects page](../20-using/05-projects.md). |
 | 413 `upload.too-large` | `The result is over the platform's cap of <cap>.` The cap is [`QUORUM_PLATFORM_MAX_RESULT_BYTES`](../20-using/40-configuration.md), 16 MiB by default. |
 | 422 `upload.not-json` | `The file is not JSON.` An empty file is not, which is what `quorum ... > result.json` leaves after a run that failed. |

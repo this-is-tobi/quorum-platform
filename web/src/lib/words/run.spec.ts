@@ -60,7 +60,7 @@ const claims = { forge: 'github', host: 'github.com', repository: 'example/proje
 // A run not read holds what a read one would draw, so that a test sees it drawn should the words read it.
 const unreadMeta = { incomplete: [{ profile: 'security', reason: 'quota' }], leftOut: [{ file: 'logo.png', reason: 'binary' }] }
 const bare = { number: 2, provenance: 'upload' as const, uploadedBy: 'Ada', quorumVersion: '0.23.0', profiles: [{ profile: 'security', kept: 1, unreviewed: 0, discarded: 0, votes: 3 }], meta: unreadMeta, durationMs: 4200, receivedAt: '2026-11-30T10:12:00Z' }
-const waiting = (extra: Partial<Run> = {}): Run => ({ ...bare, status: 'stored-unread', unread: { version: '0.23.0', newer: true }, ...extra })
+const waiting = (extra: Partial<Run> = {}): Run => ({ ...bare, status: 'stored-unread', unread: { version: '0.23.0', newer: true, notReleased: false }, ...extra })
 const refused = (extra: Partial<Run> = {}): Run => ({ ...bare, number: 5, quorumVersion: '0.22.0', status: 'refused', refusal: { code: 'upload.not-valid', title: 'The result is not one quorum 0.22.0 writes, at meta.profiles.' }, ...extra })
 const kept = (...counts: number[]) => counts.map((count, index) => ({ profile: `p${index}`, kept: count, unreviewed: 0, discarded: 0, votes: 0 }))
 const coverageOf = (part: number, excluded: number, unreviewed: number, gap: number) => ({ whole: 10, part, excluded, unreviewed, gap })
@@ -117,13 +117,23 @@ describe('the line under a run\'s title', () => {
   })
 
   it('says why a stored run waits, as the platform says it, and compares no version itself', () => {
-    const lead = (version: string, newer: boolean) => runWords(waiting({ quorumVersion: version, unread: { version, newer } }), context).lead
+    const lead = (version: string, newer: boolean) => runWords(waiting({ quorumVersion: version, unread: { version, newer, notReleased: false } }), context).lead
 
     expect(lead('0.23.0', true)).toBe('quorum 0.23.0 is newer than this platform, which reads 0.18.0–0.22.x. It is read once the platform is updated.')
-    expect(lead('0.19.0-rc.1', false)).toBe('quorum 0.19.0-rc.1 is a release this platform does not hold, which reads 0.18.0–0.22.x. It is read once the platform is updated.')
+    expect(lead('0.19.5', false)).toBe('quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0–0.22.x. It is read once the platform is updated.')
     // The words follow the field alone: a release that looks newer to a comparison, said not to be, is not one.
     expect(lead('0.23.0', false)).toContain('quorum 0.23.0 is a release this platform does not hold')
     expect(runWords(waiting({ unread: undefined }), context).lead).toContain('is a release this platform does not hold')
+  })
+
+  it('promises no update to read a pre-release or a build, and says to review again with a release', () => {
+    for (const version of ['9.0.0-rc.1', '0.19.0-rc.1', '0.18.0+build.1']) {
+      const run = waiting({ quorumVersion: version, unread: { version, newer: false, notReleased: true } })
+
+      expect(runWords(run, context).lead).toBe(`quorum ${version} is not a release, and this platform reads releases only. The result is kept as it is: review again with a release to see its findings.`)
+      expect(runWords(run, context).state).toEqual({ mark: 'unread', title: 'Not read', lines: ['this platform reads releases only'] })
+      expect(runWords(run, context).stored.kept).toBe('every byte is kept, and can be downloaded')
+    }
   })
 
   it('says of a refused run that its findings are counted nowhere', () => {

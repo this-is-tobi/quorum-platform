@@ -26,6 +26,8 @@ import (
 const (
 	wordsNewer   = "Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.22.x. It is read once the platform is updated."
 	wordsUnknown = "Stored, not read: quorum 0.19.5 is a release this platform does not hold, which reads 0.18.0 to 0.22.x. It is read once the platform is updated."
+	// wordsNoRelease follows "quorum <version>" for a pre-release and a build.
+	wordsNoRelease = " is not a release, and this platform reads releases only."
 )
 
 func TestUploadOfANewerReleaseIsStoredUnreadThenReadAfterAnUpdate(t *testing.T) {
@@ -162,8 +164,8 @@ func TestAnUnknownVersionBetweenTwoHeldIsStoredUnread(t *testing.T) {
 			}))
 			out := decodeBody(t, rec)
 			if rec.Code != http.StatusAccepted || out["status"] != "stored-unread" ||
-				!strings.Contains(out["note"].(string), "quorum "+version+" is a release this platform does not hold") {
-				t.Errorf("%s answered %d %v, want 202 stored unread, a release the platform does not hold", version, rec.Code, out)
+				out["note"] != "Stored, not read: quorum "+version+wordsNoRelease {
+				t.Errorf("%s answered %d %v, want 202 stored unread, as no release", version, rec.Code, out)
 			}
 		}
 	})
@@ -183,6 +185,54 @@ func TestAnUnknownVersionBetweenTwoHeldIsStoredUnread(t *testing.T) {
 			t.Errorf("%d runs stored unread, want the 6 of versions the platform does not list", n)
 		}
 	})
+}
+
+// No update reads a pre-release or a build, so nothing the platform says of one may promise it: not the upload's
+// note, the run, nor the dashboard. A release it does not hold yet keeps the promise.
+func TestAResultOfNoReleaseIsNeverPromisedToBeRead(t *testing.T) {
+	e := newEnv(t, platformtest.Options{})
+	cases := []struct {
+		version            string
+		newer, notReleased bool
+		note               string
+	}{
+		{"9.0.0-rc.1", false, true, "Stored, not read: quorum 9.0.0-rc.1" + wordsNoRelease},
+		{"0.19.0-rc.1", false, true, "Stored, not read: quorum 0.19.0-rc.1" + wordsNoRelease},
+		{"0.18.0+build.1", false, true, "Stored, not read: quorum 0.18.0+build.1" + wordsNoRelease},
+		{"9.0.0", true, false, wordsNewer},
+	}
+	for i, c := range cases {
+		rec := e.upload("alpha", withVersion(t, "minimal.json", c.version))
+		if out := decodeBody(t, rec); rec.Code != http.StatusAccepted || out["note"] != c.note {
+			t.Errorf("%s answered %d %v, want 202 with the note %q", c.version, rec.Code, out, c.note)
+		}
+		run := decodeBody(t, e.get("/v1/projects/alpha/runs/"+strconv.Itoa(i+1)))
+		if at(run, "unread", "newer") != c.newer || at(run, "unread", "notReleased") != c.notReleased {
+			t.Errorf("the run of %s says %v, want newer %v and notReleased %v", c.version, run["unread"], c.newer, c.notReleased)
+		}
+	}
+
+	page := e.runPage("/v1/projects/alpha/runs")
+	if len(page.Rows) != len(cases) || page.Counts.StoredUnread != len(cases) {
+		t.Fatalf("the list holds %d runs and counts %d stored unread, want %d of each", len(page.Rows), page.Counts.StoredUnread, len(cases))
+	}
+	for _, row := range page.Rows {
+		if c := cases[row.Number-1]; row.Status != "stored-unread" || row.QuorumVersion != c.version {
+			t.Errorf("run %d is listed as %+v, want %s stored unread", row.Number, row, c.version)
+		}
+	}
+
+	items, _ := decodeBody(t, e.get("/v1/attention?project=alpha"))["items"].([]any)
+	if len(items) != len(cases) {
+		t.Fatalf("attention lists %v, want the %d runs stored unread", items, len(cases))
+	}
+	for _, item := range items {
+		number, _ := at(item, "run").(float64)
+		c := cases[int(number)-1]
+		if at(item, "kind") != "run-stored-unread" || (at(item, "newer") == true) != c.newer || (at(item, "notReleased") == true) != c.notReleased {
+			t.Errorf("the item of %s is %v, want newer %v and notReleased %v", c.version, item, c.newer, c.notReleased)
+		}
+	}
 }
 
 func TestAnUnreadRunIsNotJudgedOrCheckedBeforeItIsRead(t *testing.T) {

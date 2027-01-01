@@ -114,6 +114,13 @@ describe('needsAttention', () => {
     ])
   })
 
+  it('says of a run of a pre-release that it is no release, as the platform says it', async () => {
+    fake.answer('GET /v1/attention', answer([{ kind: 'run-stored-unread', project: web, run: 19, version: '9.0.0-rc.1', notReleased: true }]))
+    const wrapper = await card({ project: 'acme-web' })
+
+    expect(wrapper.findAll('li').map(line => line.find('span').text())).toEqual(['Run #19 is stored, not read: quorum 9.0.0-rc.1 is not a release, and this platform reads releases only.'])
+  })
+
   it('says one possible match in the singular, and with no project on a dashboard', async () => {
     fake.answer('GET /v1/attention', answer([{ kind: 'proposals', project: web, count: 1, filter: { project: 'acme-web', q: 'status:all judgement:all identity:proposed' } }]))
     const wrapper = await card({ project: 'acme-web' })

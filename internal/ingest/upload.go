@@ -1,7 +1,7 @@
 // Package ingest takes a quorum result by upload: it checks the bytes against the schema of the
 // release that wrote them, keeps them exactly as they came, and reads what a run holds, in one
 // transaction. A result of a release the platform does not hold yet is kept unread, and read once
-// it does.
+// it does; one of a pre-release or a build is kept unread, and no update reads it.
 //
 // Every refusal names its cause and nothing of the document: a size, a place in it written as quorum
 // writes the places of its own refusals, a rule in fixed words. A result is untrusted input, and
@@ -54,7 +54,7 @@ type RunRef struct {
 	QuorumVersion string         `json:"quorumVersion" doc:"The quorum release that wrote the result, as the result names it."`
 	View          string         `json:"view,omitempty" enum:"full,public" doc:"Whether the result is a full one or a public view. Empty while nothing was read of it."`
 	Source        map[string]any `json:"source,omitempty" doc:"Where the review's diff came from, as the result records it. Empty while nothing was read of it."`
-	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"What became of the result: read, stored unread because its release is one the platform does not hold, or refused when it was read."`
+	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"What became of the result: read, stored unread for a version the platform does not read, or refused when it was read."`
 }
 
 // ProfileCounts is what a run holds of one profile.
@@ -163,7 +163,7 @@ func recordRules(ctx context.Context, q *db.Queries, project uuid.UUID, number i
 type Outcome struct {
 	Run       RunRef          `json:"run"`
 	Project   ProjectRef      `json:"project" doc:"The project the result was uploaded to: the slug of the address and the name people read, so that a job's log can say where its result went."`
-	Status    string          `json:"status" enum:"read,stored-unread,duplicate" doc:"read: a new run, read. stored-unread: a new run kept unread, for a release the platform does not hold yet. duplicate: these bytes are a run of the project already."`
+	Status    string          `json:"status" enum:"read,stored-unread,duplicate" doc:"read: a new run, read. stored-unread: a new run kept unread, for a version the platform does not read, which the note says. duplicate: these bytes are a run of the project already."`
 	Duplicate bool            `json:"duplicate" doc:"True when these exact bytes are a run of the project already: nothing changed."`
 	Gaps      int             `json:"gaps" doc:"The gaps the result lists (meta.incomplete): what the review could not cover. Zero for a result stored unread."`
 	Profiles  []ProfileCounts `json:"profiles" nullable:"false" doc:"What the run holds of each profile, empty while nothing was read of it."`
@@ -269,10 +269,13 @@ func refusal(c *contracts.Contracts, version string, doc any, meta map[string]an
 	return view, nil, nil
 }
 
-// note is the platform's words for a result kept unread: the release is newer than every one
-// held, or is one the platform does not hold, which a pre-release, a build and a version between two
-// held are.
+// note is the platform's words for a result kept unread: its version is no release's, which nothing
+// will read, or the release is newer than every one held, or is one between two held that the platform
+// does not hold, and either of those an update can read.
 func note(c *contracts.Contracts, version string, class contracts.Class) string {
+	if !contracts.Released(version) {
+		return "Stored, not read: quorum " + version + " is not a release, and this platform reads releases only."
+	}
 	first, last := c.Range()
 	reason := "is newer than this platform"
 	if class.Kind != contracts.Newer {

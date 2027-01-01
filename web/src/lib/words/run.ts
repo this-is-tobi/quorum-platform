@@ -91,10 +91,14 @@ function takenAndLeft(run: Run): string | undefined {
   return `${startingCapital(sentence)}.`
 }
 
-// Whether the release is newer than the platform's is the platform's to say (`unread.newer`): the browser compares no version.
+// Whether a version is a release's, and whether that release is newer than the platform's, are the platform's to say
+// (`unread`): the browser reads no version.
 function leadOf(run: Run, { quorum }: RunContext): string | undefined {
   if (run.status === 'stored-unread') {
-    return `quorum ${run.quorumVersion} ${storedReason(run.unread?.newer ?? false)}, which reads ${releaseRange(quorum.first, quorum.last, '–')}. It is read once the platform is updated.`
+    const why = `quorum ${run.quorumVersion} ${storedReason(run.unread?.newer ?? false, run.unread?.notReleased)}`
+    return run.unread?.notReleased
+      ? `${why}. The result is kept as it is: review again with a release to see its findings.`
+      : `${why}, which reads ${releaseRange(quorum.first, quorum.last, '–')}. It is read once the platform is updated.`
   }
   return run.status === 'refused' ? 'Its findings are in no list and no count.' : takenAndLeft(run)
 }
@@ -117,7 +121,9 @@ function stateOf(run: Run): RunWords['state'] {
   const gaps = records(own(run.meta, 'incomplete'))?.length ?? 0
   const mark = runMark({ status: run.status, gaps })
   if (run.status === 'stored-unread') {
-    return { mark, title: 'Not read yet', lines: ['it waits for an update of the platform'] }
+    return run.unread?.notReleased
+      ? { mark, title: 'Not read', lines: ['this platform reads releases only'] }
+      : { mark, title: 'Not read yet', lines: ['it waits for an update of the platform'] }
   }
   if (run.status === 'refused') {
     return { mark, title: 'Refused when read', lines: [run.refusal?.title ?? 'the platform has no reason of it'] }

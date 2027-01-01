@@ -53,7 +53,7 @@ const run: Run = {
   },
 }
 
-const stored: Run = { number: 3, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '9.0.0', status: 'stored-unread', unread: { version: '9.0.0', newer: true }, profiles: [], receivedAt: '2026-11-30T10:12:00Z' }
+const stored: Run = { number: 3, provenance: 'upload', uploadedBy: 'Ada', quorumVersion: '9.0.0', status: 'stored-unread', unread: { version: '9.0.0', newer: true, notReleased: false }, profiles: [], receivedAt: '2026-11-30T10:12:00Z' }
 
 const path = '/projects/example-project/runs/3'
 const platformPath = 'GET /v1/projects/example-project/runs/3'
@@ -306,10 +306,20 @@ describe('runPage', () => {
   })
 
   it('says a stored run\'s release is one the platform does not hold when the platform says it is not newer', async () => {
-    fake.answer(platformPath, { body: { ...stored, quorumVersion: '0.19.0-rc.1', unread: { version: '0.19.0-rc.1', newer: false } } })
+    fake.answer(platformPath, { body: { ...stored, quorumVersion: '0.19.5', unread: { version: '0.19.5', newer: false, notReleased: false } } })
     const { wrapper } = await page()
 
-    expect(wrapper.find('header p').text()).toContain('quorum 0.19.0-rc.1 is a release this platform does not hold')
+    expect(wrapper.find('header p').text()).toContain('quorum 0.19.5 is a release this platform does not hold')
+  })
+
+  it('says a stored pre-release stays unread, and promises no update', async () => {
+    fake.answer(platformPath, { body: { ...stored, quorumVersion: '9.0.0-rc.1', unread: { version: '9.0.0-rc.1', newer: false, notReleased: true } } })
+    const { wrapper } = await page()
+
+    expect(wrapper.find('header p').text()).toBe('quorum 9.0.0-rc.1 is not a release, and this platform reads releases only. The result is kept as it is: review again with a release to see its findings.')
+    expect(lines(boxes(wrapper)[2]!)).toEqual(['Not read', 'this platform reads releases only'])
+    expect(wrapper.text()).not.toContain('platform is updated')
+    expect(wrapper.text()).not.toContain('update of the platform')
   })
 
   it('draws a run refused when it was read: counted nowhere, the reason in the third box, and no action', async () => {

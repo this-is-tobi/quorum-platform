@@ -65,7 +65,7 @@ function lineOf(item: Item): Line | undefined {
     case 'new-not-judged':
       return { key, text: newNotJudged(item.count ?? 0, run, name), link: toFindings(item.filter, slug, judgeThem) }
     case 'run-stored-unread':
-      return { key, run: 'unread', text: storedUnread(run, name, item.version ?? '', item.newer ?? false), link: toRun }
+      return { key, run: 'unread', text: storedUnread(run, name, item.version ?? '', item.newer ?? false, item.notReleased), link: toRun }
     case 'run-refused':
       return { key, run: 'refused', text: refused(run, name, item.reason ?? ''), link: toRun }
     case 'run-gaps':
