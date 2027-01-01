@@ -1,3 +1,7 @@
+[install]
+# `bun add` writes the one version it installs: Renovate proposes nothing for a release that a range already takes in.
+exact = true
+
 [test]
 environment = "happy-dom"
 globals = "vitest"
