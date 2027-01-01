@@ -63,6 +63,13 @@ watch([recheck, never], () => {
   unrechecked.value = false
 })
 
+function chooseRecheck(next: unknown) {
+  const offered = words.rechecks.options.find(option => option.value === next)
+  if (offered !== undefined) {
+    recheck.value = offered.value
+  }
+}
+
 // The refusal, the platform's or this dialog's, is said under the re-checks: the focus is on the one chosen.
 function focusRechecks() {
   void nextTick(() => document.getElementById(`${id}-${recheck.value}`)?.focus())
@@ -107,7 +114,7 @@ function record() {
           <FieldLegend :id="`${id}-legend`" variant="label" class="mb-2 font-semibold data-[variant=label]:text-[0.9375rem]">
             {{ words.rechecks.legend }}
           </FieldLegend>
-          <RadioGroup v-model="recheck" :aria-labelledby="`${id}-legend`" class="gap-2" :aria-invalid="refused ? 'true' : undefined" :aria-describedby="describedBy || undefined">
+          <RadioGroup :model-value="recheck" :aria-labelledby="`${id}-legend`" class="gap-2" :aria-invalid="refused ? 'true' : undefined" :aria-describedby="describedBy || undefined" @update:model-value="chooseRecheck">
             <ChoiceRow v-for="option in words.rechecks.options" :id="`${id}-${option.value}`" :key="option.value" :value="option.value">
               {{ option.words }}
             </ChoiceRow>

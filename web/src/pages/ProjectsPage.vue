@@ -63,6 +63,12 @@ const tab = ref<Tab>('active')
 const query = ref('')
 const refusal = ref('')
 
+function showTab(next: string | number) {
+  if (next === 'active' || next === 'archived') {
+    tab.value = next
+  }
+}
+
 const failed = computed(() => projects.failure.value !== null)
 const loading = computed(() => !failed.value && projects.list.value === null)
 
@@ -331,7 +337,7 @@ async function clearTheSearch() {
           <ShownText :text="refusal" />
         </p>
         <div v-if="hasArchived || searchable" class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <Tabs v-if="hasArchived" v-model="tab">
+          <Tabs v-if="hasArchived" :model-value="tab" @update:model-value="showTab">
             <TabsList class="cramped:flex-wrap" :aria-label="projectsPageTitle">
               <TabsTrigger value="active">
                 {{ activeTab(projects.active.value.length) }}

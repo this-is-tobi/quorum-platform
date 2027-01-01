@@ -24,6 +24,13 @@ const selectId = useId()
 const by = ref<'agreement' | 'level' | 'profile'>('agreement')
 const { stats, rows: groups, state, failure } = useGraphCard('/v1/stats/held', () => ({ project: props.project, by: by.value }), graphWhat.held, answer => answer.groups)
 
+function regroup(next: string) {
+  const grouping = heldGroupings.find(offered => offered.value === next)
+  if (grouping !== undefined) {
+    by.value = grouping.value
+  }
+}
+
 // The fixed groups of the panel's agreement are words of the app's; a level or a profile is its own name, even when it is spelled as one of them.
 const nameOf = (group: typeof groups.value[number]) => stats.data.value?.by === 'agreement' ? agreementWords(group.key) : (group.label ?? group.key)
 
@@ -76,7 +83,7 @@ const tableRows = computed<TableRow[]>(() => groups.value.map(group => ({
     <template #lead>
       <div class="mb-3 text-sm text-muted-foreground [&_[data-slot=native-select-wrapper]]:inline-block [&_[data-slot=native-select-wrapper]]:align-middle">
         <span>{{ heldLead }}</span> <label :for="selectId" class="sr-only">{{ groupByLabel }}</label>
-        <NativeSelect :id="selectId" v-model="by" class="h-8 py-0.5 text-sm">
+        <NativeSelect :id="selectId" :model-value="by" class="h-8 py-0.5 text-sm" @update:model-value="regroup">
           <NativeSelectOption v-for="grouping in heldGroupings" :key="grouping.value" :value="grouping.value">
             {{ grouping.label }}
           </NativeSelectOption>
