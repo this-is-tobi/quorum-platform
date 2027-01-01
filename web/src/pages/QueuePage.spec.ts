@@ -1290,6 +1290,69 @@ describe('queuePage', () => {
       expect(document.activeElement).toBe(button(bulkBar()!, 'True'))
     })
 
+    describe('with the filter or the order changing', () => {
+      const all = () => button(bulkBar()!, 'Select all 4 matching this filter')!
+      const nextPages = () => fake.made(payment).filter(request => new URL(request.url).searchParams.has('cursor'))
+      const selectShown = async () => {
+        document.body.querySelector<HTMLElement>('thead [role="checkbox"]')!.click()
+        await flushPromises()
+      }
+
+      // Holds the requests `match` keeps back until the spec lets them through.
+      function hold(match: (search: URLSearchParams) => boolean) {
+        let release!: () => void
+        gate = { match: request => match(new URL(request.url).searchParams), open: new Promise<void>((resolve) => { release = resolve }) }
+        return async () => {
+          release()
+          await flushPromises()
+        }
+      }
+
+      it.each([
+        ['another filter', '/projects/acme-payments/findings?q=judgement:all', (search: URLSearchParams) => search.get('q') === 'judgement:all'],
+        ['another order', '/projects/acme-payments/findings?sort=level', (search: URLSearchParams) => search.get('sort') === 'level'],
+      ])('cannot select all matching until the list of %s is read, and selects nothing', async (_, address, match) => {
+        fake.answer(payment, { body: queue([row(1), row(2)], { shown: 4, total: 4, next: 'c1' }) })
+        const { router } = await page()
+        const release = hold(match)
+        fake.answer(payment, { body: queue([row(5), row(6)], { shown: 4, total: 4, next: 'd1' }) })
+        await router.push(address)
+        await flushPromises()
+        // The rows drawn are still the ones before, and selecting them brings the bar with the count they were read with.
+        await selectShown()
+        const disabled = all().getAttribute('aria-disabled')
+
+        all().click()
+        await flushPromises()
+        await release()
+
+        expect({ disabled, nextPages: nextPages().length, bar: bulkBar()?.textContent }).toEqual({ disabled: 'true', nextPages: 0, bar: undefined })
+
+        await selectShown()
+        expect(all().getAttribute('aria-disabled')).toBeNull()
+      })
+
+      it('selects nothing by the late answer of a Select all pressed before the change', async () => {
+        fake.answer(payment, { body: queue([row(1), row(2)], { shown: 4, total: 4, next: 'c1' }) })
+        const { wrapper, router } = await page()
+        await selectShown()
+        const release = hold(search => search.has('cursor'))
+        all().click()
+        await flushPromises()
+
+        // The list of the new filter holds the rows that were selected; the held page is then answered as the old list's next one.
+        fake.answer(payment, { body: queue([row(1), row(2)], { shown: 2, total: 2 }) })
+        await router.push('/projects/acme-payments/findings?q=judgement:all')
+        await flushPromises()
+        fake.answer(payment, { body: queue([row(3), row(4)], { shown: 4, total: 4 }) })
+        await release()
+
+        expect(nextPages()).toHaveLength(1)
+        expect(bodyRows(wrapper)).toHaveLength(2)
+        expect(bulkBar()).toBeNull()
+      })
+    })
+
     it('does not offer to select what more than 100 findings match', async () => {
       fake.answer(payment, { body: queue([row(1), row(2)], { shown: 150, total: 150, next: 'c1' }) })
       const { wrapper } = await page()

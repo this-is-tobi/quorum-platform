@@ -1,13 +1,14 @@
-import type { APIRequestContext, Page } from '@playwright/test'
-import { archiveProject, expect, freshSlug, giveRole, newProject, resultFile, signedIn, signIn, test, upload } from './fixtures'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import { archiveProject, expect, freshSlug, giveRole, newProject, resultFile, settle, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 import { switcherOf } from './views'
 
 // The upload page, in Chromium (Decision 23), against the server every spec shares: the admin
 // adds a project of its own to each test, since the browsers run one after the other
 // against the same database, and gives the triager and the viewer their roles once. The first
-// test, which asserts where the focus goes when an answer replaces the zone, is tagged `@browsers`:
-// Firefox and WebKit run it too, since their click focus differs.
+// test, which asserts where the focus goes when an answer replaces the zone, and the one that presses a
+// late upload's toast over a dialog are tagged `@browsers`: Firefox and WebKit run them too, since their
+// click and its focus differ.
 
 let admin: APIRequestContext
 
@@ -66,6 +67,55 @@ test('uploads a result chosen with the button and shows its run\'s lines', { tag
   await page.getByRole('button', { name: 'Upload another' }).click()
   await expect(page.getByTestId('drop-zone')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Choose a file' })).toBeFocused()
+})
+
+// A press where a person sees the part, whatever stands there for the pointer: a click of the part itself would first wait
+// for nothing to stand over it, where a person's press goes to what does.
+async function press(page: Page, part: Locator) {
+  await settle(page)
+  const box = (await part.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+}
+
+test('keeps a dialog and what was typed in it when a late upload\'s toast over it is pressed, and opens the run from its button', { tag: '@browsers' }, async ({ page }) => {
+  const slug = freshSlug('late')
+  await newProject(admin, slug)
+  expect((await upload(admin, slug, resultFile('minimal'))).status()).toBe(201)
+  // The upload is held until the person is typing on another page, and its answer comes late.
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route(`**/v1/projects/${slug}/runs`, async (route) => {
+    if (route.request().method() === 'POST') {
+      await held
+    }
+    await route.continue()
+  })
+  await openUpload(page, people.triager.subject, slug)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Choose a file' }).click()
+  await (await chooser).setFiles(resultFile('minimal'))
+  await expect(outcome(page)).toContainText('Uploading')
+
+  // By the bar's link, which keeps the page's script, and the upload with it.
+  await page.getByRole('banner').getByRole('link', { name: 'Findings' }).click()
+  await page.getByRole('button', { name: 'Triage #1', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Mark false…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Why false?' })
+  const note = dialog.getByRole('textbox', { name: 'Note (optional)' })
+  await note.fill('The caller checks it.')
+  release()
+  const toast = page.locator('[data-sonner-toast]').filter({ hasText: `Upload to ${slug}: This result is run #1 already` })
+  await expect(toast).toBeVisible()
+
+  await press(page, toast.locator('[data-title]'))
+  // A dialog the press closed is still drawn while it leaves.
+  await settle(page)
+  await expect(dialog).toBeVisible()
+  await expect(note).toHaveValue('The caller checks it.')
+
+  await press(page, toast.getByRole('button', { name: 'Open run #1' }))
+  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/runs/1$`))
+  await expect(page.locator('#main')).toBeFocused()
 })
 
 test('uploads a dropped file', async ({ page }) => {

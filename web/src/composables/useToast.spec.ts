@@ -40,6 +40,13 @@ describe('useToast', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it.each(['say', 'fail', 'partly'] as const)('keeps a sentence of %s as long as its caller says, with an action or without one', (kind) => {
+    useToast()[kind]('Said once.', undefined, 12_000)
+    useToast()[kind]('Said once.', { label: 'Open', run: vi.fn() }, 12_000)
+
+    expect(vi.mocked(toast).mock.calls.map(call => call[1]!.duration)).toEqual([12_000, 12_000])
+  })
+
   describe('the mark follows what happened', () => {
     it('draws the check before a sentence saying the action happened as asked, in the text colour', () => {
       useToast().say('Recorded: true.')

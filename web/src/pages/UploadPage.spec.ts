@@ -1,10 +1,13 @@
 import type { RouteRecordRaw } from 'vue-router'
+import type { Answer } from '~/test/platform'
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 import ArchiveBanner from '~/components/ArchiveBanner.vue'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
+import { onSessionEnded } from '~/lib/api'
 import { fakePlatform, platformConfig, problem } from '~/test/platform'
 import UploadPage from './UploadPage.vue'
 
@@ -35,7 +38,7 @@ const settingsRoute: RouteRecordRaw = { path: '/projects/:project/settings', nam
 // The run's page, as the app's router names it, for the link to a stored run.
 const runRoute: RouteRecordRaw = { path: '/projects/:project/runs/:run', name: 'run', component: { render: () => null } }
 
-async function page(path = '/projects/example-project/upload', routes: RouteRecordRaw[] = []) {
+async function page(path = '/projects/example-project/upload', routes: RouteRecordRaw[] = [], root: object = UploadPage) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -50,7 +53,7 @@ async function page(path = '/projects/example-project/upload', routes: RouteReco
   await router.push(path)
   // The shell loads the list, once, before any page reads it.
   await useProjects().load()
-  const wrapper = mount(UploadPage, { global: { plugins: [router] }, attachTo: document.body })
+  const wrapper = mount(root, { global: { plugins: [router] }, attachTo: document.body })
   await flushPromises()
   return { wrapper, router }
 }
@@ -751,5 +754,307 @@ describe('uploadPage', () => {
     const { wrapper } = await page()
 
     expect(wrapper.find('[role="alert"] p').text()).toBe('Projects did not load: Another project is called ex<U+202E>ample. Reload to try again.')
+  })
+
+  describe('when the answer comes once its page is gone', () => {
+    const payments = { ...project, slug: 'payments', name: 'Payments' }
+    const billing = { ...project, slug: 'billing', name: 'Billing' }
+    const dashboard: RouteRecordRaw = { path: '/projects/:project', name: 'dashboard', component: { render: () => null } }
+    const twelve = { ...stored, run: { ...stored.run, number: 12 } }
+    const unread = { status: 'stored-unread', duplicate: false, run: { number: 12, quorumVersion: '9.0.0', status: 'stored-unread' }, profiles: [] }
+    const note = 'Stored, not read: quorum 9.0.0 is newer than this platform, which reads 0.18.0 to 0.22.x.'
+    // The uploads held back, by the project each was made to.
+    const held = new Map<string, { resolve: () => void, reject: (reason: Error) => void }>()
+    let mounted: Page | undefined
+
+    beforeEach(() => {
+      held.clear()
+      fake.answer('GET /v1/projects', { body: [payments, billing] })
+      platform.current = async (request) => {
+        if (request.method === 'POST') {
+          await new Promise<void>((resolve, reject) => held.set(new URL(request.url).pathname.split('/')[3]!, { resolve, reject }))
+        }
+        return fake.fetch(request)
+      }
+    })
+
+    afterEach(() => {
+      mounted?.unmount()
+      mounted = undefined
+      onSessionEnded(undefined)
+    })
+
+    // As the app does: the router view holds the page, which the router keeps from one project's upload to the next.
+    async function open(path = '/projects/payments/upload') {
+      const opened = await page(path, [dashboard], { template: '<RouterView />' })
+      mounted = opened.wrapper
+      return opened
+    }
+
+    async function upload(wrapper: Page, slug = 'payments', chosen = file()) {
+      await choose(wrapper, chosen)
+      await vi.waitFor(() => expect(held.has(slug)).toBe(true))
+    }
+
+    async function answers(slug: string, given: Answer | Error) {
+      if (given instanceof Error) {
+        held.get(slug)!.reject(given)
+      } else {
+        fake.answer(`POST /v1/projects/${slug}/runs`, given)
+        held.get(slug)!.resolve()
+      }
+      await flushPromises()
+    }
+
+    async function goTo(router: Awaited<ReturnType<typeof open>>['router'], path: string) {
+      await router.push(path)
+      await flushPromises()
+    }
+
+    interface Options { icon?: unknown, classes?: { title?: string }, duration?: number, action?: { label: string, onClick: () => void } }
+    // Each toast said: its sentence, its mark and the action it offers.
+    const toasts = () => vi.mocked(toast).mock.calls.map(([text, options]) => {
+      const { icon, classes, action } = (options ?? {}) as Options
+      return [text, icon ? 'done' : classes?.title === 'text-destructive' ? 'failed' : 'partly', action?.label]
+    })
+    const choosing = (wrapper: Page) => wrapper.findAll<HTMLElement>('button').find(button => button.text() === 'Choose a file')!.element
+
+    const outcomes: Array<[string, Answer | Error, Array<string | undefined>]> = [
+      ['a stored run', { status: 201, body: twelve }, ['Stored run #12 of Payments', 'done', 'Open run #12']],
+      ['a duplicate', { status: 200, body: { ...twelve, status: 'duplicate', duplicate: true, profiles: [] } }, ['Upload to Payments: This result is run #12 already: it was stored once, and nothing changed.', 'partly', 'Open run #12']],
+      ['a result stored unread', { status: 202, body: { ...unread, note } }, [`Upload to Payments: ${note}`, 'partly', undefined]],
+      ['a result stored unread with no note', { status: 202, body: unread }, ['Upload to Payments: Stored, not read.', 'partly', undefined]],
+      ['a refusal', problem(422, 'upload.not-json', 'The file is not JSON.'), ['Upload to Payments: Refused: The file is not JSON.', 'failed', undefined]],
+      ['an upload that did not reach the platform', new TypeError('Failed to fetch'), ['Upload to Payments: The upload did not reach the platform: Failed to fetch. Try again.', 'failed', undefined]],
+    ]
+
+    it.each(outcomes)('says %s in a toast, and leaves the upload page of the project the person went to as it is', async (_, given, said) => {
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/billing/upload')
+      const button = choosing(wrapper)
+      button.focus()
+
+      await answers('payments', given)
+
+      expect(wrapper.find('[role="status"]').text()).toBe('')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
+      expect(document.activeElement).toBe(button)
+      expect(toasts()).toEqual([said])
+    })
+
+    it.each(outcomes)('says %s in a toast once the page was left for the dashboard', async (_, given, said) => {
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/payments')
+
+      await answers('payments', given)
+
+      expect(toasts()).toEqual([said])
+      // The only place it is said: as long as a toast with an action, whether or not it has one.
+      expect((vi.mocked(toast).mock.lastCall![1] as Options).duration).toBe(8000)
+    })
+
+    it('leads from the toast to the run, of the project the result went to', async () => {
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/billing/upload')
+      await answers('payments', { status: 201, body: twelve })
+
+      ;(vi.mocked(toast).mock.lastCall![1] as Options).action!.onClick()
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/projects/payments/runs/12')
+    })
+
+    it('gives the page\'s content the focus of the toast that was pressed, which leaves', async () => {
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/billing/upload')
+      await answers('payments', { status: 201, body: twelve })
+      // The shell's main region, and the toast the press is made in.
+      const main = Object.assign(document.createElement('main'), { id: 'main', tabIndex: -1 })
+      const said = document.createElement('li')
+      said.dataset.sonnerToast = ''
+      said.append(document.createElement('button'))
+      document.body.append(main, said)
+      said.querySelector('button')!.focus()
+
+      ;(vi.mocked(toast).mock.lastCall![1] as Options).action!.onClick()
+      await flushPromises()
+
+      expect(document.activeElement).toBe(main)
+      main.remove()
+      said.remove()
+    })
+
+    it('draws an answer that comes on its own page there, with no toast', async () => {
+      const { wrapper } = await open()
+      await upload(wrapper)
+
+      await answers('payments', { status: 201, body: twelve })
+
+      expect(answer(wrapper).find('h2').text()).toBe('Stored run #12 of Payments')
+      expect(toasts()).toEqual([])
+    })
+
+    it('keeps the progress and the answer of an upload begun on another project meanwhile', async () => {
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/billing/upload')
+      await upload(wrapper, 'billing', file('x'.repeat(1536)))
+
+      await answers('payments', problem(422, 'upload.not-json', 'The file is not JSON.'))
+
+      expect(wrapper.find('[role="status"]').text()).toBe('Uploading 1.5 KiB…')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+      await answers('billing', { status: 201, body: stored })
+
+      expect(answer(wrapper).find('h2').text()).toBe('Stored run #7 of Billing')
+      expect(toasts()).toEqual([['Upload to Payments: Refused: The file is not JSON.', 'failed', undefined]])
+    })
+
+    it('says it in a toast on a later visit of the same project\'s page too, which starts clean', async () => {
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/billing/upload')
+      await goTo(router, '/projects/payments/upload')
+
+      await answers('payments', { status: 201, body: twelve })
+
+      expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
+      expect(answer(wrapper).exists()).toBe(false)
+      expect(toasts()).toEqual([['Stored run #12 of Payments', 'done', 'Open run #12']])
+    })
+
+    it('leaves the next page alone when the file was still being read as the person left', async () => {
+      const { wrapper, router } = await open()
+      let read!: () => void
+      const chosen = file()
+      vi.spyOn(chosen, 'slice').mockReturnValue({ arrayBuffer: () => new Promise<void>((resolve) => { read = resolve }) } as unknown as Blob)
+      await choose(wrapper, chosen)
+      await goTo(router, '/projects/billing/upload')
+
+      read()
+      await vi.waitFor(() => expect(held.has('payments')).toBe(true))
+      await flushPromises()
+
+      expect(wrapper.find('[role="status"]').text()).toBe('')
+      expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
+    })
+
+    it('names the project as it was when the upload began, drawn as the text it is', async () => {
+      fake.answer('GET /v1/projects', { body: [{ ...payments, name: `Pay${String.fromCharCode(0x202E)}ments` }, billing] })
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/billing/upload')
+      useProjects().list.value = [billing]
+
+      await answers('payments', problem(422, 'upload.not-json', 'The file is not JSON.'))
+
+      expect(toasts()[0]![0]).toBe('Upload to Pay<U+202E>ments: Refused: The file is not JSON.')
+    })
+
+    it('words a denial by the role held on the project of the upload, not of the page the person is on', async () => {
+      useSession().me.value = { ...person('', []), projects: 2 }
+      fake.answer('GET /v1/projects', { body: [{ ...payments, role: 'triager', permissions: ['runs.upload'] }, { ...billing, role: 'viewer', permissions: ['runs.read'] }] })
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/billing/upload')
+
+      await answers('payments', problem(403, 'authz.denied', 'Your role cannot do this.'))
+
+      expect(toasts()[0]![0]).toBe('Upload to Payments: Refused: Your role, triager, cannot upload: a triager or an admin can.')
+    })
+
+    it('words a denial by the role held when the platform answers, not when the file was chosen', async () => {
+      useSession().me.value = { ...person('', []), projects: 2 }
+      const mayUpload = { ...payments, role: 'triager' as const, permissions: ['runs.upload'] }
+      const readOnly = { ...billing, role: 'viewer' as const, permissions: ['runs.read'] }
+      fake.answer('GET /v1/projects', { body: [mayUpload, readOnly] })
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/billing/upload')
+      useProjects().list.value = [{ ...mayUpload, role: 'viewer' as const, permissions: ['runs.read'] }, readOnly]
+
+      await answers('payments', problem(403, 'authz.denied', 'Your role cannot do this.'))
+
+      expect(toasts()[0]![0]).toBe('Upload to Payments: Refused: Your role, viewer, cannot upload: a triager or an admin can.')
+    })
+
+    it.each([
+      ['the person signed out', null],
+      ['another person has signed in', { ...triager, subject: 'grace' }],
+    ])('says nothing once %s', async (_, next) => {
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/payments')
+      useSession().me.value = next
+
+      await answers('payments', { status: 201, body: twelve })
+
+      expect(toasts()).toEqual([])
+    })
+
+    // The page is the same visit of the same project, and has no place left for the answer.
+    it.each([
+      [
+        'the project was archived',
+        () => { useProjects().list.value = [{ ...payments, archivedAt: '2026-12-02T09:00:00Z' }, billing] },
+        () => { useProjects().list.value = [payments, billing] },
+        { status: 201, body: twelve },
+        ['Stored run #12 of Payments', 'done', 'Open run #12'],
+      ],
+      [
+        'the role to upload was lost',
+        () => { useSession().me.value = viewer },
+        () => { useSession().me.value = triager },
+        problem(403, 'authz.denied', 'Your role cannot do this.'),
+        ['Upload to Payments: Refused: Your role, viewer, cannot upload: a triager or an admin can.', 'failed', undefined],
+      ],
+    ])('says it in a toast when %s while the file went up, and keeps nothing of it on the page', async (_, change, changeBack, given, said) => {
+      const { wrapper } = await open()
+      await upload(wrapper)
+      change()
+      await flushPromises()
+      expect(wrapper.find('[role="status"]').exists()).toBe(false)
+
+      await answers('payments', given)
+
+      expect(toasts()).toEqual([said])
+      changeBack()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="drop-zone"]').exists()).toBe(true)
+      expect(wrapper.find('[role="status"]').text()).toBe('')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    })
+
+    it('says nothing when the upload is answered that the session ended', async () => {
+      // As the app does on such an answer, before the upload hears of it.
+      onSessionEnded(() => {
+        useSession().me.value = null
+      })
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/payments')
+
+      await answers('payments', problem(401, 'auth.session-ended', 'Your session ended.'))
+
+      expect(useSession().me.value).toBeNull()
+      expect(toasts()).toEqual([])
+    })
+
+    it('still says it when who is signed in was only read again', async () => {
+      const { wrapper, router } = await open()
+      await upload(wrapper)
+      await goTo(router, '/projects/payments')
+      useSession().me.value = { ...triager }
+
+      await answers('payments', { status: 201, body: twelve })
+
+      expect(toasts()).toHaveLength(1)
+    })
   })
 })

@@ -793,6 +793,7 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
       :loaded="rows.length"
       :matching="meta.shown"
       :busy="recording"
+      :reading="load.pending.value"
       @act="start($event, decidableRows, false)"
       @clear="clearSelection"
       @select-all="selectAllMatching"

@@ -10,12 +10,12 @@ import { bulk } from '~/lib/words/queue'
  * The bar of bulk triage (the design's 5.4), sticky at the viewport's foot once a row is selected (but in a `cramped` window,
  * where it would take most of it: there it stands at the end of the list and keeps no room): how many are
  * selected, the actions of the row menu as buttons, in shorter words, and `Clear`. When every row shown is selected and more match,
- * up to the 100 a batch may hold, one more button selects them all. While it shows, the document keeps the bar's own height
- * (it wraps, so it is measured into `--qp-bulk`) and a room that grows with the reader's text as scroll padding at its foot (`has-bulk`,
- * WCAG 2.4.11), so that a focused control is never under it. When that button leaves under the focus, because every
- * finding is loaded now, the focus goes to the first action. Across projects, a person may decide some of what is selected and
- * not the rest: the bar says how many, its actions are about those alone, and it has none when there are none. It decides
- * nothing: the page that holds it does.
+ * up to the 100 a batch may hold, one more button selects them all, once the list the address asks for is read. While it shows,
+ * the document keeps the bar's own height (it wraps, so it is measured into `--qp-bulk`) and a room that grows with the reader's
+ * text as scroll padding at its foot (`has-bulk`, WCAG 2.4.11), so that a focused control is never under it. When that button
+ * leaves under the focus, because every finding is loaded now, the focus goes to the first action. Across projects, a person may
+ * decide some of what is selected and not the rest: the bar says how many, its actions are about those alone, and it has none
+ * when there are none. It decides nothing: the page that holds it does.
  */
 const props = defineProps<{
   count: number
@@ -29,6 +29,8 @@ const props = defineProps<{
   loaded: number
   matching: number
   busy?: boolean
+  /** Whether the list is being read again: the rows are still the ones before, so what more of them match is not known. */
+  reading?: boolean
 }>()
 const emit = defineEmits<{ act: [action: TriageAction], clear: [], selectAll: [] }>()
 
@@ -73,7 +75,7 @@ onBeforeUnmount(() => {
       {{ bulk.clear }}
     </Button>
     <div v-if="offersAll" ref="offer" class="basis-full">
-      <Button type="button" variant="link" size="sm" class="text-card h-6 px-2 underline" :busy="busy" @click="emit('selectAll')">
+      <Button type="button" variant="link" size="sm" class="text-card h-6 px-2 underline" :busy="busy || reading" @click="emit('selectAll')">
         {{ bulk.selectAllMatching(matching) }}
       </Button>
     </div>

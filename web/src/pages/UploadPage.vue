@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import type { UploadOutcome, UploadWords } from '~/lib/words/upload'
+import type { components } from '~/types/api'
 import { CircleAlert } from '@lucide/vue'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ArchiveBanner from '~/components/ArchiveBanner.vue'
 import HalfCircle from '~/components/HalfCircle.vue'
@@ -19,15 +20,17 @@ import { Skeleton } from '~/components/ui/skeleton'
 import { useAddressProject } from '~/composables/useAddressProject'
 import { useProjects } from '~/composables/useProjects'
 import { useSession } from '~/composables/useSession'
+import { longDuration, useToast } from '~/composables/useToast'
 import { ApiProblem } from '~/lib/api'
 import { focusLost } from '~/lib/focus'
 import { rolesWith } from '~/lib/roles'
 import { freeSeats, pageRoom } from '~/lib/seats'
+import { shownText } from '~/lib/shown-text'
 import { uploadResult } from '~/lib/upload'
 import { lookingForProject, projectUnchecked } from '~/lib/words/dashboard'
 import { deniedWords as deniedSentence, failureWords, problemTitle } from '~/lib/words/problems'
 import { ciAnchor } from '~/lib/words/shell'
-import { archivedUpload, chooseUploadProject, makeCommand, readingWords, readNote, unknownUploadProject, uploadAnother, uploadingWords, uploadPage, uploadWords } from '~/lib/words/upload'
+import { archivedUpload, chooseUploadProject, lateUpload, makeCommand, readingWords, readNote, unknownUploadProject, uploadAnother, uploadingWords, uploadPage, uploadWords } from '~/lib/words/upload'
 import { sizeWords } from '~/lib/words/values'
 
 /**
@@ -41,20 +44,29 @@ import { sizeWords } from '~/lib/words/values'
  * headed by what became of the result, with `Open run #<n>` where it names a run and `Upload another`, which takes the
  * sheet away and brings the zone back with the focus on its button (the zone's button that was pressed is gone, so the
  * page names the next place); a refusal is the kit's destructive alert. When the zone goes from under the focus, the
- * focus goes to the words that took its place, then to the sheet's first action, or to the alert.
+ * focus goes to the words that took its place, then to the sheet's first action, or to the alert. An answer that comes once
+ * the page was left, or is another project's, or has no place left for it (the project archived meanwhile, or the role
+ * lost), is a toast instead, which names the project the upload was made to and leads to the run it names: nothing of it is
+ * drawn, and nothing is said once the session that sent the file is over.
  */
+type Project = components['schemas']['Project']
+type Me = components['schemas']['Me']
+type Answer
+  = | { state: 'answered', words: UploadWords, status: UploadOutcome['outcome']['status'], project: string, run: number }
+    | { state: 'refused', words: string }
+    | { state: 'unreached', words: string }
 type Phase
   = | { state: 'idle' }
     | { state: 'reading', name: string }
     | { state: 'uploading', size: string }
-    | { state: 'answered', words: UploadWords, project: string, run: number }
-    | { state: 'refused', words: string }
-    | { state: 'unreached', words: string }
+    | Answer
 
 const router = useRouter()
 const route = useRoute()
-const { can, canSomewhere, role, config } = useSession()
+const { can, canSomewhere, role, config, me } = useSession()
 const projects = useProjects()
+// The app's toasts, not the page's: these are said once the page is gone, and stay as it goes.
+const { say, fail, partly } = useToast()
 
 const routed = computed(() => typeof route.params.project === 'string' ? route.params.project : undefined)
 // The list loaded and does not hold the address's project: nothing here may be uploaded to another in its place, and the
@@ -92,17 +104,26 @@ const canUpload = computed(() => routed.value === undefined ? canSomewhere('runs
 const takesResults = computed(() => project.value !== undefined && canUpload.value && !archived.value)
 // At `/upload`, a person who may send a result and has a project to send it to reads what the page is for.
 const chooses = computed(() => routed.value === undefined && canUpload.value && slugs.value.length > 0)
-const denied = computed(() => ({ role: role(routed.value ?? active.value[0]), action: 'upload', can: rolesWith('runs.upload') }))
-const deniedWords = computed(() => deniedSentence(denied.value))
+// Who a person is on a project, as it is now, for the sentence that says their role cannot upload.
+const deniedOn = (slug: string | undefined) => ({ role: role(slug), action: 'upload', can: rolesWith('runs.upload') })
+const deniedWords = computed(() => deniedSentence(deniedOn(routed.value ?? active.value[0])))
 const range = computed(() => config.value?.quorum)
 const command = computed(() => makeCommand(project.value?.defaultBranch))
 // The way to what CI sends is for who may manage CI's trust: the section it leads to refuses anyone else.
 const managesTrust = computed(() => project.value !== undefined && can('projects.write', project.value.slug))
 
 const phase = ref<Phase>({ state: 'idle' })
+// The router keeps this one component from one project's upload page to the next: what it shows is of one visit, which a
+// move to another project, or away, ends. Counted at once (`sync`): an answer that came before the watcher's turn would be
+// drawn and then cleared, and never said.
+let visit = 0
 // What an upload said is of the project it was made to: another project's page does not carry it.
 watch(routed, () => {
+  visit++
   phase.value = { state: 'idle' }
+}, { flush: 'sync' })
+onBeforeUnmount(() => {
+  visit++
 })
 // An upload runs from its reading to its answer.
 const busy = computed(() => phase.value.state === 'reading' || phase.value.state === 'uploading')
@@ -140,35 +161,90 @@ const chooseButton = useTemplateRef<InstanceType<typeof Button>>('chooseButton')
 const over = ref(false)
 const seating = freeSeats(23, pageRoom)
 
-function unreached(error: unknown): Phase {
+function unreached(error: unknown): Answer {
   return { state: 'unreached', words: failureWords('The upload did not reach the platform', error) }
 }
 
-async function send(file: File) {
-  const slug = project.value?.slug
-  if (busy.value || slug === undefined) {
-    return
-  }
-  phase.value = { state: 'reading', name: file.name }
+// What became of a file sent to a project. `progress` hears what is being done of it meanwhile.
+async function upload(file: File, to: Project, progress: (running: Phase) => void): Promise<Answer> {
+  progress({ state: 'reading', name: file.name })
   try {
     // A file the browser cannot read fails here, with its own words, before any request.
     await file.slice(0, 1).arrayBuffer()
   } catch (error) {
-    phase.value = unreached(error)
-    return
+    return unreached(error)
   }
-  phase.value = { state: 'uploading', size: sizeWords(file.size) }
+  progress({ state: 'uploading', size: sizeWords(file.size) })
   try {
-    const uploaded: UploadOutcome = await uploadResult(slug, file)
+    const uploaded: UploadOutcome = await uploadResult(to.slug, file)
     // The list the shell holds has not the run: the bar, the switcher and the projects page read it again.
     void projects.refresh()
-    // The words name the project as the rest of the app does, and the link leads to the project the result went to, whatever the address holds since.
-    const name = projects.list.value?.find(listed => listed.slug === uploaded.project)?.name ?? uploaded.project
-    phase.value = { state: 'answered', words: uploadWords(uploaded, name), project: uploaded.project, run: uploaded.outcome.run.number }
+    const { status, run } = uploaded.outcome
+    return { state: 'answered', words: uploadWords(uploaded, to.name), status, project: uploaded.project, run: run.number }
   } catch (error) {
-    phase.value = error instanceof ApiProblem
-      ? { state: 'refused', words: `Refused: ${problemTitle(error, denied.value)}` }
+    return error instanceof ApiProblem
+      ? { state: 'refused', words: `Refused: ${problemTitle(error, deniedOn(to.slug))}` }
       : unreached(error)
+  }
+}
+
+// The way from a toast to a run. The toast that was pressed leaves with the focus, which the router, finding it still on the
+// toast, leaves there: the page's content takes it, as after any other change of page.
+async function openRunOf(project: string, run: number) {
+  await router.push({ name: 'run', params: { project, run } })
+  await nextTick()
+  if (focusLost()) {
+    document.getElementById('main')?.focus({ preventScroll: true })
+  }
+}
+
+// The words the page would have drawn, said once it is gone, with the way to the run they name. Nothing else says them, so
+// they stay as long whether or not they name a run.
+function sayElsewhere({ slug, name }: Project, answer: Answer) {
+  if (answer.state !== 'answered') {
+    fail(shownText(lateUpload(name, answer.words)), undefined, longDuration)
+    return
+  }
+  const { words: { title, link }, status, run } = answer
+  const open = link === undefined ? undefined : { label: link, run: () => void openRunOf(slug, run) }
+  if (status === 'read') {
+    // A stored run's head names its project already.
+    say(shownText(title!), open, longDuration)
+  } else {
+    partly(shownText(lateUpload(name, title)), open, longDuration)
+  }
+}
+
+// A session that ended, or a sign-out, leaves nothing to say to whoever is at the screen next.
+function stillSignedIn(sender: Me | null): boolean {
+  const now = me.value
+  return now !== null && now.subject === sender?.subject && now.issuerHost === sender.issuerHost
+}
+
+async function send(file: File) {
+  const to = project.value
+  if (busy.value || to === undefined) {
+    return
+  }
+  // What the answer is said by is taken now: the address, the list and the session may be others when it comes.
+  const mine = visit
+  const sender = me.value
+  const answer = await upload(file, to, (running) => {
+    if (mine === visit) {
+      phase.value = running
+    }
+  })
+  // Drawn on the visit that sent the file, while its page still has the place: a project archived meanwhile, or a role lost,
+  // takes it away.
+  if (mine === visit && takesResults.value) {
+    phase.value = answer
+    return
+  }
+  if (mine === visit) {
+    phase.value = { state: 'idle' }
+  }
+  if (stillSignedIn(sender)) {
+    sayElsewhere(to, answer)
   }
 }
 

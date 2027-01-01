@@ -84,6 +84,8 @@ Drop the file on the zone or choose it with the button. The page says what it is
 - **Refused.** `Refused:` and the title of the platform's problem, as it sent it: [what each answer means](#what-each-answer-means) lists them. The one sentence the app writes itself is for a role that cannot upload, which it says before you try: `Your role, viewer, cannot upload: a triager or an admin can.`
 - **Not reached.** `The upload did not reach the platform: <what failed>. Try again.`
 
+An answer can come when the page has no place left for it: you moved to another page or to another project's upload, or the project was archived, or your role to upload was lost, while the file went up. It is then said in a toast, which names the project the file was sent to, `Upload to example-project: Refused: The file is not JSON.` (a stored run's title names its project already), and holds `Open run #7` where the answer names a run. The toast stays 8 seconds, and longer while the pointer is over it. A press on its words leaves a dialog that is open, and what you typed there, as they are; `Open run #7` leaves that page for the run's. Nothing is said once you have signed out or your session has ended.
+
 A file name, a project's name and anything else a result or a person wrote is shown as text, with each control character, each invisible formatting character and each unpaired surrogate written as `<U+XXXX>`: what you read is what is there.
 
 ## The dashboard

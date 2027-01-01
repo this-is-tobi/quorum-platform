@@ -152,4 +152,18 @@ describe('bulkBar', () => {
       ['Clear', false, false],
     ])
   })
+
+  it('cannot select all matching while the list is read again, since what more matches is not known yet', async () => {
+    const wrapper = bar({ count: 50, deciding: 0, everyShownSelected: true, loaded: 50, matching: 80, reading: true })
+    const all = [...document.body.querySelectorAll('button')].find(button => button.textContent?.includes('matching'))!
+
+    expect([all.getAttribute('aria-disabled'), all.disabled]).toEqual(['true', false])
+    all.click()
+    expect(wrapper.emitted('selectAll')).toBeUndefined()
+
+    await wrapper.setProps({ reading: false })
+    expect(all.getAttribute('aria-disabled')).toBeNull()
+    all.click()
+    expect(wrapper.emitted('selectAll')).toHaveLength(1)
+  })
 })
