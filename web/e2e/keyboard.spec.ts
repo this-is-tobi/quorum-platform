@@ -325,6 +325,49 @@ test.describe('the keyboard paths', { tag: '@browsers' }, () => {
     expect(posts(), 'the batches sent').toBe(1)
   })
 
+  test('a card of the dashboard that did not load is loaded again, and keeps the place', async ({ page }) => {
+    const slug = await projectWith('key-reload')
+    let down = true
+    await page.route(new RegExp(`/v1/projects/${slug}/labels$`), route => down
+      ? route.fulfill({
+          status: 500,
+          contentType: 'application/problem+json',
+          body: JSON.stringify({ status: 500, code: 'internal', title: 'Something went wrong.' }),
+        })
+      : route.continue())
+    await signIn(page, people.admin.subject)
+    await page.goto(`/projects/${slug}`)
+    const card = page.getByRole('region', { name: 'Labels', exact: true })
+    const title = card.getByRole('heading', { name: 'Labels', exact: true })
+    const reload = card.getByRole('button', { name: 'Reload', exact: true })
+    const ringed = () => title.evaluate(element => element.matches(':focus-visible'))
+
+    // It fails again: the notice drawn anew has a Reload of its own, which takes the focus back.
+    await pressUntilFocused(page, reload)
+    await reload.evaluate(element => element.setAttribute('data-pressed', ''))
+    await page.keyboard.press('Enter')
+    await expect(card.locator('button[data-reload]:not([data-pressed])')).toBeFocused()
+
+    // It loads: its title takes the focus, drawn, and the next key goes on from there into the card.
+    down = false
+    await page.keyboard.press('Enter')
+    await expect(card.getByText('No finding is labelled yet.')).toBeVisible()
+    await expect(title).toBeFocused()
+    await expect(title).toHaveAttribute('tabindex', '-1')
+    expect(await ringed(), 'a ring after a key').toBe(true)
+    await page.keyboard.press(tabKey(page))
+    await expect(card.getByRole('link', { name: 'Label findings blind', exact: true })).toBeFocused()
+
+    // A pointer's press keeps the place too, and no ring is drawn for it: Safari gives a clicked button no focus to go by.
+    down = true
+    await page.reload()
+    await expect(reload).toBeVisible()
+    down = false
+    await reload.click()
+    await expect(title).toBeFocused()
+    expect(await ringed(), 'a ring after a click').toBe(false)
+  })
+
   test('a finding is opened from the dashboard', async ({ page }) => {
     const slug = await projectWith('key-open')
     await signIn(page, people.admin.subject)

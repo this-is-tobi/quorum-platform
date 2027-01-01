@@ -1,7 +1,9 @@
 import type { VueWrapper } from '@vue/test-utils'
+import type { Component } from 'vue'
 import type { components } from '~/types/api'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useSession } from '~/composables/useSession'
 import { fakePlatform, problem } from '~/test/platform'
@@ -38,7 +40,7 @@ type Props = InstanceType<typeof NeedsAttention>['$props']
 
 const triager = { issuerHost: 'sso.example.com', mode: 'oidc' as const, name: 'Tariq', projects: 1, noAdmin: false, stepUp: { secondsLeft: 600, how: 'provider' as const }, permissions: ['findings.read', 'decisions.write'], role: 'triager', subject: 'tariq' }
 
-async function card(props: Props = {}) {
+async function card(props: Props = {}, drawn: Component = NeedsAttention) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -49,7 +51,7 @@ async function card(props: Props = {}) {
     ],
   })
   await router.push('/')
-  const wrapper = mount(NeedsAttention, { props, global: { plugins: [router] }, attachTo: document.body })
+  const wrapper = mount(drawn, { props, global: { plugins: [router] }, attachTo: document.body })
   mounted.push(wrapper)
   await flushPromises()
   return wrapper
@@ -221,6 +223,27 @@ describe('needsAttention', () => {
 
     expect(wrapper.find('[data-loading]').exists()).toBe(false)
     expect(wrapper.findAll('li').length).toBeGreaterThan(1)
+  })
+
+  it('has the focus on its own title after a Reload by which it left the page while it read', async () => {
+    fake.answer('GET /v1/attention', problem(500, 'internal', 'Something went wrong on the platform\'s side.'))
+    // As a dashboard holds it: under the page's title, which is all that is left while this part is away.
+    const dashboard = defineComponent(() => () => h('main', [h('section', [h('h1', 'Two findings wait'), h(NeedsAttention, { project: 'acme-web' })])]))
+    const wrapper = await card({}, dashboard)
+    fake.answer('GET /v1/attention', answer(items))
+    const release = hold()
+    wrapper.get('button').element.focus()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('h2').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('h1').element)
+
+    release()
+    await flushPromises()
+
+    expect(wrapper.get('h2').text()).toBe('What else needs a person')
+    expect(document.activeElement).toBe(wrapper.get('h2').element)
   })
 
   it('keeps the line it holds under its heading while it reads again on Reload', async () => {

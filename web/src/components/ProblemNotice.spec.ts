@@ -1,5 +1,6 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
 import RunMark from './marks/RunMark.vue'
 import ProblemNotice from './ProblemNotice.vue'
 
@@ -69,5 +70,75 @@ describe('problemNotice', () => {
 
     expect(wrapper.findComponent(RunMark).exists()).toBe(false)
     expect(wrapper.find('svg.lucide-info').attributes('aria-hidden')).toBe('true')
+  })
+})
+
+describe('problemNotice whose Reload is pressed', () => {
+  afterEach(() => {
+    document.body.replaceChildren()
+  })
+
+  // A card as the app draws one: its title stays, and the notice, the loading words or what was read stand under it.
+  function card(pressed?: () => void) {
+    const state = ref<'failed' | 'loading' | 'loaded'>('failed')
+    const field = ref(true)
+    const host = defineComponent(() => () => h('main', [h('section', [
+      field.value ? h('input') : null,
+      h('h2', 'Labels'),
+      state.value === 'failed'
+        ? h(ProblemNotice, { message: 'It did not load.', onReload: () => {
+            pressed?.()
+            state.value = 'loading'
+          } })
+        : h('p', state.value),
+    ])]))
+    const wrapper = mount(host, { attachTo: document.body })
+    return {
+      state,
+      field,
+      title: () => wrapper.get('h2').element,
+      input: () => wrapper.get('input').element,
+      reload: () => wrapper.get('button').element,
+      async press() {
+        wrapper.get('button').element.focus()
+        await wrapper.get('button').trigger('click')
+        await flushPromises()
+      },
+    }
+  }
+
+  it('leaves the focus on the title of its card, which is drawn while it loads and once it has', async () => {
+    const drawn = card()
+
+    await drawn.press()
+    expect(document.activeElement).toBe(drawn.title())
+
+    drawn.state.value = 'loaded'
+    await flushPromises()
+    expect(document.activeElement).toBe(drawn.title())
+  })
+
+  it('gets the focus back on its Reload when the card fails again', async () => {
+    const drawn = card()
+    await drawn.press()
+
+    drawn.state.value = 'failed'
+    await flushPromises()
+
+    expect(document.activeElement).toBe(drawn.reload())
+  })
+
+  it('leaves the focus where what heard the press put it, and takes nothing back once that has left', async () => {
+    const drawn = card(() => drawn.input().focus())
+
+    await drawn.press()
+    drawn.state.value = 'failed'
+    await flushPromises()
+    expect(document.activeElement).toBe(drawn.input())
+
+    drawn.field.value = false
+    await flushPromises()
+
+    expect(document.activeElement).toBe(document.body)
   })
 })
