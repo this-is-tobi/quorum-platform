@@ -145,7 +145,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What needs a person's attention first: runs that failed or wait, and findings nobody judged */
+        /** What needs a person's attention first: runs refused or not read, and findings nobody judged */
         get: operations["get-attention"];
         put?: never;
         post?: never;
@@ -713,7 +713,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a quorum result
-         * @description The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. A project that is archived takes no new result: 409 project.archived. The route takes a person's session, or a submit token as `Authorization: Bearer`, which a CI job is given at POST /v1/token and which submits to its own project alone: the run is then of the provenance `ci` and keeps the claims of the job. A request with an Authorization header is read by it alone, and a cookie beside it is not read: 401 auth.token-invalid for a token that is unknown, has ended or is none, and 403 auth.token-scope for a token of another project.
+         * @description The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, and 202 for a result the platform does not read, which is kept: one of a release it does not hold yet is read once it does, one of a pre-release or a build of quorum never. A project that is archived takes no new result: 409 project.archived. The route takes a person's session, or a submit token as `Authorization: Bearer`, which a CI job is given at POST /v1/token and which submits to its own project alone: the run is then of the provenance `ci` and keeps the claims of the job. A request with an Authorization header is read by it alone, and a cookie beside it is not read: 401 auth.token-invalid for a token that is unknown, has ended or is none, and 403 auth.token-scope for a token of another project.
          */
         post: operations["upload-run"];
         delete?: never;
@@ -1141,6 +1141,8 @@ export interface components {
             kind: "run-refused" | "run-stored-unread" | "run-gaps" | "proposals" | "new-not-judged" | "undecided-old";
             /** @description For a run stored, not read: its release is newer than the newest this platform holds. */
             newer?: boolean;
+            /** @description Its version is a pre-release or a build, which no release of the platform reads: the result stays unread. */
+            notReleased?: boolean;
             /** @description The project it is of. */
             project: components["schemas"]["ProjectRef"];
             /** @description A refused run's problem title, or the first gap's reason code. */
@@ -1150,7 +1152,7 @@ export interface components {
              * @description The run it is of.
              */
             run?: number;
-            /** @description The quorum release of a run stored, not read. */
+            /** @description The version of quorum of a run stored, not read. */
             version?: string;
         };
         AuditEntry: {
@@ -2652,7 +2654,7 @@ export interface components {
             project: components["schemas"]["ProjectRef"];
             run: components["schemas"]["RunRef"];
             /**
-             * @description read: a new run, read. stored-unread: a new run kept unread, for a release the platform does not hold yet. duplicate: these bytes are a run of the project already.
+             * @description read: a new run, read. stored-unread: a new run kept unread, for a version the platform does not read, which the note says. duplicate: these bytes are a run of the project already.
              * @enum {string}
              */
             status: "read" | "stored-unread" | "duplicate";
@@ -3160,7 +3162,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
-             * @description What became of the result: read, stored unread because its release is one the platform does not hold, or refused when it was read.
+             * @description What became of the result: read, stored unread for a version the platform does not read, or refused when it was read.
              * @enum {string}
              */
             status: "read" | "stored-unread" | "refused";
@@ -3215,7 +3217,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
-             * @description read, stored unread for a release the platform does not hold yet, or refused when it was read.
+             * @description read, stored unread for a version the platform does not read, or refused when it was read.
              * @enum {string}
              */
             status: "read" | "stored-unread" | "refused";
@@ -3367,11 +3369,11 @@ export interface components {
              */
             startedAt?: string;
             /**
-             * @description read, stored unread for a release the platform does not hold yet, or refused when it was read.
+             * @description read, stored unread for a version the platform does not read, or refused when it was read.
              * @enum {string}
              */
             status: "read" | "stored-unread" | "refused";
-            /** @description Why the run waits, for a run stored, not read. */
+            /** @description Why the run is not read, for a run stored, not read. */
             unread?: components["schemas"]["Unread"];
             /** @description The name of the person who uploaded it, empty when it was not a person. */
             uploadedBy: string;
@@ -3389,7 +3391,7 @@ export interface components {
             count: number;
             /**
              * Format: int64
-             * @description Of those, the ones stored unread, for a release the platform does not hold.
+             * @description Of those, the ones stored unread, for a version the platform does not read.
              */
             storedUnread: number;
             /**
@@ -3673,9 +3675,11 @@ export interface components {
             undecided: number;
         };
         Unread: {
-            /** @description Its release is newer than the newest this platform holds, as opposed to one between releases it holds. */
+            /** @description Its release is newer than the newest this platform holds. False for one between releases it holds, and for a version that is no release. */
             newer: boolean;
-            /** @description The quorum release that wrote the result. */
+            /** @description Its version is a pre-release or a build, which no release of the platform reads: the result stays unread. */
+            notReleased: boolean;
+            /** @description The version of quorum that wrote the result. */
             version: string;
         };
         Uploads: {
@@ -5137,7 +5141,7 @@ export interface operations {
                     "application/json": components["schemas"]["Outcome"];
                 };
             };
-            /** @description The result is of a release the platform does not hold yet: it is stored, unread, and read once the platform holds the release. */
+            /** @description The result is stored, unread: one of a release the platform does not hold yet is read once it holds the release, one of a pre-release or a build of quorum never. */
             202: {
                 headers: {
                     [name: string]: unknown;

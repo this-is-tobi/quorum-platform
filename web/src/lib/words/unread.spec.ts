@@ -34,7 +34,12 @@ describe('gapWords', () => {
 
 describe('storedReason', () => {
   it('says why a run was stored and not read, after its quorum version', () => {
-    expect(storedReason(true)).toBe('is newer than this platform')
-    expect(storedReason(false)).toBe('is a release this platform does not hold')
+    expect(storedReason(true, false)).toBe('is newer than this platform')
+    expect(storedReason(false, undefined)).toBe('is a release this platform does not hold')
+  })
+
+  it('says of a pre-release or a build that it is no release, whatever else the run says', () => {
+    expect(storedReason(false, true)).toBe('is not a release, and this platform reads releases only')
+    expect(storedReason(true, true)).toBe('is not a release, and this platform reads releases only')
   })
 })

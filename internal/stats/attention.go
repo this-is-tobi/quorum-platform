@@ -37,14 +37,15 @@ type Attention struct {
 
 // AttentionItem is one thing that wants a person's eyes.
 type AttentionItem struct {
-	Kind    string              `json:"kind" enum:"run-refused,run-stored-unread,run-gaps,proposals,new-not-judged,undecided-old" doc:"What it is."`
-	Project findings.ProjectRef `json:"project" doc:"The project it is of."`
-	Count   int                 `json:"count,omitempty" doc:"How many gaps, how many proposals wait for a person's answer, or how many findings."`
-	Run     int                 `json:"run,omitempty" doc:"The run it is of."`
-	Version string              `json:"version,omitempty" doc:"The quorum release of a run stored, not read."`
-	Newer   bool                `json:"newer,omitempty" doc:"For a run stored, not read: its release is newer than the newest this platform holds."`
-	Reason  string              `json:"reason,omitempty" doc:"A refused run's problem title, or the first gap's reason code."`
-	Filter  *QueueFilter        `json:"filter,omitempty" doc:"The queue that lists the findings, for the kinds that count findings or proposals: for proposals, the findings on either side of one that waits."`
+	Kind        string              `json:"kind" enum:"run-refused,run-stored-unread,run-gaps,proposals,new-not-judged,undecided-old" doc:"What it is."`
+	Project     findings.ProjectRef `json:"project" doc:"The project it is of."`
+	Count       int                 `json:"count,omitempty" doc:"How many gaps, how many proposals wait for a person's answer, or how many findings."`
+	Run         int                 `json:"run,omitempty" doc:"The run it is of."`
+	Version     string              `json:"version,omitempty" doc:"The version of quorum of a run stored, not read."`
+	Newer       bool                `json:"newer,omitempty" doc:"For a run stored, not read: its release is newer than the newest this platform holds."`
+	NotReleased bool                `json:"notReleased,omitempty" doc:"Its version is a pre-release or a build, which no release of the platform reads: the result stays unread."`
+	Reason      string              `json:"reason,omitempty" doc:"A refused run's problem title, or the first gap's reason code."`
+	Filter      *QueueFilter        `json:"filter,omitempty" doc:"The queue that lists the findings, for the kinds that count findings or proposals: for proposals, the findings on either side of one that waits."`
 }
 
 type attentionInput struct {
@@ -65,7 +66,7 @@ func attentionOrder(a, b AttentionItem) int {
 }
 
 func registerAttention(a huma.API, reg *routes.Registry, s *store.Store, clock func() time.Time, held *contracts.Contracts) {
-	register(a, reg, "get-attention", "/v1/attention", "What needs a person's attention first: runs that failed or wait, and findings nobody judged", authz.FindingsRead,
+	register(a, reg, "get-attention", "/v1/attention", "What needs a person's attention first: runs refused or not read, and findings nobody judged", authz.FindingsRead,
 		func(ctx context.Context, in *attentionInput) (*attentionOutput, error) {
 			out := Attention{Items: []AttentionItem{}}
 			asOf, err := snapshot(ctx, s, clock, read, func(q *db.Queries, reach authz.Reach, now time.Time) error {
@@ -86,7 +87,7 @@ func registerAttention(a huma.API, reg *routes.Registry, s *store.Store, clock f
 					item := AttentionItem{Kind: r.Kind, Project: findings.ProjectRef{Slug: r.Slug, Name: r.Name}, Run: int(r.Number), Reason: r.Reason}
 					switch r.Kind {
 					case kindStoredUnread:
-						item.Version, item.Newer = r.Version, held.Newer(r.Version)
+						item.Version, item.Newer, item.NotReleased = r.Version, held.Newer(r.Version), !contracts.Released(r.Version)
 					case kindGaps:
 						item.Count = int(r.Gaps)
 					}

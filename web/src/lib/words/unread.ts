@@ -36,7 +36,13 @@ export function gapWords(reason: string): string {
   return own(gaps, reason) ?? reason
 }
 
-/** Why a run was stored and not read, after `quorum <version>`: its release is newer than the platform's, or one it does not hold. */
-export function storedReason(newer: boolean): string {
+/**
+ * Why a run was stored and not read, after `quorum <version>`: its version is no release's, which no update of the
+ * platform reads, or its release is newer than the platform's, or one it does not hold.
+ */
+export function storedReason(newer: boolean, notReleased: boolean | undefined): string {
+  if (notReleased) {
+    return 'is not a release, and this platform reads releases only'
+  }
   return newer ? 'is newer than this platform' : 'is a release this platform does not hold'
 }

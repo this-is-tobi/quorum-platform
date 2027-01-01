@@ -43,7 +43,7 @@ describe('the upload page\'s words', () => {
   })
 
   it('says which releases are read, and what becomes of a newer one', () => {
-    expect(readNote('0.18.0', '0.22.0')).toBe('A result quorum 0.18.0 to 0.22.x wrote is read. A newer one is stored, and read once the platform is updated.')
+    expect(readNote('0.18.0', '0.22.0')).toBe('A result quorum 0.18.0 to 0.22.x wrote is read. A newer release\'s is stored, and read once the platform is updated.')
   })
 
   it('says what an upload is doing, with the file\'s name and its size', () => {

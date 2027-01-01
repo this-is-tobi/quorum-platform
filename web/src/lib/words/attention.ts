@@ -52,9 +52,9 @@ export function newNotJudged(findings: number, run: number, project?: string): s
   return `${count(findings)} new in run #${run}${of(project)}, not judged yet`
 }
 
-/** A run stored and not read, with why: its release is newer than the platform's, or one it does not hold. */
-export function storedUnread(run: number, project: string | undefined, version: string, newer: boolean): string {
-  return `Run #${run}${of(project)} is stored, not read: quorum ${version} ${storedReason(newer)}.`
+/** A run stored and not read, with why, as `storedReason` words it. */
+export function storedUnread(run: number, project: string | undefined, version: string, newer: boolean, notReleased: boolean | undefined): string {
+  return `Run #${run}${of(project)} is stored, not read: quorum ${version} ${storedReason(newer, notReleased)}.`
 }
 
 /** A run refused when it was read, with the title of its refusal. */

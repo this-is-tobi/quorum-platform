@@ -56,7 +56,7 @@ type RunRow struct {
 	Source        map[string]any `json:"source,omitempty" doc:"Where the review's diff came from. Empty while nothing was read of the result."`
 	QuorumVersion string         `json:"quorumVersion" doc:"The quorum release that wrote the result."`
 	View          string         `json:"view,omitempty" enum:"full,public" doc:"A full result or a public view. Empty while nothing was read of it."`
-	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"read, stored unread for a release the platform does not hold yet, or refused when it was read."`
+	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"read, stored unread for a version the platform does not read, or refused when it was read."`
 	ReceivedAt    time.Time      `json:"receivedAt" doc:"When the platform received the result."`
 	Kept          int            `json:"kept" doc:"The findings the panel kept, over every profile."`
 	New           int            `json:"new" doc:"Of its kept, the findings it found first."`
@@ -103,11 +103,12 @@ type RunPage struct {
 	Counts RunCounts `json:"counts" doc:"The project's runs by what became of them, over every page and not the page's alone."`
 }
 
-// Unread says why a run stored, not read, waits: the release that wrote it, and whether that release is newer than
-// the newest this platform holds.
+// Unread says why a run stored, not read, is not read: the version of quorum that wrote it, whether that is no
+// release's, and whether the release is newer than the newest this platform holds.
 type Unread struct {
-	Version string `json:"version" doc:"The quorum release that wrote the result."`
-	Newer   bool   `json:"newer" doc:"Its release is newer than the newest this platform holds, as opposed to one between releases it holds."`
+	Version     string `json:"version" doc:"The version of quorum that wrote the result."`
+	Newer       bool   `json:"newer" doc:"Its release is newer than the newest this platform holds. False for one between releases it holds, and for a version that is no release."`
+	NotReleased bool   `json:"notReleased" doc:"Its version is a pre-release or a build, which no release of the platform reads: the result stays unread."`
 }
 
 // RunView is a run, with its meta as it was stored.
@@ -119,9 +120,9 @@ type RunView struct {
 	Source        map[string]any `json:"source,omitempty" doc:"Where the review's diff came from."`
 	QuorumVersion string         `json:"quorumVersion" doc:"The quorum release that wrote the result."`
 	View          string         `json:"view,omitempty" enum:"full,public" doc:"A full result or a public view."`
-	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"read, stored unread for a release the platform does not hold yet, or refused when it was read."`
+	Status        string         `json:"status" enum:"read,stored-unread,refused" doc:"read, stored unread for a version the platform does not read, or refused when it was read."`
 	Refusal       *Refusal       `json:"refusal,omitempty" doc:"Why the run was refused when it was read, for a run that was."`
-	Unread        *Unread        `json:"unread,omitempty" doc:"Why the run waits, for a run stored, not read."`
+	Unread        *Unread        `json:"unread,omitempty" doc:"Why the run is not read, for a run stored, not read."`
 	Files         *RunFiles      `json:"files,omitempty" doc:"What the run reviewed of its files, one for each profile's coverage of a path, as the graph of each run's coverage counts them. Absent for a run that was not read."`
 	Profiles      []RunProfile   `json:"profiles" nullable:"false" doc:"What the run holds of each profile, in the order the result lists them. Empty while nothing was read of it."`
 	StartedAt     *time.Time     `json:"startedAt,omitempty" doc:"When the review started, as the result says."`
@@ -237,7 +238,8 @@ func Register(a huma.API, reg *routes.Registry, d Deps) {
 		Summary:     "Upload a quorum result",
 		Description: "The body is the result's bytes, as quorum wrote them with -f json. They are checked against the schema of the " +
 			"release that wrote them, kept exactly, and read. Answers 201 for a new run, 200 for bytes that are a run of the project already, " +
-			"and 202 for a result of a release the platform does not hold yet, which is kept and read once it does. " +
+			"and 202 for a result the platform does not read, which is kept: one of a release it does not hold yet is read once it does, " +
+			"one of a pre-release or a build of quorum never. " +
 			"A project that is archived takes no new result: 409 project.archived. " +
 			"The route takes a person's session, or a submit token as `Authorization: Bearer`, which a CI job is given at POST /v1/token and which " +
 			"submits to its own project alone: the run is then of the provenance `ci` and keeps the claims of the job. A request with an " +
@@ -255,7 +257,7 @@ func Register(a huma.API, reg *routes.Registry, d Deps) {
 		RequestBody:      requestBody,
 		Responses: map[string]*huma.Response{
 			"200":     described("These exact bytes are a run of the project already: that run, and nothing changed."),
-			"202":     described("The result is of a release the platform does not hold yet: it is stored, unread, and read once the platform holds the release."),
+			"202":     described("The result is stored, unread: one of a release the platform does not hold yet is read once it holds the release, one of a pre-release or a build of quorum never."),
 			"default": failure,
 		},
 	}, authz.RunsUpload, func(ctx context.Context, in *uploadInput) (*uploadOutput, error) {
@@ -595,7 +597,7 @@ func runViewOf(row db.GetRunRow, votes []db.RunVotesRow, files []db.RunFileCount
 		}
 	}
 	if row.Status == StatusStoredUnread {
-		view.Unread = &Unread{Version: row.QuorumVersion, Newer: held.Newer(row.QuorumVersion)}
+		view.Unread = &Unread{Version: row.QuorumVersion, Newer: held.Newer(row.QuorumVersion), NotReleased: !contracts.Released(row.QuorumVersion)}
 	}
 	if len(row.Refusal) > 0 {
 		view.Refusal = &Refusal{}
