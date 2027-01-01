@@ -169,6 +169,13 @@ async function removePerson(member: Team['members'][number]) {
 
 const setOn = (on: string, role: Role) => api.PUT('/v1/projects/{project}/teams/{team}', { params: { path: { project: on, team: slug.value } }, body: { role } })
 
+function chooseRole(next: string) {
+  const offered = given.find(option => option.role === next)
+  if (offered !== undefined) {
+    project.role = offered.role
+  }
+}
+
 async function addProject() {
   const chosen = free.value.find(active => active.slug === project.slug)
   if (team.value === undefined || chosen === undefined) {
@@ -374,7 +381,7 @@ const snug = 'pr-8 pl-3'
                   <FieldLabel for="team-project-role" class="sr-only">
                     {{ teamWords.role }}
                   </FieldLabel>
-                  <NativeSelect id="team-project-role" v-model="project.role" :class="snug">
+                  <NativeSelect id="team-project-role" :model-value="project.role" :class="snug" @update:model-value="chooseRole">
                     <NativeSelectOption v-for="option in given" :key="option.role" :value="option.role">
                       {{ option.word }}
                     </NativeSelectOption>

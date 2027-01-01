@@ -157,7 +157,7 @@ async function save() {
       <form v-else class="grid gap-4" novalidate @submit.prevent="save">
         <Field>
           <div data-sentence class="text-lg/[2.4] wrap-anywhere">
-            <Checkbox id="rules-on" v-model="on" class="mr-3 size-6 align-middle" />
+            <Checkbox id="rules-on" :model-value="on" class="mr-3 size-6 align-middle" @update:model-value="on = $event === true" />
             <FieldLabel id="rules-after" for="rules-on" class="inline w-auto align-middle text-lg font-normal leading-[inherit]">
               {{ rulesCard.resolveAfter }}
             </FieldLabel>

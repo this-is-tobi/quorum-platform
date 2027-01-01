@@ -74,7 +74,7 @@ async function ask(role: RoleOption['role']) {
       :aria-describedby="describedBy"
       :aria-invalid="shown === '' ? undefined : true"
       class="h-7 min-w-max py-0"
-      @update:model-value="choose(String($event))"
+      @update:model-value="choose($event)"
     >
       <NativeSelectOption v-for="option in options" :key="option.word" :value="option.word">
         {{ option.word }}

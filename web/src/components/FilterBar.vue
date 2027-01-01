@@ -94,11 +94,11 @@ function apply() {
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined
-function typePath(value: string | number) {
-  path.value = String(value)
+function typePath(value: string) {
+  path.value = value
   clearTimeout(timer)
   // A word of the line holds no white space.
-  timer = setTimeout(() => write({ file: wordsOf(String(value)).join('') }), 300)
+  timer = setTimeout(() => write({ file: wordsOf(value).join('') }), 300)
 }
 onBeforeUnmount(() => clearTimeout(timer))
 
@@ -163,7 +163,7 @@ const field = 'grid gap-1.5 text-[0.9375rem] font-semibold'
       <span :class="part">
         {{ sentence.show }}
         <label :for="`${id}-judgement`" class="sr-only">{{ filterLabels.judgement }}</label>
-        <NativeSelect :id="`${id}-judgement`" :model-value="state.judgement" :class="choice" @update:model-value="write({ judgement: String($event) as FilterState['judgement'] })">
+        <NativeSelect :id="`${id}-judgement`" :model-value="state.judgement" :class="choice" @update:model-value="write({ judgement: $event as FilterState['judgement'] })">
           <NativeSelectOption v-for="option in judgements" :key="option.value" :value="option.value">
             {{ option.label }}
           </NativeSelectOption>
@@ -172,7 +172,7 @@ const field = 'grid gap-1.5 text-[0.9375rem] font-semibold'
       <span :class="part">
         {{ sentence.from }}
         <label :for="`${id}-profile`" class="sr-only">{{ filterLabels.profile }}</label>
-        <NativeSelect :id="`${id}-profile`" :model-value="state.profile" :class="named" @update:model-value="write({ profile: String($event) })">
+        <NativeSelect :id="`${id}-profile`" :model-value="state.profile" :class="named" @update:model-value="write({ profile: $event })">
           <NativeSelectOption value="all">
             {{ anyProfile }}
           </NativeSelectOption>
@@ -184,7 +184,7 @@ const field = 'grid gap-1.5 text-[0.9375rem] font-semibold'
       <span :class="part">
         {{ sentence.at }}
         <label :for="`${id}-level`" class="sr-only">{{ filterLabels.level }}</label>
-        <NativeSelect :id="`${id}-level`" :model-value="state.level" :class="choice" @update:model-value="write({ level: String($event) as FilterState['level'] })">
+        <NativeSelect :id="`${id}-level`" :model-value="state.level" :class="choice" @update:model-value="write({ level: $event as FilterState['level'] })">
           <NativeSelectOption v-for="option in levelOptions" :key="option.value" :value="option.value">
             {{ option.label }}
           </NativeSelectOption>
@@ -193,7 +193,7 @@ const field = 'grid gap-1.5 text-[0.9375rem] font-semibold'
       <span v-if="scope === 'org'" :class="part">
         {{ sentence.in }}
         <label :for="`${id}-project`" class="sr-only">{{ filterLabels.project }}</label>
-        <NativeSelect :id="`${id}-project`" :model-value="state.project ?? 'all'" :class="named" @update:model-value="write({ project: $event === 'all' ? undefined : String($event) })">
+        <NativeSelect :id="`${id}-project`" :model-value="state.project ?? 'all'" :class="named" @update:model-value="write({ project: $event === 'all' ? undefined : $event })">
           <NativeSelectOption value="all">
             {{ everyProject }}
           </NativeSelectOption>
@@ -232,7 +232,7 @@ const field = 'grid gap-1.5 text-[0.9375rem] font-semibold'
     <div v-show="opened" :id="`${id}-more`" ref="panel" class="qp-sheet grid gap-x-6 gap-y-4 p-5 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-end">
       <div :class="field">
         <label :for="`${id}-status`">{{ filterLabels.status }}</label>
-        <NativeSelect :id="`${id}-status`" :model-value="state.status" class="w-full" @update:model-value="write({ status: String($event) as FilterState['status'] })">
+        <NativeSelect :id="`${id}-status`" :model-value="state.status" class="w-full" @update:model-value="write({ status: $event as FilterState['status'] })">
           <NativeSelectOption v-for="option in statusOptions" :key="option.value" :value="option.value">
             {{ option.label }}
           </NativeSelectOption>

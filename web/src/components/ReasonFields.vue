@@ -61,6 +61,12 @@ watch(reason, () => {
   unchosen.value = false
 })
 
+function chooseReason(next: unknown) {
+  if (typeof next === 'string') {
+    reason.value = next
+  }
+}
+
 const mayNever = computed(() => !props.batch && 'never' in props.words && can('settings.write', props.project))
 const neverWords = computed(() => never.value && 'neverExpires' in props.words ? props.words.neverExpires : '')
 const tooMany = computed(() => asksLocations.value && locationsOf(places.value).length > maxLocations)
@@ -98,7 +104,7 @@ defineExpose({ take, tooMany })
     <FieldLegend :id="`${id}-legend`" variant="label" class="mb-2 font-semibold data-[variant=label]:text-[0.9375rem]">
       {{ reasonGroup.legend }}
     </FieldLegend>
-    <RadioGroup v-model="reason" required :aria-labelledby="`${id}-legend`" class="gap-2" :aria-invalid="unchosen || refusedReasons ? 'true' : undefined" :aria-describedby="reasonsDescribedBy || undefined">
+    <RadioGroup :model-value="reason" required :aria-labelledby="`${id}-legend`" class="gap-2" :aria-invalid="unchosen || refusedReasons ? 'true' : undefined" :aria-describedby="reasonsDescribedBy || undefined" @update:model-value="chooseReason">
       <ChoiceRow v-for="option in words.reasons" :id="`${id}-${option.value}`" :key="option.value" :value="option.value">
         {{ option.words }}
       </ChoiceRow>

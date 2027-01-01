@@ -33,6 +33,13 @@ watch(chosen, () => {
   unchosen.value = false
 })
 
+function choose(next: unknown) {
+  const offered = props.answers.find(answer => answer.value === next)
+  if (offered !== undefined) {
+    chosen.value = offered.value
+  }
+}
+
 function submit() {
   if (props.busy) {
     return
@@ -53,7 +60,7 @@ function submit() {
         {{ question }}
       </legend>
       <slot />
-      <RadioGroup v-model="chosen" required :aria-labelledby="`${id}-question`" class="max-w-140 gap-2" :class="!unseen && 'mt-3'" :aria-invalid="unchosen ? 'true' : undefined" :aria-describedby="unchosen || refusal ? `${id}-problem` : undefined">
+      <RadioGroup :model-value="chosen" required :aria-labelledby="`${id}-question`" class="max-w-140 gap-2" :class="!unseen && 'mt-3'" :aria-invalid="unchosen ? 'true' : undefined" :aria-describedby="unchosen || refusal ? `${id}-problem` : undefined" @update:model-value="choose">
         <ChoiceRow v-for="answer in answers" :id="`${id}-${answer.value}`" :key="answer.value" :value="answer.value">
           {{ answer.words }}
         </ChoiceRow>

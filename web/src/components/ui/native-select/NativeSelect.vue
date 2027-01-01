@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { AcceptableValue } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 import { ChevronDownIcon } from '@lucide/vue'
 import { reactiveOmit, useVModel } from '@vueuse/core'
@@ -9,10 +8,10 @@ defineOptions({
   inheritAttrs: false,
 })
 
-const props = defineProps<{ modelValue?: AcceptableValue | AcceptableValue[], class?: HTMLAttributes['class'] }>()
+const props = defineProps<{ modelValue?: string, class?: HTMLAttributes['class'] }>()
 
 const emit = defineEmits<{
-  'update:modelValue': AcceptableValue
+  'update:modelValue': [value: string]
 }>()
 
 const modelValue = useVModel(props, 'modelValue', emit, {
