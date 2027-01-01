@@ -353,30 +353,44 @@ func (q *Queries) ProposalState(ctx context.Context, id uuid.UUID) (string, erro
 }
 
 const proposeMatches = `-- name: ProposeMatches :execrows
+with found as (
+    select f.id, coalesce(f.merged_into, f.id) as canonical_id, f.project_id, f.first_run, f.profile, f.file, f.category, f.function
+    from occurrences o
+    cross join lateral (
+        select i.id, i.merged_into, i.project_id, i.first_run, i.profile, i.file, i.category, i.function
+        from findings i where i.id = o.finding_id offset 0
+    ) f
+    where o.run_id = $1::uuid
+),
+made as (
+    select found.id, found.project_id, r.id as run_id, found.profile, found.file, found.category, found.function
+    from runs r
+    join found on found.first_run = r.number and found.project_id = r.project_id
+    where r.id = $1::uuid and found.function <> ''
+),
+older as (
+    select f.id, f.profile, f.file, f.category, f.function, f.last_seen_at, f.number
+    from runs r
+    join findings f on f.project_id = r.project_id
+    where r.id = $1::uuid and f.merged_into is null and f.function <> ''
+      and f.id not in (select canonical_id from found)
+)
 insert into match_proposals (org_id, project_id, finding_id, candidate_id, run_id)
-select distinct on (made.id) app_org(), made.project_id, made.id, candidate.id, r.id
-from runs r
-join occurrences o on o.run_id = r.id
-join findings made on made.id = o.finding_id and made.first_run = r.number and made.project_id = r.project_id
-join findings candidate on candidate.org_id = made.org_id and candidate.project_id = made.project_id
-    and text_sha256(candidate.profile) = text_sha256(made.profile) and candidate.profile = made.profile
-    and text_sha256(candidate.file) = text_sha256(made.file) and candidate.file = made.file
-    and text_sha256(candidate.category) = text_sha256(made.category) and candidate.category = made.category
-    and text_sha256(candidate.function) = text_sha256(made.function) and candidate.function = made.function
-    and candidate.function is not null and candidate.function <> ''
-    and candidate.id <> made.id and candidate.merged_into is null
-where r.id = $1::uuid
-  and made.function is not null and made.function <> ''
-  and not exists (select 1 from occurrences seen where seen.run_id = r.id and seen.finding_id = candidate.id)
-  and not exists (
-      select 1 from findings alias join occurrences seen on seen.finding_id = alias.id
-      where alias.merged_into is not null and alias.merged_into = candidate.id and seen.run_id = r.id)
+select distinct on (pairs.finding_id) app_org(), pairs.project_id, pairs.finding_id, pairs.candidate_id, pairs.run_id
+from (
+    select made.id as finding_id, made.project_id, made.run_id, older.id as candidate_id, older.last_seen_at, older.number
+    from made
+    full join older on older.profile = made.profile and older.file = made.file
+        and older.category = made.category and older.function = made.function
+    offset 0
+) pairs
+where pairs.finding_id is not null and pairs.candidate_id is not null
   and not exists (
       select 1 from match_proposals decided
       where decided.state in ('confirmed', 'split')
-        and ((decided.finding_id = made.id and decided.candidate_id = candidate.id)
-          or (decided.finding_id = candidate.id and decided.candidate_id = made.id)))
-order by made.id, candidate.last_seen_at desc, candidate.number desc
+        and ((decided.finding_id = pairs.finding_id and decided.candidate_id = pairs.candidate_id)
+          or (decided.finding_id = pairs.candidate_id and decided.candidate_id = pairs.finding_id)))
+order by pairs.finding_id, pairs.last_seen_at desc, pairs.number desc
 on conflict do nothing
 `
 
@@ -384,12 +398,18 @@ on conflict do nothing
 // null nor empty, the proposal that it may be the same as the finding of its coarse key that was seen most
 // recently: one of the project with the new finding's profile, file, category and function, that the run did not
 // find (nor by the fingerprint of an alias merged into it), that is not merged, and that no confirmed or split
-// proposal pairs with the new finding, in either order.
-// A finding whose first run is the run's was found by it, so the new findings are told by the run's occurrences.
-// Each text is compared by its digest, which the index of the key holds, and by itself, so that two texts of one
-// digest are never read as each other. Nothing of the older finding is copied: a proposal is all there is of
-// it, and the new finding is as undecided as any (T28). One proposal for each new finding, and none for one that
-// has its own already, which a run read again after a failure meets. Returns how many were written.
+// proposal pairs with the new finding, in either order. Nothing of the older finding is copied: a proposal is all
+// there is of it, and the new finding is as undecided as any (T28). One proposal for each new finding, and none for
+// one that has its own already, which a run read again after a failure meets. Returns how many were written.
+//
+// A finding whose first run is the run's was found by it, so the new findings are told by the run's occurrences, each
+// reached by its key as RecheckByRow reaches its own. The project's other findings are read once, and matched with the
+// new ones by a full join, which PostgreSQL makes by hashing or sorting alone: another join may be a loop that reads
+// the project's findings once for each new one, which the planner takes when no statistics count the run's rows. The
+// rows with no pair are left out above an `offset 0`: with those conditions beside the join, the planner would make it an
+// inner join, which it may loop. The texts are compared as they are, not by the digests findings_by_coarse_key holds:
+// under row-level security a condition that calls a function not marked leakproof, as text_sha256 is not, is never an
+// index condition, so the digests would be made for each row and lead nowhere.
 func (q *Queries) ProposeMatches(ctx context.Context, runID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, proposeMatches, runID)
 	if err != nil {

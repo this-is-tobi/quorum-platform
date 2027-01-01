@@ -14,13 +14,16 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
+	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/identity"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/rules"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
 
 // The fingerprints of the findings the tests make. Each is in the function handleUpload of src/handler.ts, and each of its
@@ -576,5 +579,86 @@ func TestARuleSkipsAFindingAPersonDecidesAtTheSameTime(t *testing.T) {
 	}
 	if chain := e.suppressionDecisions(2); len(chain) != 2 || chain[1].DeciderType != "rule" {
 		t.Errorf("finding 2 holds %+v, want the rule to have lifted it: only the finding a person decided is skipped", chain)
+	}
+}
+
+// reviewedAndSuppressed is a project whose two runs of CI both hold the same findings, each in a file of its own that the
+// second reviewed, and every other one suppressed by a person with a re-check of the row or of the file.
+func reviewedAndSuppressed(t *testing.T, tx pgx.Tx, findings int, recheck string) (project, second uuid.UUID) {
+	t.Helper()
+	project, second = dbtest.Reviewed(t, tx, dbtest.Findings{Both: findings})
+	if _, err := tx.Exec(context.Background(), `insert into run_files (org_id, run_id, profile, path, status)
+		select app_org(), $1, profile, file, 'reviewed' from findings`, second); err != nil {
+		t.Fatalf("listing the files the run reviewed: %v", err)
+	}
+	if _, err := tx.Exec(context.Background(), `insert into decisions (org_id, finding_id, axis, value, decider_type, trigger, evidence)
+		select app_org(), id, 'suppression', 'suppressed', 'person', jsonb_build_object('recheck', $1::text, 'row', ''), '{"run": 1}'
+		from findings where number % 2 = 0`, recheck); err != nil {
+		t.Fatalf("suppressing every other finding: %v", err)
+	}
+	return project, second
+}
+
+// rechecks are the two re-checks of a run's suppressions, each returning how many suppressions it reads. Each is tried at a size
+// where a query left to the planner is seen to read in the square of it, which by file takes thousands of findings.
+var rechecks = []struct {
+	name, recheck string
+	findings      int
+	read          func(q *db.Queries, project, run uuid.UUID) (int, error)
+}{
+	{name: "by row", recheck: "row", findings: 2000, read: func(q *db.Queries, _, run uuid.UUID) (int, error) {
+		held, err := q.RecheckByRow(context.Background(), db.RecheckByRowParams{RunID: run, Number: 2})
+		return len(held), err
+	}},
+	{name: "by file", recheck: "file", findings: 8000, read: func(q *db.Queries, project, run uuid.UUID) (int, error) {
+		held, err := q.RecheckByFile(context.Background(), db.RecheckByFileParams{ProjectID: project, RunID: run, Number: 2})
+		return len(held), err
+	}},
+}
+
+// The re-check runs in the transaction that wrote the run's rows, which no statistics count: a query the planner may shape as it
+// likes reads every finding of the run, or every file it lists, once for each finding.
+func TestTheRecheckReadsEachFindingOfARunOnce(t *testing.T) {
+	for _, tc := range rechecks {
+		t.Run(tc.name, func(t *testing.T) {
+			tx := dbtest.New(t).Unanalyzed(t)
+			project, second := reviewedAndSuppressed(t, tx, tc.findings, tc.recheck)
+
+			var held int
+			visited := dbtest.Visited(t, tx, func(q *db.Queries) (err error) {
+				held, err = tc.read(q, project, second)
+				return err
+			})
+
+			if held != tc.findings/2 {
+				t.Errorf("the re-check read %d suppressions, want the %d of the findings the run holds", held, tc.findings/2)
+			}
+			if read := visited["findings"] + visited["run_files"] + visited[dbtest.JoinFilter]; read > 4*tc.findings {
+				t.Errorf("the re-check read %d rows and pairs for a run of %d findings, want at most four each", read, tc.findings)
+			}
+		})
+	}
+}
+
+// Statistics gathered when the decisions were few say nothing of the many there are now, and the re-check must not read them all
+// for each finding of the run because it believed them.
+func TestTheRecheckReadsTheDecisionsOfEachFindingWhateverTheStatisticsSay(t *testing.T) {
+	const findings = 2000
+	for _, tc := range rechecks {
+		t.Run(tc.name, func(t *testing.T) {
+			d := dbtest.New(t)
+			d.Misstate(t, "decisions", 1, 100_000)
+			tx := d.Unanalyzed(t)
+			project, second := reviewedAndSuppressed(t, tx, findings, tc.recheck)
+
+			visited := dbtest.Visited(t, tx, func(q *db.Queries) error {
+				_, err := tc.read(q, project, second)
+				return err
+			})
+
+			if visited["decisions"] > 4*findings {
+				t.Errorf("the re-check read %d rows of decisions for a run of %d findings, want at most four each", visited["decisions"], findings)
+			}
+		})
 	}
 }
