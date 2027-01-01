@@ -67,6 +67,19 @@ export function decisionWords(decision: Decision): string {
   return judgementValueWords(decision)
 }
 
+/**
+ * What a form or a dialog of one finding that stayed open says when it was decided meanwhile: that decision in the words of
+ * the toasts and who made it, a person's name or `the rule`; what it says while the platform has named no decision; and what
+ * its button reads once the decision is shown. None of it says that someone else decided: a decision names who made it by a
+ * display name alone, and it may be the person's own, made in another tab or by a press whose answer was lost.
+ */
+export const decidedFirstWords = {
+  theirs: (decision: Decision) => `Decided meanwhile: ${decisionWords(decision)}, by ${decision.deciderType === 'rule' ? 'the rule' : decision.decider.name}.`,
+  kept: 'What you wrote is kept. Record it over that decision, or cancel.',
+  unnamed: 'This finding was decided meanwhile.',
+  record: 'Record it over that decision',
+} as const
+
 /** The legend over the reasons of both dialogs, and what pressing their button with none chosen says under them. */
 export const reasonGroup = {
   legend: 'Reason',

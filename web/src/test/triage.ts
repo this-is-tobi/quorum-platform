@@ -76,7 +76,7 @@ const Harness = defineComponent({
     archived: Boolean,
     merged: Boolean,
   },
-  emits: ['decided', 'merged', 'abandoned'],
+  emits: ['decided', 'merged', 'abandoned', 'reread'],
   setup(props, { emit }) {
     const root = shallowRef<HTMLElement | null>(null)
     const may = computed(() => props.canDecide && !props.archived && !props.merged)
@@ -88,6 +88,7 @@ const Harness = defineComponent({
       root: () => root.value,
       decided: (made: Decision) => emit('decided', made),
       merged: () => emit('merged'),
+      reread: () => emit('reread'),
       abandoned: () => emit('abandoned'),
     })
     return () => h('div', { ref: root }, triage.value === undefined

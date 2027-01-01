@@ -4,6 +4,7 @@ import type { Triage } from '~/composables/useTriage'
 import type { Draft } from '~/lib/decision'
 import { Loader2Icon } from '@lucide/vue'
 import { computed, ref, useId, useTemplateRef, watch } from 'vue'
+import DecidedFirstNotice from '~/components/DecidedFirstNotice.vue'
 import StateMark from '~/components/marks/StateMark.vue'
 import ProblemNotice from '~/components/ProblemNotice.vue'
 import RelativeTime from '~/components/RelativeTime.vue'
@@ -11,15 +12,17 @@ import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
 import { useNow } from '~/composables/useNow'
 import { useOnDemand } from '~/composables/useOnDemand'
+import { offersOver } from '~/lib/decision'
 import { loadReasonFields } from '~/lib/reason-fields'
 import { expiredVerdictWords, expiryWords, judgedBy, judgeWords, triageCard, verdictWords } from '~/lib/words/finding'
-import { whyFalse, whyNotExploitable } from '~/lib/words/judgement'
+import { decidedFirstWords, whyFalse, whyNotExploitable } from '~/lib/words/judgement'
 
 /**
  * What holds on a finding, under its claim, or the form that judges it. An undecided finding has the form: `True`,
  * `Not exploitable` and `False` as radios drawn as pills, the reasons of the last two under them, and one button that
  * records. The button is never disabled: pressed with nothing chosen it says so and the focus goes to the first choice. What
- * was chosen and typed stays when the platform refuses, the refusal under it. The reasons are loaded when a judgement that
+ * was chosen and typed stays when the platform refuses, the refusal under it, and when someone else decided first, theirs said
+ * over the button, which then records over it (`Cancel` leaves theirs). The reasons are loaded when a judgement that
  * needs one is first chosen: most visits to a finding decide nothing, and the page's budget has no room for their code. A judged finding reads what holds, who judged it
  * and when, and `Judge it again` opens the form with nothing chosen. A role that cannot decide reads which can, in the
  * form's place.
@@ -39,7 +42,7 @@ const now = useNow()
 const held = computed(() => props.triage.held)
 const undecided = computed(() => held.value.judgement.value === 'undecided')
 const expired = computed(() => held.value.judgement.expired)
-const open = computed(() => props.may && (undecided.value || props.triage.again))
+const open = computed(() => props.may && (undecided.value || props.triage.again || props.triage.formKept))
 // A judgement that expired says so in its sentence: it needs no `Undecided` under it.
 const verdict = computed(() => !open.value && (!undecided.value || expired.value === undefined))
 const decision = computed(() => undecided.value ? undefined : held.value.judgementDecision)
@@ -54,6 +57,7 @@ watch(choice, (now) => {
   draft.value = { axis: 'judgement', value: now }
   unchosen.value = false
   props.triage.clearRefusal()
+  props.triage.setChosen(now !== '')
   if (now === 'false' || now === 'not-exploitable') {
     void loadReasons()
   }
@@ -87,6 +91,12 @@ function record() {
       props.triage.judge(taken)
     }
   }
+}
+
+// What was chosen goes with a Cancel, whether or not the form goes: over a finding that was set back to undecided it stays.
+function cancel() {
+  choice.value = ''
+  props.triage.cancelJudging()
 }
 
 // The `Reload` goes with the failure it stands under, and the focus it holds goes to the choice that asked for the reasons.
@@ -130,12 +140,13 @@ function reloadReasons() {
       <p v-if="triage.formRefusal" :id="`${id}-refusal`" role="alert" class="text-destructive mt-3 text-sm">
         <ShownText :text="triage.formRefusal" />
       </p>
+      <DecidedFirstNotice v-if="triage.decidedFirst" :first="triage.decidedFirst" class="mt-4 max-w-140" />
       <p class="mt-5 flex flex-wrap gap-2">
         <Button type="submit" data-action="record" :busy="triage.busy">
           <Loader2Icon v-if="recording" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          {{ recording ? triageCard.recording : judgeWords.record(choice) }}
+          {{ recording ? triageCard.recording : offersOver(triage.decidedFirst) ? decidedFirstWords.record : judgeWords.record(choice) }}
         </Button>
-        <Button v-if="triage.again" type="button" variant="outline" data-action="cancel" :busy="triage.busy" @click="triage.cancelJudging()">
+        <Button v-if="triage.again || triage.decidedFirst" type="button" variant="outline" data-action="cancel" :busy="triage.busy" @click="cancel">
           {{ judgeWords.cancel }}
         </Button>
       </p>

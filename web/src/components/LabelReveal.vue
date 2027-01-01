@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { Draft } from '~/lib/decision'
+import type { DecidedFirst, Draft } from '~/lib/decision'
 import type { LabelValue } from '~/lib/words/labels'
 import type { components } from '~/types/api'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import LabelQuestion from '~/components/LabelQuestion.vue'
 import StateMark from '~/components/marks/StateMark.vue'
@@ -11,7 +11,8 @@ import { Button } from '~/components/ui/button'
 import { useDecide } from '~/composables/useDecide'
 import { useOnDemandDialog } from '~/composables/useOnDemandDialog'
 import { usePageToasts } from '~/composables/useToast'
-import { draftOf } from '~/lib/decision'
+import { api } from '~/lib/api'
+import { draftOf, headDecision, refusedForGood, withoutOffer } from '~/lib/decision'
 import { focusLost } from '~/lib/focus'
 import { loadReasonDialogs } from '~/lib/reason-dialogs'
 import { decisionWords, holdsWords } from '~/lib/words/judgement'
@@ -24,7 +25,8 @@ import { conflictToast, loadingWhat, recorded } from '~/lib/words/queue'
  * once (`change`, which the page sends), and record what they say as the judgement, which an answer never is by itself: `true` at once,
  * the two others through the dialog that asks for their reason, loaded when it is first asked for. The decision is of the run whose claim
  * they read, and follows the judgement shown here (`held`, which the page reads too, for the colour of its rules), so that one made since
- * by someone else is a conflict, which shows theirs. The page makes the card anew for each finding.
+ * by someone else is a conflict, which shows theirs. A dialog that asked for the reason then stays with what was typed, says theirs
+ * above its button and records over theirs at the next press; `true` says so in a toast. The page makes the card anew for each finding.
  */
 const props = defineProps<{
   project: string
@@ -79,6 +81,44 @@ const mayRecord = computed(() => now.value !== 'unsure' && now.value !== held.va
 
 const reasonDialogs = useOnDemandDialog(loadingWhat.dialog, loadReasonDialogs, toasts)
 const dialog = ref<'' | 'false' | 'not-exploitable'>('')
+// What someone else decided first, of the judgement the open dialog asks the reason of: the dialog stays and says it.
+const decidedFirst = shallowRef<DecidedFirst>()
+
+// The judgement a decision leaves the finding with, and the decision the next one follows.
+function holds(decision: components['schemas']['Decision']) {
+  const { value, reason, locations } = decision
+  held.value = {
+    judgement: { value: value as typeof held.value.judgement.value, ...(reason === undefined ? {} : { reason }), ...(locations === undefined ? {} : { locations }) },
+    judgementDecision: decision.id,
+  }
+}
+
+// The judgement that holds the finding as its page reads now, for a conflict that names none.
+async function readJudgement() {
+  try {
+    const { data } = await api.GET('/v1/projects/{project}/findings/{finding}', { params: { path: { project: props.project, finding: props.answer.number } } })
+    return data && headDecision(data.decisions, 'judgement')
+  } catch {
+    // The dialog says that someone decided first, and its next press meets the conflict again.
+    return undefined
+  }
+}
+
+async function keepDialog(theirs: components['schemas']['Decision'] | undefined) {
+  if (theirs !== undefined) {
+    holds(theirs)
+    decidedFirst.value = { theirs, pressed: true }
+    return
+  }
+  const unnamed = { pressed: true }
+  decidedFirst.value = unnamed
+  const read = await readJudgement()
+  // A dialog asked again meanwhile was not shown theirs, and follows what it was: its press meets the conflict.
+  if (read !== undefined && read.id !== held.value.judgementDecision && (decidedFirst.value === unnamed || dialog.value === '')) {
+    holds(read)
+    decidedFirst.value = { theirs: read, pressed: true }
+  }
+}
 
 async function placeFocus() {
   await nextTick()
@@ -88,25 +128,30 @@ async function placeFocus() {
 }
 
 async function record(draft: Draft) {
+  // The dialog the decision was asked in, none for `true`, which is recorded at once.
+  const asked = dialog.value
   const outcome = await deciding.decide(draft.value as 'true' | 'false' | 'not-exploitable', draft)
-  const made = outcome.kind === 'recorded' ? outcome.decision : outcome.kind === 'conflict' ? outcome.current : undefined
-  if (made !== undefined) {
-    const { value, reason, locations } = made
-    held.value = {
-      judgement: { value: value as typeof held.value.judgement.value, ...(reason === undefined ? {} : { reason }), ...(locations === undefined ? {} : { locations }) },
-      judgementDecision: made.id,
-    }
-  }
   if (outcome.kind === 'recorded') {
+    holds(outcome.decision)
     toasts.say(recorded(decisionWords(outcome.decision)))
-  } else if (outcome.kind === 'conflict') {
-    toasts.fail(conflictToast)
-  } else if (outcome.kind === 'refused' && dialog.value === '') {
-    toasts.fail(outcome.words)
-  }
-  // A refusal under an open dialog is shown in it, and what was typed stays.
-  if (outcome.kind === 'recorded' || outcome.kind === 'conflict') {
     dialog.value = ''
+  } else if (outcome.kind === 'conflict' && asked !== '' && dialog.value === asked) {
+    await keepDialog(outcome.current)
+    return
+  } else if (outcome.kind === 'conflict') {
+    if (outcome.current !== undefined) {
+      holds(outcome.current)
+    }
+    toasts.fail(conflictToast)
+    dialog.value = ''
+  } else if (outcome.kind === 'refused') {
+    if (refusedForGood(outcome.code)) {
+      decidedFirst.value = withoutOffer(decidedFirst.value, true)
+    }
+    // A refusal under an open dialog is shown in it, and what was typed stays.
+    if (dialog.value === '') {
+      toasts.fail(outcome.words)
+    }
   }
   void placeFocus()
 }
@@ -123,6 +168,7 @@ function ask() {
   }
   void reasonDialogs.ask(() => {
     deciding.refusal.value = ''
+    decidedFirst.value = undefined
     dialog.value = action === 'false' ? 'false' : 'not-exploitable'
   }, () => void placeFocus())
 }
@@ -183,6 +229,7 @@ function closeAutoFocus(event: Event) {
         :project="project"
         :busy="recording"
         :refusal="deciding.refusal.value"
+        :decided-first="decidedFirst"
         @update:open="dialog = $event ? 'false' : ''"
         @record="record"
         @close-auto-focus="closeAutoFocus"
@@ -193,6 +240,7 @@ function closeAutoFocus(event: Event) {
         :project="project"
         :busy="recording"
         :refusal="deciding.refusal.value"
+        :decided-first="decidedFirst"
         @update:open="dialog = $event ? 'not-exploitable' : ''"
         @record="record"
         @close-auto-focus="closeAutoFocus"

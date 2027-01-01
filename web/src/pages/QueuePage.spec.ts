@@ -1026,6 +1026,221 @@ describe('queuePage', () => {
       expect(new URL(fake.made('GET /v1/projects/acme-payments/findings/1')[0]!.url).searchParams.get('sort')).toBe('file')
     })
 
+    describe('a finding someone else decided first, while its dialog was open', () => {
+      const theirs = (id: string, value = 'true', by = 'Ada', extra: object = {}) => ({ ...decision(id, 'judgement', value, extra), decider: { name: by }, deciderType: 'person' })
+      const conflict = (current?: object) => ({ status: 409, body: { ...(problem(409, 'decision.conflict', 'Someone decided this finding.').body as object), current } })
+      const one = decideOf('acme-payments', 1)
+      const notice = () => [...document.body.querySelectorAll('[role="dialog"] [data-slot="decided-first"] p')].map(line => line.textContent!.trim())
+      const note = () => dialog()!.querySelector('textarea')!
+      const chosen = () => [...dialog()!.querySelectorAll('[role="radio"]')].map(radio => radio.getAttribute('aria-checked'))
+      const bodies = () => Promise.all(fake.made(one).map(request => request.json()))
+
+      async function ask(wrapper: VueWrapper) {
+        await openMenu(wrapper, 1)
+        menuItem('Mark false…').click()
+        await flushPromises()
+      }
+
+      async function write(text: string) {
+        note().value = text
+        note().dispatchEvent(new Event('input', { bubbles: true }))
+        await flushPromises()
+      }
+
+      async function click(name: string) {
+        button(dialog()!, name)!.click()
+        await flushPromises()
+      }
+
+      // The dialog of the first row's `False`, filled and pressed.
+      async function lose(wrapper: VueWrapper) {
+        await ask(wrapper)
+        await write('The route is private.')
+        await recordInDialog('Wrong claim', 'Record false')
+      }
+
+      it('keeps the dialog as typed, says theirs above its button, shows theirs in the row, and records over theirs at the next press', async () => {
+        fake.answer(one, conflict(theirs('w1')))
+        const { wrapper } = await page()
+
+        await ask(wrapper)
+        await write('The route is private.')
+        dialog()!.querySelector<HTMLElement>('[role="radio"]')!.click()
+        await flushPromises()
+        // Safari gives a clicked button no focus: the dialog's box takes it.
+        dialog()!.focus()
+        await click('Record false')
+
+        expect(notice()).toEqual(['Decided meanwhile: true, by Ada.', 'What you wrote is kept. Record it over that decision, or cancel.'])
+        expect(note().value).toBe('The route is private.')
+        expect(chosen()).toEqual(['true', 'false'])
+        expect(dialog()!.querySelectorAll('[role="alert"]')).toHaveLength(1)
+        expect(toast).not.toHaveBeenCalled()
+        expect(triageOf(wrapper, 0)).toBe('true')
+        expect(document.activeElement).toBe(button(dialog()!, 'Record it over that decision'))
+
+        fake.answer(one, { status: 201, body: decision('j3', 'judgement', 'false', { reason: 'wrong-claim' }) })
+        await click('Record it over that decision')
+
+        const [first, second] = await bodies()
+        expect(first).not.toHaveProperty('follows')
+        expect(second).toMatchObject({ value: 'false', reason: 'wrong-claim', note: 'The route is private.', follows: 'w1', run: 4 })
+        await vi.waitFor(() => expect(dialog()).toBeNull())
+        expect(said()[0]).toBe('Recorded: false: wrong claim.')
+        expect(triageOf(wrapper, 0)).toBe('false: wrong claim')
+      })
+
+      it('shows the newer decision at a second conflict, and follows that one', async () => {
+        fake.answer(one, conflict(theirs('w1')))
+        const { wrapper } = await page()
+        await lose(wrapper)
+
+        fake.answer(one, conflict(theirs('w2', 'not-exploitable', 'Bea', { reason: 'mitigated' })))
+        await click('Record it over that decision')
+        expect(notice()[0]).toBe('Decided meanwhile: not exploitable: mitigated, by Bea.')
+        expect(triageOf(wrapper, 0)).toBe('not exploitable: mitigated')
+        await click('Record it over that decision')
+
+        expect((await bodies()).map(body => body.follows)).toEqual([undefined, 'w1', 'w2'])
+        expect(note().value).toBe('The route is private.')
+      })
+
+      it('records nothing at Cancel, leaves theirs in the row with the focus on its menu, and is clean when asked again', async () => {
+        fake.answer(one, conflict(theirs('w1')))
+        const { wrapper } = await page()
+        await lose(wrapper)
+
+        await click('Cancel')
+
+        await vi.waitFor(() => expect(dialog()).toBeNull())
+        expect(fake.made(one)).toHaveLength(1)
+        expect(triageOf(wrapper, 0)).toBe('true')
+        expect(document.activeElement).toBe(wrapper.find('button[aria-label="Triage #1"]').element)
+
+        await ask(wrapper)
+        expect(notice()).toEqual([])
+        expect(note().value).toBe('')
+        expect(button(dialog()!, 'Record false')).toBeDefined()
+      })
+
+      it('reads the finding again when the conflict names no decision, says so, and names theirs once it was read', async () => {
+        let release!: () => void
+        const held = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        gate = { match: request => request.method === 'GET' && new URL(request.url).pathname.endsWith('/findings/1'), open: held }
+        fake.answer(one, conflict())
+        fake.answer('GET /v1/projects/acme-payments/findings/1', { body: { judgement: { value: 'true' }, lifecycle: 'open', decisions: [theirs('w1')], occurrence: { run: { number: 5 } } } })
+        const { wrapper } = await page()
+
+        await lose(wrapper)
+
+        expect(notice()).toEqual(['This finding was decided meanwhile.'])
+        expect(button(dialog()!, 'Record false')).toBeDefined()
+        release()
+        await flushPromises()
+
+        expect(notice()[0]).toBe('Decided meanwhile: true, by Ada.')
+        expect(triageOf(wrapper, 0)).toBe('true')
+        expect(note().value).toBe('The route is private.')
+        await click('Record it over that decision')
+        // The run stays the one the dialog was opened on, whose occurrence the person was shown.
+        expect((await bodies())[1]).toMatchObject({ follows: 'w1', run: 4 })
+      })
+
+      it('says it in a toast, as before, when the dialog was closed before the answer came', async () => {
+        let release!: () => void
+        gate = { match: request => request.method === 'POST', open: new Promise<void>((resolve) => { release = resolve }) }
+        fake.answer(one, conflict(theirs('w1')))
+        fake.answer('GET /v1/projects/acme-payments/findings/1', { body: { judgement: { value: 'true' }, lifecycle: 'open', decisions: [theirs('w1')], occurrence: { run: { number: 5 } } } })
+        const { wrapper } = await page()
+        await lose(wrapper)
+        await click('Cancel')
+
+        release()
+        await flushPromises()
+
+        expect(said()[0]).toBe('Someone else decided this finding since you opened it: the page now shows their decision.')
+        expect(triageOf(wrapper, 0)).toBe('true')
+      })
+
+      it('shows none of it in another project', async () => {
+        fake.answer(one, conflict(theirs('w1')))
+        fake.answer(queueOf('acme-web'), { body: queue([row(1)]) })
+        const { wrapper, router } = await page()
+        await lose(wrapper)
+
+        await router.push('/projects/acme-web/findings')
+        await flushPromises()
+        await vi.waitFor(() => expect(dialog()).toBeNull())
+        await ask(wrapper)
+
+        expect(notice()).toEqual([])
+        expect(note().value).toBe('')
+      })
+
+      it('keeps the not exploitable dialog as typed too, and records over theirs', async () => {
+        fake.answer(one, conflict(theirs('w1')))
+        const { wrapper } = await page()
+        await openMenu(wrapper, 1)
+        menuItem('Mark not exploitable…').click()
+        await flushPromises()
+        await write('A proxy strips it.')
+
+        await recordInDialog('Mitigated', 'Record not exploitable')
+
+        expect(notice()[0]).toBe('Decided meanwhile: true, by Ada.')
+        expect(note().value).toBe('A proxy strips it.')
+        fake.answer(one, { status: 201, body: decision('j3', 'judgement', 'not-exploitable', { reason: 'mitigated' }) })
+        await click('Record it over that decision')
+        expect((await bodies())[1]).toMatchObject({ value: 'not-exploitable', reason: 'mitigated', note: 'A proxy strips it.', follows: 'w1' })
+      })
+
+      it.each([
+        ['authz.denied', 403],
+        ['project.archived', 409],
+        ['finding.merged', 409],
+      ])('offers to record over theirs no more after %s, which no press gets past, and keeps what was typed', async (code, status) => {
+        fake.answer(one, conflict(theirs('w1')))
+        const { wrapper } = await page()
+        await lose(wrapper)
+
+        fake.answer(one, problem(status, code, 'It cannot be recorded.'))
+        await click('Record it over that decision')
+
+        expect(notice()).toEqual(['Decided meanwhile: true, by Ada.'])
+        expect(button(dialog()!, 'Record false')).toBeDefined()
+        expect(note().value).toBe('The route is private.')
+      })
+
+      it('takes the notice away when the person may no longer decide, and keeps what was typed', async () => {
+        fake.answer(one, conflict(theirs('w1')))
+        const { wrapper } = await page()
+        await lose(wrapper)
+
+        useSession().me.value = viewer
+        await flushPromises()
+
+        expect(notice()).toEqual([])
+        expect(button(dialog()!, 'Record false')).toBeDefined()
+        expect(note().value).toBe('The route is private.')
+      })
+
+      it('says a batch of the same dialog in a toast, as before', async () => {
+        fake.answer(batch, { body: { batch: 'b1', recorded: 0, outcomes: [1, 2].map(n => ({ outcome: 'conflict', project: 'acme-payments', finding: n, current: theirs(`w${n}`) })) } })
+        const { wrapper } = await page()
+        await select(wrapper, 1, 2)
+        button(bulkBar()!, 'False')!.click()
+        await flushPromises()
+
+        await recordInDialog('Wrong claim', 'Record false')
+
+        await vi.waitFor(() => expect(dialog()).toBeNull())
+        expect(said()[0]).toBe('Recorded on 0 of 2: 2 findings were decided by someone else since you loaded them. The queue now shows their decisions.')
+        expect(triageCells(wrapper)).toEqual(['true', 'true', 'undecided'])
+      })
+    })
+
     it('says what a role that cannot decide is told, when the platform refuses', async () => {
       fake.answer(decideOf('acme-payments', 1), problem(403, 'authz.denied', 'Nope.'))
       const { wrapper } = await page()

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import type { Draft } from '~/lib/decision'
+import type { DecidedFirst, Draft } from '~/lib/decision'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import CheckRow from '~/components/CheckRow.vue'
 import ChoiceRow from '~/components/ChoiceRow.vue'
+import DecidedFirstNotice from '~/components/DecidedFirstNotice.vue'
 import ExpiryNote from '~/components/ExpiryNote.vue'
 import ShownText from '~/components/ShownText.vue'
 import { Button } from '~/components/ui/button'
@@ -11,7 +12,8 @@ import { Field, FieldLabel, FieldLegend, FieldSet } from '~/components/ui/field'
 import { RadioGroup } from '~/components/ui/radio-group'
 import { Textarea } from '~/components/ui/textarea'
 import { useSession } from '~/composables/useSession'
-import { maxNote } from '~/lib/decision'
+import { maxNote, offersOver } from '~/lib/decision'
+import { decidedFirstWords } from '~/lib/words/judgement'
 import { suppressDialog as words } from '~/lib/words/suppression'
 import { localDate } from '~/lib/words/values'
 
@@ -34,6 +36,8 @@ const props = defineProps<{
   busy?: boolean
   /** Why the platform refused the decision, in its own words. */
   refusal?: string
+  /** What someone else decided first: it stands over the button, which records over it. */
+  decidedFirst?: DecidedFirst
 }>()
 const emit = defineEmits<{ record: [draft: Draft], closeAutoFocus: [event: Event] }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -135,12 +139,13 @@ function record() {
           </FieldLabel>
           <Textarea :id="`${id}-note`" v-model="note" rows="2" :maxlength="maxNote" class="field-sizing-fixed min-h-16.5" />
         </Field>
+        <DecidedFirstNotice v-if="decidedFirst" :first="decidedFirst" />
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">
             {{ words.cancel }}
           </Button>
           <Button type="submit" :busy="busy">
-            {{ words.record }}
+            {{ offersOver(decidedFirst) ? decidedFirstWords.record : words.record }}
           </Button>
         </DialogFooter>
       </form>

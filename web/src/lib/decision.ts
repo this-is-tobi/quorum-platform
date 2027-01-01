@@ -35,6 +35,39 @@ export interface Shown {
 }
 
 /**
+ * A decision that came first, which a form or a dialog of one finding that stayed open says above its button: theirs, none
+ * when the platform named none. The next press follows theirs and nothing else, since it is what the person was shown.
+ */
+export interface DecidedFirst {
+  theirs?: Decision
+  /** Whether it answers a press of the button, which then keeps the focus or is given it; a finding that was read again moves none. */
+  pressed: boolean
+  /** Set once the platform refused what followed theirs for good: theirs is still said, and nothing offers to record over it. */
+  barred?: boolean
+}
+
+/** Whether the button offers to record over theirs: theirs is named, and the platform may still take what is sent. */
+export function offersOver(first: DecidedFirst | null | undefined): boolean {
+  return first?.theirs !== undefined && first.barred !== true
+}
+
+/**
+ * What a form or a dialog says of theirs once a refusal that no other press gets past answered a press: `pressed` says whether
+ * the press was its own button's, which then keeps the focus; another's moves no focus to it.
+ */
+export function withoutOffer(first: DecidedFirst | undefined, pressed: boolean): DecidedFirst | undefined {
+  return first && { ...first, pressed, barred: true }
+}
+
+// The finding, its project or the person's right to decide it is gone.
+const forGood = new Set(['authz.denied', 'project.archived', 'project.not-found', 'finding.not-found', 'finding.merged'])
+
+/** Whether a refusal of this code says that the decision cannot be recorded, however often it is pressed. */
+export function refusedForGood(code: string | undefined): boolean {
+  return code !== undefined && forGood.has(code)
+}
+
+/**
  * The request of a decision (PF61): the draft, the run whose occurrence the person was shown, the
  * decision of the axis it replaces, so that a decision made at the same time by someone else
  * is a conflict and never a silent overwrite, and how long they took, never below zero.

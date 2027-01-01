@@ -249,20 +249,160 @@ describe('findingActs', () => {
       expect(await fake.made(post)[0]!.json()).toMatchObject({ axis: 'suppression', value: 'suppressed', follows: 's' })
     })
 
-    it('shows the suppression that won after a conflict, as the page shows any decision that did', async () => {
+    describe('that someone else decided first', () => {
       const winner = suppressed({ id: 'winner', decider: { name: 'Ada' } })
-      fake.answer(post, { status: 409, body: { type: 'about:blank', title: 'Someone decided this finding.', status: 409, code: 'decision.conflict', current: winner } })
-      const wrapper = await panel()
-      await press(wrapper, 'suppress')
-      await flushPromises()
+      const newer = suppressed({ id: 'newer', value: 'none', decider: { name: 'Bea' } })
+      const conflict = (current?: ReturnType<typeof suppressed>) => ({ status: 409, body: { type: 'about:blank', title: 'Someone decided this finding.', status: 409, code: 'decision.conflict', current } })
+      const notice = () => [...document.body.querySelectorAll('[role="dialog"] [data-slot="decided-first"] p')].map(line => line.textContent!.trim())
+      const note = () => dialog()!.querySelector('textarea')!
+      const checked = () => [...dialog()!.querySelectorAll('[role="radio"]')].map(radio => radio.getAttribute('aria-checked'))
+      const bodies = () => Promise.all(fake.made(post).map(request => request.json()))
 
-      dialogButton('Suppress').click()
-      await flushPromises()
+      // Opens the dialog and fills it: the re-check on the file, and a note.
+      async function fill(wrapper: Mounted) {
+        await press(wrapper, 'suppress')
+        await flushPromises()
+        dialog()!.querySelectorAll<HTMLElement>('[role="radio"]')[1]!.click()
+        await flushPromises()
+        note().value = 'A fixture the tests read.'
+        note().dispatchEvent(new Event('input', { bubbles: true }))
+        await flushPromises()
+      }
 
-      expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.', { classes: { title: 'text-destructive' } })
-      expect(names(wrapper)).toContain('Lift the suppression')
-      expect(wrapper.emitted('decided')).toEqual([[winner]])
-      expect(dialog()).toBeNull()
+      async function click(name: string) {
+        dialogButton(name).click()
+        await flushPromises()
+      }
+
+      it('keeps the dialog as typed, says theirs above its button, and records over theirs at the next press', async () => {
+        fake.answer(post, conflict(winner))
+        const wrapper = await panel()
+        await fill(wrapper)
+        // Safari gives a clicked button no focus: the dialog's box takes it.
+        dialog()!.focus()
+
+        await click('Suppress')
+
+        expect(notice()).toEqual(['Decided meanwhile: suppressed, by Ada.', 'What you wrote is kept. Record it over that decision, or cancel.'])
+        expect(note().value).toBe('A fixture the tests read.')
+        expect(checked()).toEqual(['false', 'true', 'false'])
+        expect(toast).not.toHaveBeenCalled()
+        expect(wrapper.emitted('decided')).toEqual([[winner]])
+        expect(names(wrapper)).toContain('Lift the suppression')
+        expect(document.activeElement).toBe(dialogButton('Record it over that decision'))
+
+        fake.answer(post, { status: 201, body: suppressed({ id: 'mine', supersedes: 'winner' }) })
+        await click('Record it over that decision')
+
+        const [first, second] = await bodies()
+        expect(first).not.toHaveProperty('follows')
+        expect(second).toMatchObject({ axis: 'suppression', value: 'suppressed', recheck: 'file', note: 'A fixture the tests read.', follows: 'winner' })
+        expect(dialog()).toBeNull()
+        expect(toast).toHaveBeenLastCalledWith('Recorded: suppressed.', expect.anything())
+      })
+
+      it('offers to record over theirs no more after a refusal no press gets past, and keeps what was typed', async () => {
+        fake.answer(post, conflict(winner))
+        const wrapper = await panel()
+        await fill(wrapper)
+        await click('Suppress')
+
+        fake.answer(post, problem(403, 'authz.denied', 'Your role cannot do this.'))
+        await click('Record it over that decision')
+
+        expect(notice()).toEqual(['Decided meanwhile: suppressed, by Ada.'])
+        expect(note().value).toBe('A fixture the tests read.')
+        expect(dialogButton('Suppress')).toBeDefined()
+        expect(dialog()!.textContent).not.toContain('Record it over that decision')
+      })
+
+      it('shows the newer decision at a second conflict, and follows that one', async () => {
+        fake.answer(post, conflict(winner))
+        const wrapper = await panel()
+        await fill(wrapper)
+        await click('Suppress')
+
+        fake.answer(post, conflict(newer))
+        await click('Record it over that decision')
+        expect(notice()[0]).toBe('Decided meanwhile: suppression lifted, by Bea.')
+        await click('Record it over that decision')
+
+        expect((await bodies()).map(body => body.follows)).toEqual([undefined, 'winner', 'newer'])
+      })
+
+      it('records nothing at Cancel, shows theirs, and is clean when it is asked again', async () => {
+        fake.answer(post, conflict(newer))
+        const wrapper = await panel()
+        await fill(wrapper)
+        await click('Suppress')
+
+        await click('Cancel')
+
+        expect(fake.made(post)).toHaveLength(1)
+        expect(dialog()).toBeNull()
+        await press(wrapper, 'suppress')
+        await flushPromises()
+        expect(notice()).toEqual([])
+        expect(note().value).toBe('')
+        await click('Suppress')
+        expect((await bodies())[1]).toMatchObject({ follows: 'newer' })
+      })
+
+      it('reads the finding again when the conflict names no decision, and names theirs once the read brings it', async () => {
+        fake.answer(post, conflict())
+        const wrapper = await panel()
+        await fill(wrapper)
+
+        await click('Suppress')
+
+        expect(wrapper.emitted('reread')).toHaveLength(1)
+        expect(notice()).toEqual(['This finding was decided meanwhile.'])
+        expect(note().value).toBe('A fixture the tests read.')
+
+        await wrapper.setProps({ finding: { ...holding, decisions: [winner] } })
+        await flushPromises()
+        expect(notice()[0]).toBe('Decided meanwhile: suppressed, by Ada.')
+        await click('Record it over that decision')
+        expect((await bodies()).map(body => body.follows)).toEqual([undefined, 'winner'])
+      })
+
+      // The dialog follows what it was opened on: a suppression read behind it meanwhile is one the person has not been shown.
+      it('follows the decision held when it opened, not one read behind it since', async () => {
+        fake.answer(post, conflict(winner))
+        const wrapper = await panel()
+        await fill(wrapper)
+
+        await wrapper.setProps({ finding: { ...holding, decisions: [winner] } })
+        await flushPromises()
+        await click('Suppress')
+
+        expect((await bodies())[0]).not.toHaveProperty('follows')
+        expect(notice()[0]).toBe('Decided meanwhile: suppressed, by Ada.')
+      })
+
+      it('says it in a toast, as before, when the dialog was closed before the answer came', async () => {
+        let release = () => {}
+        platform.current = async (request) => {
+          if (request.method === 'POST') {
+            await new Promise<void>((resolve) => {
+              release = resolve
+            })
+          }
+          return fake.fetch(request)
+        }
+        fake.answer(post, conflict(winner))
+        const wrapper = await panel()
+        await fill(wrapper)
+        await click('Suppress')
+        await click('Cancel')
+
+        release()
+        await flushPromises()
+
+        expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.', { classes: { title: 'text-destructive' } })
+        expect(names(wrapper)).toContain('Lift the suppression')
+        expect(dialog()).toBeNull()
+      })
     })
 
     it('says Loading the dialog… in a toast once the load has taken 300 ms, which goes when the dialog opens, and opens it', async () => {

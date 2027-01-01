@@ -605,7 +605,7 @@ describe('findingPage', () => {
       expect(acts(wrapper)).toEqual(['Reopen', 'Suppress'])
     })
 
-    it('shows the other person\'s decision after a conflict, from what the platform sent and the page read again', async () => {
+    it('keeps the form after a conflict, shows the other person\'s decision behind it and, after Cancel, in its place', async () => {
       const winner = decision({ id: 'winner', value: 'false', reason: 'wrong-claim', decider: { name: 'Ada' } })
       fake.answer(post, { status: 409, body: { type: 'about:blank', title: 'Someone decided this finding.', status: 409, code: 'decision.conflict', current: winner } })
       const { wrapper } = await page()
@@ -613,9 +613,28 @@ describe('findingPage', () => {
 
       await judgeTrue(wrapper)
 
-      expect(toast).toHaveBeenLastCalledWith('Someone else decided this finding since you opened it: the page now shows their decision.', expect.anything())
-      expect(claim(wrapper).get('[data-verdict]').text()).toContain('False: wrong claim')
+      expect(toast).not.toHaveBeenCalled()
+      expect(claim(wrapper).get('form [role="alert"]').text()).toContain('Decided meanwhile: false: wrong claim, by Ada.')
+      expect(wrapper.get<HTMLInputElement>('input[type="radio"][value="true"]').element.checked).toBe(true)
       expect(fact(wrapper, 'Decisions').text()).toContain('false: wrong claim · Ada')
+
+      await act(wrapper, 'cancel')
+      await flushPromises()
+
+      expect(claim(wrapper).get('[data-verdict]').text()).toContain('False: wrong claim')
+      expect(fake.made(post)).toHaveLength(1)
+    })
+
+    it('reads the finding again after a conflict that names no decision, and names the one it brings', async () => {
+      const winner = decision({ id: 'winner', value: 'false', reason: 'wrong-claim', decider: { name: 'Ada' } })
+      fake.answer(post, problem(409, 'decision.conflict', 'Someone decided this finding.'))
+      const { wrapper } = await page()
+      fake.answer(get, { body: { ...found, judgement: { value: 'false', reason: 'wrong-claim' }, decisions: [winner] } })
+
+      await judgeTrue(wrapper)
+
+      expect(fake.made(get)).toHaveLength(2)
+      expect(claim(wrapper).get('form [role="alert"]').text()).toContain('Decided meanwhile: false: wrong claim, by Ada.')
     })
 
     it('records a false judgement with its reason from the form, with no dialog', async () => {

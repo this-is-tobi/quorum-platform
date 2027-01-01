@@ -1,11 +1,11 @@
 import type { EffectScope, ShallowRef } from 'vue'
-import type { Draft, Replaced, TriageAction } from '~/lib/decision'
+import type { DecidedFirst, Draft, Replaced, TriageAction } from '~/lib/decision'
 import type { components } from '~/types/api'
 import { computed, effectScope, getCurrentScope, nextTick, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { useDecide } from '~/composables/useDecide'
 import { useOnDemandDialog } from '~/composables/useOnDemandDialog'
 import { usePageToasts } from '~/composables/useToast'
-import { draftOf, headDecision, replacedBy } from '~/lib/decision'
+import { draftOf, headDecision, refusedForGood, replacedBy, withoutOffer } from '~/lib/decision'
 import { focusLost } from '~/lib/focus'
 import { loadSuppressDialog } from '~/lib/suppress-dialog'
 import { triageCard } from '~/lib/words/finding'
@@ -30,6 +30,8 @@ export interface TriageSource {
   decided: (decision: Decision) => void
   /** The platform refused a decision because the finding was merged into another since the page read it: the page is stale, and reads the finding again. */
   merged: () => void
+  /** A conflict named no decision: the page reads the finding again, which says what holds. */
+  reread: () => void
   /** A dialog was closed because the page moved on, and the focus it held is the page's to place. */
   abandoned: () => void
 }
@@ -63,14 +65,27 @@ function triageOf(source: TriageSource) {
   // When the finding was shown, which a decision's time is counted from.
   let shownAt = Date.now()
 
+  const suppressing = ref(false)
+  // What someone else decided first, under what the person chose in the form or in the suppression's dialog: it stays open and says
+  // theirs.
+  const formFirst = shallowRef<DecidedFirst>()
+  const dialogFirst = shallowRef<DecidedFirst>()
+  // Whether the form holds a choice, which a judgement made meanwhile does not take away, and whether the form's decision is on its
+  // way, whose answer says what became of it.
+  let chosen = false
+  const sending = ref(false)
+  // The decision the suppression's dialog follows: the one that held when it opened, or the one it has shown as made first since.
+  let suppressionShown: string | undefined
+  // The judgement a decision follows: over one made first, the one that was shown, never one that only holds.
+  const judgementFollowed = () => formFirst.value?.theirs?.id ?? held.value.judgementDecision?.id
   const deciding = useDecide({
     project: source.project,
     finding: () => source.finding().number,
     shown: () => ({
       run: source.finding().occurrence.run.number,
-      judgementDecision: held.value.judgementDecision?.id,
+      judgementDecision: judgementFollowed(),
       lifecycleDecision: held.value.lifecycleDecision?.id,
-      suppressionDecision: held.value.suppressionDecision?.id,
+      suppressionDecision: suppressing.value ? suppressionShown : held.value.suppressionDecision?.id,
       since: shownAt,
     }),
   })
@@ -79,7 +94,6 @@ function triageOf(source: TriageSource) {
   const again = ref(false)
   // Why the platform refused what the form sent, which stays under the form with what was chosen.
   const formRefusal = ref('')
-  const suppressing = ref(false)
   // The action a dialog that closes with a decision was opened for: where the focus goes is named then.
   let settling: TriageAction | undefined
   // The dialog is loaded when a suppression is first asked for, and stays after it: most visits to a finding decide nothing that
@@ -87,7 +101,7 @@ function triageOf(source: TriageSource) {
   // opens it as every later ask does.
   const suppressDialog = useOnDemandDialog(loadingWhat.dialog, loadSuppressDialog, { fail, partly, dismiss: dismissToast })
 
-  // What a decision made holds now, whoever made it. A judgement answers the form that asked for one.
+  // What a decision made holds now, whoever made it.
   function apply(decision: Decision) {
     const before = held.value
     if (decision.axis === 'lifecycle') {
@@ -96,8 +110,48 @@ function triageOf(source: TriageSource) {
       held.value = { ...before, suppression: { value: decision.value === 'suppressed' ? 'suppressed' : 'none' }, suppressionDecision: decision }
     } else {
       held.value = { ...before, judgement: { value: decision.value as Held['judgement']['value'], ...(decision.reason === undefined ? {} : { reason: decision.reason }), ...(decision.locations === undefined ? {} : { locations: decision.locations }) }, judgementDecision: decision }
+    }
+  }
+
+  // A decision of this person's: a judgement answers the form that asked for one, and what was said over it.
+  function recordedHere(decision: Decision) {
+    apply(decision)
+    if (decision.axis === 'judgement') {
       again.value = false
       formRefusal.value = ''
+      formFirst.value = undefined
+    }
+  }
+
+  // Another judgement holds than the one the page showed: a form that holds a choice stays and says theirs, one that holds none
+  // closes, so that who made it is read before anything is recorded over it.
+  function judgedMeanwhile(theirs: Decision | undefined) {
+    formRefusal.value = ''
+    if (chosen) {
+      formFirst.value = { theirs, pressed: false }
+    } else {
+      again.value = false
+    }
+  }
+
+  function dialogShows(theirs: Decision | undefined, pressed = false) {
+    suppressionShown = theirs?.id ?? suppressionShown
+    dialogFirst.value = { theirs, pressed }
+  }
+
+  // Someone decided first what the form or the dialog asked, and what was typed is still there: it stays and says theirs. A
+  // conflict that names no decision reads the finding again, which says what holds.
+  function keep(theirs: Decision | undefined, fromForm: boolean) {
+    if (theirs === undefined) {
+      source.reread()
+    } else {
+      apply(theirs)
+      source.decided(theirs)
+    }
+    if (fromForm) {
+      formFirst.value = { theirs, pressed: true }
+    } else {
+      dialogShows(theirs, true)
     }
   }
 
@@ -135,9 +189,8 @@ function triageOf(source: TriageSource) {
     const inForm = find('record')?.closest('form')?.contains(document.activeElement) === true
     held.value = heldBy(finding)
     shownAt = Date.now()
-    if (held.value.judgementDecision?.id !== before) {
-      again.value = false
-      formRefusal.value = ''
+    if (held.value.judgementDecision?.id !== before && !sending.value) {
+      judgedMeanwhile(held.value.judgementDecision)
       if (inForm) {
         void nextTick(() => {
           if (focusLost()) {
@@ -145,6 +198,12 @@ function triageOf(source: TriageSource) {
           }
         })
       }
+    }
+    // A dialog that already says someone decided first says the newest it knows of; one that does not follows what it opened on,
+    // so that its press meets a conflict.
+    const suppression = held.value.suppressionDecision
+    if (suppressing.value && dialogFirst.value !== undefined && deciding.recording.value !== 'suppress' && suppression?.id !== suppressionShown) {
+      dialogShows(suppression)
     }
   })
 
@@ -165,6 +224,8 @@ function triageOf(source: TriageSource) {
       settling = undefined
       deciding.refusal.value = ''
       formRefusal.value = ''
+      formFirst.value = undefined
+      dialogFirst.value = undefined
       suppressing.value = false
       forgetToasts()
     }
@@ -175,6 +236,8 @@ function triageOf(source: TriageSource) {
     if (!may) {
       suppressDialog.cancel()
       deciding.refusal.value = ''
+      formFirst.value = undefined
+      dialogFirst.value = undefined
       suppressing.value = false
     }
   })
@@ -197,6 +260,22 @@ function triageOf(source: TriageSource) {
     }
   }
 
+  // A decision lost to one made first, which holds nothing the person typed: a toast says so, and the page shows theirs. Where the
+  // form holds a choice over that judgement, the form says it above its button, and no toast says that the page shows theirs.
+  function saidFirst(theirs: Decision | undefined) {
+    if (theirs?.axis !== 'judgement' || !chosen) {
+      fail(conflictToast)
+    }
+    if (theirs === undefined) {
+      return
+    }
+    apply(theirs)
+    if (theirs.axis === 'judgement') {
+      judgedMeanwhile(theirs)
+    }
+    source.decided(theirs)
+  }
+
   async function takeBack(made: Decision, replaced: Replaced | undefined, action: TriageAction) {
     if (source.stale()) {
       return
@@ -207,15 +286,11 @@ function triageOf(source: TriageSource) {
       return
     }
     if (outcome.kind === 'recorded') {
-      apply(outcome.decision)
+      recordedHere(outcome.decision)
       say(recorded(decisionWords(outcome.decision)))
       source.decided(outcome.decision)
     } else if (outcome.kind === 'conflict') {
-      fail(conflictToast)
-      if (outcome.current !== undefined) {
-        apply(outcome.current)
-        source.decided(outcome.current)
-      }
+      saidFirst(outcome.current)
     } else if (outcome.kind === 'refused') {
       fail(outcome.words)
     } else if (outcome.kind === 'busy') {
@@ -231,24 +306,40 @@ function triageOf(source: TriageSource) {
       return
     }
     const replaced = draft.axis === 'suppression' ? undefined : replacedBy(held.value, draft.axis)
+    const followed = judgementFollowed()
     formRefusal.value = ''
+    if (fromForm) {
+      sending.value = true
+    }
     const outcome = await deciding.decide(action, draft)
+    if (fromForm) {
+      sending.value = false
+    }
     if (source.stale()) {
       deciding.refusal.value = ''
       return
     }
+    if (outcome.kind === 'refused') {
+      // A judgement read while the form's decision was on its way was left to its answer, which says nothing of it: it is said
+      // now, or the next press would follow it unread.
+      if (fromForm && held.value.judgementDecision?.id !== followed) {
+        judgedMeanwhile(held.value.judgementDecision)
+      }
+      if (refusedForGood(outcome.code)) {
+        formFirst.value = withoutOffer(formFirst.value, fromForm)
+        dialogFirst.value = withoutOffer(dialogFirst.value, action === 'suppress')
+      }
+    }
     if (outcome.kind === 'recorded') {
       const { decision } = outcome
-      apply(decision)
+      recordedHere(decision)
       say(recorded(decisionWords(decision)), draft.axis === 'suppression' ? undefined : { label: undo, run: () => void takeBack(decision, replaced, action) })
       source.decided(decision)
       closeDialog(action)
+    } else if (outcome.kind === 'conflict' && (fromForm || (action === 'suppress' && suppressing.value))) {
+      keep(outcome.current, fromForm)
     } else if (outcome.kind === 'conflict') {
-      fail(conflictToast)
-      if (outcome.current !== undefined) {
-        apply(outcome.current)
-        source.decided(outcome.current)
-      }
+      saidFirst(outcome.current)
       closeDialog(action)
     } else if (outcome.kind === 'refused' && outcome.code === 'finding.merged') {
       // Nothing the person typed can be recorded here any more, so neither the form nor a dialog stays to try again: the page reads the finding, and its banner takes their place.
@@ -271,6 +362,8 @@ function triageOf(source: TriageSource) {
     if (action === 'suppress') {
       void suppressDialog.ask(() => {
         deciding.refusal.value = ''
+        dialogFirst.value = undefined
+        suppressionShown = held.value.suppressionDecision?.id
         suppressing.value = true
       }, () => void settleFocus('suppress'))
       return
@@ -291,6 +384,14 @@ function triageOf(source: TriageSource) {
     busy: computed(() => deciding.recording.value !== ''),
     again,
     formRefusal,
+    /** Whether the form stays whatever holds now: its decision is on its way, or someone else decided first. */
+    formKept: computed(() => sending.value || formFirst.value !== undefined),
+    /** What the form says of a decision made first. */
+    decidedFirst: formFirst,
+    /** Whether a judgement is chosen in the form, which a judgement made meanwhile then does not close. */
+    setChosen(value: boolean) {
+      chosen = value
+    },
     /** Records the judgement the form holds. */
     judge(draft: Draft) {
       void record(draft.value as TriageAction, draft, true)
@@ -300,10 +401,12 @@ function triageOf(source: TriageSource) {
       again.value = true
       void nextTick(() => find('choose')?.focus())
     },
+    /** Closes the form over a judgement that holds, which is theirs after a conflict; nothing is recorded. */
     cancelJudging() {
       again.value = false
+      formFirst.value = undefined
       formRefusal.value = ''
-      void nextTick(() => find('again')?.focus())
+      void nextTick(() => find(judging())?.focus())
     },
     /** What was refused is no longer what the form holds. */
     clearRefusal() {
@@ -313,6 +416,8 @@ function triageOf(source: TriageSource) {
     /** The suppress dialog, once it was read. */
     suppressDialog: suppressDialog.loaded,
     suppressing,
+    /** What the suppression's dialog says of a decision made first. */
+    suppressionDecidedFirst: dialogFirst,
     refusal: deciding.refusal,
     setSuppressing(open: boolean) {
       suppressing.value = open
@@ -335,8 +440,12 @@ export type Triage = ReturnType<typeof triageOf>
  * lifting of a suppression at once (`press`); `Suppress` opens its dialog, which is loaded when it is first asked for. While a
  * decision is recorded every button is busy (aria-disabled, which keeps the focus) and the pressed one says `Recording…`. What was
  * recorded is what the page says at once, and the page is told (`decided`) to read what else it changed. A decision lost to one
- * made first shows the one that won, which the platform sent, with no second request. The toast names the decision and holds its
- * `Undo`; a suppression has none, its banner being its way back. A refusal of the form stays under it; one of another act is a
+ * made first shows the one that won, which the platform sent, with no second request. Where it was asked in the form or in the
+ * suppression's dialog, what was typed stays there, with theirs said above the button, whose next press records over theirs and
+ * over nothing the person was not shown; an act, which holds nothing typed, says so in a toast. The finding read again with another
+ * judgement does the same to a form that holds a choice, and so does the end of a press that failed, for a judgement read while it
+ * was out. After a refusal that no press gets past, theirs is still said and nothing offers to record over it. The toast names the
+ * decision and holds its `Undo`; a suppression has none, its banner being its way back. A refusal of the form stays under it; one of another act is a
  * toast. The words of a load that takes 300 ms and of one that failed are a toast, with a `Reload` for the failure
  * (`useOnDemandDialog`).
  *

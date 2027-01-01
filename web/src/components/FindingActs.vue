@@ -48,6 +48,7 @@ const labelOf = (action: TriageAction) => action === 'undecided' ? words.undecid
     :number="triage.number"
     :busy="triage.busy"
     :refusal="triage.refusal"
+    :decided-first="triage.suppressionDecidedFirst"
     @update:open="triage.setSuppressing"
     @record="triage.suppress"
     @close-auto-focus="triage.closeAutoFocus"
