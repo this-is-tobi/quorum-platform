@@ -17,10 +17,12 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/config"
+	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/oidctest"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/rules"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 	"github.com/this-is-tobi/quorum-platform/internal/tokens"
 )
 
@@ -889,6 +891,46 @@ func TestACountingRunIsOneOfCIOnTheDefaultBranchByAPushAScheduleOrADispatch(t *t
 		t.Run(tc.name, func(t *testing.T) {
 			if got := rules.Counts(tc.run, tc.branch); got != tc.want {
 				t.Errorf("Counts is %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// What a rule resolved of the findings a run holds is read in the transaction that wrote the run's rows, which no statistics
+// count: the read is linear whatever the planner is told.
+func TestTheReopeningReadsEachFindingOfARunOnce(t *testing.T) {
+	const findings = 1000
+	for _, tc := range []struct {
+		name, table string
+		misstate    bool
+	}{
+		{name: "on rows never analyzed", table: "findings"},
+		{name: "on statistics that say the decisions are few", table: "decisions", misstate: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := dbtest.New(t)
+			if tc.misstate {
+				d.Misstate(t, "decisions", 1, 100_000)
+			}
+			tx := d.Unanalyzed(t)
+			_, second := dbtest.Reviewed(t, tx, dbtest.Findings{Both: findings})
+			if _, err := tx.Exec(context.Background(), `insert into decisions (org_id, finding_id, axis, value, decider_type, decider_id, evidence)
+				select app_org(), id, 'lifecycle', 'resolved', 'rule', gen_random_uuid(), '{"absences": [{"run": 1}]}'
+				from findings`); err != nil {
+				t.Fatal(err)
+			}
+
+			var found []db.RuleResolvedFoundRow
+			visited := dbtest.Visited(t, tx, func(q *db.Queries) (err error) {
+				found, err = q.RuleResolvedFound(context.Background(), db.RuleResolvedFoundParams{RunID: second, Number: 2})
+				return err
+			})
+
+			if len(found) != findings {
+				t.Errorf("the run found %d findings a rule resolved, want %d", len(found), findings)
+			}
+			if visited[tc.table] > 4*findings {
+				t.Errorf("the read visited %d rows of %s for a run of %d findings, want at most four each", visited[tc.table], tc.table, findings)
 			}
 		})
 	}

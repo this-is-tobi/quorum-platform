@@ -34,13 +34,25 @@ returning not_exploitable_days, suppression_days;
 -- aliases, as finding_state reads the finding's last occurrence: its own, and, where it holds none, the lowest numbered alias's. A finding
 -- the run is not the last to have found is left out: a result read late is the history of the finding, not what it is. The
 -- rule reads the decisions of the findings the run holds, by the index of a finding's decisions, and not those of the table.
+--
+-- The run's occurrences drive the read, and each finding, its canonical one and its decisions are reached by a key, whatever the
+-- statistics say: they count none of the rows the run's own transaction wrote, and a planner left to choose may then take any
+-- index of the organization for one that finds a row, and read every finding of the run once for each of them. Each `offset 0`
+-- keeps a subquery a lookup of its own, which the planner would otherwise fold into a join of its choosing. The canonical
+-- finding's id is made inside the first lookup: under row-level security a `coalesce` in a join's condition is never an index
+-- condition. Whether another decision follows one is asked of one decision at a time: a join could read every decision for
+-- each finding.
 with seen as (
     select distinct on (canon.id)
         canon.id as finding_id, canon.number, o.evidence, o.evidence_row
     from occurrences o
-    join findings a on a.id = o.finding_id
-    join findings canon on canon.id = coalesce(a.merged_into, a.id) and canon.merged_into is null
-    where o.run_id = sqlc.arg(run_id)::uuid and canon.last_run = sqlc.arg(number)::int
+    cross join lateral (
+        select f.id, f.number, coalesce(f.merged_into, f.id) as canonical_id from findings f where f.id = o.finding_id offset 0
+    ) a
+    cross join lateral (
+        select f.id, f.number, f.merged_into, f.last_run from findings f where f.id = a.canonical_id offset 0
+    ) canon
+    where o.run_id = sqlc.arg(run_id)::uuid and canon.merged_into is null and canon.last_run = sqlc.arg(number)::int
     order by canon.id, (a.id = canon.id) desc, a.number
 )
 select
@@ -50,7 +62,9 @@ from seen s
 join lateral (
     select d.id, d.value, d.expires_at, d.trigger, d.evidence
     from decisions d
-    where d.finding_id = s.finding_id and d.axis = 'suppression' and not exists (select 1 from decisions n where n.supersedes = d.id)
+    where d.finding_id = s.finding_id and d.axis = 'suppression'
+      and not exists (select 1 from decisions n where n.supersedes = d.id offset 0)
+    offset 0
 ) h on true
 where h.value = 'suppressed' and h.trigger ->> 'recheck' = 'row'
   and (h.expires_at is null or h.expires_at > now())
@@ -62,22 +76,34 @@ order by s.number;
 -- of the run lists as reviewed, in whatever status, the findings of the project of that profile and file whose suppression is one of a
 -- re-check of the file, which has not expired and was made of what an earlier run showed. The caller asks it of a review of a range of
 -- changes alone, whose listing of a file says the file changed. A finding is the canonical one, merged into none, and the run need not
--- have found it. A profile's file is matched as the findings' own index reads it, by the digests of both texts and by the texts.
-select h.id as decision, f.id as finding_id, f.number as finding_number
-from run_files rf
-join findings f on f.project_id = sqlc.arg(project_id)::uuid and f.merged_into is null
-    and text_sha256(f.profile) = text_sha256(rf.profile) and f.profile = rf.profile
-    and text_sha256(f.file) = text_sha256(rf.path) and f.file = rf.path
+-- have found it. A profile's file is matched by the texts as they are and not by their digests, for the reason ProposeMatches gives.
+-- The run's files and the project's findings are matched by a full join, as RuleCoverage's are and for the reason it gives:
+-- another join may loop the run's files for every finding. A finding's decisions are reached as RecheckByRow reaches them,
+-- which says why.
+select h.id as decision, listed.id::uuid as finding_id, listed.number::int as finding_number
+from (
+    select f.id, f.number, shown.path
+    from (
+        select f.id, f.number, f.profile, f.file from findings f
+        where f.project_id = sqlc.arg(project_id)::uuid and f.merged_into is null
+    ) f
+    full join (
+        select rf.profile, rf.path from run_files rf where rf.run_id = sqlc.arg(run_id)::uuid
+    ) shown on f.profile = shown.profile and f.file = shown.path
+    offset 0
+) listed
 join lateral (
     select d.id, d.value, d.expires_at, d.trigger, d.evidence
     from decisions d
-    where d.finding_id = f.id and d.axis = 'suppression' and not exists (select 1 from decisions n where n.supersedes = d.id)
+    where d.finding_id = listed.id and d.axis = 'suppression'
+      and not exists (select 1 from decisions n where n.supersedes = d.id offset 0)
+    offset 0
 ) h on true
-where rf.run_id = sqlc.arg(run_id)::uuid
+where listed.id is not null and listed.path is not null
   and h.value = 'suppressed' and h.trigger ->> 'recheck' = 'file'
   and (h.expires_at is null or h.expires_at > now())
   and coalesce((h.evidence ->> 'run')::int, 0) < sqlc.arg(number)::int
-order by f.number;
+order by listed.number;
 
 -- name: ProjectRule :one
 -- A project's rule to resolve a finding that complete runs no longer see, with the project's default branch, which the rule counts
@@ -150,7 +176,8 @@ where fs.project_id = $1 and fs.lifecycle = 'open' and fs.list in ('kept', 'unre
 -- for an absence, which a project's open findings are a few of, and RunAbsences reads every finding of the project: it is a query of
 -- its own and no filter of that one, since a parameter that filtered RunAbsences' `shown` is what moved its graphs onto a slow plan
 -- (see OpenFindings). The two must answer alike for the findings named, aliases included, which a test holds: a finding is one merged into
--- none, and a run that holds an occurrence of one of its aliases found it.
+-- none, and a run that holds an occurrence of one of its aliases found it. An alias's occurrence is looked up by the run and the
+-- alias, one alias at a time: a planner left to choose may read every occurrence of the run for each finding that waits.
 with shown as materialized (
     select
         f.id, f.file, f.profile, f.first_run, s.names
@@ -176,40 +203,57 @@ from shown f
 join runs r on r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and f.profile = any(r.profiles) and r.number >= f.first_run
 where r.number = any(sqlc.arg(runs)::int[])
   and not exists (select 1 from occurrences o where o.run_id = r.id and o.finding_id = f.id)
-  and not exists (select 1 from findings a join occurrences o on o.finding_id = a.id where a.merged_into is not null and a.merged_into = f.id and o.run_id = r.id);
+  and not exists (
+      select 1 from findings a
+      cross join lateral (select 1 from occurrences o where o.run_id = r.id and o.finding_id = a.id offset 0) seen
+      where a.merged_into is not null and a.merged_into = f.id);
 
 -- name: RuleCoverage :many
 -- What the runs named reviewed of each file the findings named are in, which RuleAbsences' rows are read with: RunCoverage's columns,
--- for the profile and path of those findings alone and not of every finding of the project.
-select r.number as run, rf.profile, rf.path, rf.status, rf.reason, rf.has_left, rf.has_gap, coalesce(rf.gap_reason, '')::text as gap_reason
-from runs r
-join run_files rf on rf.run_id = r.id
-join (
-    select distinct f.profile, f.file from findings f
-    where f.project_id = sqlc.arg(project_id)::uuid and f.id = any(sqlc.arg(findings)::uuid[])
-) shown on shown.profile = rf.profile and shown.file = rf.path
-where r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and r.number = any(sqlc.arg(runs)::int[]);
+-- for the profile and path of those findings alone and not of every finding of the project. PostgreSQL can make a full join by
+-- hashing or by merging only, never by a loop, so that the runs' coverage and the findings' files are each read once, whatever the
+-- statistics say and however large the two are. The rows of one side alone are left out above an `offset 0`: with those
+-- conditions beside the join, the planner would make it an inner join, which it may loop.
+select pairs.run::int as run, pairs.profile::text as profile, pairs.path::text as path, pairs.status::text as status, pairs.reason,
+       pairs.has_left::boolean as has_left, pairs.has_gap::boolean as has_gap, coalesce(pairs.gap_reason, '')::text as gap_reason
+from (
+    select reviewed.*, shown.file
+    from (
+        select distinct f.profile, f.file from findings f
+        where f.project_id = sqlc.arg(project_id)::uuid and f.id = any(sqlc.arg(findings)::uuid[])
+    ) shown
+    full join (
+        select r.number as run, rf.profile, rf.path, rf.status, rf.reason, rf.has_left, rf.has_gap, rf.gap_reason
+        from runs r
+        join run_files rf on rf.run_id = r.id
+        where r.project_id = sqlc.arg(project_id)::uuid and r.status = 'read' and r.number = any(sqlc.arg(runs)::int[])
+    ) reviewed on reviewed.profile = shown.profile and reviewed.path = shown.file
+    offset 0
+) pairs
+where pairs.run is not null and pairs.file is not null;
 
 -- name: RuleResolvedFound :many
 -- The findings that a run holds an occurrence of, of their own or of one of their aliases, whose lifecycle a rule resolved, and the
 -- rule: the resolution is the decision that holds the lifecycle now, and a rule's. A run that is older than the last of the runs the
 -- resolution says did not see the finding is one that was read late: it is the history of the finding and does not contradict it, and
--- finds nothing again.
+-- finds nothing again. The findings and their decisions are reached as RecheckByRow reaches its own, which says why.
 with found as (
     select distinct coalesce(a.merged_into, a.id) as id
     from occurrences o
-    join findings a on a.id = o.finding_id
+    cross join lateral (select f.id, f.merged_into from findings f where f.id = o.finding_id offset 0) a
     where o.run_id = sqlc.arg(run_id)::uuid
 )
 select f.id as finding_id, f.number as finding_number, h.id as head, h.decider_id as rule
 from found
-join findings f on f.id = found.id and f.merged_into is null
+cross join lateral (select c.id, c.number, c.merged_into from findings c where c.id = found.id offset 0) f
 join lateral (
     select d.id, d.value, d.decider_type, d.decider_id, d.evidence
     from decisions d
-    where d.finding_id = f.id and d.axis = 'lifecycle' and not exists (select 1 from decisions n where n.supersedes = d.id)
+    where d.finding_id = f.id and d.axis = 'lifecycle'
+      and not exists (select 1 from decisions n where n.supersedes = d.id offset 0)
+    offset 0
 ) h on true
-where h.value = 'resolved' and h.decider_type = 'rule' and h.decider_id is not null
+where f.merged_into is null and h.value = 'resolved' and h.decider_type = 'rule' and h.decider_id is not null
   and sqlc.arg(number)::int > coalesce((
       select max((x ->> 'run')::int)
       from jsonb_array_elements(case when jsonb_typeof(h.evidence -> 'absences') = 'array' then h.evidence -> 'absences' else '[]'::jsonb end) x

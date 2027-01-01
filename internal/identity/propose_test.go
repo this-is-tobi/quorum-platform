@@ -17,9 +17,11 @@ import (
 	"github.com/this-is-tobi/quorum-platform/internal/authn"
 	"github.com/this-is-tobi/quorum-platform/internal/authz"
 	"github.com/this-is-tobi/quorum-platform/internal/contracts"
+	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/identity"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
+	"github.com/this-is-tobi/quorum-platform/internal/store/db"
 )
 
 // The fingerprints of the findings the tests make: one finding each, whatever the code it cites.
@@ -532,4 +534,26 @@ func TestALongPathAndFunctionAreProposedAsAnyOther(t *testing.T) {
 
 	e.requireFindings(2)
 	e.requireProposals(proposal{Finding: 2, Candidate: 1, State: "pending", Run: 2})
+}
+
+// The proposals are written in the transaction that wrote the run's rows, which no statistics count. Under row-level security
+// the digests of a coarse key are never an index condition, so a join the planner may loop reads the project's findings once
+// for each new one.
+func TestTheProposalsReadEachFindingOfAProjectOnce(t *testing.T) {
+	const moved = 1000
+	tx := dbtest.New(t).Unanalyzed(t)
+	_, second := dbtest.Reviewed(t, tx, dbtest.Findings{Gone: moved, Made: moved})
+
+	var written int64
+	visited := dbtest.Visited(t, tx, func(q *db.Queries) (err error) {
+		written, err = q.ProposeMatches(context.Background(), second)
+		return err
+	})
+
+	if written != moved {
+		t.Errorf("%d proposals were written, want one for each of the %d findings that moved", written, moved)
+	}
+	if visited["findings"] > 4*2*moved {
+		t.Errorf("the proposals read %d rows of findings in a project of %d, want at most four each", visited["findings"], 2*moved)
+	}
 }

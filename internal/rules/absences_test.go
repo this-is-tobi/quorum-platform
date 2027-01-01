@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/this-is-tobi/quorum-platform/internal/dbtest"
 	"github.com/this-is-tobi/quorum-platform/internal/ingest"
 	"github.com/this-is-tobi/quorum-platform/internal/platformtest"
 	"github.com/this-is-tobi/quorum-platform/internal/store/db"
@@ -294,5 +296,68 @@ func TestTheRulesAbsencesAreWhatTheGraphsAndTheHistoriesRead(t *testing.T) {
 		if !whys[why] {
 			t.Errorf("no silence of the runs is %q: the test compares nothing of it, whys are %v", why, slices.Sorted(maps.Keys(whys)))
 		}
+	}
+}
+
+// The findings a run is silent about are told by the occurrences it does not hold, of theirs and of their aliases'. Looked up
+// alias by alias, the read does not go through every occurrence of the run for each finding that waits.
+func TestTheRuleReadsTheOccurrencesOfARunOnce(t *testing.T) {
+	const each = 500
+	tx := dbtest.New(t).Unanalyzed(t)
+	project, _ := dbtest.Reviewed(t, tx, dbtest.Findings{Both: each, Gone: each})
+	rows, err := tx.Query(context.Background(), "select id from findings where number > $1", each)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var absences []db.RuleAbsencesRow
+	visited := dbtest.Visited(t, tx, func(q *db.Queries) (err error) {
+		absences, err = q.RuleAbsences(context.Background(), db.RuleAbsencesParams{ProjectID: project, Runs: []int32{2}, Findings: gone})
+		return err
+	})
+
+	if len(absences) != each {
+		t.Errorf("the run is silent about %d findings, want the %d it did not find", len(absences), each)
+	}
+	if visited["occurrences"] > 4*2*each {
+		t.Errorf("the read visited %d rows of occurrences for a run of %d, want at most four for each of the %d findings", visited["occurrences"], each, 2*each)
+	}
+}
+
+// The coverage a run has of the findings' files is matched with those files in one pass of each, and no file of the run is
+// compared with each of them.
+func TestTheRuleReadsTheCoverageOfAFileOnce(t *testing.T) {
+	const findings = 1000
+	tx := dbtest.New(t).Unanalyzed(t)
+	project, second := dbtest.Reviewed(t, tx, dbtest.Findings{Gone: findings})
+	_, err := tx.Exec(context.Background(), `insert into run_files (org_id, run_id, profile, path, status)
+		select app_org(), $1, profile, file, 'reviewed' from findings`, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.Query(context.Background(), "select id from findings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var coverage []db.RuleCoverageRow
+	visited := dbtest.Visited(t, tx, func(q *db.Queries) (err error) {
+		coverage, err = q.RuleCoverage(context.Background(), db.RuleCoverageParams{ProjectID: project, Runs: []int32{2}, Findings: named})
+		return err
+	})
+
+	if len(coverage) != findings {
+		t.Errorf("the run reviewed %d of the findings' files, want %d", len(coverage), findings)
+	}
+	if read := visited["findings"] + visited["run_files"] + visited[dbtest.JoinFilter]; read > 4*findings {
+		t.Errorf("the read visited %d rows and pairs for %d files, want at most four each", read, findings)
 	}
 }
