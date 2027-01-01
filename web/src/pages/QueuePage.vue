@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ToastAction } from '~/composables/useToast'
-import type { Draft, Replaced, TriageAction } from '~/lib/decision'
+import type { DecidedFirst, Draft, Replaced, TriageAction } from '~/lib/decision'
 import type { Sort } from '~/lib/filters'
 import type { components } from '~/types/api'
 import { Ellipsis, FileCode } from '@lucide/vue'
@@ -30,7 +30,7 @@ import { useRowDecide } from '~/composables/useRowDecide'
 import { useSession } from '~/composables/useSession'
 import { usePageToasts } from '~/composables/useToast'
 import { api, ApiProblem } from '~/lib/api'
-import { draftOf, itemKey, maxBatch, replacedBy, rowAfter, rowWith } from '~/lib/decision'
+import { draftOf, headDecision, itemKey, maxBatch, refusedForGood, replacedBy, rowAfter, rowWith, withoutOffer } from '~/lib/decision'
 import { defaultQ, isFiltered, parseQ, parseSort, queueQuery, wordsOf, writeQ } from '~/lib/filters'
 import { focusLost } from '~/lib/focus'
 import { loadReasonDialogs } from '~/lib/reason-dialogs'
@@ -174,6 +174,8 @@ const dialog = ref<Dialog>()
 const dialogCount = ref<number>()
 const dialogProject = ref<string>()
 const refusal = ref('')
+// What someone else decided first, of the finding the open dialog asks the reason of: the dialog stays and says it.
+const decidedFirst = shallowRef<DecidedFirst>()
 let returnFocus: (() => HTMLElement | null | undefined) | undefined
 
 function forget() {
@@ -181,6 +183,7 @@ function forget() {
   selected.value = new Set()
   dialog.value = undefined
   refusal.value = ''
+  decidedFirst.value = undefined
 }
 
 // A new project or scope forgets what the last one showed (and every answer still on its way for it); a new filter or sort
@@ -241,6 +244,12 @@ const holds = (permission: string) => slug.value === undefined ? session.canSome
 const mayUpload = computed(() => holds('runs.upload') && !archived.value)
 const mayDecide = computed(() => holds('decisions.write') && !archived.value)
 const decides = (row: Row) => mayDecide.value && session.can('decisions.write', projectOf(row))
+// A person who may no longer decide is offered no decision over theirs, as on a finding's page.
+watch(() => dialog.value !== undefined && !dialog.value.rows.every(decides), (lost) => {
+  if (lost) {
+    decidedFirst.value = undefined
+  }
+})
 
 const heading = computed(() => {
   if (scope.value === 'org') {
@@ -377,7 +386,7 @@ function refusalWords(error: unknown, project = slug.value): string {
   return shownText(error instanceof ApiProblem ? problemTitle(error, denied) : failureWords('The decision did not reach the platform', error))
 }
 
-// Someone decided the finding first: the row says what holds now, as its page reads it (0.1.0).
+// Someone decided the finding first: the row says what holds now, as its page reads it (0.1.0), which is answered back.
 async function rereadFinding(row: Row, mine: number) {
   try {
     const { data } = await api.GET('/v1/projects/{project}/findings/{finding}', { params: { path: { project: projectOf(row), finding: row.number }, query: { sort: sort.value } } })
@@ -387,11 +396,36 @@ async function rereadFinding(row: Row, mine: number) {
     if (mine === epoch) {
       patch(new Map([[rowKey(row), rowAfter(rows.value.find(held => rowKey(held) === rowKey(row)) ?? row, data)]]))
     }
+    return data
   } catch {
     // The row cannot say what holds now: the queue is read again, which shows it.
     if (mine === epoch) {
       await load.reload()
     }
+  }
+}
+
+// Someone decided the finding first while the dialog that asks its reason was open: it stays with what was typed, says theirs and
+// follows it from then on, and the row says theirs too, for a Cancel. The run sent stays the one the dialog was opened on.
+function showTheirs(row: Row, theirs: Decision) {
+  patch(new Map([[rowKey(row), rowWith(rows.value.find(held => rowKey(held) === rowKey(row)) ?? row, theirs)]]))
+  dialog.value = { ...dialog.value!, rows: [rowWith(row, theirs)] }
+  decidedFirst.value = { theirs, pressed: true }
+}
+
+// A conflict that names no decision reads the finding, which does.
+async function keepDialog(row: Row, theirs: Decision | undefined, mine: number) {
+  if (theirs !== undefined) {
+    showTheirs(row, theirs)
+    return
+  }
+  const unnamed = { pressed: true }
+  decidedFirst.value = unnamed
+  const read = await rereadFinding(row, mine)
+  const held = read && headDecision(read.decisions, 'judgement')
+  // The dialog may have gone, or been asked again, while the finding was read.
+  if (mine === epoch && dialog.value && decidedFirst.value === unnamed && held && held.id !== row.judgementDecision) {
+    showTheirs(row, held)
   }
 }
 
@@ -462,6 +496,8 @@ async function recordOne(row: Row, draft: Draft, mine: number): Promise<boolean>
   const replaced = replacedBy(row, draft.axis)
   // The project is fixed with the decision: an Undo of it names this one, whatever the address says by then.
   const project = projectOf(row)
+  // The dialog the decision was asked in, none for an act of the menu.
+  const asked = dialog.value
   try {
     const made = await rowDecide.decide(row, draft)
     void projects.refresh()
@@ -476,10 +512,16 @@ async function recordOne(row: Row, draft: Draft, mine: number): Promise<boolean>
       return false
     }
     if (error instanceof ApiProblem && error.code === 'decision.conflict') {
+      if (asked && dialog.value === asked) {
+        await keepDialog(row, error.current, mine)
+        return false
+      }
       fail(conflictToast)
-      dialog.value = undefined
       await rereadFinding(row, mine)
       return true
+    }
+    if (error instanceof ApiProblem && refusedForGood(error.code)) {
+      decidedFirst.value = withoutOffer(decidedFirst.value, true)
     }
     report(error, project)
     return false
@@ -525,8 +567,10 @@ async function record(targets: Row[], draft: Draft, single: boolean): Promise<bo
   }
   refusal.value = ''
   const mine = epoch
+  const asked = dialog.value
   const done = single ? await recordOne(targets[0]!, draft, mine) : await recordMany(targets, draft, mine)
-  if (done && mine === epoch) {
+  // A dialog asked since is another's.
+  if (done && mine === epoch && dialog.value === asked) {
     dialog.value = undefined
   }
   void settleFocus()
@@ -542,6 +586,7 @@ function ask(asked: Dialog, count: number | undefined, back: typeof returnFocus)
   return reasonDialogs.ask(() => {
     returnFocus = back
     refusal.value = ''
+    decidedFirst.value = undefined
     dialogCount.value = count
     dialogProject.value = asked.single ? projectOf(asked.rows[0]!) : undefined
     dialog.value = asked
@@ -800,8 +845,8 @@ const findingTo = (row: Row) => ({ name: 'finding', params: { project: projectOf
     />
 
     <template v-if="reasonDialogs.loaded.value">
-      <component :is="reasonDialogs.loaded.value.whyFalse" v-model:open="falseOpen" :project="dialogProject" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
-      <component :is="reasonDialogs.loaded.value.whyNotExploitable" v-model:open="notExploitableOpen" :project="dialogProject" :count="dialogCount" :busy="recording" :refusal="refusal" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+      <component :is="reasonDialogs.loaded.value.whyFalse" v-model:open="falseOpen" :project="dialogProject" :count="dialogCount" :busy="recording" :refusal="refusal" :decided-first="decidedFirst" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
+      <component :is="reasonDialogs.loaded.value.whyNotExploitable" v-model:open="notExploitableOpen" :project="dialogProject" :count="dialogCount" :busy="recording" :refusal="refusal" :decided-first="decidedFirst" @record="recordFromDialog" @close-auto-focus="focusAfterDialog" />
     </template>
   </section>
 </template>

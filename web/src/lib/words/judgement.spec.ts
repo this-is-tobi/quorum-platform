@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { decisionWords, holdsWords, judgementLabels, judgementValueWords, judgementWords, reasonGroup, whyFalse, whyNotExploitable } from './judgement'
+import { decidedFirstWords, decisionWords, holdsWords, judgementLabels, judgementValueWords, judgementWords, reasonGroup, whyFalse, whyNotExploitable } from './judgement'
 
 type State = components['schemas']['JudgementState']
 type Decision = components['schemas']['Decision']
@@ -84,6 +84,26 @@ describe('decisionWords', () => {
     [{ axis: 'suppression', value: 'none' }, 'suppression lifted'],
   ])('words the decision %j', (given, words) => {
     expect(decisionWords({ ...base, ...given })).toBe(words)
+  })
+})
+
+describe('the words of a decision that came first', () => {
+  const theirs = (extra: Partial<Decision>): Decision => ({ id: 'theirs', axis: 'judgement', value: 'true', createdAt: '2026-12-01T10:00:00Z', decider: { name: 'Ada' }, deciderType: 'person', ...extra })
+
+  it.each<[Partial<Decision>, string]>([
+    [{}, 'Decided meanwhile: true, by Ada.'],
+    [{ value: 'false', reason: 'wrong-claim' }, 'Decided meanwhile: false: wrong claim, by Ada.'],
+    [{ value: 'undecided' }, 'Decided meanwhile: undecided, by Ada.'],
+    [{ axis: 'suppression', value: 'suppressed' }, 'Decided meanwhile: suppressed, by Ada.'],
+    [{ axis: 'suppression', value: 'none', deciderType: 'rule', decider: { name: '' } }, 'Decided meanwhile: suppression lifted, by the rule.'],
+  ])('says %j in the words of the toasts, and who decided it', (given, words) => {
+    expect(decidedFirstWords.theirs(theirs(given))).toBe(words)
+  })
+
+  it('says what is kept and what the button does, and what it says of a decision the platform did not name', () => {
+    expect(decidedFirstWords.kept).toBe('What you wrote is kept. Record it over that decision, or cancel.')
+    expect(decidedFirstWords.record).toBe('Record it over that decision')
+    expect(decidedFirstWords.unnamed).toBe('This finding was decided meanwhile.')
   })
 })
 

@@ -604,6 +604,163 @@ describe('blindLabelsPage, the judgement', () => {
     expect(button(wrapper, 'Record it as the judgement')).toBeDefined()
   })
 
+  describe('that someone else decided first, while its dialog was open', () => {
+    const ada = { ...decision, id: 'eeeeeeee-5555-4555-8555-555555555555', value: 'true', decider: { name: 'Ada' } }
+    const bea = { ...decision, id: 'ffffffff-6666-4666-8666-666666666666', value: 'false', reason: 'checked-elsewhere', locations: ['a.ts:1-2'], decider: { name: 'Bea' } }
+    const conflict = (current?: object) => ({ status: 409, body: { type: 'about:blank', title: 'Someone decided this finding since you opened it.', status: 409, code: 'decision.conflict', current } })
+    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+    const inDialog = (name: string) => [...dialog()!.querySelectorAll('button')].find(found => found.textContent!.trim() === name)
+    const notice = () => [...document.querySelectorAll('[role="dialog"] [data-slot="decided-first"] p')].map(line => line.textContent!.trim())
+    const note = () => dialog()!.querySelector('textarea')!
+    const bodies = () => Promise.all(fake.made(decisionPath).map(request => request.json()))
+
+    async function ask(wrapper: Wrapper) {
+      await press(wrapper, 'Record it as the judgement')
+      await vi.waitFor(() => expect(dialog()).not.toBeNull())
+      await flushPromises()
+    }
+
+    // The dialog of the answer given, filled: its reason and a note.
+    async function fill(wrapper: Wrapper, value: 'false' | 'not-exploitable' = 'false') {
+      await say(wrapper, value)
+      await ask(wrapper)
+      dialog()!.querySelector<HTMLElement>(`button[role="radio"][value="${value === 'false' ? 'wrong-claim' : 'mitigated'}"]`)!.click()
+      await flushPromises()
+      note().value = 'The route is private.'
+      note().dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+    }
+
+    async function click(name: string) {
+      inDialog(name)!.click()
+      await flushPromises()
+    }
+
+    it.each([
+      ['false', 'Record false', 'wrong-claim'],
+      ['not-exploitable', 'Record not exploitable', 'mitigated'],
+    ] as const)('keeps the %s dialog as typed, says theirs above its button, shows theirs on the card, and records over theirs at the next press', async (value, record, reason) => {
+      const { wrapper } = await page()
+      await fill(wrapper, value)
+      fake.answer(decisionPath, conflict(ada))
+      // Safari gives a clicked button no focus: the dialog's box takes it.
+      dialog()!.focus()
+
+      await click(record)
+
+      expect(notice()).toEqual(['Decided meanwhile: true, by Ada.', 'What you wrote is kept. Record it over that decision, or cancel.'])
+      expect(note().value).toBe('The route is private.')
+      expect(document.activeElement).toBe(inDialog('Record it over that decision'))
+      expect(wrapper.text()).toContain('The finding is true.')
+      expect(toast).not.toHaveBeenCalled()
+
+      fake.answer(decisionPath, { status: 201, body: { ...decision, value, reason } })
+      await click('Record it over that decision')
+
+      const [first, second] = await bodies()
+      expect(first).not.toHaveProperty('follows')
+      expect(second).toMatchObject({ value, reason, note: 'The route is private.', follows: ada.id, run: 7 })
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(vi.mocked(toast).mock.lastCall![0]).toMatch(/^Recorded: /)
+    })
+
+    it('shows the newer decision at a second conflict, and follows that one', async () => {
+      const { wrapper } = await page()
+      await fill(wrapper)
+      fake.answer(decisionPath, conflict(ada))
+      await click('Record false')
+
+      fake.answer(decisionPath, conflict(bea))
+      await click('Record it over that decision')
+      expect(notice()[0]).toBe('Decided meanwhile: false: checked elsewhere (1 location), by Bea.')
+      await click('Record it over that decision')
+
+      expect((await bodies()).map(body => body.follows)).toEqual([undefined, ada.id, bea.id])
+    })
+
+    it('records nothing at Cancel, shows theirs on the card, and is clean when asked again', async () => {
+      const { wrapper } = await page()
+      await fill(wrapper)
+      fake.answer(decisionPath, conflict(ada))
+      await click('Record false')
+
+      await click('Cancel')
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+
+      expect(fake.made(decisionPath)).toHaveLength(1)
+      expect(wrapper.text()).toContain('The finding is true.')
+      await ask(wrapper)
+      expect(notice()).toEqual([])
+      expect(note().value).toBe('')
+      expect(inDialog('Record false')).toBeDefined()
+    })
+
+    it('reads the finding when the conflict names no decision, says so, and names theirs once it was read', async () => {
+      const { wrapper } = await page()
+      await fill(wrapper)
+      fake.answer(decisionPath, conflict())
+      fake.answer('GET /v1/projects/example/findings/128', { body: { judgement: { value: 'true' }, decisions: [ada] } })
+
+      await click('Record false')
+
+      expect(notice()[0]).toBe('Decided meanwhile: true, by Ada.')
+      expect(wrapper.text()).toContain('The finding is true.')
+      await click('Record it over that decision')
+      expect((await bodies())[1]).toMatchObject({ follows: ada.id })
+    })
+
+    it('says that someone decided first, and no more, when the finding did not load', async () => {
+      const { wrapper } = await page()
+      await fill(wrapper)
+      fake.answer(decisionPath, conflict())
+      fake.answer('GET /v1/projects/example/findings/128', problem(500, 'internal', 'The platform failed.'))
+
+      await click('Record false')
+
+      expect(notice()).toEqual(['This finding was decided meanwhile.'])
+      expect(inDialog('Record false')).toBeDefined()
+      expect(note().value).toBe('The route is private.')
+    })
+
+    it('offers to record over theirs no more after a refusal no press gets past, and keeps what was typed', async () => {
+      const { wrapper } = await page()
+      await fill(wrapper)
+      fake.answer(decisionPath, conflict(ada))
+      await click('Record false')
+
+      fake.answer(decisionPath, problem(409, 'project.archived', 'This project is archived.'))
+      await click('Record it over that decision')
+
+      expect(notice()).toEqual(['Decided meanwhile: true, by Ada.'])
+      expect(inDialog('Record false')).toBeDefined()
+      expect(note().value).toBe('The route is private.')
+    })
+
+    it('says it in a toast, as before, when the dialog was closed before the answer came', async () => {
+      const { wrapper } = await page()
+      await fill(wrapper)
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      platform.current = async (request) => {
+        if (request.method === 'POST') {
+          await gate
+        }
+        return fake.fetch(request)
+      }
+      fake.answer(decisionPath, conflict(ada))
+      await click('Record false')
+      await click('Cancel')
+
+      release()
+      await flushPromises()
+
+      expect(vi.mocked(toast).mock.lastCall![0]).toBe('Someone else decided this finding since you opened it: the page now shows their decision.')
+      expect(wrapper.text()).toContain('The finding is true.')
+    })
+  })
+
   it('says why the platform refuses it', async () => {
     const { wrapper } = await page()
     await say(wrapper, 'true')

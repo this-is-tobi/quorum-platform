@@ -143,6 +143,7 @@ const triage = useTriage(() => findingKey.value, {
   root: () => root.value,
   decided: () => void load.reload(),
   merged: () => void readMerged(),
+  reread: () => void load.reload(),
   abandoned: () => placeFocus(true),
 })
 

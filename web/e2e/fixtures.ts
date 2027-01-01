@@ -439,6 +439,9 @@ export async function queueOf(request: APIRequestContext, project: string, q = '
 
 /** What a decision of a finding says, as the API reads the chain back, the newest first. */
 export interface DecisionRead {
+  id: string
+  /** The decision it was recorded over, when there was one on its axis. */
+  supersedes?: string
   axis: string
   value: string
   reason?: string

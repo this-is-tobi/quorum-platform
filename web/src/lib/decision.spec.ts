@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { describe, expect, it } from 'vitest'
-import { batchInput, decisionInput, draftOf, headDecision, headOf, itemKey, locationsOf, maxBatch, replacedBy, rowAfter, rowWith, shownOf, undoBatches } from './decision'
+import { batchInput, decisionInput, draftOf, headDecision, headOf, itemKey, locationsOf, maxBatch, offersOver, refusedForGood, replacedBy, rowAfter, rowWith, shownOf, undoBatches, withoutOffer } from './decision'
 
 const shown = { run: 4, judgementDecision: 'judgement-id', lifecycleDecision: 'lifecycle-id', since: 1_000 }
 
@@ -333,5 +333,40 @@ describe('the queue\'s rows after a decision', () => {
 describe('maxBatch', () => {
   it('is what the platform decides at once', () => {
     expect(maxBatch).toBe(100)
+  })
+})
+
+describe('a notice of a decision made first', () => {
+  const theirs = { theirs: { id: 'theirs', axis: 'judgement' as const, value: 'true' as const, createdAt: '2026-12-05T10:00:00Z', decider: { name: 'Ada' }, deciderType: 'person' as const }, pressed: false }
+
+  it('offers to record over theirs once theirs is named, and not before', () => {
+    expect(offersOver(theirs)).toBe(true)
+    expect(offersOver({ pressed: true })).toBe(false)
+    expect(offersOver(undefined)).toBe(false)
+    expect(offersOver(null)).toBe(false)
+  })
+
+  it('still says theirs, and offers nothing, once no press gets past the refusal', () => {
+    expect(withoutOffer(theirs, true)).toEqual({ ...theirs, pressed: true, barred: true })
+    expect(offersOver(withoutOffer(theirs, true))).toBe(false)
+    expect(withoutOffer(undefined, true)).toBeUndefined()
+  })
+
+  it('answers a press of its own button only when that was the one pressed, whatever it answered before', () => {
+    expect(withoutOffer({ ...theirs, pressed: true }, false)).toEqual({ ...theirs, pressed: false, barred: true })
+  })
+
+  it.each([
+    ['authz.denied', true],
+    ['project.archived', true],
+    ['project.not-found', true],
+    ['finding.not-found', true],
+    ['finding.merged', true],
+    ['decision.invalid', false],
+    ['decision.never-needs-admin', false],
+    ['internal', false],
+    [undefined, false],
+  ])('takes %s for a refusal that no press gets past: %s', (code, forGood) => {
+    expect(refusedForGood(code)).toBe(forGood)
   })
 })

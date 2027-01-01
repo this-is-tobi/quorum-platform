@@ -1,6 +1,7 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import type { components } from '~/types/api'
-import { decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, signedIn, signIn, test, upload } from './fixtures'
+import AxeBuilder from '@axe-core/playwright'
+import { decide, decisionsOf, expect, freshSlug, giveRole, newProject, queueOf, resultFile, runCFile, settle, signedIn, signIn, test, upload } from './fixtures'
 import { people } from './server'
 
 // The finding page, in Chromium (Decision 23): what each profile's finding shows, where the code is read and the panel's
@@ -49,6 +50,8 @@ const said = (page: Page, text: string) => toast(page).getByText(text, { exact: 
 const claimBlock = (page: Page) => page.locator('[data-slot="finding-head"]')
 // What stands under the claim: what holds, or the form that judges it.
 const verdict = (page: Page) => page.locator('[data-verdict]')
+// What says that the finding was decided meanwhile, over the button of a form or a dialog.
+const decidedFirst = (within: Page | Locator) => within.locator('[data-slot="decided-first"]')
 const form = (page: Page) => claimBlock(page).locator('form')
 const choice = (page: Page, name: 'True' | 'Not exploitable' | 'False') => page.getByRole('radio', { name, exact: true })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -374,7 +377,7 @@ test('says No such finding. with the way back to the findings, for a number the 
   await expect(page.getByRole('grid')).toBeVisible()
 })
 
-test('shows a conflict and then the other person\'s decision, on a page that was open when they decided', async ({ page }) => {
+test('shows a conflict over the form, and after Cancel the other person\'s decision, on a page that was open when they decided', async ({ page }) => {
   const slug = await projectWith('conflict')
   const number = await openFinding(page, slug, heads[1][1])
   await expect(choice(page, 'True')).toBeVisible()
@@ -383,10 +386,11 @@ test('shows a conflict and then the other person\'s decision, on a page that was
   await decide(admin, slug, number, { axis: 'judgement', value: 'false', reason: 'wrong-claim', run: 1, elapsedMs: 4000 })
 
   await judgeTrue(page)
-  await expect(said(page, 'Someone else decided this finding since you opened it: the page now shows their decision.')).toBeVisible()
-  await expect(verdict(page)).toContainText('False: wrong claim')
+  await expect(decidedFirst(page)).toContainText(`Decided meanwhile: false: wrong claim, by ${people.admin.name}.`)
   await expect(fact(page, 'Decisions')).toContainText(people.admin.name)
   await expect(fact(page, 'Decisions')).toContainText('false: wrong claim')
+  await button(page, 'Cancel').click()
+  await expect(verdict(page)).toContainText('False: wrong claim')
   // Nothing of the loser's was recorded, and the focus is on what took the form's place, not lost to the body.
   expect((await decisionsOf(admin, slug, number)).map(decision => decision.value)).toEqual(['false'])
   await expect(button(page, 'Judge it again')).toBeFocused()
@@ -397,6 +401,74 @@ test('shows a conflict and then the other person\'s decision, on a page that was
   await expect(said(page, 'Recorded: true.')).toBeVisible()
   await expect(verdict(page)).toContainText('True')
   expect((await decisionsOf(admin, slug, number))[0]).toMatchObject({ value: 'true', decider: { name: people.triager.name } })
+})
+
+/** What axe finds wrong on the page as it stands, once it has stopped moving: a page it could not read passes nothing. */
+async function axeProblems(page: Page) {
+  await settle(page)
+  const { violations, passes } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(passes.length).toBeGreaterThan(0)
+  return violations.map(({ id, nodes }) => `${id}: ${nodes.map(node => node.target.join(' ')).join(', ')}`)
+}
+
+// The three engines differ on where a press leaves the focus, which WebKit gives to no clicked button: Firefox and WebKit run it too.
+test('keeps what was typed when someone else decided first, and records it over theirs, from the form and from a dialog of the queue', { tag: '@browsers' }, async ({ page, browserName }) => {
+  const slug = await projectWith('kept')
+  const number = await openFinding(page, slug, heads[1][1])
+  const theirs = (words: string) => `Decided meanwhile: ${words}, by ${people.admin.name}.`
+  const wrongClaim = page.getByRole('radio', { name: /^Wrong claim/ })
+  const note = page.getByRole('textbox', { name: 'Note (optional)' })
+
+  await choice(page, 'False').click()
+  await wrongClaim.click()
+  await note.fill('The handler awaits the write.')
+  await decide(admin, slug, number, { axis: 'judgement', value: 'true', run: 1, elapsedMs: 4000 })
+  await button(page, 'Record it as false').click()
+
+  await expect(decidedFirst(page)).toHaveRole('alert')
+  await expect(decidedFirst(page).locator('p')).toHaveText([theirs('true'), 'What you wrote is kept. Record it over that decision, or cancel.'])
+  await expect(choice(page, 'False')).toBeChecked()
+  await expect(wrongClaim).toBeChecked()
+  await expect(note).toHaveValue('The handler awaits the write.')
+  await expect(button(page, 'Record it over that decision')).toBeFocused()
+  // Playwright's Firefox crashes inside axe on a view that draws a finding (a11y.spec.ts says what is known of it).
+  if (browserName !== 'firefox') {
+    expect(await axeProblems(page)).toEqual([])
+  }
+
+  // Another decision comes in before the second press: it is shown, and nothing is recorded over it unread.
+  const [first] = await decisionsOf(admin, slug, number)
+  await decide(admin, slug, number, { axis: 'judgement', value: 'not-exploitable', reason: 'mitigated', follows: first!.id, run: 1, elapsedMs: 4000 })
+  await button(page, 'Record it over that decision').click()
+  await expect(decidedFirst(page)).toContainText(theirs('not exploitable: mitigated'))
+  expect(await decisionsOf(admin, slug, number)).toHaveLength(2)
+
+  await button(page, 'Record it over that decision').click()
+  await expect(said(page, 'Recorded: false: wrong claim.')).toBeVisible()
+  await expect(verdict(page)).toContainText('False: wrong claim')
+  const [mine, second] = await decisionsOf(admin, slug, number)
+  expect(mine).toMatchObject({ value: 'false', reason: 'wrong-claim', note: 'The handler awaits the write.', supersedes: second!.id, decider: { name: people.triager.name } })
+
+  // The dialog of a row of the queue, on another finding.
+  const other = await numberOf(slug, heads[0][1])
+  await page.goto(`/projects/${slug}/findings`)
+  await page.getByRole('button', { name: `Triage #${other}`, exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Mark false…', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Why false?' })
+  await dialog.getByRole('radio', { name: /^Wrong claim/ }).click()
+  await dialog.getByRole('textbox', { name: 'Note (optional)' }).fill('The query is bound.')
+  await decide(admin, slug, other, { axis: 'judgement', value: 'true', run: 1, elapsedMs: 4000 })
+  await dialog.getByRole('button', { name: 'Record false', exact: true }).click()
+
+  await expect(decidedFirst(dialog)).toContainText(theirs('true'))
+  await expect(dialog.getByRole('radio', { name: /^Wrong claim/ })).toBeChecked()
+  await expect(dialog.getByRole('textbox', { name: 'Note (optional)' })).toHaveValue('The query is bound.')
+  await expect(dialog.getByRole('button', { name: 'Record it over that decision', exact: true })).toBeFocused()
+  expect(await axeProblems(page)).toEqual([])
+  await dialog.getByRole('button', { name: 'Record it over that decision', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  const [kept, winner] = await decisionsOf(admin, slug, other)
+  expect(kept).toMatchObject({ value: 'false', note: 'The query is bound.', supersedes: winner!.id, decider: { name: people.triager.name } })
 })
 
 test('walks Next past the first page of a queue of 67 findings, in the filter and the sort of the address', async ({ page }) => {

@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import type { Draft } from '~/lib/decision'
+import type { DecidedFirst, Draft } from '~/lib/decision'
 import type { whyFalse, whyNotExploitable } from '~/lib/words/judgement'
 import { computed, ref, useTemplateRef, watch } from 'vue'
+import DecidedFirstNotice from '~/components/DecidedFirstNotice.vue'
 import ReasonFields from '~/components/ReasonFields.vue'
 import { Button } from '~/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
+import { offersOver } from '~/lib/decision'
+import { decidedFirstWords } from '~/lib/words/judgement'
 import { batchTitle } from '~/lib/words/queue'
 
 /**
@@ -25,6 +28,8 @@ const props = defineProps<{
   busy?: boolean
   /** Why the platform refused the decision, in its own words, to show under the field it is about. */
   refusal?: string
+  /** What someone else decided first, of a finding's own decision: it stands over the button, which records over it. */
+  decidedFirst?: DecidedFirst
 }>()
 const emit = defineEmits<{ record: [draft: Draft], closeAutoFocus: [event: Event] }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -63,12 +68,13 @@ function record() {
       </DialogHeader>
       <form class="grid gap-4" @submit.prevent="record">
         <ReasonFields :key="opening" ref="fields" v-model="draft" :words="words" :project="project" :refusal="refusal" :batch="count !== undefined" />
+        <DecidedFirstNotice v-if="decidedFirst" :first="decidedFirst" />
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">
             {{ words.cancel }}
           </Button>
           <Button type="submit" :busy="busy" :disabled="fields?.tooMany">
-            {{ words.record }}
+            {{ offersOver(decidedFirst) ? decidedFirstWords.record : words.record }}
           </Button>
         </DialogFooter>
       </form>
