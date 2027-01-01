@@ -204,6 +204,12 @@ html.has-bulk [data-sonner-toaster][data-y-position="bottom"] {
   }
 }
 
+/* A modal dialog takes the pointer from the whole page, a toast over it too, and a press on one then falls on the dialog's
+   overlay: a toast that shows takes its own presses. A hidden one takes none. */
+[data-sonner-toaster] [data-sonner-toast][data-visible="true"] {
+  pointer-events: auto;
+}
+
 /* vue-sonner's sheet writes a toast's words, and the box of its icon beside them, in pixels: here they are the reader's. */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
   font-size: 0.8125rem;

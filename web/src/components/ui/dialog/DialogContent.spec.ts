@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '.'
+import { Dialog, DialogContent, DialogDescription, DialogScrollContent, DialogTitle } from '.'
 
 const open = defineComponent({
   render: () => h(Dialog, { open: true }, { default: () => h(DialogContent, null, { default: () => [h(DialogTitle, null, { default: () => 'Why?' }), h(DialogDescription, null, { default: () => 'Say why.' })] }) }),
@@ -14,7 +14,39 @@ function classesOf(slot: string): string[] {
 }
 
 describe('dialogContent', () => {
-  afterEach(() => mounted?.unmount())
+  afterEach(() => {
+    mounted?.unmount()
+    document.body.replaceChildren()
+  })
+
+  // A press on a toast that stands over the dialog, on its words: then on the page behind, which is outside both.
+  it.each([
+    ['DialogContent', DialogContent],
+    ['DialogScrollContent', DialogScrollContent],
+  ])('stays open on a press on a toast, and closes on a press anywhere else outside it: %s', async (_, content) => {
+    const changed = vi.fn()
+    mounted = mount(defineComponent({
+      render: () => h(Dialog, { open: true, 'onUpdate:open': changed }, { default: () => h(content, null, { default: () => [h(DialogTitle, null, { default: () => 'Why?' }), h(DialogDescription, null, { default: () => 'Say why.' })] }) }),
+    }), { attachTo: document.body })
+    await flushPromises()
+    // The layer listens from the task after it is mounted.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const toast = document.createElement('li')
+    toast.setAttribute('data-sonner-toast', '')
+    const words = toast.appendChild(document.createElement('div'))
+    const page = document.createElement('div')
+    document.body.append(toast, page)
+
+    words.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await flushPromises()
+
+    expect(changed).not.toHaveBeenCalled()
+
+    page.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await flushPromises()
+
+    expect(changed).toHaveBeenCalledWith(false)
+  })
 
   it('is a sheet over a page dimmed more in the dark, with no blur where transparency is reduced', async () => {
     mounted = mount(open, { attachTo: document.body })

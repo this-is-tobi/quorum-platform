@@ -95,6 +95,15 @@ export function uploadWords({ project, outcome }: UploadOutcome, name: string = 
   }
 }
 
+/**
+ * What a toast says of an upload whose answer came once its page was left, or was another project's: the words the page
+ * would have drawn, after the project the upload was made to. A result stored unread with no note has none, and is said to
+ * be stored. The name is a person's, so the toast draws the sentence through `shownText`.
+ */
+export function lateUpload(name: string, words = 'Stored, not read.'): string {
+  return `Upload to ${name}: ${words}`
+}
+
 /** The card's button that takes the answer away and brings the zone back. */
 export const uploadAnother = 'Upload another'
 

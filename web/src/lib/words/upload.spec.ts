@@ -1,6 +1,6 @@
 import type { UploadOutcome, UploadWords } from './upload'
 import { describe, expect, it } from 'vitest'
-import { archivedUpload, chooseUploadProject, makeCommand, readingWords, readNote, unknownUploadProject, uploadAnother, uploadingWords, uploadPage, uploadWords } from './upload'
+import { archivedUpload, chooseUploadProject, lateUpload, makeCommand, readingWords, readNote, unknownUploadProject, uploadAnother, uploadingWords, uploadPage, uploadWords } from './upload'
 
 const located = { project: { slug: 'example-project', name: 'Example project' }, gaps: 0 }
 const range = { kind: 'range', base: 'a'.repeat(40), mergeBase: 'b'.repeat(40), head: 'c'.repeat(40), objectFormat: 'sha1' }
@@ -153,5 +153,12 @@ describe('archivedUpload', () => {
 
   it('draws the name as the text it is, hidden characters made visible', () => {
     expect(archivedUpload(`Ac${String.fromCharCode(0x202E)}me`)).toBe('Ac<U+202E>me is archived: it takes no new result.')
+  })
+})
+
+describe('lateUpload', () => {
+  it('says a late answer after the project its upload was made to, and that the result is stored where there are no words', () => {
+    expect(lateUpload('Payments', 'Refused: The file is not JSON.')).toBe('Upload to Payments: Refused: The file is not JSON.')
+    expect(lateUpload('Payments')).toBe('Upload to Payments: Stored, not read.')
   })
 })

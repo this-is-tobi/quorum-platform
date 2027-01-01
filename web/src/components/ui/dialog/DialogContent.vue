@@ -11,6 +11,7 @@ import {
 } from 'reka-ui'
 import { cn } from '~/lib/cn'
 import { revealFocused } from '~/lib/focus'
+import { keepForToast } from '~/lib/toast-press'
 import DialogOverlay from './DialogOverlay.vue'
 
 defineOptions({
@@ -39,6 +40,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
           props.class,
         )"
       @focusin="revealFocused"
+      @interact-outside="keepForToast"
     >
       <slot />
 

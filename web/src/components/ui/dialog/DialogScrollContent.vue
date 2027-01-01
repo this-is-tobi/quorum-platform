@@ -11,6 +11,7 @@ import {
   useForwardPropsEmits,
 } from 'reka-ui'
 import { cn } from '~/lib/cn'
+import { keepForToast } from '~/lib/toast-press'
 
 defineOptions({
   inheritAttrs: false,
@@ -37,6 +38,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
           )
         "
         v-bind="{ ...$attrs, ...forwarded }"
+        @interact-outside="keepForToast"
         @pointer-down-outside="(event) => {
           const originalEvent = event.detail.originalEvent;
           const target = originalEvent.target as HTMLElement;
