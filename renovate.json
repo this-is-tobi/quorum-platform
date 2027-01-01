@@ -77,6 +77,20 @@
       "groupName": "Go modules"
     },
     {
+      "description": "The packages the web app ships land together, non-major ones, for the same reason.",
+      "matchFileNames": ["web/package.json"],
+      "matchDepTypes": ["dependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "web packages"
+    },
+    {
+      "description": "So do the tools that build, check and test it, apart from the packages: the config's preset types these 'chore', which waits for a release, and those 'fix', which makes one.",
+      "matchFileNames": ["web/package.json"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "web tools"
+    },
+    {
       "description": "The linter is pinned twice on purpose - the Makefile for `make lint`, ci.yml for the reusable workflow - so a finding here is a finding there. One pull request moves both.",
       "matchDepNames": ["github.com/golangci/golangci-lint/v2"],
       "groupName": "golangci-lint"

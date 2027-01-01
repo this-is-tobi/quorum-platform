@@ -1,9 +1,11 @@
 package repo
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -54,6 +56,30 @@ func TestEveryGoPinNamesTheSameRelease(t *testing.T) {
 
 func TestEveryBunPinNamesTheSameRelease(t *testing.T) {
 	sameRelease(t, "Bun", bunPins, "a pin left behind is a web app built with one Bun here and another in CI or in the image")
+}
+
+// Renovate reads no locked version from Bun's lock file, so it proposes nothing for a release that a range already takes
+// in: `^8.4.0` hid Vite's 8.4.6. An exact version has each release proposed, and tested before it is used.
+func TestEveryWebPackageIsPinnedToOneVersion(t *testing.T) {
+	var manifest struct {
+		Dependencies    map[string]string `json:"dependencies"`
+		DevDependencies map[string]string `json:"devDependencies"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, repoRoot(t), "web/package.json")), &manifest); err != nil {
+		t.Fatalf("web/package.json is not read: %v", err)
+	}
+	if len(manifest.Dependencies) == 0 || len(manifest.DevDependencies) == 0 {
+		t.Fatal("web/package.json names no dependencies or no devDependencies; if they moved, move this test with them")
+	}
+	exact := regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
+	for _, packages := range []map[string]string{manifest.Dependencies, manifest.DevDependencies} {
+		for _, name := range slices.Sorted(maps.Keys(packages)) {
+			if version := packages[name]; !exact.MatchString(version) {
+				t.Errorf("web/package.json takes %s at %q: write the one version that web/bun.lock holds, as `bun add` "+
+					"does from web/, or Renovate never proposes a release inside the range", name, version)
+			}
+		}
+	}
 }
 
 func sameRelease(t *testing.T, tool string, pins []pin, cost string) {
