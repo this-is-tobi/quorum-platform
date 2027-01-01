@@ -113,189 +113,174 @@ func (q *Queries) FindingHistory(ctx context.Context, finding uuid.UUID) ([]Find
 	return items, nil
 }
 
-const insertFinding = `-- name: InsertFinding :one
-insert into findings (org_id, project_id, number, fingerprint, profile, file, category, function, first_run, last_run, first_seen_at, last_seen_at)
-select app_org(), r.project_id, $1::int, $2::text, $3::text, $4::text,
-       $5::text, $6::text, r.number, r.number, r.received_at, r.received_at
-from runs r where r.id = $7::uuid
-returning id
+const insertFindings = `-- name: InsertFindings :exec
+with run as materialized (
+    select project_id, number, received_at from runs where runs.id = $2::uuid
+)
+insert into findings (id, org_id, project_id, number, fingerprint, profile, file, category, function, first_run, last_run, first_seen_at,
+                      last_seen_at)
+select n.id, app_org(), run.project_id, n.number, n.fingerprint, n.profile, n.file, n.category, n.function, run.number, run.number,
+       run.received_at, run.received_at
+from run, jsonb_to_recordset($1::jsonb)
+    as n(id uuid, number int, fingerprint text, profile text, file text, category text, function text)
 `
 
-type InsertFindingParams struct {
-	Number      int32
-	Fingerprint string
-	Profile     string
-	File        string
-	Category    string
-	Function    *string
-	RunID       uuid.UUID
+type InsertFindingsParams struct {
+	Findings []byte
+	RunID    uuid.UUID
 }
 
-// A finding a run is the first to see: the profile, file, category and function as that verdict
-// wrote them, seen first and last in the run, at the time the platform received it.
-func (q *Queries) InsertFinding(ctx context.Context, arg InsertFindingParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, insertFinding,
-		arg.Number,
-		arg.Fingerprint,
-		arg.Profile,
-		arg.File,
-		arg.Category,
-		arg.Function,
-		arg.RunID,
-	)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+// The findings a run is the first to see, from a list of them as JSON, one object each: the profile, file,
+// category and function as the verdict wrote them, seen first and last in the run, at the time the platform
+// received it. The run is read once, whatever the length of the list.
+func (q *Queries) InsertFindings(ctx context.Context, arg InsertFindingsParams) error {
+	_, err := q.db.Exec(ctx, insertFindings, arg.Findings, arg.RunID)
+	return err
 }
 
-const insertOccurrence = `-- name: InsertOccurrence :one
-insert into occurrences (org_id, run_id, finding_id, list, position, verdict_id, line, cited_line, category, rule, summary, evidence,
+const insertOccurrences = `-- name: InsertOccurrences :exec
+insert into occurrences (id, org_id, run_id, finding_id, list, position, verdict_id, line, cited_line, category, rule, summary, evidence,
                          evidence_row, quote_matched, found_by, test_coverage, kept_votes, total_votes, confidence, related_code, function)
-values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
-returning id
+select o.id, app_org(), $1::uuid, o.finding_id, o.list, o.position, o.verdict_id, o.line, o.cited_line, o.category, o.rule,
+       o.summary, o.evidence, o.evidence_row, o.quote_matched, o.found_by, o.test_coverage, o.kept_votes, o.total_votes, o.confidence,
+       o.related_code, o.function
+from jsonb_to_recordset($2::jsonb)
+    as o(id uuid, finding_id uuid, list text, position int, verdict_id text, line int, cited_line int, category text, rule text,
+         summary text, evidence text, evidence_row int, quote_matched boolean, found_by jsonb, test_coverage text, kept_votes int,
+         total_votes int, confidence text, related_code jsonb, function text)
 `
 
-type InsertOccurrenceParams struct {
-	RunID        uuid.UUID
-	FindingID    uuid.UUID
-	List         string
-	Position     int32
-	VerdictID    *string
-	Line         *int32
-	CitedLine    *int32
-	Category     *string
-	Rule         *string
-	Summary      string
-	Evidence     *string
-	EvidenceRow  *int32
-	QuoteMatched *bool
-	FoundBy      []byte
-	TestCoverage *string
-	KeptVotes    *int32
-	TotalVotes   *int32
-	Confidence   *string
-	RelatedCode  []byte
-	Function     *string
+type InsertOccurrencesParams struct {
+	RunID       uuid.UUID
+	Occurrences []byte
 }
 
-// A verdict as one run holds it, in the list and at the position the result puts it.
-func (q *Queries) InsertOccurrence(ctx context.Context, arg InsertOccurrenceParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, insertOccurrence,
-		arg.RunID,
-		arg.FindingID,
-		arg.List,
-		arg.Position,
-		arg.VerdictID,
-		arg.Line,
-		arg.CitedLine,
-		arg.Category,
-		arg.Rule,
-		arg.Summary,
-		arg.Evidence,
-		arg.EvidenceRow,
-		arg.QuoteMatched,
-		arg.FoundBy,
-		arg.TestCoverage,
-		arg.KeptVotes,
-		arg.TotalVotes,
-		arg.Confidence,
-		arg.RelatedCode,
-		arg.Function,
-	)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+// Verdicts as one run holds them, from a list of them as JSON, one object each: in the list and at the position
+// the result puts each. A field a verdict does not have is null or left out, and is none.
+func (q *Queries) InsertOccurrences(ctx context.Context, arg InsertOccurrencesParams) error {
+	_, err := q.db.Exec(ctx, insertOccurrences, arg.RunID, arg.Occurrences)
+	return err
 }
 
 const insertVotes = `-- name: InsertVotes :exec
 insert into votes (org_id, occurrence_id, position, lens, keep, reasoning, error, failure, related_code, quotes_related_code)
-select app_org(), $1::uuid, v.position, v.lens, v.keep, v.reasoning, v.error, v.failure, v.related_code, v.quotes_related_code
-from jsonb_to_recordset($2::jsonb)
-    as v(position int, lens text, keep boolean, reasoning text, error text, failure jsonb, related_code int, quotes_related_code boolean)
+select app_org(), v.occurrence_id, v.position, v.lens, v.keep, v.reasoning, v.error, v.failure, v.related_code, v.quotes_related_code
+from jsonb_to_recordset($1::jsonb)
+    as v(occurrence_id uuid, position int, lens text, keep boolean, reasoning text, error text, failure jsonb, related_code int,
+         quotes_related_code boolean)
 `
 
-type InsertVotesParams struct {
-	OccurrenceID uuid.UUID
-	Votes        []byte
-}
-
-// The votes behind an occurrence, from a list of them as JSON, one object each, in the order the result
-// gives them: a field a vote does not have is left out, and is none.
-func (q *Queries) InsertVotes(ctx context.Context, arg InsertVotesParams) error {
-	_, err := q.db.Exec(ctx, insertVotes, arg.OccurrenceID, arg.Votes)
+// The votes behind occurrences, from a list of them as JSON, one object each, with the occurrence and the
+// position the result gives each: a field a vote does not have is left out, and is none.
+func (q *Queries) InsertVotes(ctx context.Context, votes []byte) error {
+	_, err := q.db.Exec(ctx, insertVotes, votes)
 	return err
 }
 
-const takeFindingNumber = `-- name: TakeFindingNumber :one
-update projects set next_finding = next_finding + 1 where id = $1 returning (next_finding - 1)::int as number
+const takeFindingNumbers = `-- name: TakeFindingNumbers :one
+update projects set next_finding = next_finding + $1::int where id = $2
+returning (next_finding - $1::int)::int as first
 `
 
-// The number the project's next finding takes. The project's row is held already, by the transaction
-// that reads a run of it, so two findings are never given one number.
-func (q *Queries) TakeFindingNumber(ctx context.Context, id uuid.UUID) (int32, error) {
-	row := q.db.QueryRow(ctx, takeFindingNumber, id)
-	var number int32
-	err := row.Scan(&number)
-	return number, err
+type TakeFindingNumbersParams struct {
+	Count int32
+	ID    uuid.UUID
 }
 
-const touchCanonical = `-- name: TouchCanonical :exec
+// The first of the numbers the project's next new findings take, as many as asked. The project's row is held
+// already, by the transaction that reads a run of it, so two findings are never given one number.
+func (q *Queries) TakeFindingNumbers(ctx context.Context, arg TakeFindingNumbersParams) (int32, error) {
+	row := q.db.QueryRow(ctx, takeFindingNumbers, arg.Count, arg.ID)
+	var first int32
+	err := row.Scan(&first)
+	return first, err
+}
+
+const touchCanonicals = `-- name: TouchCanonicals :exec
+with run as materialized (
+    select number, received_at from runs where runs.id = $3::uuid
+)
 update findings f set
-    last_run = greatest(f.last_run, r.number),
-    last_seen_at = greatest(f.last_seen_at, r.received_at),
-    occurrences = f.occurrences + 1
-from runs r
-where r.id = $1::uuid and f.id = $2::uuid
+    last_run = greatest(f.last_run, run.number),
+    last_seen_at = greatest(f.last_seen_at, run.received_at),
+    occurrences = f.occurrences + ($1::jsonb ->> f.id::text)::int
+from run
+where f.id = any($2::uuid[])
 `
 
-type TouchCanonicalParams struct {
-	RunID     uuid.UUID
-	Canonical uuid.UUID
+type TouchCanonicalsParams struct {
+	Aliases    []byte
+	Canonicals []uuid.UUID
+	RunID      uuid.UUID
 }
 
-// The finding an alias was merged into, when a run holds an occurrence of the alias's fingerprint: the run counts
-// for it as it does for the alias, so its last run and last seen are the later of what they were and the run's, and the
-// runs that found it count one more. The occurrence stays the alias's, since the fingerprint is the alias's and no row
-// moves: the canonical finding reads it as its own where its last run holds no other.
-func (q *Queries) TouchCanonical(ctx context.Context, arg TouchCanonicalParams) error {
-	_, err := q.db.Exec(ctx, touchCanonical, arg.RunID, arg.Canonical)
+// The findings that aliases were merged into, when a run holds occurrences of the aliases' fingerprints: the
+// run counts for each as it does for an alias, so its last run and last seen are the later of what they were
+// and the run's, and the runs that found it count one more for each of its aliases the run found, which a JSON
+// object by id says. The occurrences stay the aliases', since the fingerprint is the alias's and no row moves:
+// the canonical finding reads it as its own where its last run holds no other.
+func (q *Queries) TouchCanonicals(ctx context.Context, arg TouchCanonicalsParams) error {
+	_, err := q.db.Exec(ctx, touchCanonicals, arg.Aliases, arg.Canonicals, arg.RunID)
 	return err
 }
 
-const touchFinding = `-- name: TouchFinding :one
+const touchFindings = `-- name: TouchFindings :many
+with run as materialized (
+    select project_id, number, received_at from runs where runs.id = $3::uuid
+)
 update findings f set
-    first_run = least(f.first_run, r.number),
-    last_run = greatest(f.last_run, r.number),
-    first_seen_at = least(f.first_seen_at, r.received_at),
-    last_seen_at = greatest(f.last_seen_at, r.received_at),
-    function = case when r.number >= f.last_run then coalesce($1::text, f.function) else f.function end,
+    first_run = least(f.first_run, run.number),
+    last_run = greatest(f.last_run, run.number),
+    first_seen_at = least(f.first_seen_at, run.received_at),
+    last_seen_at = greatest(f.last_seen_at, run.received_at),
+    function = case when run.number >= f.last_run then coalesce($1::jsonb ->> f.fingerprint, f.function) else f.function end,
     occurrences = f.occurrences + 1
-from runs r
-where r.id = $2::uuid and f.project_id = r.project_id and f.fingerprint = $3::text
-returning f.id, f.merged_into
+from run
+where f.project_id = run.project_id and f.fingerprint = any($2::text[])
+returning f.id, f.fingerprint, f.merged_into
 `
 
-type TouchFindingParams struct {
-	Function    *string
-	RunID       uuid.UUID
+type TouchFindingsParams struct {
+	Functions    []byte
+	Fingerprints []string
+	RunID        uuid.UUID
+}
+
+type TouchFindingsRow struct {
+	ID          uuid.UUID
 	Fingerprint string
+	MergedInto  *uuid.UUID
 }
 
-type TouchFindingRow struct {
-	ID         uuid.UUID
-	MergedInto *uuid.UUID
-}
-
-// A finding of the project that a run holds a verdict of, found by its fingerprint: the run's number
-// and the time the platform received it widen the finding's first and last run and first and last
+// The findings of the project that a run holds a verdict of, found by their fingerprints: the run's number
+// and the time the platform received it widen each finding's first and last run and first and last
 // seen, and the runs that found it count one more. The function is the run's when it names one, and
 // only while the run is the latest to have seen the finding: a run read later never replaces what a
-// later run knows, and a verdict that names none leaves the known one (PF30). Every right-hand side
-// reads the row as it was. No row comes back when no finding of the project has the fingerprint. With
-// the finding the one it was merged into, if it is an alias, which TouchCanonical counts the run for.
-func (q *Queries) TouchFinding(ctx context.Context, arg TouchFindingParams) (TouchFindingRow, error) {
-	row := q.db.QueryRow(ctx, touchFinding, arg.Function, arg.RunID, arg.Fingerprint)
-	var i TouchFindingRow
-	err := row.Scan(&i.ID, &i.MergedInto)
-	return i, err
+// later run knows, and a verdict that names none leaves the known one (PF30). The functions are a JSON
+// object by fingerprint, of the verdicts that name one. Every right-hand side reads the row as it was.
+// No row comes back for a fingerprint that no finding of the project has. With each finding the one it
+// was merged into, if it is an alias, which TouchCanonicals counts the run for. A fingerprint listed
+// twice is counted once.
+//
+// The fingerprints are one condition on the finding and never a join, which the planner may loop: with no
+// statistics it then reads the project's findings once for the statement, and with them it reads the ones
+// named by their key. The run is read once, on its own, for the same reason.
+func (q *Queries) TouchFindings(ctx context.Context, arg TouchFindingsParams) ([]TouchFindingsRow, error) {
+	rows, err := q.db.Query(ctx, touchFindings, arg.Functions, arg.Fingerprints, arg.RunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TouchFindingsRow
+	for rows.Next() {
+		var i TouchFindingsRow
+		if err := rows.Scan(&i.ID, &i.Fingerprint, &i.MergedInto); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
