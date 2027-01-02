@@ -12,9 +12,9 @@
 -- new ones by a full join, which PostgreSQL makes by hashing or sorting alone: another join may be a loop that reads
 -- the project's findings once for each new one, which the planner takes when no statistics count the run's rows. The
 -- rows with no pair are left out above an `offset 0`: with those conditions beside the join, the planner would make it an
--- inner join, which it may loop. The texts are compared as they are, not by the digests findings_by_coarse_key holds:
+-- inner join, which it may loop. The texts are compared as they are and not by their digests, and no index serves them:
 -- under row-level security a condition that calls a function not marked leakproof, as text_sha256 is not, is never an
--- index condition, so the digests would be made for each row and lead nowhere.
+-- index condition, so an index of the digests would lead nowhere, and the digests would be made for each row.
 with found as (
     select f.id, coalesce(f.merged_into, f.id) as canonical_id, f.project_id, f.first_run, f.profile, f.file, f.category, f.function
     from occurrences o

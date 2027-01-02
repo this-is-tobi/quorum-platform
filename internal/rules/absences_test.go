@@ -328,6 +328,57 @@ func TestTheRuleReadsTheOccurrencesOfARunOnce(t *testing.T) {
 	}
 }
 
+// A run that holds an occurrence of a finding's alias found the finding. The aliases of the findings named are read once:
+// on rows never analyzed, the planner reaches one finding's aliases through every finding of the organization, so that a read
+// of them for each finding that waits, or for each run of the walk's chunk, goes through them all as many times.
+func TestTheRuleReadsTheAliasesOfTheFindingsOnce(t *testing.T) {
+	const each, later = 500, 20
+	tx := dbtest.New(t).Unanalyzed(t)
+	project, _ := dbtest.Reviewed(t, tx, dbtest.Findings{Gone: 2 * each, Made: each})
+	// The code of the first half of the gone findings moved: each takes as its alias the finding the second run made of it.
+	if _, err := tx.Exec(context.Background(), `update findings a set merged_into = f.id from findings f
+		where a.number > $1 and f.number = a.number - $1`, 2*each); err != nil {
+		t.Fatal(err)
+	}
+	// The runs after the second hold nothing, so that every gone finding waits in each of them.
+	if _, err := tx.Exec(context.Background(), `insert into runs (org_id, project_id, number, provenance, quorum_version, source,
+			profiles, digest, bytes_gz, size_bytes, status)
+		select app_org(), $1, n, 'ci', '0.18.0', '{"kind": "range"}', '{security}', sha256(n::text::bytea), '\x00', 1, 'read'
+		from generate_series(3, 2 + $2::int) n`, project, later); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.Query(context.Background(), "select id from findings where number <= $1", 2*each)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var runs []int32
+	for number := int32(2); number <= 2+later; number++ {
+		runs = append(runs, number)
+	}
+
+	var absences []db.RuleAbsencesRow
+	visited := dbtest.Visited(t, tx, func(q *db.Queries) (err error) {
+		absences, err = q.RuleAbsences(context.Background(), db.RuleAbsencesParams{ProjectID: project, Runs: runs, Findings: gone})
+		return err
+	})
+
+	if want := each + later*2*each; len(absences) != want {
+		t.Errorf("the runs are silent %d times, want %d: the second about the half it found by no alias, the later ones about all", len(absences), want)
+	}
+	read := visited["findings"] + visited["findings_by_first_seen"] + visited["findings_by_merged_into"]
+	if read > 8*3*each {
+		t.Errorf("the read went through %d rows and entries of findings for %d findings, want at most eight each", read, 3*each)
+	}
+	// The pairs and the aliases found are matched in one pass of each: a join that loops one for the other compares them all.
+	if pairs := (later + 1) * 2 * each; visited[dbtest.JoinFilter] > 2*pairs {
+		t.Errorf("the read compared and left out %d rows for %d pairs of a finding and a run, want at most two each", visited[dbtest.JoinFilter], pairs)
+	}
+}
+
 // The coverage a run has of the findings' files is matched with those files in one pass of each, and no file of the run is
 // compared with each of them.
 func TestTheRuleReadsTheCoverageOfAFileOnce(t *testing.T) {

@@ -395,12 +395,12 @@ func TestMigrateMigratesTheDatabaseAndSaysWhatItDid(t *testing.T) {
 
 	code := run([]string{"migrate"}, env, &stdout, &stderr)
 
-	if want := "migrated the database from 0 to 21; organization Example Inc\n"; code != 0 || stdout.String() != want || stderr.Len() != 0 {
+	if want := "migrated the database from 0 to 22; organization Example Inc\n"; code != 0 || stdout.String() != want || stderr.Len() != 0 {
 		t.Errorf("exit %d, stdout %q, stderr %q, want 0, %q and nothing", code, stdout.String(), stderr.String(), want)
 	}
 
 	stdout.Reset()
-	if code := run([]string{"migrate", "down-to", "3"}, env, &stdout, &stderr); code != 0 || stdout.String() != "migrated the database down from 21 to 3\n" {
+	if code := run([]string{"migrate", "down-to", "3"}, env, &stdout, &stderr); code != 0 || stdout.String() != "migrated the database down from 22 to 3\n" {
 		t.Errorf("down-to 3: exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
 }
@@ -419,7 +419,7 @@ func TestMigrateReadsTheDatabaseAndTheOrganizationAlone(t *testing.T) {
 
 	code := run([]string{"migrate"}, env, &stdout, &stderr)
 
-	if want := "migrated the database from 0 to 21; organization default\n"; code != 0 || stdout.String() != want || stderr.Len() != 0 {
+	if want := "migrated the database from 0 to 22; organization default\n"; code != 0 || stdout.String() != want || stderr.Len() != 0 {
 		t.Errorf("exit %d, stdout %q, stderr %q, want 0, %q and nothing: migrate reads no public URL, issuer or TLS pair", code, stdout.String(), stderr.String(), want)
 	}
 }

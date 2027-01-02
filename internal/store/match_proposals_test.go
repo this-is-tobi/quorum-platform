@@ -137,9 +137,6 @@ func TestTheProposalsAreIndexedByTheirCandidate(t *testing.T) {
 }
 
 const (
-	coarseKeyIndex = "findings_by_coarse_key"
-	coarseKeyOn    = `findings (org_id, project_id, text_sha256(profile), text_sha256(file), text_sha256(category), text_sha256(function))
-		where function is not null and function <> ''`
 	aliasIndex = "findings_by_merged_into"
 	aliasOn    = `findings (merged_into) where merged_into is not null`
 )
@@ -159,12 +156,7 @@ func theIndex(t *testing.T, conn *pgx.Conn, name string) (oid uint32, valid, uni
 }
 
 // A concurrent build that fails leaves its index behind, invalid, and `create index if not exists` finds it by its name and does
-// nothing: the migration drops one that does not hold before it builds.
-func TestTheCoarseIndexMigrationReplacesAnInvalidIndex(t *testing.T) {
-	replacesAnInvalidIndex(t, coarseKeyIndex, coarseKeyOn)
-}
-
-// The index of a finding's aliases is built by the same migration, in the same way, and left as a failed build leaves it.
+// nothing: migration 14, which builds the index of a finding's aliases, drops one that does not hold before it builds.
 func TestTheAliasIndexMigrationReplacesAnInvalidIndex(t *testing.T) {
 	replacesAnInvalidIndex(t, aliasIndex, aliasOn)
 }
@@ -183,19 +175,12 @@ func replayMigration14(t *testing.T, d *dbtest.DB, owner *pgx.Conn) (string, err
 	return migrateAs(t, d.OwnerConfig, "default")
 }
 
-// replacesAnInvalidIndex fails the build of the index of a name, as a unique build does over three findings of one key, two of
-// them merged into the third, and then runs migration 14 again.
-func replacesAnInvalidIndex(t *testing.T, name, on string) {
+// findingsOfOneKey writes three findings of one coarse key, two of them merged into the third, which a unique build of
+// either index of the findings refuses.
+func findingsOfOneKey(t *testing.T, d *dbtest.DB, owner *pgx.Conn) {
 	t.Helper()
-	d := dbtest.New(t)
 	ctx := context.Background()
 	org := d.Store(t).Org()
-	owner := d.Connect(t, d.OwnerConfig)
-	built, valid, unique, found := theIndex(t, owner, name)
-	if !found || !valid || unique {
-		t.Fatalf("the migrated database holds the index (%v) valid %v and unique %v, want it, valid and not unique", found, valid, unique)
-	}
-
 	project := uuid.New()
 	err := bound(t, owner, org, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `insert into projects (id, org_id, slug, name) values ($1, $2, 'example', 'Example')`, project, org); err != nil {
@@ -217,24 +202,43 @@ func replacesAnInvalidIndex(t *testing.T, name, on string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A unique build refuses the two findings of a key, or the two merged into one: it fails midway and leaves the index invalid.
-	if _, err := owner.Exec(ctx, "drop index "+name); err != nil {
+}
+
+// leaveInvalidIndex fails a unique build of the index of a name over those findings, which leaves it behind, invalid, as a
+// concurrent build that is ended does.
+func leaveInvalidIndex(t *testing.T, owner *pgx.Conn, name, on string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := owner.Exec(ctx, "drop index if exists "+name); err != nil {
 		t.Fatal(err)
 	}
-	_, err = owner.Exec(ctx, "create unique index concurrently "+name+" on "+on)
+	_, err := owner.Exec(ctx, "create unique index concurrently "+name+" on "+on)
 	if code, _ := violationOf(err); code != uniqueViolation {
 		t.Fatalf("the unique build ended with %v, want it refused for the findings of a key", err)
 	}
 	if _, valid, _, found := theIndex(t, owner, name); !found || valid {
 		t.Fatalf("after the failed build the index is there (%v) and valid (%v), want it there and invalid", found, valid)
 	}
+}
+
+// replacesAnInvalidIndex fails the build of the index of a name and then runs migration 14 again.
+func replacesAnInvalidIndex(t *testing.T, name, on string) {
+	t.Helper()
+	d := dbtest.New(t)
+	owner := d.Connect(t, d.OwnerConfig)
+	built, valid, unique, found := theIndex(t, owner, name)
+	if !found || !valid || unique {
+		t.Fatalf("the migrated database holds the index (%v) valid %v and unique %v, want it, valid and not unique", found, valid, unique)
+	}
+	findingsOfOneKey(t, d, owner)
+	leaveInvalidIndex(t, owner, name, on)
 
 	out, err := replayMigration14(t, d, owner)
 	if err != nil {
 		t.Fatalf("migrating again: %v", err)
 	}
 
-	if !strings.HasPrefix(out, "migrated the database from 13 to 21;") {
+	if !strings.HasPrefix(out, "migrated the database from 13 to 22;") {
 		t.Errorf("migrate said %q, want it to run migration 14 again, and the ones after it", out)
 	}
 	rebuilt, valid, unique, found := theIndex(t, owner, name)
