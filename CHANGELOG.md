@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.6.2](https://github.com/this-is-tobi/quorum-platform/compare/v0.6.1...v0.6.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* keep the keyboard's place on a card that is loaded again ([0fdb3e1](https://github.com/this-is-tobi/quorum-platform/commit/0fdb3e1716ce413a9ff7dbcb3cc0a5a87d94a4d7))
+* keep what was typed when someone else decided the finding first ([fe238e7](https://github.com/this-is-tobi/quorum-platform/commit/fe238e7f48caadfa8c1acbad074e39a4dc76f2c3))
+* say a late upload's answer with its project, and select only the list that is shown ([22580af](https://github.com/this-is-tobi/quorum-platform/commit/22580af8588dce23565387900d3e9808e526fb04))
+* say that a pre-release's result stays unread, not that an update will read it ([db599eb](https://github.com/this-is-tobi/quorum-platform/commit/db599ebdb954bec61239d5db7bcf347533758d2c))
+
+
+### Performance Improvements
+
+* read each finding of a run once when its suppressions are checked again ([5a7e437](https://github.com/this-is-tobi/quorum-platform/commit/5a7e437081502f19e0eb9c4f2ed05066d2eebb9b))
+* write a run's findings in a few statements, not five for each ([ff5e9cf](https://github.com/this-is-tobi/quorum-platform/commit/ff5e9cfdd3b96b128699cec087bb94610406dcfb))
+
+
+### Code Refactoring
+
+* give each form the type its fields hold ([c791a93](https://github.com/this-is-tobi/quorum-platform/commit/c791a933fe27fdf1993ae997a2f1250e93158e31))
+
+
+### Dependencies
+
+* fetch the chart's dependency again when Chart.lock moves ([21fa52f](https://github.com/this-is-tobi/quorum-platform/commit/21fa52f90e1ae77bb08d43c1643ebebfd13ec160))
+* run everything CI checks with one command ([a5e3bdd](https://github.com/this-is-tobi/quorum-platform/commit/a5e3bddf586cd2c87a9363c2aa43888aa5c680b4))
+
 ## [0.6.1](https://github.com/this-is-tobi/quorum-platform/compare/v0.6.0...v0.6.1) (2026-12-31)
 
 
