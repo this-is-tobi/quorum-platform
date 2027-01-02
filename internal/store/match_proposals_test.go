@@ -137,9 +137,6 @@ func TestTheProposalsAreIndexedByTheirCandidate(t *testing.T) {
 }
 
 const (
-	coarseKeyIndex = "findings_by_coarse_key"
-	coarseKeyOn    = `findings (org_id, project_id, text_sha256(profile), text_sha256(file), text_sha256(category), text_sha256(function))
-		where function is not null and function <> ''`
 	aliasIndex = "findings_by_merged_into"
 	aliasOn    = `findings (merged_into) where merged_into is not null`
 )
@@ -159,12 +156,7 @@ func theIndex(t *testing.T, conn *pgx.Conn, name string) (oid uint32, valid, uni
 }
 
 // A concurrent build that fails leaves its index behind, invalid, and `create index if not exists` finds it by its name and does
-// nothing: the migration drops one that does not hold before it builds.
-func TestTheCoarseIndexMigrationReplacesAnInvalidIndex(t *testing.T) {
-	replacesAnInvalidIndex(t, coarseKeyIndex, coarseKeyOn)
-}
-
-// The index of a finding's aliases is built by the same migration, in the same way, and left as a failed build leaves it.
+// nothing: migration 14, which builds the index of a finding's aliases, drops one that does not hold before it builds.
 func TestTheAliasIndexMigrationReplacesAnInvalidIndex(t *testing.T) {
 	replacesAnInvalidIndex(t, aliasIndex, aliasOn)
 }
@@ -234,7 +226,7 @@ func replacesAnInvalidIndex(t *testing.T, name, on string) {
 		t.Fatalf("migrating again: %v", err)
 	}
 
-	if !strings.HasPrefix(out, "migrated the database from 13 to 21;") {
+	if !strings.HasPrefix(out, "migrated the database from 13 to 22;") {
 		t.Errorf("migrate said %q, want it to run migration 14 again, and the ones after it", out)
 	}
 	rebuilt, valid, unique, found := theIndex(t, owner, name)

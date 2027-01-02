@@ -427,7 +427,7 @@ func TestTheMigrationNumberTheDocsQuoteIsTheNumberOfMigrations(t *testing.T) {
 var (
 	migrationFile     = regexp.MustCompile(`^\d+_.+\.sql$`)
 	migrationSentence = regexp.MustCompile(`migrated the database from 0 to (\d+)|the database is already at (\d+)|this binary's (\d{4})|built by ([\w-]+) migrations`)
-	numberWords       = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "twenty-one"}
+	numberWords       = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "twenty-one", "twenty-two"}
 )
 
 // wrongMigrationNumbers are the sentences of a text that name another number of migrations than

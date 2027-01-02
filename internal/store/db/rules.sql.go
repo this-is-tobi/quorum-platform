@@ -379,25 +379,51 @@ with shown as materialized (
         where o.finding_id = f.id and o.found_by ->> 'kind' = 'scanner'
     ) s on true
     where f.project_id = $1::uuid and f.merged_into is null and f.id = any($3::uuid[])
+),
+aliases as materialized (
+    select i.id, i.merged_into
+    from findings i
+    where i.merged_into is not null and i.merged_into = any($3::uuid[])
+),
+aliased as (
+    select a.merged_into as finding, r.id as run_id
+    from aliases a
+    join runs r on r.project_id = $1::uuid and r.number = any($2::int[])
+    cross join lateral (select 1 from occurrences o where o.run_id = r.id and o.finding_id = a.id offset 0) seen
 )
 select
-    r.number as run,
-    f.id as finding,
-    f.file,
-    f.profile,
-    coalesce((r.profile_facts -> f.profile ->> 'withheld')::boolean, false)::boolean as withheld,
-    coalesce((r.profile_facts -> f.profile ->> 'asksNothing')::boolean, false)::boolean as asks_nothing,
-    coalesce(r.profile_facts -> f.profile ->> (case when cardinality(f.names) > 0 then 'scannerGap' else 'gap' end), '')::text as profile_gap,
-    (cardinality(f.names) > 0 and not coalesce(r.profile_facts -> f.profile -> 'scanners' ?| f.names, false))::boolean as no_report,
-    coalesce(f.names[1], '')::text as scanner
-from shown f
-join runs r on r.project_id = $1::uuid and r.status = 'read' and f.profile = any(r.profiles) and r.number >= f.first_run
-where r.number = any($2::int[])
-  and not exists (select 1 from occurrences o where o.run_id = r.id and o.finding_id = f.id)
-  and not exists (
-      select 1 from findings a
-      cross join lateral (select 1 from occurrences o where o.run_id = r.id and o.finding_id = a.id offset 0) seen
-      where a.merged_into is not null and a.merged_into = f.id)
+    pairs.run::int as run,
+    pairs.finding::uuid as finding,
+    pairs.file::text as file,
+    pairs.profile::text as profile,
+    pairs.withheld::boolean as withheld,
+    pairs.asks_nothing::boolean as asks_nothing,
+    pairs.profile_gap::text as profile_gap,
+    pairs.no_report::boolean as no_report,
+    pairs.scanner::text as scanner
+from (
+    select silent.run_id, silent.run, silent.finding, silent.file, silent.profile, silent.withheld, silent.asks_nothing, silent.profile_gap, silent.no_report, silent.scanner, aliased.finding as alias_of
+    from (
+        select
+            r.id as run_id,
+            r.number as run,
+            f.id as finding,
+            f.file,
+            f.profile,
+            coalesce((r.profile_facts -> f.profile ->> 'withheld')::boolean, false)::boolean as withheld,
+            coalesce((r.profile_facts -> f.profile ->> 'asksNothing')::boolean, false)::boolean as asks_nothing,
+            coalesce(r.profile_facts -> f.profile ->> (case when cardinality(f.names) > 0 then 'scannerGap' else 'gap' end), '')::text as profile_gap,
+            (cardinality(f.names) > 0 and not coalesce(r.profile_facts -> f.profile -> 'scanners' ?| f.names, false))::boolean as no_report,
+            coalesce(f.names[1], '')::text as scanner
+        from shown f
+        join runs r on r.project_id = $1::uuid and r.status = 'read' and f.profile = any(r.profiles) and r.number >= f.first_run
+        where r.number = any($2::int[])
+          and not exists (select 1 from occurrences o where o.run_id = r.id and o.finding_id = f.id)
+    ) silent
+    full join aliased on aliased.finding = silent.finding and aliased.run_id = silent.run_id
+    offset 0
+) pairs
+where pairs.finding is not null and pairs.alias_of is null
 `
 
 type RuleAbsencesParams struct {
@@ -423,8 +449,12 @@ type RuleAbsencesRow struct {
 // for an absence, which a project's open findings are a few of, and RunAbsences reads every finding of the project: it is a query of
 // its own and no filter of that one, since a parameter that filtered RunAbsences' `shown` is what moved its graphs onto a slow plan
 // (see OpenFindings). The two must answer alike for the findings named, aliases included, which a test holds: a finding is one merged into
-// none, and a run that holds an occurrence of one of its aliases found it. An alias's occurrence is looked up by the run and the
-// alias, one alias at a time: a planner left to choose may read every occurrence of the run for each finding that waits.
+// none, and a run that holds an occurrence of one of its aliases found it. The aliases of the findings named are read once, ahead
+// of the runs and of the findings that wait, and kept: on findings never analyzed, the planner reaches the aliases of a finding
+// through every finding of the organization, and would do so once for each finding and run that ask. Each alias's occurrence is then
+// looked up by the run and the alias, one at a time: a planner left to choose may read every occurrence of the run. The pairs that an
+// alias found are left out by a full join, which PostgreSQL makes by hashing or merging only, never by a loop, and above an
+// `offset 0`, as RuleCoverage says.
 func (q *Queries) RuleAbsences(ctx context.Context, arg RuleAbsencesParams) ([]RuleAbsencesRow, error) {
 	rows, err := q.db.Query(ctx, ruleAbsences, arg.ProjectID, arg.Runs, arg.Findings)
 	if err != nil {

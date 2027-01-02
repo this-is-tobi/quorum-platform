@@ -96,7 +96,9 @@ const JoinFilter = "join filter"
 
 // Visited runs on tx the query that call makes, under explain (analyze) first and then for its answer, and returns the rows
 // the plan's scans of each table read: those they returned and those they read and left out, each time they ran. Under
-// JoinFilter it returns the pairs of rows the plan's joins compared and left out.
+// JoinFilter it returns the pairs of rows the plan's joins compared and left out, and under the name of an index the entries
+// that bitmap scans of it read: they name no table, and a plan that joins two bitmaps may read far more of one than it then
+// takes from the table.
 func Visited(t testing.TB, tx pgx.Tx, call func(q *db.Queries) error) map[string]int {
 	t.Helper()
 	planned := &planned{t: t, tx: tx, visited: map[string]int{}}
@@ -134,7 +136,9 @@ func (p *planned) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 
 // node is a node of a plan. The rows and the rows removed are averages of each time the node ran.
 type node struct {
+	Type      string  `json:"Node Type"`
 	Relation  string  `json:"Relation Name"`
+	Index     string  `json:"Index Name"`
 	Rows      float64 `json:"Actual Rows"`
 	Loops     float64 `json:"Actual Loops"`
 	Filtered  float64 `json:"Rows Removed by Filter"`
@@ -146,6 +150,9 @@ type node struct {
 func (n node) count(visited map[string]int) {
 	if n.Relation != "" {
 		visited[n.Relation] += int((n.Rows + n.Filtered + n.Rechecked) * n.Loops)
+	}
+	if n.Type == "Bitmap Index Scan" {
+		visited[n.Index] += int(n.Rows * n.Loops)
 	}
 	if n.Unjoined > 0 {
 		visited[JoinFilter] += int(n.Unjoined * n.Loops)

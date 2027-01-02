@@ -76,7 +76,9 @@ join runs r on r.project_id = sqlc.arg(project)::uuid and r.number = f.run;
 -- What a file says of each of the findings named, in the order they are named in: the claim of the last occurrence, the row of code
 -- it cites, how the lenses voted, and what people decided that holds at the time given, with the notes they left. The voters'
 -- reasoning and who decided are not read: a file that leaves the platform holds neither. The findings are filtered by and not joined
--- to a list of rows, which a plan made before the tables were analyzed compares with every finding of the project.
+-- to a list of rows, which a plan made before the tables were analyzed compares with every finding of the project. The decisions that
+-- hold are looked up by their keys, above an `offset 0`, as the view looks up its own: a planner that believes them few reads every
+-- decision once for each finding of the file.
 select
     fs.number, fs.fingerprint, fs.profile, fs.file, fs.first_run, fs.list,
     coalesce(fs.confidence, '')::text as confidence,
@@ -97,8 +99,8 @@ select
     coalesce(s.note, '')::text as suppression_note
 from finding_state fs
 join occurrences o on o.id = fs.occurrence_id
-left join decisions j on j.id = fs.judgement_id
-left join decisions s on s.id = fs.suppression_id
+left join lateral (select d.reason, d.note from decisions d where d.id = fs.judgement_id offset 0) j on true
+left join lateral (select d.note from decisions d where d.id = fs.suppression_id offset 0) s on true
 left join lateral (
     select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('lens', v.lens, 'keep', v.keep, 'failure',
         case when v.failure is not null and v.failure <> 'null'::jsonb then coalesce(v.failure ->> 'kind', 'unknown')
