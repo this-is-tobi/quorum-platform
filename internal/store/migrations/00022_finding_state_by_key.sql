@@ -1,3 +1,4 @@
+-- +goose NO TRANSACTION
 -- +goose Up
 
 -- finding_state reads, for each axis of a finding, the decision no other follows. Left to choose how, the planner may read
@@ -10,12 +11,18 @@
 -- square. A read of a whole project then looks each finding's decisions up where it could hash them all once: measured at
 -- 50,000 findings and 50,000 decisions it takes no longer, and with chains of three decisions less.
 
+-- No transaction, and goose runs each statement as it comes, as in 00014: a cluster migrates while the pods it replaces still
+-- serve, and the two statements must not hold their locks together. In one transaction, what the drop of an index holds on the
+-- findings would keep every read of them waiting until the commit, while the replacement asks for the view, which a read of the
+-- view locks before it asks for the findings: the two deadlock. A run that stops between the statements leaves the first done,
+-- and each may be run again.
+
 -- findings_by_coarse_key (00014) serves no search: the app's role reads under row-level security, where a condition that
 -- calls a function not marked leakproof is never an index condition, and text_sha256 is not, so its digests lead nowhere.
 -- What is left is an index of a project's findings, which four other indexes are, and each finding written pays for it.
--- It is dropped first, while this migration holds no other lock: an upload writes findings and then reads the view in one
--- transaction, which would wait for the view held here while this waited for the table it holds.
-drop index findings_by_coarse_key;
+-- It is dropped concurrently, which keeps no read and no write of the findings waiting, and waits for those in hand. A drop
+-- that was ended leaves the index invalid under its name, which this drops all the same.
+drop index concurrently if exists findings_by_coarse_key;
 
 -- The view is replaced with the columns it had, in their order, which keeps its grant; security_invoker is said again,
 -- since a view replaced without it loses it. The rest of it is 00015's as it stands.
@@ -71,8 +78,12 @@ left join lateral (
 
 -- +goose Down
 
--- The index is built while the table takes no write, which is what a rollback made by hand can bear.
-create index findings_by_coarse_key on findings (
+-- Each statement runs by itself, as up's do. The index first, being the step that can fail, so that a rollback that stops at it
+-- leaves 22's view. Whatever holds the name is dropped before it is built: a build that was ended leaves its index invalid,
+-- which `create index ... if not exists` would keep and no query would use. Neither statement keeps a read or a write waiting.
+drop index concurrently if exists findings_by_coarse_key;
+
+create index concurrently findings_by_coarse_key on findings (
     org_id, project_id, text_sha256(profile), text_sha256(file), text_sha256(category), text_sha256(function)
 ) where function is not null and function <> '';
 
