@@ -80,7 +80,8 @@ left join lateral (
 
 -- Each statement runs by itself, as up's do. The index first, being the step that can fail, so that a rollback that stops at it
 -- leaves 22's view. Whatever holds the name is dropped before it is built: a build that was ended leaves its index invalid,
--- which `create index ... if not exists` would keep and no query would use. Neither statement keeps a read or a write waiting.
+-- which `create index ... if not exists` would keep and no query would use. Neither keeps a read or a write waiting. The version
+-- stays 22 until the last statement is done, so a rollback that stopped is mended by running it again, never by a plain migrate.
 drop index concurrently if exists findings_by_coarse_key;
 
 create index concurrently findings_by_coarse_key on findings (
